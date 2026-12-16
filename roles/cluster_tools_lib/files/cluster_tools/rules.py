@@ -10,15 +10,16 @@ scratch_space writes, the hot nodes of io_report.collect, the alerts person_aler
 reads (a container outside Slurm on a computing node, a tunnel, a process on a GPU in
 no job, new outbound connections past their limit, a job's GPUs on a node outside the site's counts),
 the user slice's cgroup limits
-(cluster_tools_user_slice_limits over its defaults), Slurm's caps on queued jobs (an
-association's MaxSubmitJobs, a QoS's MaxSubmitJobsPerUser) and the membership end the
+(cluster_tools_user_slice_limits over its defaults) and the quota on the login node's own
+/tmp (user_quota), Slurm's limits on what a person runs (qos.person_limits) and has
+queued (an association's MaxSubmitJobs, a QoS's MaxSubmitJobsPerUser) and the membership end the
 submit holds apply (submit_holds.ends_holds). Nothing is worked out a second way: a rule
 the enforcer changes changes here with it. tests/cluster-tools-lib/test_rules.py holds
 every enforcer to an entry here and each measure to its enforcer on the same fixtures.
 
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
-io, login, ssh, queued, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
+io, login, login_tmp, ssh, queued, qos_licenses, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
 qos_order is the order the site declares its QoS in, the order `qos` lists them in;
 job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
@@ -43,7 +44,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
-from . import dates, emoji, notices, render, sizes, slurm
+from . import dates, emoji, notices, render, sizes, slurm, user_quota
 from .config import require
 from .i18n import tr
 from .exits import AT_RISK, OK, UNKNOWN
@@ -62,6 +63,8 @@ CONFIG_OPTIONAL = {
     "io": dict,
     "login": dict,
     "login_people": dict,
+    "login_tmp": dict,
+    "qos_licenses": dict,
     "ssh": dict,
     "queued": dict,
     "person_alerts": list,
@@ -179,6 +182,9 @@ RULES = (
          "policy/rules/#outbound-connections"),
     Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
          ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
+    Rule("running-limits", "실행 자원 한도", "limit", "slurm",
+         ("max_tres_per_user, max_jobs_per_user, grp_tres (accounting.yml)", "MaxTRESPerUser, MaxJobsPerUser, GrpTRES (a QoS)"),
+         "usage submit", "policy/rules/#running"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
          ("max_submit_jobs (accounting.yml)", "MaxSubmitJobsPerUser (a QoS)"), "usage submit", "policy/rules/#submit"),
     Rule("membership-end", "계정 종료", "hold", "submit_holds",
@@ -282,7 +288,7 @@ def row(rule_id, mine, limit, state, when="", **detail):
 
 
 # The states from the most to the least pressing: a row of places takes its worst.
-PRESSING = ("act", "warn", "?", "ok")
+PRESSING = ("act", "warn", "?", "ok", "elsewhere")
 
 
 def places(rule_id, parts, **detail):
@@ -390,28 +396,23 @@ def disk(user, cfg, prom, now):
     )
 
 
+def _amounts(space, inodes):
+    """An amount of space and of files as text, each where there is one (a figure, or a
+    limit set): "2.5T, 파일 294,099개"."""
+    return ", ".join([render.size(space)] * bool(space or not inodes) + [render.files(inodes)] * bool(inodes))
+
+
 def _disk_part(rule, key, entry):
-    """KEY (host, filesystem, user) and its ENTRY as a Part."""
+    """KEY (host, filesystem, user) and its ENTRY as a Part: the space and the files both,
+    against both limits, whichever is past its level."""
     from . import disk_report
 
-    name = disk_report.where(*key[:2], entry.get("shared"))
-    levels = disk_report.past(entry)
-    if not levels:
-        return Part(name, disk_report.size(entry["used"]), _disk_limit(entry, entry["hard"], True), "ok")
-    found = (*key, entry, levels)
-    _, used, state, at_hard = disk_report.describe(found)
-    _, what, _, _, _, hard = disk_report.amounts(found)
-    figure = disk_report.size(hard) if what == "space" else render.files(hard)
-    over = disk_report.overage(found)
-    stands = tr("{used} ({over} 초과)").format(used=used, over=over) if over else used
-    held = bool(rule.get("holds_on"))
-    if at_hard and not disk_report.enforced(entry):
-        # Announced: told now, refused and held from its moment (disk_quota "from").
-        return Part(name, stands, _disk_limit(entry, hard and figure, False), "warn",
-                    f"{disk_report.starts_text(entry)} {disk_report.consequences(held)}")  # fmt: skip
-    if at_hard:
-        return Part(name, stands, figure, "act", disk_report.consequences(held))
-    return Part(name, used, _disk_limit(entry, hard and figure, True), "warn", state)
+    return _space_part(
+        disk_report.where(*key[:2], entry.get("shared")),
+        key,
+        entry,
+        disk_report.consequences(bool(rule.get("holds_on"))),
+    )
 
 
 def _project_part(key, entry, mine=()):
@@ -427,24 +428,42 @@ def _project_part(key, entry, mine=()):
         name += tr(" (내 폴더 {folders}개 {size})").format(
             folders=len(mine), size=disk_report.size(sum(p["bytes"] for p in mine))
         )
-    levels = disk_report.past(entry)
-    limit = _disk_limit(entry, entry["hard"], True)
-    if not levels:
-        return Part(name, disk_report.size(entry["used"]), limit, "ok")
-    _, used, state, at_hard = disk_report.describe((*key, entry, levels))
-    return Part(
-        name, used, limit, "act" if at_hard else "warn", tr(disk_report.REFUSED) if at_hard else state
-    )
+    return _space_part(name, key, entry, tr(disk_report.REFUSED))
 
 
-def _disk_limit(entry, hard, dated):
-    """A filesystem's limit as text ("" without one): "10T", "10T (2026-12-09부터)" while
-    it is announced and DATED (the when does not say the day already)."""
+def _space_part(name, key, entry, at_limit):
+    """ENTRY of KEY as the Part NAME; AT_LIMIT says what its hard limit does once reached."""
     from . import disk_report
 
-    if not hard:
+    used = _amounts(entry["used"], entry.get("inodes"))
+    levels = disk_report.past(entry)
+    if not levels:
+        return Part(name, used, _disk_limit(entry), "ok")
+    found = (*key, entry, levels)
+    _, _, state, at_hard = disk_report.describe(found)
+    if not at_hard:
+        return Part(name, used, _disk_limit(entry), "warn", state)
+    over = disk_report.overage(found)
+    if over:
+        used = tr("{used} ({over} 초과)").format(used=used, over=over)
+    if not disk_report.enforced(entry):
+        # Announced: told now, refused and held from its moment (disk_quota "from").
+        return Part(
+            name, used, _disk_limit(entry, False), "warn", f"{disk_report.starts_text(entry)} {at_limit}"
+        )
+    return Part(name, used, _disk_limit(entry), "act", at_limit)
+
+
+def _disk_limit(entry, dated=True):
+    """A filesystem's limits on space and files as text ("" without one): "10T, 파일 100만
+    개", "10T (2026-12-09부터)" while announced and DATED (the when does not say the day
+    already)."""
+    from . import disk_report
+
+    space, inodes = entry["hard"], entry.get("inode_hard")
+    if not space and not inodes:
         return ""
-    text = hard if isinstance(hard, str) else disk_report.size(hard)
+    text = _amounts(space, inodes)
     return f"{text} ({disk_report.starts_text(entry)})" if dated and not disk_report.enforced(entry) else text
 
 
@@ -621,49 +640,105 @@ def login_sample(uid, cgroup_root="/sys/fs/cgroup", clock=time.monotonic, own=_o
 
 
 def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.sleep, start=None,
-          clock=time.monotonic, own=_own_cpu):  # fmt: skip
-    """The caller's user slice on this host against its limits (cluster_tools_user_slice_limits):
-    memory and tasks now, CPU over SAMPLE seconds from START (login_sample; now without
-    one), less what this process used meanwhile: its own work is in the slice too."""
+          clock=time.monotonic, own=_own_cpu, quota=user_quota.held):  # fmt: skip
+    """The caller on this host against each of its limits a person, a Part each: their user
+    slice's (cluster_tools_user_slice_limits) memory and tasks now, its CPU over SAMPLE
+    seconds from START (login_sample; now without one), less what this process used
+    meanwhile (its own work is in the slice too), and their files in /tmp (QUOTA)."""
     from .render import size
 
     if not cfg.get("login"):
         return row("login-limits", "", "", "off")
-    limit = login_limits(login_of(user, cfg))
     base = _slice(uid, cgroup_root)
-    if not os.path.isdir(base):
-        return row("login-limits", tr("이 노드에 세션 없음"), limit, "ok")
-    parts, states = [], []
-    mem, mem_max = _read(f"{base}/memory.current"), _read(f"{base}/memory.max")
-    if mem and mem_max and mem_max != "max":
-        parts.append(tr("메모리 {used}/{limit}").format(used=size(int(mem)), limit=size(int(mem_max))))
-        states.append(
-            "act" if int(mem) >= int(mem_max) else "warn" if int(mem) >= near(cfg) * int(mem_max) else "ok"
+    parts = _login_tmp(cfg, uid, quota)
+    if os.path.isdir(base):
+        parts = [
+            *_slice_count(cfg, base, "memory", tr("메모리"), size, tr("초과한 프로세스 종료")),
+            *_slice_count(cfg, base, "pids", tr("프로세스"), _pieces, tr("새 프로세스 거부")),
+            *_slice_cpu_part(cfg, base, start, sample, sleep, clock, own),
+            *parts,
+        ]  # fmt: skip
+    if not parts:
+        return row(
+            "login-limits",
+            tr("이 노드에 세션 없음"),
+            login_limits(login_of(user, cfg), cfg.get("login_tmp")),
+            "ok",
         )
-    pids, pids_max = _read(f"{base}/pids.current"), _read(f"{base}/pids.max")
-    if pids and pids_max and pids_max != "max":
-        parts.append(tr("프로세스 {used}/{limit}").format(used=f"{int(pids):,}", limit=f"{int(pids_max):,}"))
-        states.append(
-            "act"
-            if int(pids) >= int(pids_max)
-            else "warn"
-            if int(pids) >= near(cfg) * int(pids_max)
-            else "ok"
-        )
+    return places("login-limits", parts)
+
+
+def _level(cfg, used, limit, reached):
+    """(state, when) of USED against LIMIT, REACHED what the limit does."""
+    if used >= limit:
+        return "act", tr("한도 도달: {what}").format(what=reached)
+    return ("warn", tr("한도 근접")) if used >= near(cfg) * limit else ("ok", "")
+
+
+def _slice_count(cfg, base, controller, name, figure, reached):
+    """CONTROLLER (memory, pids) of the user slice at BASE against its max, as a Part NAME
+    in a list; none without a limit."""
+    used, most = _read(f"{base}/{controller}.current"), _read(f"{base}/{controller}.max")
+    if not used or not most or most == "max":
+        return []
+    return [Part(name, figure(int(used)), figure(int(most)), *_level(cfg, int(used), int(most), reached))]
+
+
+def _slice_cpu_part(cfg, base, start, sample, sleep, clock, own):
+    """The CPUs the user slice at BASE uses against its quota, as login() samples them; none
+    without a quota. At it a person is slowed down, nothing more: never past a warning."""
     cpu_max = (_read(f"{base}/cpu.max") or "max").split()
-    if cpu_max[0] != "max":
-        quota = int(cpu_max[0]) / int(cpu_max[1])
-        before, mine, began = start or (_slice_cpu(base), own(), clock())
-        wait = sample - (clock() - began)
-        if wait > 0:
-            sleep(wait)
-        elapsed = max(clock() - began, sample)
-        used = max(0.0, (_slice_cpu(base) - before) - (own() - mine)) / elapsed
-        parts.append(f"CPU {used:.1f}/{quota:g}")
-        states.append("warn" if used >= near(cfg) * quota else "ok")
-    state = "act" if "act" in states else "warn" if "warn" in states else "ok"
-    when = {"act": tr("한도 도달: 속도 저하, 새 프로세스 거부"), "warn": tr("한도 근접")}.get(state, "")
-    return row("login-limits", ", ".join(parts) or tr("한도 없음"), limit, state, when)
+    if cpu_max[0] == "max":
+        return []
+    quota = int(cpu_max[0]) / int(cpu_max[1])
+    before, mine, began = start or (_slice_cpu(base), own(), clock())
+    wait = sample - (clock() - began)
+    if wait > 0:
+        sleep(wait)
+    elapsed = max(clock() - began, sample)
+    used = max(0.0, (_slice_cpu(base) - before) - (own() - mine)) / elapsed
+    state = ("warn", tr("한도 근접: 속도 저하")) if used >= near(cfg) * quota else ("ok", "")
+    return [Part("CPU", f"{used:.1f}", f"{quota:g}", *state)]
+
+
+# The directories one quota holds on a login node's own disk (roles/local_tmp).
+LOGIN_TMP = ("/tmp", "/var/tmp")
+
+
+def _login_tmp(cfg, uid, quota):
+    """What the caller holds in /tmp and /var/tmp against the limit of the host's own disk
+    (roles/local_tmp), as the kernel counts it, as a Part in a list: none where the host has
+    no such limit (its disk is not there), and "elsewhere" for another person's, which only
+    they and root may read."""
+    limit = cfg.get("login_tmp")
+    if not limit:
+        return []
+    try:
+        held = quota(LOGIN_TMP[0], uid)
+    except PermissionError:
+        return [
+            Part(
+                ", ".join(LOGIN_TMP),
+                tr("본인만 확인 가능"),
+                _amounts(limit["bytes"], limit["files"]),
+                "elsewhere",
+            )
+        ]
+    except OSError:
+        return []
+    if not held.hard_bytes and not held.hard_files:
+        return []
+    found = [_level(cfg, used, hard, tr("쓰기 거부")) for used, hard in
+             ((held.bytes, held.hard_bytes), (held.files, held.hard_files)) if hard]  # fmt: skip
+    state = min(found, key=lambda s: PRESSING.index(s[0]))
+    return [
+        Part(
+            ", ".join(LOGIN_TMP),
+            _amounts(held.bytes, held.files),
+            _amounts(held.hard_bytes, held.hard_files),
+            *state,
+        )
+    ]
 
 
 # The user slice's limits a person is told, as slice_limits reads them, in the order
@@ -703,10 +778,10 @@ def slice_limits(limits):
     return out
 
 
-def login_limits(limits):
+def login_limits(limits, tmp=None):
     """LIMITS (cluster_tools_user_slice_limits) as people are told them: "메모리 64G,
     프로세스 4,096개, CPU 8개" (i18n), each as slice_limits reads it, the rest (I/O caps,
-    switches such as IOAccounting) left out."""
+    switches such as IOAccounting) left out; then TMP (the rules file's login_tmp)."""
     read = slice_limits(limits)
     said = {
         "memory_bytes": lambda n: tr("메모리 {size}").format(size=render.size(n)),
@@ -714,7 +789,10 @@ def login_limits(limits):
         "tasks": lambda n: tr("프로세스 {n:,}개").format(n=n),
         "cpus": lambda n: tr("CPU {n:g}개").format(n=n),
     }
-    return ", ".join(said[key](read[key]) for key, _ in LOGIN_LIMITS if key in read)
+    texts = [said[key](read[key]) for key, _ in LOGIN_LIMITS if key in read]
+    if tmp:
+        texts.append(f"{', '.join(LOGIN_TMP)} {_amounts(tmp['bytes'], tmp['files'])}")
+    return ", ".join(texts)
 
 
 def elsewhere(rule_id, limit, where):
@@ -800,6 +878,32 @@ def job_account(name, job_accounts):
     rules file's), any account where the site names none. An administrators' own account
     is no subject of what `qos` and `usage` tell a person."""
     return not job_accounts or name in job_accounts
+
+
+def _pieces(n):
+    return tr("{n:,}개").format(n=n)
+
+
+def _mebibytes(n):
+    return render.size(n * sizes.MiB)
+
+
+def running(user, cfg, jobs_data, load):
+    """What the caller's jobs hold now against each limit Slurm starts a person's jobs
+    within, a Part each (qos.person_limits): at one, their next job waits (QOSMax...PerUser,
+    AssocMaxJobsLimit), which is the limit at work and no risk. Off where there is none."""
+    from . import qos
+
+    parts = []
+    for limit in qos.person_limits(user, jobs_data, load, cfg):
+        figure = _mebibytes if limit["what"] == qos.WHAT["mem"] else _pieces
+        used = figure(limit["used"])
+        if limit["everyone"] is not None:
+            used = tr("{mine} (전체 {all})").format(mine=used, all=figure(limit["everyone"]))
+        full = (limit["used"] if limit["everyone"] is None else limit["everyone"]) >= limit["limit"]
+        parts.append(Part(f"{limit['where']} {tr(limit['what'])}", used, figure(limit["limit"]), "ok",
+                          tr("한도 도달: 다음 잡 대기") if full else ""))  # fmt: skip
+    return places("running-limits", parts) if parts else row("running-limits", "", "", "off")
 
 
 def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, job_accounts=()):
@@ -911,7 +1015,11 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     # to look.
     sample = login_sample(uid) if here and cfg.get("login") else None
     # The rules that read Slurm, each while its part is on: a cluster without Slurm asks none.
-    on = {"gpu-idle": bool(cfg.get("gpu_idle")), "queued-jobs": queued_on(cfg)}
+    on = {
+        "gpu-idle": bool(cfg.get("gpu_idle")),
+        "running-limits": queued_on(cfg),
+        "queued-jobs": queued_on(cfg),
+    }
     jobs, slurm_error = None, ""
     if any(on.values()):
         try:
@@ -933,6 +1041,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("login-leftovers", lambda: person_alert("login-leftovers", user, cfg, prom)),
         ("outbound-connections", lambda: person_alert("outbound-connections", user, cfg, prom)),
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
+        ("running-limits", lambda: running(user, cfg, jobs, load)),
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"), cfg.get("job_accounts", ()))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip
@@ -952,7 +1061,9 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     if here or not cfg.get("login"):
         last = login(user, cfg, uid, start=sample)
     else:
-        last = elsewhere("login-limits", login_limits(login_of(user, cfg)), tr("로그인 노드"))
+        last = elsewhere(
+            "login-limits", login_limits(login_of(user, cfg), cfg.get("login_tmp")), tr("로그인 노드")
+        )
     return [last if r is None else r for r in out]
 
 

@@ -1,0 +1,10 @@
+---
+dependencies: []
+
+galaxy_info:
+  namespace: deepops
+  role_name: local_tmp_defaults
+  author: DeepOps
+  description: The limit on each person in the hosts' temporary folders, named once
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

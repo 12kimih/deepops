@@ -22,6 +22,7 @@ from cluster_tools import (  # noqa: E402
     scratch_space,
     submit_holds,
     usage_report,
+    user_quota,
 )
 
 DOCS = "https://docs.example.org"
@@ -169,7 +170,8 @@ class Agreement(unittest.TestCase):
             entry["used"] = 7
             row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
             self.assertEqual(
-                (row.parts[0].mine, row.when), ("7B (2B 초과)", f"{disk_report.starts_text(entry)} 쓰기 거부")
+                (row.parts[0].mine, row.when),
+                ("7B, 파일 1개 (2B 초과)", f"{disk_report.starts_text(entry)} 쓰기 거부"),
             )
             entry["used"] = 5
             entry["used"] = 4.5  # past warn only: the state says where, the limit when it starts
@@ -190,11 +192,13 @@ class Agreement(unittest.TestCase):
             row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
         self.assertEqual([p.name for p in row.parts], ["nfs1:/home", "s1:/scratch"])
         self.assertEqual([p.state for p in row.parts], ["ok", "warn"])
-        self.assertEqual((row.state, row.mine), ("warn", "s1:/scratch 5B"))
+        self.assertEqual((row.state, row.mine), ("warn", "s1:/scratch 5B, 파일 1개"))
         lines = rules.lines([row])[0].splitlines()
         self.assertEqual(lines[0], "- **스토리지 한도**", "no mark before the rule's name")
-        self.assertEqual(lines[1], "  - nfs1:/home: 1B, 기준 10B")
-        self.assertTrue(lines[2].startswith("  - :large_orange_circle: s1:/scratch: 5B, 경고 수준"), lines[2])
+        self.assertEqual(lines[1], "  - nfs1:/home: 1B, 파일 1개, 기준 10B")
+        self.assertTrue(
+            lines[2].startswith("  - :large_orange_circle: s1:/scratch: 5B, 파일 1개, 경고 수준"), lines[2]
+        )
         self.assertTrue(lines[2].endswith(", 기준 5B"), lines[2])
         self.assertEqual(lines[3], "  - 자세히: `usage storage`")
         self.assertEqual(
@@ -498,11 +502,83 @@ class Agreement(unittest.TestCase):
             row = rules.login("kim", {"login": {"CPUQuota": "800%"}}, 1000, cgroup_root=root, start=start,
                               sleep=slept.append, clock=lambda: now[0], own=lambda: 5.5)  # fmt: skip
             self.assertEqual(slept, [], "the sample had run its second already")
-            self.assertIn("CPU 2.0/8", row.mine)
+            self.assertEqual([(p.name, p.mine, p.limit) for p in row.parts], [("CPU", "2.0", "8")])
             # Without a start it samples SAMPLE seconds from now.
             rules.login("kim", {"login": {"CPUQuota": "800%"}}, 1000, cgroup_root=root, sleep=slept.append,
                         clock=lambda: now[0], own=lambda: 5.5)  # fmt: skip
             self.assertEqual(slept, [1.0])
+
+    def test_login_shows_each_limit_by_itself_and_the_files_in_tmp(self):
+        """One text held memory, processes and CPU together, and the limit on /tmp was
+        nowhere: each limit is a part, the worst first in the row's own fields."""
+        cfg = {"login": {"MemoryMax": "100", "TasksMax": "100"},
+               "login_tmp": {"bytes": 50 << 30, "files": 1_000_000}}  # fmt: skip
+        held = user_quota.Held(50 << 30, 80_401, 50 << 30, 1_000_000)
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root, "user.slice", "user-1000.slice")
+            base.mkdir(parents=True)
+            for name, value in (("memory.current", "50"), ("memory.max", "100"), ("pids.current", "95"),
+                                ("pids.max", "100")):  # fmt: skip
+                (base / name).write_text(value)
+            row = rules.login("kim", cfg, 1000, cgroup_root=root, quota=lambda path, uid: held)
+            self.assertEqual(
+                [(p.name, p.mine, p.limit, p.state, p.when) for p in row.parts],
+                [("메모리", "50B", "100B", "ok", ""), ("프로세스", "95개", "100개", "warn", "한도 근접"),
+                 ("/tmp, /var/tmp", "50G, 파일 80,401개", "50G, 파일 100만 개", "act", "한도 도달: 쓰기 거부")],
+            )  # fmt: skip
+            self.assertEqual(row.state, "act")
+
+            def refused(path, uid):
+                raise PermissionError
+
+            row = rules.login("kim", cfg, 1000, cgroup_root=root, quota=refused)
+            self.assertEqual((row.parts[-1].state, row.state), ("elsewhere", "warn"), "another person's")
+
+            def none(path, uid):
+                raise OSError
+
+            self.assertEqual(len(rules.login("kim", cfg, 1000, cgroup_root=root, quota=none).parts), 2)
+        self.assertIn("/tmp, /var/tmp 50G, 파일 100만 개", rules.login_limits(cfg["login"], cfg["login_tmp"]))
+
+    def test_running_is_every_limit_a_persons_jobs_start_within(self):
+        """The CPUs, GPUs and jobs a person may hold at once were in `qos` as limits alone,
+        never beside what they hold now."""
+
+        def cap(n):
+            return {"set": True, "infinite": False, "number": n}
+
+        def qos(name, tres=(), jobs=None, total=()):
+            per = {"user": [dict(zip(("type", "name", "count"), t, strict=True)) for t in tres]}
+            limits = {"max": {"tres": {"per": per, "total": [dict(zip(("type", "name", "count"), t, strict=True)) for t in total]},
+                              "jobs": {"active_jobs": {"per": {"user": cap(jobs)}}} if jobs else {}}}  # fmt: skip
+            return {"name": name, "limits": limits, "priority": cap(1)}
+
+        data = {
+            "qos": {"qos": [qos("cpu", [("cpu", "", 256), ("mem", "", 2048)]), qos("high", jobs=3), qos("lab"),
+                            qos("gpu", [("license", "high", 1)])]},
+            "associations": {"associations": [
+                {"user": "kim", "account": "a", "qos": ["cpu", "high", "lab"], "max": {"jobs": {"active": cap(5)}}},
+                {"user": "lee", "account": "a", "qos": ["high"], "max": {}}]},
+            "partitions": {"partitions": [{"name": "g", "qos": {"assigned": "gpu", "allowed": ""}, "maximums": {}}]},
+        }  # fmt: skip
+        jobs = {"jobs": [
+            {"user_name": "kim", "account": "a", "qos": "cpu", "partition": "c", "job_state": ["RUNNING"],
+             "tres_alloc_str": "cpu=256,mem=1G,node=1"},
+            {"user_name": "kim", "account": "a", "qos": "lab", "partition": "g", "job_state": ["RUNNING"],
+             "tres_alloc_str": "cpu=8,gres/gpu=4,license/high=1"},
+            {"user_name": "lee", "account": "a", "qos": "high", "partition": "g", "job_state": ["RUNNING"],
+             "tres_alloc_str": "cpu=8,gres/gpu=4,license/high=1"}]}  # fmt: skip
+        cfg = {"qos_licenses": {"high": "high", "lab": "high"}}
+        row = rules.running("kim", cfg, jobs, data.__getitem__)
+        full = "한도 도달: 다음 잡 대기"
+        self.assertEqual(
+            {p.name: (p.mine, p.limit, p.when) for p in row.parts},
+            {"QoS cpu CPU": ("256개", "256개", full), "QoS cpu 메모리": ("1G", "2G", ""),
+             "QoS high 실행 잡": ("0개", "3개", ""), "QoS high, lab 실행 잡": ("1개", "1개", full),
+             "a 실행 잡": ("2개", "5개", "")},
+        )  # fmt: skip
+        self.assertEqual(row.state, "ok", "a full limit makes the next job wait, no risk")
+        self.assertEqual(rules.running("none", cfg, jobs, data.__getitem__).state, "off")
 
     def test_a_person_with_a_roles_limits_is_shown_their_own(self):
         cfg = {"login": {"CPUQuota": "800%"}, "login_people": {"boss": {"CPUQuota": "1600%"}}}

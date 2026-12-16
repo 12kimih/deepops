@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "roles" / "cluster_tools_lib" / "files"
 sys.path.insert(0, str(PACKAGE))
 
-from cluster_tools import disk_report, enforcement, i18n, person_alerts, rules, vocab  # noqa: E402
+from cluster_tools import disk_report, enforcement, i18n, person_alerts, qos, rules, vocab  # noqa: E402
 from cluster_tools.i18n import tr  # noqa: E402
 
 
@@ -53,6 +53,8 @@ def indirect():
         disk_report.RELEASED,
         enforcement.REPORT_ONLY,
         vocab.IO_SHARE,
+        *(w for w in qos.WHAT.values() if not w.isascii()),
+        qos.JOBS,
     }
 
 

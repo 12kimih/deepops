@@ -164,6 +164,76 @@ def account_limits(assoc_data, jobs_data, who, job_accounts=()):
     return sorted(out, key=lambda x: x["account"])
 
 
+def _tres_count(key, value):
+    """VALUE of the TRES KEY in a job's TRES string, in the unit a limit counts it in."""
+    return slurm.mem_mib(value) if key == "mem" else int(value)
+
+
+# What a limit a person meets counts, by its TRES (i18n): a GPU type and any other TRES go
+# by their own name.
+WHAT = {"cpu": "CPU", "mem": "메모리", "node": "노드", "gres/gpu": "GPU"}
+JOBS = "실행 잡"
+
+
+def person_limits(who, jobs_data, load, cfg):
+    """[{where, what, used, everyone, limit}]: every limit WHO's running jobs are held to,
+    with what those jobs hold of it now: each QoS's MaxTRESPerUser and MaxJobsPerUser and its
+    GPU quota (GrpTRES, shared: everyone, what all its jobs hold; None for a person's own),
+    the partitions' own QoS's and each account's MaxJobs. A license the submit filter puts on
+    a QoS's jobs (CFG's qos_licenses) is a count of those QoS's jobs together. LOAD reads
+    Slurm (slurm.load), JOBS_DATA its jobs."""
+    accounts = cfg.get("job_accounts", ())
+    model = build(load("qos"), load("associations"), jobs_data, who, True, True, False, cfg.get("qos_order", []),
+                  load("partitions"), None, accounts)  # fmt: skip
+    held = [j for j in (jobs_data or {}).get("jobs", [])
+            if j.get("user_name") == who and vocab.job_holds(j.get("job_state"))]  # fmt: skip
+    licensed = {}
+    for name, license_ in (cfg.get("qos_licenses") or {}).items():
+        licensed.setdefault(f"license/{license_}", []).append(name)
+    names = {r["name"] for r in model["qos"]}
+    out = []
+
+    def add(where, what, used, limit, everyone=None):
+        out.append({"where": where, "what": what, "used": used, "everyone": everyone, "limit": limit})
+
+    def tres(where, limits, jobs):
+        for key, limit in sorted(limits.items()):
+            used = sum(_tres_count(key, slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
+            if key.startswith("license/"):
+                group = [n for n in licensed.get(key, []) if n in names]
+                if group:
+                    add(f"QoS {', '.join(group)}", JOBS, used, limit)
+            else:
+                add(where, WHAT.get(key, key.removeprefix("gres/gpu:")), used, limit)
+
+    for r in model["qos"]:
+        jobs = [j for j in held if j.get("qos") == r["name"]]
+        tres(f"QoS {r['name']}", r["per_user"]["tres"], jobs)
+        if r["per_user"]["running_jobs"] is not None:
+            add(f"QoS {r['name']}", JOBS, len(jobs), r["per_user"]["running_jobs"])
+        for kind, quota in r["gpu"].items():
+            if quota["limit"] is not None:
+                key = "gres/gpu" if kind == ANY else f"gres/gpu:{kind}"
+                mine = sum(int(slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
+                add(
+                    f"QoS {r['name']}",
+                    WHAT["gres/gpu"] if kind == ANY else kind,
+                    mine,
+                    quota["limit"],
+                    quota["used"],
+                )
+    for entry in model["partition_qos"].values():
+        tres(
+            ", ".join(entry["partitions"]),
+            entry["per_user"],
+            [j for j in held if j.get("partition") in entry["partitions"]],
+        )
+    for a in model["accounts"]:
+        if a["running_limit"] is not None:
+            add(a["account"], JOBS, a["running"], a["running_limit"])
+    return out
+
+
 def _partition_qos(parts_data, show_all=False):
     """({QoS: [partitions that take it]}, {QoS: [partitions it is the QoS of]}, {partition:
     MaxTime minutes}) from scontrol's partitions: a partition without AllowQos takes every

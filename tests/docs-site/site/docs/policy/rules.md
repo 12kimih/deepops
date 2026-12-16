@@ -82,6 +82,13 @@
 
 확인: <!-- BEGIN GENERATED: rule:gpu-per-node:check --><!-- END GENERATED: rule:gpu-per-node:check -->
 
+## <!-- BEGIN GENERATED: rule:running-limits:title --><!-- END GENERATED: rule:running-limits:title --> { #running }
+
+<!-- BEGIN GENERATED: rule:running-limits -->
+<!-- END GENERATED: rule:running-limits -->
+
+확인: <!-- BEGIN GENERATED: rule:running-limits:check --><!-- END GENERATED: rule:running-limits:check -->
+
 ## <!-- BEGIN GENERATED: rule:queued-jobs:title --><!-- END GENERATED: rule:queued-jobs:title --> { #submit }
 
 <!-- BEGIN GENERATED: rule:queued-jobs -->

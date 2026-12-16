@@ -1,0 +1,12 @@
+---
+# The limit on each person in the hosts' own temporary folders (roles/local_tmp), named
+# once for the roles that read it: local_tmp sets it, and cluster_tools tells each person
+# where they stand (`usage`).
+
+# The most one person may hold there, /tmp, /var/tmp and their own instances together:
+# GiB and files; 0 for no limit. XFS's default user quota, one limit for every account but
+# root, set by local-tmp-limits.service at each boot: past it a write fails with "Disk
+# quota exceeded", and nobody fills the disk for the others. Only a filesystem mounted
+# with its quota on (from the boot after the first deploy) holds one.
+local_tmp_person_gib: 0
+local_tmp_person_files: 0

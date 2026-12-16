@@ -9,6 +9,7 @@ dependencies:
   - role: deploy_defaults  # the switches of the rules' enforcers, cluster_user_warn_fraction (usage)
   - role: slurm_usage_report_defaults  # the idle GPU and I/O thresholds (usage)
   - role: io_defaults  # io_fairness_models (the I/O rule's mounts)
+  - role: local_tmp_defaults  # the limit on a login node's temporary folders (usage)
   - role: scratch_space_defaults  # the scratch rule's root and periods
   - role: container_storage_gc_defaults  # the container image rule's period and fill level
   - role: people_defaults  # people, people_leave_grace_days (each person's membership end)

@@ -3,6 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: local_tmp}
   - role: deepops_paths  # deepops_image_build, deepops_containerized
+  - role: local_tmp_defaults  # local_tmp_person_gib, local_tmp_person_files
   - role: local_disk  # local_disk_devices, local_disk_uses
 
 galaxy_info:

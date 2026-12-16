@@ -609,6 +609,17 @@ def queued_rule(data):
     return f"{_queued_cap(cap)}\n"
 
 
+def running_rule(data):
+    """What one person's jobs may hold at once, by the limits of the QoS and the accounts
+    (Slurm's own: the figures are on the page of the QoS, and in `qos`)."""
+    if not rule(data, "running-limits")["active"]:
+        return ""
+    return (
+        f"한 사람이 동시에 실행하는 잡 수와 자원에는 QoS마다 한도가 있습니다. 한도는 {command(data, 'qos')}로 확인하세요. "
+        "한도에 도달하면 다음 잡은 실행 중인 잡이 끝날 때까지 **대기**합니다.\n"
+    )
+
+
 def _percent(fraction):
     """FRACTION as a percentage, to one decimal where it is not whole: 25%, 6.6%."""
     return f"{round(fraction * 100, 1):g}%"
@@ -926,6 +937,7 @@ def ports(data):
 # policy:gpus_per_node).
 RULE_SENTENCES = {
     "gpu-idle": idle_rule, "scratch-purge": scratch_rule, "ssh-rate": ssh_rate_rule, "queued-jobs": queued_rule,
+    "running-limits": running_rule,
     "io-heavy": io_rule, "outbound-connections": outbound_connections_rule,
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
     "container-cache": container_cache_rule,

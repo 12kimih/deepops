@@ -823,6 +823,20 @@ class RulesActive(unittest.TestCase):
             self.assertFalse(self.active(config)["disk"], "no one active is limited")
             self.assertTrue(all(isinstance(r["active"], bool) for r in sf.public(sf.facts(config))["rules"]))
 
+    def test_the_gpu_counts_rule_is_on_wherever_the_policy_says_them(self):
+        """A cluster that states its counts by partition alone had the rule off, so
+        `usage` never showed a job's GPUs on a node outside them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            found = {}
+            for text in ("{}", "{gpus_per_node: [4]}", "{gpus_per_node_by_partition: {a: [4], b: [4, 8]}}",
+                         "{gpus_per_node_by_qos: {lab: [1]}}"):  # fmt: skip
+                (config / "group_vars" / "slurm-cluster.yml").write_text(
+                    f"slurm_enable_monitoring: true\nslurm_job_submit_policy: {text}\n"
+                )
+                found[text] = self.active(config)["gpu-per-node"]
+        self.assertEqual(list(found.values()), [False, True, True, True], found)
+
     def test_a_rule_runs_where_the_inventory_has_hosts_for_it(self):
         """Standalone servers (playbooks/server-cluster.yml) run no jobs, so the rules
         about jobs are off there whatever the Slurm switches default to; what they

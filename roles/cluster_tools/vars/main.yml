@@ -114,6 +114,17 @@ _cluster_tools_enforcers:
   container_gc: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals) }}"
 # The nodes Slurm runs jobs on: none, and the rules about jobs are not this cluster's.
 _cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
+# The GPU counts per node a job is held to, wherever the policy says them: the cluster's, a
+# partition's own or a QoS's (the three roles/prometheus publishes for the alert).
+_cluster_tools_gpu_counts: >-
+  {{ (slurm_job_submit_policy.gpus_per_node | default([], true))
+     + ((slurm_job_submit_policy.gpus_per_node_by_partition | default({}, true)).values() | sum(start=[]))
+     + ((slurm_job_submit_policy.gpus_per_node_by_qos | default({}, true)).values() | sum(start=[])) }}
+# The limit each person has on a login node's own temporary folders (roles/local_tmp).
+_cluster_tools_login_tmp: >-
+  {{ {'bytes': local_tmp_person_gib | int * 1024 ** 3, 'files': local_tmp_person_files | int}
+     if deepops_component_registry | component_hosts(groups, 'local_tmp', deepops_component_removals) | length > 0
+        and (local_tmp_person_gib | int > 0 or local_tmp_person_files | int > 0) else {} }}
 _cluster_tools_usage_active:
   gpu-idle: "{{ _cluster_tools_enforcers.usage_report | length > 0 }}"
   disk: >-
@@ -142,7 +153,9 @@ _cluster_tools_usage_active:
            | map('string') | reject('in', ['off', 'False']) | list | length > 0 }}
   outbound-connections: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   # Judged on Slurm's allocation by an alert (rules/slurm.yml GpuJobPerNodeCount).
-  gpu-per-node: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_job_nodes | length > 0 and slurm_job_submit_policy.gpus_per_node | default([]) | length > 0 }}"
+  gpu-per-node: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_job_nodes | length > 0 and _cluster_tools_gpu_counts | length > 0 }}"
+  # Slurm's own limits, read from Slurm: with none set the rule says off by itself.
+  running-limits: "{{ _cluster_tools_job_nodes | length > 0 }}"
   queued-jobs: "{{ _cluster_tools_job_nodes | length > 0 }}"
   membership-end: true
 # Every part always there: an empty one is a rule the cluster does not run (off).
@@ -182,7 +195,10 @@ _cluster_tools_usage_cfg:
     {{ own if _cluster_tools_usage_active['login-limits'] else {} }}
   # Its thresholds come with its counts (cluster_tools.ssh_rate's metrics): on is all.
   ssh: "{{ {'on': true} if _cluster_tools_usage_active['ssh-rate'] else {} }}"
-  # Slurm's caps on queued jobs, read from Slurm itself: on is all.
+  login_tmp: "{{ _cluster_tools_login_tmp }}"
+  # Slurm's limits on running and queued jobs, read from Slurm itself: on is all. The QoS
+  # whose jobs carry a license count together against a limit on it.
+  qos_licenses: "{{ slurm_job_submit_policy.qos_licenses | default({}, true) if _cluster_tools_job_nodes | length > 0 else {} }}"
   queued: "{{ {'on': true} if _cluster_tools_usage_active['queued-jobs'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-

@@ -24,21 +24,25 @@ COMMAND = Command(
     usage="usage submit [OPTIONS]",
     machine="--json",
     notes=[JSON_NOTE],
-    summary_ko="새 잡 거부 여부와 이유: 제출 잡 한도, 제출 보류",
+    summary_ko="실행 자원 한도, 제출 잡 한도, 새 잡 거부 여부와 이유",
     judges=True,
 )
 
 
 def rows(user, cfg, prom, now, load=slurm.load):
-    """The queue, the disk hold and the membership end, in that order."""
+    """What runs and what is queued against Slurm's caps, the disk hold and the membership
+    end, in that order."""
     out = []
     if not rules.queued_on(cfg):  # no Slurm here: no cap to measure
-        out.append(rules.row("queued-jobs", "", "", "off"))
+        out += [rules.row(r, "", "", "off") for r in ("running-limits", "queued-jobs")]
     else:
         try:
-            out.append(rules.queued(user, load("jobs_detail"), load("associations"), qos_data=load("qos")))
+            jobs = load("jobs_detail")
+            out.append(rules.running(user, cfg, jobs, load))
+            out.append(rules.queued(user, jobs, load("associations"), rules.near(cfg), load("qos"),
+                                    cfg.get("job_accounts", ())))  # fmt: skip
         except slurm.Error as e:
-            out.append(rules.unknown("queued-jobs", str(e)))
+            out = [rules.unknown(r, str(e)) for r in ("running-limits", "queued-jobs")]
     disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", rules.NO_PROMETHEUS)
     if disk.state == "warn":  # past a warning level only: no hold, at any place
         disk = replace(disk, state="ok", parts=[replace(p, state="ok") for p in disk.parts])

@@ -372,6 +372,10 @@ terms:
     title_not:
       - 낼 수 있는 잡 수
     why: The cap counts queued and running jobs together, as a 한도.
+  - use: 실행 자원 한도
+    title_not:
+      - 동시 실행 한도
+    why: What a person's running jobs may hold at once (CPUs, GPUs, jobs), as a 한도.
   - use: 계정 종료
     title_not:
       - 구성원 기간

@@ -25,11 +25,3 @@
 # absent removes the entries; the directories go back to the root filesystem at the
 # next boot, the files on the disk stay there.
 local_tmp_state: present
-
-# The most one person may hold on that filesystem, /tmp, /var/tmp and their own instances
-# together: GiB and files; 0 for no limit. XFS's default user quota, one limit for every
-# account but root, set by local-tmp-limits.service at each boot: past it a write fails
-# with "Disk quota exceeded", and nobody fills the disk for the others. Only a filesystem
-# mounted with its quota on (from the boot after the first deploy) holds one.
-local_tmp_person_gib: 0
-local_tmp_person_files: 0

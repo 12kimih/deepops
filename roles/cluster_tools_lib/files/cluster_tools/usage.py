@@ -8,10 +8,11 @@ code, against the thresholds the cluster_tools role renders for this node).
                            cleaning, scratch files due to go (cluster_tools.disk_usage)
     usage io               your jobs' and logins' I/O, the node's share of the shared
                            storage, a notice due (cluster_tools.io_load)
-    usage submit           your queued jobs against the cap, and submit holds
+    usage submit           your running and queued jobs against the caps, and
+                           submit holds
                            (cluster_tools.submit_usage)
-    usage login-node       your CPU, memory and tasks on this login node against the
-                           per-person limits (cluster_tools.login_usage)
+    usage login-node       your CPU, memory, tasks and /tmp on this login node
+                           against the per-person limits (cluster_tools.login_usage)
 
 One dispatcher (cluster_tools.cli Group); each subcommand keeps its own domain's code,
 and every one shares --json (schema 1, JSON_NOTE), -u/--user and the exit status of a
@@ -103,7 +104,7 @@ COMMAND = Command(
     usage="usage [gpu|storage|io|submit|login-node] [OPTIONS]",
     machine="--json",
     notes=NOTES,
-    summary_ko="규칙별 내 현황 (경고, 한도, 취소)",
+    summary_ko="모든 규칙과 한도별 내 현황",
     judges=True,
 )
 

@@ -32,6 +32,8 @@ DATA = {
                     "ssh_rate_warn_sessions": 90}},
         {"id": "queued-jobs", "title": "제출 잡 한도", "action": "refuse", "check": "tool", "active": True,
          "anchor": "policy/rules/#submit", "values": {}},
+        {"id": "running-limits", "title": "실행 자원 한도", "action": "limit", "check": "tool", "active": True,
+         "anchor": "policy/rules/#running", "values": {}},
         {"id": "io-heavy", "title": "공유 스토리지 I/O 과다 점유", "action": "notice, cancel", "check": "tool", "active": True,
          "anchor": "policy/rules/#io",
          "values": {"slurm_usage_report_io_share": 0.25, "slurm_usage_report_io_minutes": 15,

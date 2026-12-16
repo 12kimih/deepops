@@ -629,6 +629,7 @@ def rules_active(config):
     for group in [None, *others]:
         s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
         s["_cluster_tools_job_nodes"] = env.from_string(role["_cluster_tools_job_nodes"]).render(s)
+        s["_cluster_tools_gpu_counts"] = env.from_string(role["_cluster_tools_gpu_counts"]).render(s)
         s["_cluster_tools_slice_limits"] = slice_limits(s, group == "slurm-login")
         s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)
                                          for name, value in role.get("_cluster_tools_enforcers", {}).items()}  # fmt: skip
