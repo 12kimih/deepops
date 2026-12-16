@@ -1,0 +1,43 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: job_examples
+    component_record_action: begin
+    component_record_items: "{{ job_examples_items }}"
+
+- name: Make the examples' directory
+  ansible.builtin.file:
+    path: "{{ job_examples_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Write the examples and their list
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ job_examples_dir }}/{{ item }}"
+    mode: "0644"
+  loop: "{{ ['README.md'] + job_examples_scripts | map(attribute='name') | list }}"
+
+# The directory is this role's whole: an example it no longer writes goes.
+- name: Find what is not one of them
+  find_present:
+    paths: ["{{ job_examples_dir }}"]
+    file_type: any
+    excludes: "{{ ['README.md'] + job_examples_scripts | map(attribute='name') | list }}"
+  register: job_examples_old
+
+- name: Remove it
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ job_examples_old.files | map(attribute='path') | list }}"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: job_examples
+    component_record_action: present
+    component_record_items: "{{ job_examples_items }}"

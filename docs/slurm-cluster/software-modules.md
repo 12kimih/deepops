@@ -7,6 +7,7 @@
     - [Usage](#usage)
   - [OpenHPC's development environment](#openhpcs-development-environment)
   - [Miniforge (conda and mamba)](#miniforge-conda-and-mamba)
+  - [Job examples](#job-examples)
 
 ## Introduction
 
@@ -263,3 +264,15 @@ shells and jobs have no `conda` and the venvs do not start. `miniforge_stand_ins
 environment made by this Miniforge, from its channels, at such a path: conda, Python of
 the minor the venvs were made with, and the packages scripts take from the base. Count who
 names a tree (`~/.bashrc`, `~/.zshrc`) before removing it.
+
+## Job examples
+
+`slurm_enable_job_examples: true` writes worked job scripts for users to copy into
+`/sw/examples` (`job_examples_dir`) on the first slurm-master (`roles/job_examples`,
+`playbooks/slurm-cluster/job-examples.yml`): a CPU job, an array, the smallest GPU job,
+PyTorch on one node and on two, a container, and a job that survives preemption. They are
+templates: the GPU type and the GPUs per node come from the cluster's submit policy
+(`slurm_job_submit_policy`), so every script is one the cluster takes. The login banner
+names the directory, and `validate_user_paths.py --tiers policy` asks Slurm about each
+script (`job_examples`). The directory is the role's whole: another file there goes at the
+next deploy.

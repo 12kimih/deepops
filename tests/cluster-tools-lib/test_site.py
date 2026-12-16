@@ -70,6 +70,7 @@ class SiteTests(unittest.TestCase):
                 "submit_policy",
                 "shared_root",
                 "folders_weighed",
+                "job_examples_dir",
                 "hosts",
                 "command_defaults",
                 "service_uids",

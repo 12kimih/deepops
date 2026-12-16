@@ -147,6 +147,9 @@ groups:
         labels: {component: ipmi_exporter, playbook: playbooks/slurm-cluster/prometheus-ipmi-exporter.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: job_examples, playbook: playbooks/slurm-cluster/job-examples.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: job_notice, playbook: playbooks/slurm-cluster/job-notice.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

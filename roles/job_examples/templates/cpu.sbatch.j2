@@ -1,0 +1,14 @@
+#!/bin/bash
+# The smallest job: some CPUs for a while. The #SBATCH lines are options of sbatch and
+# come before the first command.
+#SBATCH --job-name=cpu
+#SBATCH --cpus-per-task=4           # as many as the program uses; memory comes with them
+#SBATCH --time=00:10:00             # D-HH:MM:SS; the job ends at this limit, and a short one starts sooner
+#SBATCH --output=logs/%x-%j.out     # %x: the job's name, %j: its ID; make logs/ first
+
+set -euo pipefail                   # stop at the first error
+
+echo "job $SLURM_JOB_ID on $(hostname) with $SLURM_CPUS_PER_TASK CPUs"
+
+# Your program, told how many CPUs it has:
+# python preprocess.py --workers "$SLURM_CPUS_PER_TASK"

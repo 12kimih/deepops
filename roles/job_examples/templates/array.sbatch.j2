@@ -1,0 +1,16 @@
+#!/bin/bash
+# One script over many inputs: each task of the array is a job of its own.
+# scancel <JOBID> ends them all, scancel <JOBID>_3 one of them.
+#SBATCH --job-name=array
+#SBATCH --cpus-per-task=4
+#SBATCH --array=0-9%4               # tasks 0 to 9, at most 4 at a time: leave room for others
+#SBATCH --time=00:10:00             # of each task
+#SBATCH --output=logs/%x-%A_%a.out  # %A: the array's job ID, %a: the task
+
+set -euo pipefail
+
+echo "task $SLURM_ARRAY_TASK_ID of $SLURM_ARRAY_TASK_COUNT"
+
+# The task's own line of a list of inputs:
+# SAMPLE=$(sed -n "$((SLURM_ARRAY_TASK_ID + 1))p" samples.txt)
+# python process.py "$SAMPLE"

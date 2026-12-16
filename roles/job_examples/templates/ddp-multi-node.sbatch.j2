@@ -1,0 +1,24 @@
+#!/bin/bash
+# PyTorch DistributedDataParallel on two nodes, for when one node's GPUs are not enough.
+# The script itself runs on the first node only: srun starts one torchrun on each, and
+# torchrun a process for each GPU of its node.
+#SBATCH --job-name=ddp-multi-node
+#SBATCH --gres=gpu:{{ job_examples_gpu_type }}:{{ job_examples_training_gpus }}           # on each node
+#SBATCH --nodes=2
+#SBATCH --ntasks-per-node=1
+#SBATCH --time=12:00:00
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+export PYTHONUNBUFFERED=1
+
+# Where the processes meet: the job's first node, at a port of the job's own.
+MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
+MASTER_PORT=$((20000 + SLURM_JOB_ID % 10000))
+
+source ~/myproject/.venv/bin/activate
+srun torchrun \
+    --nnodes="$SLURM_JOB_NUM_NODES" --nproc_per_node="$SLURM_GPUS_ON_NODE" \
+    --rdzv_backend=c10d --rdzv_id="$SLURM_JOB_ID" \
+    --rdzv_endpoint="$MASTER_ADDR:$MASTER_PORT" \
+    train_ddp.py

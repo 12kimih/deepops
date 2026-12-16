@@ -154,6 +154,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `cuda_toolkit` | `nvidia_cuda_toolkit` | `server_enable_cuda_toolkit`, `slurm_install_cuda_toolkit` | the first `slurm-master`, `server-cluster` | `cuda_host_compiler` | with its switch |
 | `openhpc_software` | `openhpc_software` | `slurm_enable_openhpc_software` | the first `slurm-master` | `openhpc_repos` | with its switch |
 | `miniforge` | `miniforge` | `slurm_enable_miniforge` | the first `slurm-master` | - | with its switch |
+| `job_examples` | `job_examples` | `slurm_enable_job_examples` | the first `slurm-master` | - | with its switch |
 | `easybuild` | `easy-build` | `slurm_install_easybuild` | the first `slurm-master` | - | with its switch |
 | `enroot` | `enroot` | `server_enable_enroot`, `slurm_install_enroot` | `slurm-cluster`, `server-cluster` | `nvidia_container_toolkit` | with its switch |
 | `pyxis` | `pyxis` | `slurm_install_enroot`, `slurm_install_pyxis` | `slurm-cluster` | `enroot` | with its switch |

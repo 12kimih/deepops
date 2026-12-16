@@ -1,0 +1,13 @@
+#!/bin/bash
+# PyTorch DistributedDataParallel on one node: torchrun starts a process for each GPU.
+#SBATCH --job-name=ddp
+#SBATCH --gres=gpu:{{ job_examples_gpu_type }}:{{ job_examples_training_gpus }}
+#SBATCH --nodes=1
+#SBATCH --time=12:00:00
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+export PYTHONUNBUFFERED=1           # what is printed is in the log at once
+
+source ~/myproject/.venv/bin/activate
+torchrun --standalone --nproc_per_node="$SLURM_GPUS_ON_NODE" train_ddp.py

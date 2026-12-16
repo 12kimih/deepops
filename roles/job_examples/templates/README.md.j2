@@ -1,0 +1,17 @@
+# Job examples
+
+Copy one into your own directory, edit it and submit it there:
+
+    mkdir -p ~/jobs/logs && cd ~/jobs
+    cp {{ job_examples_dir }}/cpu.sbatch .
+    sbatch cpu.sbatch
+
+{% for script in job_examples_scripts %}
+- `{{ script.name }}`: {{ script.text }}
+{% endfor %}
+
+`sq` shows your jobs, and `sbatch --test-only <script>` asks whether one would be taken
+without submitting it.
+{% if cluster_info.docs_url | default('') | length > 0 %}
+The rules and the details are in the guide: {{ cluster_info.docs_url }}
+{% endif %}

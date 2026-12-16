@@ -1,0 +1,33 @@
+#!/bin/bash
+# A long job that goes on where it stopped. Preemption and the time limit both end a job
+# after a signal: the training saves a checkpoint then, and the job goes back to the
+# queue, where this same script runs again from its first line.
+#SBATCH --job-name=checkpoint
+#SBATCH --gres=gpu:{{ job_examples_gpu_type }}:{{ job_examples_gpus }}
+#SBATCH --time=12:00:00
+#SBATCH --requeue                   # may go back to the queue
+#SBATCH --open-mode=append          # the log goes on too
+#SBATCH --signal=B:USR1@300         # USR1 to this shell 300 seconds before the limit
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+
+CHECKPOINTS="{{ job_examples_checkpoint_root }}/$SLURM_JOB_NAME"
+mkdir -p "$CHECKPOINTS"
+
+on_signal() {
+    echo "signal received: saving, then back to the queue"
+    kill -USR1 "$PID" 2>/dev/null || true
+    wait "$PID" || true
+    scontrol requeue "$SLURM_JOB_ID" || true
+}
+trap on_signal USR1 TERM
+
+source ~/myproject/.venv/bin/activate
+echo "restarts so far: ${SLURM_RESTART_COUNT:-0}"
+
+# train.py saves now and then and on USR1, and starts from the newest checkpoint. In the
+# background with a wait, or the shell would not hear the signal before it ends.
+python train.py --checkpoints "$CHECKPOINTS" --resume auto &
+PID=$!
+wait "$PID"

@@ -1,0 +1,17 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: job_examples}
+  - role: deepops_paths  # job_examples_dir
+  - role: deploy_defaults  # slurm_enable_scratch_space, whether Enroot and Pyxis are installed
+  - role: scratch_space_defaults  # scratch_space_root
+  - role: slurm_paths  # slurm_job_submit_policy
+  - role: cluster_info_defaults  # cluster_info (the guide's address)
+
+galaxy_info:
+  namespace: deepops
+  role_name: job_examples
+  author: DeepOps
+  description: Worked job scripts for this cluster in the shared software tree (a component)
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

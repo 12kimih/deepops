@@ -1,0 +1,28 @@
+---
+# The GPUs per node the policy takes for job_examples_gpu_type: each of its partitions'
+# own rule, else the cluster's. A policy without one takes any count: one and four.
+_job_examples_counts: >-
+  {%- set policy = slurm_job_submit_policy -%}
+  {%- set by_partition = policy.gpus_per_node_by_partition | default({}, true) -%}
+  {%- set counts = [] -%}
+  {%- for name in (policy.gpu_partitions | default({}, true)).get(job_examples_gpu_type, []) -%}
+  {%-   set _ = counts.extend(by_partition.get(name) or policy.gpus_per_node | default([], true)) -%}
+  {%- endfor -%}
+  {{ counts | unique | sort or policy.gpus_per_node | default([], true) | sort or [1, 4] }}
+
+# Each script with what the list of them (README.md) says of it; the GPU ones where the
+# policy names a GPU type, the container one where Pyxis runs.
+_job_examples_gpu: "{{ job_examples_gpu_type | length > 0 }}"
+_job_examples_scripts:
+  - {name: cpu.sbatch, text: "the smallest job, and what each #SBATCH line does", when: true}
+  - {name: array.sbatch, text: "one script over many inputs, a few at a time", when: true}
+  - {name: gpu.sbatch, text: "the smallest GPU job", when: "{{ _job_examples_gpu }}"}
+  - {name: ddp.sbatch, text: "PyTorch on every GPU of one node", when: "{{ _job_examples_gpu }}"}
+  - {name: ddp-multi-node.sbatch, text: "PyTorch on two nodes", when: "{{ _job_examples_gpu }}"}
+  - {name: container.sbatch, text: "a container image in a job (Enroot and Pyxis)",
+     when: "{{ _job_examples_gpu and slurm_install_enroot | bool and slurm_install_pyxis | bool }}"}
+  - {name: checkpoint.sbatch, text: "a long job that survives preemption and its time limit", when: "{{ _job_examples_gpu }}"}
+job_examples_scripts: "{{ _job_examples_scripts | selectattr('when') | list }}"
+
+job_examples_items:
+  - "tree:{{ job_examples_dir }}"

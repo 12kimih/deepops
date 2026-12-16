@@ -156,6 +156,8 @@ sm_storage: ""
 sm_module_root: "{{ sm_prefix }}/modules"
 sm_module_path: "{{ sm_module_root }}/all"
 sm_software_path: "{{ sm_prefix }}/software"
+# The worked job scripts users copy from (roles/job_examples); the login banner names it.
+job_examples_dir: "{{ sm_prefix }}/examples"
 # Lmod's site property file ($LMOD_CONFIG_DIR/lmodrc.lua, merged with Lmod's own, as
 # https://lmod.readthedocs.io/en/latest/145_properties.html describes; roles/lmod writes
 # it on every host) and the properties deepops' modules mark themselves with

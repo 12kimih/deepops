@@ -1,0 +1,16 @@
+#!/bin/bash
+# The smallest GPU job. The partition, the CPUs and the memory come with the GPUs: name
+# only their type and number.
+#SBATCH --job-name=gpu
+#SBATCH --gres=gpu:{{ job_examples_gpu_type }}:{{ job_examples_gpus }}
+#SBATCH --time=00:10:00
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+
+echo "$SLURM_GPUS_ON_NODE GPUs and $SLURM_CPUS_ON_NODE CPUs on $(hostname)"
+nvidia-smi --query-gpu=index,name,memory.total --format=csv
+
+# Your program. Inside the job its GPUs are numbered from 0.
+# source ~/myproject/.venv/bin/activate
+# python train.py

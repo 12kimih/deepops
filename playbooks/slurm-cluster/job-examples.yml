@@ -1,0 +1,22 @@
+---
+# Worked job scripts for users to copy, written for this cluster's GPU types and submit
+# policy, in the shared software tree (roles/job_examples).
+#
+#   ansible-playbook -K playbooks/slurm-cluster/job-examples.yml
+#
+# Every host it runs on converges to deepops_components: present on the first
+# slurm-master while slurm_enable_job_examples is on (it owns the shared tree), absent
+# elsewhere.
+- name: Job examples in the shared software tree
+  hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: job_examples
+      job_examples_state: "{{ deepops_components.job_examples | component_phase(deepops_phase) }}"
+  environment: "{{ proxy_env }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

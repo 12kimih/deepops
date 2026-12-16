@@ -1,0 +1,16 @@
+{% set image = job_examples_image | regex_replace('^([^/]+)/', '\\1#') %}
+#!/bin/bash
+# A command inside a container image. The --container options belong to srun.
+#SBATCH --job-name=container
+#SBATCH --gres=gpu:{{ job_examples_gpu_type }}:{{ job_examples_gpus }}
+#SBATCH --time=01:00:00
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+
+# An image fetched once starts sooner the next time:
+#   enroot import -o ~/pytorch.sqsh docker://{{ image }}
+#   srun --container-image="$HOME/pytorch.sqsh" ...
+srun --container-image={{ image }} \
+    --container-mounts="$HOME:$HOME" --container-workdir="$PWD" \
+    python -c 'import torch; print(torch.__version__, torch.cuda.device_count(), "GPUs")'

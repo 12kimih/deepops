@@ -1254,6 +1254,26 @@ def policy_linger(ctx):
     return f"refused; this user lingers: {lingers or 'no'}"
 
 
+@step("job_examples", "policy")
+def job_examples(ctx):
+    """Slurm would take each script of the job examples (roles/job_examples) as it is
+    (sbatch --test-only: no job starts)."""
+    root = site.info().get("job_examples_dir")
+    if not root:
+        raise Skip("this cluster publishes no job examples")
+    scripts = sorted(Path(root).glob("*.sbatch"))
+    if not scripts:
+        raise Fail(f"no example in {root}")
+    refused = []
+    for script in scripts:
+        rc, out, err = ctx.run(["sbatch", "--test-only", str(script)], timeout=60)
+        if rc != 0:
+            refused.append(f"{script.name}: {last_line(err or out)}")
+    if refused:
+        raise Fail("; ".join(refused))
+    return f"{len(scripts)} scripts"
+
+
 # The services whose notices the user documentation describes (roles/slurm_usage_report).
 NOTICE_UNITS = "slurm-usage-report*.service"
 NOTICE_SENDER = "slurm-usage-report"

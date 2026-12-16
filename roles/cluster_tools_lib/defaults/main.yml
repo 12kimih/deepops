@@ -43,6 +43,8 @@ cluster_tools_lib_derived_info:
   # Where the shared space is on (roles/shared_space): set or empty, what the commands' help
   # may name of it (cluster_tools.cli FEATURES).
   shared_root: "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}"
+  # Where the job examples are: the user-path validator asks Slurm about each.
+  job_examples_dir: "{{ job_examples_dir if slurm_enable_job_examples | bool else '' }}"
   hosts: "{{ groups | machines }}"  # the inventory's order, every list of hosts alike (cluster_tools.site)
   command_defaults: "{{ cluster_tools_command_defaults }}"  # cluster_tools.cli
   service_uids: "{{ system_account_uids }}"  # cluster_tools.accounts: services, never people

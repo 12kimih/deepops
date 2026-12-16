@@ -730,6 +730,14 @@ nfs_mounts:
 # environment of this Miniforge with conda and the same Python minor:
 #miniforge_stand_ins: [{path: /opt/site/anaconda3, python: "3.12", packages: [numpy]}]  # example
 
+# Worked job scripts for users to copy, which ask for what slurm_job_submit_policy takes,
+# written by the first slurm-master into the shared tree (playbooks/slurm-cluster/
+# job-examples.yml); the login banner names the directory:
+#slurm_enable_job_examples: false
+#job_examples_dir: "{{ sm_prefix }}/examples"
+# Where the checkpoint script keeps its checkpoints, as the job's shell reads it:
+#job_examples_checkpoint_root: /data/$USER/checkpoints  # example
+
 ################################################################################
 # NVIDIA HPC SDK                                                               #
 ################################################################################

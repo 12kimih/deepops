@@ -419,6 +419,11 @@ deepops_component_registry:
     user: [module_avail, module_commands]
     rules:
       - {switch: "{{ slurm_enable_miniforge }}", group: slurm-master, first: true}
+  # The worked job scripts, written by the first controller into the shared software tree.
+  job_examples:
+    user: [job_examples]
+    rules:
+      - {switch: "{{ slurm_enable_job_examples }}", group: slurm-master, first: true}
   # EasyBuild, installed by the first controller into the shared software tree; what it
   # built is data.
   easybuild:

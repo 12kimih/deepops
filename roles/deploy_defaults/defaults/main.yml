@@ -58,6 +58,9 @@ slurm_enable_openhpc_software: false
 # conda and mamba from conda-forge's Miniforge as `module load miniforge`, in the shared
 # software tree by the first slurm-master (roles/miniforge)
 slurm_enable_miniforge: false
+# Worked job scripts for this cluster's GPU types and submit policy, for users to copy, in
+# the shared software tree by the first slurm-master (roles/job_examples)
+slurm_enable_job_examples: false
 slurm_enable_monitoring: true
 # Grafana for the people, over TLS at the address of roles/web_gateway_defaults (needs a
 # name and a certificate, roles/web_gateway)

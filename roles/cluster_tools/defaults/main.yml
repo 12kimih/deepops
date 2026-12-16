@@ -65,12 +65,15 @@ cluster_tools_motd_commands: >-
         if inventory_hostname in groups['slurm-cluster'] | default([]) else []) }}
 # The user docs (cluster_info.docs_url) and their page for AI coding agents, which every
 # cluster's docs have (scripts/docs), and the dashboards where Grafana has an address
-# people reach (grafana_root_url); then the site's own (cluster_tools_motd_site_links).
+# people reach (grafana_root_url), the job examples (roles/job_examples); then the site's
+# own (cluster_tools_motd_site_links).
 cluster_tools_motd_links: >-
   {{ ([{'name': 'guide', 'text': cluster_info.docs_url},
        {'name': 'AI agents', 'text': cluster_info.docs_url ~ 'policy/ai-agents/'}]
       if cluster_info.docs_url | default('') | length > 0 else [])
      + ([{'name': 'dashboard', 'text': grafana_root_url}] if grafana_root_url | default('') | length > 0 else [])
+     + ([{'name': job_examples_dir, 'text': 'job scripts to copy'}]
+        if slurm_enable_job_examples | bool and inventory_hostname in groups['slurm-cluster'] | default([]) else [])
      + cluster_tools_motd_site_links }}
 cluster_tools_motd_site_links: []
 
@@ -80,8 +83,8 @@ cluster_tools_motd_site_links: []
 cluster_tools_motd_flavour: mocha
 cluster_tools_motd_color: true
 
-# Directories published verbatim onto a shared filesystem -- worked examples, the
-# usage docs, anything users read or copy from. A list of {src, dest}. Set it on the
+# Directories published verbatim onto a shared filesystem -- anything users read or copy
+# from (the job examples are roles/job_examples'). A list of {src, dest}. Set it on the
 # ONE host that owns the share, so a single node writes it instead of every node
 # writing the same NFS path. Nothing is deleted from a destination: it also holds
 # files this role did not put there.

@@ -296,6 +296,11 @@
   tags:
     - slack-apps
 
+- name: Write the job examples
+  import_playbook: slurm-cluster/job-examples.yml
+  vars:
+    deepops_phase: install
+
 # Monitoring: present where the switch and group say; removed in the removal phase.
 - name: Install monitoring services | Install prometheus
   import_playbook: slurm-cluster/prometheus.yml
@@ -604,6 +609,11 @@
     deepops_phase: remove
   tags:
     - rolling-updates
+
+- name: Remove the job examples where they are no longer wanted
+  import_playbook: slurm-cluster/job-examples.yml
+  vars:
+    deepops_phase: remove
 
 - name: Remove Miniforge where it is no longer wanted
   import_playbook: slurm-cluster/miniforge.yml
