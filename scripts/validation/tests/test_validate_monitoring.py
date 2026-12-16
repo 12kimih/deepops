@@ -128,11 +128,13 @@ class Checks(unittest.TestCase):
             ("node_pressure_irq_stalled_seconds_total", "kernel"),
             ("node_interrupts_total", "off by choice"),
             ("slurm_backup_restore_test_status", "after the first run"),
+            ("maintenance_window_phase", "only while there is one"),
         ):
             self.assertNotIn(metric, detail["missing"])
             self.assertIn(metric, detail["absent_ok"][why])
         # The base hwmon series every board has, and the backups' configured times, count.
         self.assertIsNone(vm.absent_ok("node_hwmon_temp_celsius"))
+        self.assertIsNone(vm.absent_ok("maintenance_window_last_success_timestamp_seconds"))
         self.assertIsNone(vm.absent_ok("slurm_backup_restore_test_configured_timestamp_seconds"))
 
     def test_a_count_of_dpkgs_is_missed_only_where_a_host_reports_one(self):

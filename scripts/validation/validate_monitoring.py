@@ -101,6 +101,7 @@ ABSENT_OK = {
         r"|deepops_(maintenance_window_expected_timestamp_seconds|component_held_info|break_glass_expected_info)"
         r"|node_recovery_(status|last_cycle_timestamp_seconds)|node_user_policy_user_manager_allowed"
         r"|slack_dm_unlinked_total|tmpfiles_entries_since_seconds|egress_policy_user_rejected_packets"
+        r"|maintenance_window_(armed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
     ),
     "Prometheus' own": r"ALERTS|ALERTS_FOR_STATE",
 }
