@@ -35,6 +35,15 @@
     name: textfile_keep
     tasks_from: unprivileged
 
+- name: Boot with pressure stall information
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: kernel_args
+  vars:
+    host_baseline_kernel_args_owner: node-exporter
+    host_baseline_kernel_args: "{{ node_exporter_kernel_args }}"
+    host_baseline_kernel_args_reason: report pressure stall information (/proc/pressure)
+
 - name: Pull the image
   ansible.builtin.include_role:
     name: container_image

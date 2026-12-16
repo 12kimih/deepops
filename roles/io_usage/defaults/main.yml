@@ -10,5 +10,6 @@
 # deepops_components.
 io_usage_state: present
 
-# The cgroups whose I/O waits are reported (io.pressure), relative to the cgroup root.
+# The cgroups whose I/O waits are reported (io.pressure), relative to the cgroup root;
+# a kernel booted without pressure stall information has none (node_exporter_kernel_args).
 io_usage_slices: [system.slice, user.slice]

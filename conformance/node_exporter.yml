@@ -105,8 +105,14 @@ upstreams:
       - {url: https://github.com/firewalld/firewalld/blob/v1.3.4/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 1.3.4 (2.4.3's has the same source and service elements and examples)", read: 2026-12-10}
       - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.zone.xml, title: "firewalld.zone(5), firewalld 2.4.3 (Rocky Linux 10.3): target, source", read: 2026-12-10}
       - {url: https://github.com/firewalld/firewalld/blob/v1.3.4/doc/xml/firewalld.zone.xml, title: "firewalld.zone(5), firewalld 1.3.4 (Rocky Linux 9.9): target, source", read: 2026-12-10}
+      - {url: https://github.com/torvalds/linux/blob/v5.14/init/Kconfig, title: "Linux 5.14 init/Kconfig (PSI, PSI_DEFAULT_DISABLED: enabled through psi=1 on the kernel command line)", read: 2026-12-16}
       - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/config/services/prometheus-node-exporter.xml, title: "firewalld's prometheus-node-exporter service, 9100/tcp (the same in 1.3.4)", read: 2026-12-10}
     requirements:
+      - id: psi-on
+        text: 'PSI_DEFAULT_DISABLED: "If set, pressure stall information tracking will be disabled per default but can be enabled through passing psi=1 on the kernel commandline during boot." The RHEL family''s kernels are built with it (CONFIG_PSI_DEFAULT_DISABLED=y in /boot/config-*), so the pressure collector reads nothing there: the role boots its hosts with psi=1.'
+        source: https://github.com/torvalds/linux/blob/v5.14/init/Kconfig
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_kernel_args, "roles/prometheus-node-exporter/tasks/present.yml#Boot with pressure stall information"]
+        verdict: conforms
       - id: selinux-enforcing
         text: 'SELinux "Enforcing: Default mode for Rocky Linux", and "Disabling SELinux is done at your own risk! It is better to learn how SELinux works than to disable it systematically!": the role changes no SELinux mode, boolean, file context or label.'
         source: https://docs.rockylinux.org/guides/security/learning_selinux/

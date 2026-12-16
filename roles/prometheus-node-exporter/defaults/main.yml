@@ -3,6 +3,11 @@
 # deepops_components.
 node_exporter_state: present
 node_exporter_container: "quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7"
+# The kernel arguments the pressure collector needs (roles/host_baseline, kernel_args):
+# the RHEL family's kernels are built with pressure stall information off unless booted
+# with psi=1 (CONFIG_PSI_DEFAULT_DISABLED; conformance/node_exporter.yml), so
+# /proc/pressure and each cgroup's *.pressure (roles/io_usage) are missing until then.
+node_exporter_kernel_args: "{{ ['psi=1'] if ansible_facts.os_family == 'RedHat' else [] }}"
 # Collectors beyond the defaults: systemd feeds the failed-unit alert, processes the
 # PID and thread limits, tcpstat the hosts dashboard's TCP states, mountstats the bytes
 # each node reads from and writes to each NFS export (Prometheus keeps its per-mount

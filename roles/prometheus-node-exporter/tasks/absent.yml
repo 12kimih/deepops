@@ -6,3 +6,11 @@
     component_record_name: node_exporter
     component_record_action: absent
     component_record_items: "{{ node_exporter_items }}"
+
+- name: Take the pressure stall kernel argument off
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: kernel_args
+  vars:
+    host_baseline_kernel_args_owner: node-exporter
+    host_baseline_kernel_args: []
