@@ -209,6 +209,11 @@ def unit_overrides(owned, root="/etc/systemd/system"):
     return [labelled(p) for p in sorted(found)]
 
 
+# The copies a running service keeps of its own configuration, written anew as it changes
+# it: 389 Directory Server's dse.ldif.bak, in each instance's directory.
+SERVICE_COPIES = re.compile(r"/dirsrv/slapd-[^/]+/dse\.ldif\.bak")
+
+
 def prompt_copies(root="/etc"):
     found = []
     for top, _, names in os.walk(root):
@@ -216,6 +221,8 @@ def prompt_copies(root="/etc"):
             continue
         for name in names:
             match, path = PROMPT_COPY.fullmatch(name), os.path.join(top, name)
+            if SERVICE_COPIES.fullmatch(path[len(root.rstrip("/")) :]):
+                continue
             if match and (match.group("offer") or match.group("replaced") or not script_keeps(path)):
                 found.append(path)
     return sorted(found)
