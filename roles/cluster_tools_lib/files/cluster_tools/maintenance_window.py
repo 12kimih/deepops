@@ -1286,6 +1286,15 @@ class Run:
         )
         self.phase("held", why)
 
+    def keep_held(self):
+        """The end of a held window kept ahead of the clock, however long it is held: it
+        moved once, and a window held past hold_hours opened by itself with the work not
+        done (2026-12-16: seen twelve hours before). Nothing is said again; the alert
+        MaintenanceWindowHeld stands."""
+        now, hours = self.host.now(), self.cfg["hold_hours"] * 3600
+        if now >= self.end() - hours / 2:
+            self.extend(now + hours)
+
     def command(self):
         return " ".join(self.cfg.get("command") or ["maintenance-window", "CONFIG"])
 
@@ -1450,8 +1459,10 @@ class Run:
             return OK
         now, phase = self.host.now(), self.state["phase"]
         status = OK
-        if phase in ("done", "skipped", "held"):
+        if phase in ("done", "skipped"):
             pass
+        elif phase == "held":
+            self.keep_held()
         elif now < self.start:
             self.notify()
         elif phase == "idle" and now < self.end():

@@ -445,6 +445,22 @@ class TheRun(Base):
         self.assertEqual(Stop.carried, 1, "a work is never carried twice")
         self.assertEqual(again.state["phase"], "skipped")
 
+    def test_a_held_window_stays_closed_for_as_long_as_it_is_held(self):
+        """Its end moved once, a day out, and at that end the reservation let jobs in with
+        the administrators' work half done."""
+        Stop.fate = mw.Hold("tune2fs ended with 1")
+        self.started([{"kind": "stop"}])[0].tick_now()
+        self.w.t = mw.when("2026-12-09T13:00")
+        self.started([{"kind": "stop"}])[0].tick_now()
+        self.assertNotIn("EndTime=2026-12-10T13:00", " ".join(self.words()), "half a day is left")
+        for now, end in (("2026-12-09T14:00", "2026-12-10T14:00"), ("2026-12-12T09:00", "2026-12-13T09:00")):
+            self.w.t = mw.when(now)
+            again, chat = self.started([{"kind": "stop"}])
+            again.tick_now()
+            self.assertEqual(again.state["phase"], "held")
+            self.assertIn(f"scontrol update ReservationName=maintenance EndTime={end}", self.words())
+            self.assertEqual(chat.posts, [], "said once, when it was held")
+
     def test_a_run_a_reboot_interrupted_only_finishes(self):
         run, _ = self.started([{"kind": "stop"}])
         run.state.update(phase="running", prepared=True, carried=True)

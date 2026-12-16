@@ -128,7 +128,7 @@ A work that begins within ten minutes of the window's end, or after it (the work
 it ran long, or an administrator's `works` came late), first extends the window by
 `maintenance_window_extend_minutes` from then and says so. A run that cannot end well (a fault of
 the tool, logins not proven) holds: the window's end moves `maintenance_window_hold_hours`
-out, the administrators' group is mentioned in their channel, and `maintenance-window
+out, and again for as long as it is held, the administrators' group is mentioned in their channel, and `maintenance-window
 <config> works` finishes and opens once someone has seen to it.
 
 `maintenance_window_mode` is every enforcer's switch (`cluster_tools.enforcement`):
