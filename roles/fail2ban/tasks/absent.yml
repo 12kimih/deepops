@@ -1,5 +1,21 @@
 ---
-# Removing it lifts every ban.
+# The profile goes first, so no login runs a mark already removed. Removing it lifts
+# every ban.
+- name: Read whether the PAM profile is there
+  ansible.builtin.stat:
+    path: "{{ _fail2ban_profile_file }}"
+  register: fail2ban_profile_stat
+
+- name: Turn the PAM profile off
+  ansible.builtin.include_role:
+    name: pam_profile
+  vars:
+    pam_profile_name: "{{ _fail2ban_profile }}"
+    pam_profile_enabled: false
+    pam_profile_module: "{{ _fail2ban_authenticated }}"
+    pam_profile_stack: account
+  when: fail2ban_profile_stat.stat.exists
+
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

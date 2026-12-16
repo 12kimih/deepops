@@ -1,0 +1,6 @@
+Name: Mark the SSH logins whose credentials were accepted, for fail2ban (roles/fail2ban)
+Default: no
+Priority: 0
+Account-Type: Additional
+Account:
+	[default=ignore]	pam_exec.so quiet /bin/sh -c [test -x {{ _fail2ban_authenticated }} || exit 0; exec {{ _fail2ban_authenticated }} mark]

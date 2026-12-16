@@ -33,6 +33,12 @@ banaction = %(banaction_all)s
 {% if not fail2ban_sshd_count_auth_limit | bool %}
 # A connection that ran out of MaxAuthTries (an agent's many keys) is no failure either.
 {% endif %}
+# A login refused after its credentials were accepted (PAM's account stage: a limit,
+# pam_slurm_adopt, nologin) is no failure either: OpenSSH logs it "Failed password" too,
+# and PAM marked its process first ({{ _fail2ban_authenticated }}). fail2ban runs this
+# for each failure it finds, quoting the values (a value with a bracket becomes a shell
+# variable): exit 0 lets the failure go.
+ignorecommand = {{ _fail2ban_authenticated }} excused "<F-MLFID>" <time>
 ignoreregex = ^User \S+ (?:from )?\S+ not allowed because (?:not listed in AllowUsers|listed in DenyUsers|not in any group|a group is listed in DenyGroups|none of user.s groups are listed in AllowGroups)
 {% if not fail2ban_sshd_count_auth_limit | bool %}
               ^(?:error: )?maximum authentication attempts exceeded for

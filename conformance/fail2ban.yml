@@ -101,11 +101,11 @@ upstreams:
         text: 'The gateway''s log_format begins with $remote_addr, the connection''s address, and holds nothing a client chose before the request line; nginx escapes a quote there ("For default escaping, characters ... are escaped"). Grafana answers a refused password at POST /login with 401, an unknown login too, and a sign-in with 200.'
         source: "observed: Grafana 13.4.0 and nginx 1.24 (tests/grafana-sign-in, tests/web-gateway); https://nginx.org/en/docs/http/ngx_http_log_module.html"
         code: [roles/fail2ban/files/deepops-web.conf, roles/web_gateway/templates/deepops-web-gateway.conf.j2#log_format]
-      - id: rate-refusals
+      - id: account-refusal-lines
         kind: other
-        text: The SSH rate gate's refusals ("Access denied ... by PAM account configuration") match no line of filter.d/sshd.conf, so they never count toward a ban.
-        source: "observed: /etc/fail2ban/filter.d/sshd.conf, fail2ban 1.1.1-1~upstream2, Ubuntu 24.04"
-        code: [roles/fail2ban/templates/deepops.local.j2]
+        text: 'OpenSSH logs a login that PAM''s account stage refuses (the SSH rate gate, pam_slurm_adopt, pam_nologin) after its credentials were accepted as "Failed <method> for USER from ADDR", then "fatal: Access denied for user USER by PAM account configuration [preauth]" (auth2.c userauth_finish), both with the PID of the sshd process PAM runs in. The packaged sshd filter counts the first as a wrong password and matches the second with none of its lines; a <F-NOFAIL> line before a failure of the same connection lets it count still (filter.py _mergeFailure). fail2ban runs a jail''s ignorecommand for each failure it finds, its tags filled by replaceDynamicTags (a value with a bracket passed as a shell variable), and lets the failure go on exit 0, counts it on 1 (filter.py processLineAndAdd, _inIgnoreIPList). The account stage runs only once the credentials were accepted, and pam_exec runs its command as a child of the process that called PAM.'
+        source: "observed: an SSH rate refusal in the journal (OpenSSH 9.6p1, 2026-12-15) and fail2ban/server/filter.py, action.py and filter.d/sshd.conf, fail2ban 1.1.1-1~upstream2, Ubuntu 24.04"
+        code: [roles/fail2ban/templates/fail2ban-authenticated.j2, roles/fail2ban/templates/pam-profile.j2, "roles/fail2ban/templates/deepops.local.j2#ignorecommand", tests/fail2ban/test_authenticated.py, tests/fail2ban/test_pam.py]
     own_settings:
       fail2ban_web: deepops' own switch for the web gateway's jail (a site's policy whether failed logins there count toward the SSH ban); no fail2ban capability.
   - name: fail2ban (EPEL package)

@@ -1,0 +1,48 @@
+#!/bin/sh
+{{ ansible_managed | comment }}
+# A login sshd refuses after its credentials were accepted is no failure fail2ban counts.
+# Such a refusal comes from PAM's account stage (a limit like roles/ssh_rate's,
+# pam_slurm_adopt, pam_nologin, an expired account), and OpenSSH logs it as "Failed
+# <method> for USER from ADDR" before "Access denied ... by PAM account configuration"
+# (auth2.c userauth_finish), the line the sshd filter counts as a wrong password. PAM
+# reaches the account stage only after the credentials were accepted, so nothing was
+# guessed: counted, one person retrying (a client reconnecting in a loop) would ban the
+# address they share with others for good.
+#
+#   mark              run by pam_exec in the account stage (roles/fail2ban's PAM
+#                     profile): marks the sshd process that asks, before it logs the
+#                     refusal. Always succeeds: a fault here never refuses a login.
+#   excused ID TIME   the sshd jail's ignorecommand, run as fail2ban finds each failure:
+#                     ID is the failure's connection (<F-MLFID>, "host sshd[PID]: "),
+#                     TIME its log time (<time>). Exit 0 when that process was marked
+#                     within ten seconds before (fail2ban ignores the failure; the mark is
+#                     used up), 1 otherwise (it counts).
+# The marks are root's, on a tmpfs: no one else can make one, and they go with a reboot.
+dir={{ _fail2ban_authenticated_dir }}
+case "${1:-}" in
+mark)
+    [ "${PAM_SERVICE:-}" = sshd ] || exit 0
+    # pam_exec's child runs this, so the parent is the sshd process PAM runs in, the one
+    # whose PID the refusal's log line carries.
+    # touch, not ": >file": sh exits when a special built-in's redirection fails.
+    mkdir -p -m 0700 "$dir" 2>/dev/null
+    touch "$dir/$PPID" 2>/dev/null
+    find "$dir" -mindepth 1 -maxdepth 1 -type f -mmin +10 -delete 2>/dev/null
+    exit 0
+    ;;
+excused)
+    pid=$(printf '%s\n' "${2:-}" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p')
+    time=${3:-}
+    time=${time%%.*}
+    case $pid$time in '' | *[!0-9]*) exit 1 ;; esac
+    [ -n "$pid" ] && [ -n "$time" ] || exit 1
+    marked=$(stat -c %Y "$dir/$pid" 2>/dev/null) || exit 1
+    # The mark precedes the line by milliseconds; a second's slack for whole seconds.
+    age=$((time - marked))
+    [ "$age" -ge -1 ] && [ "$age" -le 10 ] || exit 1
+    rm -f "$dir/$pid"
+    exit 0
+    ;;
+esac
+echo "usage: $0 mark | excused ID TIME" >&2
+exit 2

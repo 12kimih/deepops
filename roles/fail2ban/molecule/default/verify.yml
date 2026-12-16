@@ -15,6 +15,14 @@
       register: fail2ban_dump
       changed_when: false
 
+    # The account stack sshd uses: Debian's common-account, the RHEL family's password-auth.
+    - name: Look for the mark of an accepted login in PAM's account stack
+      ansible.builtin.command:
+        argv: [grep, -qs, "^account.*fail2ban-authenticated mark", /etc/pam.d/common-account, /etc/pam.d/password-auth]
+      register: fail2ban_pam
+      changed_when: false
+      failed_when: false
+
     - name: Check the copy went and the site's settings apply to sshd
       ansible.builtin.assert:
         that:
@@ -28,4 +36,7 @@
           - fail2ban_dump.stdout is search("\\['set', 'sshd', 'addaction', 'nftables'\\]")
           - fail2ban_dump.stdout is not search("firewallcmd")
           - fail2ban_dump.stdout is not search("grep -[a-z]*P")
+          # A login refused after its credentials were accepted is no failure.
+          - fail2ban_dump.stdout is search("\\['set', 'sshd', 'ignorecommand', '/usr/local/libexec/fail2ban-authenticated excused")
+          - fail2ban_pam.rc == 0
         fail_msg: "{{ fail2ban_dump.stdout_lines | select('search', 'sshd') | list | join('\n') }}"

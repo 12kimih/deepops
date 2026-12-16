@@ -121,6 +121,38 @@
         access_time: preserve
         modification_time: preserve
 
+# The mark before the profile, the profile before the jail reads the marks: PAM runs the
+# mark at the first login after the profile is on.
+- name: Install the PAM writer and its modules
+  ansible.builtin.include_role:
+    name: pam_profile
+    tasks_from: prepare
+
+- name: Install the mark of an accepted login
+  ansible.builtin.template:
+    src: fail2ban-authenticated.j2
+    dest: "{{ _fail2ban_authenticated }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the PAM profile
+  ansible.builtin.template:
+    src: pam-profile.j2
+    dest: "{{ _fail2ban_profile_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Turn the PAM profile on
+  ansible.builtin.include_role:
+    name: pam_profile
+  vars:
+    pam_profile_name: "{{ _fail2ban_profile }}"
+    pam_profile_enabled: true
+    pam_profile_module: "{{ _fail2ban_authenticated }}"
+    pam_profile_stack: account
+
 # No restart: fail2ban reads a changed list by itself.
 - name: Write the declared ban list
   ansible.builtin.template:

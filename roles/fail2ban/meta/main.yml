@@ -9,6 +9,7 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: fail2ban}
+  - role: deepops_paths  # deepops_pam_configs_dir
   - role: network_defaults  # cluster_networks, never banned
   - role: web_gateway_defaults  # web_gateway_access_log, the web jail's
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)

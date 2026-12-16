@@ -49,7 +49,10 @@ a missing interpreter lets the login in. The PAM line runs the gate through `/bi
 only when it is there and executable, so a missing gate lets every login in too.
 pam_exec has no timeout of its own: the gate, the decision and its interpreter must be
 on local disk, and the role refuses to deploy when one is on NFS or another network
-filesystem. A refusal is logged (`journalctl -t ssh-rate`).
+filesystem. A refusal is logged (`journalctl -t ssh-rate`). fail2ban (`roles/fail2ban`)
+never counts one toward a ban: sshd logs it as "Failed password" too, but PAM's
+account stage, which runs only once the password or key was accepted, marked the
+login first, and the sshd jail lets a failure of a marked login go.
 
 What a refused person sees: sshd sends the message (`새 SSH 접속 차단: ...`,
 with the limit, when it opens again and the docs link) as the login banner and then
