@@ -462,6 +462,18 @@ def directory_entries(
     unknown = sorted(set(allow_empty or ()) - set(EMPTY_ALLOWED))
     if unknown:
         problems.append(f"allow_empty: not one of {', '.join(EMPTY_ALLOWED)}: {', '.join(unknown)}")
+    # A name in a DN matches without regard to case (cn and uid are caseIgnoreMatch, RFC 4519
+    # 2.3, 2.39), unlike a Linux name: a group GID 2000 called LAB and the own group of the
+    # person lab are one entry, which would hold whichever was written last.
+    by_dn = {}
+    for entry in entries:
+        by_dn.setdefault(entry["dn"].lower(), []).append(entry["dn"])
+    problems += [
+        f"{' and '.join(sorted(dns))}: one entry to a directory, which does not tell upper from"
+        " lower case: give one of them another name"
+        for dns in by_dn.values()
+        if len(set(dns)) > 1
+    ]
     if problems:
         raise AnsibleFilterError("the directory cannot be built:\n  " + "\n  ".join(problems))
     return {

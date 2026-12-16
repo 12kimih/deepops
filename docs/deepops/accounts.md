@@ -162,6 +162,12 @@ files to someone else's group. So the roster says each group exactly, and the ch
 A new person's UID, and a new project's GIDs, avoid every UID and every person's
 group (`taken_ids`).
 
+A directory does not tell upper from lower case in a name, and Linux does. A shared group
+`LAB` beside the person `lab` works in `/etc/group` and is one entry in LDAP, so the
+deploy refuses names that differ only in case. To rename a shared group the directory
+already has, rename its entry first (`ldapmodify`, `changetype: modrdn`), then
+`directory_groups`: its GID, and so the files it owns, stay the same.
+
 A deploy never renumbers an account or a group. `roles/local_accounts` stops when a
 local account or its group has another number than the roster's. The LDAP server does
 the same: before it changes anything, `ldap_tree` compares each person's `uidNumber` and

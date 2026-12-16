@@ -122,6 +122,12 @@ class Tree(unittest.TestCase):
         for part in ("a person's login", "bob's own group's", "below 1000", "carol", "nobody"):
             self.assertIn(part, text)
 
+    def test_names_a_directory_takes_for_one_stop_the_build(self):
+        # /etc/group held a lab's group and a person's own, alike but for their case: the
+        # directory kept one entry, and the person's own GID had no name (2026-12-16).
+        with self.assertRaisesRegex(Exception, "cn=ALICE,.* and cn=alice,.*upper from lower case"):
+            build(groups=[{"name": "ALICE", "gid": 4000, "members": []}])
+
     def test_the_server_refuses_binds_past_the_end_day(self):
         got = build(ends={"alice": 20849, "bob": "", "carol": 1})
         attrs = {
