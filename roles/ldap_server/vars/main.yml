@@ -64,6 +64,10 @@ _ldap_server_dirsrv_items:
   - file:/etc/systemd/system/slapd-backup.service
   - file:{{ ldap_server_backup_script }}
   - file:{{ ldap_server_dirsrv_inf }}
+  # What dscreate and the server write themselves: the instance's runtime directories and
+  # the copy the server keeps of its configuration at each start.
+  - edit:/etc/tmpfiles.d/dirsrv-{{ ldap_server_dirsrv_instance }}.conf
+  - edit:/etc/dirsrv/slapd-{{ ldap_server_dirsrv_instance }}/dse.ldif.bak
   - file:{{ ldap_server_tls_dir }}/server.crt
   - file:{{ ldap_server_tls_dir }}/server.key
   - file:{{ ldap_server_tls_dir }}/ca.pem

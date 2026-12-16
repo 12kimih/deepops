@@ -21,7 +21,7 @@
       change_shell:
         cmd: >-
           for p in {{ lmod_packaged_kept_paths | list | map('quote') | join(' ') }}; do
-            rpm -q --quiet "$p" && dnf -y -q --disableexcludes=main reinstall "$p";
+            rpm -q --quiet "$p" && dnf --comment={{ deepops_package_mark }}=lmod -y -q --disableexcludes=main reinstall "$p";
           done; true
         executable: /bin/bash
 

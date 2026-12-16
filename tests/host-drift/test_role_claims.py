@@ -40,7 +40,10 @@ RECORDED = [
     ("roles/login_shells/vars/main.yml", "map('regex_replace', '^', 'edit:')"),
     ("roles/cluster_sudoers/vars/main.yml", "'file:/etc/sudoers.d/' ~ cluster_sudoers_file"),
     ("roles/package_repos/tasks/ubuntu.yml", "edit:/etc/apt/sources.list.d/ubuntu.sources"),
-    ("roles/package_repos/tasks/cuda_claim.yml", "'edit:' ~ package_repos_cuda_source_file"),
+    (
+        "roles/package_repos/tasks/cuda_claim.yml",
+        "'edit:' ~ package_repos_cuda_files[ansible_facts.os_family]",
+    ),
     (
         "roles/package_repos/tasks/claim.yml",
         "'file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'",
@@ -192,11 +195,6 @@ UNRECORDED_WRITES = {
         "power_policy",
         "/etc/systemd/system/{{ item.dest }}",
     ): "_power_policy_units, mapped into power_policy_items",
-    (
-        "slurm",
-        "/etc/yum.repos.d/epel.repo",
-    ): "one setting in epel-release's own file (exclude=slurm*): claimed, the file would be the role's to "
-    "remove",
     ("slurm_backup", "/etc/systemd/system/slurm-backup@.service"): "slurm_backup_items names the unit file",
     (
         "slurm_usage_report",

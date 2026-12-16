@@ -197,7 +197,7 @@ upstreams:
         kind: config-path
         text: chronyd reads /etc/chrony.conf ("The compiled-in default location of the file is /etc/chrony.conf"), and the unit passes no -f.
         source: https://chrony-project.org/doc/4.8/chronyd.html
-        code: [roles/deepops_chrony/vars/redhat.yml#chrony_config_location]
+        code: [roles/deepops_chrony/vars/main.yml#chrony_config_location]
       - id: service
         kind: service
         text: The unit is chronyd.service, enabled by the distribution's preset (90-default.preset "enable chronyd.service"); Type=forking on 9, Type=notify with -n on 10.

@@ -3,6 +3,7 @@
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import bounds  # noqa: E402
 import in_tree  # noqa: E402
 
 _ww = in_tree.load("plugins/filter/warewulf.py")
@@ -274,6 +276,36 @@ class Profile(unittest.TestCase):
         self.assertNotIn("tags", profile)
         self.assertEqual(profile["comment"], "site")
         self.assertEqual(profile["ipxe template"], "x")
+
+
+class Overlays(unittest.TestCase):
+    """What the image's record claims of the overlays (tasks/image_overlay_claim.yml)."""
+
+    def test_a_set_gets_the_default_profiles_overlays_less_the_ones_it_takes_out(self):
+        default = {"system overlay": ["wwinit", "ssh.host_keys"], "runtime overlay": ["hosts"]}
+        nodes = {"system overlay": ["site", "~ssh.host_keys"], "runtime overlay": ["hosts", "ssh.host_keys"]}
+        self.assertEqual(
+            _ww.warewulf_profile_overlays([default, nodes]), ["wwinit", "site", "hosts", "ssh.host_keys"]
+        )
+        self.assertEqual(_ww.warewulf_profile_overlays([default, {}]), ["wwinit", "ssh.host_keys", "hosts"])
+
+    def test_their_files_are_named_as_the_node_has_them(self):
+        script = yaml.safe_load((ROOT / "roles/warewulf/vars/main.yml").read_text())[
+            "_warewulf_overlay_files"
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("dist/issue/rootfs/etc/issue.ww", "dist/both/rootfs/etc/dist", "site/both/rootfs/etc/site",
+                         "site/both/rootfs/warewulf/init.d/80-x"):  # fmt: skip
+                path = Path(tmp, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+
+            def files(*overlays):
+                return subprocess.run(["sh", "-c", script, "sh", f"{tmp}/site", f"{tmp}/dist", *overlays],
+                                      capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+
+            self.assertEqual(files("issue", "both").stdout.split(), ["/etc/issue", "/etc/site"])
+            self.assertNotEqual(files("issue", "gone").returncode, 0)
 
 
 class ImageChroot(unittest.TestCase):

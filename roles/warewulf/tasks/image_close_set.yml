@@ -12,6 +12,9 @@
       unbuilt: run the playbook again.
     quiet: true
 
+- name: Record what Warewulf's overlays write on the set's nodes
+  ansible.builtin.include_tasks: image_overlay_claim.yml
+
 - name: Ready the image for its boot
   ansible.builtin.include_tasks: image_boot.yml
 

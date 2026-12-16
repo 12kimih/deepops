@@ -44,7 +44,11 @@ host_drift_dnf_tools: []
 
 # A package's conffile its own service rewrites (a database shipped as a conffile): data,
 # never a hand change, each with its package and why.
-host_drift_data_conffiles: []
+host_drift_data_conffiles:
+  - {path: /var/lib/unbound/root.key, package: unbound-libs, reason: unbound-anchor updates the root trust anchor there}
+  - {path: /etc/firewalld/lockdown-whitelist.xml, package: firewalld, reason: firewalld writes the file back in its own order of elements}
+  - {path: /etc/selinux/targeted/contexts/files/file_contexts.subs, package: selinux-policy-targeted, reason: a software collection's package adds its tree's equivalence (semanage-fcontext(8) -e)}
+  - {path: /etc/selinux/targeted/contexts/files/file_contexts.local, package: selinux-policy-targeted, reason: semanage writes the local rules packages and roles add there}
 
 # What the site accepts as it is, each with why: [{item: PATTERN, reason: TEXT}],
 # optionally kind: (unowned_config, unit_overrides, prompt_copies, changed_conffiles,

@@ -1,0 +1,32 @@
+---
+# The files Warewulf writes on a node at each boot come from no package and no role that
+# runs there: the hand-change report (roles/host_drift) listed the distribution overlays'
+# units, /etc/issue and this role's own drop-ins as hand changes on every node. The
+# image's record claims them (edit: never removed), read from the overlays the set's
+# profile names in the registry; a site overlay shadows the distribution's whole.
+- name: Read the registry the nodes boot by
+  ansible.builtin.slurp:
+    src: "{{ warewulf_nodes_file }}"
+  register: warewulf_overlays_registry
+
+- name: List the files of the set's overlays
+  ansible.builtin.command:
+    argv: "{{ ['sh', '-c', _warewulf_overlay_files, 'sh', warewulf_overlay_dir, _warewulf_distribution_overlay_dir] + _overlays }}"
+  register: warewulf_overlays_files
+  changed_when: false
+  check_mode: false  # read-only
+  vars:
+    _profiles: "{{ (warewulf_overlays_registry.content | b64decode | from_yaml).nodeprofiles }}"
+    _overlays: "{{ [_profiles.default, _profiles[warewulf_set.key] | default({})] | warewulf_profile_overlays }}"
+
+- name: Record them in the image
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  tags: [always]
+  vars:
+    component_record_name: warewulf_overlays
+    component_record_path: "{{ _warewulf_image_rootfs }}{{ deepops_component_record }}"
+    component_record_items: "{{ warewulf_overlays_items }}"

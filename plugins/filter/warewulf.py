@@ -166,6 +166,23 @@ def warewulf_profile_fields(settings):
     return profile
 
 
+def warewulf_profile_overlays(profiles):
+    """The overlays a node of PROFILES (registry entries, the later over the earlier) gets,
+    system and runtime, each once: "~name" in a later profile takes an earlier one's out
+    (Warewulf, Profiles, Negation)."""
+    found = []
+    for kind in ("system overlay", "runtime overlay"):
+        names = [str(name) for profile in profiles for name in (profile or {}).get(kind) or []]
+        kept = []
+        for name in names:
+            if name.startswith("~"):
+                kept = [k for k in kept if k != name[1:]]
+            elif name not in kept:
+                kept.append(name)
+        found += [name for name in kept if name not in found]
+    return found
+
+
 def _node_set(host, hostvars, profile):
     """HOST's node set: its warewulf_node_set, else PROFILE (the role's own)."""
     name = str(hostvars[host].get("warewulf_node_set") or profile)
@@ -385,5 +402,6 @@ class FilterModule:
             "warewulf_nodes": warewulf_nodes,
             "warewulf_parents": warewulf_parents,
             "warewulf_profile_fields": warewulf_profile_fields,
+            "warewulf_profile_overlays": warewulf_profile_overlays,
             "warewulf_sets": warewulf_sets,
         }

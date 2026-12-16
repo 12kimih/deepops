@@ -1,8 +1,9 @@
 ---
-# What the component installs, for its record (roles/component_record): the package, its
-# own on Debian (its configuration goes with its purge). On the RHEL family it is the
-# OS's time service, not ours to remove.
-chrony_items: "{{ ['package:chrony'] if ansible_facts.os_family == 'Debian' else [] }}"
+# The package's own configuration file, which this role rewrites.
+chrony_config_location: "{{ '/etc/chrony/chrony.conf' if ansible_facts.os_family == 'Debian' else '/etc/chrony.conf' }}"
+# What the component installs, for its record (roles/component_record): that file, and on
+# Debian the package. On the RHEL family it is the OS's time service, not ours to remove.
+chrony_items: "{{ ['edit:' ~ chrony_config_location] + (['package:chrony'] if ansible_facts.os_family == 'Debian' else []) }}"
 
 # chronyd(8) reads the candidate (%s) on its standard input: Ubuntu's AppArmor profile
 # for chronyd lets it open none outside /etc/chrony, so not the copy a task checks.

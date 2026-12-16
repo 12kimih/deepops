@@ -279,6 +279,7 @@ _slurm_repo:
 # (logind.conf goes back to the package's line: tasks/shmfix.yml.)
 slurm_items: >-
   {{ ['file:/etc/logrotate.d/slurm']
+     + (['edit:/etc/yum.repos.d/epel.repo'] if ansible_facts.os_family == 'RedHat' else [])
      + (['file:' ~ _slurm_logind_dropin] if (is_compute or _slurm_is_login) and slurm_fix_shm | bool else [])
      + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf', 'file:' ~ _slurm_db_dropin] if is_dbd_host else []) }}
 # The accounting database's server settings (defaults/main.yml slurm_db_buffer_pool_percent):

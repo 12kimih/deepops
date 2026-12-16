@@ -35,9 +35,6 @@
       vars:
         package_repos_index_uris: ["{{ package_repos_cuda_url }}"]
 
-    - name: Record the CUDA repository's source
-      ansible.builtin.include_tasks: cuda_claim.yml
-
     # Also when apt lacks the index: an earlier run's update failed.
     - name: Read the CUDA repository index
       ansible.builtin.apt:
@@ -72,6 +69,9 @@
     gpgcheck: true
   register: package_repos_cuda_yum
   when: ansible_facts.os_family == 'RedHat'
+
+- name: Record the CUDA repository's source
+  ansible.builtin.include_tasks: cuda_claim.yml
 
 # As tasks/repo.yml notes its repositories: under --check the repository is neither
 # written nor indexed, so an install from it (repo_package) is previewed as the change it

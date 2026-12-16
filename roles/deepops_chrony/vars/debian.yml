@@ -1,6 +1,5 @@
 ---
 chrony_service_name: chrony
-chrony_config_location: /etc/chrony/chrony.conf
 chrony_config_driftfile: /var/lib/chrony/chrony.drift
 # The package's drop-in directories (its chrony.conf on Ubuntu 24.04): kept, so a file a
 # site or another package puts there still takes effect.

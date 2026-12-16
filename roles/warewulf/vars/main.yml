@@ -272,6 +272,19 @@ _warewulf_sets: "{{ hostvars | warewulf_sets(groups | machines('warewulf-node'),
 # A set's profile fields warewulf_node_sets may replace.
 _warewulf_set_fields: [netdev, netmask, gateway, dns_servers, network_devices, extra, ipxe_menu_entry]
 
+# What the overlays of a node set write on its nodes (tasks/image_overlay_claim.yml): each
+# file of each overlay ($3...), the site's ($1) before the distribution's ($2) of the same
+# name, as the node gets it: a template without its .ww.
+_warewulf_distribution_overlay_dir: /usr/share/warewulf/overlays
+_warewulf_overlay_files: >-
+  site=$1 dist=$2; shift 2;
+  files=$(for o; do
+  d=$site/$o/rootfs; [ -d "$d" ] || d=$dist/$o/rootfs; [ -d "$d" ] || { echo "no overlay $o" >&2; exit 1; };
+  (cd "$d" && find . ! -type d ! -path './warewulf/*') || exit 1;
+  done) || exit 1;
+  printf '%s\n' "$files" | sed 's/^[.]//; s/[.]ww$//' | sort -u
+warewulf_overlays_items: "{{ warewulf_overlays_files.stdout_lines | map('regex_replace', '^', 'edit:') | list }}"
+
 # What this component installs, for its record (roles/component_record). The images and
 # the overlay images Warewulf builds are data: never items.
 warewulf_items: >-
@@ -283,5 +296,6 @@ warewulf_items: >-
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay]
      + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else [])
+     + (['edit:/etc/dhcp/dhcpd.conf'] if _warewulf_platform.dhcp_service | default('') == 'dhcpd' else [])
      + (_warewulf_rebuild_unit_files | map(attribute='name') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
         if warewulf_syncuser_rebuild | bool else []) }}

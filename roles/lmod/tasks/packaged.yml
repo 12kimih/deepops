@@ -62,8 +62,8 @@
 - name: Install it again under the macros
   change_shell:
     cmd: >-
-      dnf -y -q --disableexcludes=main reinstall {{ _lmod_kept | map('quote') | join(' ') }}
-      || dnf -y -q --disableexcludes=main upgrade {{ _lmod_kept | map('quote') | join(' ') }}
+      dnf --comment={{ deepops_package_mark }}=lmod -y -q --disableexcludes=main reinstall {{ _lmod_kept | map('quote') | join(' ') }}
+      || dnf --comment={{ deepops_package_mark }}=lmod -y -q --disableexcludes=main upgrade {{ _lmod_kept | map('quote') | join(' ') }}
     executable: /bin/bash
   when:
     - _lmod_kept | length > 0
