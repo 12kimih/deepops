@@ -341,13 +341,17 @@ def size(nbytes):
 
 
 def count(n, unit="개"):
-    """N of UNIT as Korean writes a count, as the user docs write it too (their count): a
-    round figure in 만, spaced from its unit (5,000만 개, 25만 개), any other with commas
-    (244,140개)."""
+    """N of UNIT as Korean writes a count, in the user docs too (scripts/docs/site/blocks.py):
+    a round figure in 억 and 만, spaced from its unit (1억 5,000만 개, 25만 개), any other with
+    commas (244,140개)."""
     n = int(round(n))
     if i18n.current() == i18n.EN_LANG:  # English counts with commas and no counter word
         return f"{n:,}"
-    return f"{n // 10000:,}만 {unit}" if n >= 10000 and n % 10000 == 0 else f"{n:,}{unit}"
+    if n < 10_000 or n % 10_000:
+        return f"{n:,}{unit}"
+    hundred_millions, ten_thousands = divmod(n // 10_000, 10_000)
+    parts = ((hundred_millions, "억"), (ten_thousands, "만"))
+    return " ".join([f"{figure:,}{word}" for figure, word in parts if figure] + [unit])
 
 
 def files(n):

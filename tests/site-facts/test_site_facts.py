@@ -1009,6 +1009,11 @@ class LoginLimits(unittest.TestCase):
             want = {"cpus": 16, "memory_gib": 32, "tasks": 4096, "private_dirs": ["/tmp", "/var/tmp"]}
             self.assertEqual(every["login"], want)
             self.assertEqual(sf.public(every)["login"], want)
+            (config / "group_vars" / "slurm-cluster.yml").write_text(
+                "slurm_enable_login_private_dirs: true\nlogin_private_dirs_activation: window\n"
+            )
+            every = sf.facts(config)
+            self.assertEqual(sf.public(every)["login"], {**want, "private_dirs_window": True})
 
     def test_what_one_person_may_hold_in_the_temporary_folders(self):
         """roles/local_tmp's limit, the login nodes' own over the cluster's; a 0 is none."""

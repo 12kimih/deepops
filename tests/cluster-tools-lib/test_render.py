@@ -59,8 +59,23 @@ class SizeTests(unittest.TestCase):
 class CountTests(unittest.TestCase):
     def test_a_round_count_in_man_and_any_other_with_commas(self):
         """2026-12-09: one notice said 파일 5,000만 개 and 244,140개; the bot 50,000,000개."""
-        got = [render.count(n) for n in (0, 9999, 10000, 250000, 244140, 50000000, 12345.6)]
-        self.assertEqual(got, ["0개", "9,999개", "1만 개", "25만 개", "244,140개", "5,000만 개", "12,346개"])
+        got = [
+            render.count(n) for n in (0, 9999, 10000, 250000, 244140, 50000000, 12345.6, 100000000, 150000000)
+        ]
+        self.assertEqual(
+            got,
+            [
+                "0개",
+                "9,999개",
+                "1만 개",
+                "25만 개",
+                "244,140개",
+                "5,000만 개",
+                "12,346개",
+                "1억 개",
+                "1억 5,000만 개",
+            ],
+        )
         self.assertEqual(render.files(25000000), "파일 2,500만 개")
 
 

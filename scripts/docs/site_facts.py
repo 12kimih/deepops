@@ -220,7 +220,7 @@ PUBLIC = {
         "max_cpus_per_gpu",
         *SUBMIT_RULES,
     },
-    "login": {"cpus", "memory_gib", "tasks", "by_role", "private_dirs", "tmp"},
+    "login": {"cpus", "memory_gib", "tasks", "by_role", "private_dirs", "private_dirs_window", "tmp"},
     "services": {
         "dashboard",
         "dashboard_login",
@@ -1206,12 +1206,13 @@ def slice_limits(values, login):
 
 
 def login_limits(config, settings_):
-    """{cpus, memory_gib, tasks, by_role, private_dirs, tmp}: the user-.slice limits the
-    login nodes give everyone (deepops' cluster_tools_user_slice_limits_defaults under the
+    """{cpus, memory_gib, tasks, by_role, private_dirs, private_dirs_window, tmp}: the user-.slice
+    limits the login nodes give everyone (deepops' cluster_tools_user_slice_limits_defaults under the
     site's cluster_tools_user_slice_limits, slurm-login's group_vars over the others, a
     null dropping a key, as roles/cluster_tools takes them), those a role's holders get
     instead ({role: {cpus, ...}}, no names), the directories each login has its own of
-    (roles/login_private_dirs), and what one person may hold in /tmp and /var/tmp together
+    (roles/login_private_dirs; private_dirs_window: from the maintenance window that turns
+    them on), and what one person may hold in /tmp and /var/tmp together
     ({gib, files}, roles/local_tmp; a 0 is no limit)."""
     own = site_vars(config, "group_vars", "slurm-login")
 
@@ -1224,6 +1225,8 @@ def login_limits(config, settings_):
         out["by_role"] = {r: lim for r, lim in sorted(by_role.items()) if lim}
     if settings_.get("slurm_enable_login_private_dirs"):
         out["private_dirs"] = settings_.get("login_private_dirs_paths")
+        if settings_.get("login_private_dirs_activation") == "window":
+            out["private_dirs_window"] = True
     tmp = {
         key: int(setting(name))
         for key, name in (("gib", "local_tmp_person_gib"), ("files", "local_tmp_person_files"))

@@ -103,7 +103,7 @@ KO = """# {repo}
 
 ## 미리 보기
 
-저장소를 클론한 디렉터리에서 실행합니다.
+저장소를 클론한 디렉터리에서 실행하세요.
 
 ```bash
 uv sync
@@ -112,7 +112,7 @@ uv run zensical serve
 
 ## 글쓰기
 
-모든 페이지는 클러스터 사용 가이드 공통 [작성 규칙]({deepops}/blob/main/docs/deepops/docs-site-writing.md)을 따릅니다. 검사 도구는 한 번만 설치하면 커밋할 때마다 자동으로 실행됩니다.
+페이지는 모든 클러스터 사용 가이드에 똑같이 적용하는 [작성 규칙]({deepops}/blob/main/docs/deepops/docs-site-writing.md)에 맞춰 씁니다. 검사 도구는 한 번만 설치해 두면 커밋할 때마다 자동으로 실행됩니다.
 
 ```bash
 uv run pre-commit install
@@ -120,7 +120,7 @@ git config --add deepops.sensitivePatterns <sensitive-patterns>  # 관리자만
 uv run pre-commit run --all-files
 ```
 
-수치와 한도는 직접 쓰지 않습니다. 클러스터 설정에서 값을 바꾼 뒤, 그 설정이 있는 DeepOps 체크아웃에서 다시 생성합니다.
+수치와 한도는 페이지에 직접 쓰지 않습니다. 클러스터 설정에서 값을 바꾼 뒤, 그 설정이 있는 DeepOps 체크아웃에서 아래 명령으로 다시 생성하세요.
 
 ```bash
 uv run scripts/docs/site_facts.py --public <path to {repo}>/data/site.json
