@@ -213,6 +213,16 @@ class NodesAndJobs(unittest.TestCase):
             ["node n1: IDLE -> DRAIN+IDLE+INVALID_REG (gres/gpu count reported lower)"],
         )
 
+    def test_a_node_whose_own_lines_change_is_judged_after_it_fetched_them(self):
+        # Until it fetches the files it registers its old GRES, which the new ones call
+        # invalid (2026-12-17: typing a server's GPUs drained all five and was put back).
+        after = snapshot(
+            nodes=[node(state=("IDLE", "DRAIN", "INVALID_REG"), reason="gres/gpu:a40 count too low")]
+        )
+        self.assertEqual(se.unwell(snapshot(), after, pending=["n1"]), [])
+        self.assertEqual(se.in_service(snapshot(), ["n1", "gone"]), ["n1"])
+        self.assertEqual(se.in_service(snapshot(nodes=[node(state=("IDLE", "DRAIN"))]), ["n1"]), [])
+
     def test_a_node_already_out_is_the_operators(self):
         before = snapshot(nodes=[node(state=("DOWN", "DRAIN"))])
         self.assertEqual(
@@ -453,6 +463,7 @@ esac
                 "accepted": [],
                 "settle": 0,
                 "calm": 0,
+                "pending": [],
                 **params,
             }
         )
@@ -493,6 +504,13 @@ esac
         before = self.before()
         self.say(nodes=[node(state=("IDLE", "DRAIN", "INVALID_REG"), reason="Low RealMemory")])
         self.assertIn("node n1: IDLE -> DRAIN+IDLE+INVALID_REG (Low RealMemory)", str(self.verify(before)))
+
+    def test_a_node_whose_own_lines_change_is_returned_for_the_role_to_resume(self):
+        before = self.before()
+        self.say(nodes=[node(state=("IDLE", "DRAIN", "INVALID_REG"), reason="gres/gpu:a40 count too low")])
+        ended = self.verify(before, pending=["n1"])
+        self.assertIsInstance(ended, Done)
+        self.assertEqual(ended.args[0]["pending"], ["n1"])
 
     def test_a_job_gone_is_asked_of_the_accounting_database(self):
         before = self.before()

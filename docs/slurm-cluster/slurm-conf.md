@@ -227,6 +227,12 @@ controller is therefore held to what the change says, in this order:
    by its line); a node that was in service must still be; a job it knew must still be
    known or have ended in the accounting database. It must stay so for 15 seconds within
    `slurm_conf_settle` (120): a node's registration is what places it out of service.
+   A node whose own fields or gres.conf lines the files change (an accepted change)
+   registers what it had until it fetches the files, and slurmctld drains it for that
+   (`INVALID_REG`): it is judged after the nodes fetched them. One that was in service
+   is waited for until it registers as configured and is then returned to service
+   (`tasks/nodes_reregistered.yml`); one that does not within the settle time fails the
+   run. The same is done for it when the previous files come back.
 5. **On any failure the previous files come back** (`tasks/controller_restart.yml`),
    slurmctld is restarted on them, the nodes fetch them again if they had fetched the
    new ones, and the run fails with what was found and slurmctld's journal. A

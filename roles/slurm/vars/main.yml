@@ -140,6 +140,12 @@ _slurm_task_shell_source:
 # The controller's files slurmctld reads or serves (configless) that a run may rewrite:
 # kept before it does, put back when slurmctld refuses them (tasks/controller_restart.yml).
 slurm_controller_conf_files: [slurm.conf, job_submit.lua, cgroup.conf, gres.conf, mpi.conf, namespace.yaml, plugstack.conf]
+# The nodes whose own registered fields or GRES lines the files change ("node X", "line X
+# ..." in slurm_conf_diff): until they fetch the files they register as before, which the
+# new files call invalid (tasks/controller_restart.yml, nodes_reregistered.yml).
+_slurm_reregistering: >-
+  {{ slurm_conf_declared | default([]) | rejectattr('same', 'defined') | map(attribute='where')
+     | select('match', '^(node|line) ') | map('split', ' ') | map(attribute=1) | unique | list }}
 
 # What the role works out for its config files from the inventory and its other settings
 # (defaults/main.yml renders the rest): no site setting overrides these. An empty value

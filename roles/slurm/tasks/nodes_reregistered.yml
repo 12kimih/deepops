@@ -1,0 +1,33 @@
+---
+# The nodes whose own registered fields or GRES lines this change makes
+# (_slurm_reregistering) registered with what they had until they fetched the files, which
+# the new files call invalid: slurmctld drained them for it (INVALID_REG) and keeps the
+# drain once they register as configured. Each that was in service before the change is
+# waited for until it registers as configured, then returned to service; one that does
+# not within the settle time is left drained, and the verify that follows says why. A
+# node out of service before stays the operator's.
+- name: Wait for the nodes whose own lines changed to register as configured
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/bin/scontrol", --json, show, node, "{{ item }}"]
+  register: slurm_reregistered
+  until: >-
+    slurm_reregistered.rc == 0
+    and 'INVALID_REG' not in ((slurm_reregistered.stdout | from_json).nodes | first).state
+  retries: "{{ (slurm_conf_settle | int / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  loop: "{{ _slurm_reregistering_in_service }}"
+
+- name: Return to service the nodes drained only while they registered
+  change_command:
+    argv: ["{{ slurm_install_prefix }}/bin/scontrol", update, "nodename={{ item.item }}", state=resume]
+  loop: "{{ slurm_reregistered.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - item.rc == 0
+    - item.stdout | length > 0
+    - "'INVALID_REG' not in ((item.stdout | from_json).nodes | first).state"
+    - "'DRAIN' in ((item.stdout | from_json).nodes | first).state"

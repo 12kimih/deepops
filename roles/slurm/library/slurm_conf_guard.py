@@ -30,6 +30,7 @@ options:
   state: {description: snapshot, verify or accounting., type: str, required: true, choices: [snapshot, verify, accounting]}
   before: {description: "C(effective) of the snapshot (verify, accounting).", type: dict, default: {}}
   declared: {description: "The files' differences, C(slurm_conf_diff) entries (verify).", type: list, elements: dict, default: []}
+  pending: {description: "Nodes not judged in or out of service (verify): those whose own lines the files change, before they fetch the files.", type: list, elements: str, default: []}
   accepted: {description: "Listed settings (C(scontrol show config) keys) allowed to differ unexplained (verify).", type: list, elements: str, default: []}
   settle: {description: Seconds within which what slurmctld or slurmdbd holds must come to be as the files say (verify, accounting)., type: int, default: 120}
   calm: {description: Seconds it must stay so before the change passes (verify)., type: int, default: 15}
@@ -115,7 +116,7 @@ def lost(module, jobs):
 def problems(module, before, after):
     return (
         slurm_effective.undeclared(before, after, module.params["declared"], module.params["accepted"])
-        + slurm_effective.unwell(before, after)
+        + slurm_effective.unwell(before, after, module.params["pending"])
         + lost(module, slurm_effective.missing(before, after))
     )
 
@@ -127,7 +128,7 @@ def verify(module):
     clean reading at once proves little and one unclean reading nothing."""
     before = module.params["before"]
     if not before:
-        module.exit_json(changed=False, problems=[])
+        module.exit_json(changed=False, problems=[], pending=[])
     deadline = time.monotonic() + module.params["settle"]
     calm, clean_since = min(module.params["calm"], module.params["settle"]), None
     while True:
@@ -153,8 +154,13 @@ def verify(module):
                 + "."
             ),
             problems=found,
+            pending=slurm_effective.in_service(before, module.params["pending"]),
         )
-    module.exit_json(changed=False, problems=[])
+    # The pending nodes it did not judge that were in service (also on failure): what the
+    # role returns to service once they register as configured (tasks/nodes_reregistered.yml).
+    module.exit_json(
+        changed=False, problems=[], pending=slurm_effective.in_service(before, module.params["pending"])
+    )
 
 
 def accounting(module):
@@ -183,6 +189,7 @@ def main():
             "declared": {"type": "list", "elements": "dict", "default": []},
             "accepted": {"type": "list", "elements": "str", "default": []},
             "settle": {"type": "int", "default": 120},
+            "pending": {"type": "list", "elements": "str", "default": []},
             "calm": {"type": "int", "default": 15},
             "bin": {"type": "path", "default": "/usr/bin"},
         },

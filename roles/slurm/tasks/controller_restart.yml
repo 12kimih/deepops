@@ -23,6 +23,7 @@
       ansible.builtin.include_tasks: controller_healthy.yml
       when: not ansible_check_mode
 
+    # A node whose own lines change is judged only after it fetched the files.
     - name: Hold the restart to what the files said
       slurm_conf_guard:
         state: verify
@@ -30,7 +31,9 @@
         declared: "{{ slurm_conf_declared | default([]) }}"
         accepted: "{{ slurm_conf_accepted_effects }}"
         settle: "{{ slurm_conf_settle }}"
+        pending: "{{ _slurm_reregistering }}"
         bin: "{{ slurm_install_prefix }}/bin"
+      register: slurm_ctld_verified
       when:
         - slurm_ctld_restart_pending | default(false) | bool
         - not ansible_check_mode
@@ -40,6 +43,14 @@
         argv: ["{{ slurm_install_prefix }}/bin/scontrol", reconfigure]
       register: slurm_nodes_told
       when: slurm_reconfigure_pending | default(false) | bool
+
+    - name: Return to service the nodes drained while they registered as before
+      ansible.builtin.include_tasks: nodes_reregistered.yml
+      vars:
+        _slurm_reregistering_in_service: "{{ slurm_ctld_verified.pending | default([]) }}"
+      when:
+        - slurm_ctld_verified.pending | default([]) | length > 0
+        - not ansible_check_mode
 
     - name: Hold the nodes' configuration to what the files said
       slurm_conf_guard:
@@ -98,6 +109,17 @@
         - slurm_conf_restored is changed or slurm_conf_unadded is changed
         - slurm_nodes_told is defined
         - slurm_nodes_told is changed
+
+    # The previous files are as the nodes registered before: those drained while the
+    # new ones stood register as configured again, and are returned to service.
+    - name: Return to service the nodes drained while the new files stood
+      ansible.builtin.include_tasks: nodes_reregistered.yml
+      vars:
+        _slurm_reregistering_in_service: "{{ slurm_ctld_verified.pending | default([]) }}"
+      when:
+        - slurm_conf_restored is changed or slurm_conf_unadded is changed
+        - slurm_ctld_verified.pending | default([]) | length > 0
+        - not ansible_check_mode
 
     # The step that failed and what it said: a failed scontrol reconfigure leaves unknown
     # whether the nodes fetched this run's files.

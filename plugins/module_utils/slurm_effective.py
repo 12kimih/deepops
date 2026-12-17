@@ -11,7 +11,9 @@ tasks/conf-change.yml).
                                   (plugins/filter/slurm_conf.py slurm_conf_diff) do not
                                   explain, as lines
     accounting(before, after)     the accounting database holds other associations, as lines
-    unwell(before, after)         nodes that were in service and are not, as lines
+    unwell(before, after, pending)
+                                  nodes that were in service and are not, as lines
+    in_service(before, names)     of NAMES, the nodes in service before
     unsettled(after)              nodes still on their way back (a reader waits)
     missing(before, after)        the jobs slurmctld knew and no longer does
 
@@ -193,19 +195,27 @@ def accounting(before, after):
     return [f"accounting: {a[0]} associations before, {b[0]} now (or other ones): another database?"]
 
 
-def unwell(before, after):
+def unwell(before, after, pending=()):
     """The nodes that were in service before and are not now, as lines with slurmctld's
-    reason. A node that was already out stays the operator's."""
+    reason. A node that was already out stays the operator's. PENDING: nodes whose own
+    registered fields or GRES lines the files change, judged only once they have fetched
+    the files (until then they register as before, which the new files call invalid)."""
     out = []
     for name, was in sorted((before.get("nodes") or {}).items()):
         now = (after.get("nodes") or {}).get(name)
-        if now is None or OUT & set(was["state"]):
+        if now is None or OUT & set(was["state"]) or name in pending:
             continue
         bad = sorted(OUT & set(now["state"]))
         if bad:
             out.append(f"node {name}: {'+'.join(was['state'])} -> {'+'.join(now['state'])}"
                        + (f" ({now['reason']})" if now.get("reason") else ""))  # fmt: skip
     return out
+
+
+def in_service(before, names):
+    """Of NAMES, the nodes in service before, sorted."""
+    nodes = before.get("nodes") or {}
+    return sorted(n for n in set(names) if n in nodes and not OUT & set(nodes[n]["state"]))
 
 
 def unsettled(before, after):
