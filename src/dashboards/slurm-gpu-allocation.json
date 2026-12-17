@@ -1175,11 +1175,12 @@
               "user": 0,
               "account": 1,
               "partition": 2,
-              "job_id": 3,
-              "node": 4,
-              "gpu": 5,
-              "gpu_type": 6,
-              "Utilization": 7
+              "qos": 3,
+              "job_id": 4,
+              "node": 5,
+              "gpu": 6,
+              "gpu_type": 7,
+              "Utilization": 8
             }
           }
         },
@@ -1191,6 +1192,7 @@
                 "user",
                 "account",
                 "partition",
+                "qos",
                 "job_id",
                 "node",
                 "gpu",

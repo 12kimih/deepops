@@ -145,7 +145,7 @@ def build():
             "Allocations now",
             # Every allocation, with its utilisation where DCGM reports one (NaN otherwise).
             f"{MY_ALLOC} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or {MY_ALLOC} * (0 / 0)",
-            ["user", "account", "partition", "job_id", "node", "gpu", "gpu_type", "Utilization"],
+            ["user", "account", "partition", "qos", "job_id", "node", "gpu", "gpu_type", "Utilization"],
             h=10,
             sort="node",
             value=("Utilization", "percentunit", "continuous-RdYlGr"),

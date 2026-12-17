@@ -244,7 +244,7 @@ Per-job GPU usage comes from the same join: `job_device:dcgm_gpu_util_ratio:max`
 `job_device:dcgm_fb_used_bytes:max` carry each held GPU's utilisation and memory, and
 `job_device:dcgm_sm_util_ratio:max` and `job_device:dcgm_power_watts:max` its SM activity
 (the share of cycles an SM has work, which utilisation alone does not tell) and board
-power, with the job's labels (`job_id`, `user`, `account`, `partition`). The dashboard's "by job" panels
+power, with the job's labels (`job_id`, `user`, `account`, `partition`, `qos`). The dashboard's "by job" panels
 show them, with each job's mean and peak over the selected range. They cover jobs that ran
 for at least one allocation interval (`slurm_metrics_interval`), for as long as Prometheus keeps data.
 Slurm's own accounting (`sacct` gres/gpuutil, gres/gpumem) records them only with

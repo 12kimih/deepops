@@ -1383,7 +1383,7 @@ tests:
         values: '0x30'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '1x30'
-      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", qos="q", job_id="7"}'
         values: '1x30'
       # Any file name: the rules read the timestamp the writer puts in the file.
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
@@ -1656,18 +1656,18 @@ tests:
         values: '0x10'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '1x10'
-      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", qos="q", job_id="7"}'
         values: '1x10'
     promql_expr_test:
       - expr: job_device:dcgm_gpu_util_ratio:max
         eval_time: 5m
         exp_samples:
-          - labels: 'job_device:dcgm_gpu_util_ratio:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
+          - labels: 'job_device:dcgm_gpu_util_ratio:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", qos="q", job_id="7"}'
             value: 0.25
       - expr: job_device:dcgm_fb_used_bytes:max
         eval_time: 5m
         exp_samples:
-          - labels: 'job_device:dcgm_fb_used_bytes:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
+          - labels: 'job_device:dcgm_fb_used_bytes:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", qos="q", job_id="7"}'
             value: 1024
 
   # Both unheld GPUs are fully busy; GPU 0 (nvidia0) holds hardly any memory (hung),
@@ -1700,7 +1700,7 @@ tests:
         values: '1x30'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="2", device="nvidia2"}'
         values: '2x30'
-      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", qos="q", job_id="7"}'
         values: '1x30'
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0+60x30'
@@ -1800,7 +1800,7 @@ tests:
         values: '1x10'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '0x10'
-      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", qos="q", job_id="7"}'
         values: '1x10'
     promql_expr_test:
       - expr: job_device:dcgm_sm_util_ratio:max
