@@ -54,6 +54,12 @@
       changed_when: false
       become_user: operator
 
+    - name: Read the other operator's server
+      ansible.builtin.command:
+        argv: [systemctl, show, deepops-ara-second.service, --property, "ActiveState,User", --value]
+      register: ara_server_test_second
+      changed_when: false
+
     - name: Read the run the database held before the server
       ansible.builtin.command:
         argv:
@@ -81,4 +87,5 @@
           - ara_server_test_moved.matched == 1
           - ara_server_test_api.stdout == '200'
           - ara_server_test_kept.stdout == 'before the server'
+          - ara_server_test_second.stdout_lines | sort == ['active', 'second']
         quiet: true

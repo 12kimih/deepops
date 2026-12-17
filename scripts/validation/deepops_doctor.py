@@ -246,7 +246,8 @@ def main():
 
     # The run history's server is a speed-up, not a precondition (runs record offline
     # without it): a fact for the operator, with the fix when it is down.
-    info["ara_server"] = "answers" if ara_server.usable() else ara_server.offline_note()
+    why = ara_server.unusable()
+    info["ara_server"] = ara_server.offline_note(why) if why else "answers"
     # Whether runs of other accounts against the same cluster are seen (roles/deploy_lock).
     shared, why = deploy_lock.shared_dir()
     info["deploy_lock"] = (

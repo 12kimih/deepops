@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
 import in_tree  # noqa: E402
-from ansible_yaml import load, role_defaults  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 
 recorder = in_tree.load("plugins/callback/ara_default.py")
 ara_server = in_tree.load("scripts/deepops/ara_server.py")
@@ -41,7 +41,7 @@ class Place(unittest.TestCase):
         self.assertNotRegex(unit, r"--bind [0-9]|ara_server_port")
 
     def test_a_run_without_the_server_says_how_to_install_it(self):
-        note = ara_server.offline_note("/run/x/ara.sock")
+        note = ara_server.offline_note("/run/x/ara.sock: no such file")
         self.assertIn("nothing is lost", note)
         self.assertIn(ara_server.INSTALL, note)
         self.assertTrue((ROOT / ara_server.INSTALL.split()[-1]).is_file(), "the named playbook exists")
@@ -141,6 +141,26 @@ class Claims(unittest.TestCase):
         }
         own = "ara_server:{{ ara_server_user }}"
         self.assertEqual(claims, {own: "{{ ara_server_items }}", "ara_server": []})
+
+
+class Operators(unittest.TestCase):
+    def test_every_administrator_has_one(self):
+        """One who had not installed their own recorded offline, 4 s a task (2026-12-17)."""
+        defaults, variables = role_defaults("ara_server"), load("roles/ara_server/vars/main.yml")
+        group = {"wheel": ["x", "10", "kim,lee"]}
+        values = {"deepops_admin_group": "wheel", "ansible_facts": {"getent_group": group}}
+        runner = "lookup('ansible.builtin.env', 'USER')"
+        self.assertIn(runner, defaults["ara_server_users"])
+        users = defaults["ara_server_users"].replace(runner, "'lee'")
+        self.assertEqual(render(users, values), ["lee", "kim"])
+        none = {**values, "ansible_facts": {"getent_group": {"wheel": None}}}
+        self.assertEqual(render(users, none), ["lee"])
+        found = [{"item": n, "ansible_facts": {"getent_passwd": {n: ["x", "1", "1", "", f"/home/{n}", "/bin/sh"]}}}
+                 for n in ("lee", "kim")]  # fmt: skip
+        self.assertEqual(
+            render(variables["ara_server_operators"], {"ara_server_accounts": {"results": found}}),
+            [{"name": "lee", "home": "/home/lee"}, {"name": "kim", "home": "/home/kim"}],
+        )
 
 
 class HostDisk(unittest.TestCase):
@@ -246,12 +266,12 @@ class Socket(unittest.TestCase):
         """ARA's offline client migrates the database the server has open, at every run."""
         made = mock.Mock(return_value="offline")
         with mock.patch.object(recorder, "serves_this_run", return_value=True):
-            with mock.patch.object(recorder, "usable", return_value="/run/x.sock"):
+            with mock.patch.object(recorder, "unusable", return_value=""):
                 client = recorder.client_for_this_run(made, client="offline", timeout=5)
                 self.assertEqual((made.called, client.client.http.trust_env), (False, False))
                 recorder.client_for_this_run(made, client="http", timeout=5, endpoint="http://x")
                 made.assert_called_once_with(client="http", timeout=5, endpoint="http://x")
-            with mock.patch.object(recorder, "usable", return_value=None):
+            with mock.patch.object(recorder, "unusable", return_value="refused"):
                 self.assertEqual(recorder.client_for_this_run(made, client="offline"), "offline")
 
     def test_the_socket_path_names_the_person(self):

@@ -1,13 +1,12 @@
 ---
-# The server of one operator, as playbooks/utilities/ara-server.yml installs it: built
+# The servers of two operators, as playbooks/utilities/ara-server.yml installs them: built
 # from the checkout's uv.lock by the uv the run names (UV, which `uv run` sets) into its
-# root-owned environment under /opt, run as the operator, its history moved from the
-# home's own directory onto the host's disk, and answering on the operator's socket.
+# root-owned environment under /opt, each run as its operator and answering on their
+# socket, the history one had in the home moved onto the host's disk.
 provisioner:
   inventory:
     group_vars:
       all:
-        ara_server_user: operator
-        ara_server_home: /home/operator
+        ara_server_users: [operator, second]
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

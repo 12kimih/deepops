@@ -674,7 +674,8 @@ class GpuTier(unittest.TestCase):
         envs = []
 
         def outcome(argv, timeout, env=None):
-            envs.append(env)
+            if env is not None:  # the job's; a slow host is asked for the job meanwhile, without
+                envs.append(env)
             return fake(argv, timeout, env)
 
         with (

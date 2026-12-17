@@ -1,15 +1,23 @@
 ---
-# ara_server -- the run history's API server on the host deepops runs from, for the
-# person who runs it (playbooks/utilities/ara-server.yml). The recorder (plugins/
-# callback/ara_default.py) sends each result to it whenever the running person's own one
-# answers on its socket, instead of starting ARA's database layer for every request, which cost about
-# 4 s a task (an 8-task play: 40 s offline, 7 s through the server; 2026-11-23). With no
-# server the run records offline, as before: slower, nothing lost.
+# ara_server -- the run history's API server on the host deepops runs from, one for each
+# person who may deploy from it (playbooks/utilities/ara-server.yml). The recorder (plugins/
+# callback/ara_default.py) sends each result to the running person's own one whenever it
+# answers on its socket, instead of starting ARA's database layer for every request, which
+# cost about 4 s a task (an 8-task play: 40 s offline, 7 s through the server; 2026-11-23).
+# With no server the run records offline: nothing lost, but a run of 2,500 tasks took
+# three hours, by an administrator who had not installed their own (2026-12-17), so
+# whoever installs it does for all.
 ara_server_state: present
-# Whose history it serves: the person running the playbook (their ~/.ara/server, the one
-# the offline client writes too); the unit runs as them.
-ara_server_user: "{{ lookup('ansible.builtin.env', 'USER') }}"
-ara_server_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+# Whose histories are served: the person running the playbook and the members of the
+# administrators' group (deepops_admin_group, who may take the deploy locks too).
+ara_server_users: >-
+  {{ ([lookup('ansible.builtin.env', 'USER')]
+      + ((ansible_facts.getent_group | default({})).get(deepops_admin_group) or ['', '', ''])[2].split(','))
+     | select | unique | list }}
+# One of them, set for each in turn (tasks/main.yml), never by a site: their
+# ~/.ara/server, the one the offline client writes too; the unit runs as them.
+ara_server_user: ""
+ara_server_home: ""
 ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
 # Where the database lives: this host's own disk (systemd's StateDirectory, /var/lib/<dir>),
 # never the home. A home is shared storage, an NFS mount (sqlite is not for network
@@ -46,7 +54,7 @@ ara_server_database_options:
   timeout: 30
   transaction_mode: IMMEDIATE
   init_command: "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"
-# One server per person who installs one: their own unit, and their own socket in a
+# One server a person: their own unit, and their own socket in a
 # directory systemd makes for them alone (0700; scripts/deepops/ara_server.py says why
 # no TCP port, and a test keeps the socket path equal to the recorder's).
 ara_server_unit: "deepops-ara-{{ ara_server_user }}.service"

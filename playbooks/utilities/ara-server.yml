@@ -1,7 +1,7 @@
 ---
-# What the deepops host needs once, run by each administrator: the run history's API
-# server for the person running it (roles/ara_server), through which every later run
-# records, about 4 s a task faster than ARA's offline client; and the deploy locks every
+# What the deepops host needs once, and again when an administrator joins: the run
+# history's API server for each of them (roles/ara_server), through which their every later
+# run records, about 4 s a task faster than ARA's offline client; and the deploy locks every
 # administrator shares (roles/deploy_lock), so a run sees another account's run against
 # the same cluster.
 #

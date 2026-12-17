@@ -76,27 +76,35 @@ def owned(path, uid=None):
     return ""
 
 
-def answers(path, timeout=1.0):
-    """Whether something accepts connections on the unix socket PATH."""
+def silent(path, timeout=10.0):
+    """Why nothing accepts connections on the unix socket PATH, or "". One nobody listens on
+    refuses at once; a server on a loaded host is waited for, as without it the whole run
+    records offline."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(timeout)
             s.connect(path)
-            return True
-    except OSError:
-        return False
+            return ""
+    except OSError as e:
+        return f"{path}: {e.strerror or e}"
 
 
-def usable(path=None, uid=None, timeout=1.0):
+def unusable(path=None, uid=None, timeout=10.0):
+    """Why a run cannot record through this person's server, or ""."""
+    path = socket_path(uid) if path is None else path
+    return owned(path, uid) or silent(path, timeout)
+
+
+def usable(path=None, uid=None, timeout=10.0):
     """The socket a run records through, or "" (none of this person's answers)."""
     path = socket_path(uid) if path is None else path
-    return path if not owned(path, uid) and answers(path, timeout) else ""
+    return "" if unusable(path, uid, timeout) else path
 
 
-def offline_note(path=None):
-    """The one line a run without the server shows: what it means and the fix, once."""
-    path = socket_path() if path is None else path
+def offline_note(why):
+    """The one line a run without the server shows: WHY (unusable()), what it means and the
+    fix, once."""
     return (
-        f"ARA: no server of yours at {path}; this run records offline (nothing is lost, about"
+        f"ARA: no server of yours answers ({why}); this run records offline (nothing is lost, about"
         f" 4 s a task slower). Install the server once, it stays up across reboots: {INSTALL}"
     )

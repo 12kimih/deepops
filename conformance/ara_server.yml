@@ -19,7 +19,7 @@ upstreams:
       - id: migrate-before-start
         text: '"Attempting to start the server process ... before running these SQL migrations can result in exceptions"; "SQL migrations can be run manually by executing ara-manage migrate". The unit runs no migration before gunicorn, the offline client that would migrate never runs while the server answers, and a uv sync that changes ARA does not restart the unit.'
         source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst
-        code: [roles/ara_server/templates/deepops-ara.service.j2#ExecStartPre, roles/ara_server/handlers/main.yml#Restart the ARA server]
+        code: [roles/ara_server/templates/deepops-ara.service.j2#ExecStartPre, roles/ara_server/handlers/main.yml#Restart the ARA servers]
         verdict: open
         finding: monitoring ARA RISK (no SQL migration before the server starts)
         class: risk

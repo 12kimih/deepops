@@ -216,8 +216,9 @@ shortened when long; the whole command stays in the run's arguments.
 
 Recording goes through ARA's API server on the deepops host whenever the operator's own
 one answers (`roles/ara_server`): a gunicorn service per operator, run as them over
-their own `~/.ara/server`, started once with `playbooks/utilities/ara-server.yml` (run
-through `uv run`, which names the repository's uv). The server runs from a root-owned
+their own `~/.ara/server`. `playbooks/utilities/ara-server.yml` (run through `uv run`,
+which names the repository's uv) makes one for every administrator of the host, the
+members of `deepops_admin_group`, at once; run it again when one joins. The server runs from a root-owned
 environment under `/opt/deepops/ara`, never from a home, where SELinux lets systemd run
 nothing and which may be an NFS mount: ARA and gunicorn at the versions `uv.lock` pins,
 each dependency at its locked version and hash, on the interpreter its `requires-python`

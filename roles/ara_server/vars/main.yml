@@ -16,3 +16,10 @@ _ara_server_built: "{{ _ara_server_build }}/built"
 _ara_server_adopt: "{{ ara_server_install_dir }}/adopt_database.py"
 # What this role writes, for its claim (roles/component_record tasks_from: claim).
 ara_server_items: "{{ ['file:/etc/systemd/system/' ~ ara_server_unit] if ara_server_state != 'absent' else [] }}"
+# [{name, home}] of ara_server_users, from the accounts the host resolves.
+ara_server_operators: >-
+  {%- set out = [] -%}
+  {%- for found in ara_server_accounts.results | default([]) -%}
+  {%- set _ = out.append({'name': found.item, 'home': found.ansible_facts.getent_passwd[found.item][4]}) -%}
+  {%- endfor -%}
+  {{ out }}

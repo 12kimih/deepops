@@ -43,7 +43,7 @@ from ara.clients.http import AraHttpClient
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "scripts", "deepops")
 )
-from ara_server import RECORDER_TIMEOUT, offline_note, serves_this_run, usable  # noqa: E402
+from ara_server import RECORDER_TIMEOUT, offline_note, serves_this_run, socket_path, unusable  # noqa: E402
 
 # ara.api.models: CharField(max_length=255) for Playbook.path, File.path, Play.name, Task.name
 LIMIT = 255
@@ -169,12 +169,12 @@ def client_for_this_run(made, client="offline", timeout=30, **options):
     the standard output (2026-12-07: in the redirected output of an ad-hoc command);
     where it is used, the report goes to the standard error."""
     if client == "offline" and serves_this_run():
-        path = usable()
-        if path:
+        why = unusable()
+        if not why:
             # Never shorter than the server's worker (ara_server.RECORDER_TIMEOUT); a longer
             # api_timeout someone set is kept.
-            return unix_client(path, max(timeout, RECORDER_TIMEOUT))
-        Display().display(offline_note())
+            return unix_client(socket_path(), max(timeout, RECORDER_TIMEOUT))
+        Display().display(offline_note(why))
     with contextlib.redirect_stdout(sys.stderr):
         return made(client=client, timeout=timeout, **options)
 

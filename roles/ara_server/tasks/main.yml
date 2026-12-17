@@ -19,6 +19,19 @@
   ansible.builtin.include_tasks: install.yml
   when: ara_server_state == 'present'
 
+- name: Look up the administrators' group
+  ansible.builtin.getent:
+    database: group
+    key: "{{ deepops_admin_group }}"
+    fail_key: false
+
+- name: Look up the home of each person whose history is served
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+  loop: "{{ ara_server_users }}"
+  register: ara_server_accounts
+
 # The directory ~/.ara/server, the link to the database, goes in: the unit moves the
 # history and makes the link before every start (files/adopt_database.py), but its
 # sandbox may write only here, which must exist for that.
@@ -28,52 +41,75 @@
     state: directory
     owner: "{{ ara_server_user }}"
     mode: "0700"
+  loop: "{{ ara_server_operators }}"
+  loop_control: &for_each_operator
+    loop_var: ara_server_operator
+    label: "{{ ara_server_operator.name }}"
+  vars: &operator
+    ara_server_user: "{{ ara_server_operator.name }}"
+    ara_server_home: "{{ ara_server_operator.home }}"
   when: ara_server_state == 'present'
 
 - name: Look for a restart an earlier run left undone
   ansible.builtin.include_role:
     name: restart_due
+  loop: "{{ ara_server_operators }}"
+  loop_control: *for_each_operator
   vars:
+    <<: *operator
     restart_due_unit: "{{ ara_server_unit }}"
     restart_due_paths:
       - "/etc/systemd/system/{{ ara_server_unit }}"
-    restart_due_handler: Restart the ARA server
+    restart_due_handler: Restart the ARA servers
   when: ara_server_state == 'present'
 
 # It names the build it runs, so a new build rewrites it and restarts the server on it.
-- name: Write the ARA server unit
+- name: Write the ARA server units
   ansible.builtin.template:
     src: deepops-ara.service.j2
     dest: "/etc/systemd/system/{{ ara_server_unit }}"
     mode: "0644"
-  notify: Restart the ARA server
+  loop: "{{ ara_server_operators }}"
+  loop_control: *for_each_operator
+  vars: *operator
+  notify: Restart the ARA servers
   when: ara_server_state == 'present'
 
-- name: Run the ARA server
+- name: Run the ARA servers
   systemd_unit:
     name: "{{ ara_server_unit }}"
     state: started
     enabled: true
     daemon_reload: true
+  loop: "{{ ara_server_operators }}"
+  loop_control: *for_each_operator
+  vars: *operator
   when: ara_server_state == 'present'
 
-- name: Stop the ARA server
+- name: Stop the ARA servers
   systemd_unit:
     name: "{{ ara_server_unit }}"
     state: stopped
     enabled: false
+  loop: "{{ ara_server_operators }}"
+  loop_control: *for_each_operator
+  vars: *operator
   failed_when: false  # not installed
   when: ara_server_state == 'absent'
 
-- name: Remove the ARA server unit
+- name: Remove the ARA server units
   ansible.builtin.file:
     path: "/etc/systemd/system/{{ ara_server_unit }}"
     state: absent
+  loop: "{{ ara_server_operators }}"
+  loop_control: *for_each_operator
+  vars: *operator
   when: ara_server_state == 'absent'
 
-# Every operator's unit names its own build: the server restarted onto this one first,
-# then each build no unit names goes, and with the last unit the directory.
-- name: Restart the server onto its build before the old ones go
+# The servers restarted onto this build first, then each build no unit names goes (a unit of
+# someone who is no administrator any longer keeps its own), and with the last unit the
+# directory.
+- name: Restart the servers onto their build before the old ones go
   ansible.builtin.meta: flush_handlers
 
 - name: Remove the builds no server runs
@@ -87,7 +123,10 @@
     tasks_from: claim
     apply:
       tags: [always]
+  loop: "{{ ara_server_operators }}"
+  loop_control: *for_each_operator
   vars:
+    <<: *operator
     component_record_name: "ara_server:{{ ara_server_user }}"
     component_record_items: "{{ ara_server_items }}"
   tags: [always]

@@ -12,6 +12,13 @@
         home: /home/operator
         shell: /bin/bash
 
+    - name: Make another, who never ran anything
+      ansible.builtin.user:
+        name: second
+        uid: 1501
+        home: /home/second
+        shell: /bin/bash
+
     - name: Make the history's directory in the home
       ansible.builtin.file:
         path: /home/operator/.ara/server
