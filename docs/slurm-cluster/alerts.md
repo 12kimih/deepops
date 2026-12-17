@@ -1980,6 +1980,8 @@ A process outside Slurm, or one left behind by a finished job: the evidence name
 
 Evidence: Busy, Processes in no job, Memory in use, Power, Last held by, Slurm state.
 
+Why: Where the site lets people use GPUs outside jobs too (cluster_end_gpu_processes off, host_evidence_gpu_outside_jobs_allowed), a card busy in no job is how it is used and nothing fires; a hung one there is GpuStuck's.
+
 ### GpuProcessOutsideJob
 
 {process} of {user} holds GPU {device} on {host} in no Slurm job (severity `warning`, class `user`, after `15m`)

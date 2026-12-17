@@ -149,10 +149,14 @@ groups:
           unless on (host, device) host_device:slurm_gpu_allocated:max
           unless on (host) label_replace(max by (node) (slurm_node_drain) == 1, "host", "$1", "node", "(.*)")
           and on () count(time() - slurm_metrics_updated_timestamp_seconds < slurm_metrics_max_age_seconds)
+      # Where the site lets people use GPUs outside jobs too (cluster_end_gpu_processes
+      # off, host_evidence_gpu_outside_jobs_allowed), a card busy in no job is how it is
+      # used and nothing fires; a hung one there is GpuStuck's.
       - alert: GpuBusyWithoutJob
         expr: |
           host_device:dcgm_busy_ratio:max > 0
           and on (host, device) host_device:slurm_gpu_unheld:info
+          unless on (host) host_evidence_gpu_outside_jobs_allowed == 1
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning}

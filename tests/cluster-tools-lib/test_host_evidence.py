@@ -123,11 +123,14 @@ class Gpu(unittest.TestCase):
         gpu = {tuple(dict(labels)[k] for k in ("device", "user", "process")): v
                for (name, labels), v in values.items() if name == "host_evidence_gpu_process_bytes"}  # fmt: skip
         self.assertEqual(gpu, {("nvidia0", ME, "python"): 1536 * MIB, ("nvidia1", he.name_of(0), "dcgmi"): 0})
-        # Where no Slurm runs (off), every GPU is in no job: no rule, no series.
+        self.assertNotIn(he.prom.key("host_evidence_gpu_outside_jobs_allowed"), values)
+        # Where it is off (no Slurm runs, or the site allows it), a GPU in no job is how the
+        # host is used: no process listed, and the one series that says so.
         off = he.collect(
             dict(h.cfg(nvidia_smi=h.command("nvidia-smi", NVIDIA_SMI)), gpu_outside_mode="off"), now=5
         )
         self.assertFalse([k for k in off if k[0] == "host_evidence_gpu_process_bytes"])
+        self.assertEqual(off[he.prom.key("host_evidence_gpu_outside_jobs_allowed")], 1)
 
     def test_a_persons_process_in_no_job_is_ended_and_nothing_else_is(self):
         """Of five processes on a card: a person's old enough is ended; one of a minute ago

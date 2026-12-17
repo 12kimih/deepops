@@ -274,7 +274,8 @@ cluster_mail_sender: ""
 # egress_policy_tunnel_programs_allowed (roles/egress_policy): within a minute.
 cluster_end_tunnels: enforce
 # A person's process on a GPU that is in no Slurm job, on the computing nodes
-# (roles/host_evidence): once it has run a minute.
+# (roles/host_evidence): once it has run a minute. off where people may also use the
+# GPUs directly: no alert names a card busy in no job there (GpuBusyWithoutJob).
 cluster_end_gpu_processes: enforce
 # Any process of a person in no Slurm job on a node where people run only inside jobs
 # (node_user_policy_jobs_only, the computing nodes; roles/host_evidence): once it has run

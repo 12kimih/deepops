@@ -20,6 +20,11 @@ read them. Node_exporter textfile series, every minute:
       a system account's is listed alone.
   rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
       When such a process was ended (for an hour after).
+  host_evidence_gpu_outside_jobs_allowed  1
+      Where gpu_outside_mode is off: a GPU in no job is how the host is used (no Slurm
+      runs there, or the site lets people use the GPUs of its Slurm nodes directly), so
+      the administrators' alert on a busy card no job holds (rules/slurm.yml
+      GpuBusyWithoutJob) leaves it out. No processes are listed there.
   host_evidence_user_memory_bytes{user,source}
       The memory each person holds that the kernel cannot drop (held: anonymous and
       shared memory and the kernel's own memory charged to them, its reclaimable slab
@@ -999,6 +1004,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         ended, left = end_gpu_processes(
             cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime, services
         )
+    else:
+        values[prom.key("host_evidence_gpu_outside_jobs_allowed")] = 1
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
     if rule:
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))
