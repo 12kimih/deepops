@@ -93,7 +93,7 @@ class Blocks(unittest.TestCase):
         """No notice before the cancel; it comes at the idle hours and is
         told after. On report or off the rule says where the person sees the jobs."""
         self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "할당받은 GPU 중 **한 장이라도** 쓰지 않은 채 **2시간**이 지나면 잡을 "
-                         "**자동으로 취소**한 뒤 알려 드립니다. 시간은 GPU마다 따로 재고, 그 GPU를 쓰면 처음부터 다시 셉니다. "
+                         "**자동으로 취소**한 뒤 알려 드립니다. "
                          "냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n")  # fmt: skip
         self.assertEqual(blocks.idle_figures(self.ruled("gpu-idle"))["cancel"], "2시간")
         for mode in ("report", "off"):
@@ -267,11 +267,11 @@ class Blocks(unittest.TestCase):
 
         report = said()
         self.assertIn("접속해서 쓰고 있는 tmux, screen 세션과 그 안의 모든 프로세스", report)
-        self.assertIn("| 로그인 세션도 CPU 사용도 없이 **24시간** 경과 | 기록만 |", report)
-        self.assertIn("| 접속(attach)도 CPU 사용도 없이 **30일** 경과 |", report)
+        self.assertIn("| 사용 없이 **24시간** 경과 | 기록만 |", report)
+        self.assertIn("| 사용 없이 **30일** 경과 |", report)
         self.assertNotIn("알립니다", report)
         enforced = said(login_leftovers_idle_mode="enforce", login_leftovers_zombie_mode="off")
-        self.assertIn("| 로그인 세션도 CPU 사용도 없이 **24시간** 경과 | 자동 종료 |", enforced)
+        self.assertIn("| 사용 없이 **24시간** 경과 | 자동 종료 |", enforced)
         self.assertNotIn("좀비", enforced)
         self.assertIn("종료한 뒤 본인에게 DM으로 알립니다.", enforced)
         self.assertIn("\n자동으로 종료합니다.", said("none", login_leftovers_idle_mode="enforce"))
@@ -329,19 +329,19 @@ class Blocks(unittest.TestCase):
         self.assertIn("**2026-12-09(수) 02:00부터** 로그인 노드의", blocks.body(ahead, "login:private_dirs"))
         self.assertEqual(blocks.body(dict(DATA, login={}), "login:private_dirs"), "\n")
 
-    def test_what_counts_as_an_idle_gpu_is_the_registers(self):
-        self.assertIn(
-            "사용률이 **0%**이면",
-            blocks.body(
-                self.ruled("gpu-idle", slurm_usage_report_idle_util_threshold=0), "rule:gpu-idle:criterion"
-            ),
-        )
-        self.assertIn(
-            "**5% 이하**이면",
-            blocks.body(
-                self.ruled("gpu-idle", slurm_usage_report_idle_util_threshold=5), "rule:gpu-idle:criterion"
-            ),
-        )
+    def test_no_rule_says_how_to_stay_clear_of_it(self):
+        """The text on jobs leaving their GPUs idle said that using a GPU restarts its time, which invites a
+        load made for the check. No rule's sentence says what restarts a count or what
+        passes as use, on any setting."""
+        from checks import EVASION
+
+        data = dict(DATA, commands={**DATA["commands"], "qos": DATA["commands"]["tool"]})
+        for name in blocks.RULE_SENTENCES:
+            with self.subTest(rule=name):
+                if any(r["id"] == name for r in data["rules"]):
+                    self.assertIsNone(EVASION.search(blocks.body(data, f"rule:{name}")))
+        with self.assertRaises(SystemExit):
+            blocks.body(DATA, "rule:gpu-idle:criterion")
 
     def test_a_notice_lists_a_rule_by_its_figures(self):
         """A notice's lead is noun phrases, so it takes a rule's figures,
@@ -963,7 +963,6 @@ class NobodyTold(unittest.TestCase):
         self.assertEqual(
             blocks.body(d, "rule:gpu-idle"),
             "할당받은 GPU 중 **한 장이라도** 쓰지 않은 채 **2시간**이 지나면 잡이 **자동으로 취소**됩니다. "
-            "시간은 GPU마다 따로 재고, 그 GPU를 쓰면 처음부터 다시 셉니다. "
             "냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n",
         )
         self.assertIn("**14일 뒤**에 정리합니다", blocks.body(d, "rule:scratch-purge"))

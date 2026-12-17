@@ -262,6 +262,13 @@ TIME_BOUND = re.compile(
 # Wording that shows what administrators may and others may not: a page
 # says what people use. Who approves a request, or whom to ask, stays.
 PRIVILEGE = re.compile(r"관리자 전용|관리자만|일반 사용자는|권한이 없|admin-only", re.I)
+# Wording that tells how to stay clear of a rule without keeping it: what restarts the time
+# a rule counts, and from which level on something counts as used. A page says what the
+# rule asks for and what happens; `usage` shows each person the figures it judges them by.
+EVASION = re.compile(
+    r"처음부터 다시 (?:셉|세|잽|재)니다|(?:시간|기간)을? (?:다시 (?:셉|잽)|초기화)|쓰지 않는 것으로 (?:봅|셉)니다"
+    r"|그사이 (?:읽거나 쓴|한 장이라도|쓰면|쓴 )"
+)
 # A shared path as the pages write it, in commands too, and where the cluster's value is.
 PATHS = {"/scratch": "scratch", "/sw": "software", "/home/shared": "shared"}
 
@@ -291,6 +298,12 @@ def privilege(root, data):
     """Say what people use (Enroot, Pyxis, Podman), not what administrators have."""
     return [f"{rel(root, p)}: {m.group(0)}: say what people use, not what administrators have"
             for p in pages(root, news=False) for m in PRIVILEGE.finditer(prose(p.read_text()))]  # fmt: skip
+
+
+def evasion(root, data):
+    """Say what a rule asks for, never how its count restarts or what it takes for use."""
+    return [f"{rel(root, p)}: {m.group(0)}: say what the rule asks for, not how its count restarts or what passes as use"
+            for p in pages(root) for m in EVASION.finditer(p.read_text())]  # fmt: skip
 
 
 def dates_used(root, data):
@@ -813,7 +826,7 @@ def particles(root, data):
 # Every check, in the order the hook runs them.
 CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
-    typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, features_off, terms, layout,
+    typed_values, environment_by_hand, stand_ins, time_bound, privilege, evasion, dates_used, shared_paths, features_off, terms, layout,
     navigation, exports, particles, site_title, site_settings, typography, private_repository,
     heading_parentheses, agent_conduct, slurm_names,
 )  # fmt: skip

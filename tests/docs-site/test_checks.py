@@ -278,6 +278,17 @@ class EachCheck(unittest.TestCase):
             checks.privilege, "docs/guide/index.md", "\nDocker는 관리자 전용입니다.\n", "관리자 전용"
         )
 
+    def test_how_to_stay_clear_of_a_rule(self):
+        for line, said in (
+            ("그사이 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.", "그사이 한 장이라도"),
+            ("GPU 사용률이 5% 이하이면 쓰지 않는 것으로 봅니다.", "쓰지 않는 것으로 봅니다"),
+        ):
+            with self.subTest(line=line):
+                self.assertNames(checks.evasion, "docs/guide/index.md", f"\n{line}\n", said)
+        for line in ("선점된 잡은 처음부터 다시 실행됩니다.", "접속에 성공하면 실패 횟수를 초기화한다."):
+            with self.subTest(line=line):
+                self.assertEqual(self.problems(checks.evasion, "docs/guide/index.md", f"\n{line}\n"), [])
+
     def test_a_shared_path_the_cluster_does_not_have(self):
         data = sitekit.data()
         with sitekit.site() as root:

@@ -82,8 +82,6 @@ Generators:
                   one figure of the rule on jobs leaving their GPUs idle: 2시간, 2시간, 5% 이하
   rule:scratch-purge:fill
                   how full /scratch is before its purge removes anything: 80%
-  rule:gpu-idle:criterion
-                  what counts as not using a GPU (the register's threshold)
   rule:outbound-connections
                   the limit on new connections (SSH and every port but the web's)
                   to one outside address
@@ -532,18 +530,19 @@ def json_commands(data):
 def idle_rule(data):
     """The rule on jobs leaving their GPUs idle: the idle hours, and whether a job is then
     cancelled (cluster_cancel_idle_gpus on enforce) and its owner told after; no notice
-    comes before. On report or off, where the person sees it."""
+    comes before. On report or off, where the person sees it. Neither the level a GPU
+    counts as used from nor how its time restarts is said (checks.evasion)."""
     r = rule(data, "gpu-idle")
     v = r["values"]
     if not r["active"]:
         return "\n"
     idle = f"할당받은 GPU 중 **한 장이라도** 쓰지 않은 채 **{_hours(v['slurm_usage_report_idle_hours'])}**이 지나면"
-    again = "시간은 GPU마다 따로 재고, 그 GPU를 쓰면 처음부터 다시 셉니다. 냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n"
+    faulty = "냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n"
     if v.get("cluster_cancel_idle_gpus", "enforce") != "enforce":
-        return f"{idle} {command(data, 'usage:gpu')}에 표시됩니다. {again}"
+        return f"{idle} {command(data, 'usage:gpu')}에 표시됩니다. {faulty}"
     if not tells(data):
-        return f"{idle} 잡이 **자동으로 취소**됩니다. {again}"
-    return f"{idle} 잡을 **자동으로 취소**한 뒤 알려 드립니다. {again}"
+        return f"{idle} 잡이 **자동으로 취소**됩니다. {faulty}"
+    return f"{idle} 잡을 **자동으로 취소**한 뒤 알려 드립니다. {faulty}"
 
 
 def scratch_rule(data):
@@ -565,11 +564,11 @@ def scratch_rule(data):
     if not tells(data):  # nobody told: listed, then removed the grace days later
         return (
             f"{which} 정리 목록에 올리고 **{v['scratch_space_grace_days']}일 뒤**에 정리합니다. "
-            f"그사이 읽거나 쓴 파일은 그대로 둡니다. 정리 예정 파일은 {command(data, 'usage:storage')}로 확인하세요.{kept}\n"
+            f"필요한 파일은 그 전에 다른 공간으로 옮기세요. 정리 예정 파일은 {command(data, 'usage:storage')}로 확인하세요.{kept}\n"
         )
     return (
         f"{which} {told(data)} 알려 드리고 **{v['scratch_space_grace_days']}일 뒤**에 정리합니다. "
-        f"그사이 읽거나 쓴 파일은 그대로 둡니다.{kept}\n"
+        f"필요한 파일은 그 전에 다른 공간으로 옮기세요.{kept}\n"
     )
 
 
@@ -739,15 +738,6 @@ def outbound_connections_rule(data):
     )
 
 
-def idle_criterion(data):
-    """What counts as not using a GPU, as the register's threshold gives it."""
-    r = rule(data, "gpu-idle")
-    if not r["active"]:
-        return "\n"
-    level = r["values"].get("slurm_usage_report_idle_util_threshold", 0)
-    return f"GPU 사용률이 **{level:g}%{'' if level == 0 else ' 이하'}**이면 쓰지 않는 것으로 봅니다.\n"
-
-
 def admins_after(entry):
     """How many seconds after the person the administrators hear of the matter, as the
     register reads the alert rules: the person's own alert passed on
@@ -823,7 +813,7 @@ def container_cache_rule(data):
     v = r["values"]
     return (
         f"각 노드에 받아 둔 컨테이너 이미지(Enroot, Podman)는 **{v['container_storage_gc_unused_days']}일** 동안 "
-        f"쓰지 않으면 알림 없이 자동으로 삭제합니다. 디스크 사용률이 **{v['container_storage_gc_max_used_percent']:g}%**를 "
+        f"쓰지 않으면 자동으로 삭제합니다. 디스크 사용률이 **{v['container_storage_gc_max_used_percent']:g}%**를 "
         "넘으면 오래 쓰지 않은 것부터 삭제합니다. 사용 중인 이미지는 삭제하지 않습니다.\n"
     )
 
@@ -836,11 +826,11 @@ def _leftover_kinds(v):
     end = "자동 종료"
     return {
         "idle": ("tmux, screen, 에디터 서버에 속하지 않은 프로세스",
-                 f"로그인 세션도 CPU 사용도 없이 **{_hours(float(v['login_leftovers_idle_hours']))}** 경과", end),
+                 f"사용 없이 **{_hours(float(v['login_leftovers_idle_hours']))}** 경과", end),
         "ide": ("에디터나 노트북 서버(VS Code, Cursor, JetBrains, Jupyter 등)와 그 하위 프로세스",
-                f"로그인 세션도 CPU 사용도 없이 **{_hours(float(v['login_leftovers_ide_hours']))}** 경과", end),
+                f"사용 없이 **{_hours(float(v['login_leftovers_ide_hours']))}** 경과", end),
         "multiplexer": ("tmux, screen 세션",
-                        f"접속(attach)도 CPU 사용도 없이 **{after('login_leftovers_multiplexer_days', 86400)}** 경과", end),
+                        f"사용 없이 **{after('login_leftovers_multiplexer_days', 86400)}** 경과", end),
         "stopped": ("Ctrl-Z로 멈춘 프로세스(tmux, screen, 에디터 서버 제외)",
                     f"멈춘 뒤 **{after('login_leftovers_stopped_hours', 3600)}** 경과", end),
         "zombie": ("부모 프로세스가 회수하지 않은 좀비 프로세스",
@@ -858,13 +848,12 @@ def leftovers_rule(data):
     if not r["active"]:
         return "\n"
     v = r["values"]
-    cpu = f"{float(v.get('login_leftovers_cpu_percent', 1)):g}"
     kept = (
         "로그인 노드에 남아 있는 프로세스 중 쓰지 않는 것만 정리합니다. 아래 프로세스는 그대로 둡니다.\n\n"
         "- 접속해서 쓰고 있는 tmux, screen 세션과 그 안의 모든 프로세스\n"
         "- 잡을 기다리는 `srun`, `salloc`\n"
         "- 로그인 중인 사용자의 에디터 서버\n"
-        f"- CPU를 쓰는 프로세스(하위 프로세스까지 합쳐 코어 하나의 {cpu}% 이상)\n\n"
+        "- 실행 중인 작업\n\n"
         "| 정리 대상 | 기준 | 조치 |\n|---|---|---|\n"
     )
     rows, ends = [], False
@@ -958,8 +947,6 @@ def rule_block(data, arg):
         return f"`{entry['check']}`\n"
     if what == "forbids" and rule_id in FORBIDDEN:  # as a notice lists the thing
         return "금지\n"
-    if arg == "gpu-idle:criterion":
-        return idle_criterion(data)
     figures = {"io-heavy": io_figures, "gpu-idle": idle_figures, "scratch-purge": scratch_figures}.get(
         rule_id
     )
