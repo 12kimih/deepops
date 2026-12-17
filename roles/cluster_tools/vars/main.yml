@@ -6,7 +6,7 @@ _cluster_tools_motd_form: "{{ 'text' if ansible_facts.os_family == 'RedHat' else
 # site's, a null key dropped; elsewhere the site's. What the host keeps for its system:
 # deepops' under the site's where people log in and work (a login node or a standalone
 # server); elsewhere none.
-_cluster_tools_login_node: "{{ 'slurm-login' in group_names }}"
+_cluster_tools_login_node: "{{ is_login_node }}"
 _cluster_tools_reserve_host: "{{ _cluster_tools_login_node or 'server-cluster' in group_names }}"
 _cluster_tools_slice_limits: >-
   {{ ((cluster_tools_user_slice_limits_defaults | combine(cluster_tools_user_slice_limits))

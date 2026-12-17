@@ -47,4 +47,4 @@
     name: systemd-logind.service
     state: restarted
     enabled: true
-  when: is_compute or _slurm_is_login
+  when: is_compute or is_login_node

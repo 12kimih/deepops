@@ -255,8 +255,6 @@ _slurm_preserve_case_user: >-
      | intersect(['preservecaseuser', 'preservecaseall']) | length > 0 }}
 # logind's setting for jobs' shared memory (tasks/shmfix.yml).
 _slurm_logind_dropin: /etc/systemd/logind.conf.d/zz-deepops-slurm.conf
-# A login node (slurm-login), where logind's RemoveIPC is yes (tasks/shmfix.yml).
-_slurm_is_login: "{{ inventory_hostname in (groups['slurm-login'] | default([])) and not is_compute }}"
 # The Slurm repository (tasks/packages.yml, roles/package_repos tasks_from: repo): the
 # flat repository on the shared filesystem, trusted through its own key only.
 # On the RHEL family dnf checks both signatures, the packages' and the repomd.xml's
@@ -283,7 +281,7 @@ _slurm_repo:
 slurm_items: >-
   {{ ['file:/etc/logrotate.d/slurm']
      + (['edit:/etc/yum.repos.d/epel.repo'] if ansible_facts.os_family == 'RedHat' else [])
-     + (['file:' ~ _slurm_logind_dropin] if (is_compute or _slurm_is_login) and slurm_fix_shm | bool else [])
+     + (['file:' ~ _slurm_logind_dropin] if (is_compute or is_login_node) and slurm_fix_shm | bool else [])
      + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf', 'file:' ~ _slurm_db_dropin] if is_dbd_host else []) }}
 # The accounting database's server settings (defaults/main.yml slurm_db_buffer_pool_percent):
 # sizes in bytes, the form the server lists them in, so a value is compared as it is.

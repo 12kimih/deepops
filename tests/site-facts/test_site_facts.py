@@ -855,6 +855,21 @@ class RulesActive(unittest.TestCase):
         self.assertEqual({i: slurm[i] for i in jobs}, dict.fromkeys(jobs, True))
         self.assertEqual((servers["ssh-rate"], slurm["ssh-rate"]), (True, False))
 
+    def test_only_a_login_node_that_runs_no_jobs_limits_its_logins(self):
+        """A login node is of slurm-login and not of slurm-node (roles/slurm_paths
+        is_login_node): servers that are their own Slurm clusters, both at once, are where
+        people work, so the docs state no login node's limits for them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, "")
+            (config / "inventory").write_text(
+                "[slurm-master]\nh1\n[slurm-node]\nh2\n[slurm-login:children]\nslurm-master\n"
+            )
+            self.assertTrue(sf.has_login_nodes(config))
+            (config / "inventory").write_text("[slurm-master]\nh1\n[slurm-node:children]\nslurm-master\n"
+                                              "[slurm-login:children]\nslurm-master\n")  # fmt: skip
+            self.assertFalse(sf.has_login_nodes(config))
+            self.assertEqual(sf.login_limits(config, {}), {})
+
     def test_a_rule_says_when_it_tells(self):
         """The docs state the alert's time from the same sources as the tools; whether a
         rule forbids is no field (none only tells)."""

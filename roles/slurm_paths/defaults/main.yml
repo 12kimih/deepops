@@ -121,6 +121,10 @@ slurm_cluster_primary: "{{ groups | machines('slurm-master') | select('in', slur
 # slurmctld and slurmdbd on slurm-master, slurmd on slurm-node, client-only elsewhere.
 is_controller: "{{ inventory_hostname in (groups['slurm-master'] | default([])) }}"
 is_compute: "{{ inventory_hostname in (groups['slurm-node'] | default([])) }}"
+# A login node: a host people log in to (slurm-login) that runs no jobs. A host that is
+# both (a standalone server, each its own Slurm cluster) is where people work, directly
+# and in jobs: no login node's limits there.
+is_login_node: "{{ inventory_hostname in (groups['slurm-login'] | default([])) and not is_compute }}"
 # The one host that runs slurmdbd and its MariaDB database: slurmdbd.conf DbdHost and
 # slurm.conf AccountingStorageHost, the first slurm-master. A cluster has one accounting
 # database; a second controller (slurm_enable_ha) runs slurmctld only. Everything that

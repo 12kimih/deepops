@@ -585,6 +585,17 @@ def inventory_groups(config):
     return groups if any(groups.values()) else None
 
 
+def has_login_nodes(config):
+    """Whether CONFIG's cluster has a login node (roles/slurm_paths is_login_node: a host of
+    slurm-login that is not of slurm-node); true where the inventory is unknown (config.example's,
+    a test's config). A cluster whose every host runs jobs (standalone servers, each its own
+    Slurm cluster) gives no one a login node's limits."""
+    groups = inventory_groups(config)
+    if groups is None:
+        return True
+    return bool(set(groups.get("slurm-login") or ()) - set(groups.get("slurm-node") or ()))
+
+
 def rules_active(config):
     """{rule id: bool}: whether this cluster runs each rule on some of its hosts, the
     role's own gates (roles/cluster_tools/vars/main.yml _cluster_tools_usage_active) over
@@ -628,12 +639,13 @@ def rules_active(config):
         "hostvars": hosts,
     }
     others = [g for g in _entities(config, "group_vars") if g not in GROUPS]
+    login_nodes = has_login_nodes(config)
     out = dict.fromkeys(gates, False)
     for group in [None, *others]:
         s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
         s["_cluster_tools_job_nodes"] = env.from_string(role["_cluster_tools_job_nodes"]).render(s)
         s["_cluster_tools_gpu_counts"] = env.from_string(role["_cluster_tools_gpu_counts"]).render(s)
-        s["_cluster_tools_slice_limits"] = slice_limits(s, group == "slurm-login")
+        s["_cluster_tools_slice_limits"] = slice_limits(s, group == "slurm-login" and login_nodes)
         s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)
                                          for name, value in role.get("_cluster_tools_enforcers", {}).items()}  # fmt: skip
         for rule, gate in gates.items():
@@ -1238,7 +1250,9 @@ def login_limits(config, settings_):
     def setting(name):
         return own.get(name, settings_.get(name)) or {}
 
-    out = _slice_limits(slice_limits({name: setting(name) for name in SLICE_SETTINGS}, True))
+    out = _slice_limits(
+        slice_limits({name: setting(name) for name in SLICE_SETTINGS}, has_login_nodes(config))
+    )
     by_role = {r: _slice_limits(lim) for r, lim in setting("cluster_tools_user_slice_role_limits").items()}
     if out and any(by_role.values()):
         out["by_role"] = {r: lim for r, lim in sorted(by_role.items()) if lim}

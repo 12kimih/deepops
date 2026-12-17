@@ -104,9 +104,9 @@ cluster_tools_motd_file: 20-cluster-tools
 cluster_tools_motd_news: false
 
 # Per-user resource limits, written as a drop-in on systemd's user-.slice so they apply
-# to every login session. On the login nodes (slurm-login) deepops gives everyone the
-# same on every cluster: 16 CPUs, 32 GiB and 4096 tasks for each
-# person's sessions together, never slowed before the cap; the site's
+# to every login session. On the login nodes (is_login_node: slurm-login, running no jobs)
+# deepops gives everyone the same on every cluster: 16 CPUs, 32 GiB and 4096 tasks for
+# each person's sessions together, never slowed before the cap; the site's
 # cluster_tools_user_slice_limits goes over them key by key (a null drops one). Other
 # hosts get only the site's: a shell that a user opens on a compute node is normally
 # adopted into their job's cgroup, so a limit there would either do nothing or fight
