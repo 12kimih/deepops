@@ -82,7 +82,7 @@ slurm_usage_report_runs: >-
 _slurm_usage_report_client: "{{ cluster_bot_access_clients | selectattr('name', 'eq', 'usage-report') | first }}"
 _slurm_usage_report_known_hosts: "{{ _slurm_usage_report_client.key | dirname }}/known_hosts"
 _slurm_usage_report_scratch_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals)
+  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals, clusters=slurm_clusters)
      if _slurm_usage_report_tells | bool else [] }}
 _slurm_usage_report_scratch_away: "{{ _slurm_usage_report_scratch_hosts | reject('eq', inventory_hostname) | list }}"
 _slurm_usage_report_scratch_where: >-

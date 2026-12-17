@@ -604,7 +604,8 @@ def rules_active(config):
     env.filters["people_disk_limited"] = _filter("people").people_disk_limited
     env.filters["machines"] = _filter("machines").machines
 
-    def component_hosts(_registry, _groups, component, removals=()):
+    # Whether any host has it: which Slurm cluster's first host (clusters) does not matter.
+    def component_hosts(_registry, _groups, component, removals=(), clusters=None):
         rules = registry[component].get("rules") or []
         switches = [rule.get("switch", True) for rule in rules if groups_[rule["group"]]]
         on = any(to_bool(env.from_string(str(s)).render(current)) for s in switches)

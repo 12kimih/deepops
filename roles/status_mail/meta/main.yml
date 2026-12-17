@@ -5,6 +5,7 @@ dependencies:
   - role: cluster_tools_lib
   - role: prometheus_paths  # prometheus_url
   - role: deploy_defaults  # cluster_mail_smtp_*, cluster_mail_sender
+  - role: slurm_paths  # slurm_cluster_hosts
 
 galaxy_info:
   namespace: deepops

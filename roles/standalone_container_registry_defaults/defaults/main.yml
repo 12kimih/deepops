@@ -16,4 +16,4 @@ standalone_container_registry_cache_enable: false
 # Where it runs: the hosts its component is installed on (deepops_components), in
 # inventory order; read where deploy_defaults is (roles/docker has it).
 standalone_container_registry_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'standalone_container_registry', deepops_component_removals) }}
+  {{ deepops_component_registry | component_hosts(groups, 'standalone_container_registry', deepops_component_removals, clusters=slurm_clusters) }}

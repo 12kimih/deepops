@@ -35,10 +35,14 @@
         apply:
           tags: [always]
 
-# The packages of slurm_version, built once into the repository every node installs
-# from (a no-op when the repository has them), in a container: Docker first where the
-# host has none, whatever the cluster map says (as container/docker.yml installs it).
-- hosts: "slurm-master[0]:&{{ hostlist | default('all') }}"
+# The packages of slurm_version, built once a cluster into the repository its nodes
+# install from (a no-op when the repository has them), on its primary controller, in a
+# container: Docker first where the host has none, whatever the cluster map says (as
+# container/docker.yml installs it).
+- name: Group the primary controller of each cluster
+  import_playbook: slurm-primary.yml
+
+- hosts: "slurm-primary:&{{ hostlist | default('all') }}"
   become: true
   any_errors_fatal: true
   roles:

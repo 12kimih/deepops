@@ -21,6 +21,9 @@
 #      node runs on it (roles/slurm/tasks/node_registered.yml)
 #
 #   ansible-playbook -K playbooks/slurm-cluster/slurm-cluster-rename.yml
+#
+# Of several clusters in one inventory, one is renamed at a time: limit the run (-l) to
+# its hosts; each other cluster, already under its name, refuses the run.
 # See docs/slurm-cluster/slurm-upgrade.md (Renaming the cluster).
 - hosts: all
   become: true
@@ -42,7 +45,10 @@
         public: true
         tasks_from: munge-check
 
-- hosts: slurm-master[0]
+- name: Group the primary controller of each cluster
+  import_playbook: slurm-primary.yml
+
+- hosts: slurm-primary
   become: true
   any_errors_fatal: true
   roles:
@@ -60,7 +66,9 @@
     - name: Require a new name
       ansible.builtin.assert:
         that: slurm_rename_from != slurm_cluster_name
-        fail_msg: The cluster is already named {{ slurm_cluster_name }}; nothing to rename.
+        fail_msg: >-
+          The cluster of {{ inventory_hostname }} is already named {{ slurm_cluster_name }}; nothing to
+          rename (of several clusters, limit the run to the hosts of the one to rename).
         quiet: true
 
     # The partitions as they are now, to put back if the run stops here. Past this point
@@ -123,7 +131,7 @@
             name: slurmctld
             state: stopped
           delegate_to: "{{ item }}"
-          loop: "{{ groups | machines('slurm-master') | reverse | list }}"
+          loop: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | reverse | list }}"
 
         # Kept, not deleted: it is the record of which name the saved state belonged to.
         - name: Set the old clustername file aside
@@ -140,7 +148,7 @@
             name: slurmctld
             state: started
           delegate_to: "{{ item }}"
-          loop: "{{ groups | machines('slurm-master') }}"
+          loop: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | list }}"
 
         # sinfo's %a abbreviates INACTIVE; scontrol takes the full word. A controller
         # just started answers after its state is loaded.
@@ -173,7 +181,9 @@
       vars:
         component_record_sources_also: [slurm]
 
-- hosts: slurm-cluster:!slurm-master
+# Every node, a controller that is a node too (a cluster of one server) included: the
+# deploy above changed no file of its slurmd, which takes its configuration from slurmctld.
+- hosts: slurm-cluster
   become: true
   roles:
     - role: slurm_paths
@@ -188,10 +198,11 @@
       systemd_unit:
         name: sackd
         state: restarted
-      when: not is_compute
+      when: not is_compute and not is_controller
 
     - name: Check that each node runs on the new configuration
       ansible.builtin.include_role:
         name: slurm
         public: true
         tasks_from: node_registered
+      when: is_compute or not is_controller

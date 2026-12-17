@@ -92,7 +92,7 @@ slack_manager_token: ""
 # The host that keeps the apps (roles/slack_apps, its token and the apps' files), and
 # where.
 slack_apps_host: >-
-  {{ (deepops_component_registry | component_hosts(groups, 'slack_apps', deepops_component_removals))[:1] | join }}
+  {{ (deepops_component_registry | component_hosts(groups, 'slack_apps', deepops_component_removals, clusters=slurm_clusters))[:1] | join }}
 slack_apps_command: /usr/local/sbin/slack-apps
 slack_apps_dir: /etc/slack-apps
 slack_apps_config: "{{ slack_apps_dir }}/config.json"
@@ -107,7 +107,7 @@ slack_app_token: ""
 # (roles/cluster_bot_access).
 cluster_bot_user: cluster-bot
 cluster_bot_host: >-
-  {{ (deepops_component_registry | component_hosts(groups, 'cluster_bot', deepops_component_removals))[:1] | join }}
+  {{ (deepops_component_registry | component_hosts(groups, 'cluster_bot', deepops_component_removals, clusters=slurm_clusters))[:1] | join }}
 cluster_bot_key: "{{ system_accounts[cluster_bot_user].home }}/.ssh/id_ed25519"
 # Each person's choices about notices (cluster_bot.prefs: who muted job notices), written
 # by the bot and read by the notifiers on the same host (roles/job_notice), so its

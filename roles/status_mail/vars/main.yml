@@ -6,7 +6,7 @@ status_mail_settings:
   sender: "{{ cluster_mail_sender }}"
   recipients: "{{ status_mail_recipients }}"
   smtp: "{{ cluster_mail_smtp }}"
-  slurm_nodes: "{{ groups | machines('slurm-node') }}"
+  slurm_nodes: "{{ groups | machines('slurm-node') | select('in', slurm_cluster_hosts) | list }}"
   mounts: "{{ status_mail_mounts }}"
 # What this component installs, for its record (roles/component_record): the timer before
 # its files.

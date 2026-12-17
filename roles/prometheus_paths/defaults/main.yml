@@ -19,7 +19,7 @@ prometheus_host: >-
   {{ inventory_hostname if monitoring_scope == 'host' and inventory_hostname in prometheus_hosts
      else prometheus_hosts | first | default('') }}
 # Every host the prometheus component is on, in inventory order.
-prometheus_hosts: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}"
+prometheus_hosts: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals, clusters=slurm_clusters) }}"
 prometheus_url: "{{ 'http://' ~ prometheus_host ~ ':' ~ prometheus_port if prometheus_host else '' }}"
 alertmanager_port: 9093
 # Basic authentication (the exporter toolkit's --web.config.file) on the monitoring

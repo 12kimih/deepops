@@ -325,6 +325,14 @@ class Changes(unittest.TestCase):
         )
         self.assertEqual(component_expected.targets(config, "all:&kube", {}), {"k1"})
         self.assertEqual(component_expected.targets(config, "{{ hostlist | default('all') }}", {}), hosts)
+        # A group a play makes as it runs is the hosts of the play that makes it: a playbook
+        # aimed at each cluster's primary controller is not judged to have none.
+        self.assertEqual(component_expected.runtime_groups()["slurm-primary"], "slurm-master")
+        masters = set(config.group_hosts["slurm-master"])
+        self.assertEqual(
+            component_expected.targets(config, "{{ hostlist | default('slurm-primary') }}", {}), masters
+        )
+        self.assertTrue(component_expected.someone(config, "slurm-primary"))
         lines = component_expected.describe(
             {}, {h: ["lib"] for h in rows}, {"lib": "playbooks/own.yml"}, per_host=rows
         )

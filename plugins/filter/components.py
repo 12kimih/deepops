@@ -22,7 +22,9 @@ The key is the component's variable prefix (<key>_state, <key>_items,
 deepops_components.<key>); role names its role directory where that differs.
 
 A rule holds when its switch is on and the host is in its group (only the group's first
-host with first: true). Rules of both deploys sit side by side, so a host in the Slurm
+host with first: true; with first: cluster, the group's first host in each Slurm cluster,
+CLUSTERS, the Slurm hosts by cluster, slurm_clusters: what one cluster has once,
+such as its node recovery or its software tree, where an inventory holds several). Rules of both deploys sit side by side, so a host in the Slurm
 and the Kubernetes deploy keeps what either wants. A component another present
 component needs is present too.
 
@@ -139,6 +141,8 @@ def check(registry, roles=None):
         for i, rule in enumerate((c or {}).get("rules") or []):
             if not isinstance(rule, dict) or "switch" not in rule or not rule.get("group"):
                 problems.append(f"{name}.rules[{i}]: needs switch and group")
+            elif rule.get("first", False) not in (True, False, "cluster"):
+                problems.append(f"{name}.rules[{i}]: first is true or cluster")
         for need in (c or {}).get("needs") or []:
             if need not in registry:
                 problems.append(f"{name}.needs: unknown component {need}")
@@ -167,7 +171,24 @@ def component_role(registry, name):
     return (registry[name] or {}).get("role") or name
 
 
-def components_desired(registry, groups, host, removals=(), facts=None, pending=()):
+def first_hosts(members, first, clusters, where):
+    """Of MEMBERS (a group's machines in order), those a rule's FIRST keeps: all (none),
+    the first (true), or the first in each of CLUSTERS (cluster), members of no cluster
+    counting as one more. Refused without CLUSTERS: a caller that forgets them would take
+    the first of the inventory for every cluster."""
+    if not first:
+        return members
+    if first != "cluster":
+        return members[:1]
+    if clusters is None:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(f"{where}: a rule with first: cluster needs clusters (slurm_clusters)")
+    groups = [list(c) for c in clusters] + [[h for h in members if not any(h in c for c in clusters)]]
+    return [h for c in groups for h in [m for m in members if m in c][:1]]
+
+
+def components_desired(registry, groups, host, removals=(), facts=None, pending=(), clusters=None):
     """component -> present, absent or kept for HOST; REMOVALS names the explicit-removal
     components the site wants absent; FACTS is the host's ansible_local, which a
     component's hardware: is read from. Without FACTS (a reader that has none,
@@ -194,7 +215,7 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
         for rule in (c or {}).get("rules") or []:
             # A node image is a member as its nodes are; never a group's first machine.
             members = (
-                machines(groups, rule["group"])[:1]
+                first_hosts(machines(groups, rule["group"]), rule["first"], clusters, f"{name}.rules")
                 if rule.get("first")
                 else list(groups.get(rule["group"]) or [])
             )
@@ -289,7 +310,7 @@ def components_order(registry):
     return order
 
 
-def component_hosts(registry, groups, component, removals=(), facts=None, unknown="absent"):
+def component_hosts(registry, groups, component, removals=(), facts=None, unknown="absent", clusters=None):
     """The machines where COMPONENT is installed (present, or kept: an explicit-removal
     component a rule stopped wanting stays installed), in inventory order: never a node
     image, whose nodes are the hosts. What another
@@ -326,7 +347,8 @@ def component_hosts(registry, groups, component, removals=(), facts=None, unknow
     return [
         h
         for h in hosts
-        if components_desired(registry, groups, h, removals, local(h)).get(component) in installed
+        if components_desired(registry, groups, h, removals, local(h), clusters=clusters).get(component)
+        in installed
     ]
 
 

@@ -45,8 +45,9 @@ node1:1:1 [0] NCCL INFO Channel 02/0 : 0[0] -> 1[1] via P2P/CUMEM
 )
 
 
-# The playbook's own defaults of what the tasks read.
-DEFAULTS = {k: v for k, v in yaml.safe_load(PLAYBOOK.read_text())[0]["vars"].items()
+# The playbook's own defaults of what the tasks read (its play with vars; the first
+# entry imports slurm-primary.yml).
+DEFAULTS = {k: v for k, v in next(p for p in yaml.safe_load(PLAYBOOK.read_text()) if "vars" in p)["vars"].items()
             if k in ("allreduce_command", "require_gpudirect_rdma", "min_bandwidth_fraction")}  # fmt: skip
 
 

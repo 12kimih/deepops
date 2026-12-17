@@ -105,13 +105,13 @@ _cluster_tools_io_login_hosts: "{{ groups | machines('slurm-metric') | sort }}"
 # come. The usage report enforces the idle GPU and the I/O rules (installed whoever is
 # told), the scratch space's cleanup the scratch rule.
 _cluster_tools_enforcers:
-  usage_report: "{{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', deepops_component_removals) }}"
-  scratch: "{{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals) }}"
-  quota: "{{ deepops_component_registry | component_hosts(groups, 'disk_quota', deepops_component_removals) }}"
-  ssh_rate: "{{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals) }}"
-  monitoring: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}"
-  egress: "{{ deepops_component_registry | component_hosts(groups, 'egress_policy', deepops_component_removals) }}"
-  container_gc: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals) }}"
+  usage_report: "{{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', deepops_component_removals, clusters=slurm_clusters) }}"
+  scratch: "{{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals, clusters=slurm_clusters) }}"
+  quota: "{{ deepops_component_registry | component_hosts(groups, 'disk_quota', deepops_component_removals, clusters=slurm_clusters) }}"
+  ssh_rate: "{{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals, clusters=slurm_clusters) }}"
+  monitoring: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals, clusters=slurm_clusters) }}"
+  egress: "{{ deepops_component_registry | component_hosts(groups, 'egress_policy', deepops_component_removals, clusters=slurm_clusters) }}"
+  container_gc: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals, clusters=slurm_clusters) }}"
 # The nodes Slurm runs jobs on: none, and the rules about jobs are not this cluster's.
 _cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
 # The GPU counts per node a job is held to, wherever the policy says them: the cluster's, a
@@ -123,7 +123,7 @@ _cluster_tools_gpu_counts: >-
 # The limit each person has on a login node's own temporary folders (roles/local_tmp).
 _cluster_tools_login_tmp: >-
   {{ {'bytes': local_tmp_person_gib | int * 1024 ** 3, 'files': local_tmp_person_files | int}
-     if deepops_component_registry | component_hosts(groups, 'local_tmp', deepops_component_removals) | length > 0
+     if deepops_component_registry | component_hosts(groups, 'local_tmp', deepops_component_removals, clusters=slurm_clusters) | length > 0
         and (local_tmp_person_gib | int > 0 or local_tmp_person_files | int > 0) else {} }}
 _cluster_tools_usage_active:
   gpu-idle: "{{ _cluster_tools_enforcers.usage_report | length > 0 }}"

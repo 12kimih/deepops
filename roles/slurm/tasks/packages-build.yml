@@ -1,6 +1,7 @@
 ---
-# Build the Slurm packages of slurm_version once, on this host (slurm-master[0]), and
-# publish them to the signed repository in slurm_repo_dir that every node installs from.
+# Build the Slurm packages of slurm_version once, on this host (slurm-primary), and
+# publish them to the signed repository in slurm_repo_dir that every node of its cluster
+# installs from.
 # SchedMD's procedure for the host's package format (quickstart_admin.html): the Debian
 # packages of the release's debian/ directory ("Building Debian Packages",
 # packages-build-deb.yml), or the RPMs of its slurm.spec, rpmbuild -ta ("Building RPMs",

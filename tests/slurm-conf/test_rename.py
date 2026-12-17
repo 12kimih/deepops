@@ -15,7 +15,7 @@ from ansible_yaml import render  # noqa: E402
 
 PLAYBOOK = ROOT / "playbooks/slurm-cluster/slurm-cluster-rename.yml"
 PLAYS = yaml.safe_load(PLAYBOOK.read_text())
-RENAME = next(p for p in PLAYS if p["hosts"] == "slurm-master[0]")
+RENAME = next(p for p in PLAYS if p.get("hosts") == "slurm-primary")
 GUARDED = next(t for t in RENAME["tasks"] if "rescue" in t)
 
 
@@ -29,7 +29,10 @@ class Rename(unittest.TestCase):
         self.assertEqual(stop["systemd_unit"], {"name": "slurmctld", "state": "stopped"})
         self.assertEqual(stop["delegate_to"], "{{ item }}")
         groups = {"slurm-master": ["ctl1", "ctl2", "ctl3"]}
-        self.assertEqual(render(stop["loop"], {"groups": groups}), ["ctl3", "ctl2", "ctl1"])
+        mine = {"groups": groups, "slurm_cluster_hosts": ["ctl1", "ctl2", "ctl3"]}
+        self.assertEqual(render(stop["loop"], mine), ["ctl3", "ctl2", "ctl1"])
+        # Of several clusters in one inventory, its own controllers only.
+        self.assertEqual(render(stop["loop"], {**mine, "slurm_cluster_hosts": ["ctl2", "n2"]}), ["ctl2"])
         outside = [t for t in RENAME["tasks"] if t is not GUARDED and "systemd_unit" in t]
         self.assertEqual(outside, [], "no controller is stopped outside the guarded block")
 
@@ -56,9 +59,35 @@ class Rename(unittest.TestCase):
         )
         start = GUARDED["rescue"][0]
         self.assertEqual(start["systemd_unit"]["state"], "started")
-        self.assertEqual(start["loop"], "{{ groups | machines('slurm-master') }}")
+        groups = {"slurm-master": ["ctl1", "ctl2"]}
+        self.assertEqual(
+            render(start["loop"], {"groups": groups, "slurm_cluster_hosts": ["ctl1", "ctl2"]}),
+            ["ctl1", "ctl2"],
+        )
+        self.assertEqual(render(start["loop"], {"groups": groups, "slurm_cluster_hosts": ["ctl2"]}), ["ctl2"])
         restore = GUARDED["rescue"][1]
         self.assertGreater(restore["retries"], 0, "a controller just started answers after loading its state")
+
+    def test_a_controller_that_is_a_node_restarts_its_slurmd(self):
+        """A cluster of one server is its controller and its node: the deploy changes no
+        file of its slurmd (configless), so the restart must reach it, and sackd stays
+        off a controller, which reads its own slurm.conf."""
+        last = PLAYS[-1]
+        self.assertEqual(last["hosts"], "slurm-cluster")
+        tasks = {t["name"]: t for t in last["tasks"]}
+        when = {name: tasks[name]["when"] for name in tasks}
+        both = {"is_compute": True, "is_controller": True}
+        login = {"is_compute": False, "is_controller": False}
+        controller = {"is_compute": False, "is_controller": True}
+        ran = lambda name, host: render("{{ " + when[name] + " }}", host)  # noqa: E731
+        slurmd, sackd, check = (
+            "Restart slurmd, which fetches the new configuration",
+            "Restart sackd, which fetches the new configuration",
+            "Check that each node runs on the new configuration",
+        )
+        self.assertEqual([ran(n, both) for n in (slurmd, sackd, check)], [True, False, True])
+        self.assertEqual([ran(n, login) for n in (slurmd, sackd, check)], [False, True, True])
+        self.assertEqual([ran(n, controller) for n in (slurmd, sackd, check)], [False, False, False])
 
 
 if __name__ == "__main__":

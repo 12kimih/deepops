@@ -22,7 +22,7 @@ how to rename a cluster.
 ## How Slurm is installed
 
 `roles/slurm` installs SchedMD's Debian packages (`slurm-smd*`). They are built once
-per version on `slurm-master[0]` from the release tarball, checked against
+per version on each cluster's primary controller (`slurm-primary`) from the release tarball, checked against
 `slurm_checksums`, with the `debian/` directory the release ships
 ([Slurm's procedure](https://slurm.schedmd.com/quickstart_admin.html#debuild)), in a
 throwaway Docker container of the host's own platform (`slurm_build_images`), never on
@@ -89,7 +89,7 @@ the key in `slurm_repo_signing_key_file`. Every node trusts that key for that re
 repository rather than a trusted unsigned one: apt runs as root on every node, so
 whoever could write the share (or alter NFS traffic, which AUTH_SYS does not protect)
 would otherwise be root everywhere; with the signature, the share only stores files.
-`slurm-master[0]` writes the repository as root, so it must be the NFS server of that
+The primary controller writes the repository as root, so it must be the NFS server of that
 share or hold it on a local disk it exports.
 
 The nodes keep no copy of the configuration (configless): see the
@@ -168,7 +168,7 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    Slurm is whatever built it: this role's packages, the distribution's, EPEL's or
    OpenHPC's (`slurm_distro_packages`), or the retired source build. Another build's
    packages are replaced only here, never by a plain deploy, even at the same version.
-2. `slurm-master[0]`: builds and publishes the packages.
+2. Each cluster's primary controller (`slurm-primary`): builds and publishes the packages.
 3. Controllers: while one of them is behind `slurm_version`, stops every `slurmctld`
    (with HA, both at once: a backup controller left running would take over and keep
    writing the shared StateSaveLocation), then `slurmdbd`, then a backup on the DbdHost

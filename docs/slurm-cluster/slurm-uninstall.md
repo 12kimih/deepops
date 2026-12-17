@@ -63,7 +63,7 @@ Files and directories (variable name in parentheses):
 | The `slurm-smd*` packages | Commands in `/usr/bin` and `/usr/sbin`, plugins in `slurm_plugin_dir` (`/usr/lib/<multiarch>/slurm`), headers in `/usr/include/slurm` |
 | `/etc/apt/sources.list.d/deepops-slurm.sources`, `/etc/apt/keyrings/deepops-slurm.asc`, `/etc/apt/preferences.d/deepops-slurm.pref` | The Slurm repository, its key and the version hold |
 | `/sw/.slurm-repo` (`slurm_repo_dir`) | The signed package repository every node installs from (shared) |
-| `/var/cache/deepops/build/slurm-deb` (`system_accounts.slurmbuild.home`), user `slurmbuild` | The package build, on `slurm-master[0]` only |
+| `/var/cache/deepops/build/slurm-deb` (`system_accounts.slurmbuild.home`), user `slurmbuild` | The package build, on each cluster's primary controller only |
 | `/etc/slurm` (`slurm_config_dir`) | Controller: `slurm.conf`, `cgroup.conf`, `gres.conf`, `mpi.conf`, `slurmdbd.conf`, `plugstack.conf`, `job_submit.lua`. Every node: `prolog.d/`, `epilog.d/`, `shared/bin/`, `localusers.backup`, Pyxis `plugstack.conf.d/` |
 | `/run/slurm/conf` | The configuration `slurmd` or `sackd` fetched from `slurmctld` (configless) |
 | `/opt/deepops/slurm/state` (`slurm_ha_state_save_location`) | State directory when `slurm_enable_ha` is set (set it to shared storage) |
@@ -125,7 +125,7 @@ rm -f /etc/apt/sources.list.d/deepops-slurm.sources /etc/apt/keyrings/deepops-sl
 apt-get update
 ```
 
-On `slurm-master[0]`, also remove the package build (`/var/cache/deepops/build/slurm-deb`, the user
+On each cluster's primary controller (`slurm-primary`), also remove the package build (`/var/cache/deepops/build/slurm-deb`, the user
 `slurmbuild`, the build image `slurm_build_image`).
 
 A node that still has the older source build (`make install` under `/usr/local`, with

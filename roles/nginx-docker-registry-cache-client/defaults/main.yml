@@ -9,7 +9,7 @@ nginx_docker_cache_client_state: present
 # The proxy: the first host where the cache component is installed (deepops_components),
 # unless the site points elsewhere.
 nginx_docker_cache_host: >-
-  {{ deepops_component_registry | component_hosts(groups, 'nginx_docker_cache', deepops_component_removals)
+  {{ deepops_component_registry | component_hosts(groups, 'nginx_docker_cache', deepops_component_removals, clusters=slurm_clusters)
      | first | default('') }}
 nginx_docker_cache_proxy_url: "http://{{ nginx_docker_cache_host }}:{{ nginx_docker_cache_port }}"
 
@@ -27,7 +27,7 @@ nginx_docker_cache_docker_config_dest: "/etc/systemd/system/docker.service.d/zz-
 # to an address, not to a host name).
 nginx_docker_cache_no_proxy: >-
   {{ ['localhost', '127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
-     + (deepops_component_registry | component_hosts(groups, 'standalone_container_registry', deepops_component_removals)) }}
+     + (deepops_component_registry | component_hosts(groups, 'standalone_container_registry', deepops_component_removals, clusters=slurm_clusters)) }}
 
 # Where the proxy's CA goes in the trust store (a file, on each family).
 # Debian's directory for a site's own CAs, which update-ca-certificates reads whole

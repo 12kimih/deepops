@@ -211,7 +211,12 @@ def promised(tree, config, owner_map, config_dir):
     """{series: [(labels, value)]} of PROMISED."""
     out = {}
     for name, (_, playbook, labels, wanted) in PROMISED.items():
-        plays = component_source._load(tree.text(playbook)) or []
+        # Its own plays: an import (import_playbook) names no hosts of its own.
+        plays = [
+            p
+            for p in component_source._load(tree.text(playbook)) or []
+            if isinstance(p, dict) and "hosts" in p
+        ]
         out[name] = []
         for host in sorted(config.hosts):
             values = with_config_files(Values.of(config, host, owner_map), config_dir)
@@ -253,16 +258,34 @@ def play_hosts(config, pattern, values):
     return targets(config, pattern, values)
 
 
-def _components_filter():
-    """plugins/filter/components.py, the filter every deploy computes its map with."""
+def _filter(name):
+    """plugins/filter/NAME.py, a filter every deploy computes with."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "deepops_components_filter", ROOT / "plugins/filter/components.py"
+        f"deepops_{name}_filter", ROOT / f"plugins/filter/{name}.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _components_filter():
+    """plugins/filter/components.py, the filter every deploy computes its map with."""
+    return _filter("components")
+
+
+def slurm_clusters(config, groups):
+    """The Slurm hosts by cluster, as slurm_clusters (roles/deploy_defaults) makes
+    them: each host's own slurm_cluster_name in the site's inventory vars."""
+    hosts = _filter("machines").machines(groups, "slurm-cluster", "slurm-master", "slurm-node")
+    named = {}
+    for host in hosts:
+        for _label, given in config.chain(host):  # lowest precedence first
+            if "slurm_cluster_name" in given:
+                item = given["slurm_cluster_name"]
+                named[host] = {"slurm_cluster_name": getattr(item, "value", item)}
+    return _filter("slurm_conf").slurm_clusters(hosts, named)
 
 
 def desired(tree, config, owner_map, hosts=None):
@@ -278,6 +301,7 @@ def desired(tree, config, owner_map, hosts=None):
     derived = {k: v for k, v in managed.items() if isinstance(v, str)}
     components = _components_filter()
     groups = {**config.group_hosts, "all": sorted(config.hosts)}
+    clusters = slurm_clusters(config, groups)
     out = {}
     for host in sorted(hosts if hosts is not None else config.hosts):
         values = Values.of(
@@ -295,7 +319,7 @@ def desired(tree, config, owner_map, hosts=None):
             resolved[name] = got
         removals = value(values.get("deepops_component_removals") or [], values)
         removals = [] if isinstance(removals, Unchecked) else list(removals)
-        states = components.components_desired(resolved, groups, host, removals)
+        states = components.components_desired(resolved, groups, host, removals, clusters=clusters)
         out[host] = {name: state for name, state in states.items() if name not in unknown}
     return out
 
@@ -339,18 +363,48 @@ class State:
         self.first, self.nowhere = first, nowhere
 
 
+_RUNTIME_GROUPS = {}
+
+
+def runtime_groups(root=ROOT):
+    """{group: hosts pattern}: the groups a play of ROOT's playbooks makes as it runs
+    (group_by with a fixed key, playbooks/slurm-cluster/slurm-primary.yml), each with the
+    hosts of the play that makes it, which hold every host it can have."""
+    if root not in _RUNTIME_GROUPS:
+        out = {}
+        for path in sorted(Path(root, "playbooks").rglob("*.yml")):
+            for play in component_source._load(path.read_text()) or []:
+                if not isinstance(play, dict) or "hosts" not in play:
+                    continue
+                for task in play.get("tasks") or []:
+                    made = isinstance(task, dict) and (
+                        task.get("ansible.builtin.group_by") or task.get("group_by")
+                    )
+                    if isinstance(made, dict) and "{{" not in str(made.get("key", "{{")):
+                        out[str(made["key"])] = str(play["hosts"])
+        _RUNTIME_GROUPS[root] = out
+    return _RUNTIME_GROUPS[root]
+
+
 def targets(config, pattern, values):
     """The inventory hosts a play's hosts PATTERN names, its expression resolved with
     VALUES (hostlist unset: the play's default): groups, hosts and all, joined by ':' or
-    ',', with '!' and '&' as Ansible reads them; an empty set for one that cannot be read."""
+    ',', with '!' and '&' as Ansible reads them; an empty set for one that cannot be read.
+    A group a play makes as it runs (runtime_groups()) is the hosts that play names."""
     got = render(pattern, values) if "{{" in pattern else pattern
     if isinstance(got, Unchecked):
         return set()
     every = set(config.hosts)
     found = set()
+    made = runtime_groups()
     for term in [t.strip() for t in str(got).replace(",", ":").split(":") if t.strip()]:
         op, name = (term[0], term[1:]) if term[0] in "!&" else ("", term)
-        hosts = every if name in ("all", "*") else set(config.group_hosts.get(name, ())) | ({name} & every)
+        if name not in config.group_hosts and name in made:
+            hosts = targets(config, made[name], values)
+        else:
+            hosts = (
+                every if name in ("all", "*") else set(config.group_hosts.get(name, ())) | ({name} & every)
+            )
         found = found - hosts if op == "!" else found & hosts if op == "&" else found | hosts
     return found
 

@@ -73,6 +73,25 @@ every Grafana (its manifest lists each one's redirect URL). They trust one anoth
 (`cluster_networks` holds each server's address as a `/32`), as they often stand on
 networks shared with others, and what the published rules say of jobs is off there.
 
+## Several Slurm clusters in one inventory
+
+Hosts that each run their own Slurm, under one roster and one accounting, are one
+inventory with a `slurm_cluster_name` per cluster (host_vars, or a group's vars): Slurm's
+[multi-cluster operation](https://slurm.schedmd.com/multi_cluster.html). Each cluster has
+its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all share the
+first controller's `slurmdbd` (`slurm_dbd_host`) and one MUNGE key, so `sacct -M`, `squeue
+-M` and `sbatch -M` reach every cluster from any of them. A server that is a whole cluster
+is in `slurm-master`, `slurm-node` and `slurm-login` at once.
+
+What a cluster has once runs on its primary controller, the first of its `slurm-master`
+hosts (the group `slurm-primary`, `playbooks/slurm-cluster/slurm-primary.yml`): its package
+build into the repository its nodes share, its accounting cluster and associations, its
+validation, and the components whose rule says `first: cluster` (node recovery, rolling
+updates, the software tree). The QoS and accounts are the database's, one declaration for
+all (`slurm_accounting_file`); an upgrade stops every controller and the shared slurmdbd
+together. The energy ledger needs each cluster's own Prometheus (`monitoring_scope: host`):
+its readings carry no cluster.
+
 ## One checkout per cluster
 
 A cluster is deployed from a deepops checkout whose `config/` is that cluster's config

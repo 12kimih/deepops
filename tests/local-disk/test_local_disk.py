@@ -236,6 +236,7 @@ class WarewulfNodes(unittest.TestCase):
                 },
                 "deepops_component_removals": [],
                 "groups": groups,
+                "slurm_clusters": [["n1", "n2"]],  # roles/slurm_paths, as a play has it
                 "hostvars": {
                     "l1": {"local_disk_devices": TWO},
                     "n1": {"local_disk_devices": TWO[:1]},

@@ -7,6 +7,17 @@
     component_record_action: begin
     component_record_items: "{{ energy_ledger_items }}"
 
+# Its Prometheus must watch its cluster alone: its readings and job IDs carry no cluster,
+# so another's nodes would be its shared hosts and another's jobs its own.
+- name: Require a Prometheus of this cluster alone
+  ansible.builtin.assert:
+    that: monitoring_scope == 'host' or slurm_clusters | length < 2
+    fail_msg: >-
+      The energy ledger reads one cluster's Prometheus, and this inventory holds
+      {{ slurm_clusters | length }} Slurm clusters watched by one: set monitoring_scope
+      host (each cluster's controller its own Prometheus) or turn slurm_enable_energy_ledger off.
+    quiet: true
+
 # Each node's ratings come from its power_rating fact: read now from the nodes this run
 # (or the fact cache) has none of. A node that cannot be read keeps the ratings of the
 # configuration in place.

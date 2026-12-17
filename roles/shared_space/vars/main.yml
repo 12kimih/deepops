@@ -51,7 +51,7 @@ _shared_space_data_cfg:
   watch:
     prometheus: "{{ prometheus_url }}"
     hosts: "{{ _shared_space_watch_hosts if prometheus_url | length > 0 else [] }}"
-_shared_space_watch_hosts: "{{ deepops_component_registry | component_hosts(groups, 'shared_data_watch', deepops_component_removals) }}"
+_shared_space_watch_hosts: "{{ deepops_component_registry | component_hosts(groups, 'shared_data_watch', deepops_component_removals, clusters=slurm_clusters) }}"
 
 # What this component installs, for its record (roles/component_record): the shared
 # data's tool, its timer and the bot's service. Never the directories, the ledger or the

@@ -86,7 +86,7 @@ _warewulf_node_own_fstab: >-
   {%- for use, spec in local_disk_uses.items() -%}
   {%-   for component in [use] + ([spec.private] if spec.private is defined else []) -%}
   {%-     set _ = on.update({component: deepops_component_registry
-                             | component_hosts(groups, component, deepops_component_removals)}) -%}
+                             | component_hosts(groups, component, deepops_component_removals, clusters=slurm_clusters)}) -%}
   {%-   endfor -%}
   {%- endfor -%}
   {{ local_disk_uses | local_disk_node_mounts(hostvars, groups | machines('warewulf-node'), on) }}

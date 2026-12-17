@@ -9,7 +9,11 @@
 #     -e '{num_nodes: 2}' \
 #     -e '{srun_exports: "NCCL_DEBUG=INFO,OMPI_MCA_pml=^ucx,OMPI_MCA_coll=^hcoll,NCCL_SOCKET_IFNAME=enp"}' \
 #     -e '{cleanup: True}'
-- hosts: slurm-master[0]
+# Each cluster of the inventory runs its own, from its primary controller.
+- name: Group the primary controller of each cluster
+  import_playbook: slurm-primary.yml
+
+- hosts: slurm-primary
 
   roles:
     - role: deploy_defaults  # ngc_ready_pytorch_container

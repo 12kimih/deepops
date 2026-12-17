@@ -82,7 +82,7 @@
 - name: Check a line reaches the log server
   ansible.builtin.include_tasks: forward_check.yml
   when:
-    - rsyslog_client_tcp_host in deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals)
+    - rsyslog_client_tcp_host in deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals, clusters=slurm_clusters)
     - not ansible_check_mode
     - not deepops_image_build | bool
 

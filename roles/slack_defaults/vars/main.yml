@@ -36,7 +36,7 @@ cluster_bot_authorized_keys: "{{ cluster_bot_key | dirname }}/authorized_keys"
 cluster_bot_access_clients:
   - name: usage-report
     hosts: >-
-      {{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', deepops_component_removals)
+      {{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', deepops_component_removals, clusters=slurm_clusters)
          if cluster_person_notices | bool else [] }}
     key: /var/lib/slurm-usage-report/ssh/id_ed25519
     services: [scratch-cleanup]

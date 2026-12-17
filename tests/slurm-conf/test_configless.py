@@ -399,7 +399,9 @@ class ConfServer(unittest.TestCase):
             ("b", "ctl02", "node02", "node01"),
         ):
             with self.subTest(cluster=name):
-                values = variables(**two, slurm_cluster_name=name, slurm_enable_ha=True)
+                values = variables(
+                    **two, slurm_cluster_name=name, inventory_hostname=node, slurm_enable_ha=True
+                )
                 self.assertEqual(render(DEFAULTS["slurm_conf_servers"], values), f"{controller}:6817")
                 conf = render((ROLE / "templates" / values["slurm_conf_template"]).read_text(), values)
                 self.assertIn(f"NodeName={node} ", conf)

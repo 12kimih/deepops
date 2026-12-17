@@ -250,9 +250,9 @@ the one daemon that runs it) and test it with the same Lua slurmctld runs:
 The `slurm` role installs SchedMD's own packages, Debian packages on Ubuntu and RPMs on
 Rocky Linux, built from the checksummed release tarball (`slurm_checksums`) the way
 [Slurm's admin guide](https://slurm.schedmd.com/quickstart_admin.html) describes for each.
-`playbooks/slurm-cluster/slurm.yml` builds them once per version on `slurm-master[0]`, in a
-container and as an unprivileged account, and publishes them to a signed repository on
-shared storage (`slurm_repo_dir`). Every node installs exactly `slurm_version` from it.
+`playbooks/slurm-cluster/slurm.yml` builds them once per version on each cluster's primary
+controller (the group `slurm-primary`), in a container and as an unprivileged account, and
+publishes them to a signed repository on storage the cluster's nodes share (`slurm_repo_dir`). Every node installs exactly `slurm_version` from it.
 What the build uses on each platform is in
 [Slurm packages, upgrades and renaming](slurm-upgrade.md#how-slurm-is-installed).
 

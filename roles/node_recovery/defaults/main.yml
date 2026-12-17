@@ -36,7 +36,7 @@ node_recovery_window_hours: 24
 node_recovery_max_nodes: 3
 # How often it looks (systemd time span).
 node_recovery_interval: 1min
-# The nodes it watches: those of them with a BMC address (bmc_ipaddr).
-node_recovery_nodes: "{{ groups | machines('slurm-node') }}"
+# The nodes it watches, its cluster's: those of them with a BMC address (bmc_ipaddr).
+node_recovery_nodes: "{{ groups | machines('slurm-node') | select('in', slurm_cluster_hosts) | list }}"
 # The port a node's SSH answers on, the second sign of its operating system after a ping.
 node_recovery_ssh_port: 22

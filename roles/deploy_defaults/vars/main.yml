@@ -225,18 +225,18 @@ deepops_component_registry:
   gpu_diag_idle:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_gpu_diag_idle and install_dcgm }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_gpu_diag_idle and install_dcgm }}", group: slurm-master, first: cluster}
   # A node whose operating system is gone, power-cycled through its BMC from the first
   # controller. Each node's record of its cycles stays.
   node_recovery:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_node_recovery }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_node_recovery }}", group: slurm-master, first: cluster}
   # Each job's energy, in a ledger on the first controller. The ledger's days stay.
   energy_ledger:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_energy_ledger and slurm_enable_monitoring }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_energy_ledger and slurm_enable_monitoring }}", group: slurm-master, first: cluster}
   # The cluster's state in one mail a day, from the first controller.
   status_mail:
     user: false
@@ -383,7 +383,7 @@ deepops_component_registry:
     user: [module_avail, module_commands]
     role: nvidia_hpc_sdk
     rules:
-      - {switch: "{{ slurm_install_hpcsdk }}", group: slurm-login, first: true}
+      - {switch: "{{ slurm_install_hpcsdk }}", group: slurm-login, first: cluster}
       - {switch: "{{ server_enable_hpcsdk }}", group: server-cluster}
   # One system-wide CUDA toolkit from NVIDIA's repository.
   cuda:
@@ -403,7 +403,7 @@ deepops_component_registry:
     user: [cuda_compile, cuda_default_vs_driver, job_modules, gpu_cuda_default]
     role: nvidia_cuda_toolkit
     rules:
-      - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-master, first: cluster}
       - {switch: "{{ server_enable_cuda_toolkit }}", group: server-cluster}
     needs: [cuda_host_compiler]
   # OpenHPC's development environment, installed by the first controller into OpenHPC's
@@ -411,26 +411,26 @@ deepops_component_registry:
   openhpc_software:
     user: [module_avail, module_commands]
     rules:
-      - {switch: "{{ slurm_enable_openhpc_software }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_openhpc_software }}", group: slurm-master, first: cluster}
     needs: [openhpc_repos]
   # Miniforge (conda, mamba), installed by the first controller into the shared software
   # tree; users' environments are theirs.
   miniforge:
     user: [module_avail, module_commands]
     rules:
-      - {switch: "{{ slurm_enable_miniforge }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_miniforge }}", group: slurm-master, first: cluster}
   # The worked job scripts, written by the first controller into the shared software tree.
   job_examples:
     user: [job_examples]
     rules:
-      - {switch: "{{ slurm_enable_job_examples }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_job_examples }}", group: slurm-master, first: cluster}
   # EasyBuild, installed by the first controller into the shared software tree; what it
   # built is data.
   easybuild:
     user: [module_avail, module_commands]
     role: easy-build
     rules:
-      - {switch: "{{ slurm_install_easybuild }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_install_easybuild }}", group: slurm-master, first: cluster}
   # enroot on login and compute hosts (its GPU hook runs the container toolkit); pyxis's
   # node setup needs it (its Slurm plugin follows the same switches in roles/slurm).
   enroot:
@@ -487,7 +487,7 @@ deepops_component_registry:
   rolling_updates:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_rolling_updates }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_rolling_updates }}", group: slurm-master, first: cluster}
   # Open MPI built from source, where users build and run MPI programs.
   openmpi:
     user: [job_mpi_pmix]
@@ -814,4 +814,5 @@ deepops_managed_roles:
 deepops_components: >-
   {{ deepops_component_registry | components_desired(groups, inventory_hostname, deepops_component_removals,
                                                      ansible_facts.ansible_local | default({}),
-                                                     deepops_platforms | platform_pending_roles(ansible_facts)) }}
+                                                     deepops_platforms | platform_pending_roles(ansible_facts),
+                                                     clusters=slurm_clusters) }}

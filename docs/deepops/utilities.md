@@ -25,8 +25,8 @@ See [out-of-band management](bmc.md).
 | --- | --- | --- |
 | `utilities/reboot.yml` | all | detaches NFS, reboots and waits for the host (roles/maintenance). It does not drain Slurm. The host it runs from is not rebooted: the reboot is left to its operator, as below |
 | `utilities/reboot-check.yml` | all | after the operator rebooted the host Ansible runs on: it came back whole (every unit it ran before runs, the default kernel, no reboot pending, Slurm's controller and accounting, the directory, the NFS exports and threads, the time source answer), and every host mounts its NFS shares again; `-e hostlist=` is required |
-| `utilities/maintenance-window.yml` | slurm-master[0] | a maintenance window stated in the site's schedule, carried out at its start with nobody there: the Slurm reservation when a work needs every job stopped, the timer that runs the works, the lines in the status channel, the alerts for a window not prepared or not run. See [maintenance windows](maintenance-window.md) |
-| `utilities/maintenance-rehearsal.yml` | slurm-master[0] | rehearses a window's works on a tree made for it, touching nothing of the cluster, and records the kinds it carried: a window's works are armed by that record |
+| `utilities/maintenance-window.yml` | slurm-primary | a maintenance window stated in the site's schedule, carried out at its start with nobody there: the Slurm reservation when a work needs every job stopped, the timer that runs the works, the lines in the status channel, the alerts for a window not prepared or not run. See [maintenance windows](maintenance-window.md) |
+| `utilities/maintenance-rehearsal.yml` | slurm-primary | rehearses a window's works on a tree made for it, touching nothing of the cluster, and records the kinds it carried: a window's works are armed by that record |
 | `utilities/nfs-mount.yml` | all | mounts the NFS entries in each host's fstab that are not mounted, once their servers answer |
 
 ### The host Ansible runs on

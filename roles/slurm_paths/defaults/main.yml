@@ -77,8 +77,8 @@ slurm_repo_signing_key_file: "{{ inventory_dir }}/files/slurm/repo-signing.key"
 slurm_repo_signing_pubkey_file: "{{ inventory_dir }}/files/slurm/repo-signing.asc"
 
 # The Slurm package repository (roles/slurm; a node image's build reads it too,
-# roles/warewulf): a flat, signed repository on storage every node mounts, written
-# only by the build host (slurm-master[0]) as root, so that host must be able to
+# roles/warewulf): a flat, signed repository on storage every node of the cluster mounts, written
+# only by the build host (slurm-primary) as root, so that host must be able to
 # (the NFS server, or a local disk exported to the nodes). It is the build host's
 # platform's: an apt repository (Packages, InRelease) of the Debian packages, or a dnf
 # repository (createrepo_c's repodata/) of the RPMs, every RPM and the repomd.xml
@@ -101,14 +101,20 @@ slurm_site_secrets:
 # that names the cluster (the Slurm config, accounting).
 # Renaming a running cluster is its own step: playbooks/slurm-cluster/slurm-cluster-rename.yml.
 slurm_cluster_name: deepops
-# Several Slurm clusters in one inventory: each host's own slurm_cluster_name (its
-# host_vars or a group's), one slurmctld each, sharing the one slurmdbd (slurm_dbd_host)
-# and munge key (Slurm's multi-cluster operation, `-M`). The hosts of each cluster, and
-# this host's: what its slurm.conf lists, its controllers and nodes. A site with one name
-# has one cluster of every Slurm host. A host of none (no Slurm host) counts every one.
-slurm_hosts: "{{ groups | machines('slurm-cluster', 'slurm-master', 'slurm-node') }}"
-slurm_clusters: "{{ slurm_hosts | slurm_clusters(hostvars, slurm_cluster_name) }}"
-slurm_cluster_hosts: "{{ slurm_clusters[slurm_cluster_name] | default(slurm_hosts) }}"
+# The Slurm hosts by cluster, [[host, ...], ...]: each host's own slurm_cluster_name (its
+# host_vars or a group's) names its cluster, one slurmctld each, sharing the one slurmdbd
+# (slurm_dbd_host) and munge key (Slurm's multi-cluster operation, `-M`); hosts without
+# one are one cluster, a site's only one. What one cluster has once (a component rule's
+# first: cluster, roles/deploy_defaults) and what its slurm.conf lists.
+slurm_clusters: "{{ groups | machines('slurm-cluster', 'slurm-master', 'slurm-node') | slurm_clusters(hostvars) }}"
+# This host's Slurm cluster: what its slurm.conf lists, its controllers and nodes. A host
+# of none (no Slurm host) counts every Slurm host.
+slurm_cluster_hosts: >-
+  {{ slurm_clusters | select('contains', inventory_hostname) | first
+     | default(slurm_clusters | flatten) }}
+# Its primary controller, the first SlurmctldHost: what the cluster does once runs there
+# (the group slurm-primary, playbooks/slurm-cluster/slurm-primary.yml).
+slurm_cluster_primary: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | first | default('') }}"
 
 # A host's Slurm duties follow from its inventory groups (config.example/inventory names
 # them, the one contract: a play's hosts cannot be templated, so the names are fixed):
@@ -125,6 +131,8 @@ slurm_dbd_host: "{{ groups | machines('slurm-master') | first | default('') }}"
 # user's grant (roles/slurm) and what roles/slurm_backup dumps and restores.
 slurm_accounting_database: slurm_acct_db
 is_dbd_host: "{{ inventory_hostname == slurm_dbd_host }}"
+# The host that writes its cluster's part of accounting (the cluster, its associations).
+is_cluster_primary: "{{ inventory_hostname == slurm_cluster_primary }}"
 
 slurm_enable_ha: false
 # HA StateSaveLocation. Must be on storage shared by all controllers when HA is on;

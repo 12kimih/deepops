@@ -397,6 +397,24 @@ class Desired(unittest.TestCase):
             (want("n1")["dep"], want("k1")["dep"]), ("present", "absent"), "needed by a present one"
         )
 
+    def test_first_cluster_is_the_groups_first_host_in_each_slurm_cluster(self):
+        """Several Slurm clusters in one inventory each have once what first: cluster
+        names (node recovery, the software tree); hosts of no cluster count as one more.
+        Without the clusters the rule is refused, not read as the inventory's first host."""
+        groups = {"slurm-master": ["a", "b", "c", "x"], "slurm-node": ["a", "b", "c"]}
+        reg = {"once": {"rules": [{"switch": True, "group": "slurm-master", "first": "cluster"}]}}
+        clusters = [["a"], ["b", "c"]]
+        got = {h: components.components_desired(reg, groups, h, clusters=clusters)["once"] for h in "abcx"}
+        self.assertEqual(got, {"a": "present", "b": "present", "c": "absent", "x": "present"})
+        self.assertEqual(
+            components.component_hosts(reg, groups, "once", clusters=[["a", "b", "c", "x"]]), ["a"]
+        )
+        with self.assertRaisesRegex(Exception, "first: cluster needs clusters"):
+            components.components_desired(reg, groups, "a")
+        bad = {"once": {"rules": [{"switch": True, "group": "slurm-master", "first": "yes"}]}}
+        with self.assertRaisesRegex(Exception, "first is true or cluster"):
+            components.components_desired(bad, groups, "a", clusters=clusters)
+
     def test_a_switch_is_read_as_ansibles_bool_filter_reads_it(self):
         # "y" is true to a module argument but coerced to false by the bool filter the
         # roles' own gates use; read as off it removed an implicit-removal component.
@@ -545,7 +563,7 @@ class Desired(unittest.TestCase):
         self.assertEqual(REGISTRY["dcgm_exporter"].get("hardware"), "gpus")
         self.assertEqual(REGISTRY["ipmi_exporter"].get("hardware"), "bmc")
         template = (ROOT / "roles/prometheus/templates/deepops-exporters.yml").read_text()
-        self.assertIn("deepops_component_removals, _prometheus_hardware)", template)
+        self.assertIn("deepops_component_removals, _prometheus_hardware, clusters=slurm_clusters)", template)
         self.assertNotIn("hostvars", template)
         desired = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
             "deepops_components"

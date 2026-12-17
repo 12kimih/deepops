@@ -4,8 +4,12 @@
 # fails on any (roles/slurm/tasks/conf-compare.yml, docs/slurm-cluster/slurm-conf.md).
 # Renders on the controller from the facts the last deploy cached; changes nothing.
 #   ansible-playbook playbooks/slurm-cluster/slurm-conf-compare.yml
+# Each cluster of the inventory on its primary controller.
+- name: Group the primary controller of each cluster
+  import_playbook: slurm-primary.yml
+
 - name: Compare the site's Slurm config files with the role's
-  hosts: slurm-master[0]
+  hosts: slurm-primary
   gather_facts: false
   tasks:
     - name: Compare the Slurm config files

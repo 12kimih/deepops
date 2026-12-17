@@ -39,7 +39,6 @@
     src: "{{ slurm_config_dir }}/slurm.conf"
   register: _slurm_tmp_disk_installed
   failed_when: false
-  run_once: true
 
 - name: Work out each node's TmpDisk
   ansible.builtin.set_fact:

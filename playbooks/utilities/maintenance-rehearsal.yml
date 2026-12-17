@@ -7,7 +7,11 @@
 # (playbooks/utilities/maintenance-window.yml reads it).
 #
 #   ansible-playbook -K playbooks/utilities/maintenance-rehearsal.yml
-- hosts: "{{ hostlist | default('slurm-master[0]') }}"
+# Each Slurm cluster of the inventory has its own, on its primary controller.
+- name: Group the primary controller of each cluster
+  import_playbook: ../slurm-cluster/slurm-primary.yml
+
+- hosts: "{{ hostlist | default('slurm-primary') }}"
   become: true
   gather_facts: false
   tasks:

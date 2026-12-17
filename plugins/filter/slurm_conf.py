@@ -449,17 +449,16 @@ def slurm_node_records(hostvars, nodes, manage_gpus=True, tmp_disk=None, local=N
     ]
 
 
-def slurm_clusters(hosts, hostvars, default):
-    """{cluster name: [host, ...]} of HOSTS by each one's slurm_cluster_name in HOSTVARS, a
-    host without its own taking DEFAULT (the site's one name), in the order of HOSTS, the
-    clusters in the order their first host comes. Several Slurm clusters in one inventory
-    (Slurm's multi-cluster operation: one slurmdbd, one munge key) are each its hosts;
-    a site with one name has one."""
+def slurm_clusters(hosts, hostvars):
+    """[[host, ...], ...]: HOSTS by each one's slurm_cluster_name in HOSTVARS (its inventory
+    vars: a role's default is no host's), in the order of HOSTS, the clusters in the order
+    their first host comes; hosts without a name of their own are one cluster. Several Slurm
+    clusters in one inventory (Slurm's multi-cluster operation: one slurmdbd, one munge
+    key) are each its hosts; a site with one name has one."""
     out = {}
     for host in hosts:
-        own = (hostvars.get(host) or {}).get("slurm_cluster_name", default)
-        out.setdefault(str(own or default), []).append(host)
-    return out
+        out.setdefault(str((hostvars.get(host) or {}).get("slurm_cluster_name") or ""), []).append(host)
+    return list(out.values())
 
 
 def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus=True):

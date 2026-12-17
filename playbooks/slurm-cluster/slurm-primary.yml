@@ -1,0 +1,16 @@
+---
+# The group slurm-primary: the primary controller (the first SlurmctldHost) of each Slurm
+# cluster in the inventory (slurm_cluster_primary, roles/slurm_paths), for what each
+# cluster does once: build its packages into the repository its nodes share, check it,
+# compare its configuration. slurm-master[0] would be the first cluster's alone. Imported
+# first by every playbook that targets the group.
+- hosts: slurm-master
+  gather_facts: false
+  roles:
+    - role: slurm_paths
+  tasks:
+    - name: Group the primary controller of each Slurm cluster
+      ansible.builtin.group_by:
+        key: slurm-primary
+      when: inventory_hostname == slurm_cluster_primary
+      changed_when: false

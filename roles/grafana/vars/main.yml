@@ -43,7 +43,7 @@ _grafana_slack_redirect_url: "{{ grafana_root_url }}login/generic_oauth"
 # The manifest's: every Grafana host's, so one Slack app serves them all (monitoring_scope
 # host gives each server its own Grafana).
 _grafana_slack_redirect_urls: >-
-  {{ deepops_component_registry | component_hosts(groups, 'grafana', deepops_component_removals)
+  {{ deepops_component_registry | component_hosts(groups, 'grafana', deepops_component_removals, clusters=slurm_clusters)
      | web_roots(hostvars, 'grafana_root_url', web_gateway_server_name, web_gateway_port)
      | select('match', 'https://') | map('regex_replace', '$', 'login/generic_oauth') | list }}
 _grafana_slack_manifest: "{{ grafana_config_dir }}/slack-login-manifest.json"

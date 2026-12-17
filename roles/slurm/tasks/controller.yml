@@ -566,12 +566,13 @@
           Read `journalctl -u slurmdbd`.
 
 # Each add runs only when sacctmgr does not list it yet (unless: a read that runs under
-# --check too), so a preview shows only what a run adds.
+# --check too), so a preview shows only what a run adds. Each cluster's own, from its
+# primary controller (is_cluster_primary): several clusters share the one slurmdbd.
 - name: Create cluster
   change_command:
     argv: [sacctmgr, -i, add, cluster, "{{ slurm_cluster_name }}"]
     unless: [sh, -c, 'sacctmgr -nP show cluster format=cluster | grep -qxF -- "$1"', sh, "{{ slurm_cluster_name }}"]
-  when: is_dbd_host
+  when: is_cluster_primary
 
 # Without an accounting file (slurm_accounting_file), one flat account holds the users
 # named in slurm_acct_users, unless the site keeps its accounts itself (slurm_acct_account
@@ -582,7 +583,7 @@
 - name: Create account
   when:
     - slurm_accounting_file | length == 0
-    - is_dbd_host
+    - is_cluster_primary
     - slurm_acct_account | length > 0
   change_command:
     argv: [sacctmgr, -i, add, account, "{{ slurm_acct_account }}", "cluster={{ slurm_cluster_name }}",
@@ -603,7 +604,7 @@
 - name: Create users
   when:
     - slurm_accounting_file | length == 0
-    - is_dbd_host
+    - is_cluster_primary
     - slurm_acct_account | length > 0
   change_command:
     argv: [sacctmgr, -i, create, user, "{{ item }}", "account={{ slurm_acct_account }}",
@@ -619,7 +620,7 @@
 - name: Create the QoS slurm.conf may name before slurmctld reads it
   when:
     - slurm_accounting_file | length > 0
-    - is_dbd_host
+    - is_cluster_primary
   timeout: 600
   tags:
     - always
@@ -664,7 +665,7 @@
 - name: Converge Slurm accounting
   when:
     - slurm_accounting_file | length > 0
-    - is_dbd_host
+    - is_cluster_primary
   # Bounds the sacctmgr calls: a stuck slurmdbd would otherwise hang the play.
   timeout: 600
   tags:

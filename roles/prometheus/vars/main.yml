@@ -83,7 +83,6 @@ _prometheus_args: >-
         '--query.max-concurrency=' ~ prometheus_query_max_concurrency,
         '--query.max-samples=' ~ prometheus_query_max_samples,
         '--web.listen-address=:' ~ prometheus_port] }}
-# The Slurm clusters it watches (roles/slurm_paths slurm_clusters): every one, or with
+# The Slurm clusters it watches (slurm_clusters): every one, or with
 # monitoring_scope host this host's own.
-_prometheus_slurm_clusters: >-
-  {{ {slurm_cluster_name: slurm_cluster_hosts} if monitoring_scope == 'host' else slurm_clusters }}
+_prometheus_slurm_clusters: "{{ [slurm_cluster_hosts] if monitoring_scope == 'host' else slurm_clusters }}"

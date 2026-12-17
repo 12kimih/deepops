@@ -1,7 +1,7 @@
 ---
-# The compute nodes: every Slurm node. Each other host with a wall power reading is a
-# shared host of the common pool.
-_energy_ledger_nodes: "{{ groups | machines('slurm-node') }}"
+# The compute nodes: its cluster's Slurm nodes. Each other host with a wall power reading
+# is a shared host of the common pool.
+_energy_ledger_nodes: "{{ groups | machines('slurm-node') | select('in', slurm_cluster_hosts) | list }}"
 # The nodes whose power_rating fact this run (or the fact cache) holds; the others are
 # read now (tasks/present.yml, roles/peer_read).
 _energy_ledger_rated: >-

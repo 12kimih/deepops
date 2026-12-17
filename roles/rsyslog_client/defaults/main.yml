@@ -6,7 +6,7 @@ rsyslog_client_state: present
 # is on, or a server of the site's own. A client without one is refused: it read as
 # installed and sent nothing (2026-12-16, a cluster's nodes for three days).
 rsyslog_client_tcp_host: >-
-  {{ deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals) | first | default('') }}
+  {{ deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals, clusters=slurm_clusters) | first | default('') }}
 
 rsyslog_client_tcp_port: "514"
 # The forward queue (rsyslog's queue parameters): lines held in memory, past 90% of

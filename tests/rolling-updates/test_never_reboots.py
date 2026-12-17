@@ -28,8 +28,10 @@ class Round(unittest.TestCase):
         self.assertIn("assert", refusal)
         default = load("roles/rolling_updates/defaults/main.yml")["rolling_updates_nodes"]
         never = load("roles/rolling_updates/vars/main.yml")["_rolling_updates_never"]
+        paths = load("roles/slurm_paths/defaults/main.yml")  # the host's Slurm cluster
+        cluster = {k: paths[k] for k in ("slurm_clusters", "slurm_cluster_hosts")}
         play = [{"hosts": "m1", "connection": "local", "gather_facts": False,
-                 "vars": {"rolling_updates_nodes": default, "_rolling_updates_never": never},
+                 "vars": {**cluster, "rolling_updates_nodes": default, "_rolling_updates_never": never},
                  "tasks": [refusal, {"debug": {"msg": "nodes={{ rolling_updates_nodes | join(',') }}."}}]}]  # fmt: skip
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "inventory").write_text(INVENTORY)

@@ -5,7 +5,7 @@
 #
 #   0. the controller: create the site's missing secret files (site-secrets.yml)
 #   1. every host: refuse a downgrade or a jump of more than slurm_upgrade_max_majors
-#   2. build and publish the packages (slurm-master[0])
+#   2. build and publish each cluster's packages (slurm-primary)
 #   3. controllers: while one is behind slurm_version, stop every slurmctld, then
 #      slurmdbd, together, and a backup now on the DbdHost (roles/slurm_backup); then one
 #      at a time: install, start slurmdbd (it converts the database first) then
@@ -73,15 +73,19 @@
         quiet: true
       run_once: true
 
-# The packages build in a container there (roles/slurm/tasks/packages-build.yml).
-- name: Install Docker on the package build host
+# Each cluster's packages build on its primary controller, into the repository its nodes
+# share, in a container (roles/slurm/tasks/packages-build.yml).
+- name: Group the primary controller of each cluster
+  import_playbook: slurm-primary.yml
+
+- name: Install Docker on the package build hosts
   import_playbook: ../container/docker.yml
   vars:
     docker_only_if_missing: true
-    hostlist: slurm-master[0]
+    hostlist: slurm-primary
     deepops_phase: require  # the build needs it whatever the cluster map says
 
-- hosts: slurm-master[0]
+- hosts: slurm-primary
   become: true
   any_errors_fatal: true
   tasks:
@@ -267,8 +271,8 @@
         component_record_sources_also: [slurm]
 
 
-# The check that every slurmd now runs slurm_version.
-- hosts: slurm-master
+# The check that every slurmd of each cluster now runs slurm_version.
+- hosts: slurm-primary
   become: true
   roles:
     - role: deploy_defaults
@@ -290,5 +294,4 @@
         name: slurm
         public: true
         tasks_from: upgrade-job
-      run_once: true
       when: not ansible_check_mode

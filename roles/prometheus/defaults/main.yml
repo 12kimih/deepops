@@ -41,7 +41,7 @@ prometheus_slurmctld_metrics: [jobs, nodes, partitions, scheduler]
 prometheus_slurmctld_scrape_interval: 60s
 # The first controller of each Slurm cluster it watches (roles/prometheus vars).
 prometheus_slurmctld_targets: >-
-  {{ _prometheus_slurm_clusters | dict2items | map(attribute='value') | map('select', 'in', groups | machines('slurm-master')) | map('list')
+  {{ _prometheus_slurm_clusters | map('select', 'in', groups | machines('slurm-master')) | map('list')
      | select | map('first') | map('regex_replace', '$', ':' ~ slurm_slurmctld_port) | list }}
 
 # Each node's NFS client latency (node_exporter's mountstats): the operations whose

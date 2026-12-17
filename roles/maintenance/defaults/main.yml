@@ -23,7 +23,7 @@
 # playbooks/utilities/reboot.yml runs the reboot step alone.
 
 # Slurm commands run on the controller of the host's cluster (slurm_cluster_hosts).
-maintenance_slurm_controller: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | list | first | default('') }}"
+maintenance_slurm_controller: "{{ slurm_cluster_primary }}"
 # Where those tasks are delegated. ansible-core resolves delegate_to before `when`, so a
 # task skipped for want of a controller still needs a host name: its own.
 maintenance_slurm_delegate: "{{ maintenance_slurm_controller or inventory_hostname }}"

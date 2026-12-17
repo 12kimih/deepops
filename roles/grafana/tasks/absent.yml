@@ -20,4 +20,4 @@
     slack_app_manifest_label: Grafana sign-in
     slack_app_manifest_id: ""
     slack_app_manifest_keep: false
-  when: deepops_component_registry | component_hosts(groups, 'grafana', deepops_component_removals) | length == 0
+  when: deepops_component_registry | component_hosts(groups, 'grafana', deepops_component_removals, clusters=slurm_clusters) | length == 0

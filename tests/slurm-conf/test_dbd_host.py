@@ -21,7 +21,7 @@ GROUPS = {"slurm-master": ["ctl01", "ctl02"], "slurm-node": ["node01"], "slurm-n
 
 
 def values(role, host, **extra):
-    return {**role_variables(role), "groups": GROUPS, "inventory_hostname": host, **extra}
+    return {**role_variables(role), "groups": GROUPS, "hostvars": {}, "inventory_hostname": host, **extra}
 
 
 def walk(items, whens=()):
@@ -49,6 +49,27 @@ class DbdHost(unittest.TestCase):
         self.assertTrue(render("{{ is_dbd_host | bool }}", values("slurm", "ctl01")))
         self.assertFalse(render("{{ is_dbd_host | bool }}", values("slurm", "ctl02")))
         self.assertFalse(render("{{ is_dbd_host | bool }}", values("slurm", "node01")))
+
+    def test_each_cluster_writes_its_own_accounting_to_the_one_dbd(self):
+        """Several clusters in one inventory share the first one's slurmdbd; each cluster's
+        primary controller adds the cluster and converges its associations there."""
+        groups = {"slurm-master": ["ctl01", "ctl02"], "slurm-node": ["ctl01", "ctl02"], "slurm-nfs": []}
+        hostvars = {"ctl01": {"slurm_cluster_name": "a"}, "ctl02": {"slurm_cluster_name": "b"}}
+        for host in ("ctl01", "ctl02"):
+            v = {**values("slurm", host), "groups": groups, "hostvars": hostvars}
+            with self.subTest(host=host):
+                self.assertTrue(render("{{ is_cluster_primary | bool }}", v))
+                self.assertEqual(render(v["_slurm_conf_computed"]["AccountingStorageHost"], v), "ctl01")
+        self.assertFalse(
+            render("{{ is_cluster_primary | bool }}", values("slurm", "ctl02")), "one cluster: HA"
+        )
+        path = ROOT / "roles/slurm/tasks/controller.yml"
+        for name in ("Create cluster", "Create account", "Create users", "Converge Slurm accounting",
+                     "Create the QoS slurm.conf may name before slurmctld reads it"):  # fmt: skip
+            _, whens = named(path, name)
+            with self.subTest(task=name):
+                self.assertIn("is_cluster_primary", " ".join(map(str, whens)))
+                self.assertNotIn("is_dbd_host", " ".join(map(str, whens)))
 
     def test_the_conf_files_name_the_dbd_host(self):
         for host in ("ctl01", "ctl02"):

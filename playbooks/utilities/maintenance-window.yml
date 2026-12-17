@@ -9,7 +9,11 @@
 #   ansible-playbook -K playbooks/utilities/maintenance-window.yml \
 #     -e maintenance_window_start=2026-12-01T09:00 -e maintenance_window_end=2026-12-01T18:00
 #   ansible-playbook -K playbooks/utilities/maintenance-window.yml -e maintenance_window_state=absent
-- hosts: "{{ hostlist | default('slurm-master[0]') }}"
+# Each Slurm cluster of the inventory has its own, on its primary controller.
+- name: Group the primary controller of each cluster
+  import_playbook: ../slurm-cluster/slurm-primary.yml
+
+- hosts: "{{ hostlist | default('slurm-primary') }}"
   become: true
   gather_facts: false
   tags:

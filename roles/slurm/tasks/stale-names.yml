@@ -10,7 +10,7 @@
 # Without them the rules that tell a leftover by name match nothing, silently: a report
 # then lists every leftover as unclaimed and a run keeps them (2026-11-20, a report run
 # before the repository held the packages of a new slurm_deb_version).
-# A preview builds nothing: where its build host (slurm-master[0], packages-build.yml)
+# A preview builds nothing: where its build host (slurm-primary, packages-build.yml)
 # would build this version, the repository holds it only once the run does.
 - name: Require the Slurm packages of this version in the repository
   ansible.builtin.assert:

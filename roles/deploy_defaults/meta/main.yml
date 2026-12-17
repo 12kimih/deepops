@@ -5,6 +5,7 @@ dependencies:
   # on a host of no platform deepops deploys to.
   - role: platforms
     vars: {platforms_role: deploy_defaults}
+  - role: slurm_paths  # slurm_clusters, which a rule's first: cluster reads
 
 galaxy_info:
   namespace: deepops
