@@ -23,12 +23,16 @@ host stops it there as unreachable.
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 from ansible.errors import AnsibleConnectionFailure
 from ansible.module_utils.facts.system.distribution import Distribution
 from ansible.module_utils.parsing.convert_bool import boolean
 from ansible.plugins.action import ActionBase
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_task_vars import task_var  # noqa: E402
 
 FILTERS = Path(__file__).resolve().parents[1] / "filter"
 
@@ -60,7 +64,7 @@ class ActionModule(ActionBase):
         if boolean(args.get("from_controller", False)):
             facts = Distribution(module=None).get_distribution_facts()  # this process runs there
         else:
-            facts = task_vars.get("ansible_facts") or {}
+            facts = task_var(self._templar, task_vars, "ansible_facts", None) or {}
             if "distribution" not in facts and "ansible_distribution" not in facts:
                 try:
                     read = self._execute_module(
@@ -80,8 +84,8 @@ class ActionModule(ActionBase):
 
     def _acts(self, role, task_vars):
         """Whether the component map gives ROLE anything to do here (component_role_acts)."""
-        templar = self._templar.copy_with_new_env(available_variables=task_vars)
         components, registry = (
-            templar.template(task_vars[name]) for name in ("deepops_components", "deepops_component_registry")
+            task_var(self._templar, task_vars, name)
+            for name in ("deepops_components", "deepops_component_registry")
         )
         return _filter("components").component_role_acts(components, registry, role)

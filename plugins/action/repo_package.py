@@ -115,6 +115,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 import dnf_transaction  # noqa: E402
 from apt_simulation import held_changes  # noqa: E402
 from deepops_run import run_id  # noqa: E402
+from deepops_task_vars import task_var  # noqa: E402
 
 FACT = "deepops_packages_named"
 HELD_DEFAULTS = Path(__file__).resolve().parents[2] / "roles" / "os_updates" / "defaults" / "main.yml"
@@ -402,7 +403,7 @@ class ActionModule(ActionBase):
 
     def _lock_wait(self, task_vars):
         """deepops_package_lock_timeout, the one wait for apt's and dnf's lock."""
-        return int(self._templar.template(task_vars.get("deepops_package_lock_timeout", 600)))
+        return int(task_var(self._templar, task_vars, "deepops_package_lock_timeout", 600))
 
     def run(self, tmp=None, task_vars=None):
         del tmp
@@ -413,7 +414,9 @@ class ActionModule(ActionBase):
             raise AnsibleActionFail(
                 "repo_package: the lock wait is deepops_package_lock_timeout, not a task's"
             )
-        use = args.pop("use", None) or task_vars.get("ansible_facts", {}).get("pkg_mgr")
+        use = args.pop("use", None) or (task_var(self._templar, task_vars, "ansible_facts", None) or {}).get(
+            "pkg_mgr"
+        )
         if not use:  # facts not gathered: ask the host, as ansible.builtin.package does
             facts = self._execute_module(
                 module_name="ansible.legacy.setup",
@@ -427,8 +430,8 @@ class ActionModule(ActionBase):
         replaces = list(args.pop("replaces", None) or [])
         if refuse and not reason:
             raise AnsibleActionFail("repo_package: refuse needs a refuse_reason")
-        pending = list(task_vars.get("package_repos_unrefreshed") or [])
-        removals = list(task_vars.get("host_baseline_unremoved") or [])
+        pending = list(task_var(self._templar, task_vars, "package_repos_unrefreshed", None) or [])
+        removals = list(task_var(self._templar, task_vars, "host_baseline_unremoved", None) or [])
         if "files" in args:
             return self._install_files(result, args, use, task_vars)
         args["lock_timeout"] = self._lock_wait(task_vars)
@@ -526,7 +529,7 @@ class ActionModule(ActionBase):
         owned = self._owned({"name": names}, task_vars)
         if use != "apt":
             return self._install_files_dnf(result, files, use, names, held, owned, task_vars)
-        mark = str(self._templar.template(task_vars.get("deepops_package_mark") or "DeepOps::Run"))
+        mark = str(task_var(self._templar, task_vars, "deepops_package_mark", None) or "DeepOps::Run")
         wait = self._lock_wait(task_vars)
         simulated = self._low_level_execute_command(
             shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True, wait=wait)]), sudoable=True
@@ -641,29 +644,29 @@ class ActionModule(ActionBase):
         root = Path(__file__).resolve().parents[2]
         who = owners(
             self._task._role,
-            set(task_vars.get("ansible_play_role_names") or []),
+            set(task_var(self._templar, task_vars, "ansible_play_role_names", None) or []),
             str(self._task.get_path()).rsplit(":", 1)[0],
             root,
         )
-        fact = (task_vars.get("ansible_facts") or {}).get(FACT)
+        fact = (task_var(self._templar, task_vars, "ansible_facts", None) or {}).get(FACT)
         facts = result.setdefault("ansible_facts", {})
         facts[FACT] = noted(fact, run_id(), who, names)
 
     def _held(self, task_vars):
         """os_updates_held_back: the site's, or roles/os_updates' default (the one list)."""
         if "os_updates_held_back" in task_vars:
-            return [str(g) for g in self._templar.template(task_vars["os_updates_held_back"]) or []]
+            return [str(g) for g in task_var(self._templar, task_vars, "os_updates_held_back") or []]
         return [str(g) for g in yaml.safe_load(HELD_DEFAULTS.read_text()).get("os_updates_held_back") or []]
 
     def _owned(self, args, task_vars):
         """The held packages this task's roles may change (held_owned)."""
         who = owners(
             self._task._role,
-            set(task_vars.get("ansible_play_role_names") or []),
+            set(task_var(self._templar, task_vars, "ansible_play_role_names", None) or []),
             str(self._task.get_path()).rsplit(":", 1)[0],
             Path(__file__).resolve().parents[2],
         )
-        facts = task_vars.get("ansible_facts") or {}
+        facts = task_var(self._templar, task_vars, "ansible_facts", None) or {}
         items = ((facts.get("ansible_local") or {}).get("deepops_components") or {}).get("items")
         return held_owned(args.get("name") or args.get("pkg"), items, facts.get(FACT), who)
 
