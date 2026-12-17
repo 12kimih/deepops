@@ -425,8 +425,8 @@ VALUE_ATTRS = {
     "path",
     "size",
 }
-# Filters that return a boolean (plugins/filter adds mode_exceeds).
-BOOL_FILTERS = {"bool", "mode_exceeds"}
+# Filters that return a boolean (the last two are plugins/filter's).
+BOOL_FILTERS = {"bool", "mode_exceeds", "release_package_kept"}
 JINJA = jinja2.Environment()
 
 
@@ -475,7 +475,7 @@ MUTATES = re.compile(
     r"\bkubectl\s+(apply|create(?![^|]*--dry-run)|delete|patch|replace|label|annotate|taint)\b"
     r"|\bsystemctl\s+(start|stop|restart|reload|enable|disable|mask|unmask)\b"
     r"|\bu?mount\s+-"
-    r"|\bdnf\b[^|;]*\b(install|remove|erase|enable|disable|reset|config-manager)\b"
+    r"|\bdnf\b[^|;]*\b(install|remove|erase|enable|disable|reset|config-manager(?! --dump))\b"
     r"|\bapt(-get)?\s+(-\S+\s+)*(install|remove|purge)\b"
     r"|\bnvidia-smi\b[^|;]*\s-(acp|pm|e|mig|lgc|rgc|pl|rac)\b"
     r"|\b(useradd|usermod|userdel|groupadd|chown|chmod|ln\s+-s)\b"

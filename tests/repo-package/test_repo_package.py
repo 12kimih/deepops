@@ -176,6 +176,51 @@ class Refuse(unittest.TestCase):
         self.assertIn("kernels change everywhere at once", failed["msg"])
 
 
+class Present(unittest.TestCase):
+    """An install of what the host has already asks nothing of the package manager."""
+
+    def test_only_a_plain_request_for_presence_is_read_at_once(self):
+        self.assertEqual(
+            rp.present_names({"name": ["sssd", "oddjob"], "state": "present"}), ["sssd", "oddjob"]
+        )
+        self.assertEqual(rp.present_names({"name": "a, b", "lock_timeout": 600}), ["a", "b"])
+        for more in (
+            {"name": "sssd", "state": "latest"},
+            {"name": "sssd", "update_cache": True},
+            {"name": "sssd", "state": "absent"},
+            {"name": ["sssd", "@group"]},
+            {"name": ["/tmp/x.rpm"]},
+            {"name": ["kmod-*"]},
+            {"name": ["pkg=1.2"]},
+            {"name": ["pkg:i386"]},
+            {"name": []},
+            {"deb": "/tmp/x.deb"},
+        ):
+            self.assertEqual(rp.present_names(more), [], more)
+
+    def test_every_name_must_be_an_installed_packages_own(self):
+        self.assertTrue(rp.all_present("dnf", ["sssd", "munge"], "sssd user\n\nmunge dependency\n"))
+        self.assertFalse(rp.all_present("dnf", ["sssd", "munge"], "sssd user\n"))
+        self.assertFalse(rp.all_present("dnf", ["kernel-5.14.0"], "kernel user\n"))
+        self.assertFalse(rp.all_present("dnf", ["sssd"], ""))
+        self.assertTrue(rp.all_present("apt", ["munge"], "munge manual\n"))
+        # apt's module marks what is there as another package's dependency: it runs.
+        self.assertFalse(rp.all_present("apt", ["munge"], "munge manual\nmunge auto\n"))
+
+    def test_the_hosts_own_database_is_read(self):
+        use, name = ("apt", "dpkg") if Path("/usr/bin/apt-get").exists() else ("dnf", "rpm")
+        if use == "dnf" and not Path("/usr/bin/dnf").exists():
+            self.skipTest("needs apt or dnf")
+        for names, installed in (([name], True), ([name, "deepops-no-such-package"], False)):
+            out = subprocess.run(
+                ["/bin/sh", "-c", rp.present_command(use, names)],
+                capture_output=True,
+                text=True,
+                timeout=bounds.CHILD,
+            ).stdout
+            self.assertEqual({line.split()[0] for line in out.splitlines() if line} >= set(names), installed)
+
+
 class Own(unittest.TestCase):
     """A package a dnf task names is the host's own, not a dependency left behind."""
 

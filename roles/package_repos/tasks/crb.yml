@@ -16,7 +16,18 @@
         name: dnf-plugins-core
         state: present
 
+    # dnf's own reading of its configuration, no index and no network; the module below
+    # lists every repository with its metadata first.
+    - name: Look whether CodeReady Builder is enabled
+      ansible.builtin.command:
+        argv: [dnf, -q, config-manager, --dump, "{{ package_repos_crb_repo }}"]
+      register: package_repos_crb_now
+      changed_when: false
+      failed_when: false  # a preview of a first deploy has no config-manager yet
+      check_mode: false  # read-only
+
     - name: Enable the CodeReady Builder repository
+      when: package_repos_crb_now.stdout | default('') is not search('(?m)^enabled = 1$')
       community.general.dnf_config_manager:
         name: ["{{ package_repos_crb_repo }}"]
         state: enabled

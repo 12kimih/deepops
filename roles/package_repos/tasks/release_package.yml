@@ -50,8 +50,38 @@
     state: absent
   when: package_repos_release.state | default('present') == 'absent'
 
-- name: Add the release package
+# A host that has it needs nothing from the vendor's server: the key trusted, the package
+# signed by it, at the version the URL names (a "latest" link names none; the package
+# then follows its own repository's updates). Every host fetched both again in every
+# playbook, and one timeout of the far server failed its run (2026-12-17).
+- name: Look whether the host has the release package, signed by that key
+  ansible.builtin.command:
+    argv:
+      - rpm
+      - -q
+      - --qf
+      - '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm %{SIGPGP:pgpsig} %{RSAHEADER:pgpsig}\n'
+      - "{{ package_repos_release.name }}"
+      - "gpg-pubkey-{{ package_repos_release.fingerprint[-8:] | lower }}"
+  register: package_repos_release_have
+  changed_when: false
+  failed_when: false  # rc 1: one of the two is not installed
+  check_mode: false  # read-only
   when: package_repos_release.state | default('present') == 'present'
+
+- name: Keep the release package the host has
+  repo_package:
+    use: dnf
+    name: "{{ package_repos_release.name }}"
+    state: present
+  when:
+    - package_repos_release.state | default('present') == 'present'
+    - package_repos_release_have | release_package_kept(package_repos_release)
+
+- name: Add the release package
+  when:
+    - package_repos_release.state | default('present') == 'present'
+    - not package_repos_release_have | release_package_kept(package_repos_release)
   block:
     # The key is fetched from its URL, which times out now and then (a TLS handshake
     # to dl.fedoraproject.org, 2026-12-12): retried as roles/download retries a file.
@@ -63,8 +93,8 @@
       environment: "{{ proxy_env }}"
       register: package_repos_release_key
       until: package_repos_release_key is succeeded
-      retries: 5
-      delay: 10
+      retries: "{{ package_repos_release_retries }}"
+      delay: "{{ package_repos_release_delay }}"
 
     - name: Create the cache directory
       ansible.builtin.file:
@@ -84,6 +114,10 @@
         mode: "0644"
         force: true
       environment: "{{ proxy_env }}"
+      register: package_repos_release_fetch
+      until: package_repos_release_fetch is succeeded
+      retries: "{{ package_repos_release_retries }}"
+      delay: "{{ package_repos_release_delay }}"
       check_mode: false  # a download into the cache; --check needs it to verify
 
     # rpm --checksig -v names each signature with the key that made it ("V3 RSA/SHA256

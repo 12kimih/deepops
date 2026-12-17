@@ -40,6 +40,10 @@ package_repos_ubuntu_components: [main, restricted, universe, multiverse]
 # The CodeReady Builder repository's id (tasks_from: crb): crb on Rocky Linux 9 and 10
 # (wiki.rockylinux.org, Rocky Linux Repositories: "Base repositories").
 package_repos_crb_repo: crb
+# How often, and how many seconds apart, a vendor's key or release package is fetched
+# again when its server does not answer (as roles/download does).
+package_repos_release_retries: 5
+package_repos_release_delay: 10
 # EPEL (tasks_from: epel): its release package by the permalink EPEL's getting started
 # page gives (docs.fedoraproject.org/en-US/epel/getting-started, "Release package
 # permalinks"), its signing key, and the key's fingerprint by major release as Fedora

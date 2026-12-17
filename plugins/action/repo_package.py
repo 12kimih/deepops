@@ -60,6 +60,14 @@ accounting database the slurm role installs by name, which Warewulf 3 had pulled
 first (2026-12-12). After a dnf install repo_package marks each named package that is
 installed as a dependency as installed by the user (dnf mark install; dnf5 mark user).
 
+An install whose packages are all on the host already changes nothing, and the host's
+package database says so at once (present_command: one read, no index, no network). The
+module runs only where the read leaves something to do or to judge: a package missing, a
+name that is no package's own (a provide, a version, a group, a file), an argument that
+asks for more than presence (PRESENT_ARGS). The module asked dnf three times for each such
+task, the repositories' metadata with it: ten minutes of a whole deploy to 31 hosts
+(2026-12-17).
+
 `files` (in place of `name`) is a list of package files on the host installed in one
 transaction, as `apt install ./a.deb ./b.deb` and `dnf install ./a.rpm ./b.rpm` do: an
 upgrade, a downgrade, or a package that replaces one it conflicts with. The apt module's
@@ -165,6 +173,44 @@ def dnf_specs(names):
         for n in names_of(names)
         if not n.startswith("@") and "/" not in n and not any(c in n for c in "*?[")
     ]
+
+
+# The arguments that only say how an install would be made: with them, an install of what
+# is present does nothing. Any other (update_cache, deb, update_only) asks for more.
+PRESENT_ARGS = frozenset(
+    "name pkg state lock_timeout install_recommends install_weak_deps enablerepo "
+    "disablerepo allow_downgrade allowerasing default_release".split()
+)
+
+
+def present_names(args):
+    """The packages an install with ARGS only needs present, or [] when it may ask for
+    more than that: every name a package's own, every argument one of PRESENT_ARGS."""
+    if set(args) - PRESENT_ARGS or str(args.get("state") or "present") not in ("present", "installed"):
+        return []
+    asked = names_of(args.get("name") or args.get("pkg"))
+    return asked if asked and named(asked) == list(dict.fromkeys(asked)) else []
+
+
+def present_command(use, names):
+    """A shell command listing "NAME REASON" for each installed package of NAMES: dnf's
+    reason (repoquery), apt's auto or manual (apt-mark)."""
+    if use != "apt":
+        return shlex.join([use, *_REPOQUERY, *names])
+    listed = shlex.join(["dpkg-query", "-W", "-f", "${Package} ${db:Status-Status}\n", *names])
+    return f"{listed} | sed -n 's/ installed$/ manual/p'; {shlex.join(['apt-mark', 'showauto', *names])} | sed 's/$/ auto/'"
+
+
+def all_present(use, names, out):
+    """Whether OUT (present_command's) shows each of NAMES installed, on apt also as asked
+    for by name (the module marks an automatic one manual; _own does it on dnf)."""
+    lines = [line.split() for line in str(out or "").splitlines()]
+    if use == "apt" and any(line[1:] == ["auto"] for line in lines):
+        return False
+    return {line[0] for line in lines if line} >= set(names)
+
+
+_REPOQUERY = ("-q", "repoquery", "--installed", "--qf", "%{name} %{reason}\n")
 
 
 # The reasons dnf removes a package for when nothing needs it any more.
@@ -436,6 +482,16 @@ class ActionModule(ActionBase):
             return self._install_files(result, args, use, task_vars)
         args["lock_timeout"] = self._lock_wait(task_vars)
         installs = str(args.get("state", "present")) not in ("absent", "removed")
+        present = present_names(args)
+        if present:
+            read = self._low_level_execute_command(present_command(use, present), sudoable=True)
+            if read.get("rc") == 0 and all_present(use, present, read.get("stdout")):
+                result.update(changed=False, msg="Nothing to do", repo_package_installs=[])
+                if not self._task.delegate_to:
+                    self._note(result, args, use, task_vars)
+                    if use != "apt":
+                        self._mark(result, dependencies_of(read.get("stdout")), use, task_vars)
+                return result
         held = self._held(task_vars) if installs else []
         owned = self._owned(args, task_vars) if held else set()
         if (refuse or held) and not self._task.check_mode:
@@ -493,14 +549,17 @@ class ActionModule(ActionBase):
         try:
             query = self._execute_module(
                 module_name="ansible.legacy.command",
-                module_args={
-                    "argv": [use, "-q", "repoquery", "--installed", "--qf", "%{name} %{reason}\n", *specs]
-                },
+                module_args={"argv": [use, *_REPOQUERY, *specs]},
                 task_vars=task_vars,
             )
         finally:
             self._reading = False
-        deps = dependencies_of(query.get("stdout")) if query.get("rc") == 0 else []
+        self._mark(
+            result, dependencies_of(query.get("stdout")) if query.get("rc") == 0 else [], use, task_vars
+        )
+
+    def _mark(self, result, deps, use, task_vars):
+        """DEPS (installed as dependencies) marked installed by the user."""
         if not deps:
             return
         result["changed"] = True

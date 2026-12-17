@@ -8,6 +8,7 @@
     ansible_facts.packages | packages_matching(patterns)   -> ["mariadb-server", ...] installed, by shell pattern
     result.results | dnf_removals                          -> ["httpd", ...] what the dnf module's transaction removes
     result.results | dnf_installs                          -> ["mod_ssl", ...] what it installs
+    rpm_query | release_package_kept(request)              -> true where the host has the release package
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -20,6 +21,7 @@ would have taken the NVIDIA driver along unrefused (audit, 2026-11-23).
 """
 
 import datetime
+import re
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -91,6 +93,24 @@ def dnf_removals(results):
 def dnf_installs(results):
     """The packages the dnf module's transaction (its RESULTS) installs, by name."""
     return dnf_transaction.installs(results)
+
+
+def release_package_kept(query, request):
+    """Whether the host has the vendor's release package REQUEST (package_repos_release)
+    asks for, from QUERY, the result of rpm -q for the package ("FILE SIGNATURES") and its
+    key's package, which fails when either is missing: signed by the request's key, and
+    the version its URL names. A URL that names none (epel-release-latest-9) is met by
+    any: the repository the package adds updates it from there."""
+    if not isinstance(query, dict) or query.get("rc") != 0:
+        return False
+    name, key = str(request["name"]), str(request["fingerprint"])[-16:].lower()
+    asked = str(request["url"]).rsplit("/", 1)[-1]
+    named = re.match(re.escape(name) + r"-\d", asked)
+    for line in str(query.get("stdout") or "").splitlines():
+        have, _, signatures = line.partition(" ")
+        if have.startswith(name + "-"):
+            return f"key id {key}" in signatures.lower() and (not named or have == asked)
+    return False
 
 
 def packages_protected_taken(removal, named, protected):
@@ -181,4 +201,5 @@ class FilterModule:
             "packages_matching": packages_matching,
             "dnf_removals": dnf_removals,
             "dnf_installs": dnf_installs,
+            "release_package_kept": release_package_kept,
         }
