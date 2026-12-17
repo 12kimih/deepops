@@ -1,5 +1,6 @@
 """ara_default: ARA's recorder (the ara package's own callback, its options and
-behaviour unchanged), with every name and path it sends kept within the server's limit.
+behaviour unchanged), with every name and path it sends kept within the server's limit
+and without the results that say a task was skipped.
 
 ARA's server stores a playbook's path, a file's path and a play's or task's name in
 255 characters and refuses a longer one (400). For an ad-hoc command the path is
@@ -8,6 +9,12 @@ unrecorded, with a warning for every callback after it (a disk inventory, 2026-1
 "Failed to post on /api/v1/playbooks", then 'id', 'labels' and 'unhashable list'). ARA
 1.8.0 shortens host names and labels itself, not these. The whole command stays in the
 record's arguments (module_args), so a shortened path loses nothing.
+
+A skipped result says nothing was done, and nearly half of all results said so (57,000 of
+121,000 of one day's deploys, 2026-12-17), each sent while the run waited for the answer.
+They are not sent, and a task's own record is made with its first result that is not one:
+a task every host skipped leaves none. How many tasks a host skipped stays in the
+playbook's summary of it.
 
 ansible.cfg loads this file (callback_plugins = ./plugins/callback) in place of the
 package's directory; ARA must be installed where Ansible runs (.venv, .venv-kubespray).
@@ -19,6 +26,7 @@ from ara.plugins.callback.ara_default import DOCUMENTATION  # noqa: F401  # the 
 from ara.plugins.callback.ara_default import CallbackModule as AraCallbackModule
 
 import contextlib
+import datetime
 import functools
 import os
 import socket
@@ -51,12 +59,16 @@ def bounded(value):
 
 
 class BoundedClient:
-    """ARA's API client, with each name and path it posts or patches bounded."""
+    """ARA's API client, with each name and path it posts or patches bounded, and each task
+    posted as started when it was (STARTED, {task uuid: time}): its record is made later."""
 
-    def __init__(self, client):
+    def __init__(self, client, started):
         self._client = client
+        self._started = started
 
     def _send(self, method, endpoint, **payload):
+        if payload.get("uuid") in self._started:
+            payload["started"] = self._started[payload["uuid"]]
         return getattr(self._client, method)(
             endpoint, **{k: bounded(v) if k in BOUNDED else v for k, v in payload.items()}
         )
@@ -202,7 +214,8 @@ class CallbackModule(AraCallbackModule):
         finally:
             client_utils.get_client = made
         if self.client is not None:
-            self.client = BoundedClient(self.client)
+            self._started = {}
+            self.client = BoundedClient(self.client, self._started)
 
     # Ansible's own warnings and deprecations (a reserved variable name, the inventory, an
     # interpreter, a notice no task result carries) reach the terminal only: ARA records
@@ -224,7 +237,41 @@ class CallbackModule(AraCallbackModule):
         self._shown_before = displayed()
         self.host_cache.clear()
         self.file_cache.clear()
+        self._waiting = {}
+        self._started.clear()
         super().v2_playbook_on_start(playbook)
+
+    # A task is recorded with its first result worth recording. ARA's own start of one ends
+    # the one before it, and what it would send of this one waits here, by the task's uuid.
+    def v2_playbook_on_task_start(self, task, is_conditional, handler=False):
+        self._end_task()
+        uuid = str(task._uuid)[:36]
+        if uuid not in self.task_cache:
+            self._waiting[uuid] = handler
+            self._started[uuid] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    def _recorded(self, task):
+        uuid = str(task._uuid)[:36]
+        if uuid in self._waiting:
+            path, _, line = (task.get_path() or "").rpartition(":")
+            source = self._get_or_create_file(path or self.playbook["path"])
+            self._get_or_create_task(task, source["id"], int(line) if path else 1, self._waiting.pop(uuid))
+        return self.task_cache[uuid]
+
+    def v2_runner_on_skipped(self, result, **kwargs):
+        pass
+
+    def v2_runner_on_ok(self, result, **kwargs):
+        self._recorded(result._task)
+        super().v2_runner_on_ok(result, **kwargs)
+
+    def v2_runner_on_failed(self, result, **kwargs):
+        self._recorded(result._task)
+        super().v2_runner_on_failed(result, **kwargs)
+
+    def v2_runner_on_unreachable(self, result, **kwargs):
+        self._recorded(result._task)
+        super().v2_runner_on_unreachable(result, **kwargs)
 
     def v2_playbook_on_stats(self, stats):
         stats = PlaybookStats(stats, getattr(self, "_summed", {}))

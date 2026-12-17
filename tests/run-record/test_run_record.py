@@ -125,7 +125,7 @@ class Wiring(unittest.TestCase):
 
 
 class Recording(unittest.TestCase):
-    def run_play(self, base, callbacks, play=PLAY, count=1):
+    def run_play(self, base, callbacks, play=PLAY, count=1, inventory="localhost,"):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
         books = [d / f"play{i}.yml" for i in range(count)] if count > 1 else [d / "play.yml"]
@@ -141,7 +141,7 @@ class Recording(unittest.TestCase):
                # facts gathered every time, into memory, never the operator's fact cache
                "ANSIBLE_GATHERING": "implicit"}  # fmt: skip
         out = subprocess.run(
-            [str(BIN / "ansible-playbook"), "-i", "localhost,", *map(str, books)],
+            [str(BIN / "ansible-playbook"), "-i", inventory, *map(str, books)],
             env=env, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
@@ -163,6 +163,38 @@ class Recording(unittest.TestCase):
         self.assertIn("visible-output", content)
         self.assertNotIn(SECRET, content)
         self.assertNotIn(SECRET.encode(), (base / "ansible.sqlite").read_bytes())
+
+    def test_a_skipped_result_is_not_recorded(self):
+        play = """
+- hosts: h1,h2
+  gather_facts: false
+  connection: local
+  tasks:
+    - {name: for nobody, ansible.builtin.debug: {msg: a}, when: false}
+    - {name: for one, ansible.builtin.debug: {msg: b}, when: inventory_hostname == 'h2'}
+    - {name: slow, ansible.builtin.command: sleep 1, changed_when: true, notify: told}
+    - {name: fails, ansible.builtin.command: "false", ignore_errors: true, when: inventory_hostname == 'h1'}
+    - block:
+        - {name: rescued, ansible.builtin.command: "false"}
+      rescue:
+        - {name: the rescue, ansible.builtin.debug: {msg: c}}
+  handlers:
+    - {name: told, ansible.builtin.debug: {msg: d}}
+"""
+        base = Path(tempfile.mkdtemp()) / "ara"
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(base.parent)])
+        env = self.run_play(base, CALLBACKS, play=play, inventory="h1,h2,")
+        results = self.ara(env, "result", "list")
+        self.assertEqual({r["status"] for r in results}, {"ok", "changed", "failed"})
+        tasks = {t["name"]: t for t in self.ara(env, "task", "list", "--long")}
+        self.assertEqual(
+            {name: (t["results"], t["status"]) for name, t in tasks.items()},
+            {"for one": (1, "completed"), "slow": (2, "completed"), "fails": (1, "completed"),
+             "rescued": (2, "failed"), "the rescue": (2, "completed"), "told": (2, "completed")},
+        )  # fmt: skip
+        self.assertGreaterEqual(tasks["slow"]["duration"], "00:00:01", "started when the task did")
+        hosts = self.ara(env, "host", "list")
+        self.assertEqual({h["name"]: h["skipped"] for h in hosts}, {"h1": 2, "h2": 2})
 
     def test_each_playbook_of_one_command_has_its_own_hosts(self):
         # 2026-12-03: ARA kept the first playbook's hosts, so the later ones listed none and

@@ -2,7 +2,7 @@
 
 Ansible reaches that host over one shared SSH connection, and sshd opens 10 sessions on
 it (MaxSessions); what it refuses opens connections of its own, which MaxStartups drops.
-With 25 forks a host was then reported unreachable and left the play."""
+With that many forks a host was then reported unreachable and left the play."""
 
 import re
 import sys

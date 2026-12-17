@@ -161,9 +161,9 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   if the base does not exceed every roster UID or a range would pass the 32-bit ID
   space. Entries added by hand or by `useradd` are removed on the next run.
 - **Storage.** `/etc/containers/storage.conf` sets the overlay driver and
-  `rootless_storage_path = "<podman_storage_root>/$UID"`. The role creates each
-  person's directory, owned by them and mode 0700, so no user can claim another's
-  name first. Kernel 6.8 supports native overlay in a user namespace, so
+  `rootless_storage_path = "<podman_storage_root>/$UID"`. `/etc/tmpfiles.d/podman-storage.conf`
+  keeps each person's directory, owned by them and mode 0700, so no user can claim
+  another's name first. Kernel 6.8 supports native overlay in a user namespace, so
   fuse-overlayfs is not needed. The storage root must be on local disk. The role
   writes the settings before it installs the package: the package starts root's
   podman at once (its auto-update timer), and root's podman keeps the storage driver it

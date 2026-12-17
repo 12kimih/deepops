@@ -35,8 +35,8 @@ class OwnGroup(unittest.TestCase):
     def test_a_persons_directories_take_people_gid(self):
         dirs = (ROOT / "roles/people/tasks/person_dirs.yml").read_text()
         self.assertEqual(dirs.count('group: "{{ item.value | people_gid }}"'), 2)
-        podman = (ROOT / "roles/podman/tasks/present.yml").read_text()
-        self.assertIn('group: "{{ item.gid }}"', podman, "people_subids carries each person's gid")
+        podman = (ROOT / "roles/podman/templates/podman-storage-tmpfiles.conf.j2").read_text()
+        self.assertIn("{{ person.uid }} {{ person.gid }}", podman, "people_subids carries each person's gid")
 
 
 if __name__ == "__main__":

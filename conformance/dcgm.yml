@@ -63,7 +63,7 @@ upstreams:
       - id: gpu-less-host
         text: DCGM manages the supported GPUs and NVSwitches of a host (Supported Platforms); a host the GPU fact shows without GPUs converges to absent, so an earlier DCGM and its root service do not stay there (its packages released from its own record as they go, whatever deepops_components says).
         source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
-        code: [roles/nvidia_dcgm/vars/main.yml#dcgm_effective_state, roles/nvidia_dcgm/tasks/main.yml, roles/component_record/tasks/main.yml#Remove packages]
+        code: [roles/nvidia_dcgm/vars/main.yml#dcgm_effective_state, roles/nvidia_dcgm/tasks/main.yml, roles/component_record/tasks/orphans.yml#Remove packages]
         verdict: conforms
       - id: upgrade-together
         text: '4.7.1: "The hostengine now rejects older diagnostic run messages. Upgrade diagnostic clients and the hostengine together"; the package restarts nothing, so the role restarts the engine when its package changed.'

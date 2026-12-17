@@ -1,0 +1,176 @@
+---
+# Remove what no component needs any longer (component_record_orphans, by kind) and note in
+# component_record_removed what was there. A file of its own, included only where there is
+# something to remove: its seventeen tasks stood skipped in nearly every run of every
+# component, on every host.
+
+# The fstab entry only: never an unmount (users' processes may live in it, and a
+# dead server hangs umount). The mount goes at the next boot.
+- name: Remove fstab entries
+  ansible.posix.mount:
+    path: "{{ item }}"
+    state: absent_from_fstab
+  loop: "{{ component_record_orphans.mount }}"
+  register: component_record_mounts
+
+# The API is asked, not the socket file (a file with nothing behind it, or none while
+# dockerd runs on). No Docker on the host: no container to remove. Docker installed
+# but not answering: stop, the record kept, rather than lose the containers from it.
+- name: Ask the Docker API
+  ansible.builtin.command:
+    argv: [docker, info, --format, ok]
+  register: component_record_docker
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: component_record_orphans.container | length > 0
+
+- name: Stop when Docker is installed but does not answer
+  ansible.builtin.assert:
+    that: component_record_docker.rc in [0, 127]
+    fail_msg: >-
+      Containers {{ component_record_orphans.container | join(', ') }} are no longer
+      wanted, but Docker does not answer on {{ inventory_hostname }}:
+      {{ component_record_docker.stderr | default('') }}. Bring Docker back and run again.
+    quiet: true
+  when: component_record_orphans.container | length > 0
+
+- name: Remove containers
+  community.docker.docker_container:
+    name: "{{ item }}"
+    state: absent
+  loop: "{{ component_record_orphans.container }}"
+  register: component_record_containers
+  when: component_record_docker.rc | default(1) == 0
+
+- name: Look up units
+  systemd_unit:
+    name: "{{ item }}"
+  loop: "{{ component_record_orphans.unit }}"
+  register: component_record_units
+  check_mode: true  # read-only; a unit not installed is LoadState not-found, no failure
+
+# A unit that refuses a manual stop does its work when stopped (it detaches the NFS
+# mounts): disabled only, it stops at the next shutdown.
+- name: Stop and disable units
+  systemd_unit:
+    name: "{{ item.item }}"
+    state: "{{ omit if item.status.RefuseManualStop | default('no') == 'yes' else 'stopped' }}"
+    enabled: false
+  loop: "{{ component_record_units.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: component_record_stopped
+  when: item.status.LoadState | default('not-found') not in ['not-found', 'masked']
+
+# Unlinked, never a tree: the file module's state absent removes a directory with
+# everything in it. A directory found at a file item's path fails the task. --check
+# reads only.
+- name: Remove files
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, stat, sys
+        path, check = sys.argv[1], sys.argv[2] == "True"
+        try:
+            if stat.S_ISDIR(os.lstat(path).st_mode):
+                sys.exit(f"{path} is a directory, not a file of the record: left as it is")
+            if not check:
+                os.unlink(path)
+            print("removed")
+        except FileNotFoundError:
+            print("gone")
+      - "{{ item }}"
+      - "{{ ansible_check_mode }}"
+  register: component_record_files
+  changed_when: component_record_files.stdout == 'removed'
+  check_mode: false  # with --check it only reads
+  loop: "{{ component_record_orphans.file }}"
+
+- name: Reload systemd after unit files went
+  systemd_unit:
+    daemon_reload: true
+  when: >-
+    component_record_files.results | select('changed') | map(attribute='item')
+    | select('match', '/(etc|usr/lib|lib)/systemd/') | list | length > 0
+
+# A tree: item, the directory a component owns whole. A link there, or anything
+# mounted at or below it, fails the task and keeps the record. --check reads only.
+- name: Remove the trees
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, shutil, stat, sys
+        path, check = sys.argv[1], sys.argv[2] == "True"
+        try:
+            if not stat.S_ISDIR(os.lstat(path).st_mode):
+                sys.exit(f"{path} is no directory: left as it is")
+        except FileNotFoundError:
+            print("gone")
+            sys.exit()
+        real = os.path.realpath(path)
+        with open("/proc/self/mountinfo") as f:
+            points = [line.split()[4].encode().decode("unicode_escape") for line in f]
+        mounted = [p for p in points if p == real or p.startswith(real + "/")]
+        if mounted:
+            sys.exit(f"{path}: {', '.join(mounted)} is mounted there: left as it is")
+        if not check:
+            shutil.rmtree(path)
+        print("removed")
+      - "{{ item }}"
+      - "{{ ansible_check_mode }}"
+  register: component_record_trees
+  changed_when: component_record_trees.stdout == 'removed'
+  check_mode: false  # with --check it only reads
+  loop: "{{ component_record_orphans.tree }}"
+
+# A directory goes only when empty: anything left in it is not ours to remove.
+- name: Remove empty directories
+  change_command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, sys
+        try:
+            os.rmdir(sys.argv[1])
+            print("removed")
+        except FileNotFoundError:
+            print("gone")
+        except OSError:
+            print("kept")
+      - "{{ item }}"
+  register: component_record_rmdir
+  changed_when: >-
+    ansible_check_mode or (component_record_rmdir.stdout == 'removed')
+  loop: "{{ component_record_orphans.dir | sort | reverse }}"
+
+# The record still holds the component while its packages go (it is written last):
+# a component that goes releases its own, or the packages a pattern of its record
+# names (datacenter-gpu-manager*) protect themselves from their own removal.
+- name: Remove packages
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: absent
+  vars:
+    host_baseline_absent_packages: "{{ component_record_orphans.package }}"
+    host_baseline_released_by: "{{ [component_record_name] if component_record_action == 'absent' else [] }}"
+  when: component_record_orphans.package | length > 0
+
+- name: Note what was removed
+  ansible.builtin.set_fact:
+    component_record_removed:
+      mount: "{{ component_record_mounts.results | default([]) | select('changed') | map(attribute='item') | list }}"
+      container: >-
+        {{ component_record_containers.results | default([]) | select('changed') | map(attribute='item') | list }}
+      unit: >-
+        {{ component_record_stopped.results | default([]) | select('changed') | map(attribute='item.item') | list }}
+      file: "{{ component_record_files.results | default([]) | select('changed') | map(attribute='item') | list }}"
+      dir: "{{ component_record_rmdir.results | default([]) | select('changed') | map(attribute='item') | list }}"
+      tree: "{{ component_record_trees.results | default([]) | select('changed') | map(attribute='item') | list }}"
+      package: >-
+        {{ (host_baseline_present | default([])) if component_record_orphans.package | length > 0 else [] }}

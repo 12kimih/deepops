@@ -31,6 +31,11 @@ podman_items: >-
      + (['package:containernetworking-plugins'] if _podman_cni_stores | default([]) | length > 0 else [])
      + ['file:/etc/containers/storage.conf',
         'file:/etc/containers/containers.conf.d/50-deepops-rootless.conf',
+        'file:' ~ _podman_tmpfiles_file,
         'dir:/etc/containers/containers.conf.d']
      + (['file:' ~ _podman_registries_dropin] if podman_unqualified_search_registries | length > 0 else [])
      + apparmor_userns_items }}
+
+# The tmpfiles.d file that keeps each user's storage directory; not podman.conf, whose name
+# would put the package's own /usr/lib/tmpfiles.d/podman.conf out of use.
+_podman_tmpfiles_file: /etc/tmpfiles.d/podman-storage.conf

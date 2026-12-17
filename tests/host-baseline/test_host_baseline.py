@@ -391,7 +391,7 @@ class NeededPackagesStay(unittest.TestCase):
         self.assertEqual(packages_recorded(shared, {}, ["nis_client"]), ["yp-tools"])
 
     def test_component_record_releases_the_component_it_removes(self):
-        text = (ROOT / "roles/component_record/tasks/main.yml").read_text()
+        text = (ROOT / "roles/component_record/tasks/orphans.yml").read_text()
         task = next(t for t in walk(yaml.safe_load(text)) if t.get("name") == "Remove packages")
         self.assertIn("component_record_action == 'absent'", task["vars"]["host_baseline_released_by"])
         self.assertIn("host_baseline_released_by", (ROOT / "roles/host_baseline/vars/main.yml").read_text())

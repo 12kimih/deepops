@@ -1288,7 +1288,7 @@ class TaskRules(unittest.TestCase):
                 seen += 1
                 joined = " ".join(conds)
                 if "docker_preview_installs" not in joined and "ansible_check_mode" not in joined:
-                    if rel(path) != "roles/component_record/tasks/main.yml":  # asks the API first
+                    if rel(path) != "roles/component_record/tasks/orphans.yml":  # asks the API first
                         offenders.append(f"{rel(path)}: {task.get('name')}")
         self.assertGreater(seen, 5, "the scan finds the Docker API tasks")
         self.assertEqual(offenders, [], "when: not docker_preview_installs | default(false)")

@@ -2,7 +2,10 @@
 managed role runs first, and that nothing else names a supported release."""
 
 import importlib.util
+import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,7 +13,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import controller_platform  # noqa: E402
 from repo_scan import tracked  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import unrecorded  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("platforms", ROOT / "plugins/filter/platforms.py")
 platforms = importlib.util.module_from_spec(spec)
@@ -185,6 +192,101 @@ class ReleaseTables(unittest.TestCase):
                 self.assertEqual(set(row), {"release", "tree", "package", "fingerprint"})
                 self.assertRegex(row["fingerprint"], r"^[0-9A-F]{40}$")
                 self.assertTrue(row["release"].startswith(row["tree"] + "."))
+
+
+CHECK = """
+- hosts: all,localhost
+  gather_facts: false
+  vars:
+    deepops_component_registry:
+      held: {role: late}
+      broken: "{{ 1 / 0 if registry_read_is_an_error | default(false) else {} }}"
+  tasks:
+    - name: take the case's system for the host's
+      ansible.builtin.set_fact:
+        ansible_distribution: "{{ system.distribution }}"
+        ansible_distribution_version: "{{ system.distribution_version }}"
+        ansible_distribution_major_version: "{{ system.distribution_major_version }}"
+        cacheable: true
+      when: system is defined
+    - name: judge
+      ansible.builtin.include_role: {name: platforms}
+      vars: {platforms_role: "{{ role }}", platforms_from_controller: "{{ controller | default(false) }}"}
+"""
+
+
+# A host that does not answer, without asking for one.
+GONE = """
+from ansible.errors import AnsibleConnectionFailure
+from ansible.plugins.connection.local import DOCUMENTATION as LOCAL
+from ansible.plugins.connection.local import Connection as Local
+
+DOCUMENTATION = LOCAL
+
+
+class Connection(Local):
+    def exec_command(self, *args, **kwargs):
+        raise AnsibleConnectionFailure("no route to it")
+"""
+
+
+class Check(unittest.TestCase):
+    """The check itself, run over hosts that each stand for a case."""
+
+    def judge(self, hosts):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "play.yml").write_text(CHECK)
+            (Path(tmp) / "connection").mkdir()
+            (Path(tmp) / "connection" / "gone.py").write_text(GONE)
+            inventory = {
+                "all": {"hosts": {n: {"ansible_connection": "local", **v} for n, v in hosts.items()}}
+            }
+            inventory["all"]["vars"] = {
+                "deepops_platforms": Filter.TABLE,
+                "ansible_python_interpreter": sys.executable,
+            }
+            (Path(tmp) / "inventory.yml").write_text(yaml.safe_dump(inventory))
+            done = subprocess.run(
+                [str(Path(sys.executable).parent / "ansible-playbook"), "-i", f"{tmp}/inventory.yml",
+                 "-e", json.dumps({"deepops_platforms": Filter.TABLE}), f"{tmp}/play.yml"],
+                env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"), ANSIBLE_STDOUT_CALLBACK="json",
+                                   ANSIBLE_CONNECTION_PLUGINS=f"{tmp}/connection",
+                                   ANSIBLE_CONFIG=str(ROOT / "ansible.cfg")),
+                capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+        out = json.loads(done.stdout[done.stdout.index("{") :])
+        results = {}
+        for play in out["plays"]:
+            for task in play["tasks"]:
+                if "ported to" in task["task"]["name"]:
+                    results = {h: (bool(r.get("failed")), r.get("msg", "")) for h, r in task["hosts"].items()}
+        return results, out["stats"]
+
+    def test_each_case(self):
+        def facts(values):
+            return {"system": values}
+
+        found, stats = self.judge({
+            "ported": {"role": "sshd", "registry_read_is_an_error": True, **facts(UBUNTU_24)},
+            "pending": {"role": "late", **facts(UBUNTU_24)},
+            "kept": {"role": "late", "deepops_components": {"held": "kept"}, **facts(UBUNTU_24)},
+            "held": {"role": "late", "deepops_components": {"held": "present"}, **facts(UBUNTU_24)},
+            "unknown": {"role": "sshd", **facts(UBUNTU_22)},
+            "read": {"role": "sshd"},
+            "controller": {"role": "bmc_power", "controller": True, **facts(UBUNTU_22)},
+            "gone": {"role": "sshd", "ansible_connection": "gone"},
+        })  # fmt: skip
+        here = platforms.platform_refusal(Filter.TABLE, controller_platform.facts(), "sshd")
+        self.assertEqual(found["ported"], (False, ""), "and the registry is not read for it")
+        self.assertIn("late is not yet ported", found["pending"][1])
+        self.assertEqual(found["kept"], (False, ""))
+        self.assertTrue(found["held"][0])
+        self.assertIn("This host runs Ubuntu 22.04", found["unknown"][1])
+        self.assertEqual(found["read"], (bool(here), here))
+        self.assertEqual(found["controller"][0], bool(here))
+        self.assertFalse(found["gone"][0])
+        self.assertIn("does not answer", found["gone"][1])
+        self.assertEqual(stats["gone"]["unreachable"], 0)
 
 
 if __name__ == "__main__":

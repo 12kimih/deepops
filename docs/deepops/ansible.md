@@ -197,7 +197,8 @@ never blocks), so nothing is left to clean up.
 Every `ansible-playbook` and `ansible` run is recorded by
 [ARA](https://ara.recordsansible.org/) (pinned in `pyproject.toml`): its command line
 options (`--check`, `--diff`, `--limit`), each task's result per host, output, diffs
-and the recap. Nobody has to copy terminal output to show what a run did, and the
+and the recap. A skipped result is not one of them: it says nothing was done, nearly half
+of all results were, and the run waited for each to be stored; the recap counts them. Nobody has to copy terminal output to show what a run did, and the
 history stays. `ansible.cfg` loads `plugins/callback/ara_default.py`: ARA's own callback,
 with the names and paths it sends kept within the 255 characters the server stores (it
 refused a longer one, and the run went unrecorded). The records live in `~/.ara/server`

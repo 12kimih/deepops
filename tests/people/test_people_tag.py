@@ -201,7 +201,7 @@ class PeopleTag(unittest.TestCase):
         rc, podman, out = self.reached("podman", podman_storage_root=f"{base}/podman")
         self.assertEqual(rc, 0, out[-3000:])
         self.assertIn("Write the subordinate UID and GID ranges", podman)
-        self.assertEqual(podman[-1], "Create each user's storage directory")
+        self.assertEqual(podman[-1], "Keep each user's storage directory (tmpfiles.d)")
         for name in ran + podman:
             self.assertNotRegex(name, r"(?i)install|package|record|release")
 
