@@ -547,7 +547,10 @@ slurm_fix_shm: true
 # another key is refused before anything is written. For one run (-e), never in config.
 slurm_munge_key_rotate: false
 
-# Configure pam_slurm_adopt to adopt processes from user SSH into a job cgroup
-slurm_enable_pam_slurm_adopt: true
+# Configure pam_slurm_adopt to adopt processes from user SSH into a job cgroup: on a
+# compute node people reach only through their jobs. A login host that is a compute node
+# too (a server that is a whole cluster) has none: people work there outside jobs, and a
+# login adopted into one of their jobs would see that job's GPUs alone.
+slurm_enable_pam_slurm_adopt: "{{ inventory_hostname not in groups['slurm-login'] | default([]) }}"
 # Restrict user SSH access to only allow users with a running job
 slurm_restrict_node_access: true

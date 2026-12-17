@@ -19,6 +19,20 @@
     - localusers
     - people
 
+# A login host lets people in to work outside jobs: refused, or adopted into a job,
+# nobody could (the default leaves it out there).
+- name: Refuse pam_slurm_adopt on a login host
+  ansible.builtin.assert:
+    that: not (slurm_enable_pam_slurm_adopt | bool) or inventory_hostname not in groups['slurm-login'] | default([])
+    fail_msg: >-
+      {{ inventory_hostname }} is a login host (slurm-login) and a compute node: with
+      slurm_enable_pam_slurm_adopt, people without a job there could not log in, and a login
+      would be put in their job. Leave slurm_enable_pam_slurm_adopt at its default.
+    quiet: true
+  tags:
+    - localusers
+    - people
+
 # pam_slurm_adopt refuses on its own failures (action_adopt_failure=deny,
 # action_generic_failure=deny, below): only the operators' bypass, evaluated before it,
 # then lets anyone but root in. Without an operator listed, nobody but root would be.

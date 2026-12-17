@@ -18,7 +18,7 @@ import yaml
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import role_tasks  # noqa: E402
-from ansible_yaml import load, same_name  # noqa: E402
+from ansible_yaml import load, render, role_variables, same_name  # noqa: E402
 
 VARS = yaml.safe_load((ROOT / "roles/slurm/vars/main.yml").read_text())
 LIB = "/usr/lib/x86_64-linux-gnu/security"
@@ -101,6 +101,32 @@ class Stack(unittest.TestCase):
             "Configure /etc/pam.d/sshd to restrict node access without jobs",
         ):
             self.assertLess(refuse, names.index(write), write)
+
+    def test_a_login_host_that_is_a_compute_node_lets_people_in(self):
+        """A server that is a whole cluster is a login host and a compute node: by default
+        pam_slurm_adopt stays off it (people work there outside jobs, and a login adopted
+        into a job sees its GPUs alone), and a site turning it on there is refused before
+        any file is written. A compute node alone keeps it."""
+        groups = {"slurm-login": ["srv"], "slurm-node": ["srv", "gpu01"]}
+        defaults = role_variables("slurm")
+
+        def adopt(host, **site):
+            return render("{{ slurm_enable_pam_slurm_adopt | bool }}",
+                          {**defaults, "groups": groups, "inventory_hostname": host, **site})  # fmt: skip
+
+        self.assertFalse(adopt("srv"))
+        self.assertTrue(adopt("gpu01"))
+        tasks = load("roles/slurm/tasks/node-access.yml")
+        names = [t.get("name") for t in tasks]
+        refuse = tasks[names.index("Refuse pam_slurm_adopt on a login host")]
+        that = "{{ " + refuse["assert"]["that"] + " }}"
+        for host, on, held in (("srv", True, False), ("srv", False, True), ("gpu01", True, True)):
+            with self.subTest(host=host, on=on):
+                v = {"groups": groups, "inventory_hostname": host, "slurm_enable_pam_slurm_adopt": on}
+                self.assertEqual(render(that, v), held)
+        self.assertLess(
+            names.index("Refuse pam_slurm_adopt on a login host"), names.index("Install /etc/localusers")
+        )
 
     def test_the_operators_list_holds_root_and_the_operators(self):
         env = jinja2.Environment()
