@@ -1,6 +1,6 @@
 """`--tags people` applies a roster change everywhere it reaches.
 
-A person added to people.yml must get, from one `slurm-cluster.yml --tags people` run,
+A person added to people.yml must get, from one `roster.yml --tags people` run,
 everything derived from the roster: not only the account and the Slurm association but
 the disk quota, the podman ID range, the chat ID the reports and the bot use. A play
 that runs a role whose settings come from the roster without the people tag left those
@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
+from repo_files import DEPLOYS  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 import controller_platform  # noqa: E402
 
@@ -130,6 +131,41 @@ class PeopleTag(unittest.TestCase):
             and not tags_itself(entry.get("role") or entry.get("name"))
         )
         self.assertEqual(missing, [], "tag the play (or the role's entry) people")
+
+    def test_the_roster_playbook_runs_what_the_tag_reaches_and_no_more(self):
+        """playbooks/roster.yml imports each playbook of the whole deploys with a play the
+        people tag reaches, once, in the deploys' order: a tag run of slurm-cluster.yml
+        went through every other component too, 40 minutes on 32 hosts (2026-12-17)."""
+
+        def carries(play):
+            entries = [e if isinstance(e, dict) else {"role": e} for e in play.get("roles") or []]
+            return "people" in tags(play) or any(
+                "people" in tags(e) or tags_itself(e.get("role") or e.get("name")) for e in entries
+            )
+
+        def reached(rel, tagged=False):
+            """The playbooks REL runs at any depth with a play the tag reaches, in order."""
+            path, found = ROOT / "playbooks" / rel, []
+            if not path.is_file():
+                return found  # a submodule's
+            for play in yaml.safe_load(path.read_text()) or []:
+                tag = tagged or "people" in tags(play)
+                if "import_playbook" in play:
+                    found += reached((Path(rel).parent / play["import_playbook"]).as_posix(), tag)
+                elif tag or carries(play):
+                    found.append(rel)
+            return list(dict.fromkeys(found))
+
+        listed = reached("roster.yml")
+        self.assertIn("generic/authentication.yml", listed)
+        for deploy in DEPLOYS:
+            order = reached(Path(deploy).name)
+            with self.subTest(deploy=deploy):
+                self.assertEqual(sorted(set(order) - set(listed)), [], "import it in playbooks/roster.yml")
+                self.assertEqual([i for i in listed if i in order], order, "in the deploy's order")
+        imports = [p["import_playbook"] for p in yaml.safe_load((ROOT / "playbooks/roster.yml").read_text())]
+        self.assertEqual(len(imports), len(set(imports)), "each once")
+        self.assertEqual([i for i in imports if not reached(i, "authentication" in i)], [], "reads no roster")
 
     def test_no_play_tags_a_container_runtime_whole(self):
         self.assertTrue(set(RUNTIMES) <= consumers())

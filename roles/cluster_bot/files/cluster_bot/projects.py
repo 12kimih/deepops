@@ -102,7 +102,7 @@ class ProjectFeature(RosterFeature):
         title = f"projects: {self.describe_en(req)}"
         body = (
             f"Project request from Slack by {req['user']}: {self.describe_en(req)}.{extra}\n\n"
-            "Merge, then run `slurm-cluster.yml --tags people` (groups, then the folder)."
+            "Merge, then run `roster.yml --tags people` (groups, then the folder)."
         )
         url = self._propose(f"project/{name}-{op}-{secrets.token_hex(2)}", new, sha, title, body)
         return f"공동작업 폴더 PR: {url}", {"url": url}

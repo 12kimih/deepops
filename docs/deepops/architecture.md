@@ -70,6 +70,7 @@ Playbooks run via Ansible as part of complete Slurm or Kubernetes installation o
 │   ├── k8s-cluster.yml
 │   ├── model-cache.yml
 │   ├── ngc-ready-server.yml
+│   ├── roster.yml
 │   ├── server-cluster.yml
 │   └── slurm-cluster.yml
 ```

@@ -1,0 +1,78 @@
+---
+# Apply a change of the people roster (people.yml), and nothing else:
+#
+#   ansible-playbook -K playbooks/roster.yml --tags people [--check --diff]
+#
+# One component playbook after another, those alone whose roles read the roster, each
+# once and in the whole deploys' order (slurm-cluster.yml, server-cluster.yml): the tag
+# run of a whole deploy went through every other component's play as well, on every host,
+# to run a fifth of it. The tag is needed: some of these playbooks do more than the
+# roster's share (enroot, podman, slurm). tests/people/test_people_tag.py keeps the list.
+
+- name: Hold sshd to the roster
+  import_playbook: generic/sshd.yml
+
+- name: Give each person the shell they chose
+  import_playbook: generic/software.yml
+
+- name: Publish the accounts, groups and homes
+  import_playbook: generic/authentication.yml
+  tags:
+    - people
+
+- name: Set the collaboration folders' members
+  import_playbook: slurm-cluster/shared-space.yml
+
+- name: Know whom Slurm's job notices reach
+  import_playbook: slurm-cluster/job-notice.yml
+
+- name: Make each person's enroot directories
+  import_playbook: container/enroot.yml
+
+- name: Converge the Slurm associations and node access
+  import_playbook: slurm-cluster/slurm.yml
+
+- name: Give the dashboard its users
+  import_playbook: slurm-cluster/grafana.yml
+
+- name: Know whom the usage reports reach
+  import_playbook: slurm-cluster/slurm-usage-report.yml
+
+- name: Hold the jobs of people past their last day
+  import_playbook: slurm-cluster/submit-holds.yml
+
+- name: Give each person their podman ID range and store
+  import_playbook: container/podman.yml
+
+- name: Keep the active people's container stores
+  import_playbook: container/container-storage-gc.yml
+
+- name: Give the administrators their sudo rules
+  import_playbook: generic/cluster-sudoers.yml
+
+- name: Set who the outbound connection limits cover
+  import_playbook: generic/egress-policy.yml
+
+- name: Set each person's disk quota
+  import_playbook: generic/disk-quota.yml
+
+- name: Set each person's private temporary directories on the login nodes
+  import_playbook: generic/login-private-dirs.yml
+
+- name: Set who the SSH session rate covers
+  import_playbook: generic/ssh-rate.yml
+
+- name: Know whom the cluster bot serves
+  import_playbook: generic/cluster-bot.yml
+
+- name: Make each person's scratch directory
+  import_playbook: generic/scratch-space.yml
+
+- name: Set each person's limits on a host
+  import_playbook: generic/node-user-policy.yml
+
+- name: Keep the break-glass account apart from the roster
+  import_playbook: generic/break-glass.yml
+
+- name: Tell the cluster tools who is who
+  import_playbook: slurm-cluster/cluster-tools.yml

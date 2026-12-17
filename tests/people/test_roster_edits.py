@@ -300,7 +300,7 @@ class Cli(unittest.TestCase):
         again = self.run_people("qos", "carol", "--grant", "pi")
         self.assertIn("no change", again.stdout)
         done = self.run_people("role", "carol", "--grant", "admin")
-        self.assertIn("uv run ansible-playbook playbooks/slurm-cluster.yml --tags people", done.stdout)
+        self.assertIn("uv run ansible-playbook playbooks/roster.yml --tags people", done.stdout)
 
     def test_a_refusal_writes_nothing(self):
         done = self.run_people("role", "carol", "--grant", "docker")

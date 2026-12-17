@@ -78,11 +78,11 @@ spec = importlib.util.spec_from_file_location("people_filter", ROOT / "plugins" 
 people = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(people)
 
-# The command that applies each kind of edit, {playbook}: the site's deploy playbook.
-# A roster change reaches every host through the deploy's people tag; a Slurm account or
-# QoS reaches the accounting database alone.
+# The command that applies each kind of edit. A roster change reaches every host through
+# the playbooks whose roles read the roster; a Slurm account or QoS reaches the accounting
+# database alone.
 APPLY = {
-    "people": ["uv run ansible-playbook {playbook} --tags people"],
+    "people": ["uv run ansible-playbook playbooks/roster.yml --tags people"],
     "accounting": ["uv run ansible-playbook playbooks/slurm-cluster/slurm.yml --tags accounting"],
 }
 PURGE = "uv run ansible-playbook -K playbooks/utilities/people-purge.yml"
@@ -175,19 +175,9 @@ def accounting(config):
     return yaml_load.load(path.read_text()) or {}
 
 
-def site_playbook(config):
-    """The site's deploy playbook: server-cluster.yml for standalone servers (an inventory
-    with server-cluster and no Slurm controller), else slurm-cluster.yml."""
-    path = config / "inventory"
-    text = path.read_text(errors="replace") if path.is_file() else ""
-    if "server-cluster" in text and "slurm-master" not in text:
-        return "playbooks/server-cluster.yml"
-    return "playbooks/slurm-cluster.yml"
-
-
-def say_apply(config, kinds):
+def say_apply(kinds):
     """Print the commands that apply an edit of KINDS (APPLY's keys), a preview first."""
-    lines = [c.format(playbook=site_playbook(config)) for k in kinds for c in APPLY[k]]
+    lines = [c for k in kinds for c in APPLY[k]]
     print("Apply it (preview first, then run):")
     for line in lines:
         print(f"  {line} --check --diff")
@@ -220,7 +210,7 @@ def edited(path, result, done, kinds):
         print(f"no change: {done}")
         return 0
     print(done)
-    say_apply(path.parent, kinds)
+    say_apply(kinds)
     return 0
 
 

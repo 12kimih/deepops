@@ -142,7 +142,7 @@ class JoinFeature(RosterFeature):
         body = (f"Account request from Slack ({req.get('slack', '')}), approved in the admin channel.\n\n"
                 f"- login: {req['user']} (uid {uid})\n- account: {req['account']}\n"
                 f"- SSH key: {key.kind} {key.fingerprint}\n\n"
-                "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
+                "Merge, then run `roster.yml --tags people`.")  # fmt: skip
         url = self._propose(branch("join", req["user"]), new, sha, f"people: add {req['user']}", body)
         return f"계정 신청 PR: {url}", {
             "url": url,
@@ -175,7 +175,7 @@ class LeaveFeature(RosterFeature):
         except self.people.EditError as e:
             raise Refused(str(e)) from None
         body = (f"Leave request from Slack (asked by {req.get('asked_by', req['user'])}): last day {req['ends']}.\n\n"
-                "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
+                "Merge, then run `roster.yml --tags people`.")  # fmt: skip
         url = self._propose(branch("leave", req["user"]), new, sha, f"people: {req['user']} leaves", body)
         return f"계정 정리 PR: {url}", {"url": url}
 

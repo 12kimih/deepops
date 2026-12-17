@@ -55,8 +55,9 @@ it to the site's config, then run what it printed.
 | A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | `slurm.yml --tags accounting` |
 | A temporary disk quota exception | `people.py quota-exception grant <login> --path /home --factor 1.5 --days 30 --reason TEXT`; `revoke`, `list` | `--tags people` |
 
-`--tags people` is `uv run ansible-playbook playbooks/slurm-cluster.yml --tags people`
-(`server-cluster.yml` on standalone servers); `slurm.yml --tags accounting` is
+`--tags people` is `uv run ansible-playbook playbooks/roster.yml --tags people`
+(the component playbooks that read the roster, on Slurm clusters and standalone servers
+alike); `slurm.yml --tags accounting` is
 `playbooks/slurm-cluster/slurm.yml`, which converges the accounting database alone.
 
 - **A QoS beyond the account's** is the person's own association's QoS list: the
@@ -597,7 +598,7 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
 
 ## Running it
 
-- **People join, change or leave in `people.yml`.** One `slurm-cluster.yml --tags people`
+- **People join, change or leave in `people.yml`.** One `roster.yml --tags people`
   run applies it everywhere the roster reaches: the account, the home, the Slurm
   association, the disk quota, the podman ID range, the chat IDs (every play whose role
   reads the roster carries the tag, or the role's per-person tasks do, as enroot's and

@@ -38,7 +38,7 @@ public key; a person leaving (or an administrator, for anyone) asks to give an a
 back. Both are checked first, wait for an administrator's button, and then become a pull
 request on the site configuration made with the roster's own editors
 (`plugins/filter/people.py`, as `scripts/deepops/people.py add` and `leave`). An
-administrator merges it and runs `slurm-cluster.yml --tags people`; the roster stays the
+administrator merges it and runs `roster.yml --tags people`; the roster stays the
 only source of accounts.
 
 Every DM the bot sends goes through `cluster_tools.slack` (the cluster's tools library,
