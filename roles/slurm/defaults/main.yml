@@ -496,6 +496,10 @@ slurm_job_submit_template: "etc/slurm/job_submit.lua.j2"
 # they are reported, and a run with -e slurm_accounting_prune=true --check --diff shows
 # exactly what would go.
 slurm_accounting_prune: false
+# The share of the cluster's associations and accounts one run may remove (at least five
+# whatever the share); a run that would remove more fails, in check mode too. Raise it
+# for one run (-e slurm_accounting_removal_limit=1) when a removal that large is meant.
+slurm_accounting_removal_limit: 0.25
 # Per-user memberships merged into the file's `users`: login -> {accounts, default_account}.
 # Lets them come from a people roster (the people_accounting filter) instead of being
 # listed per account in the file.

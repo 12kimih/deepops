@@ -279,6 +279,39 @@ class Derive(unittest.TestCase):
         self.assertTrue(people.people_disk_limited(nobody, [templated]), "a day not rendered yet is not read")
 
 
+class FilterArguments(unittest.TestCase):
+    """A roster and its people are both mappings: every filter refuses the other one,
+    which it used to read as nobody (people_accounting given the people returned no
+    users, and an accounting run with prune removed every association)."""
+
+    ROSTER = {"people": {"alice": {"uid": 2001, "accounts": {"a": {}}}}}
+
+    def setUp(self):
+        self.f = people.FilterModule().filters()
+
+    def test_a_roster_filter_refuses_the_people(self):
+        self.assertEqual(self.f["people_accounting"](self.ROSTER), {"alice": {"accounts": {"a": {}}}})
+        for wrong in (self.ROSTER["people"], {}, None, []):
+            with self.assertRaisesRegex(Exception, "people_accounting takes the roster"):
+                self.f["people_accounting"](wrong)
+
+    def test_a_people_filter_refuses_the_roster(self):
+        self.assertEqual(self.f["people_active"](self.ROSTER["people"]), self.ROSTER["people"])
+        self.assertEqual(self.f["people_active"](None), {})
+        with self.assertRaisesRegex(Exception, "not the whole roster"):
+            self.f["people_active"](self.ROSTER)
+        with self.assertRaisesRegex(Exception, "a mapping of mappings"):
+            self.f["people_active"](["alice"])
+
+    def test_every_filter_of_either_kind_is_checked(self):
+        import inspect
+
+        raw = people.FilterModule._filters()
+        for name, fn in self.f.items():
+            first = next(iter(inspect.signature(raw[name]).parameters))
+            self.assertEqual(fn is raw[name], first not in ("roster", "people"), name)
+
+
 class Check(unittest.TestCase):
     def problems(self, mutate):
         r = copy.deepcopy(EXAMPLE)

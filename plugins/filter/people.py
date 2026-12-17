@@ -2103,8 +2103,59 @@ def people_check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exce
     return roster
 
 
+def _is_roster(value):
+    """Whether VALUE is a roster document: a mapping whose `people` is a mapping of persons."""
+    return isinstance(value, dict) and isinstance(value.get("people"), dict)
+
+
+def _argument_problem(kind, value):
+    """Why VALUE is not a KIND ("roster": people_roster, the whole document; "people": its
+    `people` mapping, login -> person), or None. Both are mappings, so a filter given the
+    other one used to read it as empty and answer for nobody: people_accounting given the
+    people mapping returned no users, and an accounting run with prune then removed every
+    association (2026-12-17)."""
+    if kind == "roster":
+        return (
+            None
+            if _is_roster(value)
+            else "takes the roster (people_roster), a mapping with a `people` mapping"
+        )
+    if value is None:
+        return None
+    if not isinstance(value, dict) or any(p is not None and not isinstance(p, dict) for p in value.values()):
+        return "takes the roster's people (login -> person), a mapping of mappings"
+    if _is_roster(value) and set(value) <= TOP_KEYS:
+        return "takes the roster's people (people_roster.people or people), not the whole roster"
+    return None
+
+
+def _typed(name, fn):
+    """FN as filter NAME, refusing a first argument of the wrong kind: one named `roster` or
+    `people` (the signature says which), so a filter can never read one as the other."""
+    import inspect
+
+    first = next(iter(inspect.signature(fn).parameters))
+    if first not in ("roster", "people"):
+        return fn
+
+    def checked(value, *args, **kwargs):
+        problem = _argument_problem(first, value)
+        if problem:
+            _filter_error(
+                f"{name} {problem}; got {type(value).__name__} with keys {sorted(value)[:5] if isinstance(value, dict) else '-'}"
+            )
+        return fn(value, *args, **kwargs)
+
+    checked.__name__, checked.__doc__ = fn.__name__, fn.__doc__
+    return checked
+
+
 class FilterModule:
     def filters(self):
+        return {name: _typed(name, fn) for name, fn in self._filters().items()}
+
+    @staticmethod
+    def _filters():
         return {
             "people_active": people_active,
             "people_left": people_left,

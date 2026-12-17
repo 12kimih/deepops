@@ -172,6 +172,13 @@ so a person or a team taken out leaves nothing:
   association on any cluster goes as well: what removing an account with its members, or
   an account on one cluster, leaves behind.
 
+One run removes at most a quarter of the cluster's associations and accounts
+(`slurm_accounting_removal_limit: 0.25`, and always at least five): a plan that removes
+more fails before it runs anything, in check mode too. A spec that lost its users (a
+`slurm_accounting_users` that reads nobody) asks for exactly that. When a removal that
+large is meant, read it with `--check --diff` and run once with
+`-e slurm_accounting_removal_limit=1`.
+
 A user's jobs keep running: an association they still run under is kept, with a warning,
 and goes at the next deploy.
 

@@ -634,6 +634,7 @@
       sacctmgr: "{{ slurm_install_prefix }}/bin/sacctmgr"
       cluster: "{{ slurm_cluster_name }}"
       prune: "{{ slurm_accounting_prune }}"
+      removal_limit: "{{ slurm_accounting_removal_limit }}"
       revoke: "{{ slurm_accounting_revoke }}"
       priority_flags: "{{ (_slurm_conf_values.priorityflags | default('')).split(',') | select | list }}"
       preserve_case_user: "{{ _slurm_preserve_case_user }}"

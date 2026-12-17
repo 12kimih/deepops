@@ -272,6 +272,34 @@ class Plan(unittest.TestCase):
         cmds, _ = plan(s, prune=True)
         self.assertIn(["delete", "user", "where", "name=bob", f"cluster={CLUSTER}"], cmds)
 
+    def test_a_plan_that_removes_most_of_the_cluster_is_refused(self):
+        # A spec that lost its users (people_accounting given the wrong input returned
+        # none) asks prune to remove every association: refused before anything runs.
+        logins = [f"u{i}" for i in range(20)]
+        assoc = psv(
+            acct.ASSOC_FIELDS,
+            [{"account": "root", "Fairshare": "1", "QOS": "normal"},
+             {"account": "root", "user": "root", "Fairshare": "0", "QOS": "normal"},
+             {"account": "lab", "parentname": "root", "Fairshare": "parent", "QOS": "low", "DefaultQOS": "low",
+              "MaxSubmitJobs": "500"},
+             {"account": "a", "parentname": "lab", "Fairshare": "parent", "QOS": "high_a,low", "DefaultQOS": "low"}]
+            + [{"account": "a", "user": u, "Fairshare": "1", "QOS": "high_a,low", "DefaultQOS": "low"} for u in logins],
+        )  # fmt: skip
+        cur = (acct.current_qos(QOS), *acct.current_assocs(assoc, ACCOUNTS))
+        s = copy(SPEC)
+        s["accounts"]["a"]["members"] = []
+        with self.assertRaisesRegex(ValueError, "would remove 20 of the 22"):
+            acct.plan(s, *cur, CLUSTER, prune=True, removal_limit=0.25)
+        # Meant: the limit raised for the run.
+        cmds, _ = acct.plan(s, *cur, CLUSTER, prune=True, removal_limit=1)
+        self.assertEqual(sum(c[0] == "delete" for c in cmds), 20)
+        # A few people leaving stay under it, on a small cluster too (the floor).
+        s["accounts"]["a"]["members"] = logins[:15]
+        acct.plan(s, *cur, CLUSTER, prune=True, removal_limit=0.25)
+        small = copy(SPEC)
+        small["accounts"]["a"]["members"] = []
+        acct.plan(small, *current(), CLUSTER, prune=True, removal_limit=0.25)
+
     def test_new_qos_only_creates_the_missing_qos_and_nothing_else(self):
         # Before slurmctld restarts on partitions naming them: additions only, so a
         # restart put back on the previous configuration finds everything it used.

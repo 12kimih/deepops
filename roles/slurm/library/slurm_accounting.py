@@ -56,6 +56,13 @@ options:
     description: Delete QoS, accounts and associations that I(spec) does not list.
     type: bool
     default: false
+  removal_limit:
+    description:
+      - The share of this cluster's associations and accounts one run may remove (and
+        always at least five): a plan that removes more fails before it runs anything,
+        in check mode too. A spec that lost its users asks for exactly that.
+    type: float
+    default: 0.25
   new_qos_only:
     description:
       - Only create the QoS of I(spec) that the database lacks, with Slurm's defaults,
@@ -206,7 +213,7 @@ class DefaultAccount(NamedTuple):
 
 
 def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=(), preempted_grace_time=None,
-         elsewhere=None, orphans=None):  # fmt: skip
+         elsewhere=None, orphans=None, removal_limit=None):  # fmt: skip
     """The sacctmgr argument lists that make the database match spec, and what is unmanaged.
     The associations of the users in REVOKE that spec does not want are deleted even
     without PRUNE: people who left (people_former), whose access ends on the day; so are
@@ -214,7 +221,9 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
     below it, and the records of ORPHANS (assoc_scope: none of their own anywhere). An
     account goes with its record unless ELSEWHERE (assoc_scope) says it has associations
     on another cluster; without ELSEWHERE, on this cluster alone. A default account is a
-    DefaultAccount, resolved by commands() once the users' current defaults are read."""
+    DefaultAccount, resolved by commands() once the users' current defaults are read.
+    With REMOVAL_LIMIT (a share), a plan that deletes more associations and accounts than
+    check_removals allows is refused."""
     where_cluster = [f"cluster={cluster}"]
     cmds = []
     want_qos = desired_qos(spec, preempted_grace_time)
@@ -331,6 +340,7 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
     for name in [a for a in reversed(ordered_accounts(cur_accounts)) if a in doomed]:
         cmds.append(delete_account(name, cluster, elsewhere is None or name in elsewhere["accounts"]))
     unmanaged["accounts"] = [a for a in unmanaged["accounts"] if a not in doomed]
+    check_removals(going, doomed, cur_accounts, cur_users, removal_limit)
     # Records that hold no association on any cluster: what an account's removal with
     # its members leaves of a user, and a removal on one cluster of an account.
     orphans = orphans or {}
@@ -342,6 +352,31 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
         for name in unmanaged["qos"]:
             cmds.append(["delete", "qos", "where", f"name={name}"])
     return cmds, unmanaged
+
+
+# The most a run removes whatever its share: a few people leaving a small cluster at once.
+REMOVAL_FLOOR = 5
+
+
+def check_removals(going, doomed, cur_accounts, cur_users, limit):
+    """Refuse a plan that removes more than LIMIT (a share) of this cluster's associations
+    and accounts, and more than REMOVAL_FLOOR: the users' associations of GOING ({user:
+    [account]}) and the accounts of DOOMED. A spec that lost its users or accounts (a
+    filter given the wrong input once returned no users, and a run with prune removed every
+    association, 2026-12-17) asks for exactly that, and nothing else checks it."""
+    if limit is None:
+        return
+    removed = sum(len(a) for a in going.values()) + len(doomed)
+    held = sum(len(a) for u, a in cur_users.items() if u != ROOT) + len(set(cur_accounts) - {ROOT})
+    if removed > max(REMOVAL_FLOOR, limit * held):
+        named = sorted(f"{u}@{a}" for u, accounts in going.items() for a in accounts) + sorted(doomed)
+        raise ValueError(
+            f"this run would remove {removed} of the {held} associations and accounts here, more"
+            f" than the removal limit ({limit:.0%}, at least {REMOVAL_FLOOR}) allows: "
+            f"{', '.join(named[:10])}{' ...' if len(named) > 10 else ''}. A spec that lost its users"
+            " (slurm_accounting_users) or accounts asks for this; read it with --check --diff, and"
+            " if the removal is meant, run once with -e slurm_accounting_removal_limit=1"
+        )
 
 
 def emptied_accounts(unlisted, cur_accounts, cur_users, going, prune):
@@ -537,6 +572,7 @@ def main():
             "preempted_grace_time": {"type": "int"},
             "accounting_storage_tres": {"type": "list", "elements": "str"},
             "preserve_case_user": {"type": "bool", "default": False},
+            "removal_limit": {"type": "float", "default": 0.25},
         },
         supports_check_mode=True,
     )
@@ -608,6 +644,8 @@ def converge(module):
             module.params["preempted_grace_time"],
             elsewhere,
             orphans,
+            # Additions only: new_qos_only runs nothing the plan removes.
+            None if module.params["new_qos_only"] else module.params["removal_limit"],
         )
     except ValueError as exc:
         module.fail_json(msg=str(exc))
