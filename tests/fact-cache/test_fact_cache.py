@@ -96,7 +96,7 @@ class Runs(unittest.TestCase):
         (self.dir / "peer.yml").write_text(PEER)
         self.env = {**unrecorded.env(), "HOME": str(self.dir), "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
                     "ANSIBLE_INVENTORY": str(self.inventory)}  # fmt: skip
-        del self.env["ANSIBLE_CACHE_PLUGIN"]  # the plugin ansible.cfg names
+        del self.env["ANSIBLE_CACHE_PLUGIN_CONNECTION"]  # the place ansible.cfg names
         self.cache = self.dir / ".cache" / "deepops" / "ansible-facts"
 
     def run_play(self, play, *args):

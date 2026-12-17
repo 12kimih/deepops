@@ -52,11 +52,15 @@ does not run it. A failed step is never kept, and neither is one that
   - named a relative path from a directory the trace does not show
   - is in UNCACHED below, with its reason
 
-A pass is good until the next midnight in UTC, in this host's zone, or in the zone the
-unit tests run in (tests/lib/strict_unittest.py ZONE), whichever comes first: a
-conformance requirement past its date, a certificate a test makes for "today", anything
-that reads the clock passes today and may fail tomorrow, and the trace does not show the
-clock being read. So the first run of each day runs every step again.
+A pass is good until the next midnight in this host's zone or in the zone the unit tests
+run in (tests/lib/strict_unittest.py ZONE): a conformance requirement past its date, a
+certificate a test makes for "today", anything that reads the clock passes today and may
+fail tomorrow, and the trace does not show the clock being read. So the first run of each
+day runs every step again, but for the steps that judge text alone (TIMELESS: the
+linters), whose passes stay until their inputs change. UTC's midnight ends no pass: it
+falls in the working day of a host far from it and ran everything a second time; a step
+that reads UTC's date may be a few hours behind it here, and CI, which caches nothing, is
+not.
 
 What it cannot see: an environment variable in VOLATILE_ENV that changes a step's result
 (those are the terminal's and the session's, and the check's own switches); a file read
@@ -100,9 +104,12 @@ FORMAT = 1
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
-    r"^ansible-lint$": "it looks at every file of the tree, so almost every change runs it again, "
-    "and traced it took twice its CPU (276 CPU-seconds, 500 to 640 traced, a trace of 1 GB)",
 }
+# The steps whose result no clock changes, by a regular expression on the name: their
+# passes outlive the day.
+TIMELESS = re.compile(
+    r"^(ansible-lint \(|yamllint$|ruff( |$)|style is normalized$|role templates parse as Jinja$)"
+)
 # The environment that is the terminal's, the session's or the check's own switch, not
 # the step's input: the same step from a commit hook, by hand and from scripts/push.sh is
 # one step. PATH is no input either: every program a step looked up along it is (an
@@ -121,6 +128,15 @@ CACHE_DIRS = ("PYTHONPYCACHEPREFIX", "GOCACHE")
 # sources, ruff's cache in the tree it checks (keyed by each file's content and settings).
 CACHE_NAMES = ("__pycache__", ".ruff_cache")
 CACHE_PART = re.compile(r"/(" + "|".join(re.escape(n) for n in CACHE_NAMES) + r")(/|$)")
+# Files on this host a program refreshes by its own clock, whatever a step asked: sssd's
+# memory cache of users and groups (rewritten every few minutes; its answers are the
+# directory's, as NAME_SERVICES' are), dnf's metadata and locks for an ordinary account,
+# Go's telemetry counters, the shared memory file of rpm's database (made again by every
+# query; the database itself is an input). Each kept thirty-odd steps from being kept, run after run.
+HOST_CACHES = re.compile(
+    r"^(/var/lib/sss/mc/|/var/tmp/dnf-[^/]+(/|$)|/.+/\.config/go/telemetry(/|$)"
+    r"|/.+/rpmdb\.sqlite-shm$)"
+)
 # Bytes kept at most; past them the least recently used passes go.
 MAX_BYTES = 1 << 30
 # Passes kept for one step (one command in one environment): one per tree state it
@@ -657,7 +673,7 @@ class Places:
             path = os.path.realpath(path)  # ".." goes up from where links led, as the kernel's
         if CACHE_PART.search(path) or path.endswith((".pyc", ".pyo")):
             return None
-        if path.startswith("/dev/") or path == "/dev":
+        if path.startswith("/dev/") or path == "/dev" or HOST_CACHES.match(path):
             return None
         if _under(path, self.logs):
             return None
@@ -1025,28 +1041,30 @@ def _write(path, data):
         raise
 
 
-def zones():
-    """The time zones whose midnight ends a pass: UTC, this host's, the unit tests'."""
-    names = ["UTC"]
-    m = re.search(r'^ZONE = "([^"]+)"', (ROOT / "tests/lib/strict_unittest.py").read_text(), re.M) if (
-        ROOT / "tests/lib/strict_unittest.py").exists() else None  # fmt: skip
-    if m:
-        names.append(m.group(1))
-    return names
-
-
 def days(now=None):
-    """The date now in each zone that ends a pass, and here: a pass is good while all are."""
+    """The date now in each zone whose midnight ends a pass (this host's, the unit
+    tests'): a pass is good while both are."""
     now = now if now is not None else time.time()
     out = [time.strftime("%Y-%m-%d", time.localtime(now))]
-    try:
-        import zoneinfo
+    tests = ROOT / "tests/lib/strict_unittest.py"
+    zone = re.search(r'^ZONE = "([^"]+)"', tests.read_text(), re.M) if tests.exists() else None
+    if zone:
+        try:
+            import zoneinfo
 
-        for name in zones():
-            out.append(datetime.datetime.fromtimestamp(now, zoneinfo.ZoneInfo(name)).strftime("%Y-%m-%d"))
-    except Exception:  # no zone data: UTC alone
-        out.append(datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%d"))
+            out.append(datetime.datetime.fromtimestamp(now, zoneinfo.ZoneInfo(zone[1])).strftime("%Y-%m-%d"))
+        except Exception:  # no zone data here: this host's day alone
+            pass
     return "/".join(out)
+
+
+# The day of a TIMELESS step's pass: none.
+ANY_DAY = ""
+
+
+def good_for(name, today):
+    """What the pass of the step NAME is good for: TODAY, or any day."""
+    return ANY_DAY if TIMELESS.match(name) else today
 
 
 def normalize(text, places):
@@ -1174,7 +1192,7 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
                 entry = json.loads(candidate.read_text())
             except (OSError, ValueError):
                 continue
-            if entry.get("days") != today:
+            if entry.get("days") != good_for(name, today):
                 continue
             changed = [c for c, d in entry["chunks"].items() if judged.digest(c) != d]
             if changed:
@@ -1223,7 +1241,7 @@ def record(state_dir, index, trace_path, started, log_path=None):
         trace, places, int(float(started) * 1e9), places.at,
         lambda: _sha(_git(places.tree, "ls-files", "-s", "-z", check=False)),
     )  # fmt: skip
-    if not trace.problems and "names" in state:
+    if not trace.problems:
         _write_reads(cache_dir(), state["names"][int(index)], items)
     if problems:
         return problems
@@ -1243,7 +1261,8 @@ def record(state_dir, index, trace_path, started, log_path=None):
         else:
             _write(target, zlib.compress(text.encode("utf-8", "surrogateescape"), 6))
         digests[name] = _chunk_digest(paths, [states[p] for p in paths])
-    entry = {"days": state["days"], "chunks": digests, "notes": notes}
+    name = state["names"][int(index)]
+    entry = {"days": good_for(name, state["days"]), "chunks": digests, "notes": notes}
     entry_dir = cache / "entries" / key[:2] / key
     _write(entry_dir / (_entry_digest(digests) + ".json"), json.dumps(entry, sort_keys=True).encode())
     for old in _passes(cache, key)[PER_STEP:]:
@@ -1345,7 +1364,7 @@ def sweep(cache, today, limit=MAX_BYTES, now=None):
             entry = json.loads(f.read_text())
         except (OSError, ValueError):
             continue
-        if entry.get("days") != today:
+        if entry.get("days") not in (today, ANY_DAY):
             f.unlink(missing_ok=True)
             continue
         entries.append((st.st_mtime, st.st_size, f, list(entry.get("chunks", {}))))

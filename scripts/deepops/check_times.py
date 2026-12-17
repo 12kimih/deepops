@@ -42,8 +42,7 @@ UNKNOWN = float("inf")
 # A test file whose last run took this long runs as its methods, side by side.
 SPLIT_SECONDS = 60
 # How long a step may take: LIMIT_TIMES its last time, within these bounds; one never
-# measured gets the most. The longest, all of ansible-lint, takes six minutes on a loaded
-# host; a step waiting on something that never comes held its check slot for half an hour.
+# measured gets the most. A step waiting on something that never comes held its check slot for half an hour.
 LIMIT_TIMES, LIMIT_LEAST, LIMIT_MOST = 5, 300, 1200
 
 

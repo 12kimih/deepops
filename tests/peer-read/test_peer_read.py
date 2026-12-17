@@ -108,7 +108,7 @@ class Run(unittest.TestCase):
         done = subprocess.run(
             [*argv, *args, "-e", json.dumps(extra)],
             cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
-            env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"), ANSIBLE_CACHE_PLUGIN="memory"),
+            env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles")),
         )  # fmt: skip
         return done
 
@@ -473,7 +473,7 @@ class RootAccess(Run):
                 "--check", "--diff", "-e", json.dumps(extra)]  # fmt: skip
         return subprocess.run(
             argv, cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
-            env={**unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"), ANSIBLE_CACHE_PLUGIN="memory"),
+            env={**unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles")),
                  "SSH_CONNECTION": f"{client} 50000 127.0.0.9 22"},
         )  # fmt: skip
 

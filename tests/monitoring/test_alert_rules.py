@@ -1,5 +1,6 @@
 """Run the alert rule unit tests (alert-rules*.test.yml) with promtool."""
 
+import functools
 import re
 import sys
 import tempfile
@@ -139,31 +140,69 @@ def needed(case, reads, read, alerts):
     return found
 
 
+@functools.cache
 def case_files():
-    """{case file name: its parsed content}."""
+    """{case file name: its parsed content}, read once; nobody changes it."""
     return {name: yaml.safe_load((HERE / name).read_text()) for name in CASE_FILES}
 
 
+# The cases run as this many tests side by side, each a like share of the work: as one it
+# was the check's longest step, four minutes on one CPU.
+PARTS = 8
+
+
+def cost(case, interval, rules):
+    """What CASE costs promtool: its steps times the RULES evaluated at each."""
+    last = max(seconds(str(c.get("eval_time", "0s"))) for kind in ("alert_rule_test", "promql_expr_test")
+               for c in case.get(kind) or [{}])  # fmt: skip
+    return (last / seconds(interval) + 1) * (rules + 1)
+
+
+def shares(costs, parts):
+    """The part (0 to PARTS - 1) of each of COSTS: the dearest first, each to the part with
+    the least so far."""
+    load, out = [0] * parts, [0] * len(costs)
+    for i in sorted(range(len(costs)), key=lambda i: (-costs[i], i)):
+        out[i] = load.index(min(load))
+        load[out[i]] += costs[i]
+    return out
+
+
+def part(n):
+    def run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = promtool_runner.run(["test", "rules", *self.runs(tmp, n - 1)], cwd=tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    return run
+
+
 class AlertRuleTests(unittest.TestCase):
-    def runs(self, tmp):
-        """promtool's test files written into TMP: each case file's cases, by the rule files
-        they read, and one case of none that loads every rule file. [file name]."""
+    def runs(self, tmp, share):
+        """promtool's test files written into TMP: the cases of the part SHARE of each case
+        file, by the rule files they read, with one case of none that loads every rule
+        file. [file name]."""
         files = rule_files(Path(tmp, "rendered"))
         by_name = {path.name: path for path in files}
         reads, read, alerts = readers(files)
         order = eval_order()
-        written = []
+        written, every = [], []
         for name, content in case_files().items():
             # The files the case file names (a glob, relative to it), and those rendered.
             given = {p.name for f in content["rule_files"] for p in HERE.glob(f)} | {
                 p.name for p in files if p.parent != RULES
             }
+            loads = {"name": f"{name}: every rule file loads", "interval": content["evaluation_interval"]}
+            for case in [*content["tests"], loads]:
+                names = frozenset(given if case is loads else needed(case, reads, read, alerts) & given)
+                rules = sum(len(g["rules"]) for f in names for g in files[by_name[f]])
+                every.append((name, names, case, cost(case, content["evaluation_interval"], rules)))
+        mine = [e for e, s in zip(every, shares([e[3] for e in every], PARTS)) if s == share]
+        for name, content in case_files().items():
             sets = {}
-            for case in content["tests"]:
-                sets.setdefault(frozenset(needed(case, reads, read, alerts) & given), []).append(case)
-            sets.setdefault(frozenset(given), []).append(
-                {"name": f"{name}: every rule file loads", "interval": content["evaluation_interval"]}
-            )
+            for of, names, case, _ in mine:
+                if of == name:
+                    sets.setdefault(names, []).append(case)
             for n, (names, cases) in enumerate(sorted(sets.items(), key=lambda s: sorted(s[0]))):
                 groups = {g["name"] for f in names for g in files[by_name[f]]}
                 run = {**content, "rule_files": [str(by_name[f]) for f in sorted(names)],
@@ -172,16 +211,25 @@ class AlertRuleTests(unittest.TestCase):
                 Path(tmp, written[-1]).write_text(yaml.safe_dump(run, sort_keys=False))
         return written
 
-    def test_alert_rules(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            result = promtool_runner.run(["test", "rules", *self.runs(tmp)], cwd=tmp, mounts=[RULES])
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+    test_alert_rules_1 = part(1)
+    test_alert_rules_2 = part(2)
+    test_alert_rules_3 = part(3)
+    test_alert_rules_4 = part(4)
+    test_alert_rules_5 = part(5)
+    test_alert_rules_6 = part(6)
+    test_alert_rules_7 = part(7)
+    test_alert_rules_8 = part(8)
+
+    def test_every_part_is_a_test(self):
+        named = [n for n in dir(self) if re.fullmatch(r"test_alert_rules_\d+", n)]
+        self.assertEqual(len(named), PARTS)
 
     def test_the_runs_hold_every_case_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             ran = [
                 (case["name"], yaml.safe_dump(case))
-                for name in self.runs(tmp)
+                for share in range(PARTS)
+                for name in self.runs(tmp, share)
                 for case in yaml.safe_load(Path(tmp, name).read_text())["tests"]
                 if not case["name"].endswith(": every rule file loads")
             ]

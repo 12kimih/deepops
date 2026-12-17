@@ -3,8 +3,8 @@
 #   scripts/check.sh          everything
 #   scripts/check.sh --fast   the quick subset pre-commit runs on each commit (style,
 #                             generated docs, linters, sensitive data, the unit tests
-#                             the change reaches, ansible-lint of the changed Ansible
-#                             files); CI runs everything
+#                             the change reaches, ansible-lint of the roles and
+#                             playbooks it changes); CI runs everything
 #   scripts/check.sh --config the steps that judge the site config (config_step below):
 #                             scripts/push.sh, for a tree that passed the full check with
 #                             another commit of the config
@@ -156,40 +156,26 @@ while IFS=$'\t' read -r test_file unit; do
     fi
 done < <(if [ "${#test_files[@]}" -gt 0 ]; then printf '%s\n' "${test_files[@]}"; fi | "${python}" scripts/deepops/check_times.py units "${times}")
 
-# ansible-lint is the run's longest step and parallel only in parts: given more than the
-# one CPU every other step gets (PYTHON_CPU_COUNT below), it runs in about half the
-# time (2026-11-28: 370s on one CPU, 197s on four, 173s on eight), so it takes up to
-# four. It starts first, beside the others.
-lint_cpus="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
-lint_cpus=$((lint_cpus < 4 ? lint_cpus : 4))
-# ansible-lint renders every template, which nothing else in --fast does; on all of
-# the repository it takes minutes, so --fast lints the Ansible files this branch
-# changes (against main, and what is staged), the full check all of them. Named files
-# escape .ansible-lint's exclude_paths, so --fast drops those first (lint_paths.py).
-# One step a role (and one a top directory for the rest), side by side on a CPU each:
-# the step cache keeps each by what it read (the files named, the files they include,
-# the roles they run), so a hook lints again only the groups whose inputs changed since
-# they passed, not all 79 files a branch of 36 commits had changed (281 s a hook). Each
-# file is linted with everything it includes, as in one run of them all.
-if "${fast}"; then
-    base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
-    mapfile -t changed_ansible < <(
-        { git diff --name-only --diff-filter=d "${base}" -- roles playbooks
-          git diff --cached --name-only --diff-filter=d -- roles playbooks; } \
-            | grep -E '[.]ya?ml$' | grep -v '/files/' | sort -u | "${python}" scripts/deepops/lint_paths.py
+# ansible-lint in parts, side by side on a CPU each: a step for every role, every playbook
+# and every other top directory (scripts/deepops/lint_paths.py), which together lint what
+# one run over the tree lints and syntax-check every role and playbook (the whole deploys,
+# scripts/deepops/repo_files.py DEPLOYS, with all they import, Kubespray's too). The step
+# cache keeps each by what it read, so a run lints again only what changed, and a push
+# not what its commits' hooks passed. ansible-lint renders every template, which nothing
+# else in --fast does: it lints the parts this branch changes (against main, and what is
+# staged), the full check every part.
+if ! "${config_only}"; then
+    while IFS=$'\t' read -r -a lint_part; do
+        step "ansible-lint (${lint_part[0]})" ansible-lint -q "${lint_part[@]:1}"
+    done < <(
+        if "${fast}"; then
+            base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
+            { git diff --name-only "${base}" -- roles playbooks
+              git diff --cached --name-only -- roles playbooks; } | "${python}" scripts/deepops/lint_paths.py steps --changed
+        else
+            "${python}" scripts/deepops/lint_paths.py steps
+        fi
     )
-    declare -A lint_groups=()
-    for path in "${changed_ansible[@]}"; do
-        case "${path}" in
-            roles/*/*) group="${path#roles/}" group="roles/${group%%/*}" ;;
-            *) group="${path%%/*}" ;;
-        esac
-        lint_groups["${group}"]+="${path}"$'\n'
-    done
-    while IFS= read -r group; do
-        mapfile -t group_files <<<"${lint_groups[${group}]%$'\n'}"
-        step "ansible-lint (${group}: the changed files)" env PYTHON_CPU_COUNT=1 ansible-lint -q "${group_files[@]}"
-    done < <(if [ "${#lint_groups[@]}" -gt 0 ]; then printf '%s\n' "${!lint_groups[@]}" | sort; fi)
 fi
 
 # scripts/validation's tests, one check per file side by side as for tests/ (together
@@ -208,9 +194,6 @@ if ! "${fast}" && ! "${config_only}"; then
         echo "Missing tools; run scripts/setup.sh, or: sudo ${installer} ${missing[*]}" >&2
         exit 2
     fi
-    # It syntax-checks every playbook (the whole deploys, scripts/deepops/repo_files.py
-    # DEPLOYS, with all they import, Kubespray's too) and every role: no step of its own.
-    step "ansible-lint" env PYTHON_CPU_COUNT="${lint_cpus}" ansible-lint -q
     step "slurm epilog tests" bash tests/slurm-epilog/run-tests.sh
     # Fake helm and kubectl; about eight minutes, so the full check only.
     step "runai role tests" bash tests/runai/run-tests.sh
@@ -229,9 +212,8 @@ fi
 # account may use (cpus.py: the cgroup v2 cpu.max quotas up to the root, the affinity).
 # A run first takes one of the account's check slots (scratch.sh check_slot_take): one
 # per CHECK_SLOT_CPUS (4) usable CPUs, the last of them kept for commit hooks (--fast), at
-# least one for any check, and one more kept for push.sh's: three on eight CPUs. A fourth
-# would leave each run two steps at a time as three do, eight steps beside up to three
-# ansible-lints of four CPUs. A run that finds them all held waits its turn, saying for whom.
+# least one for any check, and one more kept for push.sh's: three on eight CPUs. A run
+# that finds them all held waits its turn, saying for whom.
 # The push's check has two shares of the CPUs: a whole queue waits on it. Then it takes its share of
 # the CPUs among the slots held, again before each step: at most a few checks share
 # them, each with whole CPUs, rather than every check on one CPU's share or less.
@@ -303,11 +285,12 @@ mkdir "${logs}/no-callbacks"
 export ANSIBLE_CALLBACK_PLUGINS="${logs}/no-callbacks"
 (umask 077 && od -An -N16 -tx1 /dev/urandom | tr -d ' \n' >"${logs}/vault-pass")
 export ANSIBLE_VAULT_PASSWORD_FILE="${logs}/vault-pass"
-# Facts in memory only: ansible.cfg caches them in the operator's ~/.cache, where one
+# Facts cached in the run's own directory: ansible.cfg names the operator's ~/.cache, where one
 # checkout's test wrote its own interpreter for localhost and every later localhost play
 # in another checkout failed once it was gone ("The module interpreter ... was not
 # found": the runai role tests, 2026-11-24).
-export ANSIBLE_CACHE_PLUGIN=memory
+mkdir -m 0700 "${logs}/facts"
+export ANSIBLE_CACHE_PLUGIN_CONNECTION="${logs}/facts"
 # No step acts on this host, which may be a live controller: the host's docker, systemctl,
 # scontrol and the like are refused, the Docker socket is not named (tests/lib/host_guard.py).
 # A refused call is written to the step's .host file and fails it.

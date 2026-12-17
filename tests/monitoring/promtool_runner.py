@@ -1,11 +1,15 @@
 """Run promtool for the monitoring tests.
 
 Uses $PROMTOOL or promtool on PATH when it is the version of the Prometheus image the
-role deploys (prometheus_container); otherwise the promtool inside that image, so tests
+role deploys (prometheus_container); otherwise the promtool of that image, so tests
 check against the deployed version and nobody pins promtool separately. A promtool of
 another version is not used: its query engine answers differently (a host's 2.43 gave
 other subquery counts than 3.x), so a test would pass or fail by host. Skips when
 neither such a promtool nor docker exists.
+
+The image's is copied out once (kept()) and run as any program, not in a container for
+each run: what a container reads the step cache cannot see, so every check ran all of
+them again, four minutes of the alert rules with nothing changed.
 """
 
 import os
@@ -19,7 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import containers  # noqa: E402
-import local_scratch  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import image_tool  # noqa: E402
 
 RENDERED = ROOT / "roles/prometheus/templates/rules"
 
@@ -65,44 +71,16 @@ def local_promtool():
     return tool if found and found.group(1) == prometheus_version() else None
 
 
-def run(args, cwd, mounts=()):
-    """promtool <args> in cwd; mounts are extra directories the args refer to."""
-    tool = local_promtool()
-    if tool:
-        return subprocess.run([tool, *args], cwd=cwd, capture_output=True, text=True, check=False)
-    if not containers.available():
+def kept():
+    """The deployed image's promtool (scripts/deepops/image_tool.py)."""
+    image, program = prometheus_image(), "/bin/promtool"
+    if not image_tool.place(image, program).exists() and not containers.available():
         raise unittest.SkipTest(f"no promtool {prometheus_version()}: set PROMTOOL or install docker")
-    dirs = sorted({str(Path(d).resolve()) for d in (cwd, *mounts)})
-    # Copies: the daemon does not see a login's own /tmp and /var/tmp, where a test's
-    # files and the checkout may be (local_scratch).
-    seen = local_scratch.directory("promtool", docker=True)
-    try:
-        binds = []
-        for n, d in enumerate(dirs):
-            shutil.copytree(d, seen / str(n))
-            binds += ["--mount", f"type=bind,src={seen / str(n)},dst={d},readonly"]
-        return _in_image(args, cwd, binds)
-    finally:
-        local_scratch.remove(seen)
+    return image_tool.kept(image, program, containers.docker)
 
 
-def _in_image(args, cwd, binds):
-    return containers.docker(
-        "run",
-        "--rm",
-        "-u",
-        f"{os.getuid()}:{os.getgid()}",
-        # The CPUs scripts/check.sh gives a step (GOMAXPROCS=1), which a container
-        # does not inherit: without it promtool took every core.
-        *(["--env", "GOMAXPROCS"] if "GOMAXPROCS" in os.environ else []),
-        *binds,
-        "-w",
-        str(Path(cwd).resolve()),
-        "--entrypoint",
-        "promtool",
-        prometheus_image(),
-        *args,
-        capture_output=True,
-        text=True,
-        check=False,
+def run(args, cwd):
+    """promtool ARGS in CWD."""
+    return subprocess.run(
+        [local_promtool() or kept(), *args], cwd=cwd, capture_output=True, text=True, check=False
     )

@@ -73,7 +73,12 @@ stays behind main until it is synced.
 
 `scripts/check.sh` runs every repository check: the style normalizer, generated docs,
 yamllint, `ansible-lint` with the project [`.ansible-lint`](../../.ansible-lint)
-configuration (which syntax-checks every playbook and role) and the unit suites. The few tools it runs from
+configuration (which syntax-checks every playbook and role) and the unit suites.
+`ansible-lint` runs in parts, each role and each playbook a step of its own
+([`scripts/deepops/lint_paths.py`](../../scripts/deepops/lint_paths.py)): side by side they
+take a minute where one run over the tree took ten, and a run lints again only the parts
+whose files changed. The commit hook's parts are the push's, so what passed at the commit
+is not linted again. The few tools it runs from
 outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
 missing ones (`scripts/check.sh --missing-tools`). CI runs it in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
@@ -147,12 +152,11 @@ the same tree, and a step that passed in one is cached in the others.
 
 A pass is not kept when the step failed, reached the network or a service on the host it
 did not start itself, changed a file it had read, found an input changed while it ran,
-or is one of the steps named in `UNCACHED` with its reason (the full check's
-ansible-lint of the whole tree is: it looks at every file of the tree, so nearly every
-change runs it again, and traced it takes twice its CPU). A pass is good until the next
-midnight in UTC, in the host's zone or in the zone the unit tests run in: a check that
+or is one of the steps named in `UNCACHED` with its reason. A pass is good until the next
+midnight in the host's zone or in the zone the unit tests run in: a check that
 reads the date (a conformance requirement past its date) passes today and may fail
-tomorrow, and the trace does not show the clock. A step's result line says why its pass
+tomorrow, and the trace does not show the clock. The linters (`TIMELESS`) read no date:
+their passes stay until their inputs change. A step's result line says why its pass
 was not kept (`not kept: ...`); with `CHECK_CACHE_WHY=1` the run also says, for each
 step with a pass it does not take, where the step's inputs changed. Today two kinds of
 step are never kept: the alert rule tests where no `promtool` of the pinned version is

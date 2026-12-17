@@ -8,6 +8,7 @@ only a run may keep. This suite runs under no tracer of check.sh's (check_cache.
 a traced process cannot be traced again."""
 
 import concurrent.futures
+import datetime
 import json
 import os
 import re
@@ -248,6 +249,18 @@ class Steps(unittest.TestCase):
         self.assertKept("cat a.txt")
         self.assertEqual(self.plan("cat a.txt", now=time.time() + 86400)[0], "trace")
 
+    def test_a_linters_pass_outlives_the_day(self):
+        name = "ansible-lint (roles/x)"
+        self.assertEqual(self.run_step("cat a.txt", name=name)[1], [])
+        self.assertEqual(self.plan("cat a.txt", name=name, now=time.time() + 5 * 86400)[0], "cached")
+        (self.tree / "a.txt").write_text("another\n")
+        git(self.tree, "add", "-A")
+        self.assertEqual(self.plan("cat a.txt", name=name)[0], "trace")
+
+    def test_utcs_midnight_in_the_working_day_ends_no_pass(self):
+        noon = datetime.datetime(2026, 12, 17, 8, 50, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
+        self.assertEqual(cc.days(noon.timestamp()), cc.days(noon.timestamp() + 1200))
+
     def test_a_step_named_uncached_runs_untraced(self):
         self.assertKept("cat a.txt")
         with unittest.mock.patch.dict(cc.UNCACHED, {r"^step$": "a reason"}):
@@ -294,6 +307,14 @@ class Steps(unittest.TestCase):
 
 
 class States(unittest.TestCase):
+    def test_a_cache_the_host_refreshes_is_no_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            places = cc.Places.of(tmp, str(Path(tmp) / "logs"))
+            for path in ("/var/lib/sss/mc/group", "/var/tmp/dnf-someone-abc/metadata_lock.pid"):
+                self.assertIsNone(places.place(path), path)
+            self.assertEqual(places.place("/var/lib/sss/db"), ("O", "/var/lib/sss/db"))
+
     def test_the_mount_table_without_the_mounts_of_containers_and_sessions(self):
         with tempfile.TemporaryDirectory() as tmp:
             table = Path(tmp) / "mounts"

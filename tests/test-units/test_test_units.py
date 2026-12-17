@@ -1,6 +1,7 @@
 """scripts/deepops/test_units.py: the methods scripts/check.sh runs side by side, and
 the whole file whenever a class's tests could not be named."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -56,7 +57,7 @@ class Units(unittest.TestCase):
                 with self.subTest(test_file.name):
                     names = units(test_file.read_text())
                     # every test method of the file is named, or none (whole file)
-                    count = test_file.read_text().count("    def test")
+                    count = len(re.findall(r"(?m)^    (?:def test|test_\w+ = )", test_file.read_text()))
                     self.assertIn(len(names), (0, count))
 
 

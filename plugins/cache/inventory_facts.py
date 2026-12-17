@@ -17,6 +17,9 @@ by a delegated task.
 Only for the inventory Ansible is configured with (ansible.cfg, ANSIBLE_INVENTORY): a
 run given another one with -i (a test's, a scratch play's) neither reads nor writes the
 files, where test hosts once sat beside the site's.
+
+Being the first thing of this repository every command loads, it also makes Ansible's
+copies of the files it reads cheap (scripts/deepops/uncopied_constants.py).
 """
 
 from __future__ import annotations
@@ -24,11 +27,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from ansible import constants as C
 from ansible import context
 from ansible.plugins.cache import BaseFileCacheModule
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "deepops"))
+import uncopied_constants  # noqa: E402
+
+uncopied_constants.apply()
 
 DOCUMENTATION = """
 name: inventory_facts

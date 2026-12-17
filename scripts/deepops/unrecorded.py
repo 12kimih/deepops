@@ -57,8 +57,8 @@ def vault_password_file():
 
 
 def env(base=None, **extra):
-    """BASE (os.environ by default) with EXTRA, no callback plugins, facts cached in
-    memory only and, unless EXTRA names one, the throwaway vault password file.
+    """BASE (os.environ by default) with EXTRA, no callback plugins, a fact
+    cache of its own and, unless EXTRA names one, the throwaway vault password file.
 
     ansible.cfg keeps facts in the operator's ~/.cache/deepops/ansible-facts; a test
     play on localhost wrote its checkout's interpreter there (discovered_interpreter_python
@@ -92,5 +92,5 @@ def env(base=None, **extra):
         **locks,
         **extra,
         "ANSIBLE_CALLBACK_PLUGINS": callback_dir(),
-        "ANSIBLE_CACHE_PLUGIN": "memory",
+        "ANSIBLE_CACHE_PLUGIN_CONNECTION": tempfile.mkdtemp(prefix="facts-", dir=_scratch()),
     }
