@@ -13,6 +13,7 @@ clock, in local time:
     weekday_minute(t)   -> "2026-12-09(수) 02:00": a moment people plan by (a maintenance
                            window's notice), the weekday beside the date
     week(t)             -> "2026-W49": an ISO week, for a key that holds one
+    month(t)            -> "2026-11": a calendar month (the monthly status message's)
 
 T is a Unix time (seconds), a datetime or a date (its first minute). A key or a record that holds a day (a kept
 message's "disk-day 2026-12-07") takes day() too, so it reads as the message does.
@@ -68,3 +69,7 @@ def weekday_minute(t):
 
 def week(t):
     return _local(t).strftime("%G-W%V")
+
+
+def month(t):
+    return _local(t).strftime("%Y-%m")

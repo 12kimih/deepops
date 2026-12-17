@@ -400,6 +400,18 @@ terms:
       - ^(?::\w+:\s+)?주간 GPU 사용(?! 현황)
     why: The weekly summary's card, one fixed name in Slack and the docs; its period goes
       in the header's date.
+  - use: 월간 GPU 사용 현황
+    code: MONTH_TITLE
+    title_not:
+      - ^(?::\w+:\s+)?월간 GPU 사용(?! 현황)
+      - 지난달 GPU 사용
+    why: The monthly summary's card (the last calendar month, its month in the header's
+      date), named as the weekly one.
+  - use: GPU 종류별 QoS별 사용량
+    code: KINDS_TITLE
+    title_not:
+      - GPU (?:타입|유형|모델)별
+    why: The GPU status messages' table of GPU-hours by the GPU's type and the job's QoS.
   - use: 스토리지 사용 현황
     code: TITLE
     title_not:

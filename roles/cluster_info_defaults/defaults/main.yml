@@ -16,3 +16,7 @@ cluster_info:
   docs_url: ""  # public user docs
   login_host: ""  # what users ssh to
   ssh_port: 22
+
+# How many people each status message's top list names (the GPU messages', the disk
+# report's: cluster_tools.cards.top), published as status_top with the site facts.
+cluster_status_top: 10

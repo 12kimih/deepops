@@ -28,6 +28,7 @@ cluster_tools_lib_derived_info:
   dashboard_url: "{{ grafana_root_url }}"
   prometheus_url: "{{ prometheus_url }}"  # usage reads Prometheus here
   gpu_allocation_interval: "{{ slurm_metrics_interval }}"  # and its shortest window
+  status_top: "{{ cluster_status_top | int }}"  # the status messages' top lists (cluster_tools.cards.top)
   # Where the scratch space is on: the user-path validator's df and work directory, and
   # what the commands' help may name of it (cluster_tools.cli FEATURES).
   scratch_root: "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}"

@@ -20,6 +20,9 @@ idled heavily (repeat_idle_gpu_hours and repeat_idle_share) for repeat_weeks wee
 row is an administrators' action in their channel with the weeks' numbers, their jobs
 now and what to do.
 
+With --monthly it posts the last calendar month's GPU usage instead, as the week's: the
+GPU-hours held and idle, the top people, the hours by GPU type and QoS.
+
 With --disk it posts the day's disk usage instead (cluster_tools.disk_report, from
 the disk quota metrics): every counted filesystem and everyone past a warn level, as
 text; and the folders worth cleaning (unused past stale_days, cluster_tools.cleanup).
@@ -86,7 +89,7 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .i18n import tr
 from . import (
@@ -174,6 +177,7 @@ PIN_LOOKBACK = 31 * 86400
 SLACK_BUDGET = 600
 WEEK_DAYS = 7
 WEEK_TITLE = cards.status_title("weekly")  # the weekly summary's (cards.status_title)
+MONTH_TITLE = cards.status_title("monthly")  # the monthly summary's
 # Every GPU status message's top people, in one measure and look: the
 # GPU-hours their jobs held in the message's window (the day message: today so far; the
 # day's summary: that day; the week's: its 7 x 24 hours), each with the share left idle
@@ -338,25 +342,76 @@ def util_at_most(threshold):
     return "0%" if threshold == 0 else tr("{percent} 이하").format(percent=f"{threshold:g}%")
 
 
+# Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
+# allocation series: the recording rule carries it only since 2026-12-17, and an earlier
+# window (a restyled message) is read the same way.
+HELD_UTIL = (
+    "(job_device:dcgm_gpu_util_ratio:max"
+    " * on (job_id) group_left (qos) max by (job_id, qos) (slurm_gpu_allocated))"
+)
+# What the hours are kept by: the person, the GPU's type and the job's QoS.
+HOURS_BY = ("user", "gpu_type", "qos")
+
+
 def collect_hours(prom, threshold, start, end):
-    """[{user, held, idle}] in GPU-hours from START to END (Unix times): each minute a
-    job held a GPU, and each such minute its utilisation was at or under THRESHOLD
-    percent, the most held first. Every GPU status message's hours are this one measure:
-    the day message's (today so far), the day's summary's, the week's (collect_week)."""
+    """[{user, gpu_type, qos, held, idle}] in GPU-hours from START to END (Unix times):
+    each minute a job held a GPU, and each such minute its utilisation was at or under
+    THRESHOLD percent, the most held first. Every GPU status message's hours are this one
+    measure: the day message's (today so far), the day's summary's, the week's and the
+    month's; per_person() and kinds() sum them each way."""
     minutes = max(round((end - start) / 60), 1)
-    held_expr = f"job_device:dcgm_gpu_util_ratio:max[{minutes}m:1m]"
-    idle_expr = f"(job_device:dcgm_gpu_util_ratio:max <= {threshold / 100:g})[{minutes}m:1m]"
+    held_expr = f"{HELD_UTIL}[{minutes}m:1m]"
+    idle_expr = f"({HELD_UTIL} <= {threshold / 100:g})[{minutes}m:1m]"
     rows = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
+    by = ", ".join(HOURS_BY)
     for field, expr in (("held", held_expr), ("idle", idle_expr)):
-        for r in prom.query(f"sum by (user) (count_over_time({expr})) / 60", at=end):
-            rows[r["metric"].get("user", "")][field] = float(r["value"][1])
-    return sorted(({"user": u, **v} for u, v in rows.items() if u), key=lambda r: (-r["held"], r["user"]))
+        for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=end):
+            key = tuple(r["metric"].get(k, "") for k in HOURS_BY)
+            rows[key][field] = float(r["value"][1])
+    return sorted(
+        ({**dict(zip(HOURS_BY, k)), **v} for k, v in rows.items() if k[0]),
+        key=lambda r: (-r["held"], r["user"], r["gpu_type"], r["qos"]),
+    )
+
+
+def summed(rows, by):
+    """ROWS (collect_hours') summed by the fields BY: [{*BY, held, idle}], the most held
+    first."""
+    out = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
+    for r in rows:
+        v = out[tuple(r.get(k, "") for k in by)]
+        v["held"] += r["held"]
+        v["idle"] += r["idle"]
+    return sorted(
+        ({**dict(zip(by, k)), **v} for k, v in out.items()), key=lambda r: (-r["held"], *(r[k] for k in by))
+    )
+
+
+def per_person(rows):
+    """ROWS' hours by person: [{user, held, idle}], the most held first."""
+    return summed(rows, ("user",))
+
+
+def kinds(rows):
+    """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, held, idle}],
+    by type, then the most held first."""
+    return sorted(summed(rows, ("gpu_type", "qos")), key=lambda r: (r["gpu_type"], -r["held"], r["qos"]))
 
 
 def collect_week(prom, threshold, days=WEEK_DAYS, now=None):
     """collect_hours over the DAYS before NOW (default: now)."""
     end = time.time() if now is None else now
     return collect_hours(prom, threshold, end - days * 86400, end)
+
+
+def last_month(now=None):
+    """(start, end) of the calendar month before NOW's (local time): its first midnight to
+    the next month's."""
+    first = datetime.fromtimestamp(time.time() if now is None else now).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    start = (first - timedelta(days=1)).replace(day=1)
+    return start.timestamp(), first.timestamp()
 
 
 def day_window(date, now=None):
@@ -380,40 +435,77 @@ def idle_share(row):
     return f"{row['idle'] / row['held']:.0%}" if row["held"] else "0%"
 
 
-def hours_part(rows, top=cards.TOP):
+def hours_part(rows, top=None):
     """The top list every GPU status message carries (cards.TOP_TITLE):
-    the TOP people by GPU-hours held (collect_hours ROWS), each with the share left idle,
-    named as text; "GPU 잡 없음" when nobody held a GPU."""
-    held = [r for r in sorted(rows, key=lambda r: (-r["held"], r["user"])) if round(r["held"], 1) > 0]
+    the TOP (cards.top()) people by GPU-hours held (collect_hours ROWS), each with the
+    share left idle, named as text; "GPU 잡 없음" when nobody held a GPU."""
+    held = [r for r in per_person(rows) if round(r["held"], 1) > 0]
     lines = cards.ranked(
         ((r["user"], f"GPU {hours_text(r['held'])} (유휴 {idle_share(r)})") for r in held), top
     )
     return cards.part(cards.TOP_TITLE, lines or "GPU 잡 없음")
 
 
-def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
-    """(text, blocks): the totals, then the TOP people by GPU-hours (hours_part, as every
-    GPU status message), each with their idle share, as plain names: the weekly summary
-    mentions no one and ranks no one by idle hours. THRESHOLD is collect_week's, in percent; NOW ends the period in the
-    header (default: now)."""
+# The table of GPU-hours by the GPU's type and the job's QoS, and its header.
+KINDS_TITLE = cards.TITLES["by_kind"]
+KINDS_HEADER = ("GPU 종류", "QoS", "GPU 시간", "유휴")
+
+
+def kinds_part(rows):
+    """The GPU-hours every GPU status message shows by the GPU's type and the job's QoS
+    (kinds of collect_hours ROWS), each with the share left idle; none when nobody held a
+    GPU (hours_part says so)."""
+    body = [
+        (r["gpu_type"] or "-", r["qos"] or "-", hours_text(r["held"]), idle_share(r))
+        for r in kinds(rows)
+        if round(r["held"], 1) > 0
+    ]
+    return cards.part(KINDS_TITLE, table(KINDS_HEADER, body)) if body else []
+
+
+def usage_parts(rows, top=None):
+    """What every GPU status message shows of its window's GPU-hours, after its figures:
+    the top people (hours_part), then the hours by GPU type and QoS (kinds_part)."""
+    return [*hours_part(rows, top), *kinds_part(rows)]
+
+
+def render_week(rows, threshold, days=WEEK_DAYS, top=None, now=None):
+    """(text, blocks): the totals, then the TOP people by GPU-hours and the hours by GPU
+    type and QoS (usage_parts, as every GPU status message), each with their idle share,
+    as plain names: the weekly summary mentions no one and ranks no one by idle hours.
+    THRESHOLD is collect_week's, in percent; NOW ends the period in the header (default:
+    now)."""
+    end = time.time() if now is None else now
+    # From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
+    return render_period("weekly", rows, threshold, dates.period(end - days * 86400, end), top)
+
+
+def render_month(rows, threshold, start, top=None):
+    """(text, blocks) of the month from START (last_month), as render_week the week's."""
+    return render_period("monthly", rows, threshold, dates.month(start), top)
+
+
+def render_period(report, rows, threshold, period, top=None):
+    """(text, blocks) of REPORT's status message (weekly, monthly) for PERIOD as shown:
+    its totals, then usage_parts of ROWS."""
     held = sum(r["held"] for r in rows)
     idle = sum(r["idle"] for r in rows)
     share = idle / held if held else 0
-    end = time.time() if now is None else now
-    # From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
-    period = dates.period(end - days * 86400, end)
-    head = f"{WEEK_TITLE} {period}: GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
+    head = (
+        f"{cards.status_title(report)} {period}: "
+        f"GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
+    )
     note = f"GPU 유휴 시간: 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간, 1분 단위 집계."
     return head, [
-        cards.status("weekly", period),
+        cards.status(report, period),
         cards.facts(
             [
                 ("GPU 할당 시간", hours_text(held), ""),
                 ("GPU 유휴 시간", f"{hours_text(idle)} ({share:.0%})", ""),
-                ("GPU 잡 사용자", f"{sum(1 for r in rows if round(r['held'], 1) > 0)}명", ""),
+                ("GPU 잡 사용자", f"{sum(1 for r in per_person(rows) if round(r['held'], 1) > 0)}명", ""),
             ]
         ),
-        *hours_part(rows, top),
+        *usage_parts(rows, top),
         cards.note(note),
     ]
 
@@ -607,7 +699,7 @@ def status_card(report, cfg):
     # The time the card stands for in its header, where it is read first (small print went unseen).
     blocks = [cards.status("usage", f"{now} 기준"), cards.facts(facts)]
     if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
-        blocks += hours_part(report["hours"])
+        blocks += usage_parts(report["hours"])
     owners = by_owner(report["idle"])
     if owners:
         lines = [
@@ -669,7 +761,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
         ]),
     ]  # fmt: skip
     if hours is not None:
-        blocks += hours_part(hours)
+        blocks += usage_parts(hours)
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part(cards.TITLES["cancelled"], "\n".join(lines))
@@ -957,6 +1049,7 @@ def report_once():
     )
     other = ap.add_mutually_exclusive_group()
     other.add_argument("--weekly", action="store_true", help="post the weekly per-person summary instead")
+    other.add_argument("--monthly", action="store_true", help="post the last month's GPU usage instead")
     other.add_argument("--disk", action="store_true", help="post the daily disk usage report instead")
     other.add_argument("--io", action="store_true", help="tell who drives an NFS export's load instead")
     other.add_argument(
@@ -993,11 +1086,14 @@ def report_once():
     if not made(cfg) and (args.ssh or ((args.io or args.alerts) and args.to)):
         ap.error("this cluster tells no one (notify_medium none) and keeps no record of it "
                  "(dm_log_channel): --ssh, --alerts and a preview of --io only make a person's notice")  # fmt: skip
+    if args.monthly and not posts and not args.to:
+        ap.error("this cluster has no status channel (channel): --monthly only reports")
     if not made(cfg) and not posts and (args.weekly or args.disk or args.to):
         ap.error("this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no "
                  "status channel (channel): --weekly, --disk and --to only report")  # fmt: skip
     for name, run_ in (
         ("weekly", weekly),
+        ("monthly", monthly),
         ("disk", disk),
         ("io", io),
         ("fs", fs),
@@ -1162,7 +1258,7 @@ def weekly(cfg, args):
     text, blocks = render_week(rows, cfg["idle_util_threshold"])
     if cfg["channel"] or args.to:
         to_channel(slack, args.to, cfg["channel"], text, blocks, cls="report")
-    remember_week(weeks, rows, now)
+    remember_week(weeks, per_person(rows), now)
     heavy = repeaters(weeks, cfg)
     if heavy and (cfg["admin_channel"] or args.to):
         text, blocks = mentioning(
@@ -1173,6 +1269,15 @@ def weekly(cfg, args):
                    key=f"repeaters {week} {','.join(heavy)}", repeat=6 * 86400)  # fmt: skip
     if not preview:
         write_atomic(path, json.dumps({"weeks": weeks}), mode=0o600)
+
+
+def monthly(cfg, args):
+    """The last calendar month's GPU status message (render_month), posted on the first of
+    the next. Touches no job and keeps no state: a run again posts the month again."""
+    start, end = last_month()
+    rows = collect_hours(Prometheus(cfg["prometheus_url"]), cfg["idle_util_threshold"], start, end)
+    to_channel(client(cfg, args), args.to, cfg["channel"], *render_month(rows, cfg["idle_util_threshold"], start),
+               cls="report")  # fmt: skip
 
 
 def side_state(cfg, name):

@@ -51,11 +51,14 @@ FIELDS = ("purpose", "topic", "title")
 DAYS = {"Mon": "월요일", "Tue": "화요일", "Wed": "수요일", "Thu": "목요일", "Fri": "금요일", "Sat": "토요일",
         "Sun": "일요일"}  # fmt: skip
 CALENDAR = re.compile(r"(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) +)?\*-\*-\* +(\d{2}):(\d{2})(?::00)?")
+# A day of every month: "*-*-01 09:00:00" -> 매월 1일 09:00.
+MONTHLY = re.compile(r"\*-\*-(\d{2}) +(\d{2}):(\d{2})(?::00)?")
 # What each of the status channel's reports holds (site.json reports); its message's title
 # is the code's (site.json report_titles), never typed here; {idle_job}: the glossary's.
 REPORTS = {
     "usage": "GPU별 사용자, 남은 GPU, {idle_job}",
-    "weekly": "지난 한 주의 사용자별 GPU 시간과 GPU 유휴 시간",
+    "weekly": "지난 한 주의 사용자별 GPU 시간과 GPU 유휴 시간, GPU 종류별 QoS별 사용량",
+    "monthly": "지난달의 사용자별 GPU 시간과 GPU 유휴 시간, GPU 종류별 QoS별 사용량",
     "disk": "사용자별, 공간별 스토리지 사용량, 경고 수준 초과 사용자",
 }
 
@@ -67,6 +70,9 @@ def when(schedule):
     named = {"hourly": "매시간", "daily": "매일 00:00", "weekly": "월요일 00:00"}
     if schedule in named:
         return named[schedule]
+    m = MONTHLY.fullmatch(schedule.strip())
+    if m:
+        return f"매월 {int(m.group(1))}일 {m.group(2)}:{m.group(3)}"
     m = CALENDAR.fullmatch(schedule.strip())
     if not m:
         raise ValueError(f"schedule {schedule!r}: teach scripts/docs/site/channels.py when() this form")

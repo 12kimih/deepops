@@ -741,11 +741,12 @@ def _window(header, ts):
 
 def _gpu_hours(m, ctx):
     """An earlier GPU status message (the day message, a day's summary, the week) shows
-    today's top list (usage_report.hours_part, cards.TOP_TITLE) after its
-    figures, drawn from Prometheus over the window its header names (CTX.hours): any list
-    it had in that place (an earlier one, or one an earlier rule only renamed, 2026-12-03)
-    is replaced by what today's code draws, so the part is judged by what it says, not its
-    title. Today's day message is left to its hourly run. Without Prometheus it stays."""
+    today's top list and hours by GPU type and QoS (usage_report.usage_parts: cards.TOP_TITLE,
+    usage_report.KINDS_TITLE, the latter since 2026-12-17) after its figures, drawn from
+    Prometheus over the window its header names (CTX.hours): any list it had in that place
+    (an earlier one, or one an earlier rule only renamed, 2026-12-03) is replaced by what
+    today's code draws, so the part is judged by what it says, not its title. Today's day
+    message is left to its hourly run. Without Prometheus it stays."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
     text = head["text"]["text"] if head else ""
     window = _window(text, m.get("ts")) if head else None
@@ -756,7 +757,7 @@ def _gpu_hours(m, ctx):
         return m
     out = []
     for block in m["blocks"]:
-        if _part_name(block) in (cards.TOP_TITLE, *EARLIER_HOURS):
+        if _part_name(block) in (cards.TOP_TITLE, usage_report.KINDS_TITLE, *EARLIER_HOURS):
             if out and out[-1].get("type") == "divider":
                 out.pop()
             continue
@@ -764,7 +765,7 @@ def _gpu_hours(m, ctx):
     at = next((i for i, b in enumerate(out) if b.get("type") == "section" and b.get("fields")), None)
     if at is None:
         return m
-    new = {**m, "blocks": [*out[: at + 1], *usage_report.hours_part(rows), *out[at + 1 :]]}
+    new = {**m, "blocks": [*out[: at + 1], *usage_report.usage_parts(rows), *out[at + 1 :]]}
     return m if shows_alike(new["blocks"], m["blocks"]) else new
 
 

@@ -1,8 +1,8 @@
 ---
 # Hourly Slurm GPU usage report to Slack (one message a day in the status channel,
 # edited every hour, each hour's full record in its thread, the day's summary after midnight),
-# DMs to the owners of jobs leaving GPUs idle, a weekly summary of GPU-hours held and
-# left idle, and a daily disk usage report. The status channel names people as text and
+# DMs to the owners of jobs leaving GPUs idle, a weekly and a monthly summary of
+# GPU-hours held and left idle, and a daily disk usage report. The status channel names people as text and
 # never mentions anyone; a person is told only by DM (owner, decision 12). Runs on a host with the Slurm client commands and access to Prometheus. It tells
 # people once the Slack bot token (slack_bot_token in roles/slack_defaults) is set; the app's
 # scopes are the generated manifest's (cluster_bot.commands API_SCOPES). Where the
@@ -19,6 +19,9 @@ slurm_usage_report_channel: "{{ slack_channel_targets.status }}"
 slurm_usage_report_schedule: hourly
 # The weekly summary (systemd OnCalendar): Monday morning, before the week's work.
 slurm_usage_report_weekly_schedule: "Mon *-*-* 09:00:00"
+# The last calendar month's summary (systemd OnCalendar): the first of the next, at the
+# weekly summary's hour.
+slurm_usage_report_monthly_schedule: "*-*-01 09:00:00"
 # Someone over both thresholds (idle GPU-hours, and that share of the GPU-hours their
 # jobs held) in each of repeat_weeks weeks in a row is reported to admin_channel with
 # the weeks' numbers, their jobs now and what to do. Loose to start; tighten from the

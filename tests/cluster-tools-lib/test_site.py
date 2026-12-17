@@ -66,6 +66,7 @@ class SiteTests(unittest.TestCase):
                 "dashboard_url",
                 "prometheus_url",
                 "gpu_allocation_interval",
+                "status_top",
                 "scratch_root",
                 "submit_policy",
                 "shared_root",

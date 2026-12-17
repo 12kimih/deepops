@@ -94,7 +94,8 @@ class RetiredCommands(unittest.TestCase):
         data = sf.public(sf.facts(None))
         self.assertEqual(set(data["report_titles"]), set(data["reports"]))
         self.assertEqual(data["report_titles"],
-                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
+                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "monthly": "월간 GPU 사용 현황",
+                          "disk": "스토리지 사용 현황"})  # fmt: skip
 
 
 class KeptPrivate(unittest.TestCase):

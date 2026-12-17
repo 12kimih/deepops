@@ -116,7 +116,7 @@ Facts:
             space) with their Korean help, in order (cluster_bot.commands SUBCOMMANDS);
             only where the bot runs
   reports   when the status channel's reports run (systemd OnCalendar):
-            usage (slurm_usage_report_schedule), weekly, disk
+            usage (slurm_usage_report_schedule), weekly, monthly, disk
   report_titles
             each of those reports' message title, by the same names, as the code titles
             it (cluster_tools.cards.status_title)
@@ -279,8 +279,8 @@ PUBLIC = {
     },  # each
     "chat": {"channels", "admin_group"},
     "bot": {"command", "subcommands"},
-    "reports": {"usage", "weekly", "disk"},
-    "report_titles": {"usage", "weekly", "disk"},
+    "reports": {"usage", "weekly", "monthly", "disk"},
+    "report_titles": {"usage", "weekly", "monthly", "disk"},
     "schedules": {"scratch_purge"},
     "messages": {"hold_ended", "hold_disk", "ssh_rate"},
     "storage": None,  # each measured mount, its fields STORAGE_FIELDS
@@ -314,6 +314,7 @@ STORAGE_FIELDS = {
 REPORTS = {
     "usage": "slurm_usage_report_schedule",
     "weekly": "slurm_usage_report_weekly_schedule",
+    "monthly": "slurm_usage_report_monthly_schedule",
     "disk": "slurm_usage_report_disk_schedule",
 }
 SCHEDULES = {"scratch_purge": "scratch_space_purge_on_calendar"}

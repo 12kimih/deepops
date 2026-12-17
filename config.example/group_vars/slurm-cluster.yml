@@ -153,14 +153,15 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  dashboard_url: "{{ grafana_root_url }}"
 #  docs_url: "{{ cluster_info.docs_url | default('') }}"
 
-# Hourly GPU usage report (one message a day, edited hourly), a weekly summary of
-# GPU-hours held and left idle, and a daily disk usage report (roles/slurm_usage_report),
+# Hourly GPU usage report (one message a day, edited hourly), a weekly and a monthly
+# summary of GPU-hours held and left idle, and a daily disk usage report (roles/slurm_usage_report),
 # posted to slack_channels.status, naming people as text; each person is told by DM.
 # user_map: Slurm user -> Slack member ID (profile > Copy
 # member ID) or email; here from the people roster's slack attribute (PEOPLE in all.yml).
 # Someone over both repeat_idle thresholds for repeat_weeks weeks running is reported to
 # slack_channels.admin with what to do.
 #slurm_usage_report_weekly_schedule: "Mon *-*-* 09:00:00"
+#slurm_usage_report_monthly_schedule: "*-*-01 09:00:00"
 #slurm_usage_report_repeat_idle_gpu_hours: 50
 #slurm_usage_report_repeat_idle_share: 0.5
 #slurm_usage_report_repeat_weeks: 2

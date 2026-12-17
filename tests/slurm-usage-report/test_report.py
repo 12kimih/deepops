@@ -401,12 +401,52 @@ class RenderTests(unittest.TestCase):
         class Prom:
             def query(self, expr, at=None):
                 asked.append((expr, at))
-                return [{"metric": {"user": "a"}, "value": [0, "60" if "<=" not in expr else "15"]}]
+                return [
+                    {
+                        "metric": {"user": "a", "gpu_type": "t", "qos": q},
+                        "value": [0, v if "<=" not in expr else "15"],
+                    }
+                    for q, v in (("high", "60"), ("low", "30"))
+                ]
 
         rows = report.collect_hours(Prom(), 5, 1000, 1000 + 90 * 60)
-        self.assertEqual(rows, [{"user": "a", "held": 60.0, "idle": 15.0}])
+        self.assertEqual(rows, [{"user": "a", "gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
+                                {"user": "a", "gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
         self.assertTrue(all("[90m:1m]" in e and at == 1000 + 90 * 60 for e, at in asked), asked)
         self.assertIn("<= 0.05", asked[1][0])
+        # Each held GPU carries its job's QoS from Slurm's own series, earlier windows too.
+        self.assertTrue(
+            all("group_left (qos)" in e and "by (user, gpu_type, qos)" in e for e, _ in asked), asked
+        )
+        self.assertEqual(report.per_person(rows), [{"user": "a", "held": 90.0, "idle": 30.0}])
+        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
+                                              {"gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
+
+    def test_every_gpu_message_shows_hours_by_type_and_qos(self):
+        """Every GPU status message shows the hours by GPU type and QoS, after its top
+        people; none where nobody held a GPU."""
+        rows = [{"user": "a", "gpu_type": "t1", "qos": "low", "held": 30.0, "idle": 3.0},
+                {"user": "b", "gpu_type": "t1", "qos": "high", "held": 60.0, "idle": 0.0},
+                {"user": "b", "gpu_type": "t2", "qos": "high", "held": 9.5, "idle": 9.5}]  # fmt: skip
+        text = rich.read(report.usage_parts(rows))
+        self.assertLess(text.index(report.cards.TOP_TITLE), text.index(report.KINDS_TITLE))
+        table = text[text.index(report.KINDS_TITLE) :].splitlines()
+        self.assertEqual([line.split() for line in table[3:6]],
+                         [["t1", "high", "60시간", "0%"], ["t1", "low", "30시간", "10%"],
+                          ["t2", "high", "9.5시간", "100%"]])  # fmt: skip
+        self.assertEqual(report.kinds_part([]), [])
+        week = rich.read(report.render_week(rows, 5)[1])
+        self.assertIn(report.KINDS_TITLE, week)
+        self.assertIn("2명", week, "the people are counted once whatever their GPUs' kinds")
+
+    def test_the_month_is_the_last_calendar_month(self):
+        now = report.datetime(2026, 3, 1, 9, 0).timestamp()
+        start, end = report.last_month(now)
+        self.assertEqual((report.datetime.fromtimestamp(start), report.datetime.fromtimestamp(end)),
+                         (report.datetime(2026, 2, 1), report.datetime(2026, 3, 1)))  # fmt: skip
+        text, blocks = report.render_month([], 5, start)
+        self.assertTrue(text.startswith("월간 GPU 사용 현황 2026-02:"), text)
+        self.assertIn("GPU 잡 없음", rich.read(blocks))
 
     def test_every_pending_reason_is_shown(self):
         """The waiting jobs' reasons were cut to the two most common."""

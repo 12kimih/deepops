@@ -649,7 +649,8 @@ class StatusTitles(unittest.TestCase):
 
     def test_each_title_is_a_resource_and_the_status_word(self):
         self.assertEqual({r: cards.status_title(r) for r in cards.STATUS_MESSAGES},
-                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
+                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "monthly": "월간 GPU 사용 현황",
+                          "disk": "스토리지 사용 현황"})  # fmt: skip
         for report in cards.STATUS_MESSAGES:
             self.assertTrue(cards.status_title(report).endswith(f" {cards.STATUS}"), report)
         self.assertLessEqual(set(cards.earlier_titles.STATUS), set(cards.STATUS_MESSAGES))
@@ -734,11 +735,12 @@ class StatusTitles(unittest.TestCase):
         card its thread's people."""
         from cluster_tools import disk_report
 
-        rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
+        rows = [{"user": "alice", "gpu_type": "t1", "qos": "low", "held": 16.0, "idle": 4.0}]
         asked = []
         ctx = restyle.Context(hours=lambda start, end: asked.append((start, end)) or rows)
         _, week = usage_report.render_week(rows, 5, now=1796000000)
-        self.assertEqual([b["type"] for b in week], ["header", "section", "divider", "rich_text", "context"])
+        self.assertEqual([b["type"] for b in week],
+                         ["header", "section", "divider", "rich_text", "divider", "rich_text", "context"])  # fmt: skip
         old_week = [old_title("주간 GPU 사용", week[0]["text"]["text"].split("  ", 1)[1]), week[1], week[-1]]
         m, applied = restyle.restyled(
             {"text": "주간 GPU 사용 x", "blocks": old_week, "ts": "1796000000.0"}, ctx

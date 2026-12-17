@@ -39,12 +39,13 @@ Python 3.9 or newer, standard library only.
 import re
 from collections import Counter
 
-from . import earlier_titles, emoji, rich, rules
+from . import earlier_titles, emoji, rich, rules, site
 from .slack import escape, table
 
 MAX_FACTS = 10  # fields of one section (Slack)
 # The people a status message's top list names (ranked()), in each of the status
-# channel's messages alike (every status message shows its top people).
+# channel's messages alike (every status message shows its top people): the site's
+# count (cluster.json status_top, roles/cluster_info_defaults cluster_status_top), else TOP.
 TOP = 10
 # That list's one title, in every status message: the list names
 # people (dashboards' and sreport's "Top users"); the message's own title says what is
@@ -70,6 +71,8 @@ TITLES = {
     "pending_jobs": "대기 중인 잡",
     "peak_pending_jobs": "최대 대기 중인 잡",
     "running_jobs": "사용자별 실행 중인 GPU 잡",
+    # GPU-hours by the GPU's type and the job's QoS (usage_report.kinds_part).
+    "by_kind": "GPU 종류별 QoS별 사용량",
 }
 # A status message's title (one form for all of them): what it is the
 # status of, then STATUS; a week's has WEEKLY first. 현황 names the message, a state at
@@ -77,9 +80,15 @@ TITLES = {
 # a percentage.
 STATUS = "사용 현황"
 WEEKLY = "주간"
+MONTHLY = "월간"
 # Each status message by the report that posts it (the status channel's reports, as the
 # docs' site.json names them): (what it is the status of, its period's word or "").
-STATUS_MESSAGES = {"usage": ("GPU", ""), "weekly": ("GPU", WEEKLY), "disk": ("스토리지", "")}
+STATUS_MESSAGES = {
+    "usage": ("GPU", ""),
+    "weekly": ("GPU", WEEKLY),
+    "monthly": ("GPU", MONTHLY),
+    "disk": ("스토리지", ""),
+}
 # The administrators' day logs (cluster_tools.slack.DailyLog: one message a day, each entry
 # in its thread), by the key their day's message is marked with (one
 # form, a name, never a count): its name, then what one entry is and what more are. The
@@ -248,11 +257,19 @@ def facts(pairs):
     return rich.fields(*(f"**{label}**\n{mark(state)}{value}" for label, value, state in pairs))
 
 
-def ranked(rows, n=TOP):
-    """The first N of ROWS [(name, figure)], already in order, as bullets "- name: figure",
-    the name as text (a record names people, never mentions them: decision 12); "" for
-    none. Every status message's top list is this one, under TOP_TITLE."""
-    return "\n".join(f"- {escape(name)}: {figure}" for name, figure in list(rows)[:n])
+def top():
+    """How many people a status message's top list names: the site's count (cluster.json
+    status_top), else TOP."""
+    n = site.info().get("status_top")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else TOP
+
+
+def ranked(rows, n=None):
+    """The first N (default top()) of ROWS [(name, figure)], already in order, as bullets
+    "- name: figure", the name as text (a record names people, never mentions them:
+    decision 12); "" for none. Every status message's top list is this one, under
+    TOP_TITLE."""
+    return "\n".join(f"- {escape(name)}: {figure}" for name, figure in list(rows)[: n or top()])
 
 
 def note(text):

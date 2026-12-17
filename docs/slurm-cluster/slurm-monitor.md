@@ -825,8 +825,10 @@ site sets the thresholds.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용 현황", its period in the header, "2026-11-30 09:00 ~ 2026-12-07 09:00"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then "상위 사용자" as every GPU status message shows it, as plain
-names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
+for the minute), then "상위 사용자" and "GPU 종류별 QoS별 사용량" (each GPU type's hours by the jobs' QoS, with
+the share left idle) as every GPU status message shows them, as plain
+names: it mentions no one and ranks no one by idle hours. The top list names
+`cluster_status_top` people (10; the disk report's too). It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
 and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`
 weeks running is an administrators' action in their channel (`slack_channels.admin`, the
@@ -835,6 +837,10 @@ each week's numbers, their jobs now and the
 steps to take. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.
+
+On the first of every month (`slurm_usage_report_monthly_schedule`) it posts the month
+before ("월간 GPU 사용 현황 2026-11") the same way, from Prometheus (its retention must
+hold the month); `--monthly` keeps no state, and `--dry-run` or `--to` previews it.
 
 Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("스토리지
 사용 현황"), one message a day kept as `disk-day <date>` (a second run that day draws it

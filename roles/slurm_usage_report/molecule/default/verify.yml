@@ -19,7 +19,7 @@
     - name: Read the runs that only tell people
       ansible.builtin.stat:
         path: "/etc/systemd/system/slurm-usage-report-{{ item }}.timer"
-      loop: [weekly, disk, ssh, alerts]
+      loop: [weekly, monthly, disk, ssh, alerts]
       register: slurm_usage_report_test_tellers
 
     - name: None is installed where nobody is told

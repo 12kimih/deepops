@@ -24,7 +24,7 @@ slack_email_domain: ""
 
 # The channels by what they are for, and the language the cluster writes there
 # (cluster_tools.slack.LANGUAGE; a DM to a person is Korean):
-#   status    what everyone may look at: the hourly and weekly GPU usage, storage (Korean)
+#   status    what everyone may look at: the hourly, weekly and monthly GPU usage, storage (Korean)
 #   admin     what an administrator has to act on, and the day logs (English)
 #   help      where people ask for help and make requests (accounts, unbans, shared data) (Korean)
 #   announce  notices and release notes (Korean)

@@ -109,7 +109,7 @@ class Installed(unittest.TestCase):
     and whether it has a bot token: cluster_person_notices (roles/deploy_defaults) and
     cluster_notices_made (roles/slack_defaults)."""
 
-    ACTS, ALL = ["hourly", "io", "alerts"], ["hourly", "weekly", "disk", "io", "ssh", "alerts"]
+    ACTS, ALL = ["hourly", "io", "alerts"], ["hourly", "weekly", "monthly", "disk", "io", "ssh", "alerts"]
 
     def installed(self, medium, token, log="#admins"):
         values = {**role_variables("slurm_usage_report"), "cluster_notify_medium": medium,
@@ -127,7 +127,7 @@ class Installed(unittest.TestCase):
 
     def test_no_run_that_only_makes_notices_where_none_is_made(self):
         self.assertEqual(self.installed("none", "xoxb-example", log=""),
-                         (["hourly", "weekly", "disk", "io", "alerts"], False, False), "the reports stay")  # fmt: skip
+                         (["hourly", "weekly", "monthly", "disk", "io", "alerts"], False, False), "the reports stay")  # fmt: skip
         for medium in ("slack", "none"):
             self.assertEqual(self.installed(medium, ""), (self.ACTS, False, False), "no token: the enforcer")
 
