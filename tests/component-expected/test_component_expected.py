@@ -145,6 +145,20 @@ class Expected(unittest.TestCase):
         vaulted = component_expected.render("{{ v }}", {"v": settings.Vault("$ANSIBLE_VAULT;1.1;AES256\n00")})
         self.assertIsInstance(vaulted, component_expected.Unchecked)
 
+    def test_a_vaulted_value_is_set_its_content_unknown(self):
+        """A switch on whether a token is set is decided without decrypting it
+        (cluster_person_notices, slurm_enable_job_notices): read as none, job notices
+        were expected absent where they run."""
+        v = {"v": settings.Vault("$ANSIBLE_VAULT;1.1;AES256\n00")}
+        for expr in (
+            "{{ (v | default('', true)) | length > 0 }}",
+            "{{ v | length > 0 }}",
+            "{{ v is defined }}",
+        ):
+            self.assertEqual(component_expected.render(expr, v), "True", expr)
+        for expr in ("{{ v ~ 'a' }}", "{{ [v] }}", "{{ v | b64encode }}", "{{ v[:4] }}"):
+            self.assertIsInstance(component_expected.render(expr, v), component_expected.Unchecked, expr)
+
     def test_a_broken_expression_is_said_never_read_as_only_the_host_knows(self):
         # Read as "only the host knows", the component's version went unwatched.
         for expr in ("{{ v | no_such_filter }}", "{{ v + }}"):

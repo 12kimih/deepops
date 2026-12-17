@@ -26,7 +26,8 @@ left unchecked, with the reason.
       hosts whose expected versions or sources changed between REV (and the config at
       REV) and the working trees, and the playbooks that bring them level
 
-Nothing connects to a host and nothing is decrypted (a vaulted value is unknown).
+Nothing connects to a host and nothing is decrypted: a vaulted value is known to be set,
+its content unknown (VAULTED).
 """
 
 import os
@@ -93,7 +94,7 @@ class Values(dict):
     Ansible's Templar are made once, and made again only after the settings change. Each
     value() made them anew from every setting, most of a state's minute (2026-12-14)."""
 
-    _templar = None
+    _templar = None  # {vaulted marker: its Templar}, VAULTED
 
     @classmethod
     def of(cls, config, host, owner_map, **extra):
@@ -102,20 +103,25 @@ class Values(dict):
         out.update(extra)
         return out
 
-    def templar(self):
+    def vaulted(self):
+        return any(isinstance(v, settings.Vault) for v in self.values())
+
+    def templar(self, marker=None):
+        """The Templar of these settings, a vaulted one reading as MARKER (VAULTED[0])."""
+        marker = marker or VAULTED[0]
         if self._templar is None:
+            self._templar = {}
+        if marker not in self._templar:
             from ansible.parsing.dataloader import DataLoader
             from ansible.template import Templar
 
             variables = {
-                k: _trusted(v)
+                k: _trusted(marker if isinstance(v, settings.Vault) else v)
                 for k, v in self.items()
-                if not isinstance(v, settings.Vault)
-                and v is not settings.MISSING
-                and v is not settings.AMBIGUOUS
+                if v is not settings.MISSING and v is not settings.AMBIGUOUS
             }
-            self._templar = Templar(loader=DataLoader(), variables=variables)
-        return self._templar
+            self._templar[marker] = Templar(loader=DataLoader(), variables=variables)
+        return self._templar[marker]
 
     # Each change of the settings drops the templar made from them.
     def __setitem__(self, key, value):
@@ -151,6 +157,14 @@ class Values(dict):
         super().clear()
 
 
+# What a vaulted value reads as: set and not empty, so a switch on whether a token is set
+# (cluster_person_notices) is decided; its content unknown: a result that differs between
+# the two (different text, different length) depends on it and is unknown. Left out, it
+# was undefined, and `default('', true)` read a set token as none: job notices were
+# expected absent where they run (2026-12-17).
+VAULTED = ("<vaulted>", "<a vaulted value, its content unknown>")
+
+
 def render(expr, values):
     """EXPR rendered with VALUES ({name: value}); Unchecked with the reason when it needs
     something VALUES do not hold (a fact, a variable set at run time, a vaulted value)."""
@@ -163,9 +177,12 @@ def value(expr, values):
     it (a list stays a list, a switch a bool), or Unchecked with the reason (render())."""
     from ansible.errors import AnsibleTemplateError, AnsibleUndefinedVariable
 
-    templar = (values if isinstance(values, Values) else Values(values)).templar()
+    values = values if isinstance(values, Values) else Values(values)
     try:
-        return templar.template(_trusted(expr))
+        out = values.templar().template(_trusted(expr))
+        if values.vaulted() and values.templar(VAULTED[1]).template(_trusted(expr)) != out:
+            return Unchecked("needs a vaulted value's content")
+        return out
     except AnsibleUndefinedVariable as e:  # a fact or a set_fact; Ansible words the name
         message = str(e).splitlines()[0]
         return Unchecked(f"needs what only the host or the run knows ({message})")
