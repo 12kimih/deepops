@@ -122,6 +122,22 @@ groups:
         expr: |
           host_device:slurm_gpu_allocated:max
           * on (host, device) group_left () host_device:dcgm_power_watts:max
+      # Each GPU a person uses outside Slurm where that is how the host is used
+      # (host_evidence_gpu_outside_jobs_allowed), with its utilisation and the type Slurm
+      # gives the card (host_evidence_gpu_type), labelled qos="(no job)": the usage
+      # reports count it beside the jobs' GPUs (cluster_tools.usage_report NO_JOB). A card
+      # a job holds is the job's.
+      - record: user_device:outside_gpu_util_ratio:max
+        expr: |
+          label_replace(
+            (
+              max by (host, device, user) (host_evidence_gpu_process_bytes{user!="root"}) * 0
+              + on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max
+            )
+            * on (host, device) group_left (gpu_type) max by (host, device, gpu_type) (host_evidence_gpu_type)
+            and on (host) host_evidence_gpu_outside_jobs_allowed == 1
+            unless on (host, device) host_device:slurm_gpu_allocated:max,
+            "qos", "(no job)", "", "")
       # The GPU counts each job may hold on each node it runs on, as the submit filter
       # judges its request (roles/slurm job_submit.lua.j2 allowed_gpus): its QoS's own
       # counts, else its partition's own, else the cluster's, each a bitmask, bit N set
@@ -191,11 +207,14 @@ groups:
       # on the dashboards (class user), and the administrators' is GpuBusyWithoutJob
       # above, once the card is busy with no job holding it. root's are not a person's
       # (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves
-      # a stopped producer's last file for ever (HostEvidenceStale says that).
+      # a stopped producer's last file for ever (HostEvidenceStale says that). Where GPUs
+      # are used outside jobs (gpu_outside_mode off) the processes are listed for the
+      # usage reports, and are no rule's.
       - alert: GpuProcessOutsideJob
         expr: |
           max by (instance, host, device, user, process) (host_evidence_gpu_process_bytes{user!="root"})
           and on (instance) time() - host_evidence_last_success_timestamp_seconds <= 600
+          unless on (host) host_evidence_gpu_outside_jobs_allowed == 1
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: gpu-outside-job}

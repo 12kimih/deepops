@@ -1002,5 +1002,43 @@ class WeeklyTests(unittest.TestCase):
         self.assertIn("50 idle GPU-hours and 50%", rich.read(blocks[-1:]))
 
 
+class OutsideSlurm(unittest.TestCase):
+    """Where people use GPUs outside Slurm (gpu_outside_mode off), that use is counted
+    beside the jobs' (rules/slurm.yml user_device:outside_gpu_util_ratio:max)."""
+
+    ROWS = [
+        {"user": "a", "gpu_type": "a40", "qos": "high", "held": 10.0, "idle": 1.0},
+        {"user": "b", "gpu_type": "a40", "qos": report.NO_JOB, "held": 30.0, "idle": 6.0},
+    ]
+
+    def test_the_hours_count_it_and_a_share_of_another_cluster_does_not(self):
+        self.assertIn("or user_device:outside_gpu_util_ratio:max", report.held_util())
+        self.assertNotIn("user_device", report.held_util('account=~"t1"'))
+
+    def test_the_rule_labels_it_as_the_report_reads_it(self):
+        rules = (ROLES / "prometheus/files/rules/slurm.yml").read_text()
+        self.assertIn("- record: user_device:outside_gpu_util_ratio:max", rules)
+        self.assertIn(f'"qos", "{report.NO_JOB}", "", ""', rules)
+
+    def test_the_totals_keep_the_jobs_and_say_it_apart(self):
+        text, blocks = report.render_period("weekly", self.ROWS, 5, "2026-12-10 - 2026-12-17")
+        shown = rich.read(blocks)
+        self.assertIn("GPU 할당 10시간", text)
+        self.assertIn("Slurm 잡 밖 GPU 시간 30시간 (20%)", text)
+        self.assertIn("GPU 잡 사용자", shown)
+        self.assertIn("1명", shown, "the jobs' people alone")
+        self.assertIn("- b: GPU 30시간 (유휴 20%)", shown, "the top list counts both")
+        self.assertIn("a40       Slurm 잡 밖", shown)
+        text, _ = report.render_period("weekly", self.ROWS[:1], 5, "2026-12-10 - 2026-12-17")
+        self.assertNotIn("Slurm 잡 밖", text, "said only where there is any")
+
+    def test_a_servers_page_says_both(self):
+        text, blocks = report.source_page("snare", self.ROWS, {"held": 1, "configured": 8, "outside": 3})
+        shown = rich.read(blocks)
+        self.assertEqual(text, "snare: GPU 40시간")
+        for fact in ("1/8장", "Slurm 잡 밖 GPU", "3장", "GPU 할당 시간", "10시간", "30시간 (20%)"):
+            self.assertIn(fact, shown)
+
+
 if __name__ == "__main__":
     unittest.main()

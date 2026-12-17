@@ -343,16 +343,40 @@ def util_at_most(threshold):
     return "0%" if threshold == 0 else tr("{percent} 이하").format(percent=f"{threshold:g}%")
 
 
+# The QoS the rules give a GPU used outside Slurm where that is how the host is used
+# (rules/slurm.yml user_device:outside_gpu_util_ratio:max), and what a message calls it.
+NO_JOB = "(no job)"
+NO_JOB_TEXT = "Slurm 잡 밖"
+
+
 # Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
 # allocation series: the recording rule carries it only since 2026-12-17, and an earlier
-# window (a restyled message) is read the same way. MATCH (label matchers) takes a share
-# of them: a team's accounts on another cluster (cluster_tools.site_usage).
+# window (a restyled message) is read the same way; then each GPU a person uses outside
+# Slurm (NO_JOB). MATCH (label matchers) takes a share of the jobs' alone: a team's
+# accounts on another cluster (cluster_tools.site_usage).
 def held_util(match=""):
     sel = f"{{{match}}}" if match else ""
-    return (
+    jobs = (
         f"(job_device:dcgm_gpu_util_ratio:max{sel}"
         f" * on (job_id) group_left (qos) max by (job_id, qos) (slurm_gpu_allocated{sel}))"
     )
+    return jobs if match else f"({jobs} or user_device:outside_gpu_util_ratio:max)"
+
+
+def in_jobs(rows):
+    """ROWS (collect_hours') of the GPUs jobs held, NO_JOB's left out."""
+    return [r for r in rows if r.get("qos") != NO_JOB]
+
+
+def outside_fact(rows):
+    """The fact of ROWS' GPU-hours outside Slurm with their idle share, [] where none."""
+    out = [r for r in rows if r.get("qos") == NO_JOB]
+    held, idle = sum(r["held"] for r in out), sum(r["idle"] for r in out)
+    if round(held, 1) <= 0:
+        return []
+    return [
+        (f"{NO_JOB_TEXT} GPU 시간", f"{hours_text(held)} ({idle_share({'held': held, 'idle': idle})})", "")
+    ]
 
 
 # What the hours are kept by: the person, the GPU's type and the job's QoS.
@@ -462,7 +486,12 @@ def kinds_part(rows):
     (kinds of collect_hours ROWS), each with the share left idle; none when nobody held a
     GPU (hours_part says so)."""
     body = [
-        (r["gpu_type"] or "-", r["qos"] or "-", hours_text(r["held"]), idle_share(r))
+        (
+            r["gpu_type"] or "-",
+            NO_JOB_TEXT if r["qos"] == NO_JOB else r["qos"] or "-",
+            hours_text(r["held"]),
+            idle_share(r),
+        )
         for r in kinds(rows)
         if round(r["held"], 1) > 0
     ]
@@ -493,13 +522,17 @@ def render_month(rows, threshold, start, top=None):
 
 def render_period(report, rows, threshold, period, top=None):
     """(text, blocks) of REPORT's status message (weekly, monthly) for PERIOD as shown:
-    its totals, then usage_parts of ROWS."""
-    held = sum(r["held"] for r in rows)
-    idle = sum(r["idle"] for r in rows)
+    its totals (the jobs', and the GPU-hours outside Slurm where there are any), then
+    usage_parts of ROWS."""
+    jobs = in_jobs(rows)
+    held = sum(r["held"] for r in jobs)
+    idle = sum(r["idle"] for r in jobs)
     share = idle / held if held else 0
+    outside = outside_fact(rows)
     head = (
         f"{cards.status_title(report)} {period}: "
         f"GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
+        + "".join(f", {name} {value}" for name, value, _ in outside)
     )
     note = f"GPU 유휴 시간: 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간, 1분 단위 집계."
     return head, [
@@ -508,7 +541,8 @@ def render_period(report, rows, threshold, period, top=None):
             [
                 ("GPU 할당 시간", hours_text(held), ""),
                 ("GPU 유휴 시간", f"{hours_text(idle)} ({share:.0%})", ""),
-                ("GPU 잡 사용자", f"{sum(1 for r in per_person(rows) if round(r['held'], 1) > 0)}명", ""),
+                ("GPU 잡 사용자", f"{sum(1 for r in per_person(jobs) if round(r['held'], 1) > 0)}명", ""),
+                *outside,
             ]
         ),
         *usage_parts(rows, top),
@@ -2060,10 +2094,31 @@ def site_hours(cfg, start, end, missing, timeout=None):
     )
 
 
+def source_page(name, rows, now_figures):
+    """One source's page in a GPU message's thread: its name, its GPUs held now and used
+    outside Slurm (where NOW_FIGURES, site_usage.gpus_now's, has it), its jobs' hours held
+    and idle and the hours outside Slurm, then usage_parts of its ROWS."""
+    jobs = in_jobs(rows)
+    held = sum(r["held"] for r in jobs)
+    idle = sum(r["idle"] for r in jobs)
+    facts = []
+    if now_figures:
+        conf = now_figures["configured"]
+        facts.append(
+            ("GPU 할당", f"{now_figures['held']}/{conf}장" if conf else f"{now_figures['held']}장", "")
+        )
+        if now_figures.get("outside"):
+            facts.append((f"{NO_JOB_TEXT} GPU", f"{now_figures['outside']}장", ""))
+    facts += [("GPU 할당 시간", hours_text(held), ""),
+              ("GPU 유휴 시간", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", ""),
+              *outside_fact(rows)]  # fmt: skip
+    blocks = [*rich.blocks(f"**{name}**"), cards.facts(facts), *usage_parts(rows)]
+    return f"{name}: GPU {hours_text(sum(r['held'] for r in rows))}", blocks
+
+
 def site_thread(cfg, rows, now_figures=None):
-    """The pages of a site message's thread: each source's (site_usage.source_page)."""
-    return [site_usage.source_page(s.name, site_usage.of(rows, s.name), (now_figures or {}).get(s.name),
-                                   usage_parts, hours_text, idle_share)
+    """The pages of a site message's thread: each source's (source_page)."""
+    return [source_page(s.name, site_usage.of(rows, s.name), (now_figures or {}).get(s.name))
             for s in cfg["sources"]]  # fmt: skip
 
 
@@ -2083,10 +2138,14 @@ def site_card(rows, now_figures, missing, now):
     alloc = f"{held}/{total}장 ({100 * held / total:.0f}%)" if total else "알 수 없음"
     utils = [v["util"] for v in own if v["util"] is not None]
     util = f"{100 * sum(utils) / len(utils):.0f}%" if utils else "알 수 없음"
-    text = f"{DAY_TITLE} {stamp}: GPU {alloc} 할당, 평균 GPU 사용률 {util}"
+    outside = sum(v.get("outside", 0) for v in own)
+    said = [(f"{NO_JOB_TEXT} GPU", f"{outside}장", "")] if outside else []
+    facts = [("GPU 할당", alloc, ""), *said, ("평균 GPU 사용률", util, "")]
+    text = (f"{DAY_TITLE} {stamp}: GPU {alloc} 할당" + "".join(f", {n} {v}" for n, v, _ in said)
+            + f", 평균 GPU 사용률 {util}")  # fmt: skip
     blocks = [
         cards.status("usage", f"{stamp} 기준"),
-        cards.facts([("GPU 할당", alloc, ""), ("평균 GPU 사용률", util, "")]),
+        cards.facts(facts),
         *usage_parts(rows),
         cards.note(" ".join(n for n in ("매시간 갱신. 서버별: 스레드.", missing_note(missing)) if n)),
     ]

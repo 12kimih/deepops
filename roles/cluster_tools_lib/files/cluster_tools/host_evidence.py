@@ -17,14 +17,21 @@ read them. Node_exporter textfile series, every minute:
       A person's are ended in the run that finds them (CONFIG's gpu_outside_mode,
       cluster_tools.forbidden) once they have run OUTSIDE_AFTER seconds, so a process
       on its way into a job's cgroup is not one; nobody's is exempt,
-      a system account's is listed alone.
+      a system account's is listed alone. Where the mode is off a person's are listed
+      (a subordinate UID's as its person's) and none is ended: the usage reports count
+      that use (rules/slurm.yml user_device:outside_gpu_util_ratio:max).
+  host_evidence_gpu_type{device,gpu_type}  1
+      Each card's type as Slurm names it: the Type of this node's gres.conf line whose
+      File names the card's device minor (CONFIG's gres: the Slurm directory and the
+      node's name), "" where no typed line names it. device is the NVML index's, as
+      above, matched to the minor by the card's PCI bus.
   rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
       When such a process was ended (for an hour after).
   host_evidence_gpu_outside_jobs_allowed  1
       Where gpu_outside_mode is off: a GPU in no job is how the host is used (no Slurm
       runs there, or the site lets people use the GPUs of its Slurm nodes directly), so
-      the administrators' alert on a busy card no job holds (rules/slurm.yml
-      GpuBusyWithoutJob) leaves it out. No processes are listed there.
+      the alerts on a busy card no job holds and on a person's process on one
+      (rules/slurm.yml GpuBusyWithoutJob, GpuProcessOutsideJob) leave it out.
   host_evidence_user_memory_bytes{user,source}
       The memory each person holds that the kernel cannot drop (held: anonymous and
       shared memory and the kernel's own memory charged to them, its reclaimable slab
@@ -182,8 +189,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import (accounts, config, docker_containers, enforcement, forbidden, job_cgroup, login_leftovers, proc, prom,
-               unit_guard)  # fmt: skip
+from . import (accounts, config, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
+               login_leftovers, proc, prom, unit_guard)  # fmt: skip
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -191,7 +198,7 @@ from .files import write_textfile
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "docker": dict, "site_info": str, "login_leftovers": dict}  # fmt: skip
+                   "docker": dict, "site_info": str, "login_leftovers": dict, "gres": dict}  # fmt: skip
 # The administrators no rule ended anything of: since 2026-12-14 no person is exempt but
 # from the jobs-only rule, its own list (roles/node_user_policy). Accepted, never read.
 CONFIG_RETIRED = {"exempt_uids": "2026-12-14"}
@@ -349,6 +356,36 @@ def gpu_devices(nvidia_smi):
     return {card[0]: f"nvidia{card[1]}" for card in cards if len(card) == 2 and card[1].isdigit()}
 
 
+def bus_id(text):
+    """A PCI address as the driver's /proc directory spells it: nvidia-smi's
+    "00000000:1B:00.0" is "0000:1b:00.0"."""
+    domain, _, rest = text.strip().partition(":")
+    return f"{int(domain, 16):04x}:{rest.lower()}" if rest else ""
+
+
+def gpu_types(nvidia_smi, proc_root, gres):
+    """{"nvidia<NVML index>": Slurm type} of this host's cards: the Type of the gres.conf
+    line of GRES's node ({conf_dir, node}) whose File names the card's device minor, ""
+    where none does. {} where the driver lists no card or GRES is not given."""
+    if not gres or not has_cards(proc_root):
+        return {}
+    text = read(gres_topology.gres_conf(gres["conf_dir"])) or ""
+    typed = {}
+    for line in gres_topology.node_records(text, gres["node"])[0]:
+        keys = {k.lower(): v for k, v in line.items()}
+        if keys.get("name") == "gpu" and keys.get("type"):
+            typed.update(dict.fromkeys(gres_topology.files(keys.get("file", "")), keys["type"]))
+    out = answer([nvidia_smi, "--query-gpu=index,pci.bus_id", "--format=csv,noheader"], "nvidia-smi")
+    types = {}
+    for card in lines(out):
+        index, _, bus = (part.strip() for part in card.partition(","))
+        info = read(os.path.join(proc_root, "driver/nvidia/gpus", bus_id(bus), "information")) or ""
+        minor = re.search(r"(?m)^Device Minor:\s*(\d+)", info)
+        if index.isdigit():
+            types[f"nvidia{index}"] = typed.get(f"/dev/nvidia{minor[1]}", "") if minor else ""
+    return types
+
+
 def lines(text):
     return [line for line in (text or "").splitlines() if line.strip()]
 
@@ -466,6 +503,16 @@ def end_gpu_processes(cfg, found, uptime, services=frozenset(), **how):
                                 barred, lambda r: f"{r['process']} (pid {r['pid']}) on a GPU in no job", uptime,
                                 **how)  # fmt: skip
     return [{"device": r["device"], "user": r["user"], "process": r["process"]} for r in ended], left
+
+
+def people_gpu_processes(cfg, found, services=frozenset()):
+    """The rows of FOUND (gpu_processes) that are a person's (person_of: a system
+    account's display server is no one's use), each with its person as user."""
+    low, high = cfg.get("people_uids") or (1, 0)
+    span = {"uid_min": low, "uid_max": high, "services": services}
+    ranges = subordinate_ids(cfg.get("subuid", SUBUID))
+    rows = ((row, person_of(row["uid"], span, ranges)) for row in found)
+    return [{**row, "user": person} for row, person in rows if person]
 
 
 def end_outside_jobs(cfg, rule, ranges, found, uptime, **how):
@@ -999,13 +1046,16 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     kept = prom.parse(read(cfg["textfile"]) or "")
     # The GPU processes first: their rule names the card. Off where no Slurm runs jobs:
     # there every GPU is in no job, and that is how it is used.
+    # Where GPUs are used outside jobs (off) they are listed alone, for the usage reports.
     ended, left = [], []
+    found = gpu_processes(cfg["nvidia_smi"], cfg["proc_root"])
     if cfg.get("gpu_outside_mode", enforcement.REPORT) != enforcement.OFF:
-        ended, left = end_gpu_processes(
-            cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime, services
-        )
+        ended, left = end_gpu_processes(cfg, found, uptime, services)
     else:
+        left = people_gpu_processes(cfg, found, services)
         values[prom.key("host_evidence_gpu_outside_jobs_allowed")] = 1
+    for device, gpu_type in gpu_types(cfg["nvidia_smi"], cfg["proc_root"], cfg.get("gres")).items():
+        values[prom.key("host_evidence_gpu_type", device=device, gpu_type=gpu_type)] = 1
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
     if rule:
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))
@@ -1019,8 +1069,10 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     if cfg.get("login_leftovers"):
         values.update(login_leftovers.run(cfg["login_leftovers"], kept, now, proc_root=cfg["proc_root"]))
     for row in left:
-        key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
-                       process=row["process"])  # fmt: skip
+        user = row.get("user") or name_of(row["uid"])
+        key = prom.key(
+            "host_evidence_gpu_process_bytes", device=row["device"], user=user, process=row["process"]
+        )
         values[key] = values.get(key, 0) + row["bytes"]
     limits, kills = login_limits(cfg["cgroup_root"])
     for user, n in limits.items():

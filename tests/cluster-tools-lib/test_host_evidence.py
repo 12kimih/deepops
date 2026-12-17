@@ -99,6 +99,7 @@ class Host:
 
 NVIDIA_SMI = """case "$*" in
   *--query-gpu=uuid,index*) printf 'GPU-aaa, 0\\nGPU-bbb, 1\\n' ;;
+  *--query-gpu=index,pci.bus_id*) printf '0, 00000000:3D:00.0\\n1, 00000000:41:00.0\\n' ;;
   *--query-compute-apps=*) printf 'GPU-aaa, 100, 1024\\nGPU-aaa, 101, 512\\nGPU-bbb, 102, 2048\\nGPU-bbb, 103, [N/A]\\nGPU-bbb, 999, 7\\nGPU-zzz, 100, 1\\n' ;;
 esac
 """
@@ -125,12 +126,44 @@ class Gpu(unittest.TestCase):
         self.assertEqual(gpu, {("nvidia0", ME, "python"): 1536 * MIB, ("nvidia1", he.name_of(0), "dcgmi"): 0})
         self.assertNotIn(he.prom.key("host_evidence_gpu_outside_jobs_allowed"), values)
         # Where it is off (no Slurm runs, or the site allows it), a GPU in no job is how the
-        # host is used: no process listed, and the one series that says so.
-        off = he.collect(
-            dict(h.cfg(nvidia_smi=h.command("nvidia-smi", NVIDIA_SMI)), gpu_outside_mode="off"), now=5
-        )
-        self.assertFalse([k for k in off if k[0] == "host_evidence_gpu_process_bytes"])
+        # host is used: the series that says so, and a person's processes listed for the
+        # usage reports (a system account's display server is no one's use), none ended.
+        cfg = dict(h.cfg(nvidia_smi=h.command("nvidia-smi", NVIDIA_SMI)), gpu_outside_mode="off",
+                   people_uids=[UID, UID])  # fmt: skip
+        with mock.patch.object(he.forbidden, "end", side_effect=AssertionError("nothing is ended")):
+            off = he.collect(cfg, now=5)
+        listed = {tuple(dict(labels)[k] for k in ("device", "user", "process")): v
+                  for (name, labels), v in off.items() if name == "host_evidence_gpu_process_bytes"}  # fmt: skip
+        self.assertEqual(listed, {("nvidia0", ME, "python"): 1536 * MIB})
         self.assertEqual(off[he.prom.key("host_evidence_gpu_outside_jobs_allowed")], 1)
+
+    def test_each_card_has_the_type_its_nodes_gres_line_gives_its_minor(self):
+        """The driver numbered the files out of order (NVML index 0 is minor 1): the type
+        follows the minor the line's File names, matched by the card's PCI bus."""
+        h = Host(self)
+        for place, uuid, minor in (("0000:3d:00.0", "GPU-aaa", 1), ("0000:41:00.0", "GPU-bbb", 0)):
+            h.card(place, uuid, minor)
+        conf = h.d / "slurm"
+        conf.mkdir()
+        (conf / "slurm.conf").write_text("ClusterName=c\n")
+        (conf / "gres.conf").write_text(
+            "AutoDetect=off\nNodeName=n1 Name=gpu Type=a40 File=/dev/nvidia0 Cores=0-3\n"
+            "NodeName=n1 Name=gpu Type=v100 File=/dev/nvidia1 Cores=0-3\n"
+            "NodeName=n2 Name=gpu Type=h100 File=/dev/nvidia[0-1]\n"
+        )
+        cfg = dict(
+            h.cfg(nvidia_smi=h.command("nvidia-smi", NVIDIA_SMI)), gres={"conf_dir": str(conf), "node": "n1"}
+        )
+        with mock.patch.dict(os.environ, clear=False) as env:
+            env.pop("SLURM_CONF", None)
+            values = he.collect(cfg, now=5)
+            untyped = he.gpu_types(cfg["nvidia_smi"], cfg["proc_root"], {"conf_dir": str(conf), "node": "n3"})
+        types = {dict(labels)["device"]: dict(labels)["gpu_type"]
+                 for (name, labels), v in values.items() if name == "host_evidence_gpu_type"}  # fmt: skip
+        self.assertEqual(types, {"nvidia0": "v100", "nvidia1": "a40"})
+        self.assertEqual(untyped, {"nvidia0": "", "nvidia1": ""}, "no line of its own: no type")
+        self.assertEqual(he.gpu_types(cfg["nvidia_smi"], cfg["proc_root"], {}), {}, "no Slurm node")
+        self.assertEqual(he.bus_id("00000000:3D:00.0"), "0000:3d:00.0")
 
     def test_a_persons_process_in_no_job_is_ended_and_nothing_else_is(self):
         """Of five processes on a card: a person's old enough is ended; one of a minute ago

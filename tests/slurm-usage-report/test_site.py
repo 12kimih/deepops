@@ -78,20 +78,31 @@ class Now(unittest.TestCase):
         sources = site_usage.load(SOURCES, "c.json")
         proms = {
             "http://s1:9090": Prom(
-                {"count(": [series(3)], "avg(": [series(0.5)], "slurm_gpu_configured": [series(8)]}
+                {
+                    "count(max by (host, device) (user_device": [series(1)],
+                    "count(": [series(3)],
+                    "avg(": [series(0.5)],
+                    "slurm_gpu_configured": [series(8)],
+                }
             ),
             "http://s2:9090": Prom({"count(": [], "avg(": [], "slurm_gpu_configured": [series(4)]}),
             "https://other:8443/prometheus": Prom({"count(": [series(2)], "avg(": [series(1)]}),
         }
         with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
             got = site_usage.gpus_now(sources, [])
-        self.assertEqual(got["s1"], {"held": 3, "configured": 8, "util": 0.5})
-        self.assertEqual(got["s2"], {"held": 0, "configured": 4, "util": None})
-        self.assertEqual(got["other"]["configured"], None)
-        self.assertIn('{account=~"t1[0-9]*"}', proms["https://other:8443/prometheus"].asked[0])
+        self.assertEqual(got["s1"], {"held": 3, "configured": 8, "util": 0.5, "outside": 1})
+        self.assertEqual(got["s2"], {"held": 0, "configured": 4, "util": None, "outside": 0})
+        self.assertEqual((got["other"]["configured"], got["other"]["outside"]), (None, 0))
+        share = proms["https://other:8443/prometheus"].asked
+        self.assertIn('{account=~"t1[0-9]*"}', share[0])
+        self.assertFalse([q for q in share if "user_device" in q], "a share is its jobs' alone")
+        self.assertIn("user_device:outside_gpu_util_ratio:max", proms["http://s1:9090"].asked[1])
         text, blocks = report.site_card([], got, [], 1_800_000_000)
-        self.assertIn("GPU 3/12장 (25%) 할당", text, "own clusters only")
-        self.assertIn("평균 GPU 사용률 50%", text)
+        self.assertIn(
+            "GPU 3/12장 (25%) 할당, Slurm 잡 밖 GPU 1장, 평균 GPU 사용률 50%", text, "own clusters only"
+        )
+        text, _ = report.site_card([], {**got, "s1": {**got["s1"], "outside": 0}}, [], 1_800_000_000)
+        self.assertIn("GPU 3/12장 (25%) 할당, 평균 GPU 사용률 50%", text, "said only where there is any")
 
 
 class Disks(unittest.TestCase):

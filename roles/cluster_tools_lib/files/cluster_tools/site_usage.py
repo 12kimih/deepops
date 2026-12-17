@@ -5,7 +5,8 @@ a team), the whole site in the message and each source in its thread.
     sources = load(cfg_sources, path)               -> [Source], checked
     rows = hours(sources, threshold, start, end)    -> usage_report.collect_hours rows of
                                                        every source, each with its source
-    held = gpus_now(sources)                         -> {source: {held, configured, util}}
+    held = gpus_now(sources)                         -> {source: {held, configured, util,
+                                                        outside}}
     disks = collect_disks(sources, mounts)           -> [{source, mount, kind, size, used}]
 
 A source is a Prometheus by its URL, with a bearer token where it asks for one (another
@@ -19,7 +20,7 @@ shown. Reads Prometheus and changes nothing. Python 3.9 or newer, standard libra
 import re
 from collections import namedtuple
 
-from . import cards, dates, rich
+from . import cards, dates
 from .config import ConfigError
 from .prometheus import Prometheus
 from .render import size
@@ -36,6 +37,9 @@ OTHER_KIND = "기타"
 PARTITION = re.compile(
     r"^(?:.*/)?((?:nvme\d+n\d+|mmcblk\d+|md\d+|nbd\d+|loop\d+)(?=p\d+$)|(?:[shv]d|xvd)[a-z]+(?=\d+$)|[^/]+$)"
 )
+# Each GPU used outside Slurm now (rules/slurm.yml user_device:outside_gpu_util_ratio:max),
+# once a card however many use it.
+OUTSIDE_GPUS = "max by (host, device) (user_device:outside_gpu_util_ratio:max)"
 # The filesystems that hold nobody's data.
 PSEUDO = "tmpfs|devtmpfs|overlay|squashfs|vfat|efivarfs|ramfs|nsfs|fuse.*"
 
@@ -94,16 +98,20 @@ def of(rows, source):
 
 
 def gpus_now(sources, failures):
-    """{source: {held, configured, util}}: the GPUs its jobs hold now, its GPUs (none for
-    a share of another cluster) and its held GPUs' mean utilisation (None without one)."""
+    """{source: {held, configured, util, outside}}: the GPUs its jobs hold now, its GPUs
+    (none for a share of another cluster), the mean utilisation of those held and of those
+    used outside Slurm (None without one), and how many are used outside Slurm (0 for a
+    share)."""
     out = {}
     for s in sources:
         sel = f"{{{s.match}}}" if s.match else ""
+        used = f"max by (host, device) (job_device:dcgm_gpu_util_ratio:max{sel})"
         try:
             prom = client(s)
             held = prom.query(f"count(max by (node, gpu) (slurm_gpu_allocated{sel}))")
-            util = prom.query(f"avg(job_device:dcgm_gpu_util_ratio:max{sel})")
+            util = prom.query(f"avg({used})" if s.match else f"avg({used} or {OUTSIDE_GPUS})")
             conf = [] if s.match else prom.query("sum(slurm_gpu_configured)")
+            outside = [] if s.match else prom.query(f"count({OUTSIDE_GPUS})")
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"{s.name}: {e}")
             continue
@@ -111,6 +119,7 @@ def gpus_now(sources, failures):
             "held": int(float(held[0]["value"][1])) if held else 0,
             "configured": int(float(conf[0]["value"][1])) if conf else None,
             "util": float(util[0]["value"][1]) if util else None,
+            "outside": int(float(outside[0]["value"][1])) if outside else 0,
         }
     return out
 
@@ -192,20 +201,3 @@ def disk_message(now, disks, note=""):
     ]
     thread = [(f"{MOUNTS_TITLE} {stamp}", cards.part(MOUNTS_TITLE, table(DISK_HEADER, body)))] if body else []
     return (text, blocks), thread
-
-
-def source_page(name, rows, now_figures, usage_parts, hours_text, idle_share):
-    """One source's page in a GPU message's thread: its name, its GPUs held now (where
-    NOW_FIGURES has it), its hours held and idle, then usage_parts of its ROWS."""
-    held = sum(r["held"] for r in rows)
-    idle = sum(r["idle"] for r in rows)
-    facts = []
-    if now_figures:
-        conf = now_figures["configured"]
-        facts.append(
-            ("GPU 할당", f"{now_figures['held']}/{conf}장" if conf else f"{now_figures['held']}장", "")
-        )
-    facts += [("GPU 할당 시간", hours_text(held), ""),
-              ("GPU 유휴 시간", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", "")]  # fmt: skip
-    blocks = [*rich.blocks(f"**{name}**"), cards.facts(facts), *usage_parts(rows)]
-    return f"{name}: GPU {hours_text(held)}", blocks

@@ -38,8 +38,10 @@ NOT_WRITERS = re.compile(
     r"|/cluster_tools/prom\.py$"  # the format itself: its callers are the writers
 )
 HEADER = re.compile(r"# (HELP|TYPE) ")
+# A parenthesised import is read to its closing parenthesis, across its lines.
 PROM_IMPORT = re.compile(
-    r"^\s*(from\s+\S*\bprom\s+import\s|from\s+\S+\s+import\s+.*\bprom\b|import\s+\S*\bprom\b)", re.M
+    r"^\s*(from\s+\S*\bprom\s+import\s|from\s+\S+\s+import\s+(?:\([^)]*|.*)\bprom\b|import\s+\S*\bprom\b)",
+    re.M,
 )
 # name{label="v",...}: a metric name, a brace (doubled in a Python f-string), then label=
 # and a value in double quotes (backslash-escaped in some sources).

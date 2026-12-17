@@ -238,7 +238,12 @@ Whose process holds such a GPU comes from `roles/host_evidence`
 (`host_evidence_gpu_process_bytes{device,user,process}`: nvidia-smi's compute processes
 whose cgroup is no job's, by Slurm's device): `GpuBusyWithoutJob` names them in its
 evidence, and `GpuProcessOutsideJob` tells the person by DM (`user_rule`, below) while
-their process holds a GPU in no job for 15 minutes; root's are no person's.
+their process holds a GPU in no job for 15 minutes; root's are no person's. Where GPUs are
+used outside jobs (`cluster_end_gpu_processes` off, `host_evidence_gpu_outside_jobs_allowed`)
+neither alert fires: each person's processes are listed and none is ended, and
+`user_device:outside_gpu_util_ratio:max` keeps each GPU a person uses outside Slurm with its
+utilisation and type (`host_evidence_gpu_type{device,gpu_type}`: the Type of the node's
+gres.conf line whose File names the card's minor), for the usage reports.
 
 Per-job GPU usage comes from the same join: `job_device:dcgm_gpu_util_ratio:max` and
 `job_device:dcgm_fb_used_bytes:max` carry each held GPU's utilisation and memory, and
@@ -757,7 +762,9 @@ day's GPU-hours by person); its thread stays as it was.
 Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
-week's 7 x 24 hours), one part, "상위 사용자" (`usage_report.hours_part`: the first
+week's 7 x 24 hours; where GPUs are used outside jobs, also each minute a person used one
+outside Slurm, as the QoS "Slurm 잡 밖", with the jobs' totals and the hours outside Slurm
+said apart), one part, "상위 사용자" (`usage_report.hours_part`: the first
 `cards.TOP` people, "260시간 (유휴 12%)" each, as text), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
@@ -857,7 +864,8 @@ of another site's Prometheus also its `token` (that site's `prometheus_reader_to
 vaulted), `match` (label matchers of the share, such as a team's accounts) and `qos` (its
 QoS names to this site's). The hourly, weekly and monthly GPU messages then carry the
 GPU-hours of every source summed (the top list, and the hours by GPU type and QoS), the
-GPUs held now of the site's own sources, and each source's figures in the thread; the
+GPUs held now of the site's own sources (and used outside Slurm, where any is), and each
+source's figures in the thread; a share counts its jobs alone; the
 daily storage message carries the used and total space of each kind of disk (SSD or HDD,
 by the disk's rotational flag) over every own server's filesystems whose mount point
 `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once, with a
