@@ -1051,6 +1051,10 @@ hpcsdk_install_in_path: false
 # bytes (its units are powers of two).
 #prometheus_retention_time: 90d
 #prometheus_retention_size: 48GB
+# Another site's report hosts that may read Prometheus's instant queries through the web
+# gateway, with the token site-secrets.yml makes (docs/slurm-cluster/slurm-monitor.md).
+#prometheus_readers: []
+#prometheus_readers: [192.0.2.10, 192.0.2.11]  # example
 # Pending packages on one host at which OsUpdatesPiledUp asks for a maintenance window.
 #prometheus_os_updates_piled_up: 100
 

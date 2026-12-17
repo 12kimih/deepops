@@ -104,6 +104,34 @@
     state: absent
   when: web_gateway_tls == 'acme'
 
+- name: Check the readers of Prometheus have their token
+  ansible.builtin.assert:
+    that: prometheus_reader_token | length >= 32
+    fail_msg: >-
+      prometheus_readers is set, and prometheus_reader_token is missing or short: run
+      playbooks/slurm-cluster/site-secrets.yml, which makes {{ prometheus_reader_token_file }}.
+    quiet: true
+  when: web_gateway_readers | bool
+
+- name: Write the token the readers of Prometheus send
+  ansible.builtin.template:
+    src: deepops-web-gateway-reader.conf.j2
+    dest: "{{ web_gateway_reader_conf }}"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+  when: web_gateway_readers | bool
+  notify: Reload the web gateway
+
+- name: Remove that token where nobody reads Prometheus
+  ansible.builtin.file:
+    path: "{{ web_gateway_reader_conf }}"
+    state: absent
+  when: not web_gateway_readers | bool
+  notify: Reload the web gateway
+
 - name: Write the gateway's configuration
   ansible.builtin.template:
     src: deepops-web-gateway.conf.j2

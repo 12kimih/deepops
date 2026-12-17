@@ -4,6 +4,8 @@
     api.query('up{job="node"}')            -> the result list of an instant query
     api.query(expr, at=1795200000)         -> the same, evaluated at that Unix time
     api.get("/api/v1/targets", state="active") -> any other read, parsed
+    Prometheus(url, token=...)              -> each request with that bearer token (another
+                                               cluster's Prometheus behind its web gateway)
 
 Every failure (unreachable, timeout, an answer that is not a successful JSON reply) is
 an Error with one line on why; Error is a RuntimeError, so callers that already catch
@@ -29,15 +31,17 @@ class Error(NoAnswer, RuntimeError):
 
 
 class Prometheus:
-    def __init__(self, url, timeout=TIMEOUT):
+    def __init__(self, url, timeout=TIMEOUT, token=""):
         self.url, self.timeout = url.rstrip("/"), timeout
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     def get(self, path, **params):
         """The reply to GET PATH?PARAMS: parsed JSON when it is JSON, else the text
         (/-/ready answers in plain text)."""
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         try:
-            with urllib.request.urlopen(self.url + path + query, timeout=self.timeout) as resp:  # noqa: S310
+            request = urllib.request.Request(self.url + path + query, headers=self.headers)  # noqa: S310
+            with urllib.request.urlopen(request, timeout=self.timeout) as resp:  # noqa: S310
                 body = resp.read()
         except urllib.error.HTTPError as e:  # a refused query says why in its body
             with e:  # the error is the response: closed once read

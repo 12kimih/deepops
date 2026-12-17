@@ -21,6 +21,10 @@ map $http_upgrade $web_gateway_connection {
     "" "";
 }
 
+{% if web_gateway_readers | bool %}
+include {{ web_gateway_reader_conf }};
+
+{% endif %}
 upstream web_gateway_grafana {
     server {{ web_gateway_upstream }};
     keepalive 16;
@@ -130,4 +134,23 @@ server {
     location = /metrics {
         return 404;
     }
+{% if web_gateway_readers | bool %}
+    # Prometheus's instant queries, for another site's reports (prometheus_readers): from
+    # their addresses alone, with their token, reading only (Prometheus's admin API is
+    # off, and nothing else of it is served).
+    location = /prometheus/api/v1/query {
+{% for address in prometheus_readers %}
+        allow {{ address }};
+{% endfor %}
+        deny all;
+        limit_except GET {
+            deny all;
+        }
+        if ($web_gateway_prometheus_reader = 0) {
+            return 401;
+        }
+        proxy_set_header Authorization "";
+        proxy_pass {{ prometheus_url }}/api/v1/query;
+    }
+{% endif %}
 }

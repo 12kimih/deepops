@@ -35,6 +35,11 @@ web_gateway_package_versions: >-
 # default sites, nginx.org's on port 80 and the one a distribution's nginx left.
 web_gateway_main_conf: /etc/nginx/nginx.conf
 web_gateway_conf: /etc/nginx/conf.d/deepops-web-gateway.conf
+# Who may read Prometheus through the gateway (prometheus_readers): the token they send,
+# in a file root alone reads (the site is readable by everyone on the host), outside
+# conf.d, which the site includes.
+web_gateway_reader_conf: /etc/nginx/deepops-web-gateway-reader.conf
+web_gateway_readers: "{{ prometheus_readers | length > 0 }}"
 web_gateway_default_sites: [/etc/nginx/conf.d/default.conf, /etc/nginx/sites-enabled/default]
 # The ACME module's state: its account key, and each certificate and key it was issued
 # (<first name>-<hash>.crt, nginx-acme src/conf/issuer.rs), kept across restarts so it
@@ -48,7 +53,8 @@ web_gateway_cert_files: >-
 # What this component installs, for its record (roles/component_record).
 web_gateway_items: >-
   {{ (web_gateway_packages | map('regex_replace', '^', 'package:') | list)
-     + ['file:' ~ web_gateway_conf, 'edit:' ~ web_gateway_main_conf, 'dir:' ~ web_gateway_tls_dir, 'dir:' ~ web_gateway_acme_state,
+     + ['file:' ~ web_gateway_conf, 'file:' ~ web_gateway_reader_conf, 'edit:' ~ web_gateway_main_conf,
+        'dir:' ~ web_gateway_tls_dir, 'dir:' ~ web_gateway_acme_state,
         'file:' ~ tls_expiry_dir ~ '/web_gateway.json']
      + (['file:' ~ web_gateway_tls_dir ~ '/fullchain.pem', 'file:' ~ web_gateway_tls_dir ~ '/privkey.pem']
         if web_gateway_tls == 'files' else []) }}

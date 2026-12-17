@@ -41,11 +41,23 @@ alertmanager_web_password: >-
 ipmi_exporter_web_password: >-
   {{ query('ansible.builtin.file', ipmi_exporter_web_password_file, errors='ignore') | first | default('')
      if ipmi_exporter_web_password_file else '' }}
+# Another site's report hosts that read this cluster's Prometheus, its instant queries
+# alone, through the web gateway (roles/web_gateway), by address (an IP or a CIDR): a site
+# of several clusters sums a team's GPU-hours here with its own (cluster_tools.site_usage).
+# Each sends prometheus_reader_token as a bearer token, a site secret made when missing
+# (copy it to the reading site's config). Empty: nothing outside reads it.
+prometheus_readers: []
+prometheus_reader_token_file: >-
+  {{ (inventory_dir ~ '/files/monitoring/prometheus-reader-token')
+     if inventory_dir | default('') and prometheus_readers | length > 0 else '' }}
+prometheus_reader_token: >-
+  {{ query('ansible.builtin.file', prometheus_reader_token_file, errors='ignore') | first | default('')
+     if prometheus_reader_token_file else '' }}
 # The secret files roles/site_secrets makes for these (32 printable characters: bcrypt
-# reads at most 72 bytes).
+# reads at most 72 bytes; the URL-safe alphabet, which a header and nginx take as written).
 monitoring_site_secrets: >-
-  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file] | select | map('community.general.dict_kv', 'path')
-     | map('combine', {'kind': 'password', 'chars': 32}) | list }}
+  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file, prometheus_reader_token_file] | select
+     | map('community.general.dict_kv', 'path') | map('combine', {'kind': 'password', 'chars': 32}) | list }}
 # The exporters' ports (host network), which they listen on and Prometheus scrapes.
 node_exporter_port: 9100
 ipmi_exporter_port: 9290

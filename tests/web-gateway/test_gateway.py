@@ -3,7 +3,8 @@
 (no port published, removed after), in front of a server that answers with the request it
 got: the address Grafana sees and the log roles/fail2ban reads hold the connection's own
 address whatever a client claims, no password header reaches Grafana, password tries are
-slowed down, and a name that is not the gateway's gets no certificate. Opt in with
+slowed down, a name that is not the gateway's gets no certificate, and Prometheus's
+instant queries reach only a reader with its token (prometheus_readers). Opt in with
 DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads nginx.org's nginx). nginx also
 reads the gateway by ACME and by address (nginx -t with the ACME module). That Grafana
 signs people in is tests/grafana-sign-in."""
@@ -51,6 +52,7 @@ RUN curl -fsSL {REPO["key_url"]} -o /etc/pki/rpm-gpg/RPM-GPG-KEY-nginx && echo "
 }
 TAIL = f"""COPY nginx.conf /etc/nginx/nginx.conf
 COPY gateway.conf /etc/nginx/conf.d/deepops-web-gateway.conf
+COPY reader.conf /etc/nginx/deepops-web-gateway-reader.conf
 COPY echo.py /opt/
 COPY acme /etc/nginx/acme
 RUN rm -f /etc/nginx/conf.d/default.conf && mkdir /etc/ssl/web-gateway && cd /etc/ssl/web-gateway \\
@@ -71,6 +73,13 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 3000), Echo).serve_forever()
 """
 
 
+# The container's gateway: a reader of Prometheus at the container's own address, with its
+# token, Prometheus being the echo server.
+TOKEN = "t0ken-of-32-url-safe-characters_"
+READERS = {"prometheus_readers": ["127.0.0.1"], "prometheus_url": "http://127.0.0.1:3000",
+           "prometheus_reader_token": TOKEN}  # fmt: skip
+
+
 def rendered(template="deepops-web-gateway.conf.j2", **extra):
     values = {}
     for role, kind in (
@@ -80,7 +89,8 @@ def rendered(template="deepops-web-gateway.conf.j2", **extra):
     ):
         values.update(yaml.safe_load((ROOT / f"roles/{role}/{kind}/main.yml").read_text()))
     values.update(ansible_managed="managed", grafana_upstream="127.0.0.1:3000", ansible_facts={"dns": {}, "os_family": "Debian", "distribution": "Ubuntu"},
-                  web_gateway_server_name=SITE, web_gateway_upstream="127.0.0.1:3000", tls_expiry_dir="/x")  # fmt: skip
+                  web_gateway_server_name=SITE, web_gateway_upstream="127.0.0.1:3000", tls_expiry_dir="/x",
+                  prometheus_readers=[], prometheus_url="http://127.0.0.1:9090", prometheus_reader_token="")  # fmt: skip
     values.update(extra)
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(ROOT / "roles/web_gateway/templates"),
                              trim_blocks=True, undefined=jinja2.StrictUndefined)  # fmt: skip
@@ -122,6 +132,15 @@ def variants():
 
 
 class Renders(unittest.TestCase):
+    def test_prometheus_is_read_from_the_readers_addresses_alone(self):
+        conf = rendered(prometheus_readers=["192.0.2.0/29", "198.51.100.7"], prometheus_reader_token="x" * 32)
+        block = conf[conf.index("location = /prometheus/api/v1/query") :]
+        block = block[: block.index("\n    }\n") + 6]
+        self.assertIn("allow 192.0.2.0/29;\n        allow 198.51.100.7;\n        deny all;", block)
+        self.assertNotIn("x" * 32, conf, "the token is in the root-only file alone")
+        self.assertIn("include /etc/nginx/deepops-web-gateway-reader.conf;", conf)
+        self.assertNotIn("prometheus", rendered(), "nothing of it without readers")
+
     def test_by_address_the_gateway_is_the_default_server(self):
         """A browser sends no name for an address (RFC 6066), so the server that refuses
         other names would refuse everyone: by address it is not there."""
@@ -165,7 +184,8 @@ class Gateway:
         ctx = Path(tempfile.mkdtemp(prefix="web-gateway-"))
         cls.addClassCleanup(shutil.rmtree, ctx, ignore_errors=True)
         (ctx / "acme").mkdir()
-        files = {"gateway.conf": rendered(), "nginx.conf": rendered("nginx.conf.j2"), "echo.py": ECHO,
+        files = {"gateway.conf": rendered(**READERS), "reader.conf": rendered("deepops-web-gateway-reader.conf.j2", **READERS),
+                 "nginx.conf": rendered("nginx.conf.j2"), "echo.py": ECHO,
                  "Dockerfile": f"FROM {platform['image']}\n{SETUP[family]}\n{TAIL}"}  # fmt: skip
         files.update({f"acme/{name}": text for name, text in variants().items()})
         for name, text in files.items():
@@ -228,6 +248,17 @@ class Gateway:
         )
         headers = json.loads(body)["headers"]
         self.assertEqual((headers["upgrade"], headers["connection"]), ("websocket", "upgrade"))
+
+    def test_a_reader_with_its_token_queries_prometheus_and_no_one_else(self):
+        query = "/prometheus/api/v1/query?query=up"
+        status, body = self.curl(query, "-H", f"Authorization: Bearer {TOKEN}")
+        self.assertEqual(status, "200")
+        sent = json.loads(body)
+        self.assertEqual(sent["path"], "/api/v1/query?query=up")
+        self.assertNotIn("authorization", sent["headers"], "the token stays at the gateway")
+        self.assertEqual(self.curl(query, "-H", "Authorization: Bearer wrong")[0], "401")
+        self.assertEqual(self.curl(query)[0], "401")
+        self.assertEqual(self.curl(query, "-X", "POST", "-H", f"Authorization: Bearer {TOKEN}")[0], "403")
 
     def test_password_tries_are_slowed_down_and_the_page_is_not(self):
         tries = [self.curl("/login", "-X", "POST")[0] for _ in range(10)]

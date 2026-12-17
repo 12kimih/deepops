@@ -288,6 +288,15 @@ label they emit with what it carries, and fails on a new one until it is listed.
 one path under a home directory is the disk folders `usage storage` shows
 (`disk_folder_*`, `disk_cleanup_candidate_*`), listed there as an exception.
 
+Another site's reports may read this Prometheus from outside, its instant queries alone
+(a site of several clusters summing a team's GPU-hours here with its own,
+`cluster_tools.site_usage`): `prometheus_readers` lists their addresses (an IP or a CIDR),
+and the web gateway then serves `/prometheus/api/v1/query` to those addresses with the
+bearer token `prometheus_reader_token`, a site secret `playbooks/slurm-cluster/site-secrets.yml`
+makes (`files/monitoring/prometheus-reader-token`; copy its value, vaulted, to the
+reading site's config). Any other address, method or token is refused, and the token is
+kept in a file only root reads (`/etc/nginx/deepops-web-gateway-reader.conf`).
+
 After a monitoring deploy, `scripts/validation/validate_monitoring.py --json` (from a
 checkout on any host that reaches Prometheus; read-only) must report `"ok": true`. It
 checks that every target is up, that every rule the repository ships is loaded and every

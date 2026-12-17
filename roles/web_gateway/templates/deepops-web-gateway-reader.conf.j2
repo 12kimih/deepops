@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# roles/web_gateway: the token another site's reports send to read Prometheus
+# (prometheus_readers), root's alone; the site includes it.
+map $http_authorization $web_gateway_prometheus_reader {
+    default 0;
+    "Bearer {{ prometheus_reader_token }}" 1;
+}
