@@ -2,8 +2,8 @@
 # The site config's commit hook (scripts/setup.sh links it into config/.git/hooks): the
 # settings checks of scripts/deepops/config_lint.py run on what is being committed, so
 # a value a deploy would refuse (a retired setting, a removal the registry does not
-# know, a setting nothing reads) never reaches the clone deploys run from; and its
-# pages' generated blocks (scripts/docs/generate.py) must match the settings committed,
+# know, a setting nothing reads) never reaches the clone deploys run from; its roster
+# must pass scripts/deepops/people.py check; and its pages' generated blocks (scripts/docs/generate.py) must match the settings committed,
 # and its texts keep the Korean glossary (scripts/deepops/terms.py --site).
 #
 # Both sides are read as committed: the site at its staged tree, deepops in a throwaway
@@ -45,5 +45,12 @@ cd "${work}/deepops"
 export DEEPOPS_CONFIG_DIR="${site}" DEEPOPS_SITE_REV="${tree}"
 "${deepops}/.venv/bin/python" scripts/deepops/config_lint.py redundant dead shadow retired removals
 "${deepops}/.venv/bin/python" scripts/docs/generate.py --check --site
+# The roster as staged, with the settings beside it: a UID a lab's group already has
+# passed here and stopped the directory's deploy.
+if git -C "${site}" cat-file -e "${tree}:people.yml" 2>/dev/null; then
+    mkdir "${work}/site"
+    git -C "${site}" archive "${tree}" | tar -x -C "${work}/site"
+    "${deepops}/.venv/bin/python" scripts/deepops/people.py check "${work}/site/people.yml"
+fi
 # The Korean glossary over the site's own files as staged (deepops checks its own).
 "${deepops}/.venv/bin/python" scripts/deepops/terms.py --site

@@ -122,14 +122,20 @@ def merged(declared, ids):
     return {name: {**(declared.get(name) or {}), **(ids.get(name) or {})} for name in {*declared, *ids}}
 
 
-def system_ids(config=CONFIG):
+def system_ids(config=CONFIG, shared=()):
     """The UIDs and GIDs of the service accounts and their groups (roles/system_accounts,
     people_reserved_ids), with the numbers CONFIG gives them (system_account_ids,
-    system_group_ids)."""
+    system_group_ids), and those of the cluster groups in SHARED."""
     data = role_defaults("system_accounts")
     accounts = merged(data["system_accounts_declared"], site_settings(config, "system_account_ids", {}) or {})
     groups = merged(data["system_groups_declared"], site_settings(config, "system_group_ids", {}) or {})
-    return set(people.people_reserved_ids(accounts, groups))
+    return set(people.people_reserved_ids(accounts, groups, shared))
+
+
+def reserved_ids(config=CONFIG):
+    """What no person in CONFIG's roster may be numbered as: system_ids and the site's
+    cluster groups (directory_groups)."""
+    return system_ids(config, site_settings(config, "directory_groups", []))
 
 
 def exception_bounds(config=CONFIG):
@@ -235,7 +241,7 @@ def cmd_check(args):
         # The numbers of the configuration the roster is in.
         roster = yaml_load.load(path.read_text())
         problems = people.check(roster, int(d["people_uid_min"]), int(d["people_uid_max"]),
-                                system_ids(path.parent), exception_bounds(path.parent))  # fmt: skip
+                                reserved_ids(path.parent), exception_bounds(path.parent))  # fmt: skip
         for problem in problems:
             print(f"{path}: {problem}", file=sys.stderr)
         for e in people.people_quota_exceptions_expired(
@@ -252,7 +258,7 @@ def cmd_add(args):
     spec = accounting(path.parent)
     declared = None if spec is None else (spec.get("accounts") or {})
     done = edit(path, lambda t: people.roster_add(t, args.login, args.account, args.name, args.slack,
-                                                   system_ids(path.parent), declared))  # fmt: skip
+                                                   reserved_ids(path.parent), declared))  # fmt: skip
     if done is None:
         return 1
     what = f"account {args.account}" if args.account else "the members' accounts"

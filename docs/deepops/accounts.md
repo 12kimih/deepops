@@ -156,11 +156,12 @@ files to someone else's group. So the roster says each group exactly, and the ch
 - to an integer from `people_uid_min` to `people_uid_max` (`roles/people_defaults`);
 - to one person's group: no two people share one, and a `gid` may be another person's
   UID only while that person's own group has a GID of its own;
-- off every project's `gid` and `read_gid`, and off the service accounts' and their
-  groups' IDs (`roles/system_accounts`, `people_reserved_ids`).
+- off every project's `gid` and `read_gid`, off the service accounts' and their groups'
+  IDs (`roles/system_accounts`), and off the cluster groups' (`directory_groups`;
+  `people_reserved_ids` holds both).
 
-A new person's UID, and a new project's GIDs, avoid every UID and every person's
-group (`taken_ids`).
+A new person's UID, and a new project's GIDs, avoid all of these and every UID
+(`taken_ids`).
 
 A directory does not tell upper from lower case in a name, and Linux does. A shared group
 `LAB` beside the person `lab` works in `/etc/group` and is one entry in LDAP, so the

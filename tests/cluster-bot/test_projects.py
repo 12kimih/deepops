@@ -34,9 +34,8 @@ ROSTER = (
 SETTINGS = {
     "base": "main",
     "roster": "people.yml",
-    "reserved": [22078],
+    "reserved": [22078, 50003],
     "gid_min": 50000,
-    "reserved_gids": [50003],
 }
 
 

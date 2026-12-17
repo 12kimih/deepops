@@ -74,7 +74,6 @@ _cluster_bot_projects:
   places: {home: "{{ shared_space_root }}", scratch: "{{ scratch_space_root }}", scratch_stale_days: "{{ scratch_space_stale_days | int }}",
           scratch_kept: "{{ scratch_space_projects_kept | bool }}"}
   gid_min: "{{ shared_projects_gid_min | int }}"
-  reserved_gids: "{{ directory_groups | map(attribute='gid') | map('int') | list }}"
   seen: "{{ _cluster_bot_home }}/projects-seen.json"
 _cluster_bot_cfg:
   bot_token_file: "{{ _cluster_bot_tokens.bot }}"
@@ -147,9 +146,10 @@ _cluster_bot_cfg:
     # The config repository's own paths: the roster beside the inventory, and the
     # accounting file wherever the site points it.
     accounting: "{{ slurm_accounting_file | relpath(inventory_dir) if slurm_accounting_file | length > 0 else '' }}"
-    # What a new person's UID (also their group's GID) avoids: every service account's
-    # UID and GID and their shared groups' (people_reserved_ids).
-    reserved: "{{ system_accounts | people_reserved_ids(system_groups) }}"
+    # What a new person's UID (also their group's GID) and a new project's GIDs avoid:
+    # every service account's UID and GID, their shared groups' and the cluster groups'
+    # (people_reserved_ids).
+    reserved: "{{ system_accounts | people_reserved_ids(system_groups, directory_groups) }}"
     exclude: "{{ cluster_bot_join_exclude }}"
   ssh:
     key: "{{ cluster_bot_key }}"

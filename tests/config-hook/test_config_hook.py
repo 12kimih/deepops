@@ -42,6 +42,14 @@ if page != pathlib.Path("facts").read_text():
     sys.exit(1)
 """
 
+# people.py check FILE: the roster as staged, with the group_vars beside it.
+PEOPLE = """import pathlib, sys
+roster = pathlib.Path(sys.argv[2])
+if roster.read_text() in (roster.parent / "group_vars" / "all.yml").read_text():
+    print("people: a cluster group's number")
+    sys.exit(1)
+"""
+
 
 def git(cwd, *args, env=None):
     return subprocess.run(
@@ -70,6 +78,7 @@ class ConfigHook(unittest.TestCase):
             shutil.copy(ROOT / "scripts" / "deepops" / name, scripts / "deepops" / name)
         (scripts / "deepops" / "config_lint.py").write_text(LINT)
         (scripts / "deepops" / "terms.py").write_text(LINT)
+        (scripts / "deepops" / "people.py").write_text(PEOPLE)
         (scripts / "docs" / "generate.py").write_text(GENERATE)
         (self.shared / "facts").write_text("old\n")
         git(self.shared, "add", "-A")
@@ -104,6 +113,19 @@ class ConfigHook(unittest.TestCase):
         done = self.commit_page("new\n")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual((self.shared / "facts").read_text(), "old\n", "the clone did not move")
+
+    def test_the_roster_is_checked_as_staged(self):
+        (self.site / "group_vars").mkdir()
+        (self.site / "group_vars" / "all.yml").write_text("gid 1369\n")
+        (self.site / "people.yml").write_text("1369\n")
+        git(self.site, "add", "group_vars", "people.yml")
+        (self.site / "people.yml").write_text("1370\n")  # not staged: not what is committed
+        refused = self.commit_page("new\n")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("a cluster group's number", refused.stdout + refused.stderr)
+        git(self.site, "add", "people.yml")
+        done = self.commit_page("new\n")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_a_named_revision_judges_instead(self):
         (self.shared / "facts").write_text("next\n")

@@ -714,7 +714,7 @@ def gid_problems(people, uid_min=UID_MIN, uid_max=UID_MAX, reserved=()):
         if gid in set(reserved or ()):
             problems.append(
                 f"people.{name}.{key}: GID {gid} of their own group is a system account's or group's"
-                " (roles/system_accounts)"
+                " (roles/system_accounts) or a cluster group's (directory_groups)"
             )
     return problems
 
@@ -886,15 +886,18 @@ def taken_ids(doc, reserved=()):
     return {i for i in found if _id(i)} | set(reserved)
 
 
-def people_reserved_ids(accounts, groups=None):
+def people_reserved_ids(accounts, groups=None, shared=()):
     """Sorted IDs of the service accounts (ACCOUNTS, roles/system_accounts
-    system_accounts: each its UID and its group's GID, the UID when none is given) and
-    their shared groups (GROUPS, system_groups: each its GID): what no person's UID or
-    own group may take. The one list the roster's editors and check are given."""
+    system_accounts: each its UID and its group's GID, the UID when none is given),
+    their shared groups (GROUPS, system_groups: each its GID) and the site's cluster
+    groups (SHARED, directory_groups: each its gid): what no person's UID or own group,
+    and no new project, may take. The one list the roster's editors and check are given:
+    a new person numbered as a lab's group stops the directory's deploy."""
     ids = set()
     for a in (accounts or {}).values():
         ids |= {a["uid"], a.get("gid", a["uid"])}
     ids |= {g["gid"] for g in (groups or {}).values()}
+    ids |= {g["gid"] for g in shared or ()}
     return sorted(int(i) for i in ids)
 
 

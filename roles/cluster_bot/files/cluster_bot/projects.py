@@ -18,8 +18,7 @@ and read and write; members read and write; viewers read. Who decides what:
 
 req: kind "project", op, user (who asks, a login), project, and per op: owners,
 members, viewers, purpose (new); login, role (set; role None removes); role (join);
-purpose (purpose). `settings` adds to the roster's (base, roster, reserved): gid_min,
-reserved_gids (the site's other cluster groups), root (where the folders are).
+purpose (purpose). `settings` adds to the roster's (base, roster, reserved): gid_min, root (where the folders are).
 """
 
 import secrets
@@ -85,7 +84,7 @@ class ProjectFeature(RosterFeature):
                 made = P.roster_project_new(
                     text, name, [req["user"], *req.get("owners", [])], req.get("purpose", ""),
                     members=req.get("members", []), viewers=req.get("viewers", []),
-                    reserved=self.s["reserved_gids"], gid_min=self.s["gid_min"], place=req.get("place", "home"),
+                    reserved=self.s["reserved"], gid_min=self.s["gid_min"], place=req.get("place", "home"),
                 )  # fmt: skip
                 new = made.text
                 extra = f"\n- groups: {name} (gid {made.gid}), {name}{P.READ_SUFFIX} (gid {made.read_gid})"

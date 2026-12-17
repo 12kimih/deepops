@@ -715,8 +715,8 @@ class OwnGroup(unittest.TestCase):
         self.assertEqual(
             self.problems(self.MIGRATED, reserved_ids=[2004, 2010]),
             [
-                "people.carol.gid: GID 2004 of their own group is a system account's or group's (roles/system_accounts)",
-                "people.dave.uid: GID 2010 of their own group is a system account's or group's (roles/system_accounts)",
+                "people.carol.gid: GID 2004 of their own group is a system account's or group's (roles/system_accounts) or a cluster group's (directory_groups)",
+                "people.dave.uid: GID 2010 of their own group is a system account's or group's (roles/system_accounts) or a cluster group's (directory_groups)",
             ],
         )
 
@@ -762,9 +762,11 @@ class OwnGroup(unittest.TestCase):
     def test_the_reserved_ids_are_every_service_accounts_and_groups(self):
         self.assertEqual(
             people.people_reserved_ids(
-                {"svc": {"uid": 22078}, "other": {"uid": 22079, "gid": 22090}}, {"metrics": {"gid": 22083}}
+                {"svc": {"uid": 22078}, "other": {"uid": 22079, "gid": 22090}},
+                {"metrics": {"gid": 22083}},
+                [{"name": "lab", "gid": 2005, "members": []}],
             ),  # fmt: skip
-            [22078, 22079, 22083, 22090],
+            [2005, 22078, 22079, 22083, 22090],
         )
 
 
@@ -930,6 +932,23 @@ class Edit(unittest.TestCase):
         script = ROOT / "scripts" / "deepops" / "people.py"
         return subprocess.run([sys.executable, str(script), *args, "--file", str(self.roster)],
                               capture_output=True, text=True)  # fmt: skip
+
+    def test_a_new_person_is_never_numbered_as_a_cluster_group(self):
+        """directory_groups' GIDs are taken: a UID equal to a lab's group stopped the
+        directory's deploy, the person's own group having the same GID."""
+        uids = [p["uid"] for p in yaml.safe_load(self.before)["people"].values()]
+        lab = max(uids) + 1
+        groups = self.dir / "group_vars" / "all.yml"
+        groups.write_text(f"directory_groups:\n  - {{name: lab, gid: {lab}, members: []}}\n")
+        done = self.run_people("add", "carl", "--account", "team-a", "--slack", "U0CARL001")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(yaml.safe_load(self.roster.read_text())["people"]["carl"]["uid"], lab + 1)
+        groups.write_text(f"directory_groups:\n  - {{name: lab, gid: {lab + 1}, members: []}}\n")
+        script = ROOT / "scripts" / "deepops" / "people.py"
+        refused = subprocess.run([sys.executable, str(script), "check", str(self.roster)],
+                                 capture_output=True, text=True)  # fmt: skip
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("people.carl.uid", refused.stderr)
 
     def test_add_gives_the_next_uid_in_order_and_only_adds_lines(self):
         done = self.run_people("add", "carl", "--account", "team-a", "--slack", "U0CARL001")

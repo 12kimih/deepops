@@ -732,7 +732,7 @@ def main(argv=None):
             project = features["project"] = ProjectFeature(
                 repo,
                 people_roster,
-                {**settings, "gid_min": p["gid_min"], "reserved_gids": p["reserved_gids"]},
+                {**settings, "gid_min": p["gid_min"]},
             )
     engine = Engine(features, cfg["pending"])
     app = build(cfg, engine, join, unban, project, data, dms=dms)

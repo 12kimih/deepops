@@ -31,13 +31,14 @@ class Admins(unittest.TestCase):
 class Reserved(unittest.TestCase):
     def test_a_new_person_avoids_every_service_id_uid_and_gid(self):
         """A new UID is also the new person's group's GID: it avoids the service
-        accounts' UIDs and GIDs and their shared groups' GIDs (people_reserved_ids)."""
+        accounts' UIDs and GIDs, their shared groups' GIDs and the cluster groups'
+        (people_reserved_ids)."""
         got = render(
             VARS["_cluster_bot_cfg"]["roster"]["reserved"],
             {"system_accounts": {"svc": {"uid": 22078}, "other": {"uid": 22079, "gid": 22090}},
-             "system_groups": {"metrics": {"gid": 22083}}},
+             "system_groups": {"metrics": {"gid": 22083}}, "directory_groups": [{"name": "lab", "gid": 2005}]},
         )  # fmt: skip
-        self.assertEqual(got, [22078, 22079, 22083, 22090])
+        self.assertEqual(got, [2005, 22078, 22079, 22083, 22090])
 
 
 class Projects(unittest.TestCase):

@@ -6,7 +6,7 @@ requests on the site configuration, which an administrator merges and deploys.
 `people` is the roster module (plugins/filter/people.py: check, roster_add,
 roster_leave): the same editors an administrator's people.py uses, so the bot never
 edits the roster its own way. `settings`: base (branch), roster and accounting (paths
-in the repository), reserved (system account IDs). The roster stays the only source of
+in the repository), reserved (the system accounts' and cluster groups' IDs). The roster stays the only source of
 accounts: the bot proposes, a person reviews, the deploy applies.
 """
 
