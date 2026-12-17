@@ -22,7 +22,9 @@ Settings (AUTH in `config.example/group_vars/all.yml`):
   turns LDAP on.
 - `directory_groups` and `directory_netgroups`: the cluster groups (the Docker socket
   group) and netgroups (administrator sudo) every directory publishes. Members come from
-  the roster. Each collaboration folder of `shared_projects` adds its group to them
+  the roster: by a role, or by a key of each person's own (`where: {lab: a}`, but those in
+  `except`), so a lab's group holds whoever the roster puts in the lab, from their first
+  deploy to the day they leave. Each collaboration folder of `shared_projects` adds its group to them
   (`directory_groups_all`, [shared-space.md](../slurm-cluster/shared-space.md)).
 - The roster's `reserved_logins`: names no person may have, such as the shared space's
   directory under `/home`; the roster check refuses them.
@@ -46,7 +48,7 @@ it to the site's config, then run what it printed.
 |---|---|---|
 | What a person holds | `people.py show <login>` | |
 | Everyone, or who holds something | `people.py list [--role R] [--account A] [--qos Q] [--status S]` | |
-| A new person | `people.py add <login> [--account A] [--name N] [--slack ID]` | `--tags people` |
+| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID]` | `--tags people`, then `directory-password <login>` |
 | A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | `--tags people` |
 | Leaving now | `people.py leave <login>` | `--tags people` |
 | Nothing left of them | `people.py purge <login>` | `--tags people`, then `people-purge.yml` |
@@ -609,13 +611,15 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
   change is in the directory then. Every node it ran on forgets its cached answers at once. Other nodes
   follow within `sssd_client_cache_timeout` (ten minutes), or at once after
   `sss_cache -E`.
-- **A new person has no password until an administrator sets one** on the server:
+- **A new person has no password until an administrator gives them one**, the one step a
+  deploy cannot do for you. The deploy names who still has none. On the directory's server:
 
   ```sh
-  sudo ldappasswd -Y EXTERNAL -H ldapi:/// -S uid=<login>,ou=people,<suffix>
+  sudo directory-password <login>
   ```
 
-  After that, they change it with `passwd` on any node.
+  It sets a random one and shows it once; they change it with `passwd` on any node. The
+  same command helps someone who lost theirs.
 - **Check a node:** `sssctl domain-status cluster` and `sssctl user-checks <login>`.
 - **Restore** into an empty server:
   1. Stop slapd.

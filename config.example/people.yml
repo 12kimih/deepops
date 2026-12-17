@@ -49,7 +49,10 @@ roles:
     requires: admin
 
 # Extra per-person keys this site uses, and which of them every active Slurm user
-# must set.
+# must set. A mapping gives each key the values it may have (nothing: any), so a misspelt
+# one is refused and people.py add asks for it:
+#   attributes: {slack: , lab: [lab-a, lab-b]}
+# with a group of the lab's people in directory_groups (where: {lab: lab-a}).
 attributes: [slack]
 member_keys: [slack]
 

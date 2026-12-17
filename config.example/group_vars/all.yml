@@ -431,6 +431,7 @@
 # people_check validates the roster wherever it is used.
 #people_roster: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/people.yml') | from_yaml | people_check }}"  # example
 #people: "{{ people_roster.people }}"  # example
+#people_attributes: "{{ people_roster.attributes }}"  # example
 # The roster's collaboration folders (roles/shared_space), one group each.
 #shared_projects: "{{ people_roster.projects | default({}) }}"  # example
 # The shared Hugging Face model cache (roles/model_cache_defaults,

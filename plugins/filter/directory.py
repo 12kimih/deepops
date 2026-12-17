@@ -389,7 +389,9 @@ def directory_entries(
             # keys too; no password, and the end time, stop every bind (Grafana's).
             attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "userPassword": []}
             attrs |= {"nsAccountLock": ["true"]} if dirsrv else {"pwdEndTime": [_end_time(1)]}
-        entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED})
+        # Whom the module names while the directory holds no password of theirs (ldap_tree).
+        due = login in active and login not in host_password
+        entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED, "password_due": due})
         entries.append(
             {
                 "dn": _dn(f"cn={login}", "ou=groups", suffix),

@@ -15,7 +15,7 @@ provisioner:
     group_vars:
       all:
         people:
-          alice: {uid: 1001, name: Alice Example, roles: [admin, docker]}
+          alice: {uid: 1001, name: Alice Example, roles: [admin, docker], lab: a}
           bob: {uid: 1002, shell: /bin/sh}
           carol: {uid: 1003, status: left}
           dave: {uid: 1004}
@@ -29,6 +29,8 @@ provisioner:
         molecule_dave_hash: "$$6$$deepopsmolecule$$UXD2W9cxxjSSRPQhrd3qSOfZwRKakR9qp3GIM.dc1Tt32jql8ia0lcj68jRKYqgrL/knSvXIjMLKYaogqiJJ4."
         directory_groups:
           - {name: dockerusers, gid: 4000, members: [alice]}
+          # The people the roster puts in the lab, and carol, who has left, in no group.
+          - {name: lab-a, gid: 4001, where: {lab: a}, members: [carol]}
         directory_netgroups:
           - {name: cluster_admins, users: [alice]}
 scenario:

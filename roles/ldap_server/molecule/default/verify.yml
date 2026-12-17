@@ -51,7 +51,7 @@
 
     - name: Read alice's groups and the admin netgroup
       ansible.builtin.command:
-        argv: [sh, -c, "id -nG alice; getent netgroup cluster_admins"]
+        argv: [sh, -c, "id -nG alice; getent netgroup cluster_admins; getent group lab-a"]
       register: verify_groups
       changed_when: false
 
@@ -90,6 +90,7 @@
           - "'carol:*:1003:1003:carol:/home/carol:/usr/sbin/nologin' in verify_passwd.stdout_lines"
           - "'dockerusers' in verify_groups.stdout_lines[0].split()"
           - "',alice,)' in verify_groups.stdout_lines[1]"
+          - verify_groups.stdout_lines[2] is search('^lab-a:[^:]*:4001:alice$')
           - (verify_left.stdout ~ verify_left.stderr) is search('expired')
         quiet: true
 
@@ -122,6 +123,19 @@
       ansible.builtin.command:
         argv: [ldapwhoami, -x, -ZZ, -H, "ldap://{{ inventory_hostname }}", -D, "uid=dave,ou=people,dc=example,dc=internal", -w, "{{ molecule_dave_password }}"]
       changed_when: false
+
+    # bob joined with no password: the command gives one, shown once, that opens the directory.
+    - name: Give bob his first password and bind with it
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          new=$(directory-password bob | sed -n 's/.*shown only here: //p')
+          [ "${#new}" -eq 16 ]
+          ldapwhoami -x -ZZ -H "ldap://{{ inventory_hostname }}" -D "uid=bob,ou=people,dc=example,dc=internal" -w "$new"
+          ! directory-password nobody-here
+          ! directory-password 'bob,ou=x'
+      changed_when: false
+      no_log: true
 
     - name: Write a PAM service that asks SSSD alone
       ansible.builtin.copy:

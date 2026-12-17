@@ -13,6 +13,8 @@ ldap_server_unit: "{{ 'slapd.service' if ldap_server_openldap else 'dirsrv@' ~ l
 ldap_server_uri: >-
   {{ 'ldapi:///' if ldap_server_openldap
      else 'ldapi://' ~ (ldap_server_dirsrv_socket | replace('/', '%2F')) }}
+# Gives a person a new random password (templates/directory-password.sh.j2).
+ldap_server_password_command: /usr/local/sbin/directory-password
 ldap_server_packages: "{{ ['slapd', 'ldap-utils', 'python3-ldap'] if ldap_server_openldap else ldap_server_dirsrv_packages }}"
 # What absent adopts when the record does not list it: what only this server installs.
 ldap_server_exclusive_packages: "{{ ['slapd'] if ldap_server_openldap else ['389-ds-base'] }}"
@@ -87,6 +89,7 @@ _ldap_server_dirsrv_items:
 # (tasks/refused_passwords.yml removes them when it is not set).
 ldap_server_items: >-
   {{ (_ldap_server_items if ldap_server_openldap else _ldap_server_dirsrv_items)
+     + ['file:' ~ ldap_server_password_command]
      + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])
      + (ldap_server_refused_passwords_packages | map('regex_replace', '^', 'package:') | list
         if ldap_server_refused_passwords | length > 0 and ldap_server_openldap else [])

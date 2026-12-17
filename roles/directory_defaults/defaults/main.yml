@@ -10,13 +10,18 @@
 # controller and ships the numeric GIDs (send_gids), so a node-local group with another
 # GID silently grants whatever group holds that number on the compute node. GIDs are
 # 1000 or more (below is the OS's own range, and NIS drops them from its map), and never
-# a person's own group's (people_gid: their gid, else their UID). Members are active
-# people in the roster.
+# a person's own group's (people_gid: their gid, else their UID). Members are people of
+# the roster, by name, by a role or by a key of their own there (where: every active
+# person whose keys say so, but those in `except`): a new person of the lab is in its group
+# with their entry in the roster, and one who leaves is out of every group.
 #
 #   directory_groups:
 #     - name: "{{ cluster_docker_group_name }}"
 #       gid: "{{ cluster_docker_group_gid }}"
 #       members: "{{ people | people_with_role('docker') }}"
+#     - name: lab-a
+#       gid: 4001
+#       where: {lab: a}
 directory_groups: []
 
 # The Docker socket's group (roles/docker_socket_group).

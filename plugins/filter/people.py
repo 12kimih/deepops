@@ -5,7 +5,7 @@ A roster file declares the roles a site uses and the people:
     roles:                        # role -> {description, requires}
       admin: {description: sudo and job-less SSH to compute nodes}
       docker: {description: Docker daemon socket, requires: admin}
-    attributes: [slack]           # extra per-person keys the site uses
+    attributes: [slack]           # extra per-person keys the site uses ({lab: [a, b]}: with their values)
     member_keys: [slack]          # what every active Slurm user must set
     several_accounts: [admin]     # optional: only these roles may be in several Slurm
                                   # accounts (each association has its own fair share,
@@ -557,7 +557,16 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
             problems.append(f"roles.{role}.requires: unknown role {req}")
         elif req is not None:
             requires[role] = req
-    attributes = set(_names(roster, "attributes", "person keys", problems))
+    values = roster.get("attributes")
+    if isinstance(values, dict):
+        for key, allowed in values.items():
+            if not isinstance(key, str) or not (allowed is None or _strings(allowed)):
+                problems.append(f"attributes.{key}: a list of the values it may have, or nothing for any")
+                values = {**values, key: None}
+        values = attribute_values(values)
+    else:
+        values = attribute_values(_names(roster, "attributes", "person keys", problems))
+    attributes = set(values)
     member_keys = _names(roster, "member_keys", "person keys", problems)
     for key in member_keys:
         if key not in KEYS | attributes:
@@ -603,6 +612,9 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
             continue
         for key in _sorted_keys(set(p) - KEYS - attributes):
             problems.append(f"{where}.{key}: unknown key")
+        for key, allowed in values.items():
+            if allowed is not None and p.get(key) is not None and p[key] not in allowed:
+                problems.append(f"{where}.{key}: {p[key]} is not one of attributes.{key}")
         uid = p.get("uid")
         if not isinstance(uid, int) or isinstance(uid, bool) or uid < uid_min:
             problems.append(f"{where}.uid: must be an integer >= {uid_min}")
@@ -792,6 +804,49 @@ def people_projects_at(projects, place):
     if place not in PROJECT_PLACES:
         raise ValueError(f"people_projects_at: {place!r} is not one of {', '.join(PROJECT_PLACES)}")
     return {n: p for n, p in (projects or {}).items() if (p or {}).get("place", "home") == place}
+
+
+def people_groups(groups, people, attributes=None):
+    """GROUPS (directory_groups) with each one's members worked out, for
+    directory_groups_all: those it names, and where it has a rule (where: {lab: x}) every
+    active person whose own keys say so, but those in `except`. Whoever has left is in none,
+    so a person's entry in the roster is all that is written when they join or leave. A
+    group that names its lab's people by hand was a second list to keep: a new person
+    missed it, and one who had left stopped the deploy (2026-12-17). ATTRIBUTES, the
+    roster's (attribute_values): a value it does not declare is refused, as a misspelt one
+    would empty the group."""
+    people, active = people or {}, _active(people)
+    declared = attribute_values(attributes)
+    out, problems = [], []
+    for g in groups or []:
+        where, out_of_it = g.get("where") or {}, list(g.get("except") or [])
+        if not isinstance(where, dict) or (out_of_it and not where):
+            problems.append(f"group {g.get('name')}: where is {{person key: value}}, and except goes with it")
+            continue
+        for key, value in where.items():
+            if declared.get(key) is not None and value not in declared[key]:
+                problems.append(f"group {g.get('name')}: where: {key} {value} is not declared in the roster")
+        for login in sorted(set(out_of_it) - set(people)):
+            problems.append(f"group {g.get('name')}: except: {login} is not in the roster")
+        named = [n for n in g.get("members") or [] if n not in people or n in active]
+        held = [
+            n for n, p in sorted(active.items())
+            if where and n not in {*named, *out_of_it} and all(p.get(k) == v for k, v in where.items())
+        ]  # fmt: skip
+        out.append({**{k: v for k, v in g.items() if k not in ("where", "except")}, "members": named + held})
+    if problems:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError("directory_groups: " + "; ".join(problems))
+    return out
+
+
+def attribute_values(attributes):
+    """{key: the values it may have, or None for any} of a roster's `attributes`: a list of
+    keys, or a mapping of each to its values (lab: [a, b]; nothing: any)."""
+    if isinstance(attributes, dict):
+        return {k: list(v) if v else None for k, v in attributes.items()}
+    return dict.fromkeys(attributes or [])
 
 
 def people_project_groups(projects):
@@ -1142,13 +1197,17 @@ class NewProject(NamedTuple):
     read_gid: int
 
 
-def roster_add(text, login, account=None, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN):
+def roster_add(
+    text, login, account=None, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN, own=None
+):
     """TEXT (a roster file) with LOGIN added in ACCOUNT, and the UID given: the next after
     the roster's, never one taken_ids holds (a UID, a person's or a project's GID, one in
     RESERVED: system account IDs), so it is free as a UID and as a GID: the new person's
     group has their UID (no gid written). ACCOUNT may be left out, or be one of them, where
     the roster's member_accounts give every member theirs. ACCOUNTS, when given, the
-    declared Slurm accounts. The person goes beside their neighbours and every other line
+    declared Slurm accounts. OWN is {key: value} of the roster's attributes (their lab); one
+    whose values the roster declares is needed, as what follows from it (a group, a bill)
+    would be missing without a word. The person goes beside their neighbours and every other line
     and comment stays. An Added; EditError unless the result passes check()."""
     from ruamel.yaml.comments import CommentedMap
 
@@ -1161,6 +1220,11 @@ def roster_add(text, login, account=None, name=None, slack=None, reserved=(), ac
     roster = doc["people"]
     if login in roster:
         raise EditError(f"{login} is already in the roster")
+    own, values = dict(own or {}), attribute_values(doc.get("attributes"))
+    for key in sorted(set(own) - set(values)):
+        raise EditError(f"{key} is no key of this roster's people (attributes)")
+    for key in [k for k, allowed in values.items() if allowed and k not in own]:
+        raise EditError(f"{key} is needed, one of: {', '.join(values[key])}")
     uids = {p["uid"] for p in roster.values() if p and isinstance(p.get("uid"), int)}
     taken = taken_ids(doc, reserved)
     uid = max(uids | {uid_min - 1}) + 1
@@ -1171,6 +1235,7 @@ def roster_add(text, login, account=None, name=None, slack=None, reserved=(), ac
         entry["name"] = name
     if slack:
         entry["slack"] = slack
+    entry.update(own)
     if account is not None and account not in shared:
         entry["accounts"] = CommentedMap({account: CommentedMap()})
         entry["accounts"][account].fa.set_flow_style()
@@ -2072,6 +2137,7 @@ class FilterModule:
             "people_slice_limits": people_slice_limits,
             "people_check": people_check,
             "people_project_groups": people_project_groups,
+            "people_groups": people_groups,
             "people_projects_at": people_projects_at,
             "people_login_expires": people_login_expires,
             "people_shadow_day": people_shadow_day,

@@ -41,3 +41,22 @@
       The directory has accounts the roster does not list: {{ ldap_server_sync.undeclared | join(', ') }}.
       Add each to people.yml (status: left if they are gone); none was changed.
     quiet: true
+
+- name: Install the command that gives a person a new password
+  ansible.builtin.template:
+    src: directory-password.sh.j2
+    dest: "{{ ldap_server_password_command }}"
+    owner: root
+    group: root
+    mode: "0750"
+
+# Their account, home and limits are ready, and no one can know a password for them but
+# whoever hands it over: the one step of a new person that is no deploy's.
+- name: Name who has no password yet
+  warn:
+    msg: >-
+      No password in the directory yet: {{ _logins | join(', ') }}. Give each a first one, shown
+      once, on this host: sudo {{ ldap_server_password_command | basename }} {{ _logins | first }}
+  vars:
+    _logins: "{{ ldap_server_sync.no_password | map('regex_replace', '^uid=([^,]+),.*', '\\1') | list }}"
+  when: _logins | length > 0

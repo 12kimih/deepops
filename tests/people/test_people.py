@@ -1257,5 +1257,67 @@ class ShadowDay(unittest.TestCase):
         self.assertEqual(people.people_shadow_day(people.people_login_expires({"status": "left"}, 30)), 1)
 
 
+class Groups(unittest.TestCase):
+    """A lab's group comes from the roster's lab alone (2026-12-17)."""
+
+    PEOPLE = {
+        "ann": {"uid": 2001, "lab": "a"},
+        "bob": {"uid": 2002, "lab": "a", "status": "left"},
+        "cat": {"uid": 2003, "lab": "a"},
+        "dan": {"uid": 2004, "lab": "b"},
+    }
+
+    def members(self, attributes=None, **group):
+        [got] = people.people_groups([{"name": "g", "gid": 4000, **group}], self.PEOPLE, attributes)
+        self.assertEqual(set(got), {"name", "gid", "members"})
+        return got["members"]
+
+    def test_a_rule_gives_the_group_its_people(self):
+        self.assertEqual(self.members(where={"lab": "a"}), ["ann", "cat"])
+        self.assertEqual(self.members(where={"lab": "a"}, **{"except": ["cat", "bob"]}), ["ann"])
+        self.assertEqual(self.members(where={"lab": "a"}, members=["dan"]), ["dan", "ann", "cat"])
+
+    def test_who_left_is_in_none(self):
+        self.assertEqual(self.members(members=["bob", "dan"]), ["dan"])
+        self.assertEqual(
+            self.members(members=["ghost"]), ["ghost"], "the directory refuses one the roster lacks"
+        )
+
+    def test_a_misspelt_rule_is_refused(self):
+        from ansible.errors import AnsibleFilterError
+
+        for group, attributes in (
+            ({"where": {"lab": "x"}}, {"lab": ["a", "b"]}),
+            ({"where": {"lab": "a"}, "except": ["ghost"]}, None),
+            ({"except": ["ann"]}, None),
+            ({"where": "a"}, None),
+        ):
+            with self.subTest(group), self.assertRaises(AnsibleFilterError):
+                self.members(attributes, **group)
+
+    def test_the_roster_holds_a_key_to_its_values(self):
+        roster = {
+            "attributes": {"lab": ["a"], "slack": None},
+            "people": {"ann": {"uid": 2001, "lab": "a", "slack": "U1"}},
+        }
+        self.assertEqual(people.check(roster), [])
+        roster["people"]["ann"]["lab"] = "b"
+        self.assertIn("people.ann.lab: b is not one of attributes.lab", people.check(roster))
+        roster["attributes"] = {"lab": "a"}
+        self.assertIn("attributes.lab: a list", people.check(roster)[0])
+
+    def test_a_new_person_is_given_their_lab(self):
+        text = "attributes: {lab: [a, b]}\nmember_accounts: {cpu: {}}\npeople:\n  ann: {uid: 2001, lab: a}\n"
+        added = yaml.safe_load(people.roster_add(text, "bea", own={"lab": "b"}).text)["people"]["bea"]
+        self.assertEqual(added, {"uid": 2002, "lab": "b"})
+        for own, why in (
+            (None, "lab is needed, one of: a, b"),
+            ({"lab": "c"}, "not one of"),
+            ({"lab": "a", "x": "y"}, "no key"),
+        ):
+            with self.subTest(own), self.assertRaisesRegex(people.EditError, why):
+                people.roster_add(text, "bea", own=own)
+
+
 if __name__ == "__main__":
     unittest.main()

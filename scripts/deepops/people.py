@@ -60,6 +60,7 @@ What neither can say (a shared primary group, the OS's groups, a home outside
 writes no hash. The draft is a start to review, never a config.
 """
 
+import argparse
 import datetime
 import importlib.util
 import os
@@ -260,11 +261,15 @@ def cmd_add(args):
     spec = accounting(path.parent)
     declared = None if spec is None else (spec.get("accounts") or {})
     done = edit(path, lambda t: people.roster_add(t, args.login, args.account, args.name, args.slack,
-                                                   reserved_ids(path.parent), declared))  # fmt: skip
+                                                   reserved_ids(path.parent), declared, own=dict(args.set)))  # fmt: skip
     if done is None:
         return 1
     what = f"account {args.account}" if args.account else "the members' accounts"
-    return edited(path, done, f"added {args.login} (uid {done.uid}, {what})", ["people"])
+    status = edited(path, done, f"added {args.login} (uid {done.uid}, {what})", ["people"])
+    if site_settings(path.parent, "directory_service") == "ldap":
+        print("Then their first password, shown once, on the directory's server:")
+        print(f"  sudo directory-password {args.login}")
+    return status
 
 
 def cmd_leave(args):
@@ -469,6 +474,14 @@ def default_files():
     return [p for p in (ROOT / "config.example" / "people.yml", CONFIG / "people.yml") if p.is_file()]
 
 
+def key_value(text):
+    """An argument KEY=VALUE."""
+    key, eq, value = text.partition("=")
+    if not (key and eq and value):
+        raise argparse.ArgumentTypeError(f"{text!r} is not KEY=VALUE")
+    return key, value
+
+
 def day(value):
     """An argument that is a day, YYYY-MM-DD."""
     try:
@@ -508,6 +521,8 @@ def build_parser():
     )
     p.add_argument("--name", help="their full name (the account's comment)")
     p.add_argument("--slack", help="their Slack member ID, where the roster's member_keys ask for it")
+    p.add_argument("--set", action="append", default=[], type=key_value, metavar="KEY=VALUE",
+                   help="a key of the roster's attributes (--set lab=a); needed where it declares the values")  # fmt: skip
 
     p = command("leave", "set a last day (--on), take it back (--cancel), or leave now", cmd_leave)
     how = p.add_mutually_exclusive_group()
