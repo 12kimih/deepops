@@ -1196,7 +1196,7 @@ def context(log, rules_path=None, now=None):
     """The Context of a run: the places the disk report no longer shows, from Prometheus
     as the report reads it (cluster_tools.rules' prometheus_url). Without it, LOG says so
     and no place is taken out."""
-    from cluster_tools import disk_report, prometheus, rules
+    from cluster_tools import disk_report, prometheus, rules, site
 
     try:
         cfg = rules.load_config(rules_path or rules.PATH)
@@ -1207,7 +1207,10 @@ def context(log, rules_path=None, now=None):
         log(f"the disk report's places are not known ({rules.reason(e)}): none is taken out")
         return Context()
     threshold = (cfg.get("gpu_idle") or {}).get("idle_util_threshold")
-    if prom is None or threshold is None:
+    if site.info().get("status_site"):  # of every source, which the report alone reads
+        log("the GPU messages are a site's (cluster_status_sources): they keep their lists")
+        threshold = None
+    elif prom is None or threshold is None:
         log("the GPU-hours are not known (no Prometheus or GPU rule): the GPU messages keep their lists")
 
     def hours(start, end):

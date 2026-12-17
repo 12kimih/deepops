@@ -20,3 +20,13 @@ cluster_info:
 # How many people each status message's top list names (the GPU messages', the disk
 # report's: cluster_tools.cards.top), published as status_top with the site facts.
 cluster_status_top: 10
+# A site of several clusters or servers, each with its own Prometheus: the status messages
+# are of them all, each one's figures in the thread (cluster_tools.site_usage), and
+# status_site says so with the site facts. Each source: name and url; for a share of
+# another site's, also token (that site's prometheus_reader_token), match (label matchers
+# of its share, account=~"..." ) and qos (its QoS names to this site's). Empty: this
+# cluster's Prometheus alone.
+cluster_status_sources: []
+# The filesystems of each source's servers the site's storage message shows: a regex of
+# mount points.
+cluster_status_disk_mounts: "/"

@@ -1,0 +1,211 @@
+"""site_usage: the status messages of a site whose clusters each keep their own Prometheus
+(usage_report's sources: several standalone Slurm clusters, or another cluster's share of
+a team), the whole site in the message and each source in its thread.
+
+    sources = load(cfg_sources, path)               -> [Source], checked
+    rows = hours(sources, threshold, start, end)    -> usage_report.collect_hours rows of
+                                                       every source, each with its source
+    held = gpus_now(sources)                         -> {source: {held, configured, util}}
+    disks = collect_disks(sources, mounts)           -> [{source, mount, kind, size, used}]
+
+A source is a Prometheus by its URL, with a bearer token where it asks for one (another
+cluster's, behind its web gateway), a label match that takes that cluster's share (a
+team's accounts) and a QoS rename into this site's (high_t1 -> high). A source with a
+match is a share of a cluster that is not this site's: its GPU-hours count, its GPUs
+and disks do not. A source that does not answer is said in the message, and the rest is
+shown. Reads Prometheus and changes nothing. Python 3.9 or newer, standard library only.
+"""
+
+import re
+from collections import namedtuple
+
+from . import cards, dates, rich
+from .config import ConfigError
+from .prometheus import Prometheus
+from .render import size
+from .slack import table
+
+Source = namedtuple("Source", "name url token match qos")
+SOURCE_KEYS = {"name": str, "url": str, "token": str, "match": str, "qos": dict}
+# A label match as PromQL writes one inside braces: account=~"t1|t1[0-9]+", user!="root".
+MATCH = re.compile(r'^\s*(?:[a-zA-Z_]\w*\s*(?:=|!=|=~|!~)\s*"(?:[^"\\]|\\.)*"\s*(?:,\s*|$))*$')
+# What a mount that holds data is on, by the disk's own flag (node_disk_info rotational).
+KINDS = {"0": "SSD", "1": "HDD"}
+OTHER_KIND = "기타"
+# The partition a filesystem is on, to its disk: nvme0n1p1 -> nvme0n1, sda1 -> sda.
+PARTITION = re.compile(
+    r"^(?:.*/)?((?:nvme\d+n\d+|mmcblk\d+|md\d+|nbd\d+|loop\d+)(?=p\d+$)|(?:[shv]d|xvd)[a-z]+(?=\d+$)|[^/]+$)"
+)
+# The filesystems that hold nobody's data.
+PSEUDO = "tmpfs|devtmpfs|overlay|squashfs|vfat|efivarfs|ramfs|nsfs|fuse.*"
+
+
+def load(entries, path):
+    """ENTRIES (the config's sources) as [Source]; ConfigError naming what is wrong."""
+    out = []
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict) or not isinstance(e.get("name"), str) or not isinstance(e.get("url"), str):
+            raise ConfigError(f"{path}: sources[{i}] needs a name and a url")
+        bad = [k for k, v in e.items() if k not in SOURCE_KEYS or not isinstance(v, SOURCE_KEYS[k])]
+        if bad:
+            raise ConfigError(f"{path}: sources[{i}] ({e['name']}): {', '.join(sorted(bad))}: not "
+                              f"{', '.join(SOURCE_KEYS)} of their types")  # fmt: skip
+        if not MATCH.match(e.get("match", "")):
+            raise ConfigError(f'{path}: sources[{i}] ({e["name"]}): match is label matchers, account=~"t1.*"')
+        qos = e.get("qos", {})
+        if not all(isinstance(v, str) for v in qos.values()):
+            raise ConfigError(f"{path}: sources[{i}] ({e['name']}): qos maps a QoS to this site's name")
+        out.append(Source(e["name"], e["url"], e.get("token", ""), e.get("match", "").strip(), qos))
+    if len({s.name for s in out}) != len(out):
+        raise ConfigError(f"{path}: sources: each name once")
+    return out
+
+
+def client(source, timeout=None):
+    """The Prometheus client of SOURCE."""
+    kw = {"timeout": timeout} if timeout else {}
+    return Prometheus(source.url, token=source.token, **kw)
+
+
+def own(sources):
+    """The sources that are this site's own clusters (no match): their GPUs and disks are
+    the site's."""
+    return [s for s in sources if not s.match]
+
+
+def hours(sources, threshold, start, end, collect, failures, timeout=None):
+    """COLLECT (usage_report.collect_hours) of every source from START to END, each row
+    with its source and its QoS renamed (Source.qos); a source that does not answer is
+    named in FAILURES and left out."""
+    rows = []
+    for s in sources:
+        try:
+            got = collect(client(s, timeout), threshold, start, end, match=s.match)
+        except (RuntimeError, OSError, ValueError) as e:
+            failures.append(f"{s.name}: {e}")
+            continue
+        rows += [{**r, "qos": s.qos.get(r["qos"], r["qos"]), "source": s.name} for r in got]
+    return rows
+
+
+def of(rows, source):
+    """ROWS of SOURCE alone."""
+    return [r for r in rows if r.get("source") == source]
+
+
+def gpus_now(sources, failures):
+    """{source: {held, configured, util}}: the GPUs its jobs hold now, its GPUs (none for
+    a share of another cluster) and its held GPUs' mean utilisation (None without one)."""
+    out = {}
+    for s in sources:
+        sel = f"{{{s.match}}}" if s.match else ""
+        try:
+            prom = client(s)
+            held = prom.query(f"count(max by (node, gpu) (slurm_gpu_allocated{sel}))")
+            util = prom.query(f"avg(job_device:dcgm_gpu_util_ratio:max{sel})")
+            conf = [] if s.match else prom.query("sum(slurm_gpu_configured)")
+        except (RuntimeError, OSError, ValueError) as e:
+            failures.append(f"{s.name}: {e}")
+            continue
+        out[s.name] = {
+            "held": int(float(held[0]["value"][1])) if held else 0,
+            "configured": int(float(conf[0]["value"][1])) if conf else None,
+            "util": float(util[0]["value"][1]) if util else None,
+        }
+    return out
+
+
+def disk_of(device):
+    """The disk DEVICE (a filesystem's, /dev/nvme0n1p1) is on: nvme0n1."""
+    m = PARTITION.match(device)
+    return m.group(1) if m else device
+
+
+def collect_disks(sources, mounts, failures):
+    """[{source, mount, kind, size, used}] of every own source's filesystems whose mount
+    point MOUNTS (a regex) matches, one row a device (the first mount point by name: a
+    bind mount of the same is not counted twice); kind SSD or HDD by the disk's flag."""
+    rows = []
+    sel = f'{{mountpoint=~"{mounts}", fstype!~"{PSEUDO}"}}'
+    for s in own(sources):
+        try:
+            prom = client(s)
+            sizes = prom.query(f"max by (device, mountpoint) (node_filesystem_size_bytes{sel})")
+            avail = prom.query(f"max by (device, mountpoint) (node_filesystem_avail_bytes{sel})")
+            disks = prom.query("max by (device, rotational) (node_disk_info)")
+        except (RuntimeError, OSError, ValueError) as e:
+            failures.append(f"{s.name}: {e}")
+            continue
+        kind = {
+            d["metric"].get("device"): KINDS.get(d["metric"].get("rotational"), OTHER_KIND) for d in disks
+        }
+        free = {(r["metric"]["device"], r["metric"]["mountpoint"]): float(r["value"][1]) for r in avail}
+        seen = set()
+        for r in sorted(sizes, key=lambda r: r["metric"]["mountpoint"]):
+            device, mount = r["metric"]["device"], r["metric"]["mountpoint"]
+            if device in seen:
+                continue
+            seen.add(device)
+            total = float(r["value"][1])
+            rows.append({"source": s.name, "mount": mount, "kind": kind.get(disk_of(device), OTHER_KIND),
+                         "size": total, "used": total - free.get((device, mount), total)})  # fmt: skip
+    return rows
+
+
+def share(used, total):
+    return f"{used / total:.0%}" if total else "-"
+
+
+def kind_facts(disks):
+    """The facts of the disks' totals by kind (SSD, HDD, then any other), each its use of
+    its size."""
+    facts = []
+    for k in [*KINDS.values(), OTHER_KIND]:
+        mine = [d for d in disks if d["kind"] == k]
+        if mine:
+            used, total = sum(d["used"] for d in mine), sum(d["size"] for d in mine)
+            facts.append((k, f"{size(used)} / {size(total)} ({share(used, total)})", ""))
+    return facts
+
+
+DISK_HEADER = ("서버", "마운트", "종류", "사용량", "크기", "사용률")
+# The thread's table of every server's every mount.
+MOUNTS_TITLE = cards.TITLES["per_mount"]
+
+
+def disk_message(now, disks, note=""):
+    """(card, thread) of the site's storage status: the card the totals of every own
+    source's disks by kind (SSD, HDD), NOTE (the sources that did not answer) under them;
+    the thread each server's every mount."""
+    stamp = dates.day(now)
+    facts = kind_facts(disks)
+    text = f"{cards.status_title('disk')} {stamp}: " + (
+        ", ".join(f"{k} {v}" for k, v, _ in facts) or "스토리지 수치 없음"
+    )
+    blocks = [cards.status("disk", stamp)]
+    if facts:
+        blocks.append(cards.facts(facts))
+    blocks.append(cards.note(" ".join(n for n in ("서버별, 마운트별 사용량: 스레드.", note) if n)))
+    body = [
+        (d["source"], d["mount"], d["kind"], size(d["used"]), size(d["size"]), share(d["used"], d["size"]))
+        for d in sorted(disks, key=lambda d: (d["source"], d["mount"]))
+    ]
+    thread = [(f"{MOUNTS_TITLE} {stamp}", cards.part(MOUNTS_TITLE, table(DISK_HEADER, body)))] if body else []
+    return (text, blocks), thread
+
+
+def source_page(name, rows, now_figures, usage_parts, hours_text, idle_share):
+    """One source's page in a GPU message's thread: its name, its GPUs held now (where
+    NOW_FIGURES has it), its hours held and idle, then usage_parts of its ROWS."""
+    held = sum(r["held"] for r in rows)
+    idle = sum(r["idle"] for r in rows)
+    facts = []
+    if now_figures:
+        conf = now_figures["configured"]
+        facts.append(
+            ("GPU 할당", f"{now_figures['held']}/{conf}장" if conf else f"{now_figures['held']}장", "")
+        )
+    facts += [("GPU 할당 시간", hours_text(held), ""),
+              ("GPU 유휴 시간", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", "")]  # fmt: skip
+    blocks = [*rich.blocks(f"**{name}**"), cards.facts(facts), *usage_parts(rows)]
+    return f"{name}: GPU {hours_text(held)}", blocks

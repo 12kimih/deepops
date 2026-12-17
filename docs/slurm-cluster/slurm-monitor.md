@@ -851,6 +851,21 @@ On the first of every month (`slurm_usage_report_monthly_schedule`) it posts the
 before ("월간 GPU 사용 현황 2026-11") the same way, from Prometheus (its retention must
 hold the month); `--monthly` keeps no state, and `--dry-run` or `--to` previews it.
 
+A site of several clusters or standalone servers, each with its own Prometheus, reports
+them together: `cluster_status_sources` lists each source (`name`, `url`), and for a share
+of another site's Prometheus also its `token` (that site's `prometheus_reader_token`,
+vaulted), `match` (label matchers of the share, such as a team's accounts) and `qos` (its
+QoS names to this site's). The hourly, weekly and monthly GPU messages then carry the
+GPU-hours of every source summed (the top list, and the hours by GPU type and QoS), the
+GPUs held now of the site's own sources, and each source's figures in the thread; the
+daily storage message carries the used and total space of each kind of disk (SSD or HDD,
+by the disk's rotational flag) over every own server's filesystems whose mount point
+`cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once, with a
+table of every server's every mount in the thread. A source that does not answer is
+named in the message and stops no other. The status channel then shows only these site
+messages; restyle leaves their lists as the report drew them, and `--at` draws no earlier
+day again.
+
 Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("스토리지
 사용 현황"), one message a day kept as `disk-day <date>` (a second run that day draws it
 again in place),

@@ -107,6 +107,7 @@ from . import (
     rich,
     rules,
     scratch_space,
+    site_usage,
     ssh_rate,
     usage_bill,
 )
@@ -344,24 +345,29 @@ def util_at_most(threshold):
 
 # Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
 # allocation series: the recording rule carries it only since 2026-12-17, and an earlier
-# window (a restyled message) is read the same way.
-HELD_UTIL = (
-    "(job_device:dcgm_gpu_util_ratio:max"
-    " * on (job_id) group_left (qos) max by (job_id, qos) (slurm_gpu_allocated))"
-)
+# window (a restyled message) is read the same way. MATCH (label matchers) takes a share
+# of them: a team's accounts on another cluster (cluster_tools.site_usage).
+def held_util(match=""):
+    sel = f"{{{match}}}" if match else ""
+    return (
+        f"(job_device:dcgm_gpu_util_ratio:max{sel}"
+        f" * on (job_id) group_left (qos) max by (job_id, qos) (slurm_gpu_allocated{sel}))"
+    )
+
+
 # What the hours are kept by: the person, the GPU's type and the job's QoS.
 HOURS_BY = ("user", "gpu_type", "qos")
 
 
-def collect_hours(prom, threshold, start, end):
+def collect_hours(prom, threshold, start, end, match=""):
     """[{user, gpu_type, qos, held, idle}] in GPU-hours from START to END (Unix times):
     each minute a job held a GPU, and each such minute its utilisation was at or under
     THRESHOLD percent, the most held first. Every GPU status message's hours are this one
     measure: the day message's (today so far), the day's summary's, the week's and the
-    month's; per_person() and kinds() sum them each way."""
+    month's; per_person() and kinds() sum them each way. MATCH: held_util's."""
     minutes = max(round((end - start) / 60), 1)
-    held_expr = f"{HELD_UTIL}[{minutes}m:1m]"
-    idle_expr = f"({HELD_UTIL} <= {threshold / 100:g})[{minutes}m:1m]"
+    held_expr = f"{held_util(match)}[{minutes}m:1m]"
+    idle_expr = f"({held_util(match)} <= {threshold / 100:g})[{minutes}m:1m]"
     rows = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
     by = ", ".join(HOURS_BY)
     for field, expr in (("held", held_expr), ("idle", idle_expr)):
@@ -925,13 +931,19 @@ CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_m
                    "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
                    "idle_cancel": "report", "scratch_removed": {}, "bill": {},
-                   "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off"}  # fmt: skip
+                   "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off",
+                   "sources": [], "disk_mounts": "/"}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str,
-                   "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str}  # fmt: skip
+                   "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
+                   "sources": list, "disk_mounts": str}  # fmt: skip
+# No sources: the status messages are this cluster's alone (its Prometheus, prometheus_url).
+# With them (a site of several clusters: cluster_tools.site_usage) the GPU messages and the
+# storage message are the site's, each source in their thread; disk_mounts, a regex of
+# mount points, the filesystems the storage message shows of them.
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
@@ -991,6 +1003,11 @@ def load_config(path):
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
     cfg["bill"] = usage_bill.check(cfg["bill"], path)
+    cfg["sources"] = site_usage.load(cfg["sources"], path)
+    try:
+        re.compile(cfg["disk_mounts"])
+    except re.error as e:
+        raise ConfigError(f"{path}: disk_mounts is a regex of mount points: {e}") from None
     removed = cfg["scratch_removed"]
     if removed and not (
         all(isinstance(removed.get(k), str) for k in ("record", "key", "user", "known_hosts"))
@@ -1005,7 +1022,8 @@ def load_config(path):
 
 def load_state(path):
     """What earlier runs recorded, {"idle": {job: {since, seen}}, "users": {...}, "day":
-    the day message's (record_day: date, samples, kept)}. A missing or damaged file, or
+    the day message's (record_day: date, samples, kept), "site_day": the site's
+    (record_site_day: date, kept)}. A missing or damaged file, or
     a damaged entry, is a fresh start for what it held; a file written before 2026-12-14
     also holds "told" (whom the idle notice reached) and each record's notified, read by
     nothing now."""
@@ -1022,8 +1040,12 @@ def load_state(path):
     day = state.get("day")
     whole = (isinstance(day, dict) and isinstance(day.get("date"), str)
              and isinstance(day.get("samples"), list) and isinstance(day.get("kept"), (dict, type(None))))  # fmt: skip
+    site_day = state.get("site_day")
+    site_whole = (isinstance(site_day, dict) and isinstance(site_day.get("date"), str)
+                  and isinstance(site_day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
         "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
+        "site_day": {k: site_day[k] for k in ("date", "kept")} if site_whole else {},
         "io_recorded": {k: v for k, v in recorded.items() if notices.told_at(recorded, k) is not None},
         "idle": {
             k: v
@@ -1076,6 +1098,8 @@ def report_once():
     if args.at is not None and not args.disk:
         ap.error("--at goes with --disk")
     cfg = load_config(args.config)
+    if args.at is not None and cfg["sources"]:
+        ap.error("--at draws a day again from this cluster's Prometheus; a site's (sources) is drawn now")
     if args.force and not args.bill:
         ap.error("--force goes with --bill")
     if args.bill and (args.to or args.at is not None):
@@ -1121,7 +1145,8 @@ def report_once():
         idle=analyze(report["jobs"], gpu, window, cfg["idle_util_threshold"]),
     )
     # Today's GPU-hours so far, for the day message (a preview's too); none without one.
-    report["hours"] = day_hours(cfg, dates.day(now), now) if posts or args.to else None
+    site = bool(cfg["sources"])  # the status messages are the site's (record_site_day)
+    report["hours"] = day_hours(cfg, dates.day(now), now) if (posts or args.to) and not site else None
     # While every job idle now has its clock in the state, nothing more is asked.
     new = any(now - state["idle"].get(j["id"], {}).get("seen", 0) > window for j in report["idle"])
     reach = idle_reach(cfg) if new else window
@@ -1130,7 +1155,14 @@ def report_once():
     hot = io_recent(cfg, now - 3600)
     if preview:  # a preview notifies, cancels and records nothing
         channel = preview_channel(slack, args.to) or cfg["channel"]
-        if channel:
+        if channel and site:
+            missing = []
+            rows = site_hours(cfg, *day_window(dates.day(now), now), missing)
+            figures = site_usage.gpus_now(cfg["sources"], missing)
+            post_thread(
+                slack, channel, site_card(rows, figures, missing, now), site_thread(cfg, rows, figures)
+            )
+        elif channel:
             ts = slack.post(channel, *status_card(report, cfg), cls="report")
             for text, blocks in hour_record(report, cfg, hot=hot):
                 slack.post(channel, text, blocks, thread_ts=ts)
@@ -1145,7 +1177,12 @@ def report_once():
     try:
         cancelled = act(report, cfg, slack, state["users"], now, failures)
         cancelled += rule_cancelled(cfg, state["io_recorded"])
-        if posts:
+        if posts and site:
+            try:
+                record_site_day(slack, cfg, state, now)
+            except (RuntimeError, OSError) as e:
+                failures.append(f"the site's day message: {e}")
+        elif posts:
             record_day(slack, cfg, state, report, cancelled, hot, failures)
     finally:
         write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
@@ -1251,13 +1288,18 @@ def weekly(cfg, args):
     so it never races the hourly report's."""
     slack = client(cfg, args)
     now = time.time()
-    rows = collect_week(Prometheus(cfg["prometheus_url"]), cfg["idle_util_threshold"])
+    missing = []
+    if cfg["sources"]:
+        rows = site_hours(cfg, now - WEEK_DAYS * 86400, now, missing, PERIOD_TIMEOUT)
+    else:
+        rows = collect_week(
+            Prometheus(cfg["prometheus_url"], timeout=PERIOD_TIMEOUT), cfg["idle_util_threshold"]
+        )
     path, state = side_state(cfg, "weekly.json")
     weeks = state.get("weeks", {})
     preview = args.dry_run or bool(args.to)
-    text, blocks = render_week(rows, cfg["idle_util_threshold"])
     if cfg["channel"] or args.to:
-        to_channel(slack, args.to, cfg["channel"], text, blocks, cls="report")
+        post_period(slack, cfg, args, render_week(rows, cfg["idle_util_threshold"], now=now), rows, missing)
     remember_week(weeks, per_person(rows), now)
     heavy = repeaters(weeks, cfg)
     if heavy and (cfg["admin_channel"] or args.to):
@@ -1275,9 +1317,34 @@ def monthly(cfg, args):
     """The last calendar month's GPU status message (render_month), posted on the first of
     the next. Touches no job and keeps no state: a run again posts the month again."""
     start, end = last_month()
-    rows = collect_hours(Prometheus(cfg["prometheus_url"]), cfg["idle_util_threshold"], start, end)
-    to_channel(client(cfg, args), args.to, cfg["channel"], *render_month(rows, cfg["idle_util_threshold"], start),
-               cls="report")  # fmt: skip
+    missing = []
+    if cfg["sources"]:
+        rows = site_hours(cfg, start, end, missing, PERIOD_TIMEOUT)
+    else:
+        prom = Prometheus(cfg["prometheus_url"], timeout=PERIOD_TIMEOUT)
+        rows = collect_hours(prom, cfg["idle_util_threshold"], start, end)
+    post_period(
+        client(cfg, args), cfg, args, render_month(rows, cfg["idle_util_threshold"], start), rows, missing
+    )
+
+
+# How long a week's or a month's query may take: a month of minutes, joined.
+PERIOD_TIMEOUT = 120
+
+
+def post_period(slack, cfg, args, card, rows, missing):
+    """Post a week's or a month's CARD (text, blocks) to --to, else the status channel; in
+    a site with each source's page in its thread, and the sources that did not answer
+    named."""
+    channel = preview_channel(slack, args.to) or cfg["channel"]
+    if not cfg["sources"]:
+        slack.post(channel, *card, cls="report")
+        return
+    text, blocks = card
+    note = missing_note(missing)
+    post_thread(
+        slack, channel, (text, blocks + [cards.note(note)] if note else blocks), site_thread(cfg, rows)
+    )
 
 
 def side_state(cfg, name):
@@ -1333,14 +1400,19 @@ def disk(cfg, args):
     # on their record, which no quota counted (or a card that fails) may hold back.
     if made(cfg) and not again:  # the scratch cleanup's notices are of now, not of that day
         failures += purge_notices(cfg, slack, cache, state, now, preview)
-    if data is None:
+    if cfg["sources"]:  # a site's: every own source's disks, each server's in the thread
+        missing = []
+        disks = site_usage.collect_disks(cfg["sources"], cfg["disk_mounts"], missing)
+        card, thread = site_usage.disk_message(now, disks, missing_note(missing))
+    elif data is None:
         print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
         if not quiet:
             write_disk_state(path, cache, state)
         if failures:
             raise RuntimeError("; ".join(failures))
         return
-    card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
+    else:
+        card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
     stamp = dates.day(now)
     if preview:
         post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
@@ -1978,6 +2050,81 @@ def purge_notices(cfg, slack, cache, state, now, preview):
         except OSError as e:
             failures.append(f"writing the record of the scratch cleanup notices: {e}")
     return failures
+
+
+def site_hours(cfg, start, end, missing, timeout=None):
+    """collect_hours from START to END of every source (cluster_tools.site_usage.hours),
+    each row with its source; a source that does not answer named in MISSING."""
+    return site_usage.hours(
+        cfg["sources"], cfg["idle_util_threshold"], start, end, collect_hours, missing, timeout
+    )
+
+
+def site_thread(cfg, rows, now_figures=None):
+    """The pages of a site message's thread: each source's (site_usage.source_page)."""
+    return [site_usage.source_page(s.name, site_usage.of(rows, s.name), (now_figures or {}).get(s.name),
+                                   usage_parts, hours_text, idle_share)
+            for s in cfg["sources"]]  # fmt: skip
+
+
+def missing_note(missing):
+    """The small print naming the sources that did not answer, "" for none."""
+    names = sorted({m.split(":", 1)[0] for m in missing})
+    return f"응답 없음: {', '.join(names)}." if names else ""
+
+
+def site_card(rows, now_figures, missing, now):
+    """The site's day message while its day runs (text, blocks): the GPUs its own clusters'
+    jobs hold now of all theirs (site_usage.own), the day's GPU-hours so far of every
+    source (usage_parts), and where each source's are (the thread)."""
+    own = [v for v in now_figures.values() if v["configured"]]
+    held, total = sum(v["held"] for v in own), sum(v["configured"] for v in own)
+    stamp = dates.minute(now)
+    alloc = f"{held}/{total}장 ({100 * held / total:.0f}%)" if total else "알 수 없음"
+    utils = [v["util"] for v in own if v["util"] is not None]
+    util = f"{100 * sum(utils) / len(utils):.0f}%" if utils else "알 수 없음"
+    text = f"{DAY_TITLE} {stamp}: GPU {alloc} 할당, 평균 GPU 사용률 {util}"
+    blocks = [
+        cards.status("usage", f"{stamp} 기준"),
+        cards.facts([("GPU 할당", alloc, ""), ("평균 GPU 사용률", util, "")]),
+        *usage_parts(rows),
+        cards.note(" ".join(n for n in ("매시간 갱신. 서버별: 스레드.", missing_note(missing)) if n)),
+    ]
+    return text, blocks
+
+
+def site_day_summary(cfg, date, rows, missing):
+    """The site's day message once its day is over: the day's GPU-hours (render_period's
+    look, the day its period), each source in the thread."""
+    text, blocks = render_period("usage", rows, cfg["idle_util_threshold"], date)
+    note = missing_note(missing)
+    if note:
+        blocks.append(cards.note(note))
+    return (text, blocks), site_thread(cfg, rows)
+
+
+def record_site_day(slack, cfg, state, now):
+    """The site's day message (one a day, as record_day's, kept as DAY_KEY and its date):
+    its card the site now and the day so far, its thread each source's page, both drawn
+    again every run (keep); the first run of a new day draws the last day's once more as
+    its summary. A source that does not answer is named in the message, not a failure."""
+    today = dates.day(now)
+    day = state["site_day"]
+    if day.get("date") and day["date"] != today:
+        missing = []
+        rows = site_hours(cfg, *day_window(day["date"]), missing)
+        card, thread = site_day_summary(cfg, day["date"], rows, missing)
+        keep(slack, cfg["channel"], f"{DAY_KEY} {day['date']}", card, thread, day.get("kept"))
+        day.clear()
+    missing = []
+    rows = site_hours(cfg, *day_window(today, now), missing)
+    figures = site_usage.gpus_now(cfg["sources"], missing)
+    card = site_card(rows, figures, missing, now)
+    day.update(date=today)
+    day["kept"] = keep(
+        slack, cfg["channel"], f"{DAY_KEY} {today}", card, site_thread(cfg, rows, figures), day.get("kept")
+    )
+    pin_only(slack, day["kept"]["channel"], day["kept"]["ts"], DAY_KEY, now - PIN_LOOKBACK)
 
 
 def day_hours(cfg, date, now=None, failures=None):

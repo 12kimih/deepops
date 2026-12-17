@@ -1,0 +1,192 @@
+"""A site of several clusters, each with its own Prometheus (cluster_tools.site_usage and
+usage_report's sources): the GPU and storage messages of them all, each in the thread."""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROLES = Path(__file__).resolve().parents[2] / "roles"
+sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
+from cluster_tools import rich, site_usage  # noqa: E402
+from cluster_tools import usage_report as report  # noqa: E402
+from cluster_tools.config import ConfigError  # noqa: E402
+
+SOURCES = [
+    {"name": "s1", "url": "http://s1:9090"},
+    {"name": "s2", "url": "http://s2:9090"},
+    {"name": "other", "url": "https://other:8443/prometheus", "token": "t" * 32, "match": 'account=~"t1[0-9]*"',
+     "qos": {"high_t1": "high"}},
+]  # fmt: skip
+
+
+def series(value, **labels):
+    return {"metric": labels, "value": [0, str(value)]}
+
+
+class Prom:
+    """A source's Prometheus: ANSWERS {a piece of the query: result}, the first that is in it."""
+
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+
+    def query(self, expr, at=None):
+        self.asked.append(expr)
+        return next((r for k, r in self.answers.items() if k in expr), [])
+
+
+class Load(unittest.TestCase):
+    def test_sources_are_checked(self):
+        sources = site_usage.load(SOURCES, "c.json")
+        self.assertEqual(
+            [s.name for s in site_usage.own(sources)], ["s1", "s2"], "a match is a share, not own"
+        )
+        self.assertEqual(sources[2].qos, {"high_t1": "high"})
+        for bad in ([{"name": "a"}], [{"name": "a", "url": "u", "match": "account=l"}],
+                    [{"name": "a", "url": "u"}, {"name": "a", "url": "v"}], [{"name": "a", "url": "u", "extra": 1}],
+                    [{"name": "a", "url": "u", "qos": {"x": 1}}]):  # fmt: skip
+            with self.subTest(bad=bad), self.assertRaises(ConfigError):
+                site_usage.load(bad, "c.json")
+
+    def test_a_share_is_read_by_its_match(self):
+        self.assertEqual(report.held_util('account=~"t1[0-9]*"').count('{account=~"t1[0-9]*"}'), 2)
+        self.assertNotIn("{", report.held_util())
+
+
+class Hours(unittest.TestCase):
+    def test_every_source_with_its_name_and_this_sites_qos(self):
+        sources = site_usage.load(SOURCES, "c.json")
+        seen = []
+
+        def collect(prom, threshold, start, end, match=""):
+            seen.append((prom.url, prom.headers, match))
+            if "s2" in prom.url:
+                raise RuntimeError("down")
+            return [{"user": "u", "gpu_type": "t1", "qos": "high_t1", "held": 2.0, "idle": 1.0}]
+
+        missing = []
+        rows = site_usage.hours(sources, 5, 0, 60, collect, missing)
+        self.assertEqual([(r["source"], r["qos"]) for r in rows], [("s1", "high_t1"), ("other", "high")])
+        self.assertEqual(missing, ["s2: down"])
+        self.assertEqual(seen[2][1], {"Authorization": "Bearer " + "t" * 32})
+        self.assertEqual(seen[2][2], 'account=~"t1[0-9]*"')
+        self.assertEqual(report.missing_note(missing), "응답 없음: s2.")
+
+
+class Now(unittest.TestCase):
+    def test_the_gpus_held_now_and_a_shares_has_no_total(self):
+        sources = site_usage.load(SOURCES, "c.json")
+        proms = {
+            "http://s1:9090": Prom(
+                {"count(": [series(3)], "avg(": [series(0.5)], "slurm_gpu_configured": [series(8)]}
+            ),
+            "http://s2:9090": Prom({"count(": [], "avg(": [], "slurm_gpu_configured": [series(4)]}),
+            "https://other:8443/prometheus": Prom({"count(": [series(2)], "avg(": [series(1)]}),
+        }
+        with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
+            got = site_usage.gpus_now(sources, [])
+        self.assertEqual(got["s1"], {"held": 3, "configured": 8, "util": 0.5})
+        self.assertEqual(got["s2"], {"held": 0, "configured": 4, "util": None})
+        self.assertEqual(got["other"]["configured"], None)
+        self.assertIn('{account=~"t1[0-9]*"}', proms["https://other:8443/prometheus"].asked[0])
+        text, blocks = report.site_card([], got, [], 1_800_000_000)
+        self.assertIn("GPU 3/12장 (25%) 할당", text, "own clusters only")
+        self.assertIn("평균 GPU 사용률 50%", text)
+
+
+class Disks(unittest.TestCase):
+    def test_a_partition_is_on_its_disk(self):
+        for device, disk in (("/dev/nvme0n1p1", "nvme0n1"), ("/dev/sda1", "sda"), ("/dev/sdb", "sdb"),
+                             ("/dev/md0", "md0"), ("/dev/md0p2", "md0"), ("/dev/mapper/vg-root", "vg-root")):  # fmt: skip
+            self.assertEqual(site_usage.disk_of(device), disk, device)
+
+    def test_each_device_once_by_its_disks_kind(self):
+        sources = site_usage.load(SOURCES, "c.json")
+        size = {"node_filesystem_size_bytes": [
+            series(100, device="/dev/nvme0n1p1", mountpoint="/media/ssd"),
+            series(100, device="/dev/nvme0n1p1", mountpoint="/sw"),
+            series(50, device="/dev/sdb1", mountpoint="/media/hdd"),
+            series(10, device="/dev/nvme1n1p2", mountpoint="/")],
+            "node_filesystem_avail_bytes": [
+            series(40, device="/dev/nvme0n1p1", mountpoint="/media/ssd"),
+            series(40, device="/dev/nvme0n1p1", mountpoint="/sw"),
+            series(10, device="/dev/sdb1", mountpoint="/media/hdd"),
+            series(5, device="/dev/nvme1n1p2", mountpoint="/")],
+            "node_disk_info": [series(1, device="nvme0n1", rotational="0"), series(1, device="nvme1n1", rotational="0"),
+                               series(1, device="sdb", rotational="1")]}  # fmt: skip
+        proms = {"http://s1:9090": Prom(size), "http://s2:9090": Prom(size)}
+        with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
+            disks = site_usage.collect_disks(sources, "/|/media/.+", [])
+        self.assertEqual(len(disks), 6, "two own sources, three devices each; the share is not read")
+        s1 = sorted((d["mount"], d["kind"], d["used"]) for d in disks if d["source"] == "s1")
+        self.assertEqual(s1, [("/", "SSD", 5.0), ("/media/hdd", "HDD", 40.0), ("/media/ssd", "SSD", 60.0)])
+        card, thread = site_usage.disk_message(1_800_000_000, disks, "응답 없음: s3.")
+        facts = rich.read(card[1])
+        self.assertIn("130B / 220B (59%)", facts, "SSD: both servers' / and /media/ssd")
+        self.assertIn("80B / 100B (80%)", facts)
+        self.assertIn("응답 없음: s3.", facts)
+        table = rich.read(thread[0][1]).splitlines()
+        self.assertEqual(len([r for r in table if r.startswith("s1 ")]), 3, "a row a mount")
+        self.assertEqual(len([r for r in table if r.startswith(("s1 ", "s2 "))]), 6)
+
+
+class Periods(unittest.TestCase):
+    def test_a_sites_week_has_each_source_in_its_thread(self):
+        cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5}
+        rows = [{"user": "u", "gpu_type": "t1", "qos": "high", "held": 2.0, "idle": 1.0, "source": "s1"}]
+        posted = []
+
+        class Slack:
+            def post(self, channel, text, blocks=None, thread_ts=None, **kw):
+                posted.append((channel, text, thread_ts))
+                return "1.0"
+
+        args = mock.Mock(to=None)
+        report.post_period(
+            Slack(), cfg, args, report.render_week(rows, 5, now=1_800_000_000), rows, ["s2: down"]
+        )
+        self.assertEqual([p[2] for p in posted], [None, "1.0", "1.0"], "the card, then a page a source")
+        self.assertEqual([p[1].split(":")[0] for p in posted[1:]], ["s1", "s2"])
+
+
+class Day(unittest.TestCase):
+    def test_the_sites_day_message_is_kept_and_a_new_day_draws_the_last_once_more(self):
+        cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5}
+        rows = [{"user": "u", "gpu_type": "t1", "qos": "high", "held": 4.0, "idle": 1.0, "source": "s2"}]
+        figures = {
+            "s1": {"held": 1, "configured": 8, "util": 0.2},
+            "s2": {"held": 3, "configured": 8, "util": 0.6},
+        }
+        kept, state = [], {"site_day": {}}
+
+        def keep(slack, channel, key, card, thread, record):
+            kept.append((key, card[0], [t for t, _ in thread], record))
+            return {"channel": channel, "ts": key}
+
+        def hours(cfg, start, end, missing, timeout=None):
+            missing.append("s1: down")
+            return rows
+
+        with mock.patch.multiple(report, keep=keep, pin_only=mock.Mock(), site_hours=hours), \
+                mock.patch.object(site_usage, "gpus_now", lambda sources, missing: figures):  # fmt: skip
+            report.record_site_day(None, cfg, state, 1_800_000_000)
+            report.record_site_day(None, cfg, state, 1_800_000_000 + 600)
+            report.record_site_day(None, cfg, state, 1_800_000_000 + 86400)
+        day = report.dates.day(1_800_000_000)
+        self.assertEqual(
+            [k[0] for k in kept],
+            [f"{report.DAY_KEY} {day}"] * 3 + [f"{report.DAY_KEY} {report.dates.day(1_800_086_400)}"],
+        )
+        self.assertIn("GPU 4/16장 (25%) 할당, 평균 GPU 사용률 40%", kept[0][1])
+        self.assertEqual(kept[0][2], ["s1: GPU 0시간", "s2: GPU 4.0시간"])
+        self.assertIsNone(kept[0][3])
+        self.assertEqual(
+            kept[1][3], {"channel": "C1", "ts": f"{report.DAY_KEY} {day}"}, "drawn again in place"
+        )
+        self.assertTrue(kept[2][1].startswith(report.DAY_TITLE), "the last day's summary")
+        self.assertIsNone(kept[3][3], "a new day's message")
+        self.assertEqual(state["site_day"]["date"], report.dates.day(1_800_086_400))
+
+
+if __name__ == "__main__":
+    unittest.main()

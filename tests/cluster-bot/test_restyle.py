@@ -617,6 +617,20 @@ class Rules(unittest.TestCase):
             self.assertEqual(restyle.context(said.append, rules_path=f"{d}/missing.json"), restyle.Context())
         self.assertTrue(said and "none is taken out" in said[0], said)
 
+    def test_a_sites_gpu_messages_keep_their_lists(self):
+        """A site's GPU-hours are of every source, read by its report alone
+        (cluster_status_sources): this cluster's Prometheus never draws them again."""
+        from cluster_tools import site
+
+        said = []
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/u.json").write_text(
+                json.dumps({"prometheus_url": "", "gpu_idle": {"idle_util_threshold": 5}})
+            )
+            with mock.patch.object(site, "info", lambda: {"status_site": True}):
+                self.assertIsNone(restyle.context(said.append, rules_path=f"{d}/u.json").hours)
+        self.assertTrue(any("a site's" in s for s in said), said)
+
     def test_a_job_notice_title_loses_its_count(self):
         """No count in a title; how many jobs the bullets show
         (cluster_tools.job_notice.render)."""

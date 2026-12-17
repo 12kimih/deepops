@@ -73,6 +73,8 @@ TITLES = {
     "running_jobs": "사용자별 실행 중인 GPU 잡",
     # GPU-hours by the GPU's type and the job's QoS (usage_report.kinds_part).
     "by_kind": "GPU 종류별 QoS별 사용량",
+    # A site's every server's every mount (site_usage.disk_message).
+    "per_mount": "서버별 마운트별 사용량",
 }
 # A status message's title (one form for all of them): what it is the
 # status of, then STATUS; a week's has WEEKLY first. 현황 names the message, a state at

@@ -426,7 +426,7 @@ class RunTests(unittest.TestCase):
                user_map={"alice": "UALICE", "bob": "UBOB"},
                people=["alice", "bob", "carol"], holds_on=False,
                stale_days=60,
-               admin_channel="#admins", admin_mention="<!subteam^SADMINS>")  # fmt: skip
+               admin_channel="#admins", admin_mention="<!subteam^SADMINS>", sources=[])  # fmt: skip
 
     def run_disk(self, prom, *extra, state=None, now=NOW):
         """(posts [(channel, text, blocks as text)], the failure, disk.json): one run at

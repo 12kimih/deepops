@@ -716,7 +716,7 @@ class ConfigTests(unittest.TestCase):
                          ' "3": {"since": 5}, "4": {"since": true, "notified": null}}}'):  # fmt: skip
                 Path(f"{d}/s").write_text(text)
                 state = report.load_state(f"{d}/s")
-                self.assertEqual(set(state), {"idle", "users", "day", "io_recorded"})
+                self.assertEqual(set(state), {"idle", "users", "day", "site_day", "io_recorded"})
                 self.assertEqual(state["day"], {})
                 self.assertEqual(set(state["idle"]) - {"2", "3"}, set())
 
