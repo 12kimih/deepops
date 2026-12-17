@@ -102,19 +102,29 @@ def role_defaults(role):
     return yaml_load.load((ROOT / "roles" / role / "defaults" / "main.yml").read_text()) or {}
 
 
-def setting_days(config, name, seen=()):
-    """Setting NAME (a number of days) as the site has it: its group_vars, else the
-    defaults of roles/people_defaults and roles/deploy_defaults, a value that only names
-    another setting ("{{ cluster_user_stale_days }}") read as that one."""
-    default = {**role_defaults("deploy_defaults"), **role_defaults("people_defaults")}.get(name)
-    value = site_settings(config, name, default)
-    named = re.fullmatch(r"\{\{\s*(\w+)\s*\}\}", str(value).strip())
+NAMED = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+
+def site_number(config, value, what, seen=()):
+    """VALUE as a whole number, one that only names another setting ("{{
+    cluster_docker_group_gid }}") read as that one: the site's group_vars, else the
+    defaults of roles/people_defaults and roles/deploy_defaults. Anything else stops the
+    tool, naming WHAT."""
+    named = NAMED.fullmatch(str(value).strip())
     if named and named.group(1) not in seen:
-        return setting_days(config, named.group(1), (*seen, name))
+        default = {**role_defaults("deploy_defaults"), **role_defaults("people_defaults")}.get(named.group(1))
+        return site_number(
+            config, site_settings(config, named.group(1), default), what, (*seen, named.group(1))
+        )
     try:
         return int(value)
     except (TypeError, ValueError):
-        raise SystemExit(f"{name}: {value!r} is no number of days this tool can read") from None
+        raise SystemExit(f"{what}: {value!r} is no number this tool can read") from None
+
+
+def setting_days(config, name):
+    """Setting NAME (a number of days) as the site has it (site_number)."""
+    return site_number(config, "{{ %s }}" % name, name)
 
 
 def merged(declared, ids):
@@ -135,7 +145,9 @@ def system_ids(config=CONFIG, shared=()):
 def reserved_ids(config=CONFIG):
     """What no person in CONFIG's roster may be numbered as: system_ids and the site's
     cluster groups (directory_groups)."""
-    return system_ids(config, site_settings(config, "directory_groups", []))
+    groups = site_settings(config, "directory_groups", []) or []
+    return system_ids(config, [{**g, "gid": site_number(config, g.get("gid"), f"directory_groups {g.get('name')} gid")}
+                               for g in groups])  # fmt: skip
 
 
 def exception_bounds(config=CONFIG):

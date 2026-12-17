@@ -949,6 +949,19 @@ class Edit(unittest.TestCase):
                                  capture_output=True, text=True)  # fmt: skip
         self.assertEqual(refused.returncode, 1)
         self.assertIn("people.carl.uid", refused.stderr)
+        # A GID that names another setting, as a site writes it, is read as that one.
+        groups.write_text(
+            f"lab_gid: {lab + 1}\ndirectory_groups:\n  - {{name: lab, gid: '{{{{ lab_gid }}}}', members: []}}\n"
+        )
+        named = subprocess.run([sys.executable, str(script), "check", str(self.roster)],
+                               capture_output=True, text=True)  # fmt: skip
+        self.assertEqual(named.returncode, 1, named.stderr)
+        self.assertIn("people.carl.uid", named.stderr)
+        groups.write_text("directory_groups:\n  - {name: lab, gid: '{{ 4000 + 1 }}', members: []}\n")
+        unread = subprocess.run([sys.executable, str(script), "check", str(self.roster)],
+                                capture_output=True, text=True)  # fmt: skip
+        self.assertIn("directory_groups lab gid", unread.stderr, "named, not a traceback")
+        self.assertNotIn("Traceback", unread.stderr)
 
     def test_add_gives_the_next_uid_in_order_and_only_adds_lines(self):
         done = self.run_people("add", "carl", "--account", "team-a", "--slack", "U0CARL001")
