@@ -223,6 +223,11 @@ fi
 # meanwhile is not what was checked).
 pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)"
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
+# Never more than the host has cores: a step on each hardware thread runs little faster
+# in all, and whatever else the host does, niced against or not, shares its core with
+# one (a deploy beside a check took twice as long, 2026-12-17).
+cores="$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l || true)"
+if [ "${cores:-0}" -gt 0 ] && [ "${usable}" -gt "${cores}" ]; then usable="${cores}"; fi
 general=$((usable / ${CHECK_SLOT_CPUS:-4} - 1))
 kind=check
 if "${fast}"; then kind=hook; fi
