@@ -36,6 +36,14 @@
 - name: "Install and configure the server ({{ ldap_server_kind }})"
   ansible.builtin.include_tasks: "{{ 'openldap' if ldap_server_openldap else 'dirsrv' }}.yml"
 
+- name: Install the command that gives a person a new password
+  ansible.builtin.template:
+    src: directory-password.sh.j2
+    dest: "{{ ldap_server_password_command }}"
+    owner: root
+    group: root
+    mode: "0750"
+
 - name: Fill the directory
   ansible.builtin.include_tasks: directory.yml
   when: ldap_server_suffix.rc == 0
