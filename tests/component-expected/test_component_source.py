@@ -104,6 +104,40 @@ def git(cwd, *args):
     ).stdout.strip()  # fmt: skip
 
 
+class Reads(unittest.TestCase):
+    def test_a_comment_or_a_path_names_no_setting(self):
+        words = settings.evaluated_words
+        self.assertEqual(words("{{ 'playbooks/generic/people.yml' if kind == 'none' else other }}"),
+                         {"if", "kind", "none", "else", "other"})  # fmt: skip
+        self.assertEqual(
+            words("{{ a ~ '/' ~ b ~ '/c' }} {{ lookup('vars', 'd') }}"), {"a", "b", "lookup", "vars", "d"}
+        )
+
+    def test_a_check_leaves_nothing_on_a_host(self):
+        closure = component_source.Closure(settings.Tree(ROOT))
+        for rel in component_source.CHECKS:
+            self.assertTrue((ROOT / rel).is_file(), rel)
+        for component in ("sshd", "chrony"):
+            files = {
+                line.split()[0]
+                for line in closure.code(component, component_source.recorded(closure.tree)[component])[1]
+            }
+            self.assertNotIn("scripts/deepops/component_source.py", files)
+            self.assertEqual(files & set(component_source.CHECKS), set())
+
+    def test_who_reads_only_the_holders_of_a_role(self):
+        reads = component_source.roles_read
+        self.assertEqual(
+            reads(
+                ["{{ people | people_with_role('admin') }}", "{{ people | default({}) | people_uids('x') }}"]
+            ),
+            {"admin", "x"},
+        )
+        self.assertEqual(reads(["{{ people_admins | length }}"]), set())
+        self.assertIsNone(reads(["{{ people | people_with_role('admin') }}", "{{ people | list }}"]))
+        self.assertIsNone(reads(["{{ people | people_with_role(role) }}"]), "a role no one can tell here")
+
+
 class Digest(unittest.TestCase):
     def setUp(self):
         self.base = local_scratch.directory("component-source")

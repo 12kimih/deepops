@@ -16,7 +16,9 @@ What decides a component, read from the tree, never listed apart:
     those values or the defaults read in turn (their templates, in a mapping or a list
     too), and the config files those files, values and defaults name under inventory_dir
     (a file the config's git ignores by its size); a setting read of other hosts (through
-    hostvars) by every host's value;
+    hostvars) by every host's value. A name in a comment, in a program's prose or within a
+    quoted path reads nothing; of the people, a component that reads only the holders of a
+    role counts those;
   - the inventory's groups the code and those values read (groups, group_names, the
     play's hosts): adding a host to a group changes what reads that group everywhere.
 component_record is left out of every other closure and has its own digest: every
@@ -83,6 +85,15 @@ REPO_PATH = re.compile(r"\b((?:scripts|plugins)/[\w./-]+\.\w+)")
 DIGEST_LENGTH = 16
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
+# What a deploy only asks before it changes a host: it stops the deploy or lets it go on and
+# leaves nothing behind, so a change of it puts no component behind; nor does one of a
+# command a message only names. With them goes what they import, this file among it: each
+# fix to it had 63 components deployed again.
+CHECKS = (
+    "plugins/action/check_platform.py",
+    "scripts/deepops/tool_modules.py",
+    "scripts/deepops/vault_set.py",
+)
 COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*|\{#(?s:.*?)#\}")
 # An expression that reads other hosts' settings: the names in it count for every host.
 FLEET = re.compile(r"\{\{(?:(?!\}\}).)*\bhostvars\b(?:(?!\}\}).)*\}\}", re.S)
@@ -107,6 +118,13 @@ PLATFORMS = "deepops_platforms"
 # The settings deepops no longer reads, which the same check refuses: it stops a deploy and
 # changes no host, so one more of them puts no component behind.
 RETIRED = "retired_settings"
+# The people of a site (roles/people_defaults), and a read of only those holding a role
+# (plugins/filter/people.py). What reads no other way depends on the holders alone: a new
+# person who administers nothing is no change to sshd or sudo.
+PEOPLE = "people"
+HOLDERS = re.compile(
+    r"\bpeople\b(?:\s*\|\s*default\(\{\}\))?\s*\|\s*people_(?:with_role|uids|ssh_keys)\(\s*'(\w+)'\s*\)"
+)
 MANAGED, MANAGED_FILE = "deepops_managed_roles", "roles/deploy_defaults/vars/main.yml"
 # Modules that change nothing on a host (a role of only these is inert).
 INERT_MODULES = {
@@ -511,7 +529,7 @@ class Closure:
             here = PurePosixPath(rel).parent
             for a, b in re.findall(r"(?m)^\s*(?:from\s+(\w+)\s+import|import\s+(\w+))", text):
                 more.add((here / f"{a or b}.py").as_posix())
-        self._direct_refs[rel] = {p for p in more if p in self.blobs and p != rel}
+        self._direct_refs[rel] = {p for p in more if p in self.blobs and p != rel and p not in CHECKS}
         return self._direct_refs[rel]
 
     def named(self, files):
@@ -613,9 +631,14 @@ class Closure:
         texts = [self.text(p) for p in sorted(files)]
         exprs = [e for p in sorted(files) for e in self.expressions(p)]
         words = set().union(*(self.words(p) for p in sorted(files)))
+        # A program that names the people reads them all.
+        programs = [p for p in files if not self.expressions(p) and PEOPLE in self.words(p)]
+        exprs += [PEOPLE] if programs else []
+        # A default a comment or a program's prose names is not read: 87 components took a
+        # table one comment mentions, and were behind at each change of it (2026-12-17).
+        names = set(words)
         code = "\n".join(self.text(p) for p in sorted(files) if PurePosixPath(p).parts[2:3] != ("meta",))
-        names = set(IDENTIFIER.findall(code))
-        quoted = set(re.findall(r"['\"](\w+)['\"]", code)) | {component}
+        quoted = set(re.findall(r"['\"](\w+)['\"]", COMMENT.sub("", code))) | {component}
         # The defaults it reads, of every role it pulls in: an inert one too, as its
         # entries are what reaches the code (2026-12-16: every login leftover kind went
         # to enforce in deploy_defaults, inert, and no server's host_evidence moved).
@@ -723,6 +746,17 @@ config_files = settings.config_files
 YAML_FILES = (".yml", ".yaml")
 
 
+def roles_read(texts):
+    """The roles TEXTS (expressions) read of the people, or None where one reads more of
+    them than who holds a role."""
+    roles = set()
+    for text in texts:
+        roles.update(HOLDERS.findall(text))
+        if PEOPLE in settings.words_of(HOLDERS.sub("", text)):
+            return None
+    return roles
+
+
 def _said(value):
     """A YAML value json cannot write: a vaulted one by its ciphertext, a date as written."""
     return {"vault": value.ciphertext} if isinstance(value, settings.Vault) else str(value)
@@ -783,8 +817,36 @@ class Sources:
                 fleet & (owned | outside),
                 config_files(texts),
                 inventory_reads(exprs),
+                roles_read(exprs),
             )
         return self._code[component]
+
+    def holders(self, resolved, roles):
+        """The entries of the people holding one of ROLES, or None where the site gives
+        its people by no file of the config this reads (`people` in a roster it names)."""
+        rosters = [
+            data[PEOPLE]
+            for rel in sorted(self.rosters(resolved))
+            if isinstance(data := settings.load(self.config.tree.text(rel)), dict)
+            and isinstance(data.get(PEOPLE), dict)
+        ]
+        if len(rosters) != 1:
+            return None
+        return {
+            n: p for n, p in rosters[0].items() if isinstance(p, dict) and roles & set(p.get("roles") or [])
+        }
+
+    def rosters(self, resolved):
+        """The YAML files of the config the value of `people` is read from, to any depth."""
+        files, todo, seen = set(), [PEOPLE], set()
+        while todo:
+            name = todo.pop()
+            if name in resolved and name not in seen:
+                seen.add(name)
+                value = resolved[name][0]
+                files |= {f for f in config_files(settings.templates(value)) if f.endswith(YAML_FILES)}
+                todo.extend(settings.names_read(value))
+        return {rel for rel in files if rel in self.config.tree.blob_ids(rel)}
 
     def resolved(self, host):
         if host not in self._resolved:
@@ -835,7 +897,7 @@ class Sources:
         return out
 
     def digest(self, host, component, resolved=None):
-        lines, owned, _, fleet, paths, reads = self.code(component)
+        lines, owned, _, fleet, paths, reads, roles = self.code(component)
         exprs = []
         resolved = resolved if resolved is not None else self.resolved(host)
         values = {}
@@ -845,8 +907,18 @@ class Sources:
         # is inert, and grafana_upstream's default named the site's grafana_port, which
         # moved no gateway digest (2026-12-14).
         todo, followed = sorted(owned, reverse=True), set()
-        while todo:
-            name = todo.pop()
+        people = None  # whether the people are read, left for last: by then who reads them is known
+        while todo or people:
+            if not todo:
+                more, people = roles_read(exprs), None
+                held = None if roles is None or more is None else self.holders(resolved, roles | more)
+                if held is not None:
+                    values[PEOPLE] = _value(held)
+                    continue
+                name = PEOPLE
+            elif (name := todo.pop()) == PEOPLE and name not in followed and name not in fleet:
+                people = True
+                continue
             if name in values or name in followed:
                 continue
             followed.add(name)

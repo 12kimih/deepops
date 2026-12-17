@@ -142,9 +142,11 @@ or a run from another operator's machine.
   (`groups`, `machines`, `group_names`, the play's hosts), so a host added to a group
   puts behind what lists that group's hosts (slurm.conf, /etc/hosts, cluster.json) and
   nothing else. A read is what a template evaluates, a condition, or a string a
-  controller script reads a setting by: a task's name, a comment, a program's prose or
-  a plain string in a default never is (a list of role names in one put every component
-  behind at each roster change). A vars file vaulted whole hides its names from all this;
+  controller script reads a setting by: a task's name, a comment, a program's prose, a
+  part of a quoted path or a plain string in a default never is (a list of role names in
+  one put every component behind at each roster change). A component that reads only the
+  holders of a role (`people | people_with_role('admin')`) counts their entries alone,
+  and what only checks before a change (`CHECKS`) counts for none. A vars file vaulted whole hides its names from all this;
   `config_lint.py vaulted` refuses one (vault each value inline).
   Files count by git blob id, so an unrelated commit changes nothing and a working tree
   with uncommitted changes counts as it is; a config file in YAML (the roster) counts by

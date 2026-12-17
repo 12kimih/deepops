@@ -289,9 +289,20 @@ def evaluated(node, bare=False):
     return []
 
 
+# A quoted string of an expression.
+LITERAL = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
 def evaluated_words(node, bare=False):
-    """The identifiers NODE (parsed YAML) evaluates."""
-    return set(IDENTIFIER.findall(" ".join(evaluated(node, bare))))
+    """The identifiers NODE (parsed YAML) evaluates. A quoted word may be a setting read by
+    name, the parts of a quoted path never are: 'playbooks/generic/people.yml' in a table
+    every component reads made each of them a reader of the site's people (2026-12-17)."""
+    return words_of(" ".join(evaluated(node, bare)))
+
+
+def words_of(expression):
+    """The identifiers of EXPRESSION, the parts of a quoted path left out."""
+    return set(IDENTIFIER.findall(LITERAL.sub(lambda m: "''" if "/" in m[0] else m[0], expression)))
 
 
 def templates(value):
