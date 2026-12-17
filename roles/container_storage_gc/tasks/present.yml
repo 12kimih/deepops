@@ -24,6 +24,7 @@
     mode: "0644"
     content: "{{ _container_storage_gc_cfg | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.container_gc %s"
+  tags: [people]
 
 - name: Record the container storage gc configuration
   ansible.builtin.include_role:

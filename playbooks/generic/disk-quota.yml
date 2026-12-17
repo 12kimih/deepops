@@ -14,7 +14,6 @@
       disk_quota_state: "{{ deepops_components.disk_quota | component_phase(deepops_phase) }}"
   tags:
     - disk-quota
-    - people  # each person's limits
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

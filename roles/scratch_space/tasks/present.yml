@@ -39,11 +39,14 @@
     name: people
     tasks_from: person_dirs
     public: true  # as every include of people: its defaults mean the same here
+    apply:
+      tags: [people]
   vars:
     people_dirs_root: "{{ scratch_space_root }}"
     people_dirs_mode: "{{ scratch_space_mode }}"
     people_dirs_hold: true
     people_dirs_skel: false
+  tags: [people]
 
 # The collaboration folders whose place is scratch, made as on the home filesystem
 # (roles/shared_space folders.yml); the cleanup covers them, their files counted to their
@@ -53,9 +56,12 @@
     name: shared_space
     tasks_from: folders
     public: true  # its own includes read its dependencies' values (tests/include-scope)
+    apply:
+      tags: [people]
   vars:
     shared_space_folders_dir: "{{ scratch_space_projects }}"
     shared_space_folders: "{{ shared_projects | people_projects_at('scratch') }}"
+  tags: [people]
 
 - name: Set up the cleanup
   when: _scratch_space_mode != 'off'
@@ -78,6 +84,7 @@
         mode: "0600"
         content: "{{ _scratch_space_cfg | to_nice_json }}\n"
         validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.scratch_space %s"
+      tags: [people]
 
     - name: Record the scratch space configuration
       ansible.builtin.include_role:

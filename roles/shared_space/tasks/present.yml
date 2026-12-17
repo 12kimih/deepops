@@ -72,6 +72,7 @@
     mode: "0644"
     content: "{{ _shared_space_data_cfg | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.shared_data %s"
+  tags: [people]
 
 - name: Record the shared data configuration
   ansible.builtin.include_role:
@@ -116,10 +117,14 @@
 # The collaboration folders whose place is home (folders.yml; the scratch space makes
 # the others, roles/scratch_space).
 - name: Make the collaboration folders on the home filesystem
-  ansible.builtin.include_tasks: folders.yml
+  ansible.builtin.include_tasks:
+    file: folders.yml
+    apply:
+      tags: [people]
   vars:
     shared_space_folders_dir: "{{ shared_space_root }}/projects"
     shared_space_folders: "{{ shared_projects | people_projects_at('home') }}"
+  tags: [people]
 
 - name: Record the component as present
   ansible.builtin.include_role:

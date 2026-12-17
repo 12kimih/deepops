@@ -156,6 +156,7 @@
     mode: "0640"
     content: "{{ _cluster_bot_cfg | to_nice_json }}\n"
   notify: Restart the cluster bot
+  tags: [people]
 
 # The Slack app manifest from the subcommand table (cluster_bot.commands), with the
 # app's name and every scope the cluster's Slack features need: what the owner imports

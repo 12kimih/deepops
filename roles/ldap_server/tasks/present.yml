@@ -35,6 +35,7 @@
 # (ldap_server_suffix.rc 0 once it does; under --check on a new host it does not yet).
 - name: "Install and configure the server ({{ ldap_server_kind }})"
   ansible.builtin.include_tasks: "{{ 'openldap' if ldap_server_openldap else 'dirsrv' }}.yml"
+  tags: [always]  # each included task answers to its own tags (people)
 
 - name: Install the command that gives a person a new password
   ansible.builtin.template:
@@ -47,6 +48,7 @@
 - name: Fill the directory
   ansible.builtin.include_tasks: directory.yml
   when: ldap_server_suffix.rc == 0
+  tags: [always]  # each included task answers to its own tags (people)
 
 - name: Install the backup script
   ansible.builtin.template:

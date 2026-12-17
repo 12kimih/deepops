@@ -92,6 +92,8 @@ class Sources(unittest.TestCase):
                     import component_playbooks
 
                     for playbook in component_playbooks.candidates(entry.get("playbook") or ""):
+                        if name == cs.ROSTER:  # the playbook imports the readers' plays, then its own
+                            playbook = repo_files.imports(self.tree.text, playbook)[-1]
                         self.assertIn(
                             playbook, applied.get(name, ()), "every playbook it names applies it whole"
                         )

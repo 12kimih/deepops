@@ -7,6 +7,7 @@
     service: files
   no_log: true
   when: ldap_server_password_source == 'shadow'
+  tags: [people]
 
 - name: Make the directory match the roster
   ldap_tree:
@@ -30,6 +31,7 @@
            host_password=(people_break_glass if break_glass_password | length > 0 else []),
            server=ldap_server_kind) }}
   register: ldap_server_sync
+  tags: [people]
 
 # A person is deleted from the directory only once purged (remove above): one the roster
 # does not know stays until the roster gains it (status: left), so the UID stays
@@ -41,6 +43,7 @@
       The directory has accounts the roster does not list: {{ ldap_server_sync.undeclared | join(', ') }}.
       Add each to people.yml (status: left if they are gone); none was changed.
     quiet: true
+  tags: [people]
 
 # Their account, home and limits are ready, and no one can know a password for them but
 # whoever hands it over: the one step of a new person that is no deploy's.
@@ -52,3 +55,4 @@
   vars:
     _logins: "{{ ldap_server_sync.no_password | map('regex_replace', '^uid=([^,]+),.*', '\\1') | list }}"
   when: _logins | length > 0
+  tags: [people]

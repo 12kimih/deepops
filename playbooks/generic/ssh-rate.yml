@@ -14,7 +14,6 @@
       ssh_rate_state: "{{ deepops_components.ssh_rate | component_phase(deepops_phase) }}"
   tags:
     - ssh-rate
-    - people  # the roster's administrators are never counted
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

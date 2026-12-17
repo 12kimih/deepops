@@ -15,6 +15,7 @@
   ansible.builtin.stat:
     path: "/etc/profile.d/{{ user_environment_files.cluster_tools }}"
   register: cluster_tools_published
+  tags: [always]  # read-only; the include below reads it under any tag
 
 - name: Withdraw everything this component published
   when: >-
@@ -34,6 +35,7 @@
     cluster_tools_user_slice_limits_defaults: {}
     cluster_tools_system_reserve_defaults: {cpus: 0, memory: 0}
     _cluster_tools_budget_slurmd: false
+  tags: [always]  # each included task answers to its own tags (people)
 
 - name: Remove what this component installed
   ansible.builtin.include_role:

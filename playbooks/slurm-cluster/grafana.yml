@@ -17,7 +17,6 @@
   tags:
     - grafana
     - monitoring
-    - people  # who signs in with Slack, and who may stay signed in
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

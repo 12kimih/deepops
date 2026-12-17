@@ -8,3 +8,4 @@
 - name: "Make grafana {{ grafana_state }}"
   ansible.builtin.include_tasks: "{{ grafana_state }}.yml"
   when: grafana_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

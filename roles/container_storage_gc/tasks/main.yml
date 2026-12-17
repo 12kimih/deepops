@@ -8,3 +8,4 @@
 - name: "Make container_storage_gc {{ container_storage_gc_state }}"
   ansible.builtin.include_tasks: "{{ container_storage_gc_state }}.yml"
   when: container_storage_gc_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

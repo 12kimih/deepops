@@ -14,6 +14,7 @@
       {{ _disk_quota_owners_unknown | join(', ') }}.
     quiet: true
   when: disk_quota_state == 'present'
+  tags: [people]
 
 # The caps a site sets on temporary larger limits (people.yml disk_quota_exceptions), as
 # scripts/deepops/people.py check holds them.
@@ -27,6 +28,7 @@
       disk_quota_exceptions keep within it: {{ _disk_quota_exception_problems | join('; ') }}
     quiet: true
   when: disk_quota_state == 'present'
+  tags: [people]
 
 - name: Check the accounts left as the file system holds them
   ansible.builtin.assert:
@@ -42,3 +44,4 @@
 - name: "Make per-user disk quotas {{ disk_quota_state }}"
   ansible.builtin.include_tasks: "{{ disk_quota_state }}.yml"
   when: disk_quota_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

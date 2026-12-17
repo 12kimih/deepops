@@ -34,6 +34,7 @@
     src: "{{ energy_ledger_config }}"
   register: _energy_ledger_installed
   failed_when: false
+  tags: [people]
 
 # The program is cluster_tools.energy_ledger, shipped with the library it imports.
 - name: Install the energy ledger command
@@ -63,6 +64,7 @@
     mode: "0600"
     content: "{{ energy_ledger_settings | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.energy_ledger %s"
+  tags: [people]
 
 - name: Record the energy ledger configuration
   ansible.builtin.include_role:

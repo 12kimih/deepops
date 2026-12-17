@@ -43,6 +43,7 @@
     mode: "0640"
     content: "{{ _job_notice_cfg | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.job_notice %s"
+  tags: [people]
 
 - name: Record the job notice configuration
   ansible.builtin.include_role:

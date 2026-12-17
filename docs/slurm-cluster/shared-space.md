@@ -234,7 +234,7 @@ roles as `shared_projects: "{{ people_roster.projects | default({}) }}"`.
 
 Each request becomes a pull request on the roster (`cluster_bot.projects`); "at once" means
 the pull request opens without waiting for anyone, and an administrator reviews it as they
-merge. Once it is merged and deployed (`roster.yml --tags people`: the groups, then
+merge. Once it is merged and deployed (`deploy.py`: the groups, then
 the folder), everyone whose role changed gets a DM saying so and that a new login applies
 it. The Home tab lists each person's projects with their role, the path and the people.
 A new project's GIDs are the lowest free from `shared_projects_gid_min` (50000), past the
@@ -247,7 +247,7 @@ removed by a deploy, nor when the switch is turned off.
 ## Turning it on
 
 1. `slurm_enable_shared_space: true`, and `shared_projects` as above.
-2. The groups first: `playbooks/generic/authentication.yml` (or `--tags people`), so the
+2. The groups first: `playbooks/generic/authentication.yml` (or `playbooks/roster.yml --tags people`), so the
    project groups resolve on the home server.
 3. `playbooks/slurm-cluster/shared-space.yml -l <home server> --check --diff`, then
    without `--check`.

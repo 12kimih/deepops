@@ -11,6 +11,12 @@ config.example derives from it (`#name: "{{ people | ... }}"`); every play
 that runs one must carry the tag, on the play or on the role's entry, unless the role
 tags its roster tasks itself.
 
+A role that reads only the holders of a role (sshd: the last-resort accounts) carries no
+tag: who holds one is its own digest's (scripts/deepops/component_source.py), so a grant
+puts that one component behind, and a person who joins changes nothing of it. Where a
+role tags its own tasks, every task its roster share needs carries the tag
+(tests/lib/tag_reach.py): one that read a lookup an untagged task made failed the run.
+
 A roster change is routine and reaches nodes with running jobs, so it changes no job's
 container runtime: the play of a role that does more than its roster tasks (enroot's
 pinned release, podman) does not carry the tag, the role's per-person tasks do, and a
@@ -34,6 +40,9 @@ import unrecorded  # noqa: E402
 from repo_files import DEPLOYS  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 import controller_platform  # noqa: E402
+import component_source as cs  # noqa: E402
+import settings as deepops_settings  # noqa: E402
+import tag_reach  # noqa: E402
 
 # The roles a job's containers run on.
 RUNTIMES = ("enroot", "podman")
@@ -44,8 +53,16 @@ PLAY = """
 """
 
 # The roster's own roles (they define it or make the accounts, tagged by themselves) and
-# the shared defaults that only name a derived setting.
-OWNERS = {"people", "people_defaults", "local_accounts", "directory_defaults", "slack_defaults"}
+# the shared defaults that only name a derived setting; home_leftovers is run on request
+# (a preview first) and reads the roster as it is then.
+OWNERS = {
+    "people",
+    "people_defaults",
+    "local_accounts",
+    "directory_defaults",
+    "slack_defaults",
+    "home_leftovers",
+}
 
 
 def role_of(path):
@@ -65,8 +82,18 @@ def settings():
     out = {}
     for path in tracked("roles/*/defaults/main.yml") + tracked("roles/*/vars/main.yml"):
         for name, value in (yaml.safe_load(path.read_text()) or {}).items():
-            out[(role_of(path), name)] = str(value)
+            out[(role_of(path), name)] = "\n".join(strings(value))
     return out
+
+
+def strings(value):
+    """Every string in VALUE, at any depth: a mapping printed as one text quotes each, and
+    what is quoted is read as a literal (energy_ledger's members, 2026-12-17)."""
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in strings(v)]
+    return [value] if isinstance(value, str) else []
 
 
 def reads(text, names):
@@ -112,6 +139,33 @@ def tags_itself(role):
     )
 
 
+_CLOSURE = []
+
+
+def holders_only(role):
+    """Whether ROLE's component reads no more of the roster than who holds a role."""
+    if not _CLOSURE:
+        _CLOSURE.append(cs.Closure(deepops_settings.Tree(ROOT)))
+    closure = _CLOSURE[0]
+    names = [n for n, r in cs.recorded(closure.tree).items() if r == role]
+    return bool(names) and all(cs.roles_read(closure.code(n, role)[4]) is not None for n in names)
+
+
+# Files of a role a roster run never reaches: a removal, a run on request
+# (playbooks/utilities/people-purge.yml), the server's own setup.
+NOT_A_ROSTER_RUN = ("absent.yml", "window.yml", "purge_traces.yml", "dirsrv.yml", "openldap.yml")
+
+
+def derived_names():
+    """`people` and every setting derived from it, or from the roster's file beside it."""
+    values = settings()
+    derived, grown = {"people", "people_roster", "people_attributes", "shared_projects"}, True
+    while grown:
+        new = {name for (_, name), text in values.items() if name not in derived and reads(text, derived)}
+        grown, derived = bool(new), derived | new
+    return derived
+
+
 def tags(node):
     value = node.get("tags") or []
     return [value] if isinstance(value, str) else value
@@ -129,6 +183,7 @@ class PeopleTag(unittest.TestCase):
             if (entry.get("role") or entry.get("name")) in wanted
             and "people" not in tags(play) + tags(entry)
             and not tags_itself(entry.get("role") or entry.get("name"))
+            and not holders_only(entry.get("role") or entry.get("name"))
         )
         self.assertEqual(missing, [], "tag the play (or the role's entry) people")
 
@@ -166,6 +221,25 @@ class PeopleTag(unittest.TestCase):
         imports = [p["import_playbook"] for p in yaml.safe_load((ROOT / "playbooks/roster.yml").read_text())]
         self.assertEqual(len(imports), len(set(imports)), "each once")
         self.assertEqual([i for i in imports if not reached(i, "authentication" in i)], [], "reads no roster")
+
+    def test_the_holders_of_a_role_are_no_roster_run(self):
+        self.assertTrue({"sshd", "ssh_rate", "break_glass"} <= {r for r in consumers() if holders_only(r)})
+        self.assertFalse(holders_only("disk_quota"))
+
+    def test_a_role_tagging_itself_tags_all_its_roster_share_needs(self):
+        """2026-12-18: cluster_sudoers' tagged tasks read the groups an untagged task looked up."""
+        names, missing = derived_names(), []
+        for role in sorted(r for r in consumers() | {"people"} if tags_itself(r)):
+            reach = tag_reach.Role(role, skip=NOT_A_ROSTER_RUN)
+            for i, why in sorted(reach.wanted(names).items()):
+                if not reach.tagged(i, "people") and not reach.tagged(i, "always"):
+                    file, task, _ = reach.tasks[i]
+                    missing.append(f"roles/{role}/tasks/{file}: {task.get('name')} ({why})")
+            missing += [
+                f"roles/{role}/tasks/{f}: {n} reads {v}, made by {m} alone"
+                for f, n, v, m in reach.unmade("people")
+            ]
+        self.assertEqual(missing, [], "tag them people")
 
     def test_no_play_tags_a_container_runtime_whole(self):
         self.assertTrue(set(RUNTIMES) <= consumers())

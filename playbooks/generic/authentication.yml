@@ -24,8 +24,6 @@
 
 - hosts: "{{ hostlist | default('all') }}"
   become: true
-  tags:
-    - people
   roles:
     - role: deploy_defaults
     - role: move-home-dirs

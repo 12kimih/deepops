@@ -8,3 +8,4 @@
 - name: "Make nis_server {{ nis_server_state }}"
   ansible.builtin.include_tasks: "{{ nis_server_state }}.yml"
   when: nis_server_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

@@ -292,15 +292,16 @@ class Cli(unittest.TestCase):
         done = self.run_people("qos", "carol", "--grant", "pi")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("carol holds QoS pi in account gpu", done.stdout)
-        self.assertIn("uv run ansible-playbook playbooks/slurm-cluster/slurm.yml --tags accounting --check --diff",
-                      done.stdout)  # fmt: skip
+        self.assertIn(
+            "uv run scripts/deepops/deploy.py --list\n  uv run scripts/deepops/deploy.py\n", done.stdout
+        )
         self.assertEqual(
             lines_gone(ROSTER, self.roster.read_text()), [], "comments and every other line stay"
         )
         again = self.run_people("qos", "carol", "--grant", "pi")
         self.assertIn("no change", again.stdout)
         done = self.run_people("role", "carol", "--grant", "admin")
-        self.assertIn("uv run ansible-playbook playbooks/roster.yml --tags people", done.stdout)
+        self.assertIn("uv run scripts/deepops/deploy.py", done.stdout)
 
     def test_a_refusal_writes_nothing(self):
         done = self.run_people("role", "carol", "--grant", "docker")

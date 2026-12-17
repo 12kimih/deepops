@@ -30,6 +30,7 @@
       their own in the roster (docs/deepops/accounts.md).
     quiet: true
   when: _grafana_slack_enabled | bool
+  tags: [people]
 
 # A Viewer, signed in or not, may send any query to the data source
 # (https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/).
@@ -149,6 +150,7 @@
     group: root
     mode: "0640"
   notify: Restart grafana
+  tags: [people]
 
 # The Slack app people sign in with, as a manifest: its redirect URL and scopes come from
 # what Grafana is given here, so the app and Grafana cannot disagree.
@@ -293,11 +295,13 @@
   # A failed run's stderr is the failure; only a run that worked reports what it did.
   changed_when: grafana_reconcile.rc == 0 and (grafana_reconcile.stdout | from_json).changed and not ansible_check_mode
   when: grafana_service_state != "stopped"
+  tags: [people]
 
 - name: Show reconcile actions
   ansible.builtin.debug:
     var: (grafana_reconcile.stdout | from_json).actions
   when: grafana_reconcile is changed or (ansible_check_mode and grafana_reconcile.rc | default(1) == 0)
+  tags: [people]
 
 - name: Record the component as present
   ansible.builtin.include_role:

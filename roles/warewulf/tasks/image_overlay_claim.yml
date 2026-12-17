@@ -8,6 +8,7 @@
   ansible.builtin.slurp:
     src: "{{ warewulf_nodes_file }}"
   register: warewulf_overlays_registry
+  tags: [always]  # the record below reads it
 
 - name: List the files of the set's overlays
   ansible.builtin.command:
@@ -18,6 +19,7 @@
   vars:
     _profiles: "{{ (warewulf_overlays_registry.content | b64decode | from_yaml).nodeprofiles }}"
     _overlays: "{{ [_profiles.default, _profiles[warewulf_set.key] | default({})] | warewulf_profile_overlays }}"
+  tags: [always]  # the record below reads it
 
 - name: Record them in the image
   ansible.builtin.include_role:

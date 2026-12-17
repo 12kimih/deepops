@@ -17,4 +17,4 @@
         name: slurm
         tasks_from: node-access
         public: true
-  tags: ['node-access', 'people']  # /etc/localusers comes from the roster
+  tags: ['node-access']

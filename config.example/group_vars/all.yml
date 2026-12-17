@@ -427,7 +427,7 @@
 # netgroup and local sudo group, compute-node SSH, the Docker group, Slurm
 # associations, chat IDs) is derived from it here and in slurm-cluster.yml. Change people.yml, check it, then apply it everywhere:
 #   uv run scripts/deepops/people.py check
-#   uv run ansible-playbook -K playbooks/roster.yml --tags people
+#   uv run scripts/deepops/deploy.py
 # people_check validates the roster wherever it is used.
 #people_roster: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/people.yml') | from_yaml | people_check }}"  # example
 #people: "{{ people_roster.people }}"  # example

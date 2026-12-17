@@ -100,13 +100,23 @@ def plan(samples, ranks, limit=(), only=(), skip=()):
     return [(p, sorted(found[p][0]), sorted(found[p][1])) for p in runs], sorted(rest)
 
 
+# The playbook that applies the roster imports whole playbooks, for their people's share.
+TAGS = {"playbooks/roster.yml": "people"}
+
+
+def command(playbook, hosts):
+    """The arguments that deploy PLAYBOOK to HOSTS."""
+    tags = ["--tags", TAGS[playbook]] if playbook in TAGS else []
+    return ["-l", ",".join(hosts), playbook, *tags]
+
+
 def run(playbook, hosts, password):
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
     if not password:  # ansible-playbook refuses an empty password file
         return subprocess.run(
-            [tool, "-l", ",".join(hosts), playbook], cwd=ROOT, stdin=subprocess.DEVNULL
+            [tool, *command(playbook, hosts)], cwd=ROOT, stdin=subprocess.DEVNULL
         ).returncode
-    argv = [tool, "--become-password-file", "-", "-l", ",".join(hosts), playbook]  # -: standard input
+    argv = [tool, "--become-password-file", "-", *command(playbook, hosts)]  # -: standard input
     return subprocess.run(argv, cwd=ROOT, input=password.encode() + b"\n").returncode
 
 

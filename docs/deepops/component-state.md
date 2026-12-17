@@ -146,7 +146,8 @@ or a run from another operator's machine.
   part of a quoted path or a plain string in a default never is (a list of role names in
   one put every component behind at each roster change). A component that reads only the
   holders of a role (`people | people_with_role('admin')`) counts their entries alone,
-  and what only checks before a change (`CHECKS`) counts for none. A vars file vaulted whole hides its names from all this;
+  one that reads them all counts none (who is in the roster is the digest of the role
+  `roster`, whose playbook, `roster.yml`, applies it everywhere it is read), and what only checks before a change (`CHECKS`) counts for none. A vars file vaulted whole hides its names from all this;
   `config_lint.py vaulted` refuses one (vault each value inline).
   Files count by git blob id, so an unrelated commit changes nothing and a working tree
   with uncommitted changes counts as it is; a config file in YAML (the roster) counts by

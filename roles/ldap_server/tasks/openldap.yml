@@ -54,6 +54,7 @@
   # waits for a real run.
   failed_when: ldap_server_suffix.rc != 0 and not ansible_check_mode
   check_mode: false  # read-only; --check needs the result
+  tags: [always]  # read-only; what includes the directory's tasks reads it
 
 - name: Check the server serves ldap_suffix
   ansible.builtin.assert:

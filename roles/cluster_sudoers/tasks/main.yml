@@ -70,6 +70,7 @@
     service: files
   loop: [passwd, group]
   when: _cluster_sudoers_group_names | length > 0
+  tags: [people]
 
 # An administrator the directory holds alone belongs in them too: sudo's stock rule, sshd
 # (sshd_admins_only) and Slurm (a partition's AllowGroups) know an administrator by the
@@ -87,6 +88,7 @@
   when:
     - _cluster_sudoers_group_names | length > 0
     - cluster_sudoers_local_members | length > 0
+  tags: [people]
 
 - name: Require the administrators' local groups to exist
   ansible.builtin.assert:
@@ -125,6 +127,7 @@
           {{ cluster_sudoers_local_plan | map(attribute='group') | join(', ') }}; no group was
           changed. Set it, or cluster_sudoers_local_members_allow_empty: true to remove them.
         quiet: true
+      tags: [people]
 
     - name: Report the local groups' changes
       ansible.builtin.debug:
@@ -134,6 +137,7 @@
       loop: "{{ cluster_sudoers_local_plan }}"
       loop_control:
         label: "{{ item.group }}"
+      tags: [people]
 
     - name: Set the local groups' members
       change_command:
@@ -141,6 +145,7 @@
       loop: "{{ cluster_sudoers_local_plan }}"
       loop_control:
         label: "{{ item.group }}"
+      tags: [people]
 
 # Off: take our rule away. The rest of the role runs either way: the drop-ins nothing
 # owns grant sudo whether the administrators come from a netgroup or a local group.
@@ -162,6 +167,7 @@
       {{ cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) | join(', ') }}, not among
       the administrators (cluster_sudoers_local_members): nothing was changed.
     quiet: true
+  tags: [people]
 
 # sudo takes the last rule that matches: after the group's and the netgroup's, whose
 # password it waives (/etc/sudoers reads its drop-ins last, in the order of their names).

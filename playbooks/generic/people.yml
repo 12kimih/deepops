@@ -9,8 +9,6 @@
 #   ansible-playbook -K playbooks/generic/people.yml
 - hosts: "{{ hostlist | default('all') }}"
   become: true
-  tags:
-    - people
   pre_tasks:
     # Local accounts on every node would shadow the directory's (nsswitch reads files
     # first).

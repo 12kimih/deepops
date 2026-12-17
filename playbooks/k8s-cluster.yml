@@ -575,6 +575,10 @@
   vars:
     deepops_phase: remove
 
+# The roster's people reached every host the plays above did.
+- name: Record that the hosts have the roster
+  import_playbook: generic/roster-applied.yml
+
 # Last: each host records what was deployed to it (roles/deploy_record), where the next
 # preview starts (scripts/deepops/settings.py diff).
 - name: Record what was deployed

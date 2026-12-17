@@ -26,3 +26,4 @@
 - name: "Make the cluster bot {{ cluster_bot_state }}"
   ansible.builtin.include_tasks: "{{ cluster_bot_state }}.yml"
   when: cluster_bot_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

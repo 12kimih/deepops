@@ -6,7 +6,6 @@
   become: true
   tags:
     - node-user-policy
-    - people
   roles:
     - role: node_user_policy
   post_tasks:

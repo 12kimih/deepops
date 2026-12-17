@@ -18,7 +18,6 @@
   gather_facts: false
   tags:
     - maintenance-window
-    - people
   roles:
     - maintenance_window
   post_tasks:

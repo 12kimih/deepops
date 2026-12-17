@@ -36,6 +36,7 @@
 - name: Publish what usage measures against
   ansible.builtin.include_tasks: usage.yml
   when: "'usage' in cluster_tools_commands_here"
+  tags: [always]  # each included task answers to its own tags (people)
 
 - name: Withdraw what usage measured against
   ansible.builtin.file:
@@ -343,6 +344,7 @@
   loop: "{{ _cluster_tools_slice_people | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
+  tags: [people]
 
 - name: Remove the per-user resource limits
   systemd_dropin:

@@ -31,3 +31,4 @@
 - name: "Make the scratch space {{ scratch_space_state }}"
   ansible.builtin.include_tasks: "{{ scratch_space_state }}.yml"
   when: scratch_space_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

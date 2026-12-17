@@ -1,0 +1,26 @@
+---
+# What a host has of the people roster, as one component (deepops_managed_roles): applied
+# last by playbooks/roster.yml and by the whole deploys, after every play that applies
+# the roster's people, so its digest, which alone counts them
+# (scripts/deepops/component_source.py), is recorded where they all ran. A person who
+# joins or leaves then puts this one playbook behind, not every component that reads the
+# roster.
+- name: Look up each active person's account here
+  ansible.builtin.command:
+    cmd: getent passwd -- {{ people | people_active | map('quote') | join(' ') }}
+  register: roster_accounts
+  changed_when: false
+  failed_when: roster_accounts.rc not in [0, 2]  # 2: one or more keys could not be found
+  check_mode: false  # read-only
+  when: people | people_active | length > 0
+
+- name: Say who has no account here
+  ansible.builtin.debug:
+    msg: "No account on this host yet: {{ _without | join(', ') }}"
+  vars:
+    _without: >-
+      {{ people | people_active | list
+         | difference(roster_accounts.stdout_lines | default([]) | map('split', ':') | map('first') | list) }}
+  when:
+    - roster_accounts is not skipped
+    - _without | length > 0

@@ -751,6 +751,8 @@ deepops_managed_roles:
     kind: permanent
     playbook: "{{ 'playbooks/generic/people.yml' if directory_service == 'none' else 'playbooks/generic/authentication.yml' }}"
   root_access: {kind: permanent, playbook: playbooks/generic/root-access.yml, user: false}
+  # The people of the roster, in every component that reads them: one digest for all.
+  roster: {kind: policy, playbook: playbooks/roster.yml, user: false}
   runai: {kind: policy, playbook: playbooks/k8s-cluster/runai.yml, user: false}
   serial_console: {kind: permanent, playbook: playbooks/generic/serial-console.yml, user: false}
   site_secrets: {kind: oneshot, playbook: playbooks/slurm-cluster/site-secrets.yml, user: false}

@@ -38,6 +38,7 @@
     mode: "0600"
     content: "{{ _disk_quota_cfg | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.disk_quota %s"
+  tags: [people]
 
 - name: Record the disk quota configuration
   ansible.builtin.include_role:
@@ -54,6 +55,7 @@
       ansible.builtin.stat:
         path: "{{ _disk_quota_command }}"
       register: disk_quota_installed
+      tags: [people]
 
     # The steps apply would take, from the configuration above (on standard input, so a
     # preview shows them before the file is written); a command not installed yet, under
@@ -66,11 +68,13 @@
       changed_when: false
       check_mode: false  # read-only; --check needs the result
       when: disk_quota_installed.stat.exists
+      tags: [people]
 
     - name: Show the quota steps
       ansible.builtin.debug:
         var: disk_quota_plan.stdout_lines
       when: disk_quota_plan.stdout | default('') | length > 0
+      tags: [people]
 
     # Remounting the filesystem with its quota options, quotacheck, quotaon, the grace
     # period and each user's limits, as the steps above say.
@@ -80,6 +84,7 @@
       register: disk_quota_apply
       changed_when: ansible_check_mode or (disk_quota_apply.stdout | length > 0)
       when: disk_quota_plan.stdout | default('') | length > 0
+      tags: [people]
 
 - name: Install the usage metrics units
   ansible.builtin.template:

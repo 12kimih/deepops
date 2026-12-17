@@ -7,7 +7,7 @@
     - role: deploy_defaults
     - role: slurm_usage_report
       slurm_usage_report_state: "{{ deepops_components.slurm_usage_report | component_phase(deepops_phase) }}"
-  tags: ['slurm-usage-report', 'monitoring', 'people']  # the chat IDs
+  tags: ['slurm-usage-report', 'monitoring']
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
@@ -23,4 +23,4 @@
       ansible.builtin.include_role:
         name: cluster_bot_access
         tasks_from: authorize
-  tags: ['slurm-usage-report', 'monitoring', 'people']
+  tags: ['slurm-usage-report', 'monitoring']

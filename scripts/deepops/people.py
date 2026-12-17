@@ -79,13 +79,9 @@ spec = importlib.util.spec_from_file_location("people_filter", ROOT / "plugins" 
 people = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(people)
 
-# The command that applies each kind of edit. A roster change reaches every host through
-# the playbooks whose roles read the roster; a Slurm account or QoS reaches the accounting
-# database alone.
-APPLY = {
-    "people": ["uv run ansible-playbook playbooks/roster.yml --tags people"],
-    "accounting": ["uv run ansible-playbook playbooks/slurm-cluster/slurm.yml --tags accounting"],
-}
+# What applies any edit: every component the roster's change puts behind (who is in it is
+# one, roster; who holds a role is each reader's own), the playbooks run and recorded.
+APPLY = ("uv run scripts/deepops/deploy.py --list", "uv run scripts/deepops/deploy.py")
 PURGE = "uv run ansible-playbook -K playbooks/utilities/people-purge.yml"
 
 
@@ -188,12 +184,10 @@ def accounting(config):
     return yaml_load.load(path.read_text()) or {}
 
 
-def say_apply(kinds):
-    """Print the commands that apply an edit of KINDS (APPLY's keys), a preview first."""
-    lines = [c for k in kinds for c in APPLY[k]]
-    print("Apply it (preview first, then run):")
-    for line in lines:
-        print(f"  {line} --check --diff")
+def say_apply():
+    """Print the commands that apply an edit: what it puts behind first, then the deploy."""
+    print("Apply it (see what it puts behind, then deploy):")
+    for line in APPLY:
         print(f"  {line}")
 
 
@@ -215,7 +209,7 @@ def edit(path, change):
     return result
 
 
-def edited(path, result, done, kinds):
+def edited(path, result, done):
     """The exit status of an edit (edit's RESULT), saying DONE and how to apply it."""
     if result is None:
         return 1
@@ -223,7 +217,7 @@ def edited(path, result, done, kinds):
         print(f"no change: {done}")
         return 0
     print(done)
-    say_apply(kinds)
+    say_apply()
     return 0
 
 
@@ -265,7 +259,7 @@ def cmd_add(args):
     if done is None:
         return 1
     what = f"account {args.account}" if args.account else "the members' accounts"
-    status = edited(path, done, f"added {args.login} (uid {done.uid}, {what})", ["people"])
+    status = edited(path, done, f"added {args.login} (uid {done.uid}, {what})")
     if site_settings(path.parent, "directory_service") == "ldap":
         print("Then their first password, shown once, on the directory's server:")
         print(f"  sudo directory-password {args.login}")
@@ -276,7 +270,7 @@ def cmd_leave(args):
     path = args.file
     if args.cancel:
         result = edit(path, lambda t: people.roster_stay(t, args.login))
-        return edited(path, result, f"{args.login} stays: no last day", ["people"])
+        return edited(path, result, f"{args.login} stays: no last day")
     result = edit(path, lambda t: people.roster_leave(t, args.login, args.on))
     if args.on:
         grace = setting_days(path.parent, "people_leave_grace_days")
@@ -284,16 +278,14 @@ def cmd_leave(args):
         done = f"{args.login} ends on {args.on}: no jobs from the next day, login until {stops}"
     else:
         done = f"{args.login} has left: account locked, nothing held (the UID stays reserved)"
-    return edited(path, result, done, ["people"])
+    return edited(path, result, done)
 
 
 def cmd_purge(args):
     path = args.file
     grace = setting_days(path.parent, "people_leave_grace_days")
     result = edit(path, lambda t: people.roster_purge(t, args.login, grace))
-    status = edited(
-        path, result, f"{args.login} is purged: the entry keeps uid, gid and the day alone", ["people"]
-    )
+    status = edited(path, result, f"{args.login} is purged: the entry keeps uid, gid and the day alone")
     if result:
         due = people.people_purge_due(
             roster(path)["people"], setting_days(path.parent, "people_leave_keep_days")
@@ -317,7 +309,7 @@ def cmd_account(args):
     )
     parts = [f"+{a}" for a in args.add] + [f"-{a}" for a in args.remove]
     parts += [f"default {args.default}"] if args.default else []
-    return edited(path, result, f"{args.login}'s accounts: {', '.join(parts)}", ["accounting"])
+    return edited(path, result, f"{args.login}'s accounts: {', '.join(parts)}")
 
 
 def cmd_role(args):
@@ -327,7 +319,7 @@ def cmd_role(args):
         return 2
     result = edit(path, lambda t: people.roster_roles(t, args.login, args.grant, args.revoke))
     parts = [f"+{r}" for r in args.grant] + [f"-{r}" for r in args.revoke]
-    return edited(path, result, f"{args.login}'s roles: {', '.join(parts)}", ["people"])
+    return edited(path, result, f"{args.login}'s roles: {', '.join(parts)}")
 
 
 def cmd_qos(args):
@@ -345,7 +337,7 @@ def cmd_qos(args):
     result = edit(path, change)
     where = getattr(change, "account", args.account)
     done = f"{args.login} {'holds' if grant else 'no longer holds'} QoS {qos} in account {where}"
-    return edited(path, result, done, ["accounting"])
+    return edited(path, result, done)
 
 
 def cmd_quota_grant(args):
@@ -359,14 +351,14 @@ def cmd_quota_grant(args):
     result = edit(path, lambda t: people.roster_quota_exception(t, args.login, args.path, args.factor, until,
                                                                  args.reason, caps=caps))  # fmt: skip
     done = f"{args.login} may hold {args.factor} times their quota on {args.path} until {until}"
-    return edited(path, result, done, ["people"])
+    return edited(path, result, done)
 
 
 def cmd_quota_revoke(args):
     path = args.file
     result = edit(path, lambda t: people.roster_quota_exception(t, args.login, args.path, revoke=True))
     done = f"{args.login}'s quota exception{' on ' + args.path if args.path else 's'} taken away"
-    return edited(path, result, done, ["people"])
+    return edited(path, result, done)
 
 
 def cmd_quota_list(args):

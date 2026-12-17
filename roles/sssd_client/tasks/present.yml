@@ -218,6 +218,7 @@
   when:
     - (hostvars[ldap_server_host].ldap_server_sync | default({})) is changed
     - not deepops_image_build | bool
+  tags: [people]
 
 - name: Record the component as present
   ansible.builtin.include_role:

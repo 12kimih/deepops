@@ -22,6 +22,7 @@
     paths: /etc/yum.repos.d
     patterns: "rocky*.repo"
   register: os_updates_rocky_repos
+  tags: [always]  # the role's record reads it
 
 - name: Stop using the mirror list, which serves the newest minor only
   ansible.builtin.replace:

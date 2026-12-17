@@ -27,7 +27,7 @@ egress_policy_restricted_uids: ["{{ people_uid_min }}-{{ people_uid_max }}", "65
 # Users exempt from the limits, by uid: the deployers (people.yml role deployer, the top
 # of the roster's ladder, roles/people_defaults), each by the UID this host gives them
 # (people_here). Tunnel programs stay forbidden to them.
-egress_policy_exempt_uids: "{{ people | people_here(egress_policy_accounts.ansible_facts.getent_passwd) | people_uids('deployer') }}"
+egress_policy_exempt_uids: "{{ people | people_holders('deployer') | people_here(egress_policy_accounts.ansible_facts.getent_passwd) | people_uids('deployer') }}"
 
 # Destinations users may never reach, on any port, the cluster's networks included: the
 # BMC networks the inventory names (each host's bmc_mgmt_address network and every

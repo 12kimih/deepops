@@ -31,6 +31,7 @@
     key: "{{ item }}"
   loop: "{{ ara_server_users }}"
   register: ara_server_accounts
+  tags: [always]  # the record below reads it
 
 # The directory ~/.ara/server, the link to the database, goes in: the unit moves the
 # history and makes the link before every start (files/adopt_database.py), but its

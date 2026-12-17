@@ -161,7 +161,7 @@ Grafana signs people in itself, each as a Viewer of every dashboard:
 
 Nobody else sees anything: a Viewer can send any query to the data source, so a visitor
 who signed in as nobody could read every figure about people. Someone taken off the roster
-is removed from Grafana at the next `--tags people` run. The administrator is
+is removed from Grafana at the next deploy. The administrator is
 `grafana_cfg_user` with `grafana_cfg_pass`, enforced on every run even on an existing
 database; vault a real one in `config/`.
 

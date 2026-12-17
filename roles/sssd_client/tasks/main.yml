@@ -8,3 +8,4 @@
 - name: "Make sssd_client {{ sssd_client_state }}"
   ansible.builtin.include_tasks: "{{ sssd_client_state }}.yml"
   when: sssd_client_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

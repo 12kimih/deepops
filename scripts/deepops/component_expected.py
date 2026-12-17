@@ -345,7 +345,8 @@ def deployed(tree, config, owner_map, playbooks, registry):
     """{host: {component: "present"}} for each component outside REGISTRY (a managed role
     no switch decides, such as the boot target or the journal's size): present on each host
     its playbook (PLAYBOOKS, {host: {component: playbook}}) has a play for, where the whole
-    deploy of the host's kind imports it (repo_files.KINDS). Without it a host that never
+    deploy of the host's kind imports it, or the one it ends with (roster.yml's own last
+    play; repo_files.KINDS). Without it a host that never
     had such a component deployed whole was never said (2026-12-13: locale on none)."""
     reach = {group: set(repo_files.imports(tree.text, deploy)) for deploy, group in repo_files.KINDS.items()}
     out = {}
@@ -355,6 +356,8 @@ def deployed(tree, config, owner_map, playbooks, registry):
             continue
         values = Values.of(config, host, owner_map, inventory_hostname=host)
         for component, playbook in row.items():
+            if component == component_source.ROSTER:
+                playbook = repo_files.imports(tree.text, playbook)[-1]
             if component in registry or not any(playbook in reach[group] for group in kinds):
                 continue
             plays = component_source._load(tree.text(playbook)) or []

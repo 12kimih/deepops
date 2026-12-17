@@ -40,27 +40,30 @@ Settings (AUTH in `config.example/group_vars/all.yml`):
 Each routine change is one command of `scripts/deepops/people.py`, which edits the roster
 (`config/people.yml`, or `--file`) and nothing else. Each edit keeps the file's comments
 and order, writes nothing unless the result passes `people.py check` (the deploy's own
-rules), changes nothing when the person already is as asked, and prints the command that
-applies it, a `--check --diff` preview first. It never deploys. Review the change, commit
-it to the site's config, then run what it printed.
+rules), changes nothing when the person already is as asked, and prints the commands
+that apply it: `deploy.py --list`, what the edit puts behind, then `deploy.py`. It never
+deploys. Review the change, commit it to the site's config, then run what it printed.
 
 | Task | Command | Applied by |
 |---|---|---|
 | What a person holds | `people.py show <login>` | |
 | Everyone, or who holds something | `people.py list [--role R] [--account A] [--qos Q] [--status S]` | |
-| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID]` | `--tags people`, then `directory-password <login>` |
-| A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | `--tags people` |
-| Leaving now | `people.py leave <login>` | `--tags people` |
-| Nothing left of them | `people.py purge <login>` | `--tags people`, then `people-purge.yml` |
-| Slurm accounts | `people.py account <login> --add A --remove B --default C` | `slurm.yml --tags accounting` |
-| A role (`admin`, `docker`, `deployer`, `break_glass`, ...) | `people.py role <login> --grant R` or `--revoke R` | `--tags people` |
-| A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | `slurm.yml --tags accounting` |
-| A temporary disk quota exception | `people.py quota-exception grant <login> --path /home --factor 1.5 --days 30 --reason TEXT`; `revoke`, `list` | `--tags people` |
+| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID]` | `deploy.py`, then `directory-password <login>` |
+| A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | `deploy.py` |
+| Leaving now | `people.py leave <login>` | `deploy.py` |
+| Nothing left of them | `people.py purge <login>` | `deploy.py`, then `people-purge.yml` |
+| Slurm accounts | `people.py account <login> --add A --remove B --default C` | `deploy.py` |
+| A role (`admin`, `docker`, `deployer`, `break_glass`, ...) | `people.py role <login> --grant R` or `--revoke R` | `deploy.py` |
+| A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | `deploy.py` |
+| A temporary disk quota exception | `people.py quota-exception grant <login> --path /home --factor 1.5 --days 30 --reason TEXT`; `revoke`, `list` | `deploy.py` |
 
-`--tags people` is `uv run ansible-playbook playbooks/roster.yml --tags people`
-(the component playbooks that read the roster, on Slurm clusters and standalone servers
-alike); `slurm.yml --tags accounting` is
-`playbooks/slurm-cluster/slurm.yml`, which converges the accounting database alone.
+`deploy.py` is `uv run scripts/deepops/deploy.py`: it runs each playbook a host is behind
+on, and records it. Who is in the roster is one component, `roster`, whose playbook
+`playbooks/roster.yml` runs under the people tag the per-person tasks of every role that
+reads the roster, minutes where the whole playbooks took most of an hour. Who holds a role
+is part of what each reader of the role records (sshd's last-resort accounts, the
+administrators' exemptions), so a grant or a revocation adds the playbooks of those
+alone. On a cluster with nothing else behind, an edit is those playbooks and nothing more.
 
 - **A QoS beyond the account's** is the person's own association's QoS list: the
   account's QoS with that one added (`accounts: {gpu: {qos: [high, low, pi]}}`, with
@@ -87,7 +90,7 @@ A person's way out has three steps:
    locked, nothing held. The files stay `people_leave_keep_days` after the last day.
 3. **Purged** (`purge`, only once the login has stopped): nothing of the person stays on
    the cluster. The entry keeps their `uid` (and `gid`) and the day they left alone,
-   so neither number is ever given to someone else. The next `--tags people` deploy
+   so neither number is ever given to someone else. The next deploy
    removes the local account and its own group (where the roster's accounts are local),
    the directory entry and its group, and the Slurm user with every association
    (`slurm_accounting_revoke`). `playbooks/utilities/people-purge.yml`, named the logins
@@ -581,7 +584,7 @@ With `grafana_slack_client_id` set, Grafana lets people in with the Slack accoun
 roster names (`slack`, a member ID), besides the cluster's password. Slack says which
 member of the workspace a browser belongs to; the roster says which account that is, and
 both ways lead to the same Grafana user. Whoever is not on the roster is refused, and
-someone taken off it is removed from Grafana at the next `--tags people` run.
+someone taken off it is removed from Grafana at the next deploy.
 
 1. Run `playbooks/slurm-cluster/grafana.yml` once: it writes the app's manifest,
    `/etc/grafana/slack-login-manifest.json` on the Grafana host (the app `<cluster>-login`,
@@ -602,12 +605,12 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
 
 ## Running it
 
-- **People join, change or leave in `people.yml`.** One `roster.yml --tags people`
-  run applies it everywhere the roster reaches: the account, the home, the Slurm
-  association, the disk quota, the podman ID range, the chat IDs (every play whose role
-  reads the roster carries the tag, or the role's per-person tasks do, as enroot's and
-  podman's: no roster change replaces a container runtime under running jobs;
-  `tests/people/test_people_tag.py` keeps it so). The
+- **People join, change or leave in `people.yml`.** One `deploy.py` applies it everywhere
+  the roster reaches: `roster.yml` under the people tag (the account, the home, the Slurm
+  association, the disk quota, the podman ID range, the chat IDs: each role's per-person
+  tasks carry the tag, so no roster change replaces a container runtime under running
+  jobs), and the playbooks of what reads the holders of a role the edit changed
+  (`tests/people/test_people_tag.py` keeps both so). The
   change is in the directory then. Every node it ran on forgets its cached answers at once. Other nodes
   follow within `sssd_client_cache_timeout` (ten minutes), or at once after
   `sss_cache -E`.

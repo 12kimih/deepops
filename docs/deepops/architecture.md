@@ -263,6 +263,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── retired_settings
 │   ├── rolling_updates
 │   ├── root_access
+│   ├── roster
 │   ├── rsyslog_client
 │   ├── rsyslog_defaults
 │   ├── rsyslog_server

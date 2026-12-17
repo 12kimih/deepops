@@ -5,6 +5,7 @@
   ansible.builtin.getent:
     database: passwd
   register: host_evidence_accounts
+  tags: [people]
 
 - name: Record what this component installs
   ansible.builtin.include_role:
@@ -31,6 +32,7 @@
     mode: "0644"
     content: "{{ _host_evidence_cfg | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.host_evidence %s"
+  tags: [people]
 
 - name: Record the host evidence configuration
   ansible.builtin.include_role:

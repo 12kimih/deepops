@@ -12,7 +12,6 @@
       scratch_space_state: "{{ deepops_components.scratch_space | component_phase(deepops_phase) }}"
   tags:
     - scratch-space
-    - people
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

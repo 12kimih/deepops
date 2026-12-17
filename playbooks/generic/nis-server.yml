@@ -9,7 +9,6 @@
     - role: nis_server
       nis_server_state: "{{ deepops_components.nis_server | component_phase(deepops_phase) }}"
   tags:
-    - people
     - nis-server
   post_tasks:
     - name: Record what this play deployed

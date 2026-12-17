@@ -321,6 +321,9 @@ groups:
         labels: {component: root_access, playbook: playbooks/generic/root-access.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: roster, playbook: playbooks/roster.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: rsyslog_client, playbook: playbooks/generic/rsyslog-client.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

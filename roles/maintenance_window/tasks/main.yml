@@ -64,6 +64,7 @@
     src: "{{ _maintenance_window_rehearsed }}"
   register: maintenance_window_rehearsed
   failed_when: false
+  tags: [people]
 
 - name: Work out whether the works are armed
   ansible.builtin.set_fact:
@@ -72,6 +73,7 @@
   vars:
     _kinds: "{{ maintenance_window_works | map(attribute='kind') | reject('eq', 'by_hand') | unique | list }}"
     _rehearsed: "{{ (maintenance_window_rehearsed.content | default('e30=') | b64decode | from_json).kinds | default([]) }}"
+  tags: [people]
 
 - name: Say which works are not armed
   ansible.builtin.debug:
@@ -90,6 +92,7 @@
   ansible.builtin.getent:
     database: passwd
   register: maintenance_window_accounts
+  tags: [people]
 
 # Never on a command line or in the configuration; empty says nothing in Slack.
 - name: Write the Slack token
@@ -110,6 +113,7 @@
     mode: "0600"
     content: "{{ _maintenance_window_cfg | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.maintenance_window %s"
+  tags: [people]
 
 - name: Record the window's configuration
   ansible.builtin.include_role:
@@ -126,6 +130,7 @@
   register: maintenance_window_needs
   changed_when: false
   check_mode: false
+  tags: [people]
 
 - name: Set the maintenance reservation
   slurm_reservation:
@@ -141,6 +146,7 @@
       {{ _maintenance_window_start | length > 0 and (maintenance_window_needs.stdout | from_json).jobs == 'all'
          and _maintenance_window_cfg.mode == 'enforce' }}
   when: not ansible_check_mode or maintenance_window_needs is not skipped
+  tags: [people]
 
 - name: Install the window's service and timer
   ansible.builtin.template:

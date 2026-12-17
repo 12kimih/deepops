@@ -373,6 +373,37 @@ class Digest(unittest.TestCase):
         self.edit("people.yml", "  kim: {}\n", "  kim: {disk_quota: {/: 1G}}\n", root=self.config)
         self.assertEqual({c for _, c in self.moved(before, self.digests())}, {"app"})
 
+    def test_the_people_count_for_one_role_alone(self):
+        """2026-12-17: one new person put every component that reads the roster behind, 31
+        of them on every host. Who is in it is the digest of the role whose playbook
+        applies it everywhere; a component that reads the holders of a role keeps those."""
+        files = {
+            "roles/roster/tasks/main.yml": '- ansible.builtin.debug:\n    msg: "{{ people | list }}"\n',
+            "roles/reader/tasks/main.yml": '- ansible.builtin.debug:\n    msg: "{{ people | list }} {{ people_attributes }}"\n',
+            "roles/holder/tasks/main.yml": "- ansible.builtin.debug:\n    msg: \"{{ people | people_with_role('admin') }}\"\n",
+        }
+        for role in ("roster", "reader", "holder"):
+            files[f"roles/{role}/tasks/main.yml"] += FILES["roles/other/tasks/main.yml"].replace(
+                "component_record_name: other", f"component_record_name: {role}"
+            )
+            files[f"playbooks/{role}.yml"] = f"- hosts: all\n  roles:\n    - {role}\n"
+        files["roles/roster/defaults/main.yml"] = "people: {}\npeople_attributes: {}\n"
+        for rel, text in files.items():
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / rel).write_text(text)
+        git(self.repo, "add", "-A")
+        (self.config / "group_vars/all.yml").write_text(
+            "people_roster: \"{{ lookup('file', inventory_dir ~ '/people.yml') | from_yaml }}\"\n"
+            'people: "{{ people_roster.people }}"\npeople_attributes: "{{ people_roster.attributes }}"\n'
+        )
+        (self.config / "people.yml").write_text("attributes: {}\npeople:\n  kim: {roles: [admin]}\n")
+        before = self.digests()
+        self.edit("people.yml", "  kim:", "  lee: {uid: 2}\n  kim:", root=self.config)
+        joined = self.digests()
+        self.assertEqual({c for _, c in self.moved(before, joined)}, {"roster"})
+        self.edit("people.yml", "lee: {uid: 2}", "lee: {uid: 2, roles: [admin]}", root=self.config)
+        self.assertEqual({c for _, c in self.moved(joined, self.digests())}, {"roster", "holder"})
+
     def test_what_reads_no_setting_never_brings_the_roster_in(self):
         """2026-12-15: a list of role names in a default ("people") and a program's prose
         named the roster's setting, so each change of people.yml put 120 components of

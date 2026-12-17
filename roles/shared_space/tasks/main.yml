@@ -17,3 +17,4 @@
 - name: "Make the shared space {{ shared_space_state }}"
   ansible.builtin.include_tasks: "{{ shared_space_state }}.yml"
   when: shared_space_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

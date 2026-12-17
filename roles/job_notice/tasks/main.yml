@@ -21,3 +21,4 @@
 - name: "Make job notices {{ job_notice_state }}"
   ansible.builtin.include_tasks: "{{ job_notice_state }}.yml"
   when: job_notice_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

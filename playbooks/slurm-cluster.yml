@@ -144,8 +144,6 @@
   import_playbook: generic/authentication.yml
   vars:
     deepops_phase: install
-  tags:
-    - people
 
 # After the directory, whose groups the collaboration folders belong to.
 - name: Set up the shared space on the home server
@@ -453,7 +451,6 @@
   import_playbook: generic/cluster-sudoers.yml
   tags:
     - cluster-sudoers
-    - people
 
 - name: Allow break-glass root SSH from the controller only
   import_playbook: generic/root-access.yml
@@ -562,13 +559,11 @@
   import_playbook: generic/node-user-policy.yml
   tags:
     - node-user-policy
-    - people
 
 - name: Record each session of a last-resort account
   import_playbook: generic/break-glass.yml
   tags:
     - break-glass
-    - people
 
 - name: Publish the site's commands, shell defaults and login banner
   import_playbook: slurm-cluster/cluster-tools.yml
@@ -1073,6 +1068,10 @@
   import_playbook: generic/chrony-client.yml
   vars:
     deepops_phase: remove
+
+# The roster's people reached every host the plays above did.
+- name: Record that the hosts have the roster
+  import_playbook: generic/roster-applied.yml
 
 # Last: each host records what was deployed to it (roles/deploy_record), where the next
 # preview starts (scripts/deepops/settings.py diff).

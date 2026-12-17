@@ -9,7 +9,6 @@
     - role: ldap_server
       ldap_server_state: "{{ deepops_components.ldap_server | component_phase(deepops_phase) }}"
   tags:
-    - people
     - ldap-server
   post_tasks:
     - name: Record what this play deployed

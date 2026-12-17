@@ -9,7 +9,6 @@
     - role: nis_client
       nis_client_state: "{{ deepops_components.nis_client | component_phase(deepops_phase) }}"
   tags:
-    - people
     - nis-client
   post_tasks:
     - name: Record what this play deployed

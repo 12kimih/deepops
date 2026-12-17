@@ -6,7 +6,6 @@
   become: true
   tags:
     - break-glass
-    - people
   roles:
     - role: break_glass
   post_tasks:

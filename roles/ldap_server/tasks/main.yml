@@ -8,3 +8,4 @@
 - name: "Make ldap_server {{ ldap_server_state }}"
   ansible.builtin.include_tasks: "{{ ldap_server_state }}.yml"
   when: ldap_server_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

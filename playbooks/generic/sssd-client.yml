@@ -9,7 +9,6 @@
     - role: sssd_client
       sssd_client_state: "{{ deepops_components.sssd_client | component_phase(deepops_phase) }}"
   tags:
-    - people
     - sssd-client
   post_tasks:
     - name: Record what this play deployed

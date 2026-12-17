@@ -9,6 +9,7 @@
     group: root
     mode: "0644"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.rules %s"
+  tags: [people]
 
 - name: Record the rules' configuration
   ansible.builtin.include_role:
@@ -34,6 +35,7 @@
     fail_key: false
   loop: "{{ _cluster_tools_ends.keys() | list }}"
   register: _cluster_tools_ends_accounts
+  tags: [people]
 
 # A login this host cannot resolve gets no file (said by its absence: usage reads none).
 - name: Write each person's membership end, readable by them alone
@@ -47,12 +49,14 @@
   loop_control:
     label: "{{ item.item }}"
   when: (item.ansible_facts.getent_passwd | default({})).get(item.item) is not none
+  tags: [people]
 
 - name: Find the membership ends written before
   find_present:
     paths: "{{ _cluster_tools_ends_dir }}"
     file_type: file
   register: _cluster_tools_ends_found
+  tags: [people]
 
 - name: Remove the membership ends no longer in the roster
   ansible.builtin.file:
@@ -62,3 +66,4 @@
   loop_control:
     label: "{{ item.path }}"
   when: item.path | basename not in _cluster_tools_ends
+  tags: [people]

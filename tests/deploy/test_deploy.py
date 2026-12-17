@@ -459,6 +459,15 @@ class Runs(unittest.TestCase):
         self.assertIn("-n", args, "sudo never waits for a password")
 
 
+class Command(unittest.TestCase):
+    def test_the_roster_is_applied_by_its_tag(self):
+        """Its playbook imports whole component playbooks, for their people's share."""
+        self.assertEqual(deploy.command("playbooks/a.yml", ["n1", "n2"]), ["-l", "n1,n2", "playbooks/a.yml"])
+        for playbook, tag in deploy.TAGS.items():
+            self.assertTrue((ROOT / playbook).is_file(), playbook)
+            self.assertEqual(deploy.command(playbook, ["n1"]), ["-l", "n1", playbook, "--tags", tag])
+
+
 class BecomePassword(unittest.TestCase):
     """Without a terminal the password is standard input's first line, and none is empty."""
 

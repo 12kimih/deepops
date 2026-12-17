@@ -8,3 +8,4 @@
 - name: "Make host_evidence {{ host_evidence_state }}"
   ansible.builtin.include_tasks: "{{ host_evidence_state }}.yml"
   when: host_evidence_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

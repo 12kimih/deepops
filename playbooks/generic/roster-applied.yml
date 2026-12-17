@@ -1,0 +1,20 @@
+---
+# Record that these hosts have the people roster (roles/roster): the last play of
+# playbooks/roster.yml and of every whole deploy, for the hosts no play before it failed on.
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  gather_facts: false
+  tags:
+    - people
+  vars:
+    # A run of the people tag alone is a whole run of the roster.
+    component_record_whole_run: >-
+      {{ ansible_run_tags | list in [['all'], ['people']]
+         and ansible_skip_tags | default([]) | length == 0 and not ansible_check_mode }}
+  roles:
+    - role: roster
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

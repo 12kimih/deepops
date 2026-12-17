@@ -24,7 +24,7 @@
          | rejectattr('key', 'in', ansible_facts.getent_passwd | default({})) | items2dict
          if break_glass_home_root | length > 0 or sshd_door_port | int > 0 else {} }}
   vars:
-    _declared: "{{ people | people_local_accounts(_root, people_default_shell) }}"
+    _declared: "{{ people | people_holders('break_glass') | people_local_accounts(_root, people_default_shell) }}"
 
 # The directory may serve the same account: useradd and usermod look names up through
 # every source, find it there and refuse to make it or edit a file that lacks it. With

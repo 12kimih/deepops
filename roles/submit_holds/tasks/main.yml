@@ -10,3 +10,4 @@
 - name: "Make the submission holds {{ submit_holds_state }}"
   ansible.builtin.include_tasks: "{{ submit_holds_state }}.yml"
   when: submit_holds_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

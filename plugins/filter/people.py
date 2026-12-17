@@ -423,6 +423,13 @@ def people_with_role(people, role, today=None):
     return sorted(n for n, p in _member(people, today).items() if role in (p.get("roles") or []))
 
 
+def people_holders(people, role):
+    """The entries of PEOPLE holding ROLE, for a filter that reads more of them than their
+    names: what a component reads so counts them alone, not the whole roster
+    (scripts/deepops/component_source.py)."""
+    return {n: p for n, p in (people or {}).items() if role in ((p or {}).get("roles") or [])}
+
+
 def people_uids(people, role, today=None):
     """Sorted UIDs of members holding role (a kernel matches a uid, not a name)."""
     return sorted(p["uid"] for n, p in _member(people, today).items() if role in (p.get("roles") or []))
@@ -2205,6 +2212,7 @@ class FilterModule:
             "people_subids": people_subids,
             "people_gid": people_gid,
             "people_here": people_here,
+            "people_holders": people_holders,
             "people_reserved_ids": people_reserved_ids,
             "people_disk_quotas": people_disk_quotas,
             "people_disk_limited": people_disk_limited,

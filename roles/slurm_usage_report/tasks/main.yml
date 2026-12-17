@@ -43,3 +43,4 @@
 - name: "Make slurm_usage_report {{ slurm_usage_report_state }}"
   ansible.builtin.include_tasks: "{{ slurm_usage_report_state }}.yml"
   when: slurm_usage_report_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (people)

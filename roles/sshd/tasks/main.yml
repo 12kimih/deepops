@@ -211,6 +211,7 @@
       changed_when: false
       failed_when: false  # a preview's package is not installed yet: none of its files are there
       check_mode: false  # read-only; --check needs the result
+      tags: [always]  # the record below reads it
 
     # Anything else in sshd_config.d is read beside the drop-in and may set what it leaves
     # to the defaults: the directory holds the drop-in and the package's alone.

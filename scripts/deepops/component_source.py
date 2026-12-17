@@ -18,7 +18,10 @@ What decides a component, read from the tree, never listed apart:
     (a file the config's git ignores by its size); a setting read of other hosts (through
     hostvars) by every host's value. A name in a comment, in a program's prose or within a
     quoted path reads nothing; of the people, a component that reads only the holders of a
-    role counts those;
+    role counts those, and one that reads them all counts none: who is in the roster is
+    the digest of one role (ROSTER), recorded by the playbook that applies the roster
+    everywhere it is read. Counted by each reader, one new person put 31 components of
+    every host behind, and their playbooks ran whole (2026-12-17);
   - the inventory's groups the code and those values read (groups, group_names, the
     play's hosts): adding a host to a group changes what reads that group everywhere.
 component_record is left out of every other closure and has its own digest: every
@@ -122,8 +125,9 @@ RETIRED = "retired_settings"
 # (plugins/filter/people.py). What reads no other way depends on the holders alone: a new
 # person who administers nothing is no change to sshd or sudo.
 PEOPLE = "people"
+ROSTER = "roster"  # the role whose digest counts them all (playbooks/roster.yml)
 HOLDERS = re.compile(
-    r"\bpeople\b(?:\s*\|\s*default\(\{\}\))?\s*\|\s*people_(?:with_role|uids|ssh_keys)\(\s*'(\w+)'\s*\)"
+    r"\bpeople\b(?:\s*\|\s*default\(\{\}\))?\s*\|\s*people_(?:with_role|holders|uids|ssh_keys)\(\s*'(\w+)'\s*\)"
 )
 MANAGED, MANAGED_FILE = "deepops_managed_roles", "roles/deploy_defaults/vars/main.yml"
 # Modules that change nothing on a host (a role of only these is inert).
@@ -231,7 +235,7 @@ class Closure:
         self.files = tree.files()
         self.blobs = tree.blob_ids()
         self._texts, self._parsed, self._refs, self._direct_refs = {}, {}, {}, {}
-        self._playbook_roles = None
+        self._playbook_roles, self._people_tagged = None, {}
         self._inert, self._expressions, self._words = {}, {}, {}
         self._role_files = {}
         for p in self.files:  # each role's files, in the tree's order
@@ -501,6 +505,31 @@ class Closure:
                             found.add(path)
                             todo.append(path)
         return found
+
+    def people_tagged(self, role):
+        """Whether a run of the people tag alone (playbooks/roster.yml) applies ROLE's share
+        of the roster: its own tasks carry the tag, or a play that applies it does."""
+
+        def tagged(node):
+            tags = node.get("tags") or []
+            return PEOPLE in ([tags] if isinstance(tags, str) else tags)
+
+        if role not in self._people_tagged:
+            self._people_tagged[role] = any(
+                tagged(task)
+                for rel in self.role_files(role)
+                if rel.startswith(f"roles/{role}/tasks/")
+                for task in _tasks(self.parsed(rel))
+            ) or any(
+                tagged(play) or (isinstance(entry, dict) and tagged(entry))
+                for rel, roles in self._applied().items()
+                if role in roles
+                for play in self.parsed(rel)
+                if isinstance(play, dict)
+                for entry in play.get("roles") or []
+                if role in ([entry] if isinstance(entry, str) else [entry.get("role"), entry.get("name")])
+            )
+        return self._people_tagged[role]
 
     def _direct(self, rel):
         """The plugins, repository files and sibling modules REL names itself."""
@@ -911,12 +940,17 @@ class Sources:
         while todo or people:
             if not todo:
                 more, people = roles_read(exprs), None
+                if component != ROSTER and (
+                    roles is None or self.closure.people_tagged(self.components[component])
+                ):
+                    followed.add(PEOPLE)  # ROSTER's
+                    continue
                 held = None if roles is None or more is None else self.holders(resolved, roles | more)
                 if held is not None:
                     values[PEOPLE] = _value(held)
                     continue
                 name = PEOPLE
-            elif (name := todo.pop()) == PEOPLE and name not in followed and name not in fleet:
+            elif (name := todo.pop()) == PEOPLE and name not in followed:
                 people = True
                 continue
             if name in values or name in followed:
@@ -944,7 +978,8 @@ class Sources:
         h.update("\n".join(lines).encode())
         h.update(b"\nconfig\n")
         h.update(json.dumps(values, sort_keys=True, default=repr).encode())
-        for rel in sorted(paths):
+        # The roster's file beside another reader (its people_attributes) is ROSTER's too.
+        for rel in sorted(paths if component == ROSTER else paths - self.rosters(resolved)):
             for path, blob in self.config_blobs(rel):
                 h.update(f"\n{path} {blob}".encode())
         more = inventory_reads(exprs)
