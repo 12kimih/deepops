@@ -99,6 +99,7 @@ def render(role, name, host="n1", groups=None, **overrides):
         "ansible_managed": "managed",
         "node_exporter_prom_dir": "/run/prometheus",
         "people": {},
+        "egress_policy_accounts": {"ansible_facts": {"getent_passwd": {}}},
     }
     values["ansible_facts"] = {"os_family": "Debian"}
     values.update(inventory_hostname=host, groups=groups or {"slurm-login": ["login1"]})

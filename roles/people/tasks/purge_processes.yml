@@ -1,11 +1,15 @@
 ---
 # Every process left of the people purged (people_purged) on this host ends: their login
 # stopped people_leave_grace_days or more before, so what runs is what they left behind
-# (a lingering user manager, a crontab's job). By UID, which needs no account to look up.
+# (a lingering user manager, a crontab's job). Of those with an account here, by the UID
+# that account has (the accounts tasks/main.yml read): a host whose accounts are not the
+# roster's yet numbers them its own way, and the roster's number may be someone else's.
 - name: End the processes of people purged
   change_command:
-    argv: [pkill, --signal, KILL, --uid, "{{ people[item].uid }}"]
-    unless: [sh, -c, '! pgrep --uid "$1" >/dev/null', sh, "{{ people[item].uid }}"]
-  loop: "{{ people | people_purged }}"
+    argv: [pkill, --signal, KILL, --uid, "{{ _uid }}"]
+    unless: [sh, -c, '! pgrep --uid "$1" >/dev/null', sh, "{{ _uid }}"]
+  loop: "{{ people | people_purged | select('in', ansible_facts.getent_passwd) | list }}"
   register: people_purged_kill
   failed_when: not ansible_check_mode and people_purged_kill.rc | default(0) > 1  # 1: none left
+  vars:
+    _uid: "{{ ansible_facts.getent_passwd[item][1] }}"

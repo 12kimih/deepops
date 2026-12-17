@@ -3,7 +3,8 @@
 # person's directory made here, theirs (their own group's, people_gid, which need not have
 # their UID's number), mode 0700, under a parent only root may write to. On a node whose
 # root filesystem is memory these lines make them again at every boot. 'd' keeps what a
-# directory holds, and no age is given: nothing is cleaned.
-{% for person in podman_subids %}
-d {{ podman_storage_root }}/{{ person.uid }} 0700 {{ person.uid }} {{ person.gid }} -
+# directory holds, and no age is given: nothing is cleaned. Each by the UID this host
+# gives them (people_here), which $UID in the path is.
+{% for person in podman_people | people_active | people_here(podman_accounts.ansible_facts.getent_passwd) | dict2items | map(attribute='value') | sort(attribute='uid') %}
+d {{ podman_storage_root }}/{{ person.uid }} 0700 {{ person.uid }} {{ person | people_gid }} -
 {% endfor %}

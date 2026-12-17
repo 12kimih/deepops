@@ -48,7 +48,11 @@ def play(**settings):
         }
         # The other parts of these maps read other roles' settings.
         active = {"_cluster_tools_usage_active": {"login-limits": True}}
-        fixed = {"_cluster_tools_fixed_items": ["file:/fixed"], "is_login_node": False}  # roles/slurm_paths
+        fixed = {
+            "_cluster_tools_fixed_items": ["file:/fixed"],
+            "is_login_node": False,  # roles/slurm_paths
+            "cluster_tools_accounts": {"ansible_facts": {"getent_passwd": {}}},
+        }
         role_vars = yaml.safe_load((ROLE / "vars/main.yml").read_text())
         usage = {
             "_cluster_tools_usage_cfg": {

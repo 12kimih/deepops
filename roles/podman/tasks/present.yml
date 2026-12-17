@@ -138,6 +138,14 @@
     mode: "0755"
   tags: [people]
 
+# Every account, from every source the host takes them from (the directory too): podman
+# names a person's storage by their UID here (people_here).
+- name: Read the accounts here
+  ansible.builtin.getent:
+    database: passwd
+  register: podman_accounts
+  tags: [people]
+
 # Made by root, so no user can take another's name first in a shared parent. One file and
 # one command for everyone, as roles/enroot's: a task for each person took minutes.
 - name: Keep each user's storage directory (tmpfiles.d)

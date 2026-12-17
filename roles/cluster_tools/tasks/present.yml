@@ -1,4 +1,12 @@
 ---
+# Every account, from every source the host takes them from: a person's own login limits
+# go to the slice of the UID this host gives them (people_here).
+- name: Read the accounts here
+  ansible.builtin.getent:
+    database: passwd
+  register: cluster_tools_accounts
+  when: _cluster_tools_slice_limits | length > 0
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

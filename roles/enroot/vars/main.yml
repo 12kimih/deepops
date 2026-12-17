@@ -48,11 +48,14 @@ _enroot_apparmor: "{{ ansible_facts.os_family == 'Debian' }}"
 enroot_helper_capabilities_wanted: >-
   {{ enroot_helper_capabilities if enroot_install_caps | bool
      else dict(enroot_helper_capabilities | list | zip_longest([], fillvalue=[])) }}
-# The active people's UIDs, and each one's own group by UID (people_gid, as roles/podman
-# has it).
-_enroot_user_dir_uids: "{{ enroot_people | people_active | dict2items | map(attribute='value.uid') | map('int') | sort }}"
+# The active people as this host numbers them (people_here: a host whose accounts are not
+# the roster's yet has its own UIDs, and enroot names the directories by `id -u`), from the
+# accounts tasks/user-dirs.yml reads; their UIDs, and each one's own group by UID
+# (people_gid, as roles/podman has it).
+_enroot_people_here: "{{ enroot_people | people_active | people_here(enroot_accounts.ansible_facts.getent_passwd) }}"
+_enroot_user_dir_uids: "{{ _enroot_people_here.values() | map(attribute='uid') | map('int') | sort }}"
 _enroot_user_dir_gids: >-
-  {{ dict(enroot_people | people_active | dict2items | map(attribute='value.uid') | map('int')
-     | zip(enroot_people | people_active | dict2items | map(attribute='value') | map('people_gid') | map('int'))) }}
+  {{ dict(_enroot_people_here.values() | map(attribute='uid') | map('int')
+     | zip(_enroot_people_here.values() | map('people_gid') | map('int'))) }}
 # The tmpfiles.d file that keeps them.
 _enroot_tmpfiles_file: /etc/tmpfiles.d/enroot.conf

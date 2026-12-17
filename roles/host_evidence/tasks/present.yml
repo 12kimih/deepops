@@ -1,4 +1,11 @@
 ---
+# Every account, from every source the host takes them from: an ended login is judged by
+# the UID this host gives the person (people_here).
+- name: Read the accounts here
+  ansible.builtin.getent:
+    database: passwd
+  register: host_evidence_accounts
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

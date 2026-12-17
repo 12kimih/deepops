@@ -1,4 +1,11 @@
 ---
+# Every account, from every source the host takes them from (the directory too): the
+# numbers the directories are made for (people_here).
+- name: Read the accounts here
+  ansible.builtin.getent:
+    database: passwd
+  register: enroot_accounts
+
 - name: Close the parents of the per-user directories
   ansible.builtin.file:
     path: "{{ item | dirname }}"

@@ -37,9 +37,12 @@ _cluster_tools_share_on: >-
 _cluster_tools_share_socket: /run/slurm-share/slurm-share.sock
 _cluster_tools_share_command: /usr/local/libexec/slurm-share
 _cluster_tools_share_unit: slurm-share
-# {login: {uid, limits}}: the people whose role gives them login limits of their own.
+# {login: {uid, limits}}: the people whose role gives them login limits of their own, each
+# by the UID this host gives them (people_here, from the accounts tasks/present.yml reads):
+# their slice is user-<UID>.slice.
 _cluster_tools_slice_people: >-
-  {{ people | default({}) | people_slice_limits(cluster_tools_user_slice_role_limits)
+  {{ people | default({}) | people_here(cluster_tools_accounts.ansible_facts.getent_passwd)
+     | people_slice_limits(cluster_tools_user_slice_role_limits)
      if _cluster_tools_slice_limits | length > 0 else {} }}
 # A person's drop-ins are applied with everyone's in the order of their file names
 # (systemd.unit(5)): after 50-limits.conf.

@@ -29,7 +29,8 @@ _host_evidence_cfg:
       {{ cluster_remove_containers | enforcement_mode('cluster_remove_containers')
          if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
   # What people leave on a login node (cluster_tools.login_leftovers): each kind's mode
-  # and threshold, the people's UIDs and the day each ended login ended (the roster's).
+  # and threshold, the people's UIDs and the day each ended login ended (the roster's,
+  # each by the UID this host gives them).
   login_leftovers: >-
     {{ {'modes': {'former': login_leftovers_former_mode | enforcement_mode('login_leftovers_former_mode'),
                   'stopped': login_leftovers_stopped_mode | enforcement_mode('login_leftovers_stopped_mode'),
@@ -39,7 +40,8 @@ _host_evidence_cfg:
                   'zombie': login_leftovers_zombie_mode | enforcement_mode('login_leftovers_zombie_mode')},
         'state': _host_evidence_login_state,
         'people_uids': [people_uid_min | int, people_uid_max | int],
-        'ended_logins': people | people_login_ended_uids(people_leave_grace_days),
+        'ended_logins': people | people_here(host_evidence_accounts.ansible_facts.getent_passwd)
+                        | people_login_ended_uids(people_leave_grace_days),
         'zombie_minutes': login_leftovers_zombie_minutes | float, 'stuck_minutes': login_leftovers_stuck_minutes | float,
         'stopped_hours': login_leftovers_stopped_hours | float, 'ide_hours': login_leftovers_ide_hours | float,
         'idle_hours': login_leftovers_idle_hours | float, 'multiplexer_days': login_leftovers_multiplexer_days | float,

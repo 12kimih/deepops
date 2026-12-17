@@ -688,6 +688,35 @@ class QuotaExceptions(unittest.TestCase):
             )
 
 
+class PeopleHere(unittest.TestCase):
+    """A host whose accounts predate the roster (made by hand, not moved yet) numbers each
+    person its own way: what the system keys on a number there takes the host's
+    (people_here), and never a roster number another account here holds."""
+
+    ROSTER = {
+        "alice": {"uid": 2001, "shell": "/bin/bash"},
+        "bob": {"uid": 2002, "gid": 2003},
+        "carol": {"uid": 2005},
+    }
+
+    def test_a_host_that_follows_the_roster_changes_nothing(self):
+        passwd = {"alice": ["x", "2001", "2001"], "bob": ["x", "2002", "2003"], "root": ["x", "0", "0"]}
+        self.assertEqual(people.people_here(self.ROSTER, passwd), self.ROSTER)
+
+    def test_a_hand_made_account_gives_its_own_numbers(self):
+        # alice is 1001 here; 2002 is dave's here, so bob (no account here) has no number.
+        passwd = {"alice": ["x", "1001", "1001"], "dave": ["x", "2002", "2002"]}
+        self.assertEqual(
+            people.people_here(self.ROSTER, passwd),
+            {"alice": {"uid": 1001, "shell": "/bin/bash"}, "carol": {"uid": 2005}},
+        )
+
+    def test_the_roster_is_not_changed(self):
+        roster = copy.deepcopy(self.ROSTER)
+        people.people_here(roster, {"alice": ["x", "1001", "1001"]})
+        self.assertEqual(roster, self.ROSTER)
+
+
 class OwnGroup(unittest.TestCase):
     """A person's own group has a GID of its own (people_gid): their `gid`, else their
     UID. A migrated site numbers groups apart from users, often one apart, so one

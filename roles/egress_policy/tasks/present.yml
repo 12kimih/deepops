@@ -1,4 +1,11 @@
 ---
+# Every account, from every source the host takes them from: the kernel matches the UID
+# this host gives a person (people_here), egress_policy_exempt_uids.
+- name: Read the accounts here
+  ansible.builtin.getent:
+    database: passwd
+  register: egress_policy_accounts
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

@@ -264,6 +264,32 @@ def people_gid(person):
     return person.get("uid") if gid is None else gid
 
 
+def people_here(people, passwd):
+    """PEOPLE with each person's UID and GID as this host's account has them: PASSWD is
+    getent's passwd ({login: [password, uid, gid, ...]}, ansible.builtin.getent). The
+    roster's numbers are the cluster's; a host whose accounts predate it (made by hand,
+    not moved yet) has its own, and what the system keys on a number (a directory named
+    by `id -u`, a user slice, a process) must take that host's. A person with no account
+    here keeps the roster's numbers, unless another account here holds that UID: that
+    number is someone else's on this host, and they are left out."""
+    passwd = passwd or {}
+    held = {int(entry[1]) for entry in passwd.values() if entry}
+    out = {}
+    for name, person in (people or {}).items():
+        person = dict(person or {})
+        entry = passwd.get(name)
+        if entry:
+            # A gid as the roster writes one: only where it is not the UID (people_gid).
+            person["uid"], gid = int(entry[1]), int(entry[2])
+            person.pop("gid", None)
+            if gid != person["uid"]:
+                person["gid"] = gid
+        elif "uid" in person and int(person["uid"]) in held:
+            continue
+        out[name] = person
+    return out
+
+
 def _id(value):
     """Whether VALUE is an ID as YAML reads one: an integer, not a boolean."""
     return isinstance(value, int) and not isinstance(value, bool)
@@ -2178,6 +2204,7 @@ class FilterModule:
             "people_shells": people_shells,
             "people_subids": people_subids,
             "people_gid": people_gid,
+            "people_here": people_here,
             "people_reserved_ids": people_reserved_ids,
             "people_disk_quotas": people_disk_quotas,
             "people_disk_limited": people_disk_limited,

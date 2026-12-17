@@ -84,6 +84,13 @@
     - maintenance_window_armed | bool
     - _maintenance_window_unrehearsed | length > 0
 
+# Every account, from every source the host takes them from: the works name a person by
+# the UID this host gives them (people_here).
+- name: Read the accounts here
+  ansible.builtin.getent:
+    database: passwd
+  register: maintenance_window_accounts
+
 # Never on a command line or in the configuration; empty says nothing in Slack.
 - name: Write the Slack token
   ansible.builtin.copy:
