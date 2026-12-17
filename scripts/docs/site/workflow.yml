@@ -43,12 +43,27 @@ jobs:
           DOCS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
       - name: Build (strict)
         run: uv run zensical build --strict
-      - name: Links and anchors, the exports, every tracked file, and the pinned hooks run deepops main's code
+      - name: Links and anchors, the exports and every tracked file
         run: uv run pre-commit run --hook-stage manual --all-files
+        env:
+          SKIP: deepops-hooks-current  # the job pin
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:
           path: site
+
+  # The pinned hooks run deepops main's code. A job of its own: the run fails, so GitHub
+  # mails it, and the site is published all the same. deepops moves many times a day, and a
+  # page's correction waited for a new pin that had nothing to do with it (2026-12-17).
+  pin:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: "0.12.9"  # deepops' tool.uv required-version (tests/docs-site)
+      - run: uv sync --locked
+      - run: uv run pre-commit run --hook-stage manual --all-files deepops-hooks-current
 
   deploy:
     if: github.event_name == 'push'

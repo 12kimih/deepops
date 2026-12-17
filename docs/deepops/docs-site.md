@@ -54,7 +54,8 @@ No site keeps a copy of a script.
   `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` into it.
 - `deepops-hooks-current` (manual; CI runs it, on every push and daily): fails while the
   files the pinned hooks run differ from deepops main's; `uv run pre-commit autoupdate
-  --bleeding-edge --repo <url>` moves the pin.
+  --bleeding-edge --repo <url>` moves the pin. In CI it is a job of its own: the run is
+  marked failed, and the site is published all the same.
 
 The hooks run under the site's own Python (`uv run pre-commit ...`), 3.12 or newer; the
 toolkit needs only the standard library and PyYAML, which pre-commit itself installs.
