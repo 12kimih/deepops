@@ -31,6 +31,8 @@ NAME_MAX = 30  # cap for pool and node names
 STATE_MAX = 22  # cap for STATE, which --detail can make long
 BAR = 10  # utilisation bar width (shrinks to fit)
 BAR_MIN = 4  # below this the bars are dropped
+# The resource table's layouts (--view).
+VIEWS = ("grouped", "partitions", "nodes", "gpus")
 FAMILY = re.compile(r"^(.+)-[0-9]+$")  # partitions differing only by this index form one pool
 
 
@@ -78,7 +80,7 @@ COMMAND = Command(
         Opt("-A", "--account", metavar="ACCOUNTS", section="Filters", help="only these accounts"),
         Opt("-q", "--qos", metavar="QOS", section="Filters", help="only these QoS"),
         Opt("-n", "--name", metavar="NAMES", section="Filters", help="only these job names"),
-        Opt("--queue", metavar="WHICH", choices=("mine", "all", "none"), fallback="mine", section="Sections",
+        Opt("--queue", metavar="WHICH", choices=("mine", "all", "none"), fallback="all", section="Sections",
             help="the job list: mine (a job filter shows what it selects), all, or none"),
         opt_all("everything: everyone's jobs (--queue all), USERS and every pool's nodes", section="Sections",
                 renamed=("-Q",)),
@@ -99,11 +101,15 @@ COMMAND = Command(
             help="break each pool into the partitions it is split across"),
         Opt("--cpu-nodes", negate=True, fallback=True, section="Layout",
             help="the nodes of pools without GPUs, not only their totals"),
-        Opt("-P", "--partitions", dest="view", action="store_const", const="partitions", default="grouped",
-            brief=True, section="Layout", help="pool totals only", aliases=("--show-partitions",),
+        Opt("--view", metavar="WHICH", choices=VIEWS, fallback="grouped", section="Layout",
+            help="the resource table: grouped (pools, their nodes), partitions, nodes or gpus"),
+        Opt("-P", "--partitions", dest="view", action="store_const", const="partitions",
+            brief=True, section="Layout", help="pool totals only (--view partitions)", aliases=("--show-partitions",),
             renamed=("-T", "--totals")),
         Opt("-N", "--nodes", "--show-nodes", dest="view", action="store_const", const="nodes", brief=True,
-            section="Layout", help="a flat node list, as in sinfo -N"),
+            section="Layout", help="a flat node list, as in sinfo -N (--view nodes)"),
+        Opt("-G", "--gpus", dest="view", action="store_const", const="gpus", brief=True, section="Layout",
+            help="each GPU of each node: its type, who holds it and for how long (--view gpus)"),
         Opt("--gres", metavar="NAME", section="Layout",
             help="the generic resource to count (default: the one most nodes have)"),
         Opt("-i", "--interval", "--iterate", metavar="SEC", type=_interval, brief=True, section="Layout",
@@ -234,7 +240,7 @@ def _read_nodes(data, gres):
             # (RestrictedCoresPerGPU).
             "cpu_room": max(0, cpu_total - slurm.node_gpu_cores(n) * threads), "cpu_only_used": 0,
             "mem_total": mem_t, "mem_used": slurm.num(n["alloc_memory"]) or 0,
-            "_tres": tres, "_used": used,
+            "_tres": tres, "_used": used, "_gres": n.get("gres") or "", "_gres_used": n.get("gres_used") or "",
         })  # fmt: skip
     if not gres:  # the resource configured on the most nodes, ties by name
         counts = {}
@@ -244,6 +250,11 @@ def _read_nodes(data, gres):
                     counts[key[5:]] = counts.get(key[5:], 0) + 1
         gres = min(counts, key=lambda k: (-counts[k], k)) if counts else "gpu"
     for n in nodes:
+        # Each GRES index's type, in the order the node's gres string counts them, as
+        # Slurm numbers them (gres.conf order).
+        n["index_types"] = [kind for name, kind, count, _ in slurm.gres_items(n.pop("_gres"))
+                            if name == gres for _ in range(count or 0)]  # fmt: skip
+        n["index_used"] = slurm.gres_indexes(n.pop("_gres_used"), gres)
         n["gres_types"] = _typed(n["_tres"], gres)
         n["gres_total"] = _int(n.pop("_tres").get(f"gres/{gres}"))
         n["gres_used"] = _int(n.pop("_used").get(f"gres/{gres}"))
@@ -306,6 +317,8 @@ def _read_jobs(data, gres, now, threads=None, config=None):
             "alloc": {"cpu": _int(alloc.get("cpu")), "mem": slurm.mem_mib(alloc.get("mem")),
                       "gres": _int(alloc.get(f"gres/{gres}"))},
             "alloc_types": _typed(alloc, gres), "req_types": _typed(req, gres),
+            # The GPUs it holds, by node and index (slurm.job_gpus, gres_detail).
+            "gpu_slots": slurm.job_gpus(j)[0] if holds and gres == "gpu" else [],
             "req": {"nodes": _int(req.get("node")) or slurm.num(j["node_count"]) or 0,
                     "cpu": cpus,
                     "gres": _int(req.get(f"gres/{gres}"))},
@@ -665,8 +678,25 @@ def build(
         }  # fmt: skip
         pool_tree["families"].append(entry)
 
+    # Each GPU of each node and the job that holds it: a running job holds what its
+    # gres_detail names. One a hidden job holds counts as held, its holder unknown.
+    # Which are in use is the node's own word (gres_used IDX), a job hidden from this
+    # reader (PrivateData) included: such a GPU is used, its holder not shown.
+    holder = {slot: j for j in held for slot in j["gpu_slots"]}
+    gpus = []
+    for n in nodes:
+        for index, kind in enumerate(n["index_types"]):
+            j = holder.get((n["name"], index))
+            busy = bool(j) or index in n["index_used"]
+            gpus.append({
+                "node": n["name"], "index": index, "type": kind,
+                "state": "used" if busy else ("off" if not n["open"] else "free"), "node_class": n["class"],
+                "user": j["user"] if j else "", "job": j["label"] if j else "", "elapsed": j["elapsed"] if j else 0,
+                "mine": bool(j) and j["user"] == me,
+            })  # fmt: skip
+
     return {
-        "cluster": cluster, "gres": key, "has_gres": has_gres,
+        "cluster": cluster, "gres": key, "has_gres": has_gres, "gpus": gpus,
         "gres_pinned": bool(gres), "jobs": [_public(j) for j in chosen],
         "users": user_rows, "user_nodes": user_nodes, "gpu_types": gpu_types,
         "qos_read": bool(classes), "teams": team_quotas, "quota_columns": quota_columns,
@@ -695,7 +725,7 @@ def _free_cpu(n):
 def _public(j):
     return {k: v for k, v in j.items()
             if k not in ("hosts", "partitions", "alloc", "req", "active", "alloc_types", "req_types",
-                         "node_cpus")}  # fmt: skip
+                         "node_cpus", "gpu_slots")}  # fmt: skip
 
 
 def resource_rows(model, view, split, glyphs, cpu_nodes=True):
@@ -1079,9 +1109,44 @@ def show_why(t, model, detail=False):
     return grid(width).render("WHY", tally) + "\n"
 
 
+GPU_ROLE = {"free": "ok", "used": "sub", "off": "hot"}
+
+
+def show_gpus(t, model, detail=False):
+    """Each GPU of each node the filters leave: its index and type, whether it is free,
+    who holds it with which job and for how long (sq --view gpus)."""
+    sel = model["node_filter"]
+    by_node = {r["name"]: r for r in model["nodes"]}
+    rows = [g for g in model["gpus"] if sel.node(by_node[g["node"]])]
+    if not rows:
+        return t.note([(f"No node here has a {model['gres']}.", "faint")]) + "\n"
+    nodes = len({g["node"] for g in rows})
+    g = Grid(t, ["NODE", model["gres"].upper(), "TYPE", "STATE", "USER", "JOB", "TIME"],
+             align=["l", "r", "l", "l", "l", "l", "r"], maxw=[NAME_MAX])  # fmt: skip
+    last = None
+    for r in rows:
+        if last is not None and r["node"] != last:
+            g.rule()
+        node = by_node[r["node"]]
+        state = r["state"] if r["state"] != "off" else (node["state"] if detail else node["class"])
+        g.row([
+            (r["node"] if r["node"] != last else "", "node"), (str(r["index"]), "sub"), (r["type"] or "-", "sub"),
+            (state, GPU_ROLE[r["state"]]),
+            (r["user"] or ("?" if r["state"] == "used" else ""), t.c["node"] + t.bold if r["mine"] else "text"),
+            (r["job"], "sub"), (render.duration(r["elapsed"]) if r["elapsed"] else "", "muted"),
+        ], gutter=(t.g["self"], "self") if r["mine"] else "")  # fmt: skip
+        last = r["node"]
+    free = sum(1 for r in rows if r["state"] == "free")
+    tally = [(f"{nodes} node{'s' * (nodes != 1)}", "sub"), (f"{len(rows)} {model['gres']}s", "sub"),
+             (f"{free} free", "ok" if free else "faint")]  # fmt: skip
+    return g.render("RESOURCES", tally) + "\n"
+
+
 def show_resources(t, model, view="grouped", split=False, detail=False, cpu_nodes=True):
     if not model["nodes"]:
         return t.note([("No node data (run on a Slurm client with scontrol access).", "warn")]) + "\n"
+    if view == "gpus":
+        return show_gpus(t, model, detail)
     rows = resource_rows(model, view, split, t.g, cpu_nodes)
     gl, has_gres = model["gres"].upper(), model["has_gres"]
     real = [r for p, r in (x for x in rows if x)]
@@ -1204,7 +1269,7 @@ def to_json(model, args):
     return {
         "cluster": model["cluster"], "gres": model["gres"],
         "jobs": model["jobs"], "users": model["users"], "gpu_types": model["gpu_types"], "teams": model["teams"],
-        "pending": model["why"],
+        "pending": model["why"], "gpus": model["gpus"],
         "resources": [{k: v for k, v in r.items() if k not in ("occupancy", "partitions")} for r in resources],
     }  # fmt: skip
 

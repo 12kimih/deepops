@@ -557,6 +557,22 @@ def node_gpus(gres):
     return counts
 
 
+def gres_slots(text, name="gpu"):
+    """[(type, index)] of NAME a GRES string with IDX names (a node's gres_used, a job's
+    gres_detail entry: "gpu:a10:2(IDX:0,2)"); IDX:N/A is none."""
+    out = []
+    for item, kind, _, extra in gres_items(text):
+        key, _, spec = extra.partition(":")
+        if item == name and key == "IDX" and spec != "N/A":
+            out += [(kind, i) for i in expand_ranges(spec)]
+    return out
+
+
+def gres_indexes(text, name="gpu"):
+    """The indexes of NAME in use a GRES string names (gres_slots), as a set."""
+    return {i for _, i in gres_slots(text, name)}
+
+
 def job_gpus(job):
     """([(host, index)], {(host, index): gpu type}) from gres_detail, which has one entry
     per allocated node; IDX:N/A is a node where the job holds none. A detail list that
@@ -571,13 +587,9 @@ def job_gpus(job):
         return [], {}
     gpus, types = [], {}
     for host, detail in zip(hosts, details):
-        for name, gtype, _, extra in gres_items(detail):
-            key, _, spec = extra.partition(":")
-            if name != "gpu" or key != "IDX" or spec == "N/A":
-                continue
-            for i in expand_ranges(spec):
-                gpus.append((host, i))
-                types[(host, i)] = gtype
+        for gtype, i in gres_slots(detail):
+            gpus.append((host, i))
+            types[(host, i)] = gtype
     return gpus, types
 
 

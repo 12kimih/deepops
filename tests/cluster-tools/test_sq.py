@@ -417,8 +417,12 @@ class QueueTests(unittest.TestCase):
     def ids(self, text):
         return set(re.findall(r"(?m)^[ >▌] +(\d+) ", ANSI.sub("", text)))
 
-    def test_default_is_your_own_jobs(self):
-        self.assertEqual(self.ids(out("--ascii", "--no-users", "--no-resources")), {"90010", "90012"})
+    def test_default_is_the_whole_queue_and_mine_is_yours(self):
+        everyone = self.ids(out("-a", "--ascii", "--no-users", "--no-resources"))
+        self.assertEqual(self.ids(out("--ascii", "--no-users", "--no-resources")), everyone)
+        self.assertEqual(
+            self.ids(out("--queue", "mine", "--ascii", "--no-users", "--no-resources")), {"90010", "90012"}
+        )
 
     def test_all_jobs_on_request(self):
         everyone = self.ids(out("-a", "--ascii", "--no-users", "--no-resources"))
@@ -440,11 +444,41 @@ class QueueTests(unittest.TestCase):
         self.assertIn("user2", out("--no-resources"))  # USERS lists everyone by default
 
     def test_none_of_yours_and_none_at_all(self):
-        text = out("--no-users", "--no-resources", env={"USER": "nobody"})
+        text = out("--queue", "mine", "--no-users", "--no-resources", env={"USER": "nobody"})
         self.assertIn("none of yours", text)
         self.assertNotIn("JOBID", text)
         self.assertNotIn("JOBS", out("--queue", "none", "--no-users", "--no-resources"))
         self.assertNotIn("JOBS", out("--no-queue", "--no-users", "--no-resources"))
+
+    def test_each_gpu_shows_its_holder_and_the_node_says_which_are_used(self):
+        """--view gpus: a row a GPU, held by the job whose gres_detail names its index;
+        free ones free, a node closed to work off."""
+        gpus = {(g["node"], g["index"]): g for g in model()["gpus"]}
+        self.assertEqual(len([g for g in gpus.values() if g["node"] == "gpu4"]), 7, "gres gpu:a30:7")
+        self.assertEqual((gpus[("gpu6", 2)]["user"], gpus[("gpu6", 2)]["job"]), ("user4", "90013"))
+        self.assertEqual({gpus[("gpu6", i)]["state"] for i in (0, 1, 2)}, {"used"})
+        self.assertEqual(gpus[("gpu6", 3)]["state"], "free")
+        self.assertEqual(gpus[("gpu1", 0)]["type"], "a10")
+        text = ANSI.sub("", out("-G", "--ascii", "--no-queue", "--no-users", "-w", "gpu6"))
+        self.assertRegex(text, r"(?m)^> +gpu6 +0 +a30 +used +user1 +90012 ", "mine marked")
+        self.assertRegex(text, r"(?m)^ +3 +a30 +free")
+        self.assertNotIn("gpu1", text, "the node filter applies")
+        # The two runs may fall either side of a second: the elapsed times are left out.
+        clock = re.compile(r"\d+:\d\d:\d\d")
+        self.assertEqual(clock.sub("T", out("--view", "gpus", "--ascii", "--no-queue", "--no-users", "-w", "gpu6")),
+                         clock.sub("T", out("-G", "--ascii", "--no-queue", "--no-users", "-w", "gpu6")))  # fmt: skip
+
+    def test_a_gpu_a_hidden_job_holds_is_used_without_a_holder(self):
+        """The node's own gres_used says a GPU is in use whether or not the reader sees
+        the job (PrivateData): used, the holder unknown."""
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(SCENE, d, dirs_exist_ok=True)
+            jobs = json.loads(Path(d, "jobs.json").read_text())
+            jobs["jobs"] = [j for j in jobs["jobs"] if j["job_id"] != 90013]
+            Path(d, "jobs.json").write_text(json.dumps(jobs))
+            got = run_tool("sq", "--json", env={"FIXTURES": d, "USER": "user1"})
+            gpu = next(g for g in json.loads(got.stdout)["gpus"] if (g["node"], g["index"]) == ("gpu6", 2))
+            self.assertEqual((gpu["state"], gpu["user"]), ("used", ""))
 
     def test_json_is_not_narrowed_by_the_view(self):
         self.assertIn(90011, {j["id"] for j in model()["jobs"]})
@@ -601,13 +635,16 @@ class SiteDefaultsTests(unittest.TestCase):
         said = out("--help", site=self.site)
         self.assertRegex(said, r"--queue WHICH .+, or none \(all here\)")
         self.assertRegex(said, r"--users, --no-users .+ \(off here\)")
-        self.assertRegex(out("--help"), r"--queue WHICH .+, or none \(mine here\)")
+        self.assertRegex(
+            out("--help"), r"--queue WHICH .+, or none \(all here\)", "deepops' own: the whole queue"
+        )
 
     def test_a_value_the_option_refuses_is_said_and_left_out(self):
         self.set(queue="everyone")
         r = sq("--ascii", "--no-resources", "--no-users", site=self.site)
         self.assertIn("this cluster's default queue='everyone' is not one it takes", r.stderr)
-        self.assertEqual(QueueTests.ids(self, r.stdout), {"90010", "90012"})
+        everyone = QueueTests.ids(self, out("-a", "--ascii", "--no-users", "--no-resources"))
+        self.assertEqual(QueueTests.ids(self, r.stdout), everyone, "the option's own: the whole queue")
 
 
 class PoolTests(unittest.TestCase):

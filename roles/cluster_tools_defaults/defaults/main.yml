@@ -22,7 +22,7 @@ cluster_tools_commands: "{{ cluster_tools_builtin }}"
 # This cluster's own defaults for the commands' options that take one, {command: {option:
 # value}}, the option named as its long flag without dashes, - as _ (sq --cpu-nodes:
 # cpu_nodes). The command line and $<COMMAND>_OPTIONS still have the last word, and each
-# command's --help says what this cluster set. A cluster without teams that shows its whole
-# queue, the users and the CPU nodes on -a:
-#   sq: {queue: all, users: false, teams: false, cpu_nodes: false}
+# command's --help says what this cluster set. A cluster of single servers that shows
+# each GPU, the users on -a:
+#   sq: {users: false, view: gpus}
 cluster_tools_command_defaults: {}

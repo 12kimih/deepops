@@ -56,7 +56,7 @@ class Facts(unittest.TestCase):
 
         own = sf.commands(["sq"], {"sq": {"queue": "all", "users": False}})
         self.assertEqual((default(own, "--queue"), default(own, "--users")), ("all", False))
-        self.assertEqual(default(sf.commands(["sq"]), "--queue"), "mine", "the option's own")
+        self.assertEqual(default(sf.commands(["sq"]), "--queue"), "all", "the option's own")
         self.assertNotIn("default", next(o for o in own["sq"]["options"] if "-u" in o["flags"]))
 
     def test_the_site_overrides_a_default_and_templates_and_vaulted_values_stay_out(self):

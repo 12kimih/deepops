@@ -28,9 +28,12 @@ STATES = {
 ALLOC = {"gpu1": (40, 230400, 4), "gpu2": (92, 507424, 8), "gpu4": (20, 102400, 2), "gpu6": (48, 204800, 3)}
 
 
-def running(job_id, user, partition, nodes, cpu, mem_g, gres, start=None, **extra):
+def running(job_id, user, partition, nodes, cpu, mem_g, gres, start=None, first=0, **extra):
+    """A running job of GRES GPUs on one node, indexes FIRST on (gres_detail, as Slurm
+    names them)."""
     start = int(time.time()) - 3600 if start is None else start  # an hour in
     gtype = "a10" if partition.startswith("a10") else "a30"
+    detail = f"gpu:{gtype}:{gres}(IDX:{first}-{first + gres - 1})" if gres else f"gpu:{gtype}:0(IDX:N/A)"
     return {
         "job_id": job_id, "name": f"run{job_id}", "user_name": user, "account": "acct1", "partition": partition,
         "qos": "high_t1", "job_state": ["RUNNING"], "state_reason": "None", "state_description": "",
@@ -39,7 +42,7 @@ def running(job_id, user, partition, nodes, cpu, mem_g, gres, start=None, **extr
         "tres_alloc_str": f"cpu={cpu},mem={mem_g}G,node=1,billing={cpu},gres/gpu={gres},gres/gpu:{gtype}={gres}",
         "tres_per_node": f"gres/gpu:{gtype}:{gres}", "array_job_id": value(0),
         "array_task_id": {"set": False, "infinite": False, "number": 0}, "array_task_string": "",
-        "het_job_id": value(0), "het_job_offset": value(0), "gres_detail": [], "time_limit": value(1440), "start_time": value(start), "submit_time": value(start - 60),
+        "het_job_id": value(0), "het_job_offset": value(0), "gres_detail": [detail], "time_limit": value(1440), "start_time": value(start), "submit_time": value(start - 60),
         "priority": value(100), "tasks": value(1), "cpus_per_task": value(cpu), "cpus_per_tres": "", "licenses": "",
         "job_resources": {"nodes": {"allocation": [{"name": nodes, "cpus": {"count": cpu}}]}}, **extra,
     }  # fmt: skip
@@ -54,6 +57,7 @@ def write(directory):
         n["alloc_cpus"], n["alloc_memory"] = cpu, mem
         gtype = "a10" if "a10" in n["tres"] else "a30"
         n["tres_used"] = f"cpu={cpu},mem={mem}M,gres/gpu={gres},gres/gpu:{gtype}={gres}" if cpu else ""
+        n["gres_used"] = f"gpu:{gtype}:{gres}(IDX:0-{gres - 1})" if gres else f"gpu:{gtype}:0(IDX:N/A)"
         if n["name"] == "gpu6":
             n["partitions"] = ["a30-2", "debug"]
     debug = copy.deepcopy(next(p for p in parts["partitions"] if p["name"] == "a30-2"))
@@ -84,7 +88,7 @@ def write(directory):
         running(90010, "user1", "a10-2", "gpu1", 40, 225, 4),
         running(90011, "user2", "a30-1", "gpu2", 92, 495, 8),
         running(90012, "user1", "a30-2", "gpu6", 32, 150, 2),
-        running(90013, "user4", "debug", "gpu6", 16, 50, 1),
+        running(90013, "user4", "debug", "gpu6", 16, 50, 1, first=2),
         running(90014, "user2", "a30-1", "gpu4", 20, 100, 2),
         done,
         over,
