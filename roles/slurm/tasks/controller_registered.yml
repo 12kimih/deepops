@@ -1,0 +1,45 @@
+---
+# slurmctld registers its address with slurmdbd when it starts, and slurmdbd reaches the
+# cluster there (sacctmgr's and squeue's -M, accounting updates). `scontrol reconfigure`
+# starts a new slurmctld before the old one ends (scontrol(1)), both from one address:
+# slurmdbd takes the new one's registration, and the old one's leaving can then clear
+# the address (slurmdbd proc_req.c, "A new registration for cluster ... closing other
+# connection"; 2026-12-17, one cluster of five). It is waited for; a slurmctld slurmdbd
+# answers for with no address is restarted once (systemd ends the old one first), which
+# registers it, and the run fails if that does not either. Where sacctmgr gets no answer
+# the run fails and nothing is restarted: a slurmdbd that does not answer is no lost
+# registration.
+- name: Read the address slurmdbd holds for this cluster's controller
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/bin/sacctmgr", --noheader, --parsable2, show, cluster,
+           "{{ slurm_cluster_name }}", format=controlhost]
+  register: slurm_ctld_registered
+  until: slurm_ctld_registered.rc == 0 and slurm_ctld_registered.stdout | trim | length > 0
+  retries: "{{ (slurm_conf_settle | int / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  failed_when: slurm_ctld_registered.rc != 0
+  check_mode: false  # read-only
+
+- name: Register a controller slurmdbd lost
+  when: slurm_ctld_registered.stdout | trim | length == 0
+  block:
+    - name: Restart slurmctld, which registers it with slurmdbd
+      systemd_unit:
+        name: slurmctld
+        state: restarted
+
+    - name: Check slurmctld answers
+      ansible.builtin.include_tasks: controller_healthy.yml
+
+    - name: Read the address slurmdbd holds for it again
+      ansible.builtin.command:
+        argv: ["{{ slurm_install_prefix }}/bin/sacctmgr", --noheader, --parsable2, show, cluster,
+               "{{ slurm_cluster_name }}", format=controlhost]
+      register: slurm_ctld_reregistered
+      until: slurm_ctld_reregistered.rc == 0 and slurm_ctld_reregistered.stdout | trim | length > 0
+      retries: "{{ (slurm_conf_settle | int / 5) | round(0, 'ceil') | int }}"
+      delay: 5
+      changed_when: false
+      failed_when: slurm_ctld_reregistered.stdout | default('') | trim | length == 0
+      check_mode: false  # read-only

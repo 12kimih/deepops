@@ -140,3 +140,13 @@
              ~ _nodes if _back | length > 0 else 'No file this run wrote was put back.' }}
           slurmctld's journal:
           {{ slurm_ctld_journal.stdout }}
+
+# What slurmdbd holds of the controller's address after it restarted or reconfigured.
+- name: Hold slurmdbd to this controller's address
+  ansible.builtin.include_tasks: controller_registered.yml
+  vars:
+    _slurm_conf_values: "{{ lookup('ansible.builtin.template', slurm_conf_template) | slurm_conf_values }}"
+  when:
+    - slurm_ctld_restart_pending | default(false) | bool or slurm_nodes_told is changed
+    - _slurm_conf_values.accountingstoragetype | default('') == 'accounting_storage/slurmdbd'
+    - not ansible_check_mode
