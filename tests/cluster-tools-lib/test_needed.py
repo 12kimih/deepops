@@ -123,6 +123,19 @@ class Package(unittest.TestCase):
         self.assertEqual(self.deploy(), (True, True), self.said)
         self.assertEqual({p.stem for p in self.live.glob("*.py")}, set(MODULES))
 
+    def test_a_package_that_is_all_this_checkouts_is_looked_at_once_a_run(self):
+        self.publish_old()
+        play = self.dir / "play.yml"
+        play.write_text(play.read_text() * 2)
+        looked = "Work out what this play's roles use of the package"
+        self.assertEqual(self.deploy(), (True, True), self.said)
+        self.assertEqual(self.said.count(looked), 1, self.said)
+        (self.live / "usage_report.py").write_text("OLD = True\n")  # not what the role uses
+        self.assertEqual(self.deploy(), (True, True), self.said)
+        self.assertEqual(
+            self.said.count(looked), 2, "other code somewhere: each play's own use is held to it"
+        )
+
     def test_a_package_that_differs_elsewhere_is_kept_in_silence(self):
         before = self.publish_old(usage_report="OLD = True\n")
         self.assertEqual(self.deploy(), (True, True), self.said)

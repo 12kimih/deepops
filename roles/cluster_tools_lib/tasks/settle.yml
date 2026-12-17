@@ -1,0 +1,23 @@
+---
+# Which cluster_tools package this host runs, and what this role claims of it (main.yml).
+# cluster_tools_lib_source: the package on the controller, for what runs it there (the
+# login banner, drawn at deploy time and so in a preview too).
+- name: Note where the package is on the controller
+  ansible.builtin.set_fact:
+    cluster_tools_lib_source: "{{ role_path }}/files"
+
+- name: Publish the package, or keep the live one
+  ansible.builtin.include_tasks: live.yml
+
+# The library is deepops' own whichever role published it, so the hand-change report and
+# stale_files never count its files.
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: cluster_tools_lib
+    component_record_items: "{{ cluster_tools_lib_items }}"
+  tags: [always]

@@ -3,7 +3,8 @@
 content: what roles/cluster_tools_lib compares with a host's live package before a
 playbook that is not the package's own may run there.
 
-    tool_modules.py roles ROLE...      {role: {component, modules: {file: sha256}}}
+    tool_modules.py roles ROLE...      {roles: {role: {component, modules: {file: sha256}}},
+                                        package: {file: sha256}, every file of it}
     tool_modules.py modules NAME...    {file: sha256} of named modules (cluster_tools.bans)
 
 A role uses the modules its files name outside comments: `cluster_tools.<name>` in its YAML
@@ -158,12 +159,13 @@ def main(argv):
         tree = settings.Tree(ROOT)
         closure_of = component_source.Closure(tree)
         component = {role: name for name, role in component_source.component_roles(tree).items()}
-        out = {}
+        found = {}
         for role in args.names:
             wanted = runs(role, closure_of, modules)
             if wanted:
                 files = {**content(closure(wanted, modules), modules), **program(role)}
-                out[role] = {"component": component.get(role, ""), "modules": files}
+                found[role] = {"component": component.get(role, ""), "modules": files}
+        out = {"roles": found, "package": {**content(modules, modules), **program(BOT)}}
     print(json.dumps(out, sort_keys=True))
     return 0
 

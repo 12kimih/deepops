@@ -49,5 +49,6 @@
              | map(attribute='key') | list if deepops_phase != 'require' else [] }}
         cluster_tools_lib_required: >-
           {{ {} if deepops_phase == 'remove' else
-             cluster_tools_lib_used.stdout | from_json | dict2items | rejectattr('value.component', 'in', _gone)
+             (cluster_tools_lib_used.stdout | from_json).roles | dict2items | rejectattr('value.component', 'in', _gone)
              | map(attribute='value.modules') | combine }}
+        cluster_tools_lib_checkout: "{{ (cluster_tools_lib_used.stdout | from_json).package }}"

@@ -2,7 +2,9 @@
 # Stop this host, before anything is written, where the live package holds other code
 # than this checkout for a module of cluster_tools_lib_required ({file: sha256},
 # scripts/deepops/tool_modules.py): a program never runs other code than its role was
-# written with. The content is compared, so there is no version to keep.
+# written with. The content is compared, so there is no version to keep. With
+# cluster_tools_lib_checkout, every file of this checkout's package, it also notes whether
+# the live one is all of it (cluster_tools_lib_whole, tasks/main.yml).
 - name: Read the live package's modules
   ansible.builtin.command:
     argv: [sh, -c, 'cd -P "$1" && { sha256sum -- *.py ../cluster_bot/*.py || :; }', sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
@@ -29,4 +31,10 @@
 
 - name: Note the modules that are this checkout's
   ansible.builtin.set_fact:
-    cluster_tools_lib_verified: "{{ (cluster_tools_lib_verified | default([]) + (cluster_tools_lib_required | list)) | unique }}"
+    cluster_tools_lib_verified: "{{ (cluster_tools_lib_verified | default([]) + (cluster_tools_lib_required | list) + (_whole | ternary(_all | list, []))) | unique }}"
+    cluster_tools_lib_whole: "{{ _whole }}"
+  vars:
+    _lines: "{{ cluster_tools_lib_live_modules.stdout_lines | default([]) | map('split') | list }}"
+    _live: "{{ dict(_lines | map('last') | zip(_lines | map('first'))) }}"
+    _all: "{{ cluster_tools_lib_checkout | default({}) }}"
+    _whole: "{{ _all | length > 0 and _all | dict2items | difference(_live | dict2items) | length == 0 }}"
