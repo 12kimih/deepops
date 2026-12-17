@@ -184,7 +184,7 @@ class Sources(unittest.TestCase):
         """action sources (tasks_from: sources): what a whole play deployed."""
         base, _, _ = mod.apply(EMPTY, "c", "present", ["file:/x"], "1")
         base, _, _ = mod.apply(base, "d", "begin", ["file:/y"], "1")
-        got, orphans, _ = mod.apply(base, "", "sources", [], "", source={"c": "aaaa", "d": "dddd", "gone": "g"},
+        got, orphans, _ = mod.apply(base, "", "play", [], "", source={"c": "aaaa", "d": "dddd", "gone": "g"},
                                     record_source="rrrr", managed={"sshd": "ssss"})  # fmt: skip
         self.assertEqual(got["components"]["c"]["source"], "aaaa")
         self.assertNotIn("source", got["components"]["d"], "installing: not deployed yet")
@@ -202,30 +202,30 @@ class Named(unittest.TestCase):
     role that asked: what host_baseline never takes for a hand install."""
 
     def test_names_add_up_and_a_whole_role_names_exactly_what_it_named_now(self):
-        first, orphans, _ = mod.apply(EMPTY, "", "named", [], "", named={"slurm": ["munge", "slurmd"]})
+        first, orphans, _ = mod.apply(EMPTY, "", "play", [], "", named={"slurm": ["munge", "slurmd"]})
         self.assertEqual(first["named"], {"slurm": ["munge", "slurmd"]})
         self.assertFalse(any(orphans.values()), "naming removes nothing")
         self.assertEqual(mod.bookkeeping(first), mod.bookkeeping(EMPTY), "bookkeeping, never a change")
-        part, _, _ = mod.apply(first, "", "named", [], "", named={"slurm": ["hwloc"], "nfs": ["nfs-common"]})
+        part, _, _ = mod.apply(first, "", "play", [], "", named={"slurm": ["hwloc"], "nfs": ["nfs-common"]})
         self.assertEqual(part["named"], {"nfs": ["nfs-common"], "slurm": ["hwloc", "munge", "slurmd"]},
                          "a run of a part (--tags, a tasks_from) only adds")  # fmt: skip
         whole, _, _ = mod.apply(
-            part, "", "named", [], "", named={"slurm": ["slurmd"]}, whole=["slurm", "sshd"]
+            part, "", "play", [], "", named={"slurm": ["slurmd"]}, whole=["slurm", "sshd"]
         )
         self.assertEqual(whole["named"], {"nfs": ["nfs-common"], "slurm": ["slurmd"]},
                          "a whole run: what the role no longer installs leaves, another role's stays")  # fmt: skip
-        none, _, _ = mod.apply(whole, "", "named", [], "", named={}, whole=["slurm", "nfs"])
+        none, _, _ = mod.apply(whole, "", "play", [], "", named={}, whole=["slurm", "nfs"])
         self.assertNotIn("named", none, "a role that installs nothing any more names nothing")
-        self.assertEqual(mod.apply(whole, "", "named", [], "", named={"slurm": ["slurmd"]})[0], whole,
+        self.assertEqual(mod.apply(whole, "", "play", [], "", named={"slurm": ["slurmd"]})[0], whole,
                          "a converged rerun writes nothing")  # fmt: skip
 
     def test_the_names_outlive_every_other_action_and_go_with_their_component(self):
-        base, _, _ = mod.apply(EMPTY, "", "named", [], "", named={"c": ["a"], "other": ["b"]})
+        base, _, _ = mod.apply(EMPTY, "", "play", [], "", named={"c": ["a"], "other": ["b"]})
         for action in ("begin", "present"):
             base, _, _ = mod.apply(base, "c", action, ["file:/x"], "1")
             self.assertEqual(base["named"], {"c": ["a"], "other": ["b"]}, action)
         base, _, _ = mod.apply(base, "claimer", "claim", ["file:/y"], "")
-        base, _, _ = mod.apply(base, "", "sources", [], "", source={"c": "aaaa"})
+        base, _, _ = mod.apply(base, "", "play", [], "", source={"c": "aaaa"})
         self.assertEqual(base["named"], {"c": ["a"], "other": ["b"]})
         gone, _, _ = mod.apply(base, "c", "absent", [], "")
         self.assertEqual(gone["named"], {"other": ["b"]}, "a component that leaves names nothing")
@@ -746,13 +746,17 @@ class RunSources(unittest.TestCase):
     def test_a_written_record_runs_what_exports_it_and_a_converged_rerun_does_not(self):
         # 2026-11-26: the new digests showed a day late, at the daily measurement
         self.set_upstream("ntp.example.invalid")
-        lookup = "textfile_keep : Look up the textfile producers"
         absent = {"name": "deepops-test-not-installed.service", "textfile": "x.prom",
                   "playbook": "playbooks/x.yml", "on": True}  # fmt: skip
-        self.assertIn(lookup, self.readers(absent).stdout, "written: run")
-        self.assertNotIn(lookup, self.readers(absent).stdout, "unchanged: left")
+
+        def ran():
+            done = self.readers(absent)
+            return "deepops-test-not-installed.service is not on a yet" in done.stdout + done.stderr
+
+        self.assertTrue(ran(), "written: run")
+        self.assertFalse(ran(), "unchanged: left")
         self.set_upstream("other.example.invalid")  # a new digest alone: written, no change
-        self.assertIn(lookup, self.readers(absent).stdout)
+        self.assertTrue(ran())
 
     def test_a_reader_on_but_not_installed_warns_with_its_playbook_and_off_is_left(self):
         # 2026-11-27: the record's new reader was on no host yet, and the refresh said nothing
@@ -790,18 +794,8 @@ class RecordOwner(unittest.TestCase):
         from ansible_yaml import load, role_defaults
 
         tasks = load("roles/component_record/tasks/sources.yml")
-        writes = [
-            (block, task)
-            for block in tasks
-            for task in block.get("block") or []
-            if "component_record" in task or task.get("include_tasks") == "export.yml"
-        ]
-        self.assertEqual(len(writes), 3, "the record, the packages named, and its export")
-        top = [t for t in tasks if "component_record" in t or t.get("include_tasks")]
-        self.assertEqual(top, [], "no write outside the block")
-        for block, task in writes:
-            self.assertNotIn("become", task, task.get("name"))
-            self.assertEqual(block["become"], "{{ component_record_become }}")
+        writes = [t for t in tasks if "component_record" in t]
+        self.assertEqual([t["become"] for t in writes], ["{{ component_record_become }}"])
         self.assertIs(role_defaults("component_record")["component_record_become"], True)
 
     def test_the_plays_that_run_as_the_operator_still_record(self):

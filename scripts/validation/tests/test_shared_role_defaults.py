@@ -96,7 +96,11 @@ ROLE_READS_OK = {
 }
 # Plays that read a role default without its role, where the fallback they write is
 # that default.
-PLAY_READS_OK: set = set()
+PLAY_READS_OK = {
+    # The play picks the hosts the role runs on; the role itself refuses the platform of a
+    # host it has nothing to do on.
+    ("playbooks/generic/netplan.yml", "netplan_config"),
+}
 
 
 @functools.cache
@@ -162,14 +166,14 @@ class SharedRoleDefaultTests(unittest.TestCase):
         always true where the role is loaded, and where it is not, the play silently
         takes the other branch (container_manager once skipped a cleanup that way)."""
         owners = settings.owners()
-        scan, offenders = Scan(PLAY_READS_OK, minimum=200), []
+        scan, offenders = Scan(minimum=200), []
         for path in map(scan.seen, ansible_sources()):
             name = path.relative_to(ROOT).as_posix()
             for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
                 if line.lstrip().startswith("#"):
                     continue  # a comment may say a variable is undefined somewhere
                 for var in DEFINED_TEST.findall(line):
-                    if var in owners and not scan.excuse((name, var)):
+                    if var in owners:
                         offenders.append(f"{name}:{number}: {var} is defined")
         self.assertEqual(offenders, [], "the variable has a default: read it, loading its role")
         scan.check(self)

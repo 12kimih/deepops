@@ -1783,6 +1783,8 @@ class TaskRules(unittest.TestCase):
             text = path.read_text()
             if rel.startswith("roles/nvidia-dgx") or "supports_check_mode=True" not in text:
                 continue
+            if set(re.findall(r"\bchanged=(\w+)", text)) == {"False"}:
+                continue  # it measures and never changes the host
             if not re.search(
                 r"^from ansible\.module_utils import .*\bdeepops_diff\b", text, re.M
             ) or not re.search(r'\bdiff=|\["diff"\]', text):

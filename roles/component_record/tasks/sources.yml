@@ -56,47 +56,41 @@
 # The record is root's file, so writing it never takes the play's become: a play that
 # runs as the operator, to make the site's secrets on the controller (become: false),
 # failed here writing /etc/ansible/facts.d (authentication.yml, 2026-12-02).
-- name: Record what this play deployed, as the record's owner
+#
+# One task for the digests, the packages the play's installs named (plugins/action/
+# repo_package.py: the roles the play applied whole name exactly these now, in a run that
+# ran all of it), and what exports the record (deepops_component_record_readers), which
+# runs when this or an earlier task of the play wrote it, so a deploy shows in Prometheus
+# at once, not at the next daily measurement. Only for the record this role keeps (one at
+# another path, a test's, has no readers), and never in a node image, whose build server
+# it would measure. A reader off on this host is left, one not here yet warns.
+- name: Record what this play deployed
+  vars:
+    _applied: >-
+      {{ (component_record_sources.stdout | from_json)
+         if component_record_sources is not skipped and component_record_sources.rc | default(1) == 0
+         else {'hosts': {}, 'managed': []} }}
+    _digests: >-
+      {{ _applied.hosts.get(inventory_hostname, {}) | dict2items
+         | rejectattr('key', 'in', component_record_left | default([])) | items2dict }}
+    _exported: "{{ component_record_path == deepops_component_record and not deepops_image_build | bool }}"
+  component_record:
+    path: "{{ component_record_path }}"
+    action: play
+    sources: "{{ _digests | dict2items | rejectattr('key', 'in', _applied.managed + ['component_record']) | items2dict }}"
+    managed: "{{ _digests | dict2items | selectattr('key', 'in', _applied.managed) | items2dict }}"
+    record_source: "{{ _digests.get('component_record', '') }}"
+    named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
+    whole: >-
+      {{ (ansible_play_role_names + component_record_sources_also) | unique
+         | difference(component_record_left | default([])) if component_record_whole_run else [] }}
+    wrote: "{{ component_record_play_wrote | default(false) }}"
+    readers: "{{ deepops_component_record_readers | map('textfile_keep_producer') | list if _exported | bool else [] }}"
+    textfile_dir: "{{ node_exporter_prom_dir }}"
+    host: "{{ inventory_hostname }}"
   become: "{{ component_record_become }}"
-  block:
-    - name: Record what this play deployed
-      vars:
-        _applied: >-
-          {{ (component_record_sources.stdout | from_json)
-             if component_record_sources is not skipped and component_record_sources.rc | default(1) == 0
-             else {'hosts': {}, 'managed': []} }}
-        _digests: >-
-          {{ _applied.hosts.get(inventory_hostname, {}) | dict2items
-             | rejectattr('key', 'in', component_record_left | default([])) | items2dict }}
-      component_record:
-        path: "{{ component_record_path }}"
-        action: sources
-        sources: "{{ _digests | dict2items | rejectattr('key', 'in', _applied.managed + ['component_record']) | items2dict }}"
-        managed: "{{ _digests | dict2items | selectattr('key', 'in', _applied.managed) | items2dict }}"
-        record_source: "{{ _digests.get('component_record', '') }}"
-      register: component_record_recorded
-      when: _digests | length > 0
-
-    # What the play's installs named (plugins/action/repo_package.py), in the record: the
-    # roles the play applied whole name exactly these now, in a run that ran all of it.
-    - name: Record the packages this play installed by name
-      vars:
-        _named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
-        _whole: >-
-          {{ (ansible_play_role_names + component_record_sources_also) | unique
-             | difference(component_record_left | default([])) if component_record_whole_run else [] }}
-      component_record:
-        path: "{{ component_record_path }}"
-        action: named
-        named: "{{ _named }}"
-        whole: "{{ _whole }}"
-      when: _named | length > 0 or _whole | length > 0
-
-    - name: Export the record now
-      ansible.builtin.include_tasks: export.yml
-      when: >-
-        (component_record_recorded.written | default(false)) or (component_record_play_wrote | default(false))
 
 - name: Start the next play's note afresh
   ansible.builtin.set_fact:
     component_record_play_wrote: false
+  when: component_record_play_wrote | default(false)

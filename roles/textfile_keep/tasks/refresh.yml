@@ -3,7 +3,7 @@
 # its configuration, what it reads) shows in Prometheus at once and not at the
 # producer's next timer run: os-updates-metrics runs daily, and the source digests a
 # deploy recorded showed a day late (2026-11-26). Each one waits for the run and fails
-# the deploy when the run fails, with its journal (plugins/action/systemd_unit). A
+# the deploy when the run fails, with its journal (library/textfile_producers.py). A
 # measurement is not a change to the host, so it is never reported as one.
 #
 # A run that ended well must also leave its textfile with something in it: two producers
@@ -25,5 +25,8 @@
 # In a node image nothing runs: what a producer would read there is the build server
 # (its /proc, its services), and its nodes run it at boot and at its timer.
 - name: Run the textfile producers now
-  ansible.builtin.include_tasks: producers.yml
+  textfile_producers:
+    producers: "{{ textfile_keep_producers | map('textfile_keep_producer') | list }}"
+    directory: "{{ node_exporter_prom_dir }}"
+    host: "{{ inventory_hostname }}"
   when: not deepops_image_build | bool

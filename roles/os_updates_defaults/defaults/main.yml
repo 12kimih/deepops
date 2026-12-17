@@ -53,7 +53,7 @@ os_updates_metrics: true
 os_updates_lists_max_age_days: 3
 
 # The textfile producers that export the host's component record (oneshot services),
-# run as soon as a deploy writes it (roles/component_record, tasks_from: export), so it
+# run as soon as a deploy writes it (roles/component_record, tasks_from: sources), so it
 # shows in Prometheus at once, not at the producer's next timer run. Each with the
 # playbook that installs it and whether that role runs it on this host: off, it is left;
 # on but not installed yet (a deploy that runs before os-updates.yml, or one whose

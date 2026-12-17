@@ -1,18 +1,35 @@
 ---
 # Each host's netplan configuration from host_vars (roles/netplan). Ansible reaches the
-# host over the network this changes, so the play runs one host at a time, writes only
-# what differs, and applies a change with a timer that undoes it unless Ansible reaches
-# the host again. A host without netplan_config is left alone.
+# host over the network this changes, so those hosts go one at a time: it writes only
+# what differs, applies a change with a timer that undoes it unless Ansible reaches the
+# host again, and a host that fails stops the rest. A host without netplan_config is left
+# alone, and they are all recorded at once.
 #
 #   -e hostlist=...   target a subset
 - hosts: "{{ hostlist | default('all') }}"
   become: true
+  tasks:
+    - name: Put the hosts with a netplan configuration in their own group
+      ansible.builtin.group_by:
+        key: netplan_configured
+      changed_when: false
+      when: netplan_config | default({}) | length > 0
+  tags:
+    - netplan
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [netplan]
+      when: netplan_config | default({}) | length == 0
+
+- hosts: netplan_configured
+  become: true
   serial: 1
   roles:
-    # Its own platform check too: a host without netplan_config runs no netplan (a RHEL
-    # family host has none), so nothing of the role runs there.
     - role: netplan
-      when: netplan_config | length > 0
   tags:
     - netplan
   post_tasks:

@@ -55,34 +55,52 @@ options:
         exactly I(items): what it claimed before and no longer lists leaves its claim.
         Nothing is ever removed and no component changes; an owner's files that go are
         the owner's own business (its retired paths, roles/stale_files).
-      - C(sources) records what a whole play deployed (component_record tasks_from
-        sources): each of I(sources) for a component the record holds present, each of
-        I(managed) beside the components (C(managed), never a change), and
-        I(record_source). Nothing else changes.
-      - C(named) records the packages a play's install tasks named (plugins/action/
-        repo_package.py), by the role that asked (C(named), never a change): I(named)
-        is added to what each role named before, and for a role in I(whole), one the
-        play applied whole in a run that ran all of it, it is everything that role
+      - C(play) records the end of a play (component_record tasks_from sources), in one
+        write. What it deployed, each of I(sources) for a component the record holds
+        present, each of I(managed) beside the components (C(managed), never a change),
+        and I(record_source). And the packages its install tasks named (plugins/action/
+        repo_package.py), by the role that asked (C(named), never a change), where
+        I(named) is added to what each role named before, and for a role in I(whole), one
+        the play applied whole in a run that ran all of it, it is everything that role
         names now, so a package the role no longer installs leaves. What a role names is
-        what the host is meant to have: host_baseline never takes it for a hand install.
+        what the host is meant to have (host_baseline never takes it for a hand install).
+        Then, when this call or the play before it (I(wrote)) wrote the record, I(readers)
+        run, so what a deploy recorded shows in Prometheus at once.
     type: str
-    choices: [begin, present, absent, claim, sources, named]
+    choices: [begin, present, absent, claim, play]
   named:
-    description: For C(named), {role: [package, ...]} as this run's installs named them.
+    description: For C(play), {role: [package, ...]} as this run's installs named them.
     type: dict
     default: {}
   whole:
-    description: For C(named), the roles whose packages I(named) lists in full.
+    description: For C(play), the roles whose packages I(named) lists in full.
     type: list
     elements: str
     default: []
     required: true
   sources:
-    description: For C(sources), {component: digest} of the components the play applied.
+    description: For C(play), {component: digest} of the components the play applied.
     type: dict
     default: {}
+  wrote:
+    description: For C(play), whether the play wrote the record before this call.
+    type: bool
+    default: false
+  readers:
+    description: For C(play), the textfile producers that export the record, as the
+      filter C(textfile_keep_producer) gives each (module_utils/textfile_producers.py).
+    type: list
+    elements: dict
+    default: []
+  textfile_dir:
+    description: For C(play), where the readers write (C(node_exporter_prom_dir)).
+    type: path
+  host:
+    description: For C(play), the host's name, for a reader's warning.
+    type: str
+    default: ""
   managed:
-    description: For C(sources), {role: digest} of the roles that are no component.
+    description: For C(play), {role: digest} of the roles that are no component.
     type: dict
     default: {}
   items:
@@ -162,7 +180,7 @@ import re
 import stat
 import tempfile
 
-from ansible.module_utils import deepops_command, deepops_diff, package_files
+from ansible.module_utils import deepops_command, deepops_diff, package_files, textfile_producers
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.deepops_marks import made_by, named_deepops
 
@@ -360,11 +378,10 @@ def apply(
 ):
     """The new record and the orphans (a pure function, for the tests). SOURCE and
     RECORD_SOURCE, when given, replace the recorded digests; otherwise they are kept.
-    For action sources, SOURCE is {component: digest} and MANAGED {role: digest}."""
-    if action == "sources":
-        return _sources(data, source or {}, managed or {}, record_source), {k: [] for k in KINDS}, {}
-    if action == "named":
-        return _named(data, named or {}, whole), {k: [] for k in KINDS}, {}
+    For action play, SOURCE is {component: digest} and MANAGED {role: digest}."""
+    if action == "play":
+        record = _sources(data, source or {}, managed or {}, record_source)
+        return _named(record, named or {}, whole), {k: [] for k in KINDS}, {}
     components = dict(data["components"])
     owners = {item: set(names) for item, names in data["items"].items()}
     before = components.get(name, {})
@@ -438,7 +455,7 @@ def main():
             "action": {
                 "type": "str",
                 "required": True,
-                "choices": ["begin", "present", "absent", "claim", "sources", "named"],
+                "choices": ["begin", "present", "absent", "claim", "play"],
             },
             "named": {"type": "dict", "default": {}},
             "whole": {"type": "list", "elements": "str", "default": []},
@@ -452,12 +469,16 @@ def main():
             "role": {"type": "str", "default": ""},
             "source": {"type": "str", "default": ""},
             "record_source": {"type": "str", "default": ""},
+            "wrote": {"type": "bool", "default": False},
+            "readers": {"type": "list", "elements": "dict", "default": []},
+            "textfile_dir": {"type": "path"},
+            "host": {"type": "str", "default": ""},
         },
         supports_check_mode=True,
     )
     p = module.params
-    if (p["action"] in ("sources", "named")) == bool(p["name"]):
-        module.fail_json(msg="name is required, except with action sources or named, which take none")
+    if (p["action"] == "play") == bool(p["name"]):
+        module.fail_json(msg="name is required, except with action play, which takes none")
     try:
         data = load(p["path"])
     except ValueError as e:
@@ -525,7 +546,7 @@ def main():
         p["version"],
         set(p["exclusive_packages"]),
         evidence,
-        p["sources"] if p["action"] == "sources" else p["source"],
+        p["sources"] if p["action"] == "play" else p["source"],
         p["record_source"],
         p["managed"],
         p["named"],
@@ -545,6 +566,8 @@ def main():
             f.write(dump(record))
         os.chmod(tmp, 0o644)
         os.replace(tmp, p["path"])
+    if p["readers"] and (written or p["wrote"]):
+        textfile_producers.refresh(module, p["readers"], p["textfile_dir"], p["host"])
     diff = deepops_diff.text(p["path"], dump(data), dump(record))
     module.exit_json(
         changed=changed,

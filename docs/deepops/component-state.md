@@ -100,7 +100,7 @@ or a run from another operator's machine.
   (`os_updates_component_info`, `os_updates_package_component_info`,
   `os_updates_component_source_info`) as soon as a deploy writes it: the play's end runs
   what exports the record (`deepops_component_record_readers`, roles/os_updates_defaults,
-  through roles/textfile_keep `tasks_from: refresh`), and the daily measurement does too.
+  in the task that writes it), and the daily measurement does too.
   A reader its role runs on the host but that is not installed yet (a deploy before
   os-updates.yml, or a reader newer than the host's last os-updates.yml) makes the run
   warn with the playbook to run: until then what was recorded stays unseen, and

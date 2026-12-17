@@ -136,7 +136,10 @@ class Writers(unittest.TestCase):
         self.assertEqual(
             sorted(r for r in NOT_AT_DEPLOY if r not in rare or refreshes(r)), [], "stale entries"
         )
-        self.assertTrue(refreshes("component_record"), "the record's readers")
+        end = (ROOT / "roles/component_record/tasks/sources.yml").read_text()
+        self.assertIn(
+            'readers: "{{ deepops_component_record_readers |', end, "the record's, where it is written"
+        )
 
     def test_the_rule_reads_values_and_variables(self):
         self.assertTrue(early("[Timer]\nOnBootSec=5min\n", {}))
