@@ -20,6 +20,13 @@
           < {{ kubespray_ansible.maximal_ansible_version }}, this is {{ ansible_version.string }}.
           Run the Kubernetes playbooks from the Kubespray environment:
           source .venv-kubespray/bin/activate (scripts/setup.sh builds it)
+    - name: Require the facts under the names Kubespray reads
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.config', 'INJECT_FACTS_AS_VARS') | bool
+        fail_msg: >-
+          Kubespray reads each fact as a variable of its own, which ansible.cfg leaves
+          out. Activate the Kubespray environment, which turns them on: source
+          .venv-kubespray/bin/activate (rebuilt by scripts/setup.sh)
 
 # A site deploy runs every component's play (roles/cluster_tools_lib: it may move the
 # package, and checks the recorded tool configs in the last play).

@@ -23,6 +23,4 @@ collections:
 
 # First-party utility roles (hosts, chrony, people) and the NVIDIA driver, container
 # toolkit and enroot are in-tree roles, so only third-party roles are listed here.
-roles:
-  - src: andrewrothstein.miniconda
-    version: "v6.4.1"
+roles: []

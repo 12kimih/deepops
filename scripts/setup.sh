@@ -160,6 +160,9 @@ if [ -f submodules/kubespray/requirements.txt ] ; then
     uv pip install -q --python .venv-kubespray -r submodules/kubespray/requirements.txt
     # The same ARA as .venv (uv.lock), so the shared callback loads there too.
     uv pip install -q --python .venv-kubespray "ara[server]==$(uv run --locked python -c 'import importlib.metadata as m; print(m.version("ara"))')"
+    # Kubespray reads facts by their old names (ansible_default_ipv4), which ansible.cfg
+    # leaves out; playbooks/k8s-cluster.yml stops without this.
+    echo 'export ANSIBLE_INJECT_FACT_VARS=true' >> .venv-kubespray/bin/activate
 fi
 
 # Earlier versions activated /opt/deepops/env from ~/.bashrc; uv run replaces that. Only
