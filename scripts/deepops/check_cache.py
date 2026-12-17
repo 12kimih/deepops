@@ -31,8 +31,14 @@ ones that were not there), executed or listed. What it read is kept by what it i
                         hook's copy of it is a fresh checkout every time
   git's own files       the index by every entry it holds (git ls-files -s), HEAD, refs
                         and config by content; objects are content-addressed: none
+  a submodule           by its commit, where its checkout holds just that
   /proc and /sys        by content; the mount table without the mounts containers and
-                        login sessions come and go with (VOLATILE_MOUNTS)
+                        login sessions come and go with (VOLATILE_MOUNTS), memory and
+                        CPUs without what they do at the moment (PROC_STEADY), the
+                        counters and the other processes not at all (PROC_LIVE): the
+                        host a moment later, as the clock is, and every step that
+                        gathers Ansible's facts reads them. The run's own control group
+                        under one name, whichever login session it is
   the scratch root      nothing: other runs' throwaway directories, the check slots,
                         this cache (a step's own scratch is the run's, left out too)
   everything else       .venv, collections, the interpreters, /etc, the home directory:
@@ -535,14 +541,28 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()[:32]
 
 
+def _checked_out(path):
+    """The commit the submodule checkout at PATH holds, or None when it holds anything else
+    (a change, an untracked file) or is none."""
+    if not os.path.exists(os.path.join(path, ".git")):
+        return None
+    git = ("--no-optional-locks", "-C", path)
+    changed = subprocess.run(["git", *git, "status", "--porcelain"], capture_output=True, check=False)
+    head = subprocess.run(
+        ["git", *git, "rev-parse", "HEAD"], capture_output=True, text=True, errors="replace", check=False
+    )
+    return None if changed.returncode or changed.stdout or head.returncode else head.stdout.strip()
+
+
 class Places:
     """Where a run's paths belong: the checked tree, the site configs, the git
     directories, the run's own scratch, the tools' caches; and the tree as the index
     holds it."""
 
     def __init__(
-        self, tree, logs, configs, cache_dirs, gitdirs, index, gitlinks, untracked, index_raw="", at=0
-    ):
+        self, tree, logs, configs, cache_dirs, gitdirs, index, gitlinks, untracked, index_raw="", at=0,
+        commits=None,
+    ):  # fmt: skip
         self.tree = tree
         self.index_raw = index_raw  # git ls-files -s of the tree, hashed: what record compares
         self.at = at  # when the tree's state was taken (ns)
@@ -552,6 +572,7 @@ class Places:
         self.gitdirs = gitdirs  # [(label, path)], longest first
         self.index = index  # relative path -> blob id ("-" when deleted in the worktree)
         self.gitlinks = set(gitlinks)
+        self.commits = commits or {}  # submodule -> the commit its checkout holds, unchanged
         self.untracked = set(untracked)
         self.scratch = os.path.realpath(cache_dir().parent)
         self.dirs = set()
@@ -650,6 +671,7 @@ class Places:
             untracked,
             _sha(listing),
             at,
+            {rel: commit for rel in gitlinks if (commit := _checked_out(os.path.join(tree, rel)))},
         )
 
     def to_json(self):
@@ -657,12 +679,13 @@ class Places:
             "tree": self.tree, "logs": self.logs, "configs": self.configs, "cache_dirs": self.cache_dirs,
             "gitdirs": self.gitdirs, "index": self.index, "gitlinks": sorted(self.gitlinks),
             "untracked": sorted(self.untracked), "index_raw": self.index_raw, "at": self.at,
+            "commits": self.commits,
         }  # fmt: skip
 
     @classmethod
     def from_json(cls, d):
         return cls(d["tree"], d["logs"], d["configs"], d["cache_dirs"], [tuple(x) for x in d["gitdirs"]],
-                   d["index"], d["gitlinks"], d["untracked"], d.get("index_raw", ""), d.get("at", 0))  # fmt: skip
+                   d["index"], d["gitlinks"], d["untracked"], d.get("index_raw", ""), d.get("at", 0), d.get("commits"))  # fmt: skip
 
     # Where a path is.
     def place(self, path):
@@ -686,8 +709,13 @@ class Places:
                 parts[2] in ("self", "thread-self") or (parts[2].isdigit() and int(parts[2]) in self._pids)
             ):
                 if len(parts) > 3 and parts[3] in HOST_PROC:  # the host's, seen through the process
-                    return ("P", "/".join(["", "proc", "self", *parts[3:]]))
-                return None  # the step's own processes
+                    path = "/".join(["", "proc", "self", *parts[3:]])
+                else:
+                    return None  # the step's own processes
+            if PROC_LIVE.match(path):
+                return None
+            if _under(path, OWN_CGROUP):
+                path = OWN + path[len(OWN_CGROUP) :]
             return ("P", path)
         for label, top in self.gitdirs:
             if _under(path, top):
@@ -695,6 +723,8 @@ class Places:
                 parts = rest.split("/")
                 if "objects" in parts or parts[-1] in ("gitdir", "commondir"):
                     return None
+                if parts[0] == "modules" and self.gitlinks == set(self.commits):
+                    return None  # the submodules', judged by their commits
                 return (label, rest)
         for label, top in self.configs.items():
             if _under(path, top):
@@ -736,11 +766,18 @@ class Places:
                 return self._index(label, kind)
             return _content(os.path.join(top, rest), kind)
         if label == "P":
-            return _content(rest, kind)
+            if rest == "/proc" and kind == "l":
+                return "n:"  # the processes of the moment
+            return _content(OWN_CGROUP + rest[len(OWN) :] if _under(rest, OWN) else rest, kind)
         return _meta(rest, kind)
 
     def _tree(self, rel, kind):
         full = os.path.join(self.tree, rel)
+        for top, commit in self.commits.items():
+            if _under(rel, top):
+                # Each checkout of it has files of its own times, and a hook's tree has a
+                # link to the clone's: the same commit holds the same.
+                return "m:" + commit if os.path.lexists(full) else "-"
         if self._outside_index(rel):
             # Untracked (what stood there when the run began, or nothing) or a submodule's.
             if (
@@ -818,6 +855,33 @@ def _content(path, kind):
 VOLATILE_MOUNTS = re.compile(
     rb"^(/var/lib/docker/|/var/lib/containers/|/run/docker/|/run/containerd/|/run/netns/|/run/user/|/run/credentials/|/var/lib/kubelet/)"
 )
+# What the kernel counts and which processes run: never the same twice, and nothing a result
+# may depend on. What PID 1 is, the host is.
+PROC_LIVE = re.compile(
+    r"^/proc/(uptime|stat|loadavg|vmstat|diskstats|interrupts|softirqs|schedstat|zoneinfo|buddyinfo"
+    r"|slabinfo|locks|pressure|sys/fs/(file|inode|dentry)-\w+|sys/kernel/random/(uuid|entropy_avail)"
+    r"|(self/)?net/(dev|snmp6?|netstat|sockstat6?|tcp6?|udp6?|unix|nf_conntrack)|(?!1(/(comm|cmdline|cgroup|environ|exe|root))?$)\d+)(/|$)"
+)
+# Of a file that tells both, the lines that tell the host and not the moment.
+PROC_STEADY = {
+    "/proc/meminfo": re.compile(rb"^(MemTotal|SwapTotal|Hugepagesize):"),
+    "/proc/cpuinfo": re.compile(rb"^(?!cpu MHz|bogomips)"),
+}
+# The control group this run is in (cgroups(7), version 2): a login session's is named by the
+# session, and every Python step reads it for the CPUs it may use.
+OWN = "/sys/fs/cgroup/<this run's>"
+
+
+def _own_cgroup():
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
+            own = [line.rstrip("\n")[3:] for line in f if line.startswith("0::/")]
+    except OSError:
+        own = []
+    return "/sys/fs/cgroup" + own[0] if own and own[0] != "/" else OWN
+
+
+OWN_CGROUP = _own_cgroup()
 MOUNT_TABLES = re.compile(r"^/proc/(self|\d+)/(mounts|mountinfo)$|^/proc/mounts$")
 
 
@@ -838,6 +902,10 @@ def _read(path):
             if not VOLATILE_MOUNTS.match(point + b"/"):
                 kept.append(b" ".join(fields[2:] if info else fields))  # mountinfo: less the mount ids
         data = b"\n".join(kept)
+    elif path in PROC_STEADY:
+        data = b"\n".join(line for line in data.split(b"\n") if PROC_STEADY[path].match(line))
+    elif path == "/proc/self/cgroup":
+        data = data.replace(OWN_CGROUP.removeprefix("/sys/fs/cgroup").encode(), b"<this run's>")
     return "c:" + _sha(data)
 
 

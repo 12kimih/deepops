@@ -307,6 +307,55 @@ class Steps(unittest.TestCase):
 
 
 class States(unittest.TestCase):
+    def test_what_the_host_does_at_the_moment_is_no_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            places = cc.Places.of(tmp, str(Path(tmp) / "logs"))
+            for path in ("/proc/uptime", "/proc/stat", "/proc/loadavg", "/proc/4242/stat", "/proc/1/status", "/proc/net/tcp",
+                         "/proc/pressure/cpu", "/proc/sys/kernel/random/uuid"):  # fmt: skip
+                self.assertIsNone(places.place(path), path)
+            for path in ("/proc/meminfo", "/proc/1/comm", "/proc/sys/kernel/random/boot_id", "/proc/net/route",
+                         "/proc/modules"):  # fmt: skip
+                self.assertEqual(places.place(path), ("P", path))
+            self.assertEqual(places.state("P", "/proc", "l"), "n:")
+        first = cc._read("/proc/meminfo")
+        held = bytearray(b"x" * (64 << 20))  # MemFree is another number now
+        self.assertEqual(cc._read("/proc/meminfo"), first)
+        del held
+
+    def test_the_runs_own_control_group_has_one_name_in_every_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            found = []
+            for session in ("session-7.scope", "session-91.scope"):
+                own = f"/sys/fs/cgroup/user.slice/{session}"
+                with unittest.mock.patch.object(cc, "OWN_CGROUP", own):
+                    found.append(cc.Places.of(tmp, f"{tmp}/logs").place(f"{own}/cpu.max"))
+            self.assertEqual(found, [("P", "/sys/fs/cgroup/<this run's>/cpu.max")] * 2)
+
+    def test_a_submodule_is_judged_by_its_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = Path(tmp) / "sub"
+            sub.mkdir()
+            git(sub, "init", "-q")
+            (sub / "f").write_text("f\n")
+            git(sub, "add", "-A")
+            git(sub, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "f")
+            states = []
+            for n, change in enumerate((None, None, "another\n")):
+                tree = Path(tmp) / f"tree{n}"
+                git(tmp, "init", "-q", str(tree))
+                git(tree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "mod")
+                git(tree, "add", "-A")
+                if change:
+                    (tree / "mod" / "f").write_text(change)
+                places = cc.Places.of(str(tree), str(tree / "logs"))
+                states.append([places.state("T", p, "s") for p in ("mod/f", "mod/none")])
+            self.assertEqual(states[0], states[1], "two checkouts of one commit")
+            self.assertRegex(states[0][0], "^m:[0-9a-f]{40}$")
+            self.assertEqual(states[0][1], "-")
+            self.assertNotEqual(states[2][0], states[0][0], "a changed one is judged by its files")
+
     def test_a_cache_the_host_refreshes_is_no_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             git(tmp, "init", "-q")
