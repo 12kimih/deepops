@@ -315,8 +315,13 @@ class StillChanged(unittest.TestCase):
     """The kept list of changed conffiles, each file read again (cluster_tools.host_drift)."""
 
     def test_a_file_put_back_or_gone_leaves_and_an_edit_stays(self):
+        """A file gone leaves whether or not dpkg still holds its checksum: its package
+        purged, it held none, and the file stayed listed until the next full read (a
+        purged apache2's ports.conf, 2026-12-17)."""
         with tempfile.TemporaryDirectory() as tmp:
-            edited, back, gone, unknown = (f"{tmp}/{n}" for n in ("edited", "back", "gone", "unknown"))
+            edited, back, gone, purged, unknown = (
+                f"{tmp}/{n}" for n in ("edited", "back", "gone", "purged", "unknown")
+            )
             for path in (edited, back, unknown):
                 Path(path).write_text("x\n")
             shipped = {edited: "0" * 32, back: ha._md5(back), gone: "0" * 32}
@@ -324,7 +329,7 @@ class StillChanged(unittest.TestCase):
                 dpkg_here(True),
                 mock.patch.object(ha.package_files, "shipped_checksums", lambda: shipped),
             ):
-                self.assertEqual(ha.still_changed([edited, back, gone, unknown]), [edited, unknown])
+                self.assertEqual(ha.still_changed([edited, back, gone, purged, unknown]), [edited, unknown])
                 self.assertEqual(ha.still_changed([]), [])
 
     def test_rpm_is_asked_about_those_files(self):

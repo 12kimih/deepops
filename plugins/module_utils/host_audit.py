@@ -404,10 +404,14 @@ def still_changed(paths):
         return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"} & set(paths))
     shipped, left = package_files.shipped_checksums(), []
     for path in paths:
+        # Gone: dpkg --verify says missing, not changed. Asked first: without a checksum
+        # (its package purged) the file is never read, and no error says it is gone.
+        if not os.path.lexists(path):
+            continue
         try:
             if not shipped_as(path, shipped.get(path)):
                 left.append(path)
-        except OSError:  # gone: dpkg --verify says missing, not changed
+        except OSError:  # gone meanwhile
             continue
     return left
 
