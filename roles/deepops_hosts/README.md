@@ -85,7 +85,7 @@ hosts_entries:
 
 ## Dependencies
 
-`retired_settings` and `network_defaults` (meta/main.yml).
+`network_defaults` (meta/main.yml).
 
 ## Example Playbook
 

@@ -4,7 +4,6 @@ dependencies:
     vars: {platforms_role: nvidia_hpc_sdk}
   - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
   - role: user_environment_defaults  # user_environment_files (the profile script's name)
-  - role: retired_settings  # hpcsdk_install_free_gb
 
 galaxy_info:
   namespace: deepops

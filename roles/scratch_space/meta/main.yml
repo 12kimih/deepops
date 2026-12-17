@@ -9,7 +9,6 @@ dependencies:
   - role: slack_defaults  # cluster_bot_access_clients: who reads the record of the removals
   - role: cluster_tools_lib  # cluster_tools.scratch_space
   - role: prometheus_paths  # node_exporter_prom_dir
-  - role: retired_settings  # scratch_space_purge_requires_notice
 
 galaxy_info:
   namespace: deepops

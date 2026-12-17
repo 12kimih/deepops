@@ -9,4 +9,3 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: maas-controller}
-  - role: retired_settings  # maas_repo

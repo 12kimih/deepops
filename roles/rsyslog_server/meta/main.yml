@@ -9,6 +9,5 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: rsyslog_server}
-  - role: retired_settings  # rsyslog_server_udp_port
   - role: rsyslog_defaults  # rsyslog_validate, rsyslog_server_tcp_port
   - role: network_defaults  # cluster_networks, the senders accepted

@@ -12,5 +12,4 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: deepops_hosts}
-  - role: retired_settings  # hosts_internal_subnet_prefix
   - role: network_defaults  # cluster_networks: the address each host is listed by

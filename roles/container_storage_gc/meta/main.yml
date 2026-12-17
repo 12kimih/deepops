@@ -5,7 +5,6 @@ dependencies:
   - role: container_storage_gc_defaults  # its unused period and fill level
   - role: cluster_tools_lib  # cluster_tools.container_gc
   - role: prometheus_paths  # node_exporter_prom_dir
-  - role: retired_settings  # slurm_container_storage_gc
   - role: people_defaults  # people (container_storage_gc_people)
 
 galaxy_info:

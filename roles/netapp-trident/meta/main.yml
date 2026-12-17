@@ -3,7 +3,6 @@ dependencies:
   - role: platforms
     vars: {platforms_role: netapp-trident}
   - role: deepops_paths  # deepops_dir
-  - role: retired_settings  # the snapshot manifest URL lists
 
 galaxy_info:
   namespace: deepops

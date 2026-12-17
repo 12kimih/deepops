@@ -4,7 +4,6 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: prometheus}
-  - role: retired_settings  # prometheus_max_cpu, prometheus_max_memory
   - role: prometheus_paths
   - role: slurm_paths  # slurm_slurmctld_port
   - role: deploy_defaults

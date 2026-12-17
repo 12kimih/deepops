@@ -10,5 +10,4 @@ dependencies:
   - role: platforms
     vars: {platforms_role: deepops_chrony}
   - role: network_defaults  # cluster_networks, cluster_addresses for chrony_serve_hosts
-  - role: retired_settings  # chrony_config_server, chrony_timezone
   - role: deepops_paths  # deepops_image_build

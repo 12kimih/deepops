@@ -2,7 +2,6 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: slurm_usage_report}
-  - role: retired_settings  # slurm_usage_report_admin_mention
   - role: deploy_defaults  # slurm_enable_submit_holds, submit_holds_disk (the disk report says them), cluster_cancel_gpu_per_node, cluster_cancel_idle_gpus
   - role: slack_defaults  # slack_bot_token, slack_channels, cluster_bot_access_clients
   - role: scratch_space_defaults  # scratch_space_removed_record

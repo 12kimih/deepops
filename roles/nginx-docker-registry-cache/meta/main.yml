@@ -2,6 +2,5 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: nginx-docker-registry-cache}
-  - role: retired_settings  # nginx_docker_cache_max_cpu, nginx_docker_cache_max_memory
   - role: nginx_docker_cache_defaults  # nginx_docker_cache_ca_path, nginx_docker_cache_ca
   - role: prometheus_paths  # tls_expiry_dir

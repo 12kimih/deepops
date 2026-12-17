@@ -28,7 +28,6 @@
   become: true
   roles:
     - role: deploy_defaults  # ngc_ready_*
-    - role: retired_settings  # the ngc_ready_* names before _container
   tasks:
     - name: Install docker python3 module
       repo_package:

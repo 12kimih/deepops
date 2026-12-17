@@ -3,7 +3,6 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: prometheus-ipmi-exporter}
-  - role: retired_settings  # ipmi_exporter_max_cpu, ipmi_exporter_max_memory
   - role: deepops_paths  # deepops_image_build
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs

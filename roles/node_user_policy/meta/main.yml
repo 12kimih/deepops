@@ -7,7 +7,6 @@ dependencies:
   - role: people_defaults  # people_uid_min, people_uid_max, people_deployers
   - role: system_accounts  # system_account_uids (the reserved ports table)
   - role: service_ports_defaults  # service_ports_reserved
-  - role: retired_settings  # node_user_policy_people_uid_min, node_user_policy_people_uid_max
 
 galaxy_info:
   namespace: deepops

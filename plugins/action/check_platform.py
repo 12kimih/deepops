@@ -1,8 +1,10 @@
-"""check_platform: stop the play where a role is not ported to the host's platform.
+"""check_platform: stop the play where a role is not ported to the host's platform, or the
+site gives a setting deepops no longer reads.
 
     - check_platform:
         platforms: "{{ deepops_platforms }}"
         role: sshd
+        retired: "{{ retired_settings }}"    # {name: what replaces it}
         from_controller: false    # true: the role acts from the machine running Ansible
 
 roles/platforms runs it as the first task of every managed role, some 250 times in a whole
@@ -10,7 +12,9 @@ deploy on every host, so it is one task and does only what the host needs: the f
 the play has are judged as they are, read from the host when there are none, and whether
 the component map gives the role anything to do (deepops_components) is worked out only for
 a role that would be refused: that reads the whole component registry, for each host
-half of what the check cost as three tasks (2026-12-17).
+half of what the check cost as three tasks (2026-12-17). The retired settings are looked up
+here as well: as a role of their own fifty roles depended on, the same question was 363
+tasks of a run that adds a person.
 
 A host that does not answer is not judged: nothing can change it, and its first task on the
 host stops it there as unreachable.
@@ -48,6 +52,11 @@ class ActionModule(ActionBase):
         args = self._task.args
         table, role = args["platforms"], args["role"]
         result["changed"] = False
+        retired = args.get("retired") or {}
+        given = sorted(name for name in retired if name in task_vars)
+        if given:
+            said = " ".join(f"{name} is retired: set {retired[name]} instead." for name in given)
+            return {**result, "failed": True, "msg": said}
         if boolean(args.get("from_controller", False)):
             facts = Distribution(module=None).get_distribution_facts()  # this process runs there
         else:

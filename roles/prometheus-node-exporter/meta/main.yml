@@ -3,7 +3,6 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: prometheus-node-exporter}
-  - role: retired_settings  # node_exporter_max_cpu, node_exporter_max_memory
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
 

@@ -1,7 +1,7 @@
 ---
 # Settings deepops no longer reads, each with what replaces it: the one list. A site still
-# setting one would be ignored without a word, so roles that read one before depend on
-# this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
+# setting one would be ignored without a word, so the check every managed role runs first
+# (roles/platforms) stops the deploy on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
   cluster_exempt_uids: nothing; no person is exempt from a forbidden thing, and each rule names who it leaves out by role in its own defaults (egress_policy_exempt_uids, node_user_policy_jobs_only_users, ssh_rate_exempt_users)

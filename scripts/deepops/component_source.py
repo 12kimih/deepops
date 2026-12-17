@@ -104,6 +104,9 @@ REGISTRY = "deepops_component_registry"
 # Each platform's roles not yet ported there (roles/platforms): a role's play reads only
 # whether its own roles are among them (platform_refusal, components_desired).
 PLATFORMS = "deepops_platforms"
+# The settings deepops no longer reads, which the same check refuses: it stops a deploy and
+# changes no host, so one more of them puts no component behind.
+RETIRED = "retired_settings"
 MANAGED, MANAGED_FILE = "deepops_managed_roles", "roles/deploy_defaults/vars/main.yml"
 # Modules that change nothing on a host (a role of only these is inert).
 INERT_MODULES = {
@@ -524,7 +527,7 @@ class Closure:
 
     def inert(self, role):
         """Whether ROLE changes nothing on a host: only tasks that check, say or set
-        facts (retired_settings), no templates, files, handlers or modules."""
+        facts (deploy_defaults), no templates, files, handlers or modules."""
         if role not in self._inert:
             ok = True
             for rel in self.role_files(role):
@@ -626,6 +629,8 @@ class Closure:
             if name in taken:
                 continue
             rel, value = entries[name]
+            if name == RETIRED:
+                continue
             if name == REGISTRY and isinstance(value, dict):
                 value = {k: v for k, v in value.items() if k in quoted}
             elif name == PLATFORMS and isinstance(value, dict):

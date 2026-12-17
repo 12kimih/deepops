@@ -275,6 +275,7 @@ class Check(unittest.TestCase):
             "read": {"role": "sshd"},
             "controller": {"role": "bmc_power", "controller": True, **facts(UBUNTU_22)},
             "gone": {"role": "sshd", "ansible_connection": "gone"},
+            "old": {"role": "sshd", "deepops_apt_mark": "x", **facts(UBUNTU_24)},
         })  # fmt: skip
         here = platforms.platform_refusal(Filter.TABLE, controller_platform.facts(), "sshd")
         self.assertEqual(found["ported"], (False, ""), "and the registry is not read for it")
@@ -284,6 +285,9 @@ class Check(unittest.TestCase):
         self.assertIn("This host runs Ubuntu 22.04", found["unknown"][1])
         self.assertEqual(found["read"], (bool(here), here))
         self.assertEqual(found["controller"][0], bool(here))
+        self.assertRegex(
+            found["old"][1], "^deepops_apt_mark is retired: set deepops_package_mark .* instead.$"
+        )
         self.assertFalse(found["gone"][0])
         self.assertIn("does not answer", found["gone"][1])
         self.assertEqual(stats["gone"]["unreachable"], 0)

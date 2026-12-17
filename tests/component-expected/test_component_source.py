@@ -49,6 +49,7 @@ FILES = {
   when:
     - inventory_hostname in deepops_component_registry | component_hosts(groups, 'app')
     - deepops_platforms | length > 0
+    - retired_settings | length > 0
 - ansible.builtin.include_role:
     name: component_record
   vars:
@@ -64,6 +65,7 @@ FILES = {
         "deepops_platforms:\n"
         "  p1: {name: P1, facts: {distribution: X}, pending: [other]}\n"
         "  p2: {name: P2, facts: {distribution: Y}, pending: all}\n"
+        "retired_settings: {old_a: app_setting}\n"
     ),
     "roles/helper/tasks/setup.yml": "- ansible.builtin.copy:\n    src: setup.txt\n    dest: /tmp/x\n",
     "roles/helper/tasks/other.yml": "- ansible.builtin.copy:\n    src: other.txt\n    dest: /tmp/y\n",
@@ -183,6 +185,8 @@ class Digest(unittest.TestCase):
                 "distribution: Z",
                 True,
             ),  # which platform it is
+            # a setting more that a deploy is refused for: every managed role asks it first
+            ("roles/helper/vars/main.yml", "{old_a: app_setting}", "{old_a: app_setting, old_b: x}", False),
             ("roles/component_record/tasks/main.yml", "record", "record2", False),  # its own digest
             # 2026-11-28: cluster_tools_lib installs its modules by a fileglob, so no fix
             # to one ever moved a digest

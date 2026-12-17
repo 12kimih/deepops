@@ -3,7 +3,6 @@
   become: true
   # Removal has one home, roles/host_baseline; software_remove_packages is retired.
   roles:
-    - retired_settings
     - role: deploy_defaults
     - role: deepops_paths  # deepops_cache_dir, where vendor packages are copied
     # The shells people log in with, on every host, each reading /etc/profile.d.

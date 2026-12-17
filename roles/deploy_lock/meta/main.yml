@@ -6,4 +6,3 @@ dependencies:
   - role: platforms
     vars: {platforms_role: deploy_lock}
   - role: deepops_paths  # deepops_admin_group
-  - role: retired_settings  # deploy_lock_group

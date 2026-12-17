@@ -4,7 +4,6 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: alertmanager}
-  - role: retired_settings  # alertmanager_slack_critical_mention, alertmanager_*repeat_interval, alertmanager_max_cpu, alertmanager_max_memory
   - role: prometheus_paths
   - role: slack_defaults  # cluster_notices_made (the class user route)
   - role: deploy_defaults

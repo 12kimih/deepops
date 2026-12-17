@@ -2,7 +2,6 @@
 dependencies:
   - role: slurm_paths  # slurm_job_private_base (job_scratch's root)
   - role: deepops_paths  # deepops_image_build
-  - role: retired_settings  # job_scratch_devices
 
 galaxy_info:
   namespace: deepops
