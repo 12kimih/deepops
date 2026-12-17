@@ -1033,9 +1033,9 @@ class OutsideSlurm(unittest.TestCase):
         self.assertNotIn("Slurm 잡 밖", text, "said only where there is any")
 
     def test_a_servers_page_says_both(self):
-        text, blocks = report.source_page("snare", self.ROWS, {"held": 1, "configured": 8, "outside": 3})
+        text, blocks = report.source_page("node01", self.ROWS, {"held": 1, "configured": 8, "outside": 3})
         shown = rich.read(blocks)
-        self.assertEqual(text, "snare: GPU 40시간")
+        self.assertEqual(text, "node01: GPU 40시간")
         for fact in ("1/8장", "Slurm 잡 밖 GPU", "3장", "GPU 할당 시간", "10시간", "30시간 (20%)"):
             self.assertIn(fact, shown)
 
