@@ -592,7 +592,9 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
    (the A... ID on "Basic Information") with a manager app and the cluster does it
    ([cluster-bot.md](../slurm-cluster/cluster-bot.md#keeping-the-apps-as-their-manifests)).
 3. From "Basic Information", set `grafana_slack_client_id`, and vault the client secret:
-   `uv run scripts/deepops/vault_set.py grafana_slack_client_secret`.
+   `uv run scripts/deepops/vault_set.py grafana_slack_client_secret`. It is the "Client
+   Secret" under App Credentials, never a token (`xoxb-`, `xoxp-`, `xapp-`): the deploy
+   refuses a token there, which Slack would refuse at each sign-in (`bad_client_secret`).
 4. Set `slack_team_id` (the T... in the address of Slack in a browser) and run
    `playbooks/slurm-cluster/grafana.yml`.
 

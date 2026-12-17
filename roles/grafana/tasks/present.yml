@@ -16,12 +16,16 @@
   ansible.builtin.assert:
     that:
       - grafana_slack_client_secret | length > 0
+      # The app's client secret, never a token (slack_token_form_any): Slack refuses the
+      # exchange then (bad_client_secret) at each person's sign-in, not at the deploy.
+      - grafana_slack_client_secret is not match(slack_token_form_any)
       - slack_team_id is match('^[TE][A-Z0-9]+$')
       - _grafana_slack_members | length > 0
       - _grafana_slack_members | map(attribute='value') | unique | length == _grafana_slack_members | length
       - grafana_root_url is match('https://')
     fail_msg: >-
-      grafana_slack_client_id needs grafana_slack_client_secret (vaulted), slack_team_id (T...),
+      grafana_slack_client_id needs grafana_slack_client_secret (vaulted: the app's Client
+      Secret on its Basic Information page, not a token), slack_team_id (T...),
       an https grafana_root_url (web_gateway_server_name), and people with a Slack member ID of
       their own in the roster (docs/deepops/accounts.md).
     quiet: true

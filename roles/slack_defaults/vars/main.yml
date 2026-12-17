@@ -2,6 +2,29 @@
 # The one mention of the administrators (roles/slack_defaults' defaults say who carries
 # it): their group by its ID, or no one. Role vars, so a site cannot replace it.
 slack_admin_mention: "{{ '<!subteam^' ~ slack_admin_group_id ~ '>' if slack_admin_group_id | length > 0 else '' }}"
+# How each kind of Slack token begins (https://docs.slack.dev/authentication/tokens: "Bot
+# token strings begin with xoxb-", user xoxp-, app-level xapp-, workflow xwfp-; a rotating
+# one begins with xoxe. before them). A credential pasted into the wrong setting fails
+# only when Slack is asked with it, at a person's sign-in or a post: this role refuses it
+# at the deploy (tasks/main.yml), and a client secret that is a token (roles/grafana).
+slack_token_forms:
+  bot: '^(xoxe\.)?xoxb-'
+  user: '^(xoxe\.)?xoxp-'
+  app: '^(xoxe\.)?xapp-'
+slack_token_form_any: '^(xoxe\.)?(xox[a-z]|xapp|xwfp)-'
+# The site's tokens, each with its kind (roles/slack_defaults' defaults say what each is).
+_slack_tokens:
+  - {name: slack_bot_token, kind: bot, value: "{{ slack_bot_token }}"}
+  - {name: slack_app_token, kind: app, value: "{{ slack_app_token }}"}
+  - {name: slack_manager_token, kind: user, value: "{{ slack_manager_token }}"}
+# The names of those set to something that is not their kind (never their values).
+_slack_tokens_misplaced: >-
+  {%- set misplaced = [] -%}
+  {%- for token in _slack_tokens
+        if token.value | length > 0 and token.value is not match(slack_token_forms[token.kind]) -%}
+  {%-   set _ = misplaced.append(token.name ~ ' (a ' ~ token.kind ~ ' token)') -%}
+  {%- endfor -%}
+  {{ misplaced }}
 # Where a post to each channel goes: its ID (slack_channel_ids), else its name; "" for a
 # purpose the site gives no channel. Role vars: derived, never set. What people read is
 # slack_channels.

@@ -94,6 +94,49 @@ class Lookup(unittest.TestCase):
         )
 
 
+class TokenForms(unittest.TestCase):
+    """2026-12-17: a Slack token stored as Grafana's client secret failed only at each
+    person's sign-in (Slack: bad_client_secret); a token of the wrong kind fails as late.
+    The deploy now refuses both, by the forms Slack documents for each kind."""
+
+    VARS = role_variables("slack_defaults")
+    CHECK = next(t for t in TASKS if "assert" in t and "_slack_tokens_misplaced" in t["assert"]["that"])
+
+    def misplaced(self, **tokens):
+        values = {"slack_bot_token": "", "slack_app_token": "", "slack_manager_token": "", **tokens}
+        for name in ("slack_token_forms", "_slack_tokens", "_slack_tokens_misplaced"):
+            values[name] = render(self.VARS[name], values)
+        return values["_slack_tokens_misplaced"]
+
+    def test_each_token_of_its_kind_passes_and_none_set_is_none_misplaced(self):
+        self.assertEqual(self.misplaced(), [])
+        self.assertEqual(
+            self.misplaced(slack_bot_token="xoxb-1-2-a", slack_app_token="xapp-1-A-1-f",
+                           slack_manager_token="xoxe.xoxp-1-z"),  # a rotating one too
+            [],
+        )  # fmt: skip
+
+    def test_another_kind_or_no_token_is_named_never_shown(self):
+        found = self.misplaced(slack_bot_token="xoxp-1-sec", slack_manager_token="0123abcd")
+        self.assertEqual(found, ["slack_bot_token (a bot token)", "slack_manager_token (a user token)"])
+        self.assertNotIn("sec", " ".join(found))
+
+    def test_the_refusal_comes_before_slack_is_asked(self):
+        self.assertLess(TASKS.index(self.CHECK), TASKS.index(LOOKUP))
+
+    def test_a_client_secret_that_is_a_token_is_refused(self):
+        any_token = self.VARS["slack_token_form_any"]
+        tasks = load("roles/grafana/tasks/present.yml")
+        check = next(t for t in tasks if t.get("name") == "Check the sign-in with Slack has what it needs")
+        that = check["assert"]["that"]
+        base = {"slack_token_form_any": any_token}
+        rule = "grafana_slack_client_secret is not match(slack_token_form_any)"
+        self.assertIn(rule, that)
+        self.assertTrue(condition(rule, {**base, "grafana_slack_client_secret": "0123456789abcdef" * 2}))
+        for token in ("xoxb-1-2", "xoxp-1-2", "xapp-1-2", "xoxe.xoxp-1", "xwfp-1"):
+            self.assertFalse(condition(rule, {**base, "grafana_slack_client_secret": token}), token)
+
+
 class Order(unittest.TestCase):
     def test_every_role_that_mentions_the_administrators_runs_this_role_first(self):
         for role in ("alertmanager", "slurm_usage_report", "cluster_bot"):

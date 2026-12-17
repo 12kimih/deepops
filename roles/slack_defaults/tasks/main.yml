@@ -15,6 +15,17 @@
       @handle (slack_admin_group) or a mention.
     quiet: true
 
+# Before any task sends one to Slack: a token of another kind fails only there, at a
+# person's sign-in or a post (2026-12-17, a token stored as Grafana's client secret).
+- name: Refuse a Slack token that is not its kind
+  ansible.builtin.assert:
+    that: _slack_tokens_misplaced | length == 0
+    fail_msg: >-
+      {{ _slack_tokens_misplaced | join('; ') }}: the value set is not that kind of Slack
+      token (each kind's form: slack_token_forms, from Slack's token types). Vault the
+      right one (scripts/deepops/vault_set.py).
+    quiet: true
+
 - name: Decide whether to look the group up
   ansible.builtin.set_fact:
     _slack_admin_group_lookup: >-
