@@ -461,9 +461,10 @@ _JINJA = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, 
 # The role defaults use it everywhere (slurm_health_check_program: "... if slurm_install_nhc
 # | bool ..."): without it every value that follows from one stays unresolved.
 _JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool.py)
-# Ansible's own, for the mappings a site completes (system_accounts: the declared
-# accounts with the site's system_account_ids).
+# Ansible's own, for the mappings a site completes.
 _JINJA.filters["combine"] = ansible_combine
+# The system accounts with the site's numbers (roles/system_accounts), the plugin's.
+_JINJA.filters["with_site_numbers"] = _filter("accounts").with_site_numbers
 # The web gateway's URL formula (roles/web_gateway_defaults web_gateway_url), the plugin's.
 _JINJA.filters["web_url"] = _filter("web_gateway").web_url
 

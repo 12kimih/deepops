@@ -39,6 +39,22 @@ OTHER_ACCOUNT_TASKS = {
 }  # fmt: skip
 
 
+class SiteNumbers(unittest.TestCase):
+    def test_the_site_gives_numbers_to_what_is_declared_and_nothing_else(self):
+        from ansible.errors import AnsibleFilterError
+
+        declared = {"svc": {"uid": 900, "home": "/x"}, "other": {"uid": 901}}
+        got = accounts.with_site_numbers(declared, {"svc": {"uid": 800, "gid": 801}}, "ids", ["uid", "gid"])
+        self.assertEqual(got, {"svc": {"uid": 800, "gid": 801, "home": "/x"}, "other": {"uid": 901}})
+        self.assertEqual(accounts.with_site_numbers(declared, {}, "ids", ["uid"]), declared)
+        for numbers, said in (
+            ({"svcc": {"uid": 1}}, "undeclared svcc"),
+            ({"svc": {"home": "/y"}}, "keys home"),
+        ):
+            with self.subTest(numbers=numbers), self.assertRaisesRegex(AnsibleFilterError, f"^ids .*{said}"):
+                accounts.with_site_numbers(declared, numbers, "ids", ["uid", "gid"])
+
+
 class Check(unittest.TestCase):
     def test_defaults_are_filled_in(self):
         got = accounts.local_accounts_check({"svc": {"uid": 900}}, "/bin/false")

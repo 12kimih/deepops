@@ -159,6 +159,23 @@ def local_people(getent_passwd, uid_min, uid_max, services=()):
     return sorted(found)
 
 
+def with_site_numbers(declared, numbers, setting, keys):
+    """DECLARED ({name: {uid, ...}}) with the site's NUMBERS ({name: {uid, gid}}), the value
+    of SETTING: only of what is declared, and only KEYS (any other would add a
+    half-declared account, or change more than its IDs). Refused where it is read, so no
+    play needs a task to check it."""
+    from ansible.errors import AnsibleFilterError
+
+    unknown = sorted(set(numbers or {}) - set(declared))
+    other = sorted({k for entry in (numbers or {}).values() for k in entry} - set(keys))
+    if unknown or other:
+        raise AnsibleFilterError(
+            f"{setting} gives numbers ({', '.join(keys)}) to what roles/system_accounts declares, and nothing "
+            f"else: undeclared {', '.join(unknown) or 'none'}; other keys {', '.join(other) or 'none'}"
+        )
+    return {name: {**entry, **(numbers or {}).get(name, {})} for name, entry in declared.items()}
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -167,4 +184,5 @@ class FilterModule:
             "local_accounts_check": local_accounts_check,
             "accounts_disjoint": accounts_disjoint,
             "private_group": private_group,
+            "with_site_numbers": with_site_numbers,
         }
