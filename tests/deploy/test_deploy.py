@@ -398,18 +398,26 @@ class Monitor(unittest.TestCase):
 class Runs(unittest.TestCase):
     RUNS = [(p, ["n1"], []) for p in ("tools", "one", "two")]
 
-    def go(self, codes, first=("tools",)):
+    def go(self, codes, first=("tools",), missed=None):
+        missed = missed or {}
         ran = []
 
         def run(playbook, hosts, password):
             ran.append(playbook)
-            return codes.get(playbook, 0)
+            return codes.get(playbook, 0), set(hosts) - set(missed.get(playbook, ()))
 
         return deploy.deploy(self.RUNS, "x", first=first, run=run, say=lambda *a, **k: None), ran
 
     def test_a_failure_stops_no_other(self):
         self.assertEqual(self.go({"one": 2}), ([("one", "exit 2")], ["tools", "one", "two"]))
         self.assertEqual(self.go({"one": 4}), ([("one", "exit 4")], ["tools", "one", "two"]))
+
+    def test_a_run_that_reached_not_every_host_failed(self):
+        """A playbook whose plays default to a group the inventory has not ran on no host
+        and ended well, its host still behind (2026-12-18)."""
+        self.assertEqual(
+            self.go({}, missed={"one": ["n1"]}), ([("one", "no play ran on n1")], ["tools", "one", "two"])
+        )
 
     def test_a_refused_password_is_tried_once_and_the_package_goes_first(self):
         left = [("one", "not run"), ("two", "not run")]
@@ -443,7 +451,8 @@ class Runs(unittest.TestCase):
             fake.chmod(0o755)
             env = unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default", ANSIBLE_INVENTORY=str(hosts))
             with mock.patch.dict("os.environ", env, clear=True):
-                code = deploy.run(str(play), ["localhost"], password)
+                code, reached = deploy.run(str(play), ["localhost"], password)
+            self.assertEqual(reached, {"localhost"})
             got = Path(d) / "got"
             return code, (Path(d) / "args").read_text().split(), got.read_text() if got.exists() else None
 

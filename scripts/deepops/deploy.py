@@ -9,6 +9,7 @@ there (any machine that deploys reaches it, whatever the cluster's firewall), af
 writing there what this checkout deploys (the expected component state), orders it
 as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
+So is one that ran on not every host it was for (no play of it is for the others).
 Where Prometheus is not deployed yet (a new cluster), every component the deploy wants
 present on the hosts it would watch is behind: the first run is the whole deploy. So is
 everything on a host that answers but exports no component record (roles/os_updates not
@@ -32,6 +33,7 @@ import base64
 import datetime
 import getpass
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -110,24 +112,48 @@ def command(playbook, hosts):
     return ["-l", ",".join(hosts), playbook, *tags]
 
 
+# A host's line in the PLAY RECAP, its colour codes taken out.
+RECAP = re.compile(r"^(\S+)\s+: ok=\d+")
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def run(playbook, hosts, password):
+    """Run PLAYBOOK on HOSTS, its output passed on as it comes: (exit code, the hosts its
+    PLAY RECAP names, that is the hosts some play of it ran on)."""
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
-    if not password:  # ansible-playbook refuses an empty password file
-        return subprocess.run(
-            [tool, *command(playbook, hosts)], cwd=ROOT, stdin=subprocess.DEVNULL
-        ).returncode
-    argv = [tool, "--become-password-file", "-", *command(playbook, hosts)]  # -: standard input
-    return subprocess.run(argv, cwd=ROOT, input=password.encode() + b"\n").returncode
+    argv = [tool, *command(playbook, hosts)]
+    if password:  # ansible-playbook refuses an empty password file
+        argv[1:1] = ["--become-password-file", "-"]  # -: standard input
+    env = dict(os.environ, ANSIBLE_FORCE_COLOR="1") if sys.stdout.isatty() else None
+    reached = set()
+    with subprocess.Popen(
+        argv, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    ) as p:
+        p.stdin.write(password.encode() + b"\n" if password else b"")
+        p.stdin.close()
+        for line in p.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.flush()
+            if m := RECAP.match(COLOUR.sub("", line.decode(errors="replace"))):
+                reached.add(m.group(1))
+    return p.returncode, reached
 
 
 def deploy(runs, password, first=(), run=run, say=print):
     """Run each of RUNS; the ones that failed, as (playbook, exit code or why). A refused
     password or an unreachable cluster at the very start, or a failure of one of FIRST
-    (which the others refuse to run without), ends it: the rest is returned as not run."""
+    (which the others refuse to run without), ends it: the rest is returned as not run. A
+    run that ends well and reached not every host it was for failed too: no play of it is
+    for the hosts it left out (one whose hosts default to a group the inventory has not
+    takes the host as -e hostlist=), and they stay behind."""
     failed, done = [], 0
     for i, (playbook, hosts, _) in enumerate(runs):
         say(f"\n== {i + 1}/{len(runs)} {playbook} ({', '.join(hosts)})", flush=True)
-        code = run(playbook, hosts, password)
+        code, reached = run(playbook, hosts, password)
+        missed = [h for h in hosts if h not in reached]
+        if code == 0 and missed:
+            failed.append((playbook, f"no play ran on {', '.join(missed)}"))
+            continue
         if code == 0:
             done += 1
             continue
