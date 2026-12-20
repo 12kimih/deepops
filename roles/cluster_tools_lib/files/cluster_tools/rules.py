@@ -153,7 +153,8 @@ RULES = (
          "usage login-node", "policy/rules/#login"),
     Rule("ssh-rate", "SSH 접속 빈도", "notice, refuse", "ssh_rate",
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
-          "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
+          "ssh_rate_block_factor", "ssh_rate_repeat_hours", "ssh_rate_block_max_minutes", "ssh_rate_mode",
+          "cluster_user_warn_fraction"),
          "usage", "policy/rules/#ssh-rate"),
     Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice, end", "person_alerts",
          ("cluster_remove_containers",), "usage", "policy/rules/#containers"),
@@ -821,6 +822,7 @@ def ssh(user, cfg, prom, now):
     who = "{user=" + quoted(user) + "}"
     counts = series(prom, "ssh_rate_new_sessions" + who, ())
     until = series(prom, "ssh_rate_blocked_until_seconds" + who, ())
+    repeats = series(prom, "ssh_rate_block_repeats" + who, ())
     parts = []
     for host in sorted(refuse, key=place_key):
         n, cap = int(counts.get(host, 0)), int(refuse[host])
@@ -828,6 +830,8 @@ def ssh(user, cfg, prom, now):
         mine = tr("{count}번").format(count=n)
         if until.get(host, 0) > now:
             when = tr("{until}까지 새 접속 거부").format(until=dates.moment(until[host], now))
+            if repeats.get(host, 0) > 0:  # cluster_tools.ssh_rate: a repeat lasts longer
+                when += tr(", 반복 차단 {count}번째").format(count=int(repeats[host]) + 1)
             parts.append(Part(host[0], mine, limit, "act", when))
         elif n >= warn.get(host, cap):
             parts.append(

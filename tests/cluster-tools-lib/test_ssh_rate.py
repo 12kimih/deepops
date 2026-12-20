@@ -76,6 +76,53 @@ class Decide(unittest.TestCase):
             _, data = ssh_rate.decide(data, CFG, t)
         self.assertEqual(data["blocked_until"], NOW + 3600, "capped")
 
+    def test_a_repeat_block_lasts_factor_times_the_last_up_to_the_cap(self):
+        """A client that reconnects as fast as it may once a block ends: each block within
+        repeat_hours of the last one's end lasts block_factor times as long, up to
+        block_max_minutes (2026-12-20: 100 blocks a day of 10 minutes taught one nothing)."""
+        cfg = {**CFG, "block_factor": 2, "repeat_hours": 24, "block_max_minutes": 1440}
+        data, t, lengths = opened(5), NOW, []
+        for _ in range(9):
+            allowed, data = ssh_rate.decide(data, cfg, t)
+            self.assertFalse(allowed)
+            lengths.append(round((data["blocked_until"] - data["block_start"]) / 60))
+            t = data["blocked_until"] + 1  # free again: five new sessions at once
+            data["sessions"] = [t + i for i in range(5)]
+            t += 5
+        self.assertEqual(lengths, [10, 20, 40, 80, 160, 320, 640, 1280, 1440])
+
+    def test_a_block_long_after_the_last_is_a_first_again(self):
+        cfg = {**CFG, "block_factor": 2, "repeat_hours": 24, "block_max_minutes": 1440}
+        _, data = ssh_rate.decide(opened(5), cfg, NOW)
+        later = data["blocked_until"] + 24 * 3600 + 1
+        data["sessions"] = [later - 5 + i for i in range(5)]
+        _, data = ssh_rate.decide(data, cfg, later)
+        self.assertEqual((data["repeats"], data["blocked_until"] - later), (0, 600))
+
+    def test_a_config_before_growth_grows_no_block(self):
+        """Written before block_factor and repeat_hours (the code is deployed first)."""
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: [p.unlink() for p in d.iterdir()] and d.rmdir())
+        path = d / "c.json"
+        path.write_text(__import__("json").dumps(CFG))
+        cfg = ssh_rate.load_config(str(path))
+        self.assertEqual(ssh_rate.growth(cfg), (1, 0))
+        data = opened(5)
+        for _ in range(3):
+            _, data = ssh_rate.decide(data, cfg, data["sessions"][-1] + 1)
+            self.assertEqual(data["blocked_until"] - data["block_start"], 600)
+            data["sessions"] = [data["blocked_until"] + 1 + i for i in range(5)]
+        self.assertEqual(ssh_rate.repeat_text(cfg, 3), "")
+
+    def test_the_refusal_says_which_repeat_and_how_long_the_next(self):
+        cfg = {**CFG, "block_factor": 2, "repeat_hours": 24, "block_max_minutes": 1440}
+        self.assertEqual(ssh_rate.repeat_text(cfg, 0), "반복 차단: 최근 24시간 안에 1번째 (다음 차단 20분)")
+        self.assertEqual(
+            ssh_rate.repeat_text(cfg, 6),
+            "반복 차단: 최근 24시간 안에 7번째 (다음 차단 21시간 20분)",
+        )
+        self.assertIn("24시간", ssh_rate.repeat_text(cfg, 30), "the cap")
+
     def test_the_message_names_the_count_the_time_and_controlmaster(self):
         _, data = ssh_rate.decide(opened(5), CFG, NOW)
         text = ssh_rate.message(data, CFG, NOW)
@@ -141,7 +188,7 @@ class Pam(unittest.TestCase):
         values = prom.parse(Path(self.cfg["textfile"]).read_text())
         mine = {name: dict(labels) for (name, labels) in values if dict(labels).get("user") == "kim"}
         self.assertEqual(set(mine), {"ssh_rate_new_sessions", "ssh_rate_blocked_until_seconds",
-                                     "ssh_rate_block_start_seconds"})  # fmt: skip
+                                     "ssh_rate_block_start_seconds", "ssh_rate_block_repeats"})  # fmt: skip
         self.assertEqual({tuple(sorted(v)) for v in mine.values()}, {("user",)}, "no address, no session")
         self.assertEqual(values[prom.key("ssh_rate_new_sessions", user="kim")], "5")
         self.assertNotIn(prom.key("ssh_rate_new_sessions", user="svc"), values, "exempt: never counted")

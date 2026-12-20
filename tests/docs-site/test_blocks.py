@@ -128,7 +128,10 @@ class Blocks(unittest.TestCase):
         ssh = blocks.body(DATA, "rule:ssh-rate")
         self.assertIn("새 SSH 접속을 **10분에 100번** 넘게 열면", ssh)
         self.assertIn("**10분 동안 새 접속이 차단**", ssh)
-        self.assertIn("최대 60분", ssh)
+        self.assertIn("최대 1시간까지 늘어납니다", ssh)
+        grown = blocks.body(self.ruled("ssh-rate", ssh_rate_block_factor=2, ssh_rate_repeat_hours=24,
+                                       ssh_rate_block_max_minutes=1440), "rule:ssh-rate")  # fmt: skip
+        self.assertIn("24시간 안에 다시 차단되면 차단 시간이 2배씩 늘어나 최대 24시간까지 길어집니다", grown)
         self.assertNotIn("미리", ssh, "no notice at the warning level")
         warn = blocks.body(dict(self.ruled("ssh-rate", ssh_rate_mode="warn"),
                                 commands={**DATA["commands"], **NobodyTold.USAGE}), "rule:ssh-rate")  # fmt: skip

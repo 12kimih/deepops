@@ -18,13 +18,24 @@ and log in again from a new connection before closing it.
 | `ssh_rate_mode` | `refuse` | `warn` counts and shows, never refuses nor tells |
 | `ssh_rate_refuse_sessions` | 100 | new sessions within the window that refuse a new login |
 | `ssh_rate_window_minutes` | 10 | |
-| `ssh_rate_block_minutes` | 10 | how long a refusal lasts |
-| `ssh_rate_block_max_minutes` | 60 | the longest a retrying client is kept out |
+| `ssh_rate_block_minutes` | 10 | how long a first refusal lasts |
+| `ssh_rate_block_factor` | 2 | how much longer each repeat block lasts (1: all alike) |
+| `ssh_rate_repeat_hours` | 24 | a block within this of the last one's end is a repeat |
+| `ssh_rate_block_max_minutes` | 1440 | the longest any block lasts |
 | `ssh_rate_exempt_users` | the last-resort accounts (role `break_glass`) | never counted |
 
 The warning level is `cluster_user_warn_fraction` of the refuse level, the level every
 rule warns at; it is shown (`usage`, the bot, `SshSessionRateHigh` for the
 administrators) and sent to no one (no notice ahead). Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
+A block that starts within `ssh_rate_repeat_hours` of the end of the one before is a
+repeat and lasts `ssh_rate_block_factor` times as long as that one, up to
+`ssh_rate_block_max_minutes`: 10, 20, 40, 80 ... minutes by default, as fail2ban grows a
+ban (`bantime.increment`, `bantime.factor`, `bantime.maxtime`). A fixed length taught a
+client nothing: one that reconnected as fast as it was let in spent two thirds of every
+day refused, 100 blocks a day, and still made 10,000 logins, while its person never
+noticed. A person who fixed it starts from `ssh_rate_block_minutes` again after
+`ssh_rate_repeat_hours` without a block; the refusal says which repeat it is and how
+long the next one lasts.
 A client that keeps trying while refused (as many attempts as the refuse level within
 the window) is kept out for another block, up to `ssh_rate_block_max_minutes` from its
 start, so a person who stops is free when the block ends and only a loop stays out:
@@ -55,7 +66,7 @@ account stage, which runs only once the password or key was accepted, marked the
 login first, and the sshd jail lets a failure of a marked login go.
 
 What a refused person sees: sshd sends the message (`새 SSH 접속 차단: ...`,
-with the limit, when it opens again and the docs link) as the login banner and then
+with the limit, when it opens again, which repeat it is and the docs link) as the login banner and then
 closes the connection, for a password and a key login alike (OpenSSH 9.6 auth2.c sends
 PAM's account messages as a banner before "Access denied ... by PAM account
 configuration"); a client that hides banners (`-q`, `LogLevel ERROR`)
@@ -69,9 +80,19 @@ shows only "Connection closed". So a refusal is never silent:
   "SSH 접속 빈도" (cluster_tools.rules `ssh-rate`).
 
 A timer (`ssh-rate-metrics`, every minute) publishes each person's count and any
-refusal (`ssh_rate_new_sessions`, `ssh_rate_blocked_until_seconds`; the count and the
+refusal (`ssh_rate_new_sessions`, `ssh_rate_blocked_until_seconds`, and
+`ssh_rate_block_repeats`, its place among the repeats; the count and the
 time only, never an address) with the thresholds, which the alerts, the notices and
 the rule all read. `SshRateMetricsStale` fires when they stop coming in.
+
+## Lifting a block
+
+An administrator lifts one person's block, with its repeats and counts, on the login
+node that refused it:
+
+```bash
+sudo /usr/local/libexec/ssh-rate /etc/cluster-tools/ssh-rate.json lift <login>
+```
 
 ## A flood, by address
 

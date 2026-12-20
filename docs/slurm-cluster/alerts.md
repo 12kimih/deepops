@@ -2126,7 +2126,7 @@ Why: The database beside slurmdbd is not running though slurmdbd is: named at on
 
 New SSH logins of {user} on {host} are refused for now (severity `warning`, class `user`)
 
-{user} opened too many new SSH sessions within the window (roles/ssh_rate); the refusal ends by itself unless the client keeps trying. Tell them to reuse one connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`.
+{user} opened too many new SSH sessions within the window (roles/ssh_rate); the refusal ends by itself unless the client keeps trying, and each repeat within ssh_rate_repeat_hours lasts longer. Tell them to reuse one connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`; lift a block with `sudo /usr/local/libexec/ssh-rate /etc/cluster-tools/ssh-rate.json lift <login>`.
 
 Evidence: New sessions in the window, Warned at, Refused at, Window.
 

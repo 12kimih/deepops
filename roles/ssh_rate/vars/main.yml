@@ -16,6 +16,8 @@ _ssh_rate_cfg:
   refuse_sessions: "{{ ssh_rate_refuse_sessions | int }}"
   block_minutes: "{{ ssh_rate_block_minutes | int }}"
   block_max_minutes: "{{ ssh_rate_block_max_minutes | int }}"
+  block_factor: "{{ ssh_rate_block_factor | float }}"
+  repeat_hours: "{{ ssh_rate_repeat_hours | float }}"
   exempt_users: "{{ ssh_rate_exempt_users | list }}"
   # A tmpfs: the counts go with a reboot, as the sessions do.
   state_dir: /run/deepops/ssh-rate

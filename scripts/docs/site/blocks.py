@@ -591,10 +591,24 @@ def ssh_rate_rule(data):
     )
     if v["ssh_rate_mode"] != "refuse":
         return text + f" {command(data, 'usage:login-node')}에 표시됩니다. 접속은 계속할 수 있습니다.\n"
-    return (
-        text + f" **{v['ssh_rate_block_minutes']}분 동안 새 접속이 차단**됩니다. 차단된 동안 계속 시도하면 "
-        f"차단 시간이 최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 이미 열어 둔 접속은 끊기지 않습니다.\n"
+    longest = _minutes(v["ssh_rate_block_max_minutes"])
+    factor, hours = v.get("ssh_rate_block_factor", 1), v.get("ssh_rate_repeat_hours", 0)
+    grows = (
+        f" {hours:g}시간 안에 다시 차단되면 차단 시간이 {factor:g}배씩 늘어나 최대 {longest}까지 길어집니다."
+        f" 차단된 동안 계속 시도해도 늘어납니다."
+        if factor > 1 and hours
+        else f" 차단된 동안 계속 시도하면 차단 시간이 최대 {longest}까지 늘어납니다."
     )
+    return (
+        text + f" **{v['ssh_rate_block_minutes']}분 동안 새 접속이 차단**됩니다.{grows}"
+        " 이미 열어 둔 접속은 끊기지 않습니다.\n"
+    )
+
+
+def _minutes(minutes):
+    """MINUTES as the page says a limit: whole hours in hours, else minutes."""
+    minutes = int(minutes)
+    return f"{minutes // 60}시간" if minutes >= 60 and minutes % 60 == 0 else f"{minutes}분"
 
 
 def queued_rule(data):

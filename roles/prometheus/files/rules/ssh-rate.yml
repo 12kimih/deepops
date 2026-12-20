@@ -17,8 +17,10 @@ groups:
           summary: "New SSH logins of {{ $labels.user }} on {{ $labels.host }} are refused for now"
           description: >-
             {{ $labels.user }} opened too many new SSH sessions within the window (roles/ssh_rate);
-            the refusal ends by itself unless the client keeps trying. Tell them to reuse one
-            connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`.
+            the refusal ends by itself unless the client keeps trying, and each repeat within
+            ssh_rate_repeat_hours lasts longer. Tell them to reuse one connection
+            (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`; lift a
+            block with `sudo /usr/local/libexec/ssh-rate /etc/cluster-tools/ssh-rate.json lift <login>`.
           # evidence: fact('Refused until {value:time}');
           #   rows('New sessions in the window', 'ssh_rate_new_sessions{host=%q, user=%q}', '{value}', by=('host', 'user'));
           #   rows('Warned at', 'ssh_rate_warn_sessions{host=%q}', '{value}', by='host');

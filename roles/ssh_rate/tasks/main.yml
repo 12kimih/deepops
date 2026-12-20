@@ -12,9 +12,12 @@
       - ssh_rate_refuse_sessions | int > 0
       - ssh_rate_window_minutes | int > 0
       - 0 < ssh_rate_block_minutes | int <= ssh_rate_block_max_minutes | int
+      - ssh_rate_block_factor | float >= 1
+      - ssh_rate_repeat_hours | float >= 0
     fail_msg: >-
       ssh_rate_mode is refuse or warn; ssh_rate_refuse_sessions and ssh_rate_window_minutes
-      are above 0; ssh_rate_block_minutes is above 0 and at most ssh_rate_block_max_minutes.
+      are above 0; ssh_rate_block_minutes is above 0 and at most ssh_rate_block_max_minutes;
+      ssh_rate_block_factor is at least 1 and ssh_rate_repeat_hours at least 0.
     quiet: true
   when: ssh_rate_state == 'present'
 

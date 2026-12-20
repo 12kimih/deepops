@@ -100,6 +100,7 @@ EN = {
     "{minutes}분에 {count}번": "{count} sessions in {minutes} min",
     "{count}번": "{count}",
     "{until}까지 새 접속 거부": "new sessions refused until {until}",
+    ", 반복 차단 {count}번째": ", repeat block {count}",
     "{count}번 도달 시 새 접속 거부": "new sessions refused at {count}",
     "해당 없음": "none",
     "{n}개": "{n} jobs",

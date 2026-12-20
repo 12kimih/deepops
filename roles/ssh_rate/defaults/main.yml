@@ -18,12 +18,20 @@ ssh_rate_mode: refuse
 ssh_rate_refuse_sessions: 100
 ssh_rate_window_minutes: 10
 
-# How long a refusal lasts. A client that keeps trying while refused (as many attempts
-# as ssh_rate_refuse_sessions within the window) is out for another block, up to
-# ssh_rate_block_max_minutes from its start; a person who stops is free when it ends
-# (the sessions before a block never count toward the next, whatever the window).
+# How long a refusal lasts. A block that starts within ssh_rate_repeat_hours of the end
+# of the one before lasts ssh_rate_block_factor times as long as that one (1: every block
+# alike), as fail2ban grows a ban (bantime.increment): a client that reconnects as fast as
+# it may once a block ends is out ever longer, 10, 20, 40 ... minutes, and its person
+# notices; one who fixed it starts again from ssh_rate_block_minutes after
+# ssh_rate_repeat_hours without a block. A client that keeps trying while refused (as many
+# attempts as ssh_rate_refuse_sessions within the window) is out for another
+# ssh_rate_block_minutes, up to ssh_rate_block_max_minutes from its start. No block lasts
+# longer than ssh_rate_block_max_minutes; a person who stops is free when it ends (the
+# sessions before a block never count toward the next, whatever the window).
 ssh_rate_block_minutes: 10
-ssh_rate_block_max_minutes: 60
+ssh_rate_block_factor: 2
+ssh_rate_repeat_hours: 24
+ssh_rate_block_max_minutes: 1440
 
 # Never counted: root and the system's accounts (below UID_MIN of /etc/login.defs, the
 # services), and these logins, by default the last-resort accounts (people.yml role

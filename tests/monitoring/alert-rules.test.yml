@@ -3990,7 +3990,7 @@ tests:
               evidence: "Refused until 1970-01-01 00:20:00 +0000 UTC. New sessions in the window: 120. Warned at: 90. Refused at: no data. Window: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "New SSH logins of lee on m are refused for now"
-              description: "lee opened too many new SSH sessions within the window (roles/ssh_rate); the refusal ends by itself unless the client keeps trying. Tell them to reuse one connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`."
+              description: "lee opened too many new SSH sessions within the window (roles/ssh_rate); the refusal ends by itself unless the client keeps trying, and each repeat within ssh_rate_repeat_hours lasts longer. Tell them to reuse one connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`; lift a block with `sudo /usr/local/libexec/ssh-rate /etc/cluster-tools/ssh-rate.json lift <login>`."
       - eval_time: 3m
         alertname: SshSessionRateHigh
         exp_alerts: []
