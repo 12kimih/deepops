@@ -5,10 +5,12 @@
 # so this is the one step that does. Each roster person's UID, their own group's GID
 # (people_gid) and their subordinate ID ranges (people_subid_base, people_subid_count)
 # become the roster's, and so does every file on the host's local filesystems that has
-# one of the old numbers. Nobody logs in and the people's processes end while it walks the
-# files (minutes to an hour, by how many there are): a maintenance window's work. The
-# session that runs it is spared; it ends after, and the play goes on in a new one (its
-# own account may have been renumbered). The hosts run at once, each its own walk.
+# one of the old numbers; each directory named by an old UID (enroot's and Podman's
+# per-person ones) takes the new UID's name. Nobody logs in and the people's processes
+# end while it walks the files (minutes to an hour, by how many there are): a
+# maintenance window's work. The session that runs it is spared; it ends after, and the
+# play goes on in a new one (its own account may have been renumbered). The hosts run at
+# once, each its own walk.
 #
 #   ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts> --check
 #   ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts>
@@ -26,8 +28,16 @@
         fail_msg: Name the hosts to renumber with -e hostlist=...
         quiet: true
       run_once: true
+
+    # The root filesystem's kind decides where enroot keeps its cache (enroot_user_dirs).
+    - name: Read the host's mounts
+      ansible.builtin.include_role:
+        name: facts
+        tasks_from: mounts
   roles:
     - role: people_defaults
+    - role: enroot_defaults  # enroot_user_dirs
+    - role: podman_defaults  # podman_storage_root
     - role: cluster_tools_lib
   vars:
     _people_renumber_command: /usr/local/sbin/people-renumber
@@ -38,6 +48,10 @@
       people: "{{ people | people_local_accounts }}"
       subids: "{{ dict(_people_renumber_subids | map(attribute='name') | zip(_people_renumber_subids)) }}"
       record: "{{ _people_renumber_record }}"
+      # Each person's directories named by their UID: enroot's and Podman's.
+      uid_dirs: >-
+        {{ enroot_user_dirs | map('replace', '$(id -u)', '{uid}') | list
+           + [podman_storage_root ~ '/{uid}'] }}
   tasks:
     - name: Install the renumbering command
       ansible.builtin.include_role:

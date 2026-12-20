@@ -52,7 +52,7 @@ upstreams:
       - id: storage-local
         text: No rootless container storage on NFS; rootless_storage_path supports environment variable substitutions.
         source: https://raw.githubusercontent.com/containers/storage/v1.51.0/docs/containers-storage.conf.5.md
-        code: [roles/podman/defaults/main.yml#podman_storage_root, roles/podman/templates/storage.conf.j2#rootless_storage_path]
+        code: [roles/podman_defaults/defaults/main.yml#podman_storage_root, roles/podman/templates/storage.conf.j2#rootless_storage_path]
         verdict: conforms
       - id: rootless-runroot
         text: In rootless mode the graphroot and runroot of /etc/containers/storage.conf are ignored; runroot is $XDG_RUNTIME_DIR/containers.
@@ -165,12 +165,12 @@ upstreams:
       - id: storage-local
         text: '"podman does not support container storage over NFS": rootless_storage_path gives a local directory; $UID in it is the rootless user''s UID.'
         source: https://raw.githubusercontent.com/containers/storage/v1.59.1/docs/containers-storage.conf.5.md
-        code: [roles/podman/defaults/main.yml#podman_storage_root, roles/podman/templates/storage.conf.j2#rootless_storage_path]
+        code: [roles/podman_defaults/defaults/main.yml#podman_storage_root, roles/podman/templates/storage.conf.j2#rootless_storage_path]
         verdict: conforms
       - id: storage-selinux
         text: 'Storage outside the default location on an SELinux system needs the default''s labels ("semanage fcontext -a -e $HOME/.local/share/containers NEWSTORAGEPATH" in rootless mode). The nodes boot with SELinux off (roles/warewulf, selinux=0); a host that loads a policy is not yet labelled.'
         source: https://raw.githubusercontent.com/containers/storage/v1.59.1/docs/containers-storage.conf.5.md
-        code: [roles/podman/defaults/main.yml#podman_storage_root]
+        code: [roles/podman_defaults/defaults/main.yml#podman_storage_root]
         verdict: open
         finding: podman storage label on an SELinux host
         until: 2027-01-05

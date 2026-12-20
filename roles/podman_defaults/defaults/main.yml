@@ -1,0 +1,9 @@
+---
+# What roles/podman shares with the roles that must know where Podman keeps each
+# person's files (playbooks/utilities/people-renumber.yml: a directory named by a UID
+# follows its person).
+#
+# Per-user image storage (rootless_storage_path, as <root>/<UID>) on node-local disk:
+# never NFS, where overlay does not work and small-file I/O is slow. Each user's
+# directory is created here, owned by them; the root itself is root-owned.
+podman_storage_root: /var/lib/podman-storage

@@ -21,11 +21,15 @@ lines they have already) become the roster's. apply, in this order:
      gives each file, directory and link its new owner and group, read from its owner
      before the walk (so a number one person leaves and another takes moves once); a file
      of several links once; the set-user-ID and set-group-ID bits chown(2) clears put back;
-     POSIX ACL entries naming a moved number renumbered too (a file capability, which
-     chown also clears, is no person's file's: not kept)
-  5. writes /etc/passwd, /etc/group, /etc/subuid, /etc/subgid (each file replaced whole,
+     POSIX ACL entries naming a moved number renumbered too; a file's capabilities, which
+     chown clears too, put back
+  5. renames each directory named by a moved UID (uid_dirs: enroot's and Podman's
+     per-person ones) to the new UID's name; every old one is set aside first, so names
+     that swap move once, and one already at a new name (made ahead for the roster's
+     UID) is kept beside it, .before-renumber added
+  6. writes /etc/passwd, /etc/group, /etc/subuid, /etc/subgid (each file replaced whole,
      under lckpwdf(3), the copies before it kept in the record)
-  6. removes /run/nologin (also when a step failed: nobody, administrators included, could
+  7. removes /run/nologin (also when a step failed: nobody, administrators included, could
      log in otherwise)
 
 The session spared keeps running with its old UID: once apply returns, it ends (a new
@@ -33,7 +37,8 @@ login has the new one). The record (CONFIG record, root's): state.json with the 
 counts and walking or done.
 
 CONFIG (JSON, the playbook): people ({login: {uid, gid}}), subids ({login: {start,
-count}}), record (a directory); optional: workers (threads per filesystem, 16).
+count}}), record (a directory); optional: workers (threads per filesystem, 16), uid_dirs
+(absolute paths, {uid} in the last name).
 Python 3.9 or newer, standard library only.
 """
 
@@ -59,7 +64,7 @@ from .files import write_atomic
 
 PATH = "/etc/cluster-tools/people-renumber.json"
 CONFIG_KEYS = {"people": dict, "subids": dict, "record": str}
-CONFIG_OPTIONAL = {"workers": int}
+CONFIG_OPTIONAL = {"workers": int, "uid_dirs": list}
 WORKERS = 16
 NOLOGIN = "/run/nologin"
 ETC = "/etc"
@@ -68,6 +73,7 @@ DATABASES = ("passwd", "group", "subuid", "subgid")
 # this host's files or are gone at the next boot.
 LOCAL_FSTYPES = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs"})
 ACL_ACCESS, ACL_DEFAULT = "system.posix_acl_access", "system.posix_acl_default"
+CAPABILITY = "security.capability"
 ACL_USER, ACL_GROUP = 0x02, 0x08
 
 
@@ -83,6 +89,13 @@ def load_config(path):
             raise config.ConfigError(f"{path}: {key}: each a {{{', '.join(fields)}}} of numbers: {bad}")
     if not os.path.isabs(cfg["record"]):
         raise config.ConfigError(f"{path}: record: an absolute path: {cfg['record']!r}")
+    bad = [
+        d
+        for d in cfg.get("uid_dirs", [])
+        if not isinstance(d, str) or not os.path.isabs(d) or "{uid}" not in os.path.basename(d)
+    ]
+    if bad:
+        raise config.ConfigError(f"{path}: uid_dirs: absolute paths with {{uid}} in the last name: {bad}")
     return cfg
 
 
@@ -320,12 +333,26 @@ class Walk:
         if uid is None and gid is None and not acls:
             return 0
         if uid is not None or gid is not None:
+            caps = self.capabilities(path) if stat.S_ISREG(st.st_mode) else None
             os.lchown(path, -1 if uid is None else uid, -1 if gid is None else gid)
+            # chown clears the set-ID bits and the file's capabilities (chown(2),
+            # capabilities(7)): both are put back as they were.
             if not stat.S_ISLNK(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
                 os.chmod(path, stat.S_IMODE(st.st_mode))
+            if caps is not None:
+                os.setxattr(path, CAPABILITY, caps)
         for name, value in acls:
             os.setxattr(path, name, value, follow_symlinks=False)
         return 1
+
+    @staticmethod
+    def capabilities(path):
+        try:
+            return os.getxattr(path, CAPABILITY)
+        except OSError as e:
+            if e.errno in (errno.ENODATA, errno.ENOTSUP):
+                return None
+            raise
 
     def acls(self, path, directory):
         out = []
@@ -470,6 +497,7 @@ def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
                 shutil.copy2(src, os.path.join(record, f"{name}.before"))
         _save(record, state)
         counts = (walk or walk_all)(uid, gid, cfg.get("workers", WORKERS), out)
+        state["uid_dirs"] = move_uid_dirs(cfg.get("uid_dirs", []), moves["uids"])
         write_databases(rewritten(lines, moves), etc)
         state.update(state="done", ended=_now(), counts=counts)
         _save(record, state)
@@ -480,6 +508,28 @@ def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
             pass
     print(json.dumps({"changed": True, "counts": counts}, sort_keys=True), file=out)
     return {"changed": True, "counts": counts}
+
+
+def move_uid_dirs(templates, uids, out=None):
+    """Each person's directory named by their UID (TEMPLATES, "{uid}" in the name: enroot's
+    and Podman's per-person directories) renamed with their files to the new UID's name,
+    UIDS {old: new}. Every old one is set aside first, so names that swap move once; a
+    directory already at a new name that is nobody's old one (made ahead for the roster's
+    UID) is kept beside it, ".before-renumber" added. [[from, to], ...] as done."""
+    done, aside = [], []
+    for template in templates:
+        for old, new in sorted(uids.items()):
+            path = template.format(uid=old)
+            if os.path.lexists(path):
+                os.rename(path, f"{path}.renumbering")
+                aside.append((path, template.format(uid=new)))
+    for path, target in aside:
+        if os.path.lexists(target):
+            os.rename(target, f"{target}.before-renumber")
+            done.append([target, f"{target}.before-renumber"])
+        os.rename(f"{path}.renumbering", target)
+        done.append([path, target])
+    return done
 
 
 def _now():

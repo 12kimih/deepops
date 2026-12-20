@@ -178,9 +178,45 @@ class Walking(unittest.TestCase):
         self.assertIn(("chmod", "s", 0o4755), self.calls)
         self.assertEqual((counts["seen"], counts["changed"], counts["errors"]), (7, 6, 0))
 
+    def test_capabilities_back_after_the_owner(self):
+        real = pr.os.getxattr
+        self.addCleanup(setattr, pr.os, "getxattr", real)
+
+        def getxattr(path, name, **kw):
+            if name == pr.CAPABILITY and path.endswith("/s"):
+                return b"caps"
+            return real(path, name, **kw)
+
+        pr.os.getxattr = getxattr
+        pr.Walk("0:0", str(self.tmp), pr.mapper({UID: UID + 1}, []), pr.mapper({}, []), workers=2).run()
+        on_s = [c for c in self.calls if c[1] == "s"]
+        self.assertEqual([c[0] for c in on_s], ["lchown", "chmod", "setxattr"])
+        self.assertEqual(on_s[-1][2:], (pr.CAPABILITY, b"caps"))
+
     def test_nothing_to_move_touches_nothing(self):
         pr.Walk("0:0", str(self.tmp), pr.mapper({}, []), pr.mapper({}, []), workers=2).run()
         self.assertEqual(self.calls, [])
+
+
+class UidDirs(unittest.TestCase):
+    """Directories named by a UID follow their person; swapped names move once."""
+
+    def test_swap_and_one_made_ahead(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        for uid in (1001, 1002, 1003, 1004):
+            (tmp / f"user-{uid}").mkdir()
+            (tmp / f"user-{uid}" / "owner").write_text(str(uid))
+        done = pr.move_uid_dirs(
+            [str(tmp / "user-{uid}"), str(tmp / "absent/{uid}")], {1001: 1002, 1002: 1001, 1003: 1004}
+        )
+        self.assertEqual((tmp / "user-1002/owner").read_text(), "1001")
+        self.assertEqual((tmp / "user-1001/owner").read_text(), "1002")
+        self.assertEqual((tmp / "user-1004/owner").read_text(), "1003")
+        self.assertEqual((tmp / "user-1004.before-renumber/owner").read_text(), "1004")
+        self.assertFalse((tmp / "user-1003").exists())
+        self.assertEqual(len(done), 4)
+        self.assertEqual(sorted(p.name for p in tmp.iterdir() if p.name.endswith(".renumbering")), [])
 
 
 class Apply(unittest.TestCase):
@@ -243,6 +279,9 @@ class Config(unittest.TestCase):
         self.addCleanup(shutil.rmtree, path.parent)
         path.write_text(json.dumps(dict(CFG, people={"a": {"uid": "1"}})))
         with self.assertRaisesRegex(Exception, "people: each a"):
+            pr.load_config(str(path))
+        path.write_text(json.dumps(dict(CFG, uid_dirs=["/var/lib/x/user"])))
+        with self.assertRaisesRegex(Exception, "uid_dirs"):
             pr.load_config(str(path))
 
 

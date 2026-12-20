@@ -4,6 +4,7 @@ dependencies:
     vars: {platforms_role: podman}
   - role: deepops_paths  # sm_software_path (where docker-rootless installed), deepops_image_build, deepops_without_gpu, deepops_containerized
   - role: people_defaults  # people (podman_people)
+  - role: podman_defaults  # podman_storage_root
   # nvidia_container_toolkit_ctk, nvidia_container_toolkit_cdi_spec (tasks/cdi.yml)
   - role: nvidia_container_toolkit_defaults
 
