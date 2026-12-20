@@ -124,3 +124,47 @@
   loop_control:
     label: "{{ item.key }} ({{ item.value.gid }})"
   when: (ansible_facts.getent_group[item.key] | default(['', '']))[1] | string == item.value.gid | string
+
+- name: Read the local groups for the groups held by named accounts
+  ansible.builtin.getent:
+    database: group
+    service: files
+  when: local_accounts_member_groups | length + local_accounts_groups_absent | length > 0
+
+- name: Refuse to renumber a group held by named accounts
+  ansible.builtin.assert:
+    that: >-
+      item not in ansible_facts.getent_group
+      or (ansible_facts.getent_group[item][1] | int) == local_accounts_groups[item].gid
+    fail_msg: >-
+      Group {{ item }} exists here with GID {{ (ansible_facts.getent_group[item] | default(['', 'none']))[1] }},
+      but is declared {{ local_accounts_groups[item].gid }}. Fix the declaration, or migrate
+      its files and the ID by hand.
+    quiet: true
+  loop: "{{ local_accounts_member_groups.keys() | sort }}"
+
+- name: Create the groups held by named accounts
+  ansible.builtin.group:
+    name: "{{ item }}"
+    gid: "{{ local_accounts_groups[item].gid }}"
+    system: true
+  loop: "{{ local_accounts_member_groups.keys() | sort }}"
+
+- name: Give each such group exactly its accounts
+  change_command:
+    argv: [gpasswd, -M, "{{ item.value | sort | join(',') }}", "{{ item.key }}"]
+  loop: "{{ local_accounts_member_groups | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} ({{ item.value | length }})"
+  when: >-
+    (ansible_facts.getent_group[item.key] | default(['', '', '']))[2].split(',') | select | sort
+    != item.value | sort
+
+- name: Remove the groups that go
+  ansible.builtin.group:
+    name: "{{ item.key }}"
+    state: absent
+  loop: "{{ local_accounts_groups_absent | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} ({{ item.value.gid }})"
+  when: (ansible_facts.getent_group[item.key] | default(['', '']))[1] | string == item.value.gid | string

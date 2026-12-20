@@ -34,7 +34,7 @@
     cluster_tools_motd_news: true
     cluster_tools_user_slice_limits: {}
     cluster_tools_user_slice_limits_defaults: {}
-    cluster_tools_system_reserve_defaults: {cpus: 0, memory: 0}
+    cluster_tools_system_reserve_defaults: {cpus: 0, memory: 0, disk: 0}
     _cluster_tools_budget_slurmd: false
   tags: [always]  # each included task answers to its own tags (people)
 

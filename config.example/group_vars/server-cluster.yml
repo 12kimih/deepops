@@ -7,9 +7,9 @@
 hosts_add_ansible_managed_hosts_groups: ["server-cluster"]
 
 # What each server keeps for its system, as the login nodes do (roles/cluster_tools):
-# deepops' 8 CPUs (whole cores people's processes never run on) and 32 GiB; the rest is
-# people's, the memory the most their processes hold together, which never swap. No
-# limit of each person's: their GPU work runs here.
+# deepops' 8 CPUs (whole cores people's processes never run on), 32 GiB and 96 GiB of
+# the root disk; the rest is people's, the most their processes and files hold together
+# (their memory never swaps). No limit of each person's: their GPU work runs here.
 #cluster_tools_system_reserve: {}
 #cluster_tools_people_swap: false
 

@@ -14,9 +14,38 @@ _cluster_tools_slice_limits: >-
      | dict2items | rejectattr('value', 'none') | items2dict }}
 _cluster_tools_reserve: >-
   {{ (cluster_tools_system_reserve_defaults | combine(cluster_tools_system_reserve))
-     if _cluster_tools_reserve_host else {'cpus': 0, 'memory': 0} }}
+     if _cluster_tools_reserve_host else {'cpus': 0, 'memory': 0, 'disk': 0} }}
 _cluster_tools_reserve_cpus: "{{ _cluster_tools_reserve.cpus | default(0, true) | int }}"
 _cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, true) | string }}"
+_cluster_tools_reserve_disk: "{{ _cluster_tools_reserve.disk | default(0, true) | string }}"
+# The root filesystem and the reserve its ext4 keeps (tasks/disk_reserve.yml): in blocks,
+# none where it would leave people less than half.
+_cluster_tools_root: "{{ ansible_facts.mount_points['/'] | default({}) }}"
+_cluster_tools_root_ext: "{{ _cluster_tools_root.fstype | default('') in ['ext2', 'ext3', 'ext4'] }}"
+_cluster_tools_root_fs: >-
+  {{ dict(cluster_tools_root_fs.stdout | default('')
+          | regex_findall('^([^:\n]+):[ \t]*(.*)$', multiline=True)) }}
+_cluster_tools_root_reserve:
+  blocks: "{{ _cluster_tools_root_fs['Reserved block count'] | default(0) | int }}"
+  gid: "{{ (_cluster_tools_root_fs['Reserved blocks gid'] | default('0')).split() | first | int }}"
+_cluster_tools_disk_blocks: >-
+  {%- set size = _cluster_tools_root_fs['Block size'] | default(4096) | int -%}
+  {%- set want = ((_cluster_tools_reserve_disk | size_bytes) / size) | int
+      if _cluster_tools_reserve_disk not in ['', '0'] else 0 -%}
+  {{ want if want * 2 <= _cluster_tools_root_fs['Block count'] | default(0) | int else 0 }}
+# The group that may fill it (roles/system_accounts system_groups): every system account,
+# a UID from 1 below login.defs' UID_MIN (UID_MIN 1000 by default).
+_cluster_tools_reserve_group: system-reserve
+_cluster_tools_uid_min: >-
+  {{ ((cluster_tools_login_defs.content | default('') | b64decode).splitlines()
+      | select('match', '^\s*UID_MIN\s') | first | default('UID_MIN 1000')).split()[1] | int }}
+_cluster_tools_system_accounts: >-
+  {%- set found = [] -%}
+  {%- for name, entry in (ansible_facts.getent_passwd | default({})).items()
+      if entry[1] is match('^[0-9]+$') and 0 < entry[1] | int < _cluster_tools_uid_min | int -%}
+  {%- set _ = found.append(name) -%}
+  {%- endfor -%}
+  {{ found | sort }}
 _cluster_tools_reserve_on: "{{ _cluster_tools_reserve_cpus | int > 0 or _cluster_tools_reserve_memory not in ['', '0'] }}"
 _cluster_tools_reserve_command: /usr/local/libexec/login-reserve
 _cluster_tools_reserve_service: login-reserve.service

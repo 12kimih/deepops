@@ -22,3 +22,9 @@ local_accounts_groups: {}
 # The accounts that go, name -> {uid, gid}: each removed where it has that UID, with its
 # own group where that has that GID; their files stay (roles/people: the people purged).
 local_accounts_absent: {}
+# Groups held by exactly the accounts named, name -> [account, ...], each with its fixed
+# GID from local_accounts_groups (a group whose members are whatever the host has, such
+# as every system account, which no declaration lists); and the groups that go, name ->
+# {gid}, each removed where it has that GID.
+local_accounts_member_groups: {}
+local_accounts_groups_absent: {}

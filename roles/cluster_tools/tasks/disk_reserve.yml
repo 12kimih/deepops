@@ -1,0 +1,78 @@
+---
+# The root filesystem's space only the system writes (cluster_tools_system_reserve disk):
+# ext4's reserved blocks (tune2fs(8) -r), for root and the members of
+# cluster_tools_system_reserve_group (-g), every system account. People's files together
+# stop at the reserve; the system's services go on writing. With none asked, ext4's own
+# reserve comes back: mke2fs(8)'s 5%, root's alone.
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+  when: not deepops_image_build | bool
+
+- name: Read the root filesystem's reserve
+  ansible.builtin.command:
+    argv: [tune2fs, -l, "{{ _cluster_tools_root.device }}"]
+  register: cluster_tools_root_fs
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: _cluster_tools_root_ext | bool
+
+- name: Warn that the root filesystem keeps no reserve for the system
+  warn:
+    msg: >-
+      {{ inventory_hostname }}'s root filesystem is {{ _cluster_tools_root.fstype | default('unknown') }},
+      {{ 'not ext4: only ext2/3/4 keep space for some accounts alone'
+         if not _cluster_tools_root_ext | bool else
+         'too small: ' ~ _cluster_tools_reserve_disk ~ ' is more than half of it' }}; it keeps
+      none for the system. Set cluster_tools_system_reserve's disk for this host (0 for none).
+  when:
+    - _cluster_tools_reserve_disk not in ['', '0']
+    - not deepops_containerized | bool
+    - not _cluster_tools_root_ext | bool or _cluster_tools_disk_blocks | int == 0
+
+- name: Keep the root filesystem's reserve for the system's accounts
+  when: _cluster_tools_root_ext | bool and _cluster_tools_disk_blocks | int > 0
+  block:
+    # Local accounts only: a person's comes from the directory, never below UID_MIN.
+    - name: Read the local accounts
+      ansible.builtin.getent:
+        database: passwd
+        service: files
+
+    - name: Read where people's accounts begin
+      ansible.builtin.slurp:
+        src: /etc/login.defs
+      register: cluster_tools_login_defs
+
+    # A service takes a membership new to it at its next start.
+    - name: Make every system account a member of the reserve's group
+      ansible.builtin.include_role:
+        name: local_accounts
+      vars:
+        local_accounts_groups: "{{ system_groups }}"
+        local_accounts_member_groups: "{{ {_cluster_tools_reserve_group: _cluster_tools_system_accounts} }}"
+
+    - name: Keep the reserve for root and the group
+      change_command:
+        argv: [tune2fs, -r, "{{ _cluster_tools_disk_blocks }}", -g, "{{ _cluster_tools_reserve_group }}",
+               "{{ _cluster_tools_root.device }}"]
+      when: >-
+        _cluster_tools_root_reserve.blocks | int != _cluster_tools_disk_blocks | int
+        or _cluster_tools_root_reserve.gid | int != system_groups[_cluster_tools_reserve_group].gid | int
+
+- name: Give the reserve back to root alone
+  when:
+    - _cluster_tools_root_ext | bool
+    - _cluster_tools_reserve_disk in ['', '0']
+    - _cluster_tools_root_reserve.gid | int != 0
+  block:
+    - name: Keep ext4's own reserve, root's alone
+      change_command:
+        argv: [tune2fs, -m, "5", -g, "0", "{{ _cluster_tools_root.device }}"]
+
+    - name: Remove the reserve's group
+      ansible.builtin.include_role:
+        name: local_accounts
+      vars:
+        local_accounts_groups_absent: "{{ {_cluster_tools_reserve_group: system_groups[_cluster_tools_reserve_group]} }}"

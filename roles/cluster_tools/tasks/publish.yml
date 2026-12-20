@@ -436,6 +436,10 @@
     - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
 
+- name: Keep the root filesystem's space for the system
+  ansible.builtin.include_tasks: disk_reserve.yml
+  when: not deepops_image_build | bool
+
 # deepops' own services on a Slurm compute node get what Slurm keeps there for the
 # system, read from slurmd at each of its starts (docs/deepops/service-budget.md).
 - name: Install the command that gives deepops' services what Slurm keeps for the system

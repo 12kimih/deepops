@@ -27,6 +27,15 @@ and `service-budget` reads them from there, so the budget is the exact cores Slu
 prevented from using these resources"; with `TaskPluginParam=SlurmdOffSpec` the budget
 takes the cores slurmd leaves out).
 
+The same reserve keeps space on the root filesystem (`disk`, 96 GiB by default): ext4's
+reserved blocks (`tune2fs(8) -r`), which only root and the members of one group
+(`-g cluster_tools_system_reserve_group`, every system account: a UID below
+`login.defs`' `UID_MIN`) may fill. People's files together stop there, so a full disk of
+theirs leaves Slurm, MariaDB, Prometheus and the journal writing. A root filesystem that
+is not ext2/3/4, or a reserve more than half of it, is warned of and keeps ext4's own;
+`disk: 0` gives the filesystem back `mke2fs(8)`'s 5%, root's alone. `tune2fs -l` shows
+the reserve (`Reserved block count`, `Reserved blocks gid`).
+
 `systemctl status system-deepops.slice` shows the services in it and its current figures
 (`systemctl show -p AllowedCPUs -p MemoryMax system-deepops.slice`); `systemd-cgls
 /system.slice/system-deepops.slice` its processes.

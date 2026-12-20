@@ -158,9 +158,15 @@ cluster_tools_user_slice_role_limits: {}
 # kept, within the memory kept (deepops_services_slice, docs/deepops/service-budget.md).
 # Sized over the login nodes' own use, a head node's services included (2026-12-14: at
 # most 16 GiB, and under one CPU on average), and over the standalone servers' (at most
-# 67 GiB with page cache, 1 GiB without; under 0.1 CPU). The site's
-# cluster_tools_system_reserve goes over these key by key; 0 keeps none of that kind.
-cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G}
+# 67 GiB with page cache, 1 GiB without; under 0.1 CPU). disk: the root filesystem's
+# space only the system writes (ext4's reserved blocks, tune2fs(8) -r, for root and the
+# system's own accounts, -g system-reserve, roles/system_accounts): people's files
+# together stop there, and the services still running as their own accounts (Slurm,
+# MariaDB, Prometheus) go on writing. About ext4's own 5% of a 2 TB disk, which root
+# alone may fill (2026-12-21: the system's accounts held 18-29 GiB of the standalone
+# servers' root disks, 168 GiB of a head node's). The site's cluster_tools_system_reserve goes over these key by key; 0
+# keeps none of that kind.
+cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 96G}
 cluster_tools_system_reserve: {}
 # Whether people's processes may swap where the system keeps its reserve: never, as Slurm's jobs get no swap (AllowedSwapSpace=0): a process at the limit
 # is killed at once rather than slowing the whole host on its swap disk.

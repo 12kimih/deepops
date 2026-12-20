@@ -57,9 +57,13 @@ system_accounts_declared:
 # its own declaration above (groups), so the role that creates the account adds it.
 #   cluster-metrics  writes node_exporter_unprivileged_dir (roles/prometheus_paths): the
 #                    textfiles of producers that do not run as root
+#   system-reserve   may fill the root filesystem's reserve (roles/cluster_tools): every
+#                    system account of the host, kept so at each deploy
 system_groups_declared:
   cluster-metrics:
     gid: 22083
+  system-reserve:
+    gid: 22084
 
 # A site's own numbers, only where they differ from those declared above: {name: {uid:
 # N, gid: N}} for an account (gid defaults to its uid), {name: {gid: N}} for a group. A

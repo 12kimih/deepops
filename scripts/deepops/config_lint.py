@@ -1346,6 +1346,8 @@ SIZE_SETTINGS = {
     **{f"cluster_tools_user_slice_role_limits.*.{key}": "systemd" for key in _SLICE},
     "cluster_tools_system_reserve_defaults.memory": "systemd",
     "cluster_tools_system_reserve.memory": "systemd",
+    "cluster_tools_system_reserve_defaults.disk": "human_to_bytes",
+    "cluster_tools_system_reserve.disk": "human_to_bytes",
     **{
         f"coredump_settings.{key}": "systemd"
         for key in ("ProcessSizeMax", "ExternalSizeMax", "MaxUse", "KeepFree")
