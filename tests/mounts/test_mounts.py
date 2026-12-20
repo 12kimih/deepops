@@ -107,6 +107,27 @@ class MountOptionsPending(unittest.TestCase):
         self.assertEqual(self.pending(self.DECLARED, {}), [])
 
 
+class QuotaTimeout(unittest.TestCase):
+    ENTRIES = [
+        {"path": "/data", "fstype": "xfs"},
+        {"path": "/scratch", "fstype": "ext4"},
+        {"path": "/fast", "fstype": "xfs"},
+    ]
+
+    def test_an_xfs_quota_waits_for_its_quotacheck(self):
+        got = _mounts.mount_quota_timeout(
+            {"/data": "defaults,uqnoenforce", "/scratch": "defaults,usrquota", "/fast": "defaults,noatime"},
+            self.ENTRIES,
+        )
+        self.assertEqual(got["/data"], "defaults,uqnoenforce,x-systemd.mount-timeout=infinity")
+        self.assertEqual(got["/scratch"], "defaults,usrquota")  # ext4: quota tools count, not the mount
+        self.assertEqual(got["/fast"], "defaults,noatime")
+
+    def test_a_timeout_given_is_kept(self):
+        got = _mounts.mount_quota_timeout({"/data": "prjquota,x-systemd.mount-timeout=30min"}, self.ENTRIES)
+        self.assertEqual(got["/data"], "prjquota,x-systemd.mount-timeout=30min")
+
+
 class AccessTime(unittest.TestCase):
     """mount_atime: a site's access-time policy sets only that option, whatever else an
     entry was installed with (system disks relatime, data noatime)."""

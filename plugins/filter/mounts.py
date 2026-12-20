@@ -129,6 +129,29 @@ def mount_options_pending(declared, mounts):
     return pending
 
 
+# How long systemd waits for an fstab mount (systemd.mount(5): x-systemd.mount-timeout=,
+# else DefaultTimeoutStartSec, 90 s). "The first time quota accounting is turned on (at
+# mount time), XFS does an automatic quotacheck internally" (xfs_quota(8)), as long as
+# the filesystem has files to count: the boot gave up on such a mount at 90 s and left
+# the unit failed while the kernel went on mounting it.
+MOUNT_TIMEOUT = "x-systemd.mount-timeout="
+
+
+def mount_quota_timeout(declared, entries):
+    """DECLARED ({mount point: options}) with x-systemd.mount-timeout=infinity on each
+    XFS entry (ENTRIES, fstab_entries) whose options turn a quota on (MOUNT_TIME_ONLY),
+    so the boot waits for the quotacheck its mount runs. A timeout given is kept."""
+    fstypes = {e["path"]: e["fstype"] for e in entries or []}
+    out = {}
+    for path, options in (declared or {}).items():
+        opts = str(options).split(",")
+        only = MOUNT_TIME_ONLY.get(fstypes.get(path), {})
+        if any(o in only for o in opts) and not any(o.startswith(MOUNT_TIMEOUT) for o in opts):
+            opts.append(MOUNT_TIMEOUT + "infinity")
+        out[path] = ",".join(opts)
+    return out
+
+
 # The access-time options of mount(8): one decides, and a policy sets only it.
 ATIME = ("atime", "noatime", "relatime", "norelatime", "strictatime", "nostrictatime")
 ATIME_MODES = ("noatime", "relatime", "strictatime")
@@ -169,6 +192,7 @@ class FilterModule:
             "project_filesystems": project_filesystems,
             "mount_options_pending": mount_options_pending,
             "mount_atime": mount_atime,
+            "mount_quota_timeout": mount_quota_timeout,
             "network_fstype": network_fstype,
             "parallel_fstype": parallel_fstype,
             "fstype_patterns": fstype_patterns,

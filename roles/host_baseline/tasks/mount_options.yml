@@ -5,7 +5,9 @@
 # (nfs_mount_options in roles/nfs_client), never set here. A changed entry is remounted
 # so the running system takes it now; an option the kernel takes only at mount time (an
 # XFS quota, which a remount accepts and ignores; a data= mode, which it refuses) asks
-# for a reboot instead, found from what the kernel then has mounted.
+# for a reboot instead, found from what the kernel then has mounted. An XFS entry that
+# turns a quota on waits as long as its mount takes (x-systemd.mount-timeout=infinity,
+# plugins/filter/mounts.py mount_quota_timeout): its first mount counts every file.
 - name: Apply the declared mount options
   when: host_baseline_mount_options | length > 0 or host_baseline_mount_atime | length > 0
   vars:
@@ -27,7 +29,7 @@
         _entries: "{{ host_baseline_fstab.content | b64decode | fstab_entries }}"
       ansible.builtin.set_fact:
         host_baseline_mount_wanted: >-
-          {{ host_baseline_mount_options
+          {{ host_baseline_mount_options | mount_quota_timeout(_entries)
              | combine(_entries | mount_atime(host_baseline_mount_atime, host_baseline_mount_options)) }}
         host_baseline_mount_entries: >-
           {{ _entries | selectattr('path', 'in', (host_baseline_mount_options | list)

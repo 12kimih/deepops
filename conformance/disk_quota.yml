@@ -23,6 +23,7 @@ upstreams:
       - {url: "man:tune2fs(8)", title: "tune2fs(8), e2fsprogs (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:systemd-quotacheck.service(8)", title: "systemd-quotacheck.service(8), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:systemd.resource-control(5)", title: "systemd.resource-control(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:systemd.mount(5)", title: "systemd.mount(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04): x-systemd.mount-timeout=", read: 2026-12-20}
       - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v5.14/Documentation/admin-guide/ext4.rst", title: "Linux v5.14 (Rocky Linux 9's kernel), ext4 General Information: the quota options as in v6.8", read: 2026-12-15}
       - {url: "man:quotacheck(8)", title: "quotacheck(8), quota 4.09-4.el9 (Rocky Linux 9): quotas off, the live filesystem, at boot, aquota.user", read: 2026-12-15}
@@ -54,6 +55,11 @@ upstreams:
         verdict: open
         finding: storage D1
         until: 2027-01-05
+      - id: xfs-first-mount
+        text: '"The first time quota accounting is turned on (at mount time), XFS does an automatic quotacheck internally" (xfs_quota(8)); systemd gives an fstab mount DefaultTimeoutStartSec unless x-systemd.mount-timeout= says "how long systemd should wait for the mount command to finish" (systemd.mount(5)). An XFS entry that turns a quota on gets x-systemd.mount-timeout=infinity, so the boot waits for that count (9 million files took 6 minutes) instead of giving up at 90 s.'
+        source: "man:xfs_quota(8)"
+        code: ["plugins/filter/mounts.py#def mount_quota_timeout", "roles/host_baseline/tasks/mount_options.yml#Work out each entry's options"]
+        verdict: conforms
       - id: quotacheck-boot
         text: quotacheck "should be run each time the system boots and mounts non-valid filesystems" (systemd-quotacheck.service does it, in auto mode).
         source: "man:quotacheck(8)"
