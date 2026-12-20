@@ -1,0 +1,29 @@
+---
+# The units read before an upgrade (host_baseline units_before.yml), judged once it is
+# done: now, or, when the upgrade asks for a reboot this run makes, by that reboot
+# (reboot.yml keeps the reading from before the upgrade and judges it on the new boot). A
+# unit of a stack the upgrade moved may start only there: a driver's daemon on its new
+# kernel module. The machine running Ansible, rebooted by its operator, is judged now.
+- name: Check whether the upgrade asks for a reboot this run makes
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: maintenance_upgrade_reboot
+  when: "'reboot' in maintenance_steps | default([]) and not maintenance_reboot_by_hand | bool"
+
+- name: Find out whether this host is the machine running Ansible
+  ansible.builtin.include_tasks: runs_ansible.yml
+  when: maintenance_upgrade_reboot.stat.exists | default(false)
+
+- name: Note whether the reboot judges the upgrade
+  ansible.builtin.set_fact:
+    maintenance_units_after_reboot: >-
+      {{ maintenance_upgrade_reboot.stat.exists | default(false) | bool
+         and not maintenance_runs_ansible | default(false) | bool }}
+
+- name: Refuse an upgrade that left a unit of the host down
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: units_after
+  vars:
+    host_baseline_units_change: the upgrade
+  when: not maintenance_units_after_reboot | bool

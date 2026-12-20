@@ -71,12 +71,8 @@
     - name: Start the stateful databases again
       ansible.builtin.include_tasks: stateful_after.yml
 
-    - name: Refuse an upgrade that left a unit of the host down
-      ansible.builtin.include_role:
-        name: host_baseline
-        tasks_from: units_after
-      vars:
-        host_baseline_units_change: the upgrade
+    - name: Judge the units the upgrade left
+      ansible.builtin.include_tasks: units_judged.yml
 
 - name: Upgrade every package, holding the host's units (RHEL family)
   when: ansible_facts.os_family == 'RedHat'
@@ -94,39 +90,8 @@
         update_only: true
         nobest: "{{ maintenance_dnf_nobest | bool }}"
   always:
-    - name: Refuse an upgrade that left a unit of the host down (RHEL family)
-      ansible.builtin.include_role:
-        name: host_baseline
-        tasks_from: units_after
-      vars:
-        host_baseline_units_change: the upgrade
+    - name: Find out whether the upgrade needs a reboot (RHEL family)
+      ansible.builtin.include_tasks: reboot_marker_rhel.yml
 
-# dnf writes no /var/run/reboot-required, the marker the reboot step and the os_updates
-# metrics read (Debian's packages write it): a new kernel was installed and never
-# booted. `dnf needs-restarting -r` (dnf-plugins-core) exits 1 when the kernel or a
-# core library changed.
-- name: Find out whether the upgrade needs a reboot (RHEL family)
-  when: ansible_facts.os_family == 'RedHat'
-  block:
-    - name: Install dnf needs-restarting
-      repo_package:
-        use: dnf
-        name: dnf-plugins-core
-        state: present
-
-    - name: Ask dnf whether a reboot is needed
-      ansible.builtin.command:
-        argv: [dnf, needs-restarting, -r]
-      register: maintenance_dnf_restart
-      changed_when: false
-      failed_when: maintenance_dnf_restart.rc not in [0, 1]
-      check_mode: false  # read-only
-
-    - name: Ask for the reboot
-      ansible.builtin.copy:
-        dest: /var/run/reboot-required
-        content: "*** System restart required ***\n"
-        owner: root
-        group: root
-        mode: "0644"
-      when: maintenance_dnf_restart.rc == 1
+    - name: Judge the units the upgrade left (RHEL family)
+      ansible.builtin.include_tasks: units_judged.yml

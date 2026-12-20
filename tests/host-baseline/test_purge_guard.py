@@ -535,7 +535,9 @@ esac
 
 def includes(task, name):
     """Whether TASK includes roles/host_baseline's task file NAME (units_before,
-    units_after), from inside the role or from another one."""
+    units_after), from inside the role or from another one; or roles/maintenance's
+    units_judged.yml (NAME units_judged), which verifies now or hands the reading from
+    before an upgrade to the reboot that follows, which verifies it."""
     module_name, args = module(task)
     if module_name == "include_tasks":
         return str(args.get("_raw_params") or args.get("file") or "") == f"{name}.yml"
@@ -609,7 +611,7 @@ class EveryRemovalIsHeld(unittest.TestCase):
                     inner = [t for t in task["block"] if isinstance(t, dict) and "block" not in t]
                     after = [t for t in task.get("always") or [] if isinstance(t, dict)]
                     held = any(includes(t, "units_before") for t in inner) and any(
-                        includes(t, "units_after") for t in after
+                        includes(t, "units_after") or includes(t, "units_judged") for t in after
                     )
                     walk(task["block"], guarded or held)
                     walk(task.get("rescue"), guarded)

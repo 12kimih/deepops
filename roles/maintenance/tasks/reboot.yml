@@ -68,11 +68,13 @@
 
     # What the host kept up before the reboot must be up after it, or the host does not
     # go back to work: read here and again once it is back (roles/host_baseline
-    # units_before.yml, units_after.yml, the same hold as a package's removal).
+    # units_before.yml, units_after.yml, the same hold as a package's removal). After an
+    # upgrade that left its judging to this reboot, its reading from before the upgrade.
     - name: Read the units the host keeps up before the reboot
       ansible.builtin.include_role:
         name: host_baseline
         tasks_from: units_before
+      when: not maintenance_units_after_reboot | default(false) | bool
 
     # Triggers first, or the umount re-arms a mount against a dying server.
     - name: Detach the shared filesystems before the reboot
@@ -102,8 +104,12 @@
         name: host_baseline
         tasks_from: units_after
       vars:
-        host_baseline_units_change: the reboot
+        host_baseline_units_change: "{{ 'the upgrade and the reboot' if maintenance_units_after_reboot | default(false) | bool else 'the reboot' }}"
         host_baseline_units_settle: "{{ maintenance_reboot_settle }}"
+
+    - name: Note the upgrade judged
+      ansible.builtin.set_fact:
+        maintenance_units_after_reboot: false
 
     # The work the asking roles could only do on the new kernel or module (a driver's
     # persistence check, a kernel setting's check): each runs again, then its request

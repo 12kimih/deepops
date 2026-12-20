@@ -35,7 +35,7 @@ upstreams:
       - id: reboot-hint
         text: '"-r, --reboothint: Only report whether a reboot is required (exit code 1) or not (exit code 0)": exit 1 writes the reboot request the reboot step and os_updates read; any other code fails the run.'
         source: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/needs_restarting.rst
-        code: ["roles/maintenance/tasks/upgrade.yml#Ask dnf whether a reboot is needed", "roles/maintenance/tasks/upgrade.yml#Ask for the reboot"]
+        code: ["roles/maintenance/tasks/reboot_marker_rhel.yml#Ask dnf whether a reboot is needed", "roles/maintenance/tasks/reboot_marker_rhel.yml#Ask for the reboot"]
         verdict: conforms
       - id: stateful-databases
         text: 'The RHEL family''s upgrade neither backs up nor stops the databases maintenance_stateful_packages names, as the Debian family''s does: stateful_before.yml says their packages'' scriptlets restart the server on the new version, which no document read here confirms.'
