@@ -106,10 +106,23 @@ def plan(samples, ranks, limit=(), only=(), skip=()):
 TAGS = {"playbooks/roster.yml": "people"}
 
 
+def named_hosts(playbook):
+    """Whether PLAYBOOK is one play whose hosts the caller names (-e hostlist=, its
+    default a group): it may have been run on a host outside that group, and only
+    hostlist reaches that host again. A playbook of several plays is never given it:
+    each play's hosts would become the same."""
+    try:
+        plays = yaml_load.load((ROOT / playbook).read_text()) or []
+    except OSError:
+        return False
+    return len(plays) == 1 and "hostlist" in str(plays[0].get("hosts", ""))
+
+
 def command(playbook, hosts):
     """The arguments that deploy PLAYBOOK to HOSTS."""
     tags = ["--tags", TAGS[playbook]] if playbook in TAGS else []
-    return ["-l", ",".join(hosts), playbook, *tags]
+    named = ["-e", "hostlist=" + ",".join(hosts)] if named_hosts(playbook) else []
+    return ["-l", ",".join(hosts), *named, playbook, *tags]
 
 
 # A host's line in the PLAY RECAP, its colour codes taken out.
@@ -144,8 +157,8 @@ def deploy(runs, password, first=(), run=run, say=print):
     password or an unreachable cluster at the very start, or a failure of one of FIRST
     (which the others refuse to run without), ends it: the rest is returned as not run. A
     run that ends well and reached not every host it was for failed too: no play of it is
-    for the hosts it left out (one whose hosts default to a group the inventory has not
-    takes the host as -e hostlist=), and they stay behind."""
+    for the hosts it left out (a one-play playbook is given them as hostlist: command),
+    and they stay behind."""
     failed, done = [], 0
     for i, (playbook, hosts, _) in enumerate(runs):
         say(f"\n== {i + 1}/{len(runs)} {playbook} ({', '.join(hosts)})", flush=True)

@@ -476,6 +476,25 @@ class Command(unittest.TestCase):
             self.assertTrue((ROOT / playbook).is_file(), playbook)
             self.assertEqual(deploy.command(playbook, ["n1"]), ["-l", "n1", playbook, "--tags", tag])
 
+    def test_a_one_play_playbook_is_given_its_hosts_by_name(self):
+        """A host outside the play's default group, where the playbook was run with
+        -e hostlist, is reached again; a playbook of several plays keeps each play's own."""
+        with tempfile.TemporaryDirectory(dir=ROOT) as d:
+            one = Path(d) / "one.yml"
+            one.write_text("- hosts: \"{{ hostlist | default('slurm-nfs') }}\"\n  roles: [r]\n")
+            two = Path(d) / "two.yml"
+            two.write_text(
+                one.read_text() + "- hosts: \"{{ hostlist | default('slurm-node') }}\"\n  roles: [r]\n"
+            )
+            fixed = Path(d) / "fixed.yml"
+            fixed.write_text("- hosts: slurm-nfs\n  roles: [r]\n")
+            one, two, fixed = (str(p.relative_to(ROOT)) for p in (one, two, fixed))
+            self.assertEqual(deploy.command(one, ["hub"]), ["-l", "hub", "-e", "hostlist=hub", one])
+            self.assertEqual(deploy.command(two, ["hub"]), ["-l", "hub", two])
+            self.assertEqual(deploy.command(fixed, ["hub"]), ["-l", "hub", fixed])
+        playbook = "playbooks/utilities/home-leftovers.yml"
+        self.assertIn("hostlist=n1", deploy.command(playbook, ["n1"]))
+
 
 class BecomePassword(unittest.TestCase):
     """Without a terminal the password is standard input's first line, and none is empty."""
