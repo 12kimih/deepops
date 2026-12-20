@@ -613,6 +613,12 @@ deepops_component_registry:
     user: [model_cache]
     rules:
       - {switch: "{{ slurm_enable_shared_space }}", group: slurm-nfs, first: true}
+  # Dated snapshots of upstream package repositories on shared storage, fetched by the
+  # one host of [package-mirror] (roles/package_mirror); the snapshots are data and stay.
+  package_mirror:
+    user: false
+    rules:
+      - {switch: "{{ package_mirror_root | length > 0 }}", group: package-mirror}
   # When each entry of the shared data was last opened, on every host that mounts it
   # (roles/shared_data_watch): the clock its cleanup goes by.
   shared_data_watch:

@@ -285,6 +285,9 @@ groups:
         labels: {component: os_updates, playbook: playbooks/generic/os-updates.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: package_mirror, playbook: playbooks/generic/package-mirror.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: pcie_acs, playbook: playbooks/generic/pcie-acs.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

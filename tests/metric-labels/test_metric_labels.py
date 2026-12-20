@@ -107,6 +107,7 @@ PLAIN = {
     "until": "a date",
     "target": "an inventory host (the one whose BMC answers)",
     "user": "a login name",
+    "repo": "a package repository's name in the site's mirror (package_mirror_repos)",
     "rule": "the id of a rule of cluster_tools.rules (tunnel, gpu-outside-job, process-outside-job)",
     "vd": "a RAID virtual drive number",
     "version": "a package or component version",

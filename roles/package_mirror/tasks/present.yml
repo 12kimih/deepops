@@ -1,0 +1,110 @@
+---
+- name: Check the mirror's settings
+  ansible.builtin.assert:
+    that:
+      - package_mirror_root is match('^/[^/]')
+      - package_mirror_repos | length > 0
+      - ansible_play_hosts_all | length == 1
+    fail_msg: >-
+      package_mirror needs one host of [package-mirror] (this play has
+      {{ ansible_play_hosts_all | length }}), package_mirror_root (an absolute directory, not
+      {{ package_mirror_root | to_json }}) and the repositories it fetches
+      (package_mirror_repos).
+    quiet: true
+
+# The storage is the site's: a missing parent is an unmounted file system, never one to
+# make on the root disk.
+- name: Look for the mirror directory's parent
+  ansible.builtin.stat:
+    path: "{{ package_mirror_root | regex_replace('/+$', '') | dirname }}"
+  register: package_mirror_parent
+
+- name: Refuse a mirror whose storage is not there
+  ansible.builtin.assert:
+    that: package_mirror_parent.stat.isdir | default(false)
+    fail_msg: >-
+      {{ package_mirror_root | dirname }} is missing on {{ inventory_hostname }}: mount the
+      shared storage package_mirror_root lies on first.
+    quiet: true
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: package_mirror
+    component_record_action: begin
+    component_record_items: "{{ package_mirror_items }}"
+
+# dnf reposync (dnf-plugins-core) fetches; the RHEL family's only.
+- name: Install dnf's reposync
+  repo_package:
+    use: dnf
+    name: dnf-plugins-core
+    state: present
+
+- name: Create the mirror directory
+  ansible.builtin.file:
+    path: "{{ package_mirror_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the mirror command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _package_mirror_command }}"
+      module: cluster_tools.package_mirror
+
+- name: Write the mirror's configuration
+  ansible.builtin.copy:
+    dest: "{{ _package_mirror_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _package_mirror_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.package_mirror %s"
+
+- name: Record the mirror's configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: package_mirror, module: cluster_tools.package_mirror, file: "{{ _package_mirror_config }}", playbook: playbooks/generic/package-mirror.yml}
+
+- name: Install the mirror's units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _package_mirror_units }}"
+  register: package_mirror_units
+
+# The fetch itself waits for the timer, in the quiet hours: a first one moves tens of GB.
+- name: Enable the mirror's timer
+  systemd_unit:
+    name: package-mirror.timer
+    enabled: true
+    state: "{{ 'restarted' if package_mirror_units is changed else 'started' }}"
+    daemon_reload: true
+
+# The textfile directory is a tmpfs: the last run's metrics come back at boot.
+- name: Restore the mirror's metrics at every boot
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: restore
+  vars:
+    textfile_keep_name: "{{ _package_mirror_name }}"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: package_mirror
+    component_record_action: present
+    component_record_items: "{{ package_mirror_items }}"

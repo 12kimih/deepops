@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Fetch the mirrored package repositories daily, in the quiet hours
+
+[Timer]
+OnCalendar={{ package_mirror_schedule }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

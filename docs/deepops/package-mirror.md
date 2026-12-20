@@ -1,0 +1,76 @@
+# Package mirror: dated snapshots on shared storage
+
+A host installs whatever version its repositories hold when it installs, so hosts set up
+or updated on different days drift apart, and every host fetches every package over the
+site's own Internet line. `roles/package_mirror` keeps dated snapshots of the upstream
+repositories a site names on storage its hosts mount: one host of `[package-mirror]`
+fetches them on a timer, in the quiet hours and at a capped rate, and publishes the day's
+snapshot beside the earlier ones. It is a component, off by default (`package_mirror_root`).
+
+| | |
+|---|---|
+| Tool | `dnf reposync` (dnf-plugins-core), through `package-mirror` (`cluster_tools.package_mirror`) |
+| Platforms | The RHEL family; pending on Ubuntu and Rocky Linux 10 ([platforms](platforms.md)) |
+| Playbook | `playbooks/generic/package-mirror.yml` |
+
+## Setting it up
+
+```ini
+[package-mirror]
+login
+```
+
+```yaml
+# config/group_vars/all.yml
+package_mirror_root: /sw/repos
+package_mirror_repos:
+  - name: epel-9
+    url: https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/
+    gpgkey: https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9
+package_mirror_schedule: "*-*-* 02:30:00"
+package_mirror_throttle: 8M
+```
+
+The root's parent must exist on the mirror host (the shared storage mounted); the role
+makes the directory and refuses to make it on a host without that storage. Each
+repository is fetched from its base URL, not from the host's `.repo` files, so a host
+whose own repositories point at the mirror never fetches from itself.
+
+## What a run does
+
+`package-mirror.timer` starts `package-mirror sync` at `package_mirror_schedule`
+(`Persistent=true`: a time missed while the host was down runs at its next start), at
+the lowest CPU and disk priority and within `package_mirror_throttle` (dnf.conf(5)
+`throttle`). For each repository, `dnf reposync`:
+
+- takes the repository from its URL alone (`--repofrompath`, `--repo`), with the host's
+  excludes ignored (`--disableexcludes=all`) and modular packages unfiltered;
+- checks each package against the repository's key (`--gpgcheck`: one that fails is not
+  kept, and the run fails);
+- keeps the repository's own metadata (`--download-metadata`), deletes what upstream
+  dropped (`--delete`), and, unless `newest_only` is false, only each package's newest
+  version (`--newest-only`).
+
+When every repository was fetched, the day's snapshot is published:
+
+```
+<root>/.sync/<name>/                    each repository in step with upstream
+<root>/snapshots/<YYYY-MM-DD>/<name>/   packages hard-linked from .sync, metadata copied
+<root>/latest -> snapshots/<YYYY-MM-DD>
+```
+
+A snapshot is built beside the others and moved into place whole, then `latest` moves to
+it; a repository that failed leaves `latest` where it was. Packages are hard links, so a
+snapshot costs only the packages that changed since the one before it and its metadata.
+Snapshots past `package_mirror_keep` (oldest first) are removed, never one of
+`package_mirror_pinned` or the one `latest` names. `sudo package-mirror show` lists them.
+
+The run writes `package_mirror_repo_synced{repo}`, `package_mirror_repo_packages{repo}`,
+`package_mirror_repo_sync_seconds{repo}`, `package_mirror_snapshots` and
+`package_mirror_latest_timestamp_seconds` to node_exporter's textfile directory.
+
+## Removing it
+
+`package_mirror_root: ""` (or the host out of `[package-mirror]`) removes the timer, the
+command and its configuration at the next deploy. The snapshots are data and stay; remove
+the directory by hand once no host reads it.

@@ -464,6 +464,13 @@
   tags:
     - dns-resolver
 
+- name: Keep the package mirror's snapshots
+  import_playbook: generic/package-mirror.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - package-mirror
+
 - name: Report what was changed on each host by hand
   import_playbook: generic/host-drift.yml
   vars:
@@ -786,6 +793,13 @@
   import_playbook: generic/pcie-acs.yml
   vars:
     deepops_phase: remove
+
+- name: Remove the package mirror's fetch where it is no longer wanted
+  import_playbook: generic/package-mirror.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - package-mirror
 
 - name: Remove the drift check where it is no longer wanted
   import_playbook: generic/host-drift.yml

@@ -1,0 +1,20 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Fetch the mirrored package repositories and publish the day's snapshot
+After=network-online.target remote-fs.target
+Wants=network-online.target
+RequiresMountsFor={{ package_mirror_root }}
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+# dnf's throttle holds the network; the slice, the disk and the CPU.
+TimeoutStartSec=12h
+# `systemctl stop` is a clean end: the next run fetches what this one did not.
+SuccessExitStatus=SIGTERM
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _package_mirror_command }} sync --config {{ _package_mirror_config }}
+# A run is a line in the journal only when it says something: a failure, a snapshot gone.
+SyslogLevel=notice
+LogLevelMax=notice

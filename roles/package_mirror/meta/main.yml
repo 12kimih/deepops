@@ -1,0 +1,15 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: package_mirror}
+  - role: deploy_defaults  # package_mirror_root
+  - role: cluster_tools_lib  # cluster_tools.package_mirror
+  - role: prometheus_paths  # node_exporter_prom_dir, node_exporter_prom_keep_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: package_mirror
+  author: DeepOps
+  description: Dated snapshots of upstream package repositories on shared storage
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

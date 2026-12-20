@@ -1,0 +1,20 @@
+---
+# Dated snapshots of upstream package repositories on shared storage
+# (roles/package_mirror), fetched by the one host of [package-mirror].
+#
+# Present where package_mirror_root is set, removed where it is not (deepops_components);
+# -e package_mirror_state=absent removes the fetch from the host run on. The snapshots are
+# data and stay.
+- hosts: "{{ hostlist | default('package-mirror') }}"
+  become: true
+  tags: ['package-mirror']
+  roles:
+    - role: deploy_defaults  # package_mirror_root
+    - role: package_mirror
+      package_mirror_state: "{{ deepops_components.package_mirror | component_phase(deepops_phase) }}"
+  environment: "{{ proxy_env }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

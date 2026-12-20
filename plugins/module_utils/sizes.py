@@ -119,6 +119,16 @@ FORMS = {
         percent=True,
         fractions=False,
     ),
+    # dnf.conf(5) "storage size" (bandwidth, throttle): "in bytes by default but can be
+    # specified with a unit of storage. Valid units are 'k', 'M', 'G'" (libdnf: base 1024);
+    # throttle also a percentage of bandwidth.
+    "dnf": Form(
+        "dnf (dnf.conf(5) storage size: bytes, or k, M, G, base 1024)",
+        {"": 1, "k": KiB, "M": MiB, "G": GiB},
+        {},
+        1,
+        percent=True,
+    ),
     # Ansible's human_to_bytes filter: K, M, G, T, P, E with an optional B, base 1024.
     "human_to_bytes": Form(
         "Ansible (human_to_bytes: K, M, G, T, P, E, an optional B, base 1024)",

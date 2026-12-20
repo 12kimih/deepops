@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: package_mirror_state in ['present', 'absent', 'kept']
+    fail_msg: "package_mirror_state must be present, absent or kept, not {{ package_mirror_state }}."
+    quiet: true
+
+- name: "Make package_mirror {{ package_mirror_state }}"
+  ansible.builtin.include_tasks: "{{ package_mirror_state }}.yml"
+  when: package_mirror_state != 'kept'

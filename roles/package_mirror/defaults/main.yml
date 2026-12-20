@@ -1,0 +1,36 @@
+---
+# package_mirror -- dated snapshots of upstream package repositories on shared storage
+# (cluster_tools.package_mirror), fetched by one host of [package-mirror] on a timer: each
+# repository kept in step with its upstream, then the day's snapshot published beside the
+# earlier ones and `latest` pointed at it. A host that reads a snapshot installs the same
+# versions whenever it installs, and its bandwidth is the mirror host's once, not every
+# host's every time. docs/deepops/package-mirror.md.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components (package_mirror_root set, on the host of [package-mirror]).
+package_mirror_state: present
+
+# The mirror's directory is package_mirror_root (roles/deploy_defaults, the component's
+# switch).
+
+# The repositories fetched, each {name, url, gpgkey, newest_only}: name, the directory
+# under the snapshot (letters, digits, . _ -); url, the repository's base URL upstream
+# (the directory of its repodata/; dnf's $basearch and $releasever are not expanded);
+# gpgkey, the URL of the key its packages are signed with (a package that fails it is
+# not kept); newest_only (default true), only each package's newest version upstream
+# (older snapshots keep the earlier ones), false for every version (a repository the
+# hosts install pinned versions from).
+#   - {name: epel-9, url: "https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/",
+#      gpgkey: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9"}
+package_mirror_repos: []
+
+# When the timer fetches (systemd.time(7) OnCalendar), in the hours the shared network
+# is quiet; and dnf's download limit (dnf.conf(5) throttle, bytes per second with k or
+# M), so a first fetch of tens of GB does not fill the line others use. "" for none.
+package_mirror_schedule: "*-*-* 02:30:00"
+package_mirror_throttle: 8M
+
+# Snapshots kept (the newest ones), and the dates kept whatever their age: those the
+# site's hosts are pinned to.
+package_mirror_keep: 14
+package_mirror_pinned: []

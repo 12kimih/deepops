@@ -923,3 +923,13 @@ etcd_deployment_type: kubeadm
 #login_leftovers_zombie_minutes: 60
 #login_leftovers_stuck_minutes: 30
 #login_leftovers_cpu_percent: 1
+
+# Package mirror (roles/package_mirror, docs/deepops/package-mirror.md): dated snapshots of
+# upstream package repositories in this directory on shared storage, fetched by the host
+# of [package-mirror] in the quiet hours at a capped rate. "" keeps no mirror.
+#package_mirror_root: ""
+#package_mirror_repos: []
+#package_mirror_schedule: "*-*-* 02:30:00"
+#package_mirror_throttle: 8M
+#package_mirror_keep: 14
+#package_mirror_pinned: []

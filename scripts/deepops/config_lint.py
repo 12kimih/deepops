@@ -1337,6 +1337,7 @@ SIZE_SETTINGS = {
     },
     "container_service.*.memory": "docker",
     "docker_build_cache_max": "docker",
+    "package_mirror_throttle": "dnf",
     "docker_build_cache_reserved": "docker",
     "docker_log_opts.max-size": "docker",
     "nvidia_container_toolkit_docker_tuning.default-shm-size": "docker",

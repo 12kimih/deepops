@@ -1,0 +1,245 @@
+"""package_mirror: dated snapshots of upstream package repositories on shared storage.
+
+    package-mirror sync [--config FILE]   fetch every repository, then publish a snapshot
+    package-mirror show [--config FILE]   the snapshots kept, and the one latest names
+
+The config (roles/package_mirror writes it) names the mirror's directory (root), the
+repositories ({name, url, gpgkey, newest_only}), dnf's download limit (throttle), how
+many snapshots are kept beside the pinned ones (keep, pinned), and the node_exporter
+textfile with its kept copy (roles/textfile_keep restores it at boot). Under the root:
+
+    .sync/<name>/                    each repository kept in step with its upstream
+                                     (dnf reposync: its packages and its own metadata)
+    snapshots/<YYYY-MM-DD>/<name>/   a snapshot: the packages linked from .sync (they
+                                     take no second space), the metadata copied
+    latest -> snapshots/<date>       the newest whole snapshot
+
+A host reads one snapshot (its date, or latest), so every host and image installs the
+same versions whenever it installs, and a version moves only with a new snapshot.
+A snapshot is published only when every repository was fetched and its packages'
+signatures checked (reposync --gpgcheck removes one that fails): a repository that
+failed leaves latest where it was, and the run fails naming it. A day's second run
+replaces that day's snapshot. Snapshots past keep (oldest first) go, never a pinned one
+or the one latest names. Python 3.9 or newer, standard library and dnf only.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from . import config, dates, proc, prom
+from .cli import run_main
+from .exits import CannotRun
+from .files import held, write_textfile
+
+PATH = "/etc/cluster-tools/package-mirror.json"
+CONFIG_KEYS = {
+    "root": str,
+    "repos": list,
+    "throttle": str,
+    "keep": int,
+    "pinned": list,
+    "textfile": str,
+    "kept": str,
+}
+CONFIG_OPTIONAL = {}
+CONFIG_RETIRED = {}
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+REPO_KEYS = {"name", "url", "gpgkey", "newest_only"}
+METADATA = "repodata"
+# One repository's fetch at most: a first one of tens of GB at the throttle's rate.
+FETCH_TIMEOUT = 6 * 3600
+
+
+def load_config(path):
+    """The config roles/package_mirror writes (cluster_tools.config), each repository
+    with a name, a base URL and the key its packages are signed with."""
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)
+    if not cfg["root"].startswith("/") or cfg["root"].rstrip("/") in ("", "/"):
+        raise config.ConfigError(f"{path}: root must be an absolute directory, not {cfg['root']!r}")
+    names = set()
+    for repo in cfg["repos"]:
+        if not isinstance(repo, dict) or set(repo) - REPO_KEYS:
+            raise config.ConfigError(f"{path}: repos: an entry has keys {sorted(REPO_KEYS)} only: {repo!r}")
+        if not NAME.match(str(repo.get("name", ""))) or repo["name"] in names:
+            raise config.ConfigError(
+                f"{path}: repos: a unique name of letters, digits, . _ - is needed: {repo!r}"
+            )
+        if not re.match(r"^(https?|file)://", str(repo.get("url", ""))):
+            raise config.ConfigError(f"{path}: repos: {repo['name']}: url must be http(s):// or file://")
+        if not str(repo.get("gpgkey", "")):
+            raise config.ConfigError(
+                f"{path}: repos: {repo['name']}: gpgkey (the signing key's URL) is needed"
+            )
+        if not isinstance(repo.get("newest_only", True), bool):
+            raise config.ConfigError(f"{path}: repos: {repo['name']}: newest_only is true or false")
+        names.add(repo["name"])
+    if cfg["keep"] < 1:
+        raise config.ConfigError(f"{path}: keep must be 1 or more")
+    for day in cfg["pinned"]:
+        if not (isinstance(day, str) and DATE.match(day)):
+            raise config.ConfigError(f"{path}: pinned: dates as YYYY-MM-DD, not {day!r}")
+    return cfg
+
+
+def reposync_argv(repo, dest, throttle):
+    """dnf reposync for REPO alone, into DEST: the repository from its URL (no .repo file
+    of the host is read for it), its packages checked against its key, the host's
+    excludes ignored (a mirror is the repository's, not the host's choice), modular
+    packages not filtered, its metadata kept, what upstream dropped deleted."""
+    name = repo["name"]
+    argv = [
+        "dnf", "-q", "-y", "reposync",
+        f"--repofrompath={name},{repo['url']}", f"--repo={name}",
+        f"--setopt={name}.gpgcheck=1", f"--setopt={name}.gpgkey={repo['gpgkey']}",
+        f"--setopt={name}.module_hotfixes=1", f"--setopt={name}.skip_if_unavailable=0",
+        "--disableexcludes=all", "--gpgcheck", "--download-metadata", "--delete",
+        "--remote-time", "--norepopath", f"--download-path={dest}",
+    ]  # fmt: skip
+    if throttle:
+        argv.append(f"--setopt=throttle={throttle}")
+    if repo.get("newest_only", True):
+        argv.append("--newest-only")
+    return argv
+
+
+def link_tree(src, dst):
+    """DST as a copy of SRC: each package a hard link (the same file, no second space),
+    the metadata (repodata) copied, since reposync may write it again in place."""
+    for here, dirs, files in os.walk(src):
+        rel = os.path.relpath(here, src)
+        target = os.path.join(dst, rel) if rel != "." else dst
+        os.makedirs(target, mode=0o755, exist_ok=True)
+        in_metadata = rel.split(os.sep)[0] == METADATA
+        for f in files:
+            a, b = os.path.join(here, f), os.path.join(target, f)
+            if in_metadata:
+                shutil.copy2(a, b)
+            else:
+                os.link(a, b)
+
+
+def snapshots(root):
+    """The snapshot dates under ROOT, oldest first."""
+    where = Path(root) / "snapshots"
+    if not where.is_dir():
+        return []
+    return sorted(p.name for p in where.iterdir() if p.is_dir() and DATE.match(p.name))
+
+
+def latest(root):
+    """The date latest names, or ""."""
+    link = Path(root) / "latest"
+    try:
+        return Path(os.readlink(link)).name
+    except OSError:
+        return ""
+
+
+def publish(root, names, day):
+    """Snapshot DAY of the repositories NAMES from .sync, then point latest at it: built
+    beside, moved into place whole, so a reader sees the old snapshot or the new one."""
+    base = Path(root) / "snapshots"
+    base.mkdir(mode=0o755, parents=True, exist_ok=True)
+    new, old = base / f".new-{day}", base / f".old-{day}"
+    for leftover in (new, old):
+        shutil.rmtree(leftover, ignore_errors=True)
+    for name in names:
+        link_tree(Path(root) / ".sync" / name, new / name)
+    final = base / day
+    if final.exists():
+        final.rename(old)
+    new.rename(final)
+    shutil.rmtree(old, ignore_errors=True)
+    tmp = Path(root) / ".latest"
+    if tmp.is_symlink() or tmp.exists():
+        tmp.unlink()
+    tmp.symlink_to(f"snapshots/{day}")
+    os.replace(tmp, Path(root) / "latest")
+
+
+def prune(root, keep, pinned):
+    """Remove the snapshots past the newest KEEP, never a PINNED one or latest's. The
+    removed dates."""
+    days = snapshots(root)
+    spare = set(days[-keep:]) | set(pinned) | {latest(root)}
+    gone = [d for d in days if d not in spare]
+    for d in gone:
+        shutil.rmtree(Path(root) / "snapshots" / d)
+    return gone
+
+
+def count_packages(tree):
+    return sum(1 for _, _, files in os.walk(tree) for f in files if f.endswith(".rpm"))
+
+
+def sync(cfg, run=proc.run, today=None, now=time.time):
+    """Fetch every repository, publish today's snapshot when all were fetched, prune,
+    and write the textfile. The exit status: 0, or 1 when a repository failed."""
+    root = cfg["root"]
+    if not os.path.isdir(os.path.dirname(root.rstrip("/")) or "/"):
+        raise CannotRun(f"{root}: its parent directory is missing (is the shared storage mounted?)")
+    os.makedirs(root, mode=0o755, exist_ok=True)
+    values, failed = {}, []
+    with held(os.path.join(root, ".sync"), "package-mirror sync", wait=0) as holder:
+        if holder:
+            raise CannotRun(f"another sync runs ({holder})")
+        for repo in cfg["repos"]:
+            dest = os.path.join(root, ".sync", repo["name"])
+            os.makedirs(dest, mode=0o755, exist_ok=True)
+            start = now()
+            argv = reposync_argv(repo, dest, cfg["throttle"])
+            try:
+                code = run(argv, timeout=FETCH_TIMEOUT, check=False, input=b"").returncode
+            except proc.TimeoutExpired:
+                code = f"timeout after {FETCH_TIMEOUT} s"
+            ok = code == 0 and os.path.isfile(os.path.join(dest, METADATA, "repomd.xml"))
+            if not ok:
+                failed.append(repo["name"])
+                print(f"package-mirror: {repo['name']}: reposync failed ({code})", file=sys.stderr)
+            values[prom.key("package_mirror_repo_synced", repo=repo["name"])] = int(ok)
+            values[prom.key("package_mirror_repo_sync_seconds", repo=repo["name"])] = round(now() - start, 1)
+            values[prom.key("package_mirror_repo_packages", repo=repo["name"])] = count_packages(dest)
+        day = today or dates.day(now())
+        if not failed and cfg["repos"]:
+            publish(root, [r["name"] for r in cfg["repos"]], day)
+        gone = prune(root, cfg["keep"], cfg["pinned"])
+        for d in gone:
+            print(f"package-mirror: removed the snapshot of {d}")
+    values[prom.key("package_mirror_snapshots")] = len(snapshots(root))
+    newest = latest(root)
+    if newest:
+        target = Path(root) / "snapshots" / newest
+        values[prom.key("package_mirror_latest_timestamp_seconds")] = int(target.stat().st_mtime)
+    write_textfile(cfg["textfile"], prom.render(values), cfg["kept"])
+    return 1 if failed else 0
+
+
+def show(cfg):
+    root, now_latest = cfg["root"], latest(cfg["root"])
+    for d in snapshots(root):
+        marks = [m for m, on in (("latest", d == now_latest), ("pinned", d in cfg["pinned"])) if on]
+        print(f"{d}{'  (' + ', '.join(marks) + ')' if marks else ''}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="package-mirror", description=__doc__.split("\n\n")[0])
+    ap.add_argument("action", choices=("sync", "show"))
+    ap.add_argument("--config", default=PATH)
+    args = ap.parse_args(sys.argv[1:] if argv is None else argv)
+
+    def body():
+        cfg = load_config(args.config)
+        return sync(cfg) if args.action == "sync" else show(cfg)
+
+    return run_main("package-mirror", body)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

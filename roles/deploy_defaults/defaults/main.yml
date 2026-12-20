@@ -12,6 +12,10 @@ chrony_install: true
 docker_install: true
 install_dcgm: true
 nvidia_driver_force_install: false
+# The site's package mirror (roles/package_mirror): dated snapshots of upstream package
+# repositories in this directory, on storage its readers mount (a parallel file
+# system's), fetched by the host of [package-mirror]. "" (the default): no mirror.
+package_mirror_root: ""
 
 # Slurm deploy (playbooks/slurm-cluster.yml)
 slurm_configure_etc_hosts: true

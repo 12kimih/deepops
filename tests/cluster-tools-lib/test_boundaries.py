@@ -201,6 +201,7 @@ class BoundaryTests(unittest.TestCase):
         "maintenance_window.py": "a cgroup's directory: no disk",
         "fs_usage.py": "the cgroup tree: no disk",
         "job_cgroup.py": "the cgroup hierarchy's slices and Slurm's scope: no disk",
+        "package_mirror.py": "the mirror's own trees, which it wrote, once a day",
     }
 
     def test_trees_are_walked_through_the_shared_walker(self):

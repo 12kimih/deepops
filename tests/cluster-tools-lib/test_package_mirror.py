@@ -1,0 +1,140 @@
+"""cluster_tools.package_mirror: a fake reposync fills each repository, and the snapshots,
+latest, the pruning and the refusal to publish after a failure are read back."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import config, prom  # noqa: E402
+from cluster_tools import package_mirror as pm  # noqa: E402
+
+REPO = {
+    "name": "epel",
+    "url": "https://mirror.example/epel/9/x86_64/",
+    "gpgkey": "https://mirror.example/KEY",
+}
+
+
+class Mirror(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        (self.dir / "shared").mkdir()
+        self.cfg = {
+            "root": str(self.dir / "shared/repos"),
+            "repos": [REPO, dict(REPO, name="ohpc", newest_only=False)],
+            "throttle": "10M",
+            "keep": 2,
+            "pinned": [],
+            "textfile": str(self.dir / "mirror.prom"),
+            "kept": str(self.dir / "kept.prom"),
+        }
+        self.version = "1.0"
+        self.fail = set()
+        self.calls = []
+
+    def reposync(self, argv, **_kw):
+        """What dnf reposync leaves: one package of the current version, the metadata."""
+        self.calls.append(argv)
+        name = next(a.split("=", 1)[1] for a in argv if a.startswith("--repo="))
+        dest = Path(next(a.split("=", 1)[1] for a in argv if a.startswith("--download-path=")))
+        if name in self.fail:
+            return subprocess.CompletedProcess(argv, 1)
+        for old in dest.glob("*.rpm"):
+            old.unlink()
+        (dest / f"tool-{self.version}.rpm").write_text(self.version)
+        (dest / "repodata").mkdir(exist_ok=True)
+        (dest / "repodata/repomd.xml").write_text(self.version)
+        return subprocess.CompletedProcess(argv, 0)
+
+    def sync(self, day):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return pm.sync(self.cfg, run=self.reposync, today=day)
+
+    def snapshot(self, day, name="epel"):
+        return Path(self.cfg["root"]) / "snapshots" / day / name
+
+    def test_a_snapshot_keeps_its_versions_while_upstream_moves(self):
+        self.assertEqual(self.sync("2026-12-01"), 0)
+        self.version = "2.0"
+        self.assertEqual(self.sync("2026-12-02"), 0)
+        self.assertEqual(sorted(p.name for p in self.snapshot("2026-12-01").glob("*.rpm")), ["tool-1.0.rpm"])
+        self.assertEqual(sorted(p.name for p in self.snapshot("2026-12-02").glob("*.rpm")), ["tool-2.0.rpm"])
+        self.assertEqual((self.snapshot("2026-12-01") / "repodata/repomd.xml").read_text(), "1.0")
+        self.assertEqual(pm.latest(self.cfg["root"]), "2026-12-02")
+        # A package is a link to the fetched file: no second copy.
+        sync_file = Path(self.cfg["root"]) / ".sync/epel/tool-2.0.rpm"
+        self.assertEqual(
+            os.stat(sync_file).st_ino, os.stat(self.snapshot("2026-12-02") / "tool-2.0.rpm").st_ino
+        )
+        # The metadata is copied: reposync writing it again leaves the snapshot's.
+        self.assertNotEqual(
+            os.stat(Path(self.cfg["root"]) / ".sync/epel/repodata/repomd.xml").st_ino,
+            os.stat(self.snapshot("2026-12-02") / "repodata/repomd.xml").st_ino,
+        )
+
+    def test_a_failed_repository_publishes_nothing(self):
+        self.sync("2026-12-01")
+        self.fail = {"ohpc"}
+        self.version = "2.0"
+        self.assertEqual(self.sync("2026-12-02"), 1)
+        self.assertEqual(pm.snapshots(self.cfg["root"]), ["2026-12-01"])
+        self.assertEqual(pm.latest(self.cfg["root"]), "2026-12-01")
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[prom.key("package_mirror_repo_synced", repo="ohpc")], "0")
+        self.assertEqual(values[prom.key("package_mirror_repo_synced", repo="epel")], "1")
+        self.assertEqual(Path(self.cfg["kept"]).read_text(), Path(self.cfg["textfile"]).read_text())
+
+    def test_a_day_run_twice_replaces_its_snapshot(self):
+        self.sync("2026-12-01")
+        self.version = "1.1"
+        self.sync("2026-12-01")
+        self.assertEqual(pm.snapshots(self.cfg["root"]), ["2026-12-01"])
+        self.assertEqual(sorted(p.name for p in self.snapshot("2026-12-01").glob("*.rpm")), ["tool-1.1.rpm"])
+        self.assertEqual([p.name for p in (Path(self.cfg["root"]) / "snapshots").iterdir()], ["2026-12-01"])
+
+    def test_pruning_keeps_the_newest_the_pinned_and_latest(self):
+        self.cfg["pinned"] = ["2026-12-01"]
+        for day in ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"):
+            self.sync(day)
+        self.assertEqual(pm.snapshots(self.cfg["root"]), ["2026-12-01", "2026-12-03", "2026-12-04"])
+
+    def test_reposync_reads_the_url_alone_checks_and_throttles(self):
+        argv = pm.reposync_argv(REPO, "/m/.sync/epel", "10M")
+        for part in ("--repofrompath=epel,https://mirror.example/epel/9/x86_64/", "--repo=epel",
+                     "--setopt=epel.gpgcheck=1", "--setopt=epel.gpgkey=https://mirror.example/KEY", "--gpgcheck",
+                     "--disableexcludes=all", "--download-metadata", "--delete", "--newest-only",
+                     "--setopt=throttle=10M", "--download-path=/m/.sync/epel", "--norepopath"):  # fmt: skip
+            self.assertIn(part, argv)
+        every = pm.reposync_argv(dict(REPO, newest_only=False), "/d", "")
+        self.assertNotIn("--newest-only", every)
+        self.assertFalse([a for a in every if a.startswith("--setopt=throttle")])
+
+    def test_a_missing_storage_is_refused(self):
+        self.cfg["root"] = str(self.dir / "unmounted/repos")
+        with self.assertRaises(pm.CannotRun):
+            self.sync("2026-12-01")
+        self.assertFalse((self.dir / "unmounted").exists())
+
+    def test_the_config_is_checked(self):
+        path = self.dir / "c.json"
+        for broken in ({"repos": [dict(REPO, gpgkey="")]}, {"repos": [REPO, REPO]}, {"root": "/"},
+                       {"pinned": ["yesterday"]}, {"repos": [dict(REPO, url="ftp://x/")]}, {"keep": 0}):  # fmt: skip
+            path.write_text(json.dumps(dict(self.cfg, **broken)))
+            with self.assertRaises(config.ConfigError, msg=broken):
+                pm.load_config(str(path))
+        path.write_text(json.dumps(self.cfg))
+        self.assertEqual(pm.load_config(str(path))["keep"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

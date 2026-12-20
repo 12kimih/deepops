@@ -1,0 +1,25 @@
+---
+# An administrator's command (sudo package-mirror show).
+_package_mirror_command: /usr/local/sbin/package-mirror
+_package_mirror_config: "{{ cluster_tools_lib_config_dir }}/package-mirror.json"
+_package_mirror_name: package-mirror-sync  # the textfile <name>.prom and its kept copy (roles/textfile_keep)
+_package_mirror_textfile: "{{ node_exporter_prom_dir }}/{{ _package_mirror_name }}.prom"
+_package_mirror_units: [package-mirror.service, package-mirror.timer]
+_package_mirror_cfg:
+  root: "{{ package_mirror_root | regex_replace('/+$', '') }}"
+  repos: "{{ package_mirror_repos }}"
+  throttle: "{{ package_mirror_throttle | string }}"
+  keep: "{{ package_mirror_keep | int }}"
+  pinned: "{{ package_mirror_pinned }}"
+  textfile: "{{ _package_mirror_textfile }}"
+  kept: "{{ node_exporter_prom_keep_dir }}/{{ _package_mirror_name }}.prom"
+# What this component installs, for its record (roles/component_record): the timer and
+# its service before their files. The mirror's directory is data and stays.
+package_mirror_items: >-
+  {{ ['unit:package-mirror.timer', 'unit:package-mirror.service']
+     + _package_mirror_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _package_mirror_command, 'file:' ~ _package_mirror_config,
+        'file:' ~ _package_mirror_textfile,
+        'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ _package_mirror_name ~ '.prom',
+        'file:/etc/tmpfiles.d/deepops-textfile-' ~ _package_mirror_name ~ '.conf',
+        'file:' ~ cluster_tools_lib_config_records ~ '/package_mirror.json'] }}

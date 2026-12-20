@@ -80,6 +80,12 @@ kube_node
 [warewulf-node]
 #gpu01
 
+# The host that fetches the site's package mirror onto shared storage
+# (roles/package_mirror, package_mirror_root): one host that mounts it and reaches the
+# Internet. Leave empty without one.
+[package-mirror]
+#login
+
 # The node image as a host (playbooks/provisioning/warewulf-image.yml adds it at run
 # time, reached by chroot on the server): always empty here, named so a limit can name
 # it (-l warewulf-server,warewulf-node,warewulf-image).

@@ -25,6 +25,7 @@ deepops_platforms:
       - fs_usage
       - miniforge
       - openhpc_software
+      - package_mirror
       - storage_scale_client
       - storage_scale_filesets
   ubuntu-26.04:
@@ -124,6 +125,7 @@ deepops_platforms:
       - openhpc_software
       - openmpi
       - os_updates
+      - package_mirror
       - package_repos
       - pcie_acs
       - people
@@ -253,6 +255,7 @@ deepops_platforms:
       - openhpc_software
       - openmpi
       - os_updates
+      - package_mirror
       - pcie_acs
       - prometheus-slurm-exporter
       - raid_metrics
