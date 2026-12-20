@@ -31,9 +31,9 @@ upstreams:
         code: [roles/openhpc_software/vars/main.yml#_openhpc_software_defaults, "roles/openhpc_software/tasks/present.yml#Install the default environment"]
         verdict: conforms
       - id: upgrade
-        text: 'Appendix B, Upgrading OpenHPC Packages: "package builds available from the OpenHPC repositories have -ohpc appended to their names so that wild cards can be used as a simple way to obtain updates": on the head node "dnf -y upgrade \"*-ohpc\"".'
+        text: 'Appendix B, Upgrading OpenHPC Packages: "package builds available from the OpenHPC repositories have -ohpc appended to their names so that wild cards can be used as a simple way to obtain updates": on the head node "dnf -y upgrade \"*-ohpc\"", then "Upgrade packages in compute image" ("dnf -y --installroot=\"$CHROOT\" upgrade \"*-ohpc\""), rebuild the image, and "reboot the compute nodes when convenient to enable the changes".'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
-        code: ["roles/openhpc_software/tasks/present.yml#Upgrade the other OpenHPC packages", roles/openhpc_software/defaults/main.yml#openhpc_software_upgrade]
+        code: ["roles/openhpc_software/tasks/present.yml#Upgrade the other OpenHPC packages", "roles/openhpc_software/tasks/line.yml#Upgrade the installed OpenHPC packages to the newest of the line", "roles/openhpc_software/tasks/main.yml#Keep the image's OpenHPC packages at the line's release", roles/openhpc_software/defaults/main.yml#openhpc_software_upgrade]
         expect: {openhpc_software_upgrade: true}
         verdict: conforms
       - id: login-module

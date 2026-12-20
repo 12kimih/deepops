@@ -224,7 +224,9 @@ names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` mo
 - `openhpc_software_packages`: the packages or OpenHPC meta-packages, each the newest of
   the line. Every other installed `*-ohpc` package is upgraded with them (Appendix B),
   except those matching `openhpc_software_held` (an `intel-*-ohpc` package requires the
-  oneAPI release it was built for).
+  oneAPI release it was built for). A node image upgrades the `*-ohpc` packages it
+  carries beside the tree (`pmix-ohpc`, which the tree's Open MPI loads) at every build,
+  as Appendix B upgrades the compute image; a running node takes them at its next boot.
 - `openhpc_software_upgrade: false` leaves what is installed at its version: the list
   only adds what is missing. An upgrade replaces a package's versioned tree (an Open
   MPI, a UCX) under the modules users load, so a site adds a new compiler family beside

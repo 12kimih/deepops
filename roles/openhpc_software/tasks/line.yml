@@ -1,0 +1,13 @@
+---
+# Appendix B of OpenHPC's install guide: every installed *-ohpc package to the newest of
+# the line, but the held ones (the repository's own excludes keep its Slurm out:
+# roles/openhpc_repos). Where the tree is installed (present.yml), and in a node image,
+# whose packages of the line beside the tree its nodes mount must be the tree's release:
+# pmix-ohpc in /opt/ohpc/admin, which the tree's Open MPI loads (shared_software_packages).
+- name: Upgrade the installed OpenHPC packages to the newest of the line
+  repo_package:
+    name: "*-ohpc"
+    state: latest
+    update_only: true
+    exclude: "{{ openhpc_software_held }}"
+  when: openhpc_software_upgrade | bool

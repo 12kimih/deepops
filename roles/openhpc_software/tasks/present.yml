@@ -39,15 +39,8 @@
     state: "{{ 'latest' if openhpc_software_upgrade | bool else 'present' }}"
   when: _openhpc_software_defaults | length > 0
 
-# Appendix B: every installed *-ohpc package to the newest of the line, but the held ones
-# (the repository's own excludes keep its Slurm out: roles/openhpc_repos).
 - name: Upgrade the other OpenHPC packages
-  repo_package:
-    name: "*-ohpc"
-    state: latest
-    update_only: true
-    exclude: "{{ openhpc_software_held }}"
-  when: openhpc_software_upgrade | bool
+  ansible.builtin.include_tasks: line.yml
 
 - name: Record the component as present
   ansible.builtin.include_role:
