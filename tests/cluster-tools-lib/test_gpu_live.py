@@ -30,6 +30,8 @@ ANSWERS = {
     ],
     gpu_live.SERIES["memory"]: [sample(2**30, host="g1", device="nvidia0")],
     gpu_live.SERIES["capacity"]: [sample(48 * 2**30, host="g1", device="nvidia0")],
+    gpu_live.SERIES["temperature"]: [sample(61, host="g1", device="nvidia0")],
+    gpu_live.SERIES["slowdown"]: [sample(87, host="g1", device="nvidia0")],
     gpu_live.SERIES["power"]: [
         sample(210.4, host="g1", device="nvidia0"),
         sample("NaN", host="g1", device="x"),
@@ -46,10 +48,15 @@ class Read(unittest.TestCase):
     def test_figures_by_host_and_slurms_index(self):
         gpus = gpu_live.read(FakePrometheus(ANSWERS))
         self.assertEqual(gpus[("g1", 0)], {"busy": 0.42, "memory": 2**30, "capacity": 48 * 2**30,
-                                           "power": 210.4, "outside": []})  # fmt: skip
+                                           "power": 210.4, "temperature": 61, "slowdown": 87,
+                                           "outside": []})  # fmt: skip
         self.assertEqual([p["user"] for p in gpus[("g1", 1)]["outside"]], ["lee", "kim"], "largest first")
         self.assertIsNone(gpus[("g1", 1)]["memory"], "no series: unknown, not 0")
         self.assertNotIn(("g1", "x"), gpus, "a label that is no Slurm device is left out")
+
+    def test_a_dcgm_field_is_keyed_as_the_recorded_series(self):
+        self.assertIn("DCGM_FI_DEV_GPU_TEMP_CELSIUS", gpu_live.SERIES["temperature"])
+        self.assertIn("host_gpu:dcgm_slurm_device:info", gpu_live.SERIES["temperature"])
 
     def test_only_the_hosts_asked_for(self):
         self.assertEqual({k[0] for k in gpu_live.read(FakePrometheus(ANSWERS), hosts=["g1"])}, {"g1"})

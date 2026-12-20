@@ -492,7 +492,8 @@ class LiveGpuTests(unittest.TestCase):
     GPU does now, and a free GPU a process outside Slurm uses is "outside"."""
 
     LIVE = {
-        ("g1", 0): {"busy": 0.42, "memory": 2**30, "capacity": 48 * 2**30, "power": 210.4, "outside": []},
+        ("g1", 0): {"busy": 0.42, "memory": 2**30, "capacity": 48 * 2**30, "power": 210.4,
+                    "temperature": 61.0, "slowdown": 87.0, "outside": []},
         ("g1", 1): {"busy": 0.9, "memory": None, "capacity": None, "power": None,
                     "outside": [{"user": "lee", "process": "vllm", "bytes": 3 * 2**30},
                                 {"user": "user1", "process": "python", "bytes": 2**30}]},
@@ -510,9 +511,28 @@ class LiveGpuTests(unittest.TestCase):
         model["live_read"] = True
         text = sq_tool.show_gpus(render.Theme(color=False, cols=140), model)
         self.assertIn("OUTSIDE SLURM", text)
-        self.assertRegex(text, r"g1 +0 +b200 +free .*42% +1G/48G +210W")
-        self.assertIn("lee vllm 3G, user1 python 1G", text)
+        self.assertRegex(text, r"g1 +0 +b200 +free .*42% .*1G/48G .*61\u00b0C +210W")
+        # USER names who uses a GPU no job holds; OUTSIDE SLURM each process.
+        self.assertRegex(text, r"1 +b200 +outside +lee,user1 .*lee vllm 3G, user1 python 1G")
         self.assertIn("1 used outside Slurm", text)
+        self.assertIn("in use 90% busy", text)
+        self.assertIn("210 W", text)
+
+    def test_the_bars_give_way_to_a_narrow_terminal(self):
+        model = self.build(self.LIVE)
+        model["live_read"] = True
+        wide = sq_tool.show_gpus(render.Theme(color=False, cols=160), model)
+        narrow = sq_tool.show_gpus(render.Theme(color=False, cols=90), model)
+        self.assertIn("\u2588", wide)
+        self.assertNotIn("\u2588", narrow)
+        self.assertIn("42%", narrow)
+
+    def test_temperature_near_the_slowdown_is_hot(self):
+        self.assertEqual(sq_tool._temperature_role(61, 87), "sub")
+        self.assertEqual(sq_tool._temperature_role(75, 87), "hot")
+        self.assertEqual(sq_tool._temperature_role(83, 87), "crit")
+        self.assertEqual(sq_tool._temperature_role(80, None), "hot")
+        self.assertEqual(sq_tool._temperature_role(None, 87), "faint")
 
     def test_without_the_monitoring_stack_slurms_columns_alone(self):
         model = self.build(None)
