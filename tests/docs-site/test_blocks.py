@@ -903,6 +903,20 @@ class FromTheData(unittest.TestCase):
         with self.assertRaises(ValueError):
             blocks.body(dict(self.data(), qos=[]), "qos:table")
 
+    def test_the_qos_by_time_is_said_in_one_line_shortest_first(self):
+        """2026-12-20: two pages typed the time limits that pick a CPU job's QoS."""
+
+        def step(name, top, first=False):
+            return {"name": name, "by_time": {"max_seconds": top, "first": first}}
+
+        rows = [step("long", None), step("medium", 604800), step("short", 86400, True),
+                {"name": "low", "by_time": None}]  # fmt: skip
+        got = blocks.body(dict(self.data(), qos=rows), "qos:by-time")
+        self.assertEqual(got, "하루 이하는 `short`, 7일 이하는 `medium`, 7일 초과는 `long`\n")
+        self.assertEqual(blocks.qos_spans(dict(self.data(), qos=rows)), {"하루", "7일"})
+        with self.assertRaises(ValueError):
+            blocks.body(dict(self.data(), qos=rows[3:]), "qos:by-time")
+
     def test_a_command_is_named_only_when_the_cluster_has_it(self):
         self.assertEqual(blocks.body(self.data(), "command:usage:storage"), "`usage storage`\n")
         self.assertEqual(blocks.body(self.data(), "command:usage:storage:what"), "내 사용량\n")

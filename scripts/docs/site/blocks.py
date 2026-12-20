@@ -51,6 +51,8 @@ Generators:
                   person may hold, how a job gets it (by its time limit, as the GPU
                   partitions' default, else named with --qos) and the jobs a person may
                   run at once where a license caps it
+  qos:by-time     the QoS a CPU job gets by its --time, inline (하루 이하는 `short`, 7일 이하는
+                  `medium`, 7일 초과는 `long`): the steps of qos:table's by_time
   submit:refusals the refusals of a submission the cluster's own limits give (the cap on
                   queued jobs, the submit holds), each a section with what to do
   date:NAME       one announced date (the site's schedule); in notices only (docs/news/)
@@ -366,6 +368,30 @@ def qos_table(data):
         cells.append(_qos_how(r, longest))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+def qos_by_time(data):
+    """The qos:by-time block: each QoS a CPU job gets by its time limit, shortest first,
+    the open last step as past the longest one. Refused where no QoS goes by time."""
+    steps = sorted((q for q in data.get("qos") or [] if q["by_time"]),
+                   key=lambda q: (q["by_time"]["max_seconds"] is None, q["by_time"]["max_seconds"] or 0))  # fmt: skip
+    if not steps:
+        raise ValueError("qos: no QoS goes by a job's time limit (the submit policy's time_qos)")
+    said, longest = [], 0
+    for q in steps:
+        top = q["by_time"]["max_seconds"]
+        if top is None:
+            said.append(f"{_span(longest)} 초과는 `{q['name']}`" if longest else f"`{q['name']}`")
+        else:
+            said.append(f"{_span(top)} 이하는 `{q['name']}`")
+            longest = top
+    return ", ".join(said)
+
+
+def qos_spans(data):
+    """The time limits by which a CPU job gets its QoS, as qos:by-time says them."""
+    return {_span(q["by_time"]["max_seconds"]) for q in data.get("qos") or []
+            if q["by_time"] and q["by_time"]["max_seconds"]}  # fmt: skip
 
 
 def command(data, name):
@@ -1412,6 +1438,8 @@ def body(data, name):
         return partitions_hardware(data)
     if name == "qos:table":
         return qos_table(data)
+    if name == "qos:by-time":
+        return qos_by_time(data) + "\n"
     if kind == "name":
         value = (data.get("names") or {}).get(arg)
         if not value:
