@@ -15,6 +15,13 @@ def _flags(state):
     return [f.upper() for f in state or [] if f] or ["UNKNOWN"]
 
 
+# --- GPU use outside Slurm ----------------------------------------------------------
+# A GPU a process uses in no Slurm job, where it is counted beside the GPUs jobs hold:
+# the QoS the jobs' GPUs are shown by (sq's STATE, the status messages' QoS column and
+# facts, Prometheus' qos label: rules/slurm.yml user_device:outside_gpu_util_ratio:max).
+# One name in the QoS names' own form, never translated.
+OUTSIDE_SLURM = "outside_slurm"
+
 # --- Node states --------------------------------------------------------------------
 # Two levels, both Slurm's (sinfo(1), NODE STATE CODES): the full state as Slurm
 # reports it, and the five base words sinfo users already know. The flag that decides

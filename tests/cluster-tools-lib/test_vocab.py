@@ -1,6 +1,7 @@
 """Unit tests for cluster_tools.vocab (roles/cluster_tools_lib), no cluster needed."""
 
 import json
+import re
 import sys
 import unittest
 from fnmatch import fnmatchcase
@@ -10,6 +11,9 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import vocab  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import repo_scan  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # Slurm's own names, from the source of the pinned release (scripts/deepops/slurm_names.py).
@@ -181,6 +185,30 @@ class SchedulableTests(unittest.TestCase):
             self.assertEqual(
                 vocab.node_schedulable(list(state)), vocab.node_class(list(state)) in vocab.OPEN_CLASSES
             )
+
+
+class OutsideSlurmName(unittest.TestCase):
+    """GPU use outside Slurm, counted beside the jobs' QoS, has one name: the status
+    messages said "Slurm 잡 밖", sq "OUTSIDE SLURM" and "outside", Prometheus "(no job)"
+    (2026-12-21). Every tool takes vocab.OUTSIDE_SLURM; no other spelling of that name
+    is written."""
+
+    REFUSED = re.compile(r"OUTSIDE SLURM|\} used outside Slurm|\"\(no job\)\"|Slurm 잡 밖 GPU(?! 프로세스)")
+    # The retired label, read as the name in the windows recorded before.
+    RETIRED = 'RETIRED_OUTSIDE_SLURM = "(no job)"'
+
+    def test_the_name_is_a_qos_name(self):
+        self.assertRegex(vocab.OUTSIDE_SLURM, r"^[a-z][a-z0-9_]*$")
+
+    def test_no_other_spelling_is_written(self):
+        found = []
+        for path in repo_scan.tracked("roles", "docs", "scripts", "config.example"):
+            if path.suffix not in (".py", ".yml", ".j2", ".md"):
+                continue
+            for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+                if self.REFUSED.search(line) and self.RETIRED not in line:
+                    found.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()[:100]}")
+        self.assertEqual(found, [], f"write vocab.OUTSIDE_SLURM ({vocab.OUTSIDE_SLURM})")
 
 
 if __name__ == "__main__":

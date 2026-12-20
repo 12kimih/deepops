@@ -99,7 +99,7 @@ class Now(unittest.TestCase):
         self.assertIn("user_device:outside_gpu_util_ratio:max", proms["http://s1:9090"].asked[1])
         text, blocks = report.site_card([], got, [], 1_800_000_000)
         self.assertIn(
-            "GPU 3/12장 (25%) 할당, Slurm 잡 밖 GPU 1장, 평균 GPU 사용률 50%", text, "own clusters only"
+            "GPU 3/12장 (25%) 할당, outside_slurm GPU 1장, 평균 GPU 사용률 50%", text, "own clusters only"
         )
         text, _ = report.site_card([], {**got, "s1": {**got["s1"], "outside": 0}}, [], 1_800_000_000)
         self.assertIn("GPU 3/12장 (25%) 할당, 평균 GPU 사용률 50%", text, "said only where there is any")

@@ -770,7 +770,7 @@ Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
 week's 7 x 24 hours; where GPUs are used outside jobs, also each minute a person used one
-outside Slurm, as the QoS "Slurm 잡 밖", with the jobs' totals and the hours outside Slurm
+outside Slurm, as the QoS `outside_slurm` (`cluster_tools.vocab`), with the jobs' totals and the hours outside Slurm
 said apart), one part, "상위 사용자" (`usage_report.hours_part`: the first
 `cards.TOP` people, "260시간 (유휴 12%)" each, as text), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"

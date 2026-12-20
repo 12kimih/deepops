@@ -111,6 +111,7 @@ from . import (
     site_usage,
     ssh_rate,
     usage_bill,
+    vocab,
 )
 from .config import ConfigError
 from .files import write_atomic, write_textfile
@@ -345,15 +346,17 @@ def util_at_most(threshold):
 
 
 # The QoS the rules give a GPU used outside Slurm where that is how the host is used
-# (rules/slurm.yml user_device:outside_gpu_util_ratio:max), and what a message calls it.
-NO_JOB = "(no job)"
-NO_JOB_TEXT = "Slurm 잡 밖"
+# (rules/slurm.yml user_device:outside_gpu_util_ratio:max), the name a message shows.
+OUTSIDE_SLURM = vocab.OUTSIDE_SLURM
+# What the rules labelled it until 2026-12-21, still in the series of the windows before
+# (Prometheus' retention): read as OUTSIDE_SLURM.
+RETIRED_OUTSIDE_SLURM = "(no job)"
 
 
 # Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
 # allocation series: the recording rule carries it only since 2026-12-17, and an earlier
 # window (a restyled message) is read the same way; then each GPU a person uses outside
-# Slurm (NO_JOB). MATCH (label matchers) takes a share of the jobs' alone: a team's
+# Slurm (OUTSIDE_SLURM). MATCH (label matchers) takes a share of the jobs' alone: a team's
 # accounts on another cluster (cluster_tools.site_usage).
 def held_util(match=""):
     sel = f"{{{match}}}" if match else ""
@@ -365,18 +368,18 @@ def held_util(match=""):
 
 
 def in_jobs(rows):
-    """ROWS (collect_hours') of the GPUs jobs held, NO_JOB's left out."""
-    return [r for r in rows if r.get("qos") != NO_JOB]
+    """ROWS (collect_hours') of the GPUs jobs held, OUTSIDE_SLURM's left out."""
+    return [r for r in rows if r.get("qos") != OUTSIDE_SLURM]
 
 
 def outside_fact(rows):
     """The fact of ROWS' GPU-hours outside Slurm with their idle share, [] where none."""
-    out = [r for r in rows if r.get("qos") == NO_JOB]
+    out = [r for r in rows if r.get("qos") == OUTSIDE_SLURM]
     held, idle = sum(r["held"] for r in out), sum(r["idle"] for r in out)
     if round(held, 1) <= 0:
         return []
     return [
-        (f"{NO_JOB_TEXT} GPU 시간", f"{hours_text(held)} ({idle_share({'held': held, 'idle': idle})})", "")
+        (f"{OUTSIDE_SLURM} GPU 시간", f"{hours_text(held)} ({idle_share({'held': held, 'idle': idle})})", "")
     ]
 
 
@@ -397,8 +400,11 @@ def collect_hours(prom, threshold, start, end, match=""):
     by = ", ".join(HOURS_BY)
     for field, expr in (("held", held_expr), ("idle", idle_expr)):
         for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=end):
-            key = tuple(r["metric"].get(k, "") for k in HOURS_BY)
-            rows[key][field] = float(r["value"][1])
+            labels = {**r["metric"]}
+            if labels.get("qos") == RETIRED_OUTSIDE_SLURM:
+                labels["qos"] = OUTSIDE_SLURM
+            key = tuple(labels.get(k, "") for k in HOURS_BY)
+            rows[key][field] += float(r["value"][1])
     return sorted(
         ({**dict(zip(HOURS_BY, k)), **v} for k, v in rows.items() if k[0]),
         key=lambda r: (-r["held"], r["user"], r["gpu_type"], r["qos"]),
@@ -489,7 +495,7 @@ def kinds_part(rows):
     body = [
         (
             r["gpu_type"] or "-",
-            NO_JOB_TEXT if r["qos"] == NO_JOB else r["qos"] or "-",
+            r["qos"] or "-",
             hours_text(r["held"]),
             idle_share(r),
         )
@@ -2125,7 +2131,7 @@ def source_page(name, rows, now_figures):
             ("GPU 할당", f"{now_figures['held']}/{conf}장" if conf else f"{now_figures['held']}장", "")
         )
         if now_figures.get("outside"):
-            facts.append((f"{NO_JOB_TEXT} GPU", f"{now_figures['outside']}장", ""))
+            facts.append((f"{OUTSIDE_SLURM} GPU", f"{now_figures['outside']}장", ""))
     facts += [("GPU 할당 시간", hours_text(held), ""),
               ("GPU 유휴 시간", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", ""),
               *outside_fact(rows)]  # fmt: skip
@@ -2156,7 +2162,7 @@ def site_card(rows, now_figures, missing, now):
     utils = [v["util"] for v in own if v["util"] is not None]
     util = f"{100 * sum(utils) / len(utils):.0f}%" if utils else "알 수 없음"
     outside = sum(v.get("outside", 0) for v in own)
-    said = [(f"{NO_JOB_TEXT} GPU", f"{outside}장", "")] if outside else []
+    said = [(f"{OUTSIDE_SLURM} GPU", f"{outside}장", "")] if outside else []
     facts = [("GPU 할당", alloc, ""), *said, ("평균 GPU 사용률", util, "")]
     text = (f"{DAY_TITLE} {stamp}: GPU {alloc} 할당" + "".join(f", {n} {v}" for n, v, _ in said)
             + f", 평균 GPU 사용률 {util}")  # fmt: skip

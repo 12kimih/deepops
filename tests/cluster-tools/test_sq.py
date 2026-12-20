@@ -489,7 +489,7 @@ class QueueTests(unittest.TestCase):
 
 class LiveGpuTests(unittest.TestCase):
     """--view gpus with the monitoring stack's figures (cluster_tools.gpu_live): what each
-    GPU does now, and a free GPU a process outside Slurm uses is "outside"."""
+    GPU does now, and a free GPU a process outside Slurm uses is outside_slurm."""
 
     LIVE = {
         ("g1", 0): {"busy": 0.42, "memory": 2**30, "capacity": 48 * 2**30, "power": 210.4,
@@ -506,15 +506,15 @@ class LiveGpuTests(unittest.TestCase):
 
     def test_a_free_gpu_used_outside_slurm_says_so(self):
         model = self.build(self.LIVE)
-        self.assertEqual({g["index"]: g["state"] for g in model["gpus"]}, {0: "free", 1: "outside"})
+        self.assertEqual({g["index"]: g["state"] for g in model["gpus"]}, {0: "free", 1: "outside_slurm"})
         self.assertTrue(model["gpus"][1]["mine"], "the reader's own process outside Slurm")
         model["live_read"] = True
         text = sq_tool.show_gpus(render.Theme(color=False, cols=140), model)
-        self.assertIn("OUTSIDE SLURM", text)
+        self.assertIn("OUTSIDE_SLURM", text)
         self.assertRegex(text, r"g1 +0 +b200 +free .*42% .*1G/48G .*61\u00b0C +210W")
-        # USER names who uses a GPU no job holds; OUTSIDE SLURM each process.
-        self.assertRegex(text, r"1 +b200 +outside +lee,user1 .*lee vllm 3G, user1 python 1G")
-        self.assertIn("1 used outside Slurm", text)
+        # USER names who uses a GPU no job holds; OUTSIDE_SLURM each process.
+        self.assertRegex(text, r"1 +b200 +outside_slurm +lee,user1 .*lee vllm 3G, user1 python 1G")
+        self.assertIn("1 outside_slurm", text)
         self.assertIn("in use 90% busy", text)
         self.assertIn("210 W", text)
 

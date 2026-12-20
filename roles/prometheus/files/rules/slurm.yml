@@ -124,8 +124,8 @@ groups:
           * on (host, device) group_left () host_device:dcgm_power_watts:max
       # Each GPU a person uses outside Slurm where that is how the host is used
       # (host_evidence_gpu_outside_jobs_allowed), with its utilisation and the type Slurm
-      # gives the card (host_evidence_gpu_type), labelled qos="(no job)": the usage
-      # reports count it beside the jobs' GPUs (cluster_tools.usage_report NO_JOB). A card
+      # gives the card (host_evidence_gpu_type), labelled qos="outside_slurm": the usage
+      # reports count it beside the jobs' GPUs (cluster_tools.vocab OUTSIDE_SLURM). A card
       # a job holds is the job's.
       - record: user_device:outside_gpu_util_ratio:max
         expr: |
@@ -137,7 +137,7 @@ groups:
             * on (host, device) group_left (gpu_type) max by (host, device, gpu_type) (host_evidence_gpu_type)
             and on (host) host_evidence_gpu_outside_jobs_allowed == 1
             unless on (host, device) host_device:slurm_gpu_allocated:max,
-            "qos", "(no job)", "", "")
+            "qos", "outside_slurm", "", "")
       # The GPU counts each job may hold on each node it runs on, as the submit filter
       # judges its request (roles/slurm job_submit.lua.j2 allowed_gpus): its QoS's own
       # counts, else its partition's own, else the cluster's, each a bitmask, bit N set

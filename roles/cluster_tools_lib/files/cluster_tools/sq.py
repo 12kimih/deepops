@@ -33,7 +33,7 @@ STATE_MAX = 22  # cap for STATE, which --detail can make long
 BAR = 10  # utilisation bar width (shrinks to fit)
 BAR_MIN = 4  # below this the bars are dropped
 GPU_BAR = 6  # the GPU view's bars (UTIL, MEM), which shrink to fit too
-OUTSIDE_ROOM = 24  # the columns the GPU view keeps for OUTSIDE SLURM before its bars
+OUTSIDE_ROOM = 24  # the columns the GPU view keeps for OUTSIDE_SLURM before its bars
 # A GPU's temperature is hot this many degrees below its slowdown temperature, crit this
 # many; one that reports no slowdown temperature counts from TEMP_FALLBACK degrees.
 TEMP_HOT, TEMP_CRIT, TEMP_FALLBACK = 15, 5, 90
@@ -509,7 +509,7 @@ def build(
     a pending job's CPUs will be counted. LIVE, what each GPU is doing now
     (cluster_tools.gpu_live, {(node, index): figures}; None where it was not read), adds
     those figures to each GPU, and a GPU Slurm leaves free that a process outside any
-    job uses is "outside". LIVE_READ says whether they were read (True), why not (a
+    job uses is vocab.OUTSIDE_SLURM. LIVE_READ says whether they were read (True), why not (a
     line), or that the cluster has no monitoring stack (None)."""
     now = int(time.time() if now is None else now)  # whole seconds, as Slurm keeps time
     nodes, key = _read_nodes(nodes_data, gres)
@@ -704,7 +704,7 @@ def build(
             now_ = (live or {}).get((n["name"], index)) or {**dict.fromkeys(gpu_live.FIGURES), "outside": []}
             state = "used" if busy else ("off" if not n["open"] else "free")
             if state == "free" and now_["outside"]:
-                state = "outside"
+                state = vocab.OUTSIDE_SLURM
             gpus.append({
                 "node": n["name"], "index": index, "type": kind,
                 "state": state, "node_class": n["class"],
@@ -1127,7 +1127,7 @@ def show_why(t, model, detail=False):
     return grid(width).render("WHY", tally) + "\n"
 
 
-GPU_ROLE = {"free": "ok", "used": "sub", "off": "hot", "outside": "warn"}
+GPU_ROLE = {"free": "ok", "used": "sub", "off": "hot", vocab.OUTSIDE_SLURM: "warn"}
 
 
 def _outside_users(live):
@@ -1145,8 +1145,8 @@ def _temperature_role(temp, slowdown):
 
 
 def _live_cells(t, live, barw, named):
-    """The cells UTIL, MEM, TEMP, POWER and OUTSIDE SLURM of one GPU's live figures,
-    with bars of BARW columns (none at 0); NAMED: OUTSIDE SLURM names each process's
+    """The cells UTIL, MEM, TEMP, POWER and OUTSIDE_SLURM of one GPU's live figures,
+    with bars of BARW columns (none at 0); NAMED: OUTSIDE_SLURM names each process's
     user, which USER does not already say alone."""
     busy, mem, cap, power, temp, slowdown = (live.get(k) for k in gpu_live.FIGURES)
     pct = round(100 * busy) if busy is not None else None
@@ -1182,7 +1182,7 @@ def show_gpus(t, model, detail=False):
     """Each GPU of each node the filters leave: its index and type, whether it is free,
     who holds it with which job and for how long (sq --view gpus); where the monitoring
     stack answers, what it does now (UTIL, MEM, TEMP, POWER) and who runs on it outside
-    any Slurm job: USER names them on a GPU no job holds, OUTSIDE SLURM each process
+    any Slurm job: USER names them on a GPU no job holds, OUTSIDE_SLURM each process
     and its memory."""
     sel = model["node_filter"]
     by_node = {r["name"]: r for r in model["nodes"]}
@@ -1194,7 +1194,7 @@ def show_gpus(t, model, detail=False):
     headers = ["NODE", model["gres"].upper(), "TYPE", "STATE", "USER", "JOB", "TIME"]
     align = ["l", "r", "l", "l", "l", "l", "r"]
     if live:
-        headers += ["UTIL", "MEM", "TEMP", "POWER", "OUTSIDE SLURM"]
+        headers += ["UTIL", "MEM", "TEMP", "POWER", vocab.OUTSIDE_SLURM.upper()]
         align += ["l", "l", "r", "r", "l"]
 
     def grid(barw):
@@ -1231,16 +1231,16 @@ def show_gpus(t, model, detail=False):
         barw = min(GPU_BAR, room // 2 - 1)
         barw = barw if barw >= BAR_MIN else 0
     free = sum(1 for r in rows if r["state"] == "free")
-    outside = sum(1 for r in rows if r["state"] == "outside")
+    outside = sum(1 for r in rows if r["state"] == vocab.OUTSIDE_SLURM)
     tally = [(f"{nodes} node{'s' * (nodes != 1)}", "sub"), (f"{len(rows)} {model['gres']}s", "sub"),
              (f"{free} free", "ok" if free else "faint")]  # fmt: skip
     if outside:
-        tally.append((f"{outside} used outside Slurm", "warn"))
+        tally.append((f"{outside} {vocab.OUTSIDE_SLURM}", "warn"))
     if live:
         busy = [
             r["live"]["busy"]
             for r in rows
-            if r["state"] in ("used", "outside") and r["live"]["busy"] is not None
+            if r["state"] in ("used", vocab.OUTSIDE_SLURM) and r["live"]["busy"] is not None
         ]
         if busy:
             tally.append((f"in use {round(100 * sum(busy) / len(busy))}% busy", "sub"))
