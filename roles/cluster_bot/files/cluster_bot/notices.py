@@ -57,7 +57,7 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import cards, dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, dates, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (
     Error,
     Slack,
@@ -74,7 +74,7 @@ from cluster_tools.slack import (
 )
 from cluster_tools.slack import own as own_ids
 
-from . import remove, state
+from . import remove
 
 # Who the delete log names for a post this round deleted (cluster_bot.remove).
 ROUND = "the docs notices round"

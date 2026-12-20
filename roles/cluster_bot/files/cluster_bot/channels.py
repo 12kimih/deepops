@@ -30,7 +30,7 @@ import re
 
 from cluster_tools.slack import channels, own, own_user  # the cluster's library (PYTHONPATH)
 
-from . import state
+from cluster_tools import state
 
 MENTION = re.compile(r"\[\[#([a-z]+)\]\]")
 URL = re.compile(r"\[\[url:([a-z]+)\]\]")

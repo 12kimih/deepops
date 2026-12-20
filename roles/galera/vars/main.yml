@@ -7,7 +7,6 @@ _galera_provider: >-
 _galera_packages:
   Debian: [galera-4, mariadb-backup, socat]
   RedHat: [galera, mariadb-backup, socat]
-_galera_socket: "{{ '/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
 _galera_datadir: /var/lib/mysql
 _galera_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
 _galera_peers: "{{ galera_hosts | map('extract', hostvars, 'ansible_host') | list }}"

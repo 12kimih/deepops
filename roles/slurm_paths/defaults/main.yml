@@ -31,6 +31,9 @@ slurm_slurmctld_port: 6817
 slurm_slurmd_port: 6818
 # slurmdbd's port (slurmdbd.conf DbdPort, slurm.conf AccountingStoragePort).
 slurm_slurmdbd_port: 6819
+# The database server's socket on this host, by which root and the programs that keep
+# their state there (cluster_tools.state) reach it as their own accounts (unix_socket).
+slurm_db_socket: "{{ '/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
 # Where roles/nhc installs the node health check, for the role and for whatever runs it.
 nhc_install_dir: /usr
 nhc_program: "{{ nhc_install_dir }}/sbin/nhc"

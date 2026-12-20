@@ -16,7 +16,9 @@ An empty fact is left out. Nothing here names a host, port or address: a test ho
 
 import sys
 
-from . import commands, state
+from cluster_tools import state
+
+from . import commands
 
 
 def connect_text(connect, login="<아이디>"):

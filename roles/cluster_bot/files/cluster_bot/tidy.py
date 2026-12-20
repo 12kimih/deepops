@@ -42,7 +42,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import cards, dates, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, dates, emoji, rich, state  # the cluster's library (PYTHONPATH)
 from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     key_of,
@@ -60,7 +60,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
 
 from cluster_tools import alert_notices as alerts  # the cluster's library (PYTHONPATH)
 
-from . import notices, remove, state
+from . import notices, remove
 
 DELETE, BY_HAND, LEFT = "delete", "by hand", "left"
 

@@ -29,7 +29,8 @@ sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from ansible_yaml import load, render  # noqa: E402
-from cluster_bot import app, data, rounds, state  # noqa: E402
+from cluster_bot import app, data, rounds  # noqa: E402
+from cluster_tools import state  # noqa: E402
 from cluster_tools import prom, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 

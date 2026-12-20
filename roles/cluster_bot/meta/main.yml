@@ -10,7 +10,7 @@ dependencies:
   - role: network_defaults  # cluster addresses
   - role: people_defaults  # people (members, admins)
   - role: shared_space_defaults  # shared_projects, the shared space's root, shared_space_data_cleanup
-  - role: slurm_paths  # slurm_accounting_file (the teams a new person picks)
+  - role: slurm_paths  # slurm_accounting_file (the teams a new person picks), is_db_host, slurm_db_socket (its state)
   - role: scratch_space_defaults  # the scratch space's root and stale period (project places)
   - role: directory_defaults  # directory_groups (GIDs a new project avoids)
   - role: cluster_info_defaults  # cluster_info (login host, SSH port, guide)

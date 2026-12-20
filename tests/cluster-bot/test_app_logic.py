@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROLE / "files"))
 sys.path.insert(0, str(ROLE.parent / "cluster_tools_lib/files"))
 sys.path.insert(0, str(ROLE.parents[1] / "tests/lib"))
 from cluster_tools import rich  # noqa: E402
-from cluster_bot import accounts, accounts_blocks, app, reminders, state  # noqa: E402
+from cluster_bot import accounts, accounts_blocks, app, reminders  # noqa: E402
+from cluster_tools import state  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 
 DAY = 86400

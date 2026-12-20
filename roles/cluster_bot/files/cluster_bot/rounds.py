@@ -42,14 +42,14 @@ import signal
 import sys
 import time
 
-from cluster_tools import config, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import config, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.files import count_in_textfile
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
 from cluster_tools.prom import key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
-from . import bans, data_blocks, state
+from . import bans, data_blocks
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature
 from .data import SERVICE as SHARED_DATA
@@ -91,6 +91,12 @@ def load(path):
         if not isinstance(cfg.get(name), kind):
             raise config.ConfigError(f"{path}: {name} is missing or not a {kind.__name__}")
     notice_channel(cfg.get("notify_medium", SLACK), "notify_medium", path)  # read by tells()
+    # Where the state documents live: the database the failover hosts share, once the role
+    # names one (cluster_tools.state).
+    try:
+        state.configure(cfg.get("state"))
+    except state.StateError as e:
+        raise config.ConfigError(f"{path}: state: {e}") from None
     try:
         with open(cfg["bot_token_file"]) as f:
             cfg["bot_token"] = f.read().strip()

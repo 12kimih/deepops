@@ -66,6 +66,21 @@ _cluster_bot_services:
     playbook: playbooks/slurm-cluster/shared-space.yml
 _cluster_bot_reaches: "{{ _cluster_bot_services | map(attribute='hosts') | flatten | unique }}"
 _cluster_bot_addresses: "{{ hostvars | cluster_addresses(_cluster_bot_reaches, cluster_networks) }}"
+# The bot's state documents (cluster_tools.state): in its database where its host holds
+# one (cluster_bot_database), else files in its home.
+_cluster_bot_docs:
+  projects_seen: "{{ _cluster_bot_home }}/projects-seen.json"
+  pending: "{{ _cluster_bot_home }}/requests-pending.json"
+  reminders: "{{ _cluster_bot_home }}/reminders-sent.json"
+  welcomed: "{{ _cluster_bot_home }}/accounts-welcomed.json"
+  notices_seen: "{{ _cluster_bot_home }}/notices-posted.json"
+  notices_pinned: "{{ _cluster_bot_home }}/notices-pinned.json"
+  guides: "{{ _cluster_bot_home }}/channel-guides.json"
+  bans_seen: "{{ _cluster_bot_home }}/bans-seen.json"
+  data_seen: "{{ _cluster_bot_home }}/data-seen.json"
+_cluster_bot_state: >-
+  {{ {'database': cluster_bot_database, 'socket': slurm_db_socket, 'documents': _cluster_bot_docs.values() | list}
+     if is_db_host | bool else {} }}
 # The collaboration folders as deployed (the Home tab, and whom to tell of a change),
 # where they go, and what a new project's GIDs avoid.
 _cluster_bot_projects:
@@ -74,7 +89,7 @@ _cluster_bot_projects:
   places: {home: "{{ shared_space_root }}", scratch: "{{ scratch_space_root }}", scratch_stale_days: "{{ scratch_space_stale_days | int }}",
           scratch_kept: "{{ scratch_space_projects_kept | bool }}"}
   gid_min: "{{ shared_projects_gid_min | int }}"
-  seen: "{{ _cluster_bot_home }}/projects-seen.json"
+  seen: "{{ _cluster_bot_docs.projects_seen }}"
 _cluster_bot_cfg:
   bot_token_file: "{{ _cluster_bot_tokens.bot }}"
   app_token_file: "{{ _cluster_bot_tokens.app }}"
@@ -95,9 +110,9 @@ _cluster_bot_cfg:
   # The administrators the bot can reach: one without a Slack member (a shared admin
   # login) approves nothing in Slack, and is left out here, not looked up.
   admins: "{{ cluster_bot_admins | select('in', cluster_bot_members) | map('extract', cluster_bot_members) | list }}"
-  pending: "{{ _cluster_bot_home }}/requests-pending.json"
-  reminders: "{{ _cluster_bot_home }}/reminders-sent.json"
-  welcomed: "{{ _cluster_bot_home }}/accounts-welcomed.json"
+  pending: "{{ _cluster_bot_docs.pending }}"
+  reminders: "{{ _cluster_bot_docs.reminders }}"
+  welcomed: "{{ _cluster_bot_docs.welcomed }}"
   # Whether the bot tells a person anything of its own accord (cluster_person_notices,
   # roles/deploy_defaults): none sends no welcome, reminder, project or shared data DM.
   notify_medium: "{{ 'slack' if cluster_person_notices | bool else 'none' }}"
@@ -117,8 +132,8 @@ _cluster_bot_cfg:
     url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/notices.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
     channel: "{{ slack_channel_targets.announce }}"
     mention: "{{ slack_announce_mention }}"
-    seen: "{{ _cluster_bot_home }}/notices-posted.json"
-    pinned: "{{ _cluster_bot_home }}/notices-pinned.json"
+    seen: "{{ _cluster_bot_docs.notices_seen }}"
+    pinned: "{{ _cluster_bot_docs.notices_pinned }}"
   # The owner's tidy of these channels (cluster_bot.tidy, `cluster-bot tidy`): who
   # posted what, and the messages no round of today's code manages: the bot's deleted,
   # an integration's listed to delete by hand (Slack lets only an admin), named as known.
@@ -132,9 +147,10 @@ _cluster_bot_cfg:
     url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/channels.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
     channels: "{{ slack_channels }}"
     ids: "{{ slack_channel_ids }}"
-    state: "{{ _cluster_bot_home }}/channel-guides.json"
+    state: "{{ _cluster_bot_docs.guides }}"
   connect: "{{ cluster_bot_connect }}"
   prefs_file: "{{ cluster_bot_prefs_file }}"
+  state: "{{ _cluster_bot_state }}"
   github:
     repo: "{{ cluster_bot_github_repo }}"
     base: "{{ cluster_bot_github_base }}"
@@ -157,7 +173,7 @@ _cluster_bot_cfg:
     known_hosts: "{{ _cluster_bot_known_hosts }}"
   bans:
     hosts: "{{ dict(_cluster_bot_ban_hosts | zip(_cluster_bot_ban_hosts | map('extract', _cluster_bot_addresses))) }}"
-    seen: "{{ _cluster_bot_home }}/bans-seen.json"
+    seen: "{{ _cluster_bot_docs.bans_seen }}"
   leave:
     remind_days: "{{ cluster_bot_leave_remind_days }}"
     leaving: "{{ people | people_leaving(people_leave_grace_days) }}"
@@ -176,7 +192,7 @@ _cluster_bot_cfg:
     grace_days: "{{ shared_space_data_grace_days | int }}"
     # Whether a removal waits for a notice that reached its requester.
     requires_notice: "{{ cluster_removal_requires_notice | bool }}"
-    seen: "{{ _cluster_bot_home }}/data-seen.json"
+    seen: "{{ _cluster_bot_docs.data_seen }}"
 
 # What this component installs, for its record (roles/component_record). The bot's state
 # files and key in its home stay (data).

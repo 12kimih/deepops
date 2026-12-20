@@ -17,7 +17,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 
-from . import state
+from cluster_tools import state
 
 
 class Refused(Exception):

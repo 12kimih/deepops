@@ -152,7 +152,7 @@ def notify_deployed(projects, seen_path, root, slack_of, dms, notice, log=None):
     every hour: cluster_bot.app)."""
     import copy
 
-    from . import state
+    from cluster_tools import state
 
     log = log or (lambda line: print(f"cluster-bot: project notices: {line}", file=sys.stderr))
     seen = state.read(seen_path, None)

@@ -563,7 +563,8 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 | `/etc/cluster-bot/bot.token`, `app.token` | The tokens, read by the bot alone; never on a command line |
 | `/etc/cluster-bot/github-app.pem` | The GitHub App's private key, read by the bot alone |
 | `/etc/cluster-bot/known_hosts` | The host keys of the hosts it reaches, read from each host |
-| `/var/lib/cluster-bot/` | Its SSH key and state: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
+| `/var/lib/cluster-bot/` | Its SSH key, and its state where its host holds no database server: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
+| Database `cluster_bot` | Its state where its host holds the cluster's database server (`is_db_host`): the same documents, a row each in `documents`, reached as the bot's account (unix_socket); the files there are moved in once. With the database on every failover host (`roles/galera`), the host that takes the bot over takes its state too |
 | `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*` | The rounds that act on other hosts, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |
 | `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only, and each other client's (`cluster_bot_access_clients`) for its services alone |

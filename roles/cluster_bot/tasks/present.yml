@@ -148,6 +148,39 @@
       {{ _cluster_bot_addresses[key.item] }} {{ (key.content | b64decode).split()[:2] | join(' ') }}
       {% endfor %}
 
+# Its state in the database of this host's server (cluster_tools.state), the bot's own:
+# it reaches it as its account (unix_socket), no password anywhere. Made here, on the bot
+# host; where the server is one of a Galera cluster the others have it as well.
+- name: Keep the bot's state in the database
+  when: _cluster_bot_state | length > 0
+  block:
+    - name: Create the bot's database
+      ansible.mariadb.mariadb_db:
+        name: "{{ cluster_bot_database }}"
+        state: present
+        login_user: root
+        login_unix_socket: "{{ slurm_db_socket }}"
+
+    - name: Create the table of the bot's state documents
+      ansible.mariadb.mariadb_query:
+        login_user: root
+        login_unix_socket: "{{ slurm_db_socket }}"
+        login_db: "{{ cluster_bot_database }}"
+        query: >-
+          CREATE TABLE IF NOT EXISTS documents (name VARCHAR(191) NOT NULL PRIMARY KEY,
+          doc LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      changed_when: false  # IF NOT EXISTS: a table there already stays as it is
+
+    - name: Let the bot's account into its database
+      ansible.mariadb.mariadb_user:
+        name: "{{ cluster_bot_user }}"
+        host: localhost
+        plugin: unix_socket
+        priv: "{{ cluster_bot_database }}.*:SELECT,INSERT,UPDATE,DELETE"
+        state: present
+        login_user: root
+        login_unix_socket: "{{ slurm_db_socket }}"
+
 - name: Write the bot's configuration
   ansible.builtin.copy:
     dest: "{{ _cluster_bot_config }}"

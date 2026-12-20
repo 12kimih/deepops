@@ -1,6 +1,6 @@
 ---
 # The program, its unit, configuration and tokens go; the bot's account, its key and its
-# state (held requests, reminders sent) stay in its home (data).
+# state (held requests, reminders sent: in its database, or its home) stay (data).
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

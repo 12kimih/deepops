@@ -43,7 +43,7 @@ import traceback
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import config, dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import config, dates, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
 from cluster_tools.slack import Error as SlackError
@@ -58,7 +58,6 @@ from . import (
     onboarding,
     projects_blocks,
     reminders,
-    state,
     unanswered,
 )
 from . import blocks as shared
@@ -121,6 +120,12 @@ def load(path):
         if not isinstance(cfg.get(key), kind):
             raise config.ConfigError(f"{path}: {key} is missing or not a {kind.__name__}")
     notice_channel(cfg.get("notify_medium", SLACK), "notify_medium", path)  # checked here, read by tells()
+    # Where the state documents live: the database the failover hosts share, once the role
+    # names one (cluster_tools.state).
+    try:
+        state.configure(cfg.get("state"))
+    except state.StateError as e:
+        raise config.ConfigError(f"{path}: state: {e}") from None
     for name in ("bot", "app"):
         try:
             cfg[f"{name}_token"] = Path(cfg[f"{name}_token_file"]).read_text().strip()

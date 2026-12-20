@@ -24,7 +24,9 @@ import time
 from cluster_tools.bans import BLOCKLIST  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import Error, append, keep  # the cluster's library (PYTHONPATH)
 
-from . import bans_blocks, state
+from cluster_tools import state
+
+from . import bans_blocks
 from .requests import Failed, Feature, Refused
 
 # Each banning host's service for the bot (roles/fail2ban offers it by this name).

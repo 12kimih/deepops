@@ -315,7 +315,7 @@ _slurm_db_server: >-
 # Where the distribution's server reads its drop-ins, last in name order.
 _slurm_db_dropin: >-
   {{ '/etc/mysql/mariadb.conf.d/zz-deepops-slurm.cnf' if ansible_facts.os_family == 'Debian' else '/etc/my.cnf.d/zz-deepops-slurm.cnf' }}
-_slurm_db_socket: "{{ '/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
+_slurm_db_socket: "{{ slurm_db_socket }}"
 # The account lines node access appends to /etc/pam.d/sshd (tasks/node-access.yml): the
 # operators' list first, sufficient, then pam_slurm_adopt, required where node access is
 # restricted, refusing on its own failures (pam_slurm_adopt.html: deny "in production").

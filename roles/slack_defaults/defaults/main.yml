@@ -113,3 +113,7 @@ cluster_bot_key: "{{ system_accounts[cluster_bot_user].home }}/.ssh/id_ed25519"
 # by the bot and read by the notifiers on the same host (roles/job_notice), so its
 # directory is readable by all.
 cluster_bot_prefs_file: /var/lib/cluster-bot-prefs/prefs.json
+# The database the bot keeps its state documents in where its host holds the cluster's
+# database server (roles/slurm is_db_host; cluster_tools.state), so the next failover
+# host, holding a copy of it (roles/galera), takes the bot over with its state.
+cluster_bot_database: cluster_bot

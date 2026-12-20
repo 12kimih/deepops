@@ -8,7 +8,7 @@ The file is world-readable (it holds logins, nothing secret) so a tool running a
 another user (job notices run as SlurmUser) reads it; it is replaced atomically.
 """
 
-from . import state
+from cluster_tools import state
 
 
 class Prefs:
