@@ -153,3 +153,28 @@
       ansible.builtin.set_fact:
         package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union(package_repos_release.repos) }}"
       when: ansible_check_mode and package_repos_release_install is changed
+
+# A repository of the package that the site reads from its mirror (package_mirror_reads)
+# reads the snapshot in the package's own file, its other options kept (an exclude, the
+# key); one that left the map reads the file's source again. The edits are claimed, so
+# the hand-change report knows them as deepops'.
+- name: Point the package's repositories at the site's mirror, or back
+  dnf_repo_mirror:
+    repo: "{{ item }}"
+    baseurl: "{{ package_mirror_read[item] | default('') }}"
+  loop: "{{ package_repos_release.repos }}"
+  register: package_repos_release_mirror
+  when: package_repos_release.state | default('present') == 'present'
+
+- name: Record the edits for the mirror
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+  vars:
+    component_record_name: "package_mirror_read:{{ package_repos_release.name }}"
+    component_record_items: >-
+      {{ package_repos_release_mirror.results | default([])
+         | selectattr('found', 'defined') | selectattr('found')
+         | selectattr('item', 'in', package_mirror_read)
+         | map(attribute='path') | unique | map('regex_replace', '^', 'edit:') | list }}
+  when: package_repos_release.state | default('present') == 'present'

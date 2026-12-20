@@ -11,7 +11,7 @@
 package_mirror_state: present
 
 # The mirror's directory is package_mirror_root (roles/deploy_defaults, the component's
-# switch).
+# switch, with what the hosts read of it).
 
 # The repositories fetched, each {name, url, gpgkey, newest_only}: name, the directory
 # under the snapshot (letters, digits, . _ -); url, the repository's base URL upstream

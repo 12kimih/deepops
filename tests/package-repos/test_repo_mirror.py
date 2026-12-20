@@ -1,0 +1,62 @@
+"""roles/package_repos library/dnf_repo_mirror: a release package's .repo file reads the
+site's mirror in one section, every other line kept, and reads its own source again."""
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
+
+mirror = in_tree.load("roles/package_repos/library/dnf_repo_mirror.py")
+
+EPEL = """[epel]
+name=Extra Packages for Enterprise Linux $releasever - $basearch
+#baseurl=https://download.example/pub/epel/$releasever/Everything/$basearch/
+metalink=https://mirrors.fedoraproject.org/metalink?repo=epel-$releasever&arch=$basearch
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-$releasever
+gpgcheck=1
+
+[epel-debuginfo]
+metalink=https://mirrors.fedoraproject.org/metalink?repo=epel-debug-$releasever&arch=$basearch
+enabled=0
+"""
+URL = "file:///sw/repos/latest/epel-9/"
+
+
+class RepoMirror(unittest.TestCase):
+    def test_a_section_reads_the_mirror_and_back(self):
+        there = mirror.apply(EPEL, "epel", URL)
+        section = there.split("[epel-debuginfo]")[0]
+        self.assertIn(f"baseurl={URL}\n", section)
+        self.assertIn(
+            "#deepops-mirror: metalink=https://mirrors.fedoraproject.org/metalink?repo=epel-$releasever",
+            section,
+        )
+        self.assertNotIn("\nmetalink=", section)
+        self.assertIn("gpgcheck=1", section)
+        # Only that section: the next keeps its own source.
+        self.assertIn("[epel-debuginfo]\nmetalink=", there)
+        self.assertEqual(mirror.apply(there, "epel", URL), there, "a rerun changes nothing")
+        moved = mirror.apply(there, "epel", "file:///sw/repos/snapshots/2026-12-21/epel-9/")
+        self.assertEqual(moved.count("baseurl=file://"), 1)
+        self.assertEqual(mirror.apply(there, "epel", ""), EPEL, "back to the file's own source")
+        self.assertEqual(mirror.apply(EPEL, "epel", ""), EPEL, "a section never changed stays")
+
+    def test_a_baseurl_of_its_own_is_kept_and_put_back(self):
+        ohpc = "[OpenHPC]\nbaseurl=http://repos.example/OpenHPC/3/EL_9\nexclude=slurm*\n"
+        there = mirror.apply(ohpc, "OpenHPC", URL)
+        self.assertEqual(
+            there,
+            f"[OpenHPC]\n#deepops-mirror: baseurl=http://repos.example/OpenHPC/3/EL_9\nbaseurl={URL}\nexclude=slurm*\n",
+        )
+        self.assertEqual(mirror.apply(there, "OpenHPC", ""), ohpc)
+
+    def test_a_repository_no_file_defines_changes_nothing(self):
+        self.assertEqual(mirror.apply(EPEL, "crb", URL), EPEL)
+
+
+if __name__ == "__main__":
+    unittest.main()

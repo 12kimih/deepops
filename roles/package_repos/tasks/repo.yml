@@ -10,7 +10,9 @@
 #         name: example-tools           # file names: <name>.sources, keyrings/<name>.asc|.gpg
 #         uris: https://apt.example.com/tools             # (dnf: the baseurl, or a list
 #                                       # of them, tried in order; dnf's $basearch and
-#                                       # $releasever expand there)
+#                                       # $releasever expand there; a name the site reads
+#                                       # from its mirror reads the mirror's instead,
+#                                       # package_mirror_reads)
 #         suites: [noble]               # Debian; default: this release's codename ("./": flat)
 #         components: [main]            # Debian; omit for a flat repository
 #         architectures: [amd64]        # Debian; default: this host's (dpkg); [] omits it
@@ -280,7 +282,7 @@
           ansible.builtin.yum_repository:
             name: "{{ package_repos_r.name }}"
             description: "{{ package_repos_r.name }}"
-            baseurl: "{{ package_repos_r.uris }}"
+            baseurl: "{{ [package_mirror_read[package_repos_r.name]] if package_repos_r.name in package_mirror_read else package_repos_r.uris }}"
             gpgcheck: "{{ 'packages' in _signed }}"
             repo_gpgcheck: "{{ 'metadata' in _signed }}"
             gpgkey: "file://{{ package_repos_rpm_key }}"

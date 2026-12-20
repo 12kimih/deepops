@@ -40,12 +40,15 @@ _warewulf_image_chroot: "{{ role_path }}/files/image-chroot"
 # What the image play mounts in the image's root: the site's warewulf_image_mounts, the
 # kernel settings read-only (they are the server's: image plays had raised seven of them
 # there), and with Slurm the server's Slurm package repository read-only, which the
-# image's .repo file names (roles/slurm) and no node image holds.
+# image's .repo file names (roles/slurm) and no node image holds, and the site's package
+# mirror read-only where the hosts read it (package_mirror_reads), as the nodes do.
 _warewulf_image_mounts: >-
   {{ warewulf_image_mounts
      + [{'fstype': 'none', 'src': '/proc/sys', 'dest': '/proc/sys', 'opts': 'bind,ro'}]
      + ([{'fstype': 'none', 'src': slurm_repo_dir, 'dest': slurm_repo_dir, 'opts': 'bind,ro'}]
-        if warewulf_slurm | bool else []) }}
+        if warewulf_slurm | bool else [])
+     + ([{'fstype': 'none', 'src': package_mirror_root, 'dest': package_mirror_root, 'opts': 'bind,ro'}]
+        if package_mirror_read | length > 0 else []) }}
 # The root a node runs from (nodes.conf root): a tmpfs wwinit copies the image into before
 # it switches to it. The packaged default, the initramfs itself (a ramfs), cannot hold a
 # container: "Container runtimes such as Podman require filesystem features ... that are

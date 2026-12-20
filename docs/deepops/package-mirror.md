@@ -69,6 +69,30 @@ The run writes `package_mirror_repo_synced{repo}`, `package_mirror_repo_packages
 `package_mirror_repo_sync_seconds{repo}`, `package_mirror_snapshots` and
 `package_mirror_latest_timestamp_seconds` to node_exporter's textfile directory.
 
+## Reading a snapshot
+
+```yaml
+# config/group_vars/all.yml
+package_mirror_snapshot: latest        # or a date, YYYY-MM-DD, kept in package_mirror_pinned
+package_mirror_reads:                  # {repository id on the host: mirror repository}
+  epel: epel-9
+  docker: docker-rocky-9
+```
+
+Each host reads the snapshot in place (`file://<root>/latest/<name>/`), from its own mount
+of the storage (`package_mirror_read`, `roles/deploy_defaults`). A repository a
+role writes (`roles/package_repos`, tasks_from repo: Docker's, nginx's) names the mirror
+in its file. One a release package shipped (`epel-release`, `ohpc-release`) is edited in
+place, as its excludes are (`library/dnf_repo_mirror.py`): its baseurl, metalink and
+mirrorlist lines stay, commented after `#deepops-mirror:`, and the mirror's baseurl is
+added; the edit is claimed (`package_mirror_read:<package>`), and a repository that leaves
+`package_mirror_reads` reads its own source again. A node image reads it the same way:
+its build mounts the root read-only (`roles/warewulf`, `_warewulf_image_mounts`).
+
+With `latest`, every host reads the same snapshot until the next fetch, so the nightly
+updates of a day agree; a date holds them there until it is moved, the way
+`os_updates_rocky_minor` holds Rocky Linux to a vault tree.
+
 ## Removing it
 
 `package_mirror_root: ""` (or the host out of `[package-mirror]`) removes the timer, the

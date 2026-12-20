@@ -933,3 +933,7 @@ etcd_deployment_type: kubeadm
 #package_mirror_throttle: 8M
 #package_mirror_keep: 14
 #package_mirror_pinned: []
+# Which snapshot the hosts read (latest or YYYY-MM-DD), and which of their repositories
+# read it: {repository id: the mirror's repository name}.
+#package_mirror_snapshot: latest
+#package_mirror_reads: {}

@@ -20,6 +20,18 @@ cluster_mail_smtp:
   user: "{{ cluster_mail_smtp_user }}"
   password: "{{ cluster_mail_smtp_password }}"
 
+# {repository id: the base URL it reads in the site's package mirror}, from the settings
+# (package_mirror_reads): empty without a mirror. Each reader reads the snapshot's
+# directory in place (file://), from its own mount of the storage.
+package_mirror_read: >-
+  {{ dict(package_mirror_reads | dict2items | map(attribute='key')
+          | zip(package_mirror_reads | dict2items | map(attribute='value')
+                | map('regex_replace', '^', _package_mirror_base ~ '/') | map('regex_replace', '$', '/')))
+     if package_mirror_root | length > 0 else {} }}
+_package_mirror_base: >-
+  file://{{ package_mirror_root | regex_replace('/+$', '') }}/{{
+  'latest' if package_mirror_snapshot == 'latest' else 'snapshots/' ~ package_mirror_snapshot }}
+
 # The components a deploy converges, each with the switches and groups that make it
 # present (docs/deepops/component-state.md, plugins/filter/components.py). Structure,
 # not settings: sites turn the switches in roles/deploy_defaults/defaults/main.yml.

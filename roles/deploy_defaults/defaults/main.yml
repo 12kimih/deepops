@@ -16,6 +16,14 @@ nvidia_driver_force_install: false
 # repositories in this directory, on storage its readers mount (a parallel file
 # system's), fetched by the host of [package-mirror]. "" (the default): no mirror.
 package_mirror_root: ""
+# The snapshot the hosts read: latest (the newest whole one, so the hosts follow each
+# day's fetch, all on the same one between fetches) or a date, YYYY-MM-DD (held there
+# until it is moved: keep it in package_mirror_pinned).
+package_mirror_snapshot: latest
+# The repositories the hosts read from the mirror (RHEL family): {repository id on the
+# host: the mirror's repository name (package_mirror_repos)}, e.g. {epel: epel-9}.
+# docs/deepops/package-mirror.md, Reading a snapshot.
+package_mirror_reads: {}
 
 # Slurm deploy (playbooks/slurm-cluster.yml)
 slurm_configure_etc_hosts: true
