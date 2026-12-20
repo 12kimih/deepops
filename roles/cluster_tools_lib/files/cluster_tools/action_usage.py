@@ -72,7 +72,9 @@ def text(user, window, got, theme, now, brief):
     if not got:
         if brief:
             return ""
-        return theme.note([(f"no rule acted on {user} in the last {days} days", "text")], indent=0) + "\n"
+        said = (f"no rule acted on {user} in the last {days} days" if window
+                else "no record of what the rules did is kept on this cluster yet (its usage report keeps it)")  # fmt: skip
+        return theme.note([(said, "text")], indent=0) + "\n"
     grid = Grid(theme, ["RULE", "TIMES", "LAST", "CHECK"], align=["l", "r", "l", "l"], wrap=[0])
     for rule, n, last in got:
         title, check = described(rule)

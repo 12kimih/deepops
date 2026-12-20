@@ -163,6 +163,11 @@ class UsageActionsTests(unittest.TestCase):
         self.assertEqual(self.run_brief(FakeProm(7 * DAY, {}, {}, fail=True)), (0, ""))
         self.assertEqual(self.run_brief(None), (0, ""))
 
+    def test_where_nothing_is_kept_it_says_so_and_names_no_window(self):
+        theme = mock.Mock(note=lambda pieces, indent=0: "".join(t for t, _ in pieces))
+        self.assertIn("no record", action_usage.text("kim", 0, [], theme, NOW, brief=False))
+        self.assertIn("last 7 days", action_usage.text("kim", 7 * DAY, [], theme, NOW, brief=False))
+
     def test_a_login_prints_each_rule_that_acted(self):
         with mock.patch("time.time", return_value=NOW):
             status, text = self.run_brief(FakeProm(7 * DAY, {"gpu-idle": 2}, {"gpu-idle": NOW - 60}))
