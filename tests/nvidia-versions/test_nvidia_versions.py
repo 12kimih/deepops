@@ -94,6 +94,16 @@ class DriverLeftovers(unittest.TestCase):
             self.leftovers(full, headless=True), {"before": [], "after": ["nvidia-driver-580-server-open"]}
         )
 
+    def test_a_kernel_abi_is_no_branch(self):
+        # linux-signatures-nvidia-<kernel> signs every branch's modules for that kernel.
+        kernel = [
+            "linux-signatures-nvidia-6.8.0-155-generic",
+            "linux-objects-nvidia-580-server-open-6.8.0-155-generic",
+        ]
+        self.assertEqual(self.leftovers(self.HEADLESS + kernel, headless=True), {"before": [], "after": []})
+        old = ["linux-modules-nvidia-570-server-open-6.8.0-155-generic"]
+        self.assertEqual(self.leftovers(old, headless=True)["before"], old)
+
     def test_another_architecture_goes_before(self):
         # A desktop driver's i386 libraries: libnvidia-egl-wayland1 is Multi-Arch: same,
         # so the i386 copy holds the amd64 one the full driver needs to its version.
