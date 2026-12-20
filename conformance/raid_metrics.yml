@@ -58,12 +58,13 @@ upstreams:
         finding: "cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes"
         until: 2027-01-05
       - id: last-run-date
-        text: The role says the controller keeps no date of its last patrol read or consistency check.
-        source: https://docs.broadcom.com/doc/12352476
+        text: >-
+          The controller keeps no date of its last patrol read or consistency check: show
+          patrolread answers its mode, delay, "PR iterations completed", "PR Next Start time"
+          and current state, show cc its mode, delay, state and "CC Number of iterations".
+        source: "observed: storcli64-compatible PERCCLI 007.2313 (Broadcom's build for Dell), /c0 show patrolread, show cc, show prrate, show ccrate, show bgirate, show rebuildrate, /c0/vall show cc and show bgi, J, controller firmware 5.260, Rocky Linux 9.7, 2026-12-21"
         code: [roles/raid_metrics/vars/main.yml#_raid_metrics_state_file]
-        verdict: open
-        finding: "cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4)"
-        until: 2027-01-05
+        verdict: conforms
       - id: current-manual
         text: The commands other than the background checks' are checked against the 2013 manual only.
         source: https://docs.broadcom.com/doc/12352476
@@ -84,8 +85,8 @@ upstreams:
         code: [roles/cluster_tools_lib/files/cluster_tools/raid_policy.py#one_check]
       - id: iterations-row
         kind: other
-        text: show patrolread names its count "PR iterations completed" (the guide's prose; the row itself was not captured).
-        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        text: show patrolread names its count "PR iterations completed", and show cc its "CC Number of iterations"; the rates' rows are "Patrol Read Rate", "CC Rate", "BGI Rate" and "Rebuildrate", each a percent ("30%").
+        source: "observed: storcli64-compatible PERCCLI 007.2313 (Broadcom's build for Dell), /c0 show patrolread, show cc, show prrate, show ccrate, show bgirate, show rebuildrate, /c0/vall show cc and show bgi, J, controller firmware 5.260, Rocky Linux 9.7, 2026-12-21"
         code: ["roles/cluster_tools_lib/files/cluster_tools/raid_metrics.py#PR iterations completed"]
       - id: cli-path
         kind: path

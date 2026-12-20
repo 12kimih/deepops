@@ -128,9 +128,9 @@ class Run(unittest.TestCase):
 class Checks(unittest.TestCase):
     """The patrol read's and the consistency check's schedules and rates, declared per
     controller; nothing asked of them while undeclared. The answers of `show patrolread`,
-    `show cc`, `show prrate` and `show ccrate` below are UNVERIFIED: the rows' names come
-    from Broadcom's StorCLI guide and the earlier captured `show patrolread` (state only);
-    replace them with the owner's `storcli /c0 show patrolread J` (cc, prrate, ccrate)."""
+    `show cc`, `show prrate` and `show ccrate` below hold the rows of captured answers
+    (PERCCLI 007.2313, Broadcom's storcli built for Dell, 2026-12-21: each row's name and
+    the form of its value), with the values each test needs."""
 
     PATROL = ok(
         {
@@ -145,7 +145,7 @@ class Checks(unittest.TestCase):
         {
             "Controller Properties": [
                 {"Ctrl_Prop": "CC Operation Mode", "Value": "Concurrent"},
-                {"Ctrl_Prop": "CC Execution Delay", "Value": "168"},
+                {"Ctrl_Prop": "CC Execution Delay", "Value": "168 hours"},
             ]
         }
     )

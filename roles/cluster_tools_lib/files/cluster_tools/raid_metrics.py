@@ -79,9 +79,9 @@ A field storcli does not report is left out, never guessed: the alerts (roles/pr
 rules raid-metrics.yml) read what is there. The rates and the per-VD operations are read
 from their documented commands (Broadcom's StorCLI 12Gb/s MegaRAID Tri-Mode guide names
 `show prrate`, `show ccrate` and the rows "PR Mode", "PR Execution Delay", "CC Current
-State") in the answer's shape the other `show` commands have; no captured answer of
-them exists yet (storcli needs root), so a part answered without what is read is
-raid_metrics_part_unread 1 and a line on stderr, never a value made up. The file is written atomically. Python 3.9
+State"), in the shape captured answers have (tests/raid-metrics); a part answered
+without what is read is raid_metrics_part_unread 1 and a line on stderr, never a value
+made up. The file is written atomically. Python 3.9
 or newer, standard library only.
 """
 
@@ -113,11 +113,12 @@ CHECKS = (
      {"mode": "CC Operation Mode", "completed": "CC Number of iterations", "next": "CC Next Starttime",
       "active": "CC Current State", "delay": "CC Execution Delay"}),
 )  # fmt: skip
-# The background tasks' rates: storcli's `show` word and the series' name. UNVERIFIED
-# against a real answer (tests/raid-metrics: fixtures marked so).
+# The background tasks' rates: storcli's `show` word and the series' name (each answers
+# one Controller Properties row, "Patrol Read Rate" "30%": tests/raid-metrics).
 RATES = (("prrate", "patrol_read"), ("ccrate", "consistency_check"), ("bgirate", "background_init"),
          ("rebuildrate", "rebuild"))  # fmt: skip
-# The per-VD operations: `/cN/vall show WORD` and the operation label. UNVERIFIED likewise.
+# The per-VD operations: `/cN/vall show WORD` and the operation label (each answers a
+# "VD Operation Status" row per VD: tests/raid-metrics).
 VD_OPERATIONS = (("cc", "consistency_check"), ("bgi", "background_init"))
 # The PD states that mean a drive is out of the array (storcli's legend).
 FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}

@@ -158,10 +158,10 @@ class Collect(unittest.TestCase):
             k("raid_patrol_read_last_success_timestamp_seconds", controller="0"), v, "no state file"
         )
 
-    # UNVERIFIED shapes: no answer of `show prrate`, `show ccrate`, `/vall show cc` or
-    # `/vall show bgi` was captured (storcli needs root); these follow the shape of the
-    # captured `show` answers (Controller Properties rows; per-VD rows). Replace them with
-    # the owner's `storcli /c0 show prrate J` (ccrate, bgi, cc) when they come.
+    # Captured answers (PERCCLI 007.2313, Broadcom's storcli built for Dell, 2026-12-21):
+    # `show prrate` and `show ccrate` as they came, and `/vall show cc` with VD 238's row
+    # as captured. VD 239's running row is the captured row with a check in progress
+    # (none ran while captured): its status and percent are the guide's words.
     PRRATE = ok({"Controller Properties": [{"Ctrl_Prop": "Patrol Read Rate", "Value": "30%"}]})
     CCRATE = ok({"Controller Properties": [{"Ctrl_Prop": "CC Rate", "Value": "30%"}]})
     VALL_CC = ok({"VD Operation Status": [
