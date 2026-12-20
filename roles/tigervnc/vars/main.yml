@@ -23,4 +23,45 @@ tigervnc_session_gone: |
 # What this component installs, for its record (roles/component_record).
 tigervnc_items: >-
   {{ ['package:tigervncserver', 'edit:' ~ tigervnc_users_file, 'edit:' ~ tigervnc_options_file]
-     + tigervnc_units | map('regex_replace', '^', 'unit:') | list }}
+     + tigervnc_units | map('regex_replace', '^', 'unit:') | list
+     + (tigervnc_desktop_packages + tigervnc_desktop_apps | map(attribute='packages') | flatten
+        + (['snapd'] if tigervnc_desktop_snaps | length > 0 else []))
+       | map('regex_replace', '^', 'package:') | list
+     + tigervnc_desktop_apps | map(attribute='files', default={}) | map('dict2items') | flatten
+       | map(attribute='key') | map('regex_replace', '^', 'file:') | list
+     + _tigervnc_repo_files | map('regex_replace', '^', 'file:') | list }}
+# The files of the applications' repositories, as roles/package_repos names them (a key
+# is .asc armored, .gpg not).
+_tigervnc_repo_files: >-
+  {%- set out = [] -%}
+  {%- for app in tigervnc_desktop_apps -%}
+  {%-   set n = app.repo.name -%}
+  {%-   set _ = out.extend(['/etc/apt/sources.list.d/' ~ n ~ '.sources', '/etc/apt/keyrings/' ~ n ~ '.asc',
+                            '/etc/apt/keyrings/' ~ n ~ '.gpg', deepops_cache_dir ~ '/package-repos/' ~ n ~ '.key']
+                           + (['/etc/apt/preferences.d/' ~ n ~ '.pref'] if app.repo.pin is defined else [])) -%}
+  {%- endfor -%}
+  {{ out }}
+# The snaps a desktop's snaps need: each one's base and the default providers of its
+# content plugs (snap.yaml), to any depth, from what snapd has installed
+# (tasks/desktop.yml). The others go, applications and their bases alike (snapd's own
+# snap, of type core, os or snapd, stays).
+_tigervnc_snap_meta: "{{ tigervnc_snap_read.stdout | from_yaml | default({}, true) }}"
+tigervnc_snaps_needed: >-
+  {%- set meta = _tigervnc_snap_meta -%}
+  {%- set need = namespace(names=tigervnc_desktop_snaps | list) -%}
+  {%- for _ in range(4) -%}
+  {%-   for name in need.names if name in meta -%}
+  {%-     set more = [meta[name].base | default('')]
+                     + (meta[name].plugs | default({}) | dict2items | map(attribute='value')
+                        | select('mapping') | map(attribute='default-provider', default='') | list) -%}
+  {%-     set need.names = need.names + (more | map('regex_replace', ':.*$', '') | select | list) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ need.names | unique | sort }}
+tigervnc_snaps_unwanted: >-
+  {%- set out = {'app': [], 'base': []} -%}
+  {%- for name, meta in _tigervnc_snap_meta.items()
+        if (meta.type | default('app')) in out and name not in tigervnc_snaps_needed -%}
+  {%-   set _ = out[meta.type | default('app')].append(name) -%}
+  {%- endfor -%}
+  {{ {'app': out.app | sort, 'base': out.base | sort} }}

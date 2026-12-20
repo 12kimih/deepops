@@ -41,6 +41,9 @@
         allow_downgrade: true
       when: not (ansible_check_mode and download_fetch is changed)
 
+- name: Install the desktop
+  ansible.builtin.include_tasks: desktop.yml
+
 - name: Assign the displays
   ansible.builtin.template:
     src: vncserver.users.j2

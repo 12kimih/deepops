@@ -4,6 +4,18 @@
 - name: Close every desktop
   ansible.builtin.include_tasks: undeclared.yml
 
+# Their files and packages go with the record below.
+- name: Remove the applications' repositories
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: {name: "{{ tigervnc_app.repo.name }}", state: absent}
+  loop: "{{ tigervnc_desktop_apps }}"
+  loop_control:
+    loop_var: tigervnc_app
+    label: "{{ tigervnc_app.repo.name }}"
+
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

@@ -138,11 +138,11 @@ host_baseline_items: >-
 # container, and not a node Warewulf boots or the image of one.
 _host_baseline_boot_loader: "{{ not (deepops_containerized | bool or deepops_warewulf_booted | bool) }}"
 # The server sets a host keeps (host_baseline_server_sets, host_baseline_server_units):
-# the site's, and those what the host runs keeps: the VNC server where roles/tigervnc
-# serves desktops, cloud-init where roles/netplan does not write the network, a virtual
+# the site's, and those what the host runs keeps: the VNC server and the desktop it serves
+# where roles/tigervnc runs, cloud-init where roles/netplan does not write the network, a virtual
 # machine's guest tools on one.
 _host_baseline_server_sets_kept: >-
   {{ host_baseline_server_sets_kept
-     + (['vnc'] if deepops_components.tigervnc | default('absent') != 'absent' else [])
+     + (['vnc', 'desktop'] if deepops_components.tigervnc | default('absent') != 'absent' else [])
      + (['cloud'] if netplan_config | default({}) | length == 0 else [])
      + (['virtual_machine'] if ansible_facts.virtualization_role | default('') == 'guest' else []) }}

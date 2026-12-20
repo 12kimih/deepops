@@ -198,9 +198,10 @@ host_baseline_set_aside_dir: ""
 
 # What a server has no use for, by what it is for, removed from every Debian-family host
 # of every kind (the RHEL family names its packages otherwise: a site lists its own; every node a server, and 2026-12-13, every cluster alike): the
-# desktop a workstation image brings (its session, display manager, applications, the
+# desktop a workstation image brings (its session, applications, the
 # daemons GNOME needs: upower, udisks2, BlueZ, and snapd: Ubuntu's Firefox and
-# Thunderbird are snaps, and a server's only snap was LXD), systemd-oomd (it kills by
+# Thunderbird are snaps, and a server's only snap was LXD), its display manager (a
+# desktop served by VNC needs none: Xvnc is its own X server), systemd-oomd (it kills by
 # memory pressure what the host's own limits should judge), printing and scanning
 # (cups-browsed took printers from the network: CVE-2024-47176), a laptop's radios,
 # remote desktops installed by hand, mDNS discovery, and the crash and usage reporters of
@@ -214,7 +215,7 @@ host_baseline_set_aside_dir: ""
 # networkd-dispatcher (hook scripts on a link's state; it wrote thousands of warnings a
 # day), nmap, dpkg-repack, tasksel and anacron (2026-12-08).
 host_baseline_server_sets:
-  desktop: ['ubuntu-desktop*', 'ubuntu-session', 'gdm3', 'gnome-*', 'xfce4*', 'xubuntu-*', 'lightdm*',
+  desktop: ['ubuntu-desktop*', 'ubuntu-session', 'gnome-*', 'xfce4*', 'xubuntu-*',
     'xorg', 'xserver-xorg', 'xserver-xorg-input-*', 'xserver-xorg-video-all', 'xserver-xorg-video-amdgpu',
     'xserver-xorg-video-ati', 'xserver-xorg-video-fbdev', 'xserver-xorg-video-intel',
     'xserver-xorg-video-nouveau', 'xserver-xorg-video-qxl', 'xserver-xorg-video-radeon',
@@ -226,6 +227,7 @@ host_baseline_server_sets:
     'snapd-desktop-integration', 'gstreamer1.0-packagekit', 'ubuntu-advantage-desktop-daemon',
     'accountsservice', 'policykit-desktop-privileges', 'spice-vdagent', 'upower', 'udisks2', 'bluez*',
     'snapd']
+  display_manager: [gdm3, 'lightdm*']
   oom_killer: [systemd-oomd]
   printing: ['cups*', 'bluez-cups', 'printer-driver-*', 'foomatic-*', 'system-config-printer*', 'sane-utils',
     'sane-airscan', 'simple-scan', 'hplip*']
@@ -256,9 +258,9 @@ host_baseline_server_units:
   statistics: [sysstat.service, sysstat-collect.timer, sysstat-summary.timer]
   lxd: [lxd-installer.socket]
   desktop: [gpu-manager.service]
-# The sets a host keeps (a host serving a person's VNC desktop keeps desktop), protected
-# like host_baseline_protected_packages: a removal that would take one along is refused.
-# Kept beside them without a word here: vnc where roles/tigervnc serves desktops,
+# The sets a host keeps, protected like host_baseline_protected_packages: a removal that
+# would take one along is refused. Kept beside them without a word here: vnc and desktop
+# where roles/tigervnc serves desktops,
 # cloud where roles/netplan does not write the network (netplan_config), and
 # virtual_machine on a virtual machine.
 host_baseline_server_sets_kept: []

@@ -1,0 +1,72 @@
+---
+# The desktop the displays run: its packages, its vendors' applications (each repository
+# through roles/package_repos, after the answers that keep the vendor's package from
+# writing one of its own) and its snaps, any other application snap removed.
+- name: Answer what the vendors' packages ask about their repositories
+  ansible.builtin.debconf:
+    name: "{{ item.0.packages | first }}"
+    question: "{{ item.1.question }}"
+    vtype: "{{ item.1.vtype }}"
+    value: "{{ item.1.value }}"
+  loop: "{{ tigervnc_desktop_apps | subelements('debconf', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.1.question }}"
+
+- name: Write the files the vendors' packages read about their repositories
+  ansible.builtin.copy:
+    dest: "{{ item.key }}"
+    content: "{{ item.value }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ tigervnc_desktop_apps | map(attribute='files', default={}) | map('dict2items') | flatten }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Add the applications' repositories
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ tigervnc_app.repo }}"
+  loop: "{{ tigervnc_desktop_apps }}"
+  loop_control:
+    loop_var: tigervnc_app
+    label: "{{ tigervnc_app.repo.name }}"
+
+- name: Install the desktop and its applications
+  repo_package:
+    use: apt
+    name: >-
+      {{ tigervnc_desktop_packages + tigervnc_desktop_apps | map(attribute='packages') | flatten
+         + (['snapd'] if tigervnc_desktop_snaps | length > 0 else []) }}
+    state: present
+
+- name: Install the desktop's snaps
+  community.general.snap:
+    name: "{{ tigervnc_desktop_snaps }}"
+    state: present
+  when: tigervnc_desktop_snaps | length > 0
+
+- name: Read what each installed snap is and needs
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      shopt -s nullglob
+      command -v snap >/dev/null || exit 0
+      for d in /snap/*/current/meta; do
+        n=${d#/snap/}; n=${n%%/*}
+        printf '%s:\n' "$n"; sed 's/^/  /' "$d/snap.yaml"
+      done
+    executable: /bin/bash
+  register: tigervnc_snap_read
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+# Applications first: snapd keeps a base a snap still uses.
+- name: Remove the snaps the desktop does not have
+  community.general.snap:
+    name: "{{ tigervnc_snaps_unwanted[item] }}"
+    state: absent
+  loop: [app, base]
+  when: tigervnc_snaps_unwanted[item] | length > 0

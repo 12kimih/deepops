@@ -11,6 +11,7 @@ upstreams:
       - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md, title: How to start TigerVNC server, read: 2026-12-13}
       - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncsession.man.in, title: vncsession(8), read: 2026-12-13}
       - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncserver@.service.in, title: vncserver@.service, read: 2026-12-13}
+      - {url: https://github.com/microsoft/vscode-docs/blob/main/docs/setup/linux.md, title: Visual Studio Code on Linux, read: 2026-12-20}
     requirements:
       - id: user-mapping
         text: '"The mapping should be done in vncserver.users configuration file", as ":x=user".'
@@ -28,9 +29,25 @@ upstreams:
         code: [roles/tigervnc/defaults/main.yml#tigervnc_localhost]
         expect: {tigervnc_localhost: true}
         verdict: conforms
+      - id: desktop-session
+        text: 'The session option "should match the name of a session desktop file from /usr/share/xsessions directory" (ubuntu: ubuntu-session''s ubuntu.desktop).'
+        source: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md
+        code: [roles/tigervnc/defaults/main.yml#tigervnc_desktop_packages, roles/tigervnc/defaults/main.yml#tigervnc_options]
+        expect: {tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]}
+        verdict: conforms
+      - id: vendor-repository-left-alone
+        text: 'VS Code: "run this command before installing the .deb package to automatically install the apt repository and signing key: echo \"code code/add-microsoft-repo boolean true\" | sudo debconf-set-selections"; answered false, the package writes no source of its own.'
+        source: https://github.com/microsoft/vscode-docs/blob/main/docs/setup/linux.md
+        code: [roles/tigervnc/tasks/desktop.yml#Answer what the vendors' packages ask about their repositories]
+        verdict: conforms
     assumptions:
       - id: desktop-outlives-xvnc
         kind: service
         text: The person's systemd takes the desktop down after vncserver@ has stopped; a desktop started meanwhile ends with it.
         source: "observed: Ubuntu 24.04, GNOME 46, 2026-12-13: restarted at once, the new desktop ended after 3 seconds"
         code: [roles/tigervnc/tasks/present.yml#Wait until the stopped desktops have left their people's sessions]
+      - id: chrome-repository-switches
+        kind: maintainer-script
+        text: Google Chrome's package writes its source (google-chrome.sources) on install while /etc/default/google-chrome says repo_add_once="true" or is missing, and rewrites an existing one daily while it says repo_reenable_on_distupgrade="true"; both "false", it leaves the source alone.
+        source: "observed: google-chrome-stable 159, /etc/cron.daily/google-chrome (install_deb822_sources, MAIN), 2026-12-20"
+        code: [roles/tigervnc/tasks/desktop.yml#Write the files the vendors' packages read about their repositories]

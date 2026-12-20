@@ -30,6 +30,23 @@ tigervnc_options:
   alwaysshared: null
   UseBlacklist: 0
 
+# The desktop the displays run (tigervnc_options session): its packages from the
+# distribution. While TigerVNC is here roles/host_baseline keeps its desktop set
+# (host_baseline_server_sets), and removes it after TigerVNC.
+tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]
+# The desktop's applications from their vendors' repositories, removed with TigerVNC,
+# the repositories too. Each: repo, the repository (roles/package_repos
+# package_repos_repo), packages, what it installs from there, and what the vendor's
+# package reads to leave its repository to package_repos (else it writes one of its own
+# beside it, with another key, and apt refuses both): debconf, answers
+# ([{question, vtype, value}], debconf-set-selections(1)), and files, {path: content}.
+# config.example/group_vars/server-cluster.yml has Google Chrome and VS Code.
+tigervnc_desktop_apps: []
+# The desktop's snaps (Ubuntu's Firefox and Thunderbird are snaps), each from its stable
+# channel; any other application snap is removed (snapd keeps a snapshot of its data,
+# snap-saved, for 31 days). Nothing here installs snapd: the distribution's own does.
+tigervnc_desktop_snaps: []
+
 # upstream: manual https://github.com/TigerVNC/tigervnc/releases
 tigervnc_version: "1.16.2"
 # The project's own package for the host's Ubuntu release (the archive's is older and
