@@ -131,6 +131,23 @@
 # The image is a host of the groups its nodes are in (the hosts of its node set): the same group_vars reach it, the component map gives it its nodes' components
 # (and, by the group warewulf-image, those only an image has), and a role decides what to
 # put in it as it does for a node (slurmd where 'slurm-node' is in group_names).
+# The dracut module (image_boot.yml) comes from a file, which no repository the image
+# reads supplies, and no play of the image installs it: unclaimed, the image's own cleanup
+# (roles/host_baseline, host_baseline_unsourced_packages_keep) would purge what its boot
+# needs. The image's record claims it while the set boots in two stages, here, before the
+# plays run in the image (image_boot.yml installs it only as the image is closed).
+- name: Record the dracut module in the image
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  tags: [always]
+  vars:
+    component_record_name: warewulf_boot
+    component_record_path: "{{ _warewulf_image_rootfs }}{{ deepops_component_record }}"
+    component_record_items: "{{ warewulf_boot_items }}"
+
 - name: Reach the image by chroot
   ansible.builtin.add_host:
     name: "{{ _warewulf_image_host }}"
