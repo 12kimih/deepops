@@ -52,6 +52,28 @@ but never its Pages address: keep a small site of redirects under the old one.
 A cluster without public user docs needs no docs repository: what people are told there
 comes from the hosts (the login banner, the Slack channels).
 
+### One README layout
+
+Every repository of the family, deepops, each `<cluster>-config` and each `<cluster>-docs`,
+has a `README.md` in English and a `README.ko.md` that says the same, in one layout, so a
+reader who knows one knows where to look in the others:
+
+| Section | Korean | Holds |
+|------|------|------|
+| (the title, the language switch, what the repository is) | | |
+| what is the repository's own (what it deploys, the cluster) | | |
+| `What is here` | `저장소 내용` | a table of each path and what it holds |
+| `Repositories` | `관련 저장소` | a table of the family's repositories, their contents and visibility |
+| what is the repository's own (setup, preview, writing) | | |
+| `Documentation` | `문서` | a table of the guides to read on, and for whom |
+| `Contributing`, `License` | `기여`, `라이선스` | deepops only |
+
+`scripts/docs/readmes.py` holds every README to it (`LAYOUT`), with the two languages to
+each other; `scripts/check.sh` runs it on deepops and on the site config (`--site`). A docs
+repository's README is written whole from its site (`scripts/docs/site/readme.py`, whose
+tests hold it to the layout), and `docs_site.py check` fails while it differs; it names the
+configuration repository by what it is, never by name, the one being private.
+
 ## Kinds of clusters
 
 A host's groups in the inventory say what it is; the component map

@@ -19,6 +19,18 @@ ENGLISH = """# Thing
 
 Read [the guide](guide.md) before [the index](https://docs.example.org/).
 
+## What is here
+
+| Path | Contents |
+|---|---|
+| `guide.md` | The guide |
+
+## Repositories
+
+| Repository | Contents | Visibility |
+|---|---|---|
+| thing | This repository | Public |
+
 ## Use
 
 1. Run it.
@@ -30,12 +42,30 @@ Read [the guide](guide.md) before [the index](https://docs.example.org/).
 | A | B |
 |---|---|
 | one | two |
+
+## Documentation
+
+| Guide | For |
+|---|---|
+| [the guide](guide.md) | Everyone |
 """
 KOREAN = """# Thing
 
 [English](README.md) | **한국어**
 
 [목록](https://docs.example.org/)보다 [안내](guide.md)를 먼저 읽으세요.
+
+## 저장소 내용
+
+| 경로 | 내용 |
+|---|---|
+| `guide.md` | 안내 |
+
+## 관련 저장소
+
+| 저장소 | 내용 | 공개 범위 |
+|---|---|---|
+| thing | 이 저장소 | 공개 |
 
 ## 쓰기
 
@@ -48,6 +78,12 @@ KOREAN = """# Thing
 | 가 | 나 |
 |---|---|
 | 하나 | 둘 |
+
+## 문서
+
+| 가이드 | 대상 |
+|---|---|
+| [안내](guide.md) | 모두 |
 """
 
 
@@ -81,16 +117,34 @@ class Pair(unittest.TestCase):
 
     def test_each_file_alone(self):
         for change, want in (
-            (("Run it.", "Run it — now."), "README.md:9: an em dash"),
-            (("Run it.", "Pages 1–2."), "README.md:9: an en dash"),
-            (("Run it.", "Run·it."), "README.md:9: a middle dot"),
-            (("Run it.", "실행."), "README.md:9: Hangul"),
+            (("Run it.", "Run it — now."), "README.md:21: an em dash"),
+            (("Run it.", "Pages 1–2."), "README.md:21: an en dash"),
+            (("Run it.", "Run·it."), "README.md:21: a middle dot"),
+            (("Run it.", "실행."), "README.md:21: Hangul"),
             (("**English** | ", ""), "README.md:3: not the language switch"),
         ):
             with self.subTest(want=want):
                 status, said = self.check(english=ENGLISH.replace(*change))
                 self.assertEqual(status, 1)
                 self.assertIn(want, said)
+
+    def test_every_readme_has_the_one_layout(self):
+        last = "| [the guide](guide.md) | Everyone |\n"
+        for change, want in (
+            (("## Repositories", "## Repos"), "README.md: no `## Repositories` after"),
+            (
+                ("| Guide | For |", "| Read | Why |"),
+                "README.md: `## Documentation` opens with no table headed Guide | For",
+            ),
+            ((last, last + "\n## License\n\nMIT.\n\n## Extra\n"), "only Contributing and License, not Extra"),
+        ):
+            with self.subTest(want=want):
+                status, said = self.check(english=ENGLISH.replace(*change))
+                self.assertEqual(status, 1)
+                self.assertIn(want, said)
+        own = (ENGLISH.replace("## Documentation", "## More\n\n## Documentation"),
+               KOREAN.replace("## 문서", "## 더\n\n## 문서"))  # fmt: skip
+        self.assertEqual(self.check(*own), (0, ""), "its own sections between")
 
     def test_a_link_to_a_missing_file_is_found_and_its_anchor_is_not_read(self):
         status, said = self.check(

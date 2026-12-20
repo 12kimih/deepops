@@ -20,11 +20,24 @@ DeepOps는 컴퓨터 한 대에서 SSH로 서버를 관리합니다. 설정 디�
 
 구성 요소는 설정값으로 켜고 끕니다. 대부분은 끄면 이미 설치된 것까지 제거됩니다. 전체 목록은 [구성 요소 표](docs/deepops/choosing-roles-and-playbooks.md)를 참고하세요.
 
-## 저장소 구성
+## 저장소 내용
+
+| 경로 | 내용 |
+|---|---|
+| `playbooks/` | 배포가 실행하는 플레이북: 클러스터 전체 배포와 구성 요소별 배포 |
+| `roles/` | 플레이북이 적용하는 역할. 구성 요소마다 하나 |
+| `config.example/` | 클러스터 설정의 시작점 |
+| `scripts/` | 설치, 배포, 검사, 문서와 사이트 도구 |
+| `docs/` | 각 부분의 동작과 설정 방법 |
+| `skills/` | AI 에이전트용 절차와 실패했을 때의 대응 |
+| `conformance/` | 외부 패키지마다 공식 문서가 요구하는 것과 그것을 지키는 코드 |
+| `tests/` | `scripts/check.sh`가 실행하는 테스트 |
+
+## 관련 저장소
 
 DeepOps 하나로 여러 클러스터를 관리합니다. 클러스터마다 클러스터 이름으로 시작하는 저장소 두 개가 추가로 필요합니다.
 
-| 저장소 | 내용 | 공개 여부 |
+| 저장소 | 내용 | 공개 범위 |
 |---|---|---|
 | `deepops` (이 저장소) | 코드: 역할, 플레이북, 도구, 문서 사이트 도구 | 공개 |
 | `<cluster>-config` | 서버 목록, 설정, 구성원, 암호화한 비밀값. `config/`에 배치 | 비공개 |
@@ -75,15 +88,15 @@ DeepOps 하나로 여러 클러스터를 관리합니다. 클러스터마다 클
 
 문서는 대부분 영어입니다.
 
-| 목적 | 문서 |
+| 가이드 | 대상 |
 |---|---|
-| 전체 문서 목록 | [문서 목록](docs/README.md) |
-| 클러스터 설정 | [설정](docs/deepops/configuration.md) |
-| 비공개 설정 관리 | [설정 저장소 관리](docs/deepops/managing-cluster-config.md) |
-| 운영 중인 클러스터 업데이트 | [업데이트](docs/deepops/update-deepops.md) |
-| 클러스터 동작 확인 | [검사](docs/deepops/validation.md) |
-| 고정된 버전 확인 | [버전](docs/deepops/versions.md) |
-| AI 에이전트로 운영 | [AGENTS.md](AGENTS.md)와 [skills](skills/README.md) |
+| [문서 목록](docs/README.md) | 전체 문서 찾기 |
+| [설정](docs/deepops/configuration.md) | 클러스터 설정 |
+| [설정 저장소 관리](docs/deepops/managing-cluster-config.md) | 클러스터 설정을 비공개로 관리하기 |
+| [업데이트](docs/deepops/update-deepops.md) | 운영 중인 클러스터 업데이트 |
+| [검사](docs/deepops/validation.md) | 클러스터 동작 확인 |
+| [버전](docs/deepops/versions.md) | 고정된 버전 전체 |
+| [AGENTS.md](AGENTS.md)와 [skills](skills/README.md) | AI 에이전트로 운영하기 |
 
 ## 기여
 

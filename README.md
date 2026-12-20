@@ -20,11 +20,24 @@ DeepOps runs from one machine over SSH. You describe your servers in a configura
 
 Components have switches, and most are removed again when switched off. The [component table](docs/deepops/choosing-roles-and-playbooks.md) lists them all.
 
-## How the repositories fit together
+## What is here
+
+| Path | Contents |
+|---|---|
+| `playbooks/` | What a deploy runs: a cluster's whole deploy, and each component's own |
+| `roles/` | The roles the playbooks apply, one per component |
+| `config.example/` | The configuration a cluster starts from |
+| `scripts/` | Setup, deploy, validation, and the docs and site tools |
+| `docs/` | How each part works and is set |
+| `skills/` | Procedures for an AI agent, each with its failures |
+| `conformance/` | What each external package's documents ask, and where the code meets it |
+| `tests/` | The tests `scripts/check.sh` runs |
+
+## Repositories
 
 One copy of DeepOps serves any number of clusters. Each cluster adds two repositories of its own, named after it.
 
-| Repository | Holds | Visibility |
+| Repository | Contents | Visibility |
 |---|---|---|
 | `deepops` (this one) | The code: roles, playbooks, tools, the docs site toolkit | Public |
 | `<cluster>-config` | Inventory, settings, people, encrypted secrets; checked out as `config/` | Private |
@@ -73,15 +86,15 @@ Nothing about a real cluster belongs in this repository. See [Several clusters f
 
 ## Documentation
 
-| I want to | Read |
+| Guide | For |
 |---|---|
-| Find my way around | [Documentation index](docs/README.md) |
-| Configure a cluster | [Configuration](docs/deepops/configuration.md) |
-| Keep my configuration private | [Managing the configuration](docs/deepops/managing-cluster-config.md) |
-| Update a running cluster | [Updating](docs/deepops/update-deepops.md) |
-| Check that a cluster works | [Validation](docs/deepops/validation.md) |
-| See every pinned version | [Versions](docs/deepops/versions.md) |
-| Operate it with an AI agent | [AGENTS.md](AGENTS.md) and [skills](skills/README.md) |
+| [Documentation index](docs/README.md) | Finding your way around |
+| [Configuration](docs/deepops/configuration.md) | Configuring a cluster |
+| [Managing the configuration](docs/deepops/managing-cluster-config.md) | Keeping a cluster's configuration private |
+| [Updating](docs/deepops/update-deepops.md) | Updating a running cluster |
+| [Validation](docs/deepops/validation.md) | Checking that a cluster works |
+| [Versions](docs/deepops/versions.md) | Every pinned version |
+| [AGENTS.md](AGENTS.md) and [skills](skills/README.md) | Operating it with an AI agent |
 
 ## Contributing
 

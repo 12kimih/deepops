@@ -45,10 +45,11 @@ The user guide of `{name}`, the {title}. Its pages are in Korean.
 
 ## Repositories
 
-| Repository | Contents |
-|---|---|
-| [deepops]({deepops}) | What sets up the cluster, and the tools that check and build this site |
-| {repo} | This repository |
+| Repository | Contents | Visibility |
+|---|---|---|
+| [deepops]({deepops}) | What sets up the cluster, and the tools that check and build this site | Public |
+| The cluster's configuration | The settings the numbers here are made from, for administrators | Private |
+| {repo} | This repository | Public |
 
 ## Preview
 
@@ -77,7 +78,17 @@ uv run scripts/docs/site_facts.py --public <path to {repo}>/data/site.json
 
 ## Publishing
 
-A push to `main` runs every check and then publishes the site with GitHub Pages. [A cluster's user docs site]({deepops}/blob/main/docs/deepops/docs-site.md) explains how the site is put together. This README is written by the docs-site hook from the site's own settings.
+A push to `main` runs every check and then publishes the site with GitHub Pages. [A cluster's user docs site]({deepops}/blob/main/docs/deepops/docs-site.md) explains how the site is put together.
+
+## Documentation
+
+| Guide | For |
+|---|---|
+| [{title} user guide]({site_url}) | People who use the cluster |
+| [Writing rules]({deepops}/blob/main/docs/deepops/docs-site-writing.md) | People who write its pages |
+| [A cluster's user docs site]({deepops}/blob/main/docs/deepops/docs-site.md) | How the site is built and checked |
+
+This README is written by the docs-site hook from the site's own settings.
 """
 
 KO = """# {repo}
@@ -96,10 +107,11 @@ KO = """# {repo}
 
 ## 관련 저장소
 
-| 저장소 | 내용 |
-|---|---|
-| [deepops]({deepops}) | 클러스터 설정 도구, 이 사이트의 검사와 빌드 도구 |
-| {repo} | 이 저장소 |
+| 저장소 | 내용 | 공개 범위 |
+|---|---|---|
+| [deepops]({deepops}) | 클러스터 설정 도구, 이 사이트의 검사와 빌드 도구 | 공개 |
+| 클러스터 설정 | 이 사이트의 수치를 만드는 설정. 관리자용 | 비공개 |
+| {repo} | 이 저장소 | 공개 |
 
 ## 미리 보기
 
@@ -128,7 +140,17 @@ uv run scripts/docs/site_facts.py --public <path to {repo}>/data/site.json
 
 ## 게시
 
-`main`에 푸시하면 모든 검사를 거쳐 GitHub Pages에 게시됩니다. 사이트 구성은 [사용자 문서 사이트]({deepops}/blob/main/docs/deepops/docs-site.md)를 참고하세요. 이 README는 docs-site 훅이 사이트 설정으로 생성합니다.
+`main`에 푸시하면 모든 검사를 거쳐 GitHub Pages에 게시됩니다. 사이트 구성은 [사용자 문서 사이트]({deepops}/blob/main/docs/deepops/docs-site.md)를 참고하세요.
+
+## 문서
+
+| 가이드 | 대상 |
+|---|---|
+| [{title_ko} 사용 가이드]({site_url}) | 클러스터 사용자 |
+| [작성 규칙]({deepops}/blob/main/docs/deepops/docs-site-writing.md) | 페이지를 쓰는 사람 |
+| [사용자 문서 사이트]({deepops}/blob/main/docs/deepops/docs-site.md) | 사이트의 빌드와 검사 방식 |
+
+이 README는 docs-site 훅이 사이트 설정으로 생성합니다.
 """
 
 # The rows a site has only where it holds the directory: (path, English, Korean).
@@ -163,6 +185,7 @@ def texts(root, data):
         "title_ko": names["title_ko"],
         "sections_en": _series([t for t in en if t], "and"),
         "sections_ko": ", ".join(t for t in ko if t),
+        "site_url": urls.project(root).get("site_url") or "",
         "rows_en": "".join(f"| `{path}/` | {text} |\n" for path, text, _ in have),
         "rows_ko": "".join(f"| `{path}/` | {text} |\n" for path, _, text in have),
     }

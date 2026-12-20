@@ -10,6 +10,11 @@ compares what a translation keeps as it is and fails on a difference:
     number of rows;
 and holds each file alone to this:
   - its third line is the language switch, the file's own language in bold;
+  - the layout every README of the family shares (LAYOUT), DeepOps', each cluster's
+    configuration's and its user guide's: its sections (##) hold, in this order,
+    `What is here` (what each path holds), `Repositories` (the family's repositories)
+    and `Documentation` (where to read on), each led by its table, with what is the
+    repository's own between them and only `Contributing` and `License` after;
   - README.md has no Hangul but in that line;
   - no em dash, en dash, middle dot or ellipsis (typography.BANNED);
   - a link to a file of the repository names one that is there.
@@ -36,6 +41,18 @@ SWITCH = {
     ENGLISH: "**English** | [한국어](README.ko.md)",
     KOREAN: "[English](README.md) | **한국어**",
 }
+# The sections every README has, in this order, with the header of the table each opens
+# with, in English and in Korean; between them a README has its own (what it deploys, the
+# cluster, setup), after the last only TRAILING. docs/deepops/multi-cluster.md, Repositories.
+LAYOUT = (
+    (("What is here", ("Path", "Contents")), ("저장소 내용", ("경로", "내용"))),
+    (
+        ("Repositories", ("Repository", "Contents", "Visibility")),
+        ("관련 저장소", ("저장소", "내용", "공개 범위")),
+    ),
+    (("Documentation", ("Guide", "For")), ("문서", ("가이드", "대상"))),
+)
+TRAILING = {ENGLISH: ("Contributing", "License"), KOREAN: ("기여", "라이선스")}
 FENCE = re.compile(r"^([ \t]*)(`{3,})[^\n]*\n(.*?)^[ \t]*\2[ \t]*$", re.S | re.M)
 COMMENT = re.compile(r"(^|\s+)#.*$", re.M)
 LINK = re.compile(r"\]\(<?([^)\s>]+)>?\)")
@@ -61,11 +78,43 @@ def parts(text):
     }
 
 
+def sections(text):
+    """[(title, header)] of the ## sections of TEXT: each one's title and the cells of the
+    first table it holds (() for none)."""
+    found = []
+    for line in FENCE.sub("", text).splitlines():
+        if line.startswith("## "):
+            found.append([line[3:].strip(), ()])
+        elif found and not found[-1][1] and line.lstrip().startswith("|"):
+            found[-1][1] = tuple(cell.strip() for cell in line.strip().strip("|").split("|"))
+    return [tuple(s) for s in found]
+
+
+def layout(name, text):
+    """Where the README NAME departs from the LAYOUT all READMEs share."""
+    language = 0 if name == ENGLISH else 1
+    want = [spec[language] for spec in LAYOUT]
+    have = sections(text)
+    titles = [title for title, _ in have]
+    at = -1
+    for title, header in want:
+        if title not in titles[at + 1 :]:
+            yield f"{name}: no `## {title}` after the sections before it ({', '.join(t for t, _ in want)})"
+            return
+        at = titles.index(title, at + 1)
+        if have[at][1] != header:
+            yield f"{name}: `## {title}` opens with no table headed {' | '.join(header)}"
+    extra = [t for t in titles[at + 1 :] if t not in TRAILING[name]]
+    if extra:
+        yield f"{name}: after `## {want[-1][0]}` only {' and '.join(TRAILING[name])}, not {', '.join(extra)}"
+
+
 def alone(root, name, text):
     """What is wrong with the README NAME by itself."""
     lines = text.splitlines()
     if lines[2:3] != [SWITCH[name]]:
         yield f"{name}:3: not the language switch: {SWITCH[name]}"
+    yield from layout(name, text)
     for number, line in enumerate(lines, 1):
         for character, what in BANNED.items():
             if character in line:
