@@ -13,6 +13,10 @@ _docker_conflicting_packages: >-
 # units only while pruning is on, so turning it off removes them (and the record removes
 # the docker-image-prune units earlier versions installed). /var/lib/docker is data and
 # stays.
+# The packages held at docker_engine_version (defaults/main.yml), one list for the
+# install and the apt pin: each published at every engine version.
+_docker_engine_packages: [docker-ce, docker-ce-cli, docker-ce-rootless-extras]
+_docker_engine_pattern: "^({{ _docker_engine_packages | map('regex_escape') | join('|') }})$"
 # The dnf repository of the host's distribution: Rocky Linux's own tree, RHEL's for RHEL
 # (defaults/main.yml).
 _docker_rpm_repos:

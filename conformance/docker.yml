@@ -44,7 +44,7 @@ upstreams:
         finding: containers D2
         until: 2027-01-05
       - id: install
-        text: Add the key and the repository, then apt install docker-ce=VERSION docker-ce-cli=VERSION containerd.io docker-buildx-plugin docker-compose-plugin (docker-ce-rootless-extras comes as a Recommends, as with the docs' command).
+        text: Add the key and the repository, then apt install docker-ce=VERSION docker-ce-cli=VERSION containerd.io docker-buildx-plugin docker-compose-plugin (docker-ce-rootless-extras comes as a Recommends, as with the docs' command). The role names that Recommends and holds it at the engine's version with docker-ce and docker-ce-cli (Docker publishes it at every engine version), since an upgrade of the engine never moves an installed Recommends, which stayed at 27.1.1 under engine 29.10.2.
         source: https://docs.docker.com/engine/install/ubuntu.md
         code:
           - roles/docker/defaults/main.yml#docker_packages

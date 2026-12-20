@@ -41,7 +41,7 @@
       key_fingerprint: "{{ docker_apt_key_fingerprint }}"
       # The Engine stays at docker_engine_version through every upgrade (unattended, or
       # the maintenance role's dist upgrade), as the install below takes it.
-      pin: {packages: docker-ce docker-ce-cli, pin: "version 5:{{ docker_engine_version }}-1~*", priority: 990}
+      pin: {packages: "{{ _docker_engine_packages | join(' ') }}", pin: "version 5:{{ docker_engine_version }}-1~*", priority: 990}
       # What the older install docs left (the .list, the dearmored key elsewhere);
       # package_repos removes the other form of its own keyring itself.
       legacy_files:
@@ -49,10 +49,11 @@
         - /usr/share/keyrings/docker-archive-keyring.gpg
 
 # "sudo apt-get update" then install, docker-ce and docker-ce-cli at
-# docker_engine_version ("Install a specific version"); never downgraded here.
+# docker_engine_version ("Install a specific version"), and the Recommends with them;
+# never downgraded here.
 - name: Install Docker Engine + plugins
   repo_package:
     use: apt
-    name: "{{ docker_packages | map('regex_replace', '^(docker-ce|docker-ce-cli)$', '\\1=5:' ~ docker_engine_version ~ '-1~*') | list }}"
+    name: "{{ docker_packages | map('regex_replace', _docker_engine_pattern, '\\1=5:' ~ docker_engine_version ~ '-1~*') | list }}"
     state: present
     update_cache: true

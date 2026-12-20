@@ -11,7 +11,10 @@ docker_state: present
 #   Rocky Linux: https://docs.docker.com/engine/install/rockylinux/ (from 29.10.0)
 #
 # The Docker Engine release every node runs (docker-ce and docker-ce-cli, as the docs
-# pin them; the plugins and containerd.io follow the repository). Pinned so nodes
+# pin them, and docker-ce-rootless-extras, which docker-ce recommends and the docs'
+# command so installs, published at each engine version: an engine upgrade never moves
+# an installed Recommends, which stayed at its first version under a newer engine; the
+# plugins and containerd.io follow the repository). Pinned so nodes
 # installed months apart run the same engine, and because live-restore keeps containers
 # only across patch releases (YY.MM.x). os_updates never upgrades docker-ce* on its own.
 # https://docs.docker.com/engine/release-notes/
@@ -19,10 +22,11 @@ docker_state: present
 docker_engine_version: "29.10.2"
 #
 # The full Docker Engine package set per the docs (engine + CLI + containerd + the
-# buildx and compose plugins).
+# buildx and compose plugins), and the engine's Recommends their command installs with it.
 docker_packages:
   - docker-ce
   - docker-ce-cli
+  - docker-ce-rootless-extras
   - containerd.io
   - docker-buildx-plugin
   - docker-compose-plugin
