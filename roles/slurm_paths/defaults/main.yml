@@ -114,7 +114,7 @@ slurm_cluster_hosts: >-
      | default(slurm_clusters | flatten) }}
 # Its primary controller, the first SlurmctldHost: what the cluster does once runs there
 # (the group slurm-primary, playbooks/slurm-cluster/slurm-primary.yml).
-slurm_cluster_primary: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | first | default('') }}"
+slurm_cluster_primary: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | failover_order(groups) | first | default('') }}"
 
 # A host's Slurm duties follow from its inventory groups (config.example/inventory names
 # them, the one contract: a play's hosts cannot be templated, so the names are fixed):
@@ -126,11 +126,12 @@ is_compute: "{{ inventory_hostname in (groups['slurm-node'] | default([])) }}"
 # and in jobs: no login node's limits there.
 is_login_node: "{{ inventory_hostname in (groups['slurm-login'] | default([])) and not is_compute }}"
 # The one host that runs slurmdbd and its MariaDB database: slurmdbd.conf DbdHost and
-# slurm.conf AccountingStorageHost, the first slurm-master. A cluster has one accounting
+# slurm.conf AccountingStorageHost, the first slurm-master in failover order (the
+# inventory's failover group). A cluster has one accounting
 # database; a second controller (slurm_enable_ha) runs slurmctld only. Everything that
 # belongs to the database (MariaDB, slurmdbd, sacctmgr, its backup, the units the
 # maintenance check expects) follows is_dbd_host, never is_controller.
-slurm_dbd_host: "{{ groups | machines('slurm-master') | first | default('') }}"
+slurm_dbd_host: "{{ groups | primary('slurm-master') }}"
 # The accounting database on the DbdHost: slurmdbd.conf's StorageLoc, the database
 # user's grant (roles/slurm) and what roles/slurm_backup dumps and restores.
 slurm_accounting_database: slurm_acct_db

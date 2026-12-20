@@ -22,7 +22,8 @@ The key is the component's variable prefix (<key>_state, <key>_items,
 deepops_components.<key>); role names its role directory where that differs.
 
 A rule holds when its switch is on and the host is in its group (only the group's first
-host with first: true; with first: cluster, the group's first host in each Slurm cluster,
+host with first: true; with first: cluster, the group's first host in each Slurm cluster;
+first in failover order, deepops_machines.FAILOVER,
 CLUSTERS, the Slurm hosts by cluster, slurm_clusters: what one cluster has once,
 such as its node recovery or its software tree, where an inventory holds several). Rules of both deploys sit side by side, so a host in the Slurm
 and the Kubernetes deploy keeps what either wants. A component another present
@@ -64,7 +65,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 from deepops_bool import to_bool  # noqa: E402
-from deepops_machines import machines  # noqa: E402
+from deepops_machines import failover_order, machines  # noqa: E402
 
 
 # What a component's hardware: names, as a host's ansible_local facts (roles/facts) show it.
@@ -215,7 +216,12 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
         for rule in (c or {}).get("rules") or []:
             # A node image is a member as its nodes are; never a group's first machine.
             members = (
-                first_hosts(machines(groups, rule["group"]), rule["first"], clusters, f"{name}.rules")
+                first_hosts(
+                    failover_order(machines(groups, rule["group"]), groups),
+                    rule["first"],
+                    clusters,
+                    f"{name}.rules",
+                )
                 if rule.get("first")
                 else list(groups.get(rule["group"]) or [])
             )

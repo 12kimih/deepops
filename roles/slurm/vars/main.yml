@@ -152,10 +152,10 @@ _slurm_reregistering: >-
 # leaves the key out.
 # This host's cluster's controllers and nodes (slurm_cluster_hosts: one cluster of several
 # in the inventory, or the only one), what its slurm.conf and gres.conf list.
-_slurm_masters: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | list }}"
+_slurm_masters: "{{ groups | machines('slurm-master') | select('in', slurm_cluster_hosts) | failover_order(groups) }}"
 _slurm_nodes: "{{ groups | machines('slurm-node') | select('in', slurm_cluster_hosts) | list }}"
-# The hosts slurmctld runs on, in order: every slurm-master of the cluster with
-# slurm_enable_ha, else the first.
+# The hosts slurmctld runs on, in failover order: every slurm-master of the cluster
+# with slurm_enable_ha, else the first.
 _slurm_controllers: "{{ _slurm_masters if slurm_enable_ha else _slurm_masters[:1] }}"
 # The CPUs a task gets for each core it takes. Where every task takes whole cores
 # (CR_ONE_TASK_PER_CORE) that is the nodes' threads per core (the most of any node), else

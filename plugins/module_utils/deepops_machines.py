@@ -13,6 +13,12 @@ the rule).
 
 # The group the image play adds each node image to (roles/warewulf image_open).
 IMAGES = "warewulf-image"
+# The group listing, in order, the hosts that take the cluster's one-host services (the
+# accounting database's daemon, the Slack bot, the merged status messages): the first is
+# the primary, each next one takes over when those before it are gone. A host it does
+# not list comes after those it does, in the inventory's order; without the group, the
+# inventory's order is the order.
+FAILOVER = "failover"
 
 
 def machines(groups, *names):
@@ -24,3 +30,16 @@ def machines(groups, *names):
     for name in names or ("all",):
         out += [h for h in groups.get(name) or () if h not in images and h not in out]
     return out
+
+
+def failover_order(hosts, groups):
+    """HOSTS in the order they take the cluster's one-host services: the FAILOVER
+    group's in its order, then the others in theirs."""
+    order = list(groups.get(FAILOVER) or ())
+    return sorted(hosts, key=lambda h: order.index(h) if h in order else len(order))
+
+
+def primary(groups, *names):
+    """The host of the groups NAMES that holds a one-host service: their first machine in
+    failover order, or '' when they have none."""
+    return next(iter(failover_order(machines(groups, *names), groups)), "")

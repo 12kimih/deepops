@@ -64,7 +64,7 @@ people_leave_keep_days: "{{ cluster_user_stale_days }}"
 people_purge_paths: ["{{ people_home_root }}/{login}"]
 # On a parallel filesystem (GPFS, Lustre, BeeGFS) no host of the cluster has them locally:
 # this one host removes them there, for every other.
-people_purge_parallel_host: "{{ groups | machines('slurm-master') | first | default('') }}"
+people_purge_parallel_host: "{{ groups | primary('slurm-master') }}"
 
 # The recovery password (vault it): the one password of the last-resort accounts
 # (people.yml role break_glass) and of root on every host, which roles/break_glass sets

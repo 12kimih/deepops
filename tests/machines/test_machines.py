@@ -70,6 +70,49 @@ class ComponentMap(unittest.TestCase):
         self.assertEqual(components.components_desired(self.REG, groups, IMAGE)["first_node"], "absent")
 
 
+class FailoverOrder(unittest.TestCase):
+    """The hosts that take a one-host service, in the inventory's failover group's order.
+
+    2026-12-21: a standalone cluster's accounting database, bot and status messages sat
+    on the inventory's first server, never chosen; moving them meant reordering the
+    inventory."""
+
+    GROUPS = {"all": ["a", "b", "c", "d"], "slurm-master": ["a", "b", "c", "d"], "ungrouped": []}
+
+    def test_the_failover_group_orders_the_hosts_and_the_rest_follow(self):
+        groups = {**self.GROUPS, deepops_machines.FAILOVER: ["c", "a"]}
+        self.assertEqual(deepops_machines.failover_order(["a", "b", "c", "d"], groups), ["c", "a", "b", "d"])
+        self.assertEqual(deepops_machines.primary(groups, "slurm-master"), "c")
+
+    def test_without_the_group_the_inventory_s_order(self):
+        self.assertEqual(deepops_machines.primary(self.GROUPS, "slurm-master"), "a")
+        self.assertEqual(deepops_machines.primary(self.GROUPS, "slurm-nfs"), "")
+
+    def test_a_first_rule_takes_the_primary(self):
+        reg = {"bot": {"rules": [{"switch": True, "group": "slurm-master", "first": True}]}}
+        groups = {**self.GROUPS, deepops_machines.FAILOVER: ["b", "a"]}
+        self.assertEqual(components.component_hosts(reg, groups, "bot"), ["b"])
+        self.assertEqual(components.components_desired(reg, groups, "a")["bot"], "absent")
+
+    def test_the_filters_are_the_functions(self):
+        filters = machines.FilterModule().filters()
+        groups = {**self.GROUPS, deepops_machines.FAILOVER: ["d"]}
+        self.assertEqual(filters["primary"](groups, "slurm-master"), "d")
+        self.assertEqual(filters["failover_order"](["a", "d"], groups), ["d", "a"])
+
+    def test_no_one_host_is_a_group_s_first_by_inventory(self):
+        """A host picked as a group's first goes through primary or failover_order."""
+        found = []
+        for path in repo_scan.tracked("roles", "playbooks", "config.example"):
+            rel = path.relative_to(ROOT).as_posix()
+            if "/molecule/" in rel or rel.startswith("roles/galaxy/") or path.suffix not in (".yml", ".j2"):
+                continue
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if re.search(r"machines\([^)]*\)[^}]*\|\s*first\b", line) and "failover_order" not in line:
+                    found.append(f"{rel}:{number}: {line.strip()[:120]}")
+        self.assertEqual(found, [], "take it with groups | primary(...)")
+
+
 class EveryListGoesThroughMachines(unittest.TestCase):
     """A template, setting or playbook makes no list of hosts from groups but through
     machines: a membership test reads groups itself, as the image is a member."""

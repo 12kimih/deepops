@@ -143,6 +143,17 @@ slurm-login
 #server01
 
 ######
+# FAILOVER ORDER
+######
+# The hosts that take the cluster's one-host services (slurmdbd, the Slack app and its
+# manifests, the merged status messages, the LDAP server's first), in the order each
+# takes over when those before it are gone: the first is the primary. A group's first
+# host for such a service is its first here; hosts not listed follow in the inventory's
+# order, which is the order when the group is empty.
+[failover]
+#login01
+
+######
 # SSH connection configuration
 ######
 [all:vars]
