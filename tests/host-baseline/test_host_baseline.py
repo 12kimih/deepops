@@ -195,9 +195,35 @@ class UnsourcedPackages(unittest.TestCase):
         self.assertEqual(_packages.apt_policy_unsourced(POLICY), ["libfoo:i386", "libssl1.0.0", "rclone"])
         self.assertEqual(_packages.apt_policy_unsourced(""), [])
 
-    def test_off_by_default_and_never_without_a_record(self):
+    def test_dnf_judges_the_newest_installed_version_alone(self):
+        latest = [
+            "MegaRAID_Storage_Manager noarch 17.05.00-02",
+            "kernel-devel x86_64 5.14.0-611.55.1.el9_7",
+            "nvidia-docker2 noarch 2.13.0-1",
+            "curl x86_64 7.76.1-31.el9",
+            "gpfs.base x86_64 5.2.3-6.5",
+        ]
+        extras = [
+            "MegaRAID_Storage_Manager noarch 17.05.00-02",
+            "kernel-devel x86_64 5.14.0-611.30.1.el9_7",  # an older kernel kept beside the newest
+            "nvidia-docker2 noarch 2.13.0-1",
+            "curl x86_64 7.76.1-31.el9",
+            "gpfs.base x86_64 5.2.3-6.5",
+        ]
+        upgrades = ["curl x86_64 7.76.1-34.el9"]  # an update not yet taken
+        self.assertEqual(_packages.dnf_unsourced(latest, extras, upgrades),
+                         ["MegaRAID_Storage_Manager", "gpfs.base", "nvidia-docker2"])  # fmt: skip
+        self.assertEqual(_packages.dnf_unsourced([], extras, upgrades), [])
+
+    def test_off_by_default_on_both_families_and_never_without_a_record(self):
         defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
         self.assertIsNone(defaults["host_baseline_unsourced_packages_keep"])
+        for family in ("debian", "redhat"):
+            read = (ROOT / f"roles/host_baseline/tasks/unsourced_packages_{family}.yml").read_text()
+            self.assertIn("host_baseline_unsourced_found", read)
+            self.assertIn("host_baseline_unsourced_base", read)
+        self.assertIn("skip_if_unavailable=False", (ROOT / "roles/host_baseline/tasks/unsourced_packages_redhat.yml").read_text(),
+                      "a repository dnf cannot read would make all its packages extras")  # fmt: skip
         tasks = (ROOT / "roles/host_baseline/tasks/unsourced_packages.yml").read_text()
         self.assertIn("if component_record_read | length > 0 else []", tasks)
         self.assertIn("absent.yml", tasks, "removed the one way packages are removed")

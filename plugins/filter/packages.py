@@ -10,6 +10,7 @@
     result.results | dnf_installs                          -> ["mod_ssl", ...] what it installs
     rpm_query | release_package_kept(request)              -> true where the host has the release package
     policy | apt_policy_unsourced                          -> ["libssl1.0.0", ...] installed beyond every repository
+    latest | dnf_unsourced(extras, upgrades)               -> ["MegaRAID_Storage_Manager", ...] the same on the RHEL family
     freed | packages_kept_by_pattern(protected)            -> ["linux-generic"] protected by a pattern, not one kernel's
     names | packages_versioned                             -> ["linux-image-6.8.0-90-generic"] one kernel's or driver's
 
@@ -259,6 +260,28 @@ def apt_policy_unsourced(policy):
     return sorted(set(found))
 
 
+def dnf_unsourced(latest, extras, upgrades):
+    """apt_policy_unsourced's judgment on the RHEL family, from three dnf-repoquery(8)
+    lists of "name arch evr" lines: LATEST, the newest installed version of each name and
+    architecture (--installed --latest-limit 1); EXTRAS, the installed versions no enabled
+    repository has (--extras); UPGRADES, the names and architectures one has a newer
+    version of (--upgrades). A package is unsourced where its newest installed version is
+    among the extras and no repository offers a newer one: in no repository any more, or
+    newer than every version one has (a vendor's or a beta's .rpm). An older version a
+    repository has replaced is an update not yet taken; an older kernel kept beside the
+    newest (installonly) is the kernel's retention, not this: only the newest installed
+    version of a name is judged. Names alone, as dnf takes them."""
+
+    def rows(lines, width):
+        return {tuple(line.split()[:width]) for line in lines or [] if len(line.split()) >= width}
+
+    offered_newer = rows(upgrades, 2)
+    missing = rows(extras, 3)
+    return sorted(
+        {n for n, a, evr in rows(latest, 3) if (n, a, evr) in missing and (n, a) not in offered_newer}
+    )
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -272,6 +295,7 @@ class FilterModule:
             "dnf_installs": dnf_installs,
             "release_package_kept": release_package_kept,
             "apt_policy_unsourced": apt_policy_unsourced,
+            "dnf_unsourced": dnf_unsourced,
             "packages_kept_by_pattern": packages_kept_by_pattern,
             "packages_versioned": packages_versioned,
         }

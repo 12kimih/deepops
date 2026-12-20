@@ -126,6 +126,8 @@ upstreams:
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (the same sections)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.20.0 (clean_requirements_on_remove, installonlypkgs, protected_packages, protect_running_kernel)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (the same options)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (Mark command; repoquery --extras, --upgrades, --unneeded, --latest-limit; --setopt), read installed (dnf-4.14.0-31.el9)", read: 2026-12-20}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (skip_if_unavailable, protected_packages), read installed (dnf-4.14.0-31.el9)", read: 2026-12-20}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16 (query options, erase options)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/man/rpm.8.md, title: "rpm(8), rpm 4.19.1.1 (the same options)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md, title: "rpm 4.19.1.1 spec file format (%config(noreplace))", read: 2026-12-11}
@@ -174,6 +176,16 @@ upstreams:
         text: '"The %config(noreplace) indicates that the file in the package should be installed with extension .rpmnew if there is already a modified file": a kernel settings file changed by hand never takes its package''s updates. rpm -V marks it (digest flag 5, c), and it is written again from the installed version''s package: dnf download --destdir, rpm2archive - ("an rpm stream is read from standard in", a gzip tar archive written to standard out), checked against the FILEDIGESTS rpm recorded.'
         source: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md
         code: [roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed, roles/host_baseline/vars/main.yml#_host_baseline_sysctl_fetch, roles/host_baseline/tasks/sysctl_distribution.yml]
+        verdict: conforms
+      - id: unsourced-extras
+        text: '"--extras: Limit the resulting set to packages that are not present in any of the available repositories"; "--upgrades: Limit the resulting set to packages that provide an upgrade for some already installed package"; "--latest-limit <number>: Limit the resulting set to <number> of latest packages for every package name and architecture". A package is unsourced where its newest installed version is an extra and nothing upgrades it, apt_policy_unsourced''s judgment. "skip_if_unavailable: If enabled, DNF will continue running and disable the repository that couldn''t be synchronized ... can be set in your configuration file by your distribution": overridden for the read, so a repository that cannot be read stops it rather than making its packages extras.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst
+        code: [plugins/filter/packages.py#dnf_unsourced, roles/host_baseline/tasks/unsourced_packages_redhat.yml]
+        verdict: conforms
+      - id: mark-reason
+        text: '"dnf mark remove: Unmarks the specified packages as installed by user ... The package stays installed on the system but will be removed when Autoremove Command or Remove Command along with clean_requirements_on_remove configuration option set to True is executed"; "--unneeded: ... lists packages that are going to be removed after executing the dnf autoremove command". The marks and the removal of hand installs are apt-mark''s and apt-get autoremove''s on the RHEL family; the base system is what dnf protects ("protected_packages ... glob:/etc/dnf/protected.d/*.conf") and what a group installed (dnf mark group: "handled as a group member").'
+        source: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst
+        code: [roles/host_baseline/tasks/manual_packages_redhat.yml, roles/host_baseline/vars/main.yml#_host_baseline_mark]
         verdict: conforms
       - id: removal-past-excludes
         text: 'dnf applies the [main] excludes to installed packages too ("from all operations"): the removal plans and removes with --disableexcludes=main (the dnf module''s disable_excludes), or a package installed again by hand would be "Nothing to do".'

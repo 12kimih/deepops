@@ -10,33 +10,14 @@
 # records, the base system, and every package a role's install names (the record's
 # "named", roles/component_record tasks_from sources). A marked package that is installed
 # by name again by then is wanted and kept from then on (plugins/filter/packages.py,
-# packages_manual_plan). Debian family only.
-- name: Read the packages installed by name
-  ansible.builtin.command:
-    argv: [apt-mark, showmanual]
-  register: host_baseline_manual
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-
-# The base system (Essential, or priority required or important) is the distribution's,
-# never a hand install's: left out.
-- name: Read the base system's packages
-  ansible.builtin.shell:
-    cmd: >-
-      set -o pipefail;
-      dpkg-query -W -f='${binary:Package} ${Essential} ${Priority}\n' |
-      awk '$2 == "yes" || $3 == "required" || $3 == "important" { sub(/:.*/, "", $1); print $1 }'
-    executable: /bin/bash
-  register: host_baseline_base_system
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-
-- name: Read the packages installed as dependencies
-  ansible.builtin.command:
-    argv: [apt-mark, showauto]
-  register: host_baseline_auto_now
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
+# packages_manual_plan). What a family's package manager says is read by
+# manual_packages_<family>.yml (apt-mark; dnf's install reasons), and its marks are set
+# by its own command (_host_baseline_mark): the plan, the grace and the removal are the
+# same for both.
+- name: Read the packages installed by name, as dependencies, and the base system
+  ansible.builtin.include_tasks: "manual_packages_{{ ansible_facts.os_family | lower }}.yml"
+  vars:
+    host_baseline_manual_read: marks
 
 - name: Read the packages an earlier run marked automatic
   ansible.builtin.slurp:
@@ -63,10 +44,10 @@
 - name: Plan the marks
   ansible.builtin.set_fact:
     host_baseline_manual_plan: >-
-      {{ host_baseline_manual.stdout_lines
-         | packages_manual_plan(host_baseline_auto_now.stdout_lines,
+      {{ host_baseline_manual_names
+         | packages_manual_plan(host_baseline_auto_names,
                                 ((host_baseline_manual_record.content | default('') | b64decode) or '{}') | from_json,
-                                _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines,
+                                _host_baseline_manual_claimed + host_baseline_manual_base,
                                 host_baseline_today.stdout, host_baseline_manual_packages_only,
                                 _installs, host_baseline_manual_packages_grace_days) }}
   vars:
@@ -77,27 +58,20 @@
 # again; the record forgets it.
 - name: Mark the packages claimed again installed by name
   change_command:
-    argv: "{{ ['apt-mark', 'manual'] + host_baseline_manual_plan.mark_manual }}"
+    argv: "{{ _host_baseline_mark[ansible_facts.os_family | lower].manual + host_baseline_manual_plan.mark_manual }}"
   when: host_baseline_manual_plan.mark_manual | length > 0
 
-- name: Read what apt would remove as no longer needed
-  ansible.builtin.command:
-    argv: [apt-get, -s, -q, autoremove]
-  environment:
-    LC_ALL: C
-  register: host_baseline_manual_unneeded
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
+- name: Read what the package manager would remove as no longer needed
+  ansible.builtin.include_tasks: "manual_packages_{{ ansible_facts.os_family | lower }}.yml"
+  vars:
+    host_baseline_manual_read: unneeded
 
 # Only what was marked host_baseline_manual_packages_grace_days or more ago (the plan's
 # ripe): the report of the run that marked it is there to read first.
 - name: Note the packages due for removal (marked a while ago, nothing needs them)
   ansible.builtin.set_fact:
     host_baseline_manual_due: >-
-      {{ host_baseline_manual_unneeded.stdout | regex_findall('(?m)^Remv (\S+)')
-         | map('regex_replace', ':.*$', '')
-         | intersect(host_baseline_manual_plan.ripe)
-         | list }}
+      {{ host_baseline_manual_unneeded_names | intersect(host_baseline_manual_plan.ripe) | list }}
 
 - name: Report the packages marked automatic now, kept and removed now
   ansible.builtin.debug:
@@ -129,7 +103,7 @@
 
 - name: Mark the packages nothing claims automatic
   change_command:
-    argv: "{{ ['apt-mark', 'auto'] + host_baseline_manual_plan.mark_auto }}"
+    argv: "{{ _host_baseline_mark[ansible_facts.os_family | lower].auto + host_baseline_manual_plan.mark_auto }}"
   when: host_baseline_manual_plan.mark_auto | length > 0
 
 - name: Record the packages marked automatic and the ones named again

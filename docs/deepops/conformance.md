@@ -262,7 +262,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | grafana | Grafana | `13.4.0` | 9 requirements | `provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other) |
 | grafana | Grafana's container on the host (SELinux, host firewall, the host's Python) | `rocky-9, rocky-10` | 2 requirements |  |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05 other)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05 other)<br>`guard-scope` (os-base HB-3, 2027-01-05 other)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05 other)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05 other) |
-| host_baseline | dnf and rpm (package removal) | `rocky-9, rocky-10` | 9 requirements | `no-purge` (rpm scriptlets are not judged before a removal (EL port, 2026-12-10), 2027-01-05 other) |
+| host_baseline | dnf and rpm (package removal) | `rocky-9, rocky-10` | 11 requirements | `no-purge` (rpm scriptlets are not judged before a removal (EL port, 2026-12-10), 2027-01-05 other) |
 | host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements | `key-syntax` (os-base sysctl key normalisation, 2027-01-05 other)<br>`coredump-postinst` (os-base sysctl core_pattern reset by systemd-coredump upgrade, 2027-01-05 other) |
 | host_evidence | Linux cgroup v2 memory | `rocky-9, rocky-10, ubuntu-24.04` | 3 requirements |  |
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |

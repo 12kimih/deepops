@@ -1,0 +1,58 @@
+---
+# What tasks/manual_packages.yml reads on the RHEL family (host_baseline_manual_read), from
+# the reason dnf keeps for each installed package (dnf-repoquery(8) %{reason}): marks,
+# installed by name (user; unknown: by rpm alone, a vendor's or a person's) and as
+# dependencies (dependency, weak-dependency, clean), and the base system: what an
+# installation group brought (group: the distribution's environment, never a hand
+# install's, dnf-group(8) keeps them) and what dnf protects (/etc/dnf/protected.d);
+# unneeded, what dnf would remove as no longer needed (dnf-autoremove(8), repoquery
+# --unneeded).
+- name: Read dnf's install reasons and the base system
+  when: host_baseline_manual_read == 'marks'
+  block:
+    - name: Read why each installed package is there
+      ansible.builtin.command:
+        argv: [dnf, -q, repoquery, --disablerepo=*, --disableexcludes=all, --installed, --qf, "%{name} %{reason}"]
+      environment:
+        LC_ALL: C
+      register: host_baseline_dnf_reasons
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Read the packages dnf protects
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          { cat /etc/dnf/protected.d/*.conf 2>/dev/null || true; } | sed -e 's/#.*//' | awk 'NF { print $1 }'
+        executable: /bin/bash
+      register: host_baseline_dnf_protected
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Note them
+      ansible.builtin.set_fact:
+        host_baseline_manual_names: "{{ _by_reason | selectattr(1, 'in', ['user', 'unknown']) | map(attribute=0) | unique | list }}"
+        host_baseline_auto_names: >-
+          {{ _by_reason | selectattr(1, 'in', ['dependency', 'weak-dependency', 'clean'])
+             | map(attribute=0) | unique | list }}
+        host_baseline_manual_base: >-
+          {{ (_by_reason | selectattr(1, 'eq', 'group') | map(attribute=0) | list)
+             + host_baseline_dnf_protected.stdout_lines }}
+      vars:
+        _by_reason: "{{ host_baseline_dnf_reasons.stdout_lines | map('split') | select('length', '==', 2) | list }}"
+
+- name: Read what dnf would remove as no longer needed
+  when: host_baseline_manual_read == 'unneeded'
+  block:
+    - name: Ask dnf which installed packages nothing needs
+      ansible.builtin.command:
+        argv: [dnf, -q, repoquery, --disablerepo=*, --disableexcludes=all, --unneeded, --qf, "%{name}"]
+      environment:
+        LC_ALL: C
+      register: host_baseline_manual_unneeded
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Note them
+      ansible.builtin.set_fact:
+        host_baseline_manual_unneeded_names: "{{ host_baseline_manual_unneeded.stdout_lines | unique | list }}"

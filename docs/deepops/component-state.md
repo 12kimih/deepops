@@ -348,8 +348,10 @@ from its first whole deploy on; until every play of a host has run once, the rep
 "claimed by nothing and left alone" still holds what the roles installed before, which
 is why a site first lets go only of names it lists (`host_baseline_manual_packages_only`).
 The same claims decide what `host_baseline_unsourced_packages_keep` purges: an installed
-package no repository supplies (a release's leftovers, a vendor's or a beta's `.deb`) that
-nothing claims; a host with no record yet is left alone.
+package no repository supplies (a release's leftovers, a vendor's or a beta's `.deb` or
+`.rpm`) that nothing claims, on the Debian family from `apt-cache policy`, on the RHEL
+family from `dnf repoquery` (`--extras`, `--upgrades`); a host with no record yet is left
+alone.
 
 ## Order
 

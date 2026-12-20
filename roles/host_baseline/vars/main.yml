@@ -146,3 +146,13 @@ _host_baseline_server_sets_kept: >-
      + (['vnc', 'desktop'] if deepops_components.tigervnc | default('absent') != 'absent' else [])
      + (['cloud'] if netplan_config | default({}) | length == 0 else [])
      + (['virtual_machine'] if ansible_facts.virtualization_role | default('') == 'guest' else []) }}
+
+# How a family's package manager marks a package installed by name (manual) or as a
+# dependency (auto), which its autoremove then takes once nothing needs it
+# (tasks/manual_packages.yml): apt-mark(8); dnf(8) mark, whose remove sets the reason
+# dependency and removes nothing, its transaction marked deepops' (as tasks/absent.yml's).
+_host_baseline_mark:
+  debian: {manual: [apt-mark, manual], auto: [apt-mark, auto]}
+  redhat:
+    manual: [dnf, "--comment={{ deepops_package_mark }}=host_baseline", -q, mark, install]
+    auto: [dnf, "--comment={{ deepops_package_mark }}=host_baseline", -q, mark, remove]

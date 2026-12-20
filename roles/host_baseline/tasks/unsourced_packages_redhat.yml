@@ -1,0 +1,44 @@
+---
+# What tasks/unsourced_packages.yml judges, on the RHEL family: dnf's own view of the
+# enabled repositories (dnf-repoquery(8) --extras, --upgrades; plugins/filter/packages.py,
+# dnf_unsourced), and the base system, which is never purged: what dnf protects
+# (/etc/dnf/protected.d, dnf.conf(5) protected_packages). Every read fails, and nothing
+# is judged, while a repository cannot be read: dnf would count its packages as extras
+# (skip_if_unavailable, which some vendors' .repo files set, is overridden here). No
+# exclude hides a package either way (--disableexcludes=all): one a repository holds is
+# supplied, whether this host takes it from there or not, as apt-cache policy shows a
+# pinned version.
+- name: Read the newest installed version of each package, the ones no repository has, and the ones it has a newer one of
+  ansible.builtin.command:
+    argv: "{{ ['dnf', '-q', '--setopt=*.skip_if_unavailable=False', '--disableexcludes=all', 'repoquery'] + item.args
+              + ['--qf', '%{name} %{arch} %{evr}'] }}"
+  environment:
+    LC_ALL: C
+  loop:
+    - {name: latest, args: [--installed, --latest-limit, "1"]}
+    - {name: extras, args: [--extras]}
+    - {name: upgrades, args: [--upgrades]}
+  loop_control:
+    label: "{{ item.name }}"
+  register: host_baseline_repoquery
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the packages dnf protects
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      { cat /etc/dnf/protected.d/*.conf 2>/dev/null || true; } | sed -e 's/#.*//' | awk 'NF { print $1 }'
+    executable: /bin/bash
+  register: host_baseline_dnf_protected
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note what the repositories leave unsourced, and the base system
+  ansible.builtin.set_fact:
+    host_baseline_unsourced_found: "{{ _read.latest | dnf_unsourced(_read.extras, _read.upgrades) }}"
+    host_baseline_unsourced_base: "{{ host_baseline_dnf_protected.stdout_lines }}"
+  vars:
+    _read: >-
+      {{ dict(host_baseline_repoquery.results | map(attribute='item.name')
+              | zip(host_baseline_repoquery.results | map(attribute='stdout_lines'))) }}

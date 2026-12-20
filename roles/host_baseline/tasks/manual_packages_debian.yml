@@ -1,0 +1,50 @@
+---
+# What tasks/manual_packages.yml reads on the Debian family (host_baseline_manual_read):
+# marks, apt's marks (apt-mark showmanual, showauto) and the base system (Essential, or
+# priority required or important: the distribution's, never a hand install's); unneeded,
+# what apt would remove as no longer needed (apt-get -s autoremove).
+- name: Read apt's marks and the base system
+  when: host_baseline_manual_read == 'marks'
+  block:
+    - name: Read the packages installed by name and as dependencies
+      ansible.builtin.command:
+        argv: [apt-mark, "{{ item }}"]
+      loop: [showmanual, showauto]
+      register: host_baseline_apt_marks
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Read the base system's packages
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          dpkg-query -W -f='${binary:Package} ${Essential} ${Priority}\n' |
+          awk '$2 == "yes" || $3 == "required" || $3 == "important" { sub(/:.*/, "", $1); print $1 }'
+        executable: /bin/bash
+      register: host_baseline_base_system
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Note them
+      ansible.builtin.set_fact:
+        host_baseline_manual_names: "{{ host_baseline_apt_marks.results[0].stdout_lines }}"
+        host_baseline_auto_names: "{{ host_baseline_apt_marks.results[1].stdout_lines }}"
+        host_baseline_manual_base: "{{ host_baseline_base_system.stdout_lines }}"
+
+- name: Read what apt would remove as no longer needed
+  when: host_baseline_manual_read == 'unneeded'
+  block:
+    - name: Simulate apt's autoremove
+      ansible.builtin.command:
+        argv: [apt-get, -s, -q, autoremove]
+      environment:
+        LC_ALL: C
+      register: host_baseline_manual_unneeded
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Note them
+      ansible.builtin.set_fact:
+        host_baseline_manual_unneeded_names: >-
+          {{ host_baseline_manual_unneeded.stdout | regex_findall('(?m)^Remv (\S+)')
+             | map('regex_replace', ':.*$', '') | list }}

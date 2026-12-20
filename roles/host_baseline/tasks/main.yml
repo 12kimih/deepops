@@ -82,16 +82,16 @@
   ansible.builtin.include_tasks: snap_units.yml
   when: not deepops_containerized | bool
 
-- name: Mark the packages nothing claims automatic (Debian)
+- name: Mark the packages nothing claims automatic
   ansible.builtin.include_tasks: manual_packages.yml
   when:
-    - ansible_facts.os_family == 'Debian'
+    - ansible_facts.os_family in ['Debian', 'RedHat']
     - host_baseline_manual_packages_keep is not none
 
-- name: Purge the packages no repository supplies (Debian)
+- name: Purge the packages no repository supplies
   ansible.builtin.include_tasks: unsourced_packages.yml
   when:
-    - ansible_facts.os_family == 'Debian'
+    - ansible_facts.os_family in ['Debian', 'RedHat']
     - host_baseline_unsourced_packages_keep is not none
 
 - name: Purge the packages removed but not purged (Debian)

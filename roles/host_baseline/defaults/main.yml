@@ -80,20 +80,22 @@ host_baseline_protected_packages:
   - libvulkan1
 
 # Packages installed by name that nothing claims (tasks_from: manual_packages): every
-# package marked manual (apt-mark showmanual) that no pattern here, no protected package
-# and no component's record names is marked automatic, so apt keeps it only while
-# something installed needs it; one marked so in an earlier run that nothing needs any
-# more is then removed (tasks_from: absent, with its refusal) a week later, so a run only
-# marks and its report shows what a later run takes. The base system (Essential,
-# required, important) is never marked. Hand installs outlive their reason otherwise (a
-# login node kept a source build's -dev packages for a year, 2026-12-03). Shell patterns;
-# null (the default) leaves the marks alone. A preview lists both. Claimed without being
-# listed here: the packages the site declares installed (software_extra_packages), and
-# every package a role's install names (the component record's "named", written at each
-# play's end from what plugins/action/repo_package.py installed: no role lists its
-# packages a second time). A marked package that is installed by name again before its
-# removal (by a person, or a role not deployed since the record began) is kept from then
-# on and reported once.
+# package marked manual (apt-mark showmanual; dnf's install reason user, or unknown: by
+# rpm alone) that no pattern here, no protected package and no component's record names
+# is marked automatic (apt-mark auto; dnf mark remove), so the package manager keeps it
+# only while something installed needs it; one marked so in an earlier run that nothing
+# needs any more is then removed (tasks_from: absent, with its refusal) a week later, so
+# a run only marks and its report shows what a later run takes. The base system
+# (Essential, required, important; what an installation group brought, what dnf
+# protects) is never marked. Hand installs outlive their reason otherwise (a login node
+# kept a source build's -dev packages for a year, 2026-12-03). Shell patterns; null (the
+# default) leaves the marks alone. A preview lists both. Claimed without being listed
+# here: the packages the site declares installed (software_extra_packages), and every
+# package a role's install names (the component record's "named", written at each play's
+# end from what plugins/action/repo_package.py installed: no role lists its packages a
+# second time). A marked package that is installed by name again before its removal (by
+# a person, or a role not deployed since the record began) is kept from then on and
+# reported once.
 host_baseline_manual_packages_keep: null
 # The packages it may mark, as shell patterns; null: every one nothing claims. The record
 # holds a role's packages from that role's first whole deploy on (--tags and --check
@@ -104,11 +106,13 @@ host_baseline_manual_packages_keep: null
 # to null once the report (claimed by nothing and left alone) shows only hand installs.
 host_baseline_manual_packages_only: null
 # Packages no repository supplies (tasks_from: unsourced_packages): in none of the host's
-# sources any more (a release's leftovers after upgrades) or installed newer than every
-# version one has (a vendor's or a beta's .deb), so never updated. Each that nothing
-# claims (these shell patterns, the site's declared packages, the protected ones, what a
-# component records or a role's install names, the Essential ones) is purged at once.
-# null (the default) leaves them alone; [] purges every one nothing else claims.
+# enabled sources any more (a release's leftovers after upgrades, a vendor's tools
+# installed with the server) or installed newer than every version one has (a vendor's
+# or a beta's .deb or .rpm), so never updated, and hosts kept alike differ by them. Each
+# that nothing claims (these shell patterns, the site's declared packages, the protected
+# ones, what a component records or a role's install names, the base system) is purged
+# at once, on the Debian and the RHEL family alike. null (the default) leaves them alone;
+# [] purges every one nothing else claims.
 host_baseline_unsourced_packages_keep: null
 # Days between marking a package automatic and removing it (tasks_from: manual_packages):
 # time to read the report and to declare what should stay.
@@ -119,7 +123,9 @@ host_baseline_manual_packages_remove: true
 
 # Packages removed but not purged (dpkg state rc: their configuration and init scripts
 # stay, and a removed kernel's module tree), purged at each run (tasks_from:
-# purge_removed). Off by default; a site that wants every removal clean turns it on.
+# purge_removed). Off by default; a site that wants every removal clean turns it on. The
+# RHEL family has no such state (rpm erases a package's files, a changed configuration
+# file kept as .rpmsave).
 # A purge runs the removed package's own postrm, so only one whose every command is known
 # to stay within the package's own files, units and data is made (tasks/purge_plan.yml,
 # plugins/module_utils/package_purge.py, the judgment the absent removal's purge gets
