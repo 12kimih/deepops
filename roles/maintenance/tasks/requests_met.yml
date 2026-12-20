@@ -1,0 +1,48 @@
+---
+# The roles that asked for a reboot (reboot_request.yml) and whose request a boot has
+# met: each runs again (the work it can do only on the new kernel or module: a
+# driver's persistence check, a kernel setting's check), then its request goes. A role
+# still running (it asked with maintenance_reboot_now) carries on itself. A failed
+# rerun keeps the request for the next maintenance run.
+# maintenance_requests_since_boot: false (the reboot step, just rebooted) takes every
+# request; true takes those made before the host's boot, which a boot that this step
+# did not finish met (a run that failed after its reboot, a reboot by hand): /var/run
+# went with that boot, so nothing else would ever run them again or clear them, and a
+# request made since still waits for a reboot (2026-12-20).
+- name: Read when the host booted
+  ansible.builtin.command:
+    argv: [awk, '$1 == "btime" { print $2 }', /proc/stat]
+  register: maintenance_booted_at
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: maintenance_requests_since_boot | default(false) | bool
+
+- name: Find the roles that waited for a reboot
+  find_present:
+    paths: "{{ maintenance_reboot_requests_dir }}"
+    file_type: file
+  register: maintenance_reboot_requests
+
+- name: Note the requests a boot met
+  ansible.builtin.set_fact:
+    maintenance_requests_met: >-
+      {{ maintenance_reboot_requests.files
+         | selectattr('mtime', 'lt', maintenance_booted_at.stdout | float)
+         | list
+         if maintenance_requests_since_boot | default(false) | bool
+         else maintenance_reboot_requests.files }}
+
+- name: Run each waiting role again on the new boot
+  ansible.builtin.include_role:
+    name: "{{ maintenance_rerun_role }}"
+    public: true
+  loop: "{{ maintenance_requests_met | map(attribute='path') | map('basename')
+            | reject('in', ansible_parent_role_names | default([])) | list }}"
+  loop_control:
+    loop_var: maintenance_rerun_role
+
+- name: Clear the reboot requests
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ maintenance_requests_met | map(attribute='path') | list }}"
