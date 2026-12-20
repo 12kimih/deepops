@@ -1198,8 +1198,7 @@ def show_gpus(t, model, detail=False):
         align += ["l", "l", "r", "r", "l"]
 
     def grid(barw):
-        g = Grid(t, headers, align=align, maxw=[NAME_MAX], wrap=(len(headers) - 1,) if live else (),
-                 groups=[("NOW", 7, 10)] if live else ())  # fmt: skip
+        g = Grid(t, headers, align=align, maxw=[NAME_MAX], wrap=(len(headers) - 1,) if live else ())
         last = None
         for r in rows:
             if last is not None and r["node"] != last:
