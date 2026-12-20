@@ -54,21 +54,10 @@
     # The kept group's members are the administrators' way in when the directory is down:
     # a name the host has no group for (sudo on the RHEL family, whose rule grants wheel)
     # would keep nobody and take every administrator's local account.
-    - name: Read the OS family, which names the administrators' group
-      ansible.builtin.setup:
-        gather_subset: ["!all", "!min", distribution]
-      when: ansible_facts.os_family is not defined
-
-    - name: Refuse an administrators' group this host does not have
-      ansible.builtin.assert:
-        that:
-          - deepops_admin_group | length > 0
-          - deepops_admin_group in retire_local_files.results[1].ansible_facts.getent_group
-        fail_msg: >-
-          deepops_admin_group '{{ deepops_admin_group }}' is no local group of {{ inventory_hostname }},
-          so no administrator's local account would be kept. Set it to the local group the
-          stock sudoers rule grants there.
-        quiet: true
+    - name: Check the administrators' group
+      ansible.builtin.include_role:
+        name: deepops_paths
+        tasks_from: admin_group
 
     # rc 2: some name is not in the directory, which only keeps it local.
     - name: Ask the directory for the same names

@@ -1,0 +1,30 @@
+---
+# deepops_admin_group, checked on this host before a role gives it something: a local
+# group (resolvable at early boot and while the directory is down), which an empty name
+# or another family's (sudo on the RHEL family) is not. The one check: roles/deploy_lock,
+# roles/textfile_keep (tasks_from: expected) and playbooks/utilities/
+# retire-local-accounts.yml include it.
+- name: Read the OS family, which names the administrators' group
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", distribution]
+  when: ansible_facts.os_family is not defined
+
+- name: Look up the administrators' group in the local files
+  ansible.builtin.getent:
+    database: group
+    key: "{{ deepops_admin_group }}"
+    service: files
+    fail_key: false
+  register: deepops_admin_group_entry
+  when: deepops_admin_group | length > 0
+
+- name: Refuse an administrators' group this host does not have
+  ansible.builtin.assert:
+    that:
+      - deepops_admin_group | length > 0
+      - deepops_admin_group_entry.ansible_facts.getent_group[deepops_admin_group] is not none
+    fail_msg: >-
+      deepops_admin_group '{{ deepops_admin_group }}' is no local group of
+      {{ inventory_hostname }}: set it to the local group the administrators are in (the
+      one the stock sudoers rule grants there).
+    quiet: true

@@ -1,12 +1,12 @@
 """roles/textfile_keep, tasks_from: expected: the directory of the expected component
-state is writable by the controller user's group only when that group is the user's own
-private one on the host; any other group (a shared primary group, root) leaves it
-root's, and the run says so. Run on localhost under --check: nothing is changed."""
+state is root's and the administrators' group's (deepops_admin_group), whoever runs the
+play, so every administrator who deploys or moves the checkouts writes it; a group the
+host has not, or none, is refused. A directory writable only by the group of the account
+that deployed Prometheus last kept another administrator's deploy from writing it, and
+ComponentNotDeployed fired for a deploy that was done (2026-12-18). Run on localhost
+under --check: nothing is changed."""
 
-import getpass
-import grp
 import json
-import os
 import re
 import subprocess
 import sys
@@ -27,43 +27,37 @@ PLAY = """
     - ansible.builtin.include_role:
         name: textfile_keep
         tasks_from: expected
-    - ansible.builtin.debug:
-        msg: "WRITER={{ _textfile_keep_expected_writer }}"
 """
 
 
 class ExpectedDir(unittest.TestCase):
-    def writer(self, group):
+    def run_play(self, group):
         base = local_scratch.directory("expected-dir")
         self.addCleanup(local_scratch.remove, base)
         (base / "play.yml").write_text(PLAY)
-        extra = {"component_expected_dir": str(base / "expected"), "component_expected_group": group,
-                 "component_expected_user": getpass.getuser()}  # fmt: skip
+        (base / "expected").mkdir(mode=0o700)  # the account's own, as a run of it would leave it
+        extra = {"component_expected_dir": str(base / "expected"), "deepops_admin_group": group}
         done = subprocess.run(
-            ["ansible-playbook", "-i", "localhost,", str(base / "play.yml"), "--check", "-e", json.dumps(extra)],
+            ["ansible-playbook", "-i", "localhost,", str(base / "play.yml"), "--check", "--diff",
+             "-e", json.dumps(extra)],
             cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
+        self.assertEqual((base / "expected").stat().st_mode & 0o7777, 0o700, "--check changes nothing")
+        return done
+
+    def test_the_administrators_group_writes_it(self):
+        done = self.run_play("root")  # a local group of every host
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
-        self.assertFalse((base / "expected").exists(), "--check makes nothing")
-        return re.search(r"WRITER=([\w.-]+)", done.stdout).group(1), done.stdout
+        # The diff's new lines: root's, the administrators' group (root, GID 0), setgid.
+        after = set(re.findall(r"^\+ +(\w+: .+)$", done.stdout, re.M))
+        self.assertLessEqual({"owner: 0", "group: 0", "mode: '02775'"}, after, done.stdout[-2000:])
 
-    def test_a_group_the_user_does_not_own_leaves_it_roots_and_says_so(self):
-        writer, out = self.writer("root")
-        self.assertEqual(writer, "root")
-        shared = next(
-            (g.gr_name for g in grp.getgrall() if g.gr_name != getpass.getuser() and g.gr_name != "root"),
-            None,
-        )
-        if shared:
-            writer, out = self.writer(shared)
-            self.assertEqual(writer, "root", shared)
-            self.assertIn("cannot write it", out)
-
-    def test_the_users_own_private_group_writes_it(self):
-        own = grp.getgrgid(os.getgid())
-        if own.gr_name != getpass.getuser() or set(own.gr_mem) - {getpass.getuser()}:
-            self.skipTest("this user's primary group is not a private one")
-        self.assertEqual(self.writer(own.gr_name)[0], own.gr_name)
+    def test_a_group_the_host_has_not_or_none_is_refused(self):
+        for group in ("deepops-no-such-group", ""):
+            with self.subTest(group=group):
+                done = self.run_play(group)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertTrue(re.search(r"is no local group of", done.stdout), done.stdout[-2000:])
 
 
 if __name__ == "__main__":

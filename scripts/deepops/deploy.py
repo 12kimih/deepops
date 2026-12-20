@@ -316,8 +316,8 @@ class Monitoring:
         until their rules have read it: what is behind is judged against what this checkout
         deploys. A Prometheus on another machine kept the export of its last prometheus.yml
         run, and the list missed every change since (2026-12-14). {host: True once read;
-        False (said) where the controller's account may not write there
-        (roles/textfile_keep: root's) or the rules did not read it in time}."""
+        False (said) where the controller's account may not write there (not in the
+        administrators' group, roles/textfile_keep) or the rules did not read it in time}."""
         done = {}
         for p in prometheuses:
             if not p.expected:

@@ -5,27 +5,10 @@
     fail_msg: "deploy_lock_state is present or absent, not {{ deploy_lock_state }}."
     quiet: true
 
-- name: Read the OS family, which names the administrators' group
-  ansible.builtin.setup:
-    gather_subset: [min]
-  when: deploy_lock_state == 'present' and ansible_facts.os_family is not defined
-
-- name: Look up the administrators' group
-  ansible.builtin.getent:
-    database: group
-    key: "{{ deepops_admin_group }}"
-    fail_key: false
-  when: deploy_lock_state == 'present'
-
-- name: Refuse a group this host does not have
-  ansible.builtin.assert:
-    that:
-      - deepops_admin_group | length > 0
-      - ansible_facts.getent_group[deepops_admin_group] is not none
-    fail_msg: >-
-      deepops_admin_group '{{ deepops_admin_group }}' is no group of this host: set it to
-      the local group the administrators are in.
-    quiet: true
+- name: Check the administrators' group
+  ansible.builtin.include_role:
+    name: deepops_paths
+    tasks_from: admin_group
   when: deploy_lock_state == 'present'
 
 # At every boot (/run is empty then), with the same owner and mode as below.

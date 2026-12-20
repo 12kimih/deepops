@@ -15,6 +15,9 @@ from ansible_yaml import condition, load, render, role_defaults, same_name  # no
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAYBOOK = "playbooks/utilities/retire-local-accounts.yml"
+# The one check of the group, which the playbook, roles/deploy_lock and roles/textfile_keep
+# include.
+CHECK = "roles/deepops_paths/tasks/admin_group.yml"
 # getent group as the getent module returns it: name -> [password, gid, members].
 ROCKY_GROUPS = {"wheel": ["x", "10", "admin1,admin2"], "people": ["x", "2000", ""]}
 
@@ -45,15 +48,21 @@ class AdminGroup(unittest.TestCase):
         self.assertEqual(kept, ["admin1", "admin2"])
 
     def test_a_group_the_host_lacks_or_an_empty_name_is_refused(self):
-        refuse = task("Refuse an administrators' group this host does not have")
-        files = {"results": [{}, {"ansible_facts": {"getent_group": ROCKY_GROUPS}}]}
-        base = {**role_defaults("deepops_paths"), "retire_local_files": files}
-        self.assertTrue(
-            condition(refuse["assert"]["that"], {**base, "ansible_facts": {"os_family": "RedHat"}})
+        refuse = next(
+            t
+            for t in load(CHECK)
+            if same_name(t.get("name"), "Refuse an administrators' group this host does not have")
         )
-        self.assertFalse(
-            condition(refuse["assert"]["that"], {**base, "ansible_facts": {"os_family": "Debian"}})
-        )
+
+        def looked_up(values):  # getent's answer for the one key, None where the host has none
+            name = render("{{ deepops_admin_group }}", values)
+            return {"ansible_facts": {"getent_group": {name: ROCKY_GROUPS.get(name)}}}
+
+        base = role_defaults("deepops_paths")
+        for family, want in (("RedHat", True), ("Debian", False)):
+            values = {**base, "ansible_facts": {"os_family": family}}
+            values["deepops_admin_group_entry"] = looked_up(values)
+            self.assertEqual(condition(refuse["assert"]["that"], values), want, family)
         self.assertFalse(condition(refuse["assert"]["that"], {**base, "deepops_admin_group": ""}))
 
     def test_a_group_without_members_is_refused(self):
@@ -90,7 +99,7 @@ class AdminGroup(unittest.TestCase):
         names = [t.get("name") for t in load(PLAYBOOK)[0]["tasks"]]
         first_change = names.index("Keep a copy of the account files")
         for refusal in (
-            "Refuse an administrators' group this host does not have",
+            "Check the administrators' group",
             "Refuse a host whose administrators' group is empty",
             "Refuse to end a group membership the directory does not have",
         ):
