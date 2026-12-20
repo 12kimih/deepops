@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# What the rules did to you lately (usage actions), published by roles/cluster_tools
+# (cluster_tools_login_actions). Once per login: in an interactive shell on a terminal
+# alone, never in a command over ssh, scp or rsync (a byte before their output breaks
+# them), nor again in a shell started from it, which inherits CLUSTER_ACTIONS_SHOWN.
+# Not one of the environment's files (user_environment_files): a shell started without
+# a login never reads it. Nothing when no rule acted; the command gives up after a few
+# seconds itself, and a login waits {{ _cluster_tools_actions_wait }} seconds at most.
+case $- in
+*i*)
+    if [ -z "${CLUSTER_ACTIONS_SHOWN-}" ] && [ -t 0 ] && [ -t 1 ] && [ "$(id -u)" -ne 0 ] \
+        && [ -x {{ cluster_tools_bin_dir }}/usage ]; then
+        CLUSTER_ACTIONS_SHOWN=1
+        export CLUSTER_ACTIONS_SHOWN
+        timeout -s KILL {{ _cluster_tools_actions_wait }} {{ cluster_tools_bin_dir }}/usage actions --brief 2>/dev/null
+    fi
+    ;;
+esac

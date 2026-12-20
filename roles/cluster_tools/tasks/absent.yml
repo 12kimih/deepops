@@ -27,6 +27,7 @@
     cluster_tools_commands: []
     cluster_tools_scripts: []
     cluster_tools_profile_entries: []
+    cluster_tools_login_actions: false
     user_environment_cpu_knobs: []
     cluster_tools_shared_dirs: []
     cluster_tools_motd_title: ""

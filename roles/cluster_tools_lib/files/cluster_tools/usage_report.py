@@ -93,6 +93,7 @@ from datetime import datetime, timedelta
 
 from .i18n import tr
 from . import (
+    actions,
     cards,
     config,
     dates,
@@ -903,13 +904,16 @@ def client(cfg, args):
     """The Slack client of a run: its DMs logged for the administrators in a daily thread
     of dm_log_channel (cluster_tools.slack.DmLog), the one every sender shares, read
     from Slack (no channel, not logged), and counted in the textfile dm_metrics
-    (cluster_tools.slack.DmCounts; none, not counted), its posts by channel role."""
+    (cluster_tools.slack.DmCounts; none, not counted), its posts by channel role; the
+    actions they are of kept for each person (actions_file, cluster_tools.actions; none
+    for a preview, --to)."""
     dm_log = DmLog(cfg["dm_log_channel"]) if cfg["dm_log_channel"] else None
     counts = DmCounts(cfg["dm_metrics"], SENDER) if cfg.get("dm_metrics") else None
+    ledger = None if args.to else actions.ledger_of(cfg)  # a preview keeps nothing
     places = {c: role for c, role in ((cfg.get("channel"), "status"), (cfg.get("admin_channel"), "admin"),
                                       (cfg.get("dm_log_channel"), "admin")) if c}  # fmt: skip
     return Slack(cfg["slack_token"], args.dry_run, dm_log=dm_log, counts=counts, places=places,
-                 budget=SLACK_BUDGET, tells=notices.tells(notify_of(cfg)))  # fmt: skip
+                 budget=SLACK_BUDGET, tells=notices.tells(notify_of(cfg)), ledger=ledger)  # fmt: skip
 
 
 def made(cfg):
@@ -950,6 +954,7 @@ CONFIG_KEYS = {
 # No io_mounts, no I/O rule.
 # No dm_log_channel: the notices are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
+# No actions_file or actions_textfile: no person's actions are kept (cluster_tools.actions).
 # No io_cancel_after_hours: no job is cancelled for its I/O.
 # No io_login_host: this node's logins are not named by process, and none is ended.
 # No notify_medium: people are told by Slack DM, as before the channel was a setting
@@ -966,14 +971,16 @@ CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_m
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
                    "idle_cancel": "report", "scratch_removed": {}, "bill": {},
                    "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off",
-                   "sources": [], "disk_mounts": "/"}  # fmt: skip
+                   "sources": [], "disk_mounts": "/",
+                   "actions_file": "", "actions_textfile": "", "actions_days": 7}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str,
                    "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
-                   "sources": list, "disk_mounts": str}  # fmt: skip
+                   "sources": list, "disk_mounts": str,
+                   "actions_file": str, "actions_textfile": str, "actions_days": int}  # fmt: skip
 # No sources: the status messages are this cluster's alone (its Prometheus, prometheus_url).
 # With them (a site of several clusters: cluster_tools.site_usage) the GPU messages and the
 # storage message are the site's, each source in their thread; disk_mounts, a regex of
@@ -1149,6 +1156,13 @@ def report_once():
     if not made(cfg) and not posts and (args.weekly or args.disk or args.to):
         ap.error("this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no "
                  "status channel (channel): --weekly, --disk and --to only report")  # fmt: skip
+    # The window of each person's actions moves on every run, an action or none.
+    ledger = actions.ledger_of(cfg)
+    if ledger is not None and not (args.dry_run or args.to):
+        try:
+            ledger.publish(time.time())
+        except OSError as e:
+            print(f"slurm-usage-report: the actions kept for each person: {e}", file=sys.stderr)
     for name, run_ in (
         ("weekly", weekly),
         ("monthly", monthly),
@@ -1728,7 +1742,7 @@ def io(cfg, args):
         return
     going = set() if preview else due
     would = state.get("would") if isinstance(state.get("would"), dict) else {}
-    cancels = {}  # {user: [the cancelled_text of each export]}
+    cancels = {}  # {user: [(the cancelled_text of each export, the keys of what went)]}
     for key in sorted(going):
         item = now_held[key]
         # On report only: worked out, recorded once for the administrators' day list,
@@ -1753,11 +1767,12 @@ def io(cfg, args):
                     f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
         if made(cfg) and slack.token:  # else the journal and the job's mark are the record
             said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
-            cancels.setdefault(item["user"], []).append(said)
-    for user, said in cancels.items():  # one DM per person per run: every export's cancels
+            cancels.setdefault(item["user"], []).append((said, [io_report.source_id(j) for j in gone]))
+    for user, got in cancels.items():  # one DM per person per run: every export's cancels
         try:
             member = slack_id(user, cfg, slack, cache)
-            slack.dm(member, *cards.notice("io-heavy", "\n".join(said)), kind="io-cancelled", login=user)
+            slack.dm(member, *cards.notice("io-heavy", "\n".join(said for said, _ in got)), kind="io-cancelled",
+                     login=user, events=[("io-heavy", k) for _, keys in got for k in keys])  # fmt: skip
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
@@ -1907,7 +1922,8 @@ def ssh(cfg, args):
     for user, got in by_user.items():  # one DM per person per run
         try:
             member = slack_id(user, cfg, slack, cache)
-            slack.dm(member, *cards.notice("ssh-rate", "\n".join(t for _, t in got)), kind="ssh", login=user)
+            slack.dm(member, *cards.notice("ssh-rate", "\n".join(t for _, t in got)), kind="ssh", login=user,
+                     events=[("ssh-rate", k) for k, _ in got])  # fmt: skip
             for k, _ in got:
                 told[k] = int(now)
         except NotDelivered:
@@ -2020,7 +2036,8 @@ def alerts(cfg, args):
         try:
             member = slack_id(user, cfg, slack, cache)
             slack.dm(member, *cards.notices([(rule, text) for rule, text, *_ in got]),
-                     kind=kinds.pop() if len(kinds) == 1 else "alerts", login=user)  # fmt: skip
+                     kind=kinds.pop() if len(kinds) == 1 else "alerts", login=user,
+                     events=[(rule, k) for rule, _, _, k in got])  # fmt: skip
             for _, _, record, k in got:
                 record[k] = int(now)
         except NotDelivered:
@@ -2071,7 +2088,7 @@ def purge_notices(cfg, slack, cache, state, now, preview):
             k, entry = entries[key]
             text = disk_report.purge_dm_text(k, entry)
             slack.dm(slack_id(k[1], cfg, slack, cache), *cards.notice("scratch-purge", text),
-                     kind="scratch-purge", login=k[1])  # fmt: skip
+                     kind="scratch-purge", login=k[1], events=[("scratch-purge", key)])  # fmt: skip
 
         error = notices.attempt([(told, key, missed)], int(now), send, slack.token, delivered=True)
         if error is not None and earlier is not None:
@@ -2301,7 +2318,8 @@ def act(report, cfg, slack, cache, now, failures):
             try:
                 member = slack_id(user, cfg, slack, cache)
                 text = idle_text(jobs, cfg, now)
-                slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user)
+                slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user,
+                         events=[("gpu-idle", j["id"]) for j in jobs])  # fmt: skip
             except NotDelivered:
                 pass  # not linked: counted for SlackDmUnlinked
             except Exception as e:  # noqa: BLE001 - a notice that failed is said, never a stopped run

@@ -53,13 +53,13 @@ class Run(unittest.TestCase):
                admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}, ssh_rate=True)  # fmt: skip
 
     def run_ssh(self, text, state, now=NOW, cfg=None):
-        posted = []
+        posted, made = [], []
 
         class Slack(FakeDM):
             token = "t"
 
             def __init__(self, *_, **__):
-                pass
+                made.append(self)
 
             def post(self, channel, text, blocks=None, thread_ts=None, cls=None):
                 posted.append((channel, text))
@@ -72,6 +72,8 @@ class Run(unittest.TestCase):
             mock.patch.object(report.time, "time", lambda: now),
         ):
             report.ssh(cfg, mock.Mock(dry_run=False, to=None))
+        # The actions each person's notice was of (cluster_tools.actions), told or not.
+        self.kept = {login: got for s in made for login, got in getattr(s, "events", {}).items()}
         return posted
 
     def test_a_refusal_once_until_it_cleared_no_warning_and_no_channel_line(self):
@@ -112,6 +114,8 @@ class Run(unittest.TestCase):
             told = json.loads(Path(d, "ssh.json").read_text())["told"]
             self.assertEqual([k for k in told if "zed" in k], [], "zed was told nothing")
             self.assertTrue([k for k in told if "kim" in k])
+            self.assertEqual({login: [rule for rule, _ in got] for login, got in self.kept.items()},
+                             {"zed": ["ssh-rate"], "kim": ["ssh-rate"]}, "both refusals kept for their person")  # fmt: skip
 
     def test_off_tells_no_one(self):
         text = counts({"kim": 95})

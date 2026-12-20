@@ -86,13 +86,16 @@ class Help(unittest.TestCase):
                 "usage io",
                 "usage submit",
                 "usage login-node",
+                "usage actions",
             },
         )
         for c in commands:
             with self.subTest(command=c.name):
                 for full in (False, True):
                     self.assertIn(exits.note(c.judges), c.help(full))
-                self.assertEqual(c.judges, c.name.startswith("usage"), "only usage judges risk (1)")
+                # usage actions says what was done, never a risk now.
+                judges = c.name.startswith("usage") and c.name != "usage actions"
+                self.assertEqual(c.judges, judges, "only usage's rule views judge risk (1)")
         self.assertNotIn(f"  {exits.AT_RISK}  ", sq.COMMAND.help(False))
         self.assertIn(f"  {exits.AT_RISK}  at risk", usage.COMMAND.help(False))
 

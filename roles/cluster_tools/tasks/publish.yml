@@ -161,6 +161,21 @@
     state: absent
   when: cluster_tools_profile_entries | length == 0 and user_environment_cpu_knobs | length == 0
 
+- name: Publish the login's lines of what the rules did
+  ansible.builtin.template:
+    src: actions-hook.sh.j2
+    dest: "{{ _cluster_tools_actions_hook }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: cluster_tools_login_actions | bool
+
+- name: Remove the login's lines of what the rules did
+  ansible.builtin.file:
+    path: "{{ _cluster_tools_actions_hook }}"
+    state: absent
+  when: not cluster_tools_login_actions | bool
+
 # The cluster supports bash and zsh alone (user_environment_shells): the csh file goes.
 - name: Remove the csh environment defaults earlier versions wrote
   ansible.builtin.file:

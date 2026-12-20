@@ -83,6 +83,14 @@ cluster_tools_motd_site_links: []
 cluster_tools_motd_flavour: mocha
 cluster_tools_motd_color: true
 
+# What the rules did to the person lately (`usage actions --brief`: each rule that acted
+# on them within cluster_user_actions_days, how often and when last), printed under the
+# banner once per login: in an interactive login shell on a terminal only, never in a
+# command over ssh, scp or rsync, nor again in a shell started from it; nothing when no
+# rule acted, and a login waits on it a few seconds at most. People see what they keep
+# doing wrong where they work, whether or not a notice reached them. false removes it.
+cluster_tools_login_actions: true
+
 # Directories published verbatim onto a shared filesystem -- anything users read or copy
 # from (the job examples are roles/job_examples'). A list of {src, dest}. Set it on the
 # ONE host that owns the share, so a single node writes it instead of every node

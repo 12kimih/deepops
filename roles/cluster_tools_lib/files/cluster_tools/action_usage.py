@@ -1,0 +1,128 @@
+"""usage actions: what the cluster's rules did to you lately: each rule that acted on you
+within the window its record keeps (cluster_tools.actions, kept by the tool that told
+you), how many times, when last, and the command that shows where you stand.
+
+With --brief, the lines a login prints (roles/cluster_tools): nothing when no rule acted,
+and nothing either, with exit status 0, when Prometheus does not answer within
+BRIEF_TIMEOUT seconds or anything else fails, so a login never waits on it or fails for
+it. Python 3.9 or newer, standard library only.
+"""
+
+import json
+import sys
+import time
+
+from . import actions, dates, rules
+from .cli import Command, Opt, opt_json, opt_user, run_main
+from .exits import CannotRun
+from .io_report import quoted
+from .render import Grid
+from .usage import JSON_NOTE
+
+BRIEF_TIMEOUT = 1
+
+COMMAND = Command(
+    "usage actions",
+    "what the cluster's rules did to you lately: each rule, how many times, when last",
+    [
+        opt_user("someone else's instead of yours", metavar="NAME"),
+        Opt(
+            "--brief",
+            help="the rules that acted alone, nothing when none did or Prometheus is slow: "
+            "the lines a login prints",
+        ),  # fmt: skip
+        opt_json(
+            "one object, schema 1 (below), with window_days and actions: rule, title, count, last, check"
+        ),
+    ],
+    usage="usage actions [OPTIONS]",
+    machine="--json",
+    notes=[JSON_NOTE],
+    summary_ko="최근 규칙이 내게 한 자동 조치",
+)
+
+
+def found(prom, user, now):
+    """(window in seconds, [(rule, count, last)]) of USER, the latest first: each rule with
+    an action within the window; window 0 where nothing keeps actions."""
+    window = max((float(r["value"][1]) for r in prom.query(f"max({actions.WINDOW})")), default=0)
+    if not window:
+        return 0, []
+    sel = f"user={quoted(user)}"
+    counts = {r["metric"].get("rule", ""): int(float(r["value"][1]))
+              for r in prom.query(f"sum by (rule) ({actions.COUNT}{{{sel}}})")}  # fmt: skip
+    lasts = {r["metric"].get("rule", ""): float(r["value"][1])
+             for r in prom.query(f"max by (rule) ({actions.LAST}{{{sel}}})")}  # fmt: skip
+    got = [
+        (rule, n, lasts.get(rule, 0))
+        for rule, n in counts.items()
+        if n > 0 and lasts.get(rule, 0) >= now - window
+    ]
+    return int(window), sorted(got, key=lambda g: (-g[2], g[0]))
+
+
+def described(rule):
+    """(title, check) of a rule id: its row's words (cluster_tools.rules), else the id."""
+    r = rules.BY_ID.get(rule)
+    return (r.title, r.check) if r else (rule, "")
+
+
+def text(user, window, got, theme, now, brief):
+    days = window // 86400
+    if not got:
+        if brief:
+            return ""
+        return theme.note([(f"no rule acted on {user} in the last {days} days", "text")], indent=0) + "\n"
+    grid = Grid(theme, ["RULE", "TIMES", "LAST", "CHECK"], align=["l", "r", "l", "l"], wrap=[0])
+    for rule, n, last in got:
+        title, check = described(rule)
+        grid.row([(title, "text"), (str(n), "warn"), (dates.moment(last, now), "text"), (check, "muted")])
+    if brief:
+        return (
+            grid.render(f"automatic actions on you, last {days} days", [("why: usage actions", "sub")]) + "\n"
+        )
+    return (
+        grid.render(
+            f"automatic actions on {user}, last {days} days", [("each rule's notice says why", "sub")]
+        )
+        + "\n"
+    )
+
+
+def document(user, window, got, now):
+    figures = [{"rule": rule, "title": described(rule)[0], "count": n, "last": int(last),
+                "check": described(rule)[1]} for rule, n, last in got]  # fmt: skip
+    return rules.document("usage actions", user, [], now, window_days=window // 86400, actions=figures)
+
+
+def main(argv=None):
+    from .usage import context
+
+    args, theme = COMMAND.parse(argv)
+    if args.brief:
+        try:
+            user, _, _, prom = context(args.user, timeout=BRIEF_TIMEOUT)
+            now = time.time()
+            window, got = found(prom, user, now) if prom else (0, [])
+            sys.stdout.write(text(user, window, got, theme, now, brief=True))
+        except Exception:  # noqa: BLE001 - a login never fails for it, nor shows a trace
+            pass
+        return 0
+
+    def body():
+        user, _, _, prom = context(args.user)
+        if prom is None:
+            raise CannotRun("no Prometheus is configured here (prometheus_url): the actions are kept there")
+        now = time.time()
+        window, got = found(prom, user, now)
+        if args.json:
+            print(json.dumps(document(user, window, got, now), indent=2, ensure_ascii=False))
+        else:
+            sys.stdout.write(text(user, window, got, theme, now, brief=False))
+        return 0
+
+    return run_main("usage actions", body)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

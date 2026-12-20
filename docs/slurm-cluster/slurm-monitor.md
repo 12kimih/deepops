@@ -833,6 +833,19 @@ same moments (idle GPUs, the shared disk's I/O, a disk past its level, SSH, the 
 that name a person) and each cancel's, and writes them there marked `not sent`. The
 record is never a notice to the person: no cancel waits for it.
 
+Each person keeps a record of their own too (`cluster_tools.actions`), the same on every
+cluster: every action a rule's notice is of (a job cancelled, a program ended, new logins
+refused, files removed), however its delivery went (a person not linked to Slack, a DM
+missed, a cluster that tells nobody), for `cluster_user_actions_days` (7). A notice tried
+again is one action while it keeps coming back. Its counts are root's textfile on the
+host that sends the notices: `cluster_rule_actions{user,rule}`,
+`cluster_rule_action_last_seconds{user,rule}` and `cluster_rule_actions_window_seconds`.
+A login prints it under the banner (`cluster_tools_login_actions`): each rule that acted
+on the person within the window, how many times and when last, and nothing when none
+did; `usage actions` shows the same with the command that says where they stand. People
+learn what they keep doing wrong where they work, whether or not a notice reached them.
+It is no delivery either: no measure waits for it.
+
 The two DMs (the notice, the cancel done)
 share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
 have been idle by the rule's own clock, the highest utilisation any of them reached in

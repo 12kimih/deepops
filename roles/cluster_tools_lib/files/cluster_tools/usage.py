@@ -13,6 +13,8 @@ code, against the thresholds the cluster_tools role renders for this node).
                            (cluster_tools.submit_usage)
     usage login-node       your CPU, memory, tasks and /tmp on this login node
                            against the per-person limits (cluster_tools.login_usage)
+    usage actions          what the rules did to you lately, how often and when last
+                           (cluster_tools.action_usage; a login prints it, --brief)
 
 One dispatcher (cluster_tools.cli Group); each subcommand keeps its own domain's code,
 and every one shares --json (schema 1, JSON_NOTE), -u/--user and the exit status of a
@@ -51,6 +53,7 @@ GROUP = Group(
         "io": "cluster_tools.io_load",
         "submit": "cluster_tools.submit_usage",
         "login-node": "cluster_tools.login_usage",
+        "actions": "cluster_tools.action_usage",
     },
 )
 
@@ -111,11 +114,12 @@ COMMAND = Command(
 STYLE = {"ok": "text", "warn": "warn", "act": "crit", "off": "muted", "elsewhere": "muted", "?": "warn"}
 
 
-def context(user=None):
+def context(user=None, timeout=None):
     """(user, uid, rules config, Prometheus or None) for a usage subcommand. Someone
     else's (USER, -u) only when the name resolves: the caller's own uid stands in only for
     the caller (a directory that does not answer), never under another name, where it
-    showed the caller's own figures as theirs."""
+    showed the caller's own figures as theirs. TIMEOUT, seconds a Prometheus query may
+    take (None: the client's own)."""
     asked, user = user, user or me()
     try:
         uid = pwd.getpwnam(user).pw_uid
@@ -125,7 +129,8 @@ def context(user=None):
         uid = os.getuid()
     cfg = rules.load_config(config_path())
     url = cfg.get("prometheus_url") or site_info().get("prometheus_url")
-    return user, uid, cfg, Prometheus(url) if url else None
+    wait = {} if timeout is None else {"timeout": timeout}
+    return user, uid, cfg, Prometheus(url, **wait) if url else None
 
 
 def table(rows, theme, title):

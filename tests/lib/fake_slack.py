@@ -1,14 +1,18 @@
 """The DM half of a fake cluster_tools.slack.Slack, for the tests of the tools that send
 DMs: a test's fake defines post() (and update() where used) and inherits dm(), which is
 post() to the member's DM channel (dm_channel(), the member itself unless overridden)
-and records each DM's kind and login in self.dms."""
+and records each DM's kind and login in self.dms, and the actions it is of (Slack.dm's
+EVENTS, cluster_tools.actions) by login in self.events, whether it reached them or not."""
 
 
 class FakeDM:
     def dm_channel(self, member):
         return member
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None, events=()):
+        if not hasattr(self, "events"):
+            self.events = {}
+        self.events.setdefault(login, []).extend(events)
         refuse_unlinked(member, kind, login)
         channel = self.dm_channel(member)
         ts = self.post(channel, text, blocks, thread_ts=thread_ts)

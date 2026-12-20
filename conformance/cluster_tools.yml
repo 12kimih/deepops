@@ -86,4 +86,5 @@ upstreams:
     own_settings:
       cluster_tools_people_swap: Whether people's processes may swap where the host keeps a reserve (login-reserve --no-swap, user.slice MemorySwapMax=0); the site's policy, no upstream capability.
       cluster_tools_motd_color: Whether the login banner deepops writes is in color; deepops' own text.
+      cluster_tools_login_actions: Whether a login prints what the rules did to the person lately (usage actions --brief, from /etc/profile.d); deepops' own text, no package installed.
       cluster_tools_motd_news: Whether Ubuntu's motd-news banner stays on beside deepops' own; a site's choice of banner, no package installed.

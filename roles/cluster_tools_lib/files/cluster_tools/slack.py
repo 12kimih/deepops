@@ -6,6 +6,9 @@
                                                Slack confirmed it; NotDelivered when it
                                                reached no one (no member, a dry run); with
                                                Slack(tells=False) the record alone
+    slack.dm(..., events=[(rule, key)])     -> the same, the actions it is of kept for the
+                                               person first, whatever came of it
+                                               (Slack(ledger=...), cluster_tools.actions)
     slack.dm_channel("U0123ABCD")           -> a member's DM channel, for a preview
     slack.update(channel, ts, text, blocks=None)                  -> edits a message
     member(slack, user, user_map, email_domain, cache) -> a person's Slack member ID
@@ -355,9 +358,11 @@ class DmCounts:
 class Slack:
     def __init__(
         self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None,
-        tells=True,
+        tells=True, ledger=None,
     ):  # fmt: skip
         self.token, self.dry_run, self.timeout, self.dm_log = token, dry_run, timeout, dm_log
+        # Each person's actions, the ones dm() is told of (cluster_tools.actions.Ledger), or None.
+        self.ledger = ledger
         # Whether people are told: False on a cluster that tells no one, where dm() logs the
         # notice and sends none (cluster_tools.notices: tells(medium)).
         self.tells = tells
@@ -589,9 +594,17 @@ class Slack:
         a run goes (cluster_tools.usage_report --to), which tells no one anything."""
         return self.call("conversations.open", users=member)["channel"]["id"]
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None, events=()):
         """_dm. On a client that tells no one (TELLS false) the log's entry is the notice
-        (_record)."""
+        (_record). EVENTS, the actions of rules on LOGIN this notice is of ((rule id,
+        key) each; none for a notice no rule's action makes, a job's own), go to the
+        ledger first, whatever comes of the message (cluster_tools.actions: the person's
+        own record, which a failed write never stops the message for)."""
+        if events and self.ledger is not None and not self.dry_run:
+            try:
+                self.ledger.add(login, events, time.time())
+            except OSError as e:
+                print(f"slack: the {kind} actions of {login} were not kept: {e}", file=sys.stderr)
         if not self.tells:
             return self._record(kind, login, rich.message(text, blocks or None), log)
         return self._dm(member, text, blocks, kind=kind, login=login, log=log, thread_ts=thread_ts)
