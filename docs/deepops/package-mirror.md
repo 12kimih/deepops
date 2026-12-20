@@ -67,7 +67,11 @@ Snapshots past `package_mirror_keep` (oldest first) are removed, never one of
 
 The run writes `package_mirror_repo_synced{repo}`, `package_mirror_repo_packages{repo}`,
 `package_mirror_repo_sync_seconds{repo}`, `package_mirror_snapshots` and
-`package_mirror_latest_timestamp_seconds` to node_exporter's textfile directory.
+`package_mirror_last_success_timestamp_seconds` (when the snapshot `latest` names was
+made) to node_exporter's textfile directory. `PackageMirrorFetchFailed` says a
+repository was not fetched, `PackageMirrorStale` that no snapshot was published for 3
+days, and `PackageMirrorNeverReported` that none ever was, two days after the timer came
+(roles/prometheus rules/package-mirror.yml).
 
 ## Reading a snapshot
 

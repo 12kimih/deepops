@@ -137,6 +137,7 @@ SOURCES = {
     "ingress_policy": r"ingress_policy_\w+",  # strangers in the neighbour tables (roles/ingress_policy)
     "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
+    "package_mirror": r"package_mirror_\w+",  # the package mirror's nightly fetch (roles/package_mirror)
     # Each BMC's answer on a BMC network leg (roles/prometheus-ipmi-exporter, cluster_tools.bmc_reachability).
     "bmc_reachability": r"bmc_reachability_\w+",
     # The alerts acknowledged in the config and the silences made by hand (roles/alertmanager,

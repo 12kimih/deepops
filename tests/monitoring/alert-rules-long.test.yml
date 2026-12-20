@@ -1835,3 +1835,46 @@ tests:
               evidence: "Last run: ctl 0."
               summary: "The URL of the pinned ai_agent_rules does not answer"
               description: "pin-watch on ctl could not fetch it in its daily run (`journalctl -u pin-watch` says why), so a newer published version would go unseen. Check the URL and the host's way out."
+
+  - name: the package mirror fails a fetch, publishes nothing for days, or never reports
+    interval: 1h
+    input_series:
+      - series: 'package_mirror_repo_synced{host="m", instance="m:9100", repo="epel-9"}'
+        values: '0x80'
+      - series: 'package_mirror_repo_synced{host="m", instance="m:9100", repo="nginx-9"}'
+        values: '1x80'
+      - series: 'package_mirror_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x80'
+      - series: 'package_mirror_repo_synced{host="s", instance="s:9100", repo="epel-9"}'
+        values: '1x80'
+      - series: 'package_mirror_last_success_timestamp_seconds{host="s", instance="s:9100"}'
+        values: '0x80'
+      - series: 'node_systemd_unit_state{host="n", instance="n:9100", name="package-mirror.service", state="inactive"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 73h
+        alertname: PackageMirrorFetchFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", repo: epel-9}
+            exp_annotations:
+              evidence: "Not fetched: epel-9. Packages: no data. Last success: 3d 1h 0m 0s ago. Units: no data."
+              summary: "The package mirror on m could not fetch epel-9"
+              description: "No snapshot is published until every repository is fetched; the hosts read the last whole one meanwhile. `journalctl -u package-mirror` on m names what failed (the upstream, a package's signature, the storage); `sudo package-mirror show` lists the snapshots."
+      - eval_time: 73h
+        alertname: PackageMirrorStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: s, instance: "s:9100"}
+            exp_annotations:
+              evidence: "Last success 3d 1h 0m 0s ago. Units: no data. Host up for: no data."
+              summary: "The package mirror on s has published no snapshot for 3 days"
+              description: "The hosts keep reading the last whole snapshot, so no update reaches them: `systemctl list-timers package-mirror.timer` and `journalctl -u package-mirror` on the host."
+      - eval_time: 47h
+        alertname: PackageMirrorNeverReported
+      - eval_time: 49h
+        alertname: PackageMirrorNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+            exp_annotations:
+              evidence: "Units: package-mirror.service inactive. Host up for: no data."
+              summary: "The package mirror on n has published no snapshot"
+              description: "`journalctl -u package-mirror` on the host says why no fetch completed."

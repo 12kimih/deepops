@@ -1484,6 +1484,36 @@ Evidence: Kernels, Reboot asked.
 
 Why: Compared within one OS release and kernel flavour (the release's last word: generic, nvidia, nvidia-64k, +rt; "standard" for a release that ends in its version, as RHEL's do): hosts of another release or flavour run another kernel by design, and counted fleet-wide the alert never ended on a mixed fleet.
 
+## package-mirror.yml
+
+### PackageMirrorFetchFailed
+
+The package mirror on {host} could not fetch {repo} (severity `warning`)
+
+No snapshot is published until every repository is fetched; the hosts read the last whole one meanwhile. `journalctl -u package-mirror` on {host} names what failed (the upstream, a package's signature, the storage); `sudo package-mirror show` lists the snapshots.
+
+Evidence: Not fetched, Packages, Last success, Units.
+
+### PackageMirrorStale
+
+The package mirror on {host} has published no snapshot for 3 days (severity `warning`)
+
+The hosts keep reading the last whole snapshot, so no update reaches them: `systemctl list-timers package-mirror.timer` and `journalctl -u package-mirror` on the host.
+
+Evidence: Units, Host up for.
+
+Why: Counted from the newest whole snapshot: the nightly fetch did not run, or every run since stopped before it published. A failed fetch says so above instead.
+
+### PackageMirrorNeverReported
+
+The package mirror on {host} has published no snapshot (severity `warning`, after `2d`)
+
+`journalctl -u package-mirror` on the host says why no fetch completed.
+
+Evidence: Units, Host up for.
+
+Why: The unit installed, never a snapshot (never ran, or every run failed since a boot emptied the textfile directory). A first fetch takes hours, at night.
+
 ## people.yml
 
 ### PeopleFilesDueSoon

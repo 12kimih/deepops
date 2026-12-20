@@ -77,6 +77,7 @@ DASHBOARDS = {
     "node-recovery.yml": "hosts()",
     "node-user-policy.yml": "hosts()",
     "os-updates.yml": None,
+    "package-mirror.yml": None,
     "people.yml": "person('login')",
     "power-policy.yml": "hosts()",
     "power.yml": "hosts()",

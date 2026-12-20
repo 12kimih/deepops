@@ -215,7 +215,7 @@ def sync(cfg, run=proc.run, today=None, now=time.time):
     newest = latest(root)
     if newest:
         target = Path(root) / "snapshots" / newest
-        values[prom.key("package_mirror_latest_timestamp_seconds")] = int(target.stat().st_mtime)
+        values[prom.key("package_mirror_last_success_timestamp_seconds")] = int(target.stat().st_mtime)
     write_textfile(cfg["textfile"], prom.render(values), cfg["kept"])
     return 1 if failed else 0
 
