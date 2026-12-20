@@ -1424,7 +1424,7 @@ No package repository offers it, so an upgrade cannot change it: {component} ins
 
 Evidence: Versions, Installed by.
 
-Why: Hosts drift apart between maintenance windows: an update one node took and another held back, a package or kernel changed by hand, a component's playbook run on some of its hosts only. Unattended upgrades land on each node at its own time, so a difference counts once it outlasts a day. (roles/maintenance consistency.yml is the same comparison, run on demand.) A package no apt source offers (source="local": a .deb installed from a URL) is levelled by the component that installs it (the hosts' component records name it; components.yml its playbook), not by an upgrade. A package whose component's recorded versions differ is that component's alert, below: one cause, one alert.
+Why: Hosts drift apart between maintenance windows: an update one node took and another held back, a package or kernel changed by hand, a component's playbook run on some of its hosts only. Unattended upgrades land on each node at its own time, so a difference counts once it outlasts a day. (roles/maintenance consistency.yml is the same comparison, run on demand.) A package no apt source offers (source="local": a .deb installed from a URL) is levelled by the component that installs it (the hosts' component records name it; components.yml its playbook), not by an upgrade. A package whose component's recorded versions differ is that component's alert, below: one cause, one alert. A package whose files all lie on a shared tree (OpenHPC's /opt/ohpc/pub, mounted from the host that installs into it) is no host's series (os-updates-metrics): the version a node's image recorded for it is no file the node runs.
 
 ### ComponentVersionsDiffer
 

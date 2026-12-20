@@ -247,7 +247,52 @@ packages_dnf() {
         | awk -F'|' '$1 == "M" { many[$2] = 1; next } $1 == "L" { local[$2] = 1; next }
             $1 == "P" && !($2 in many) { print $2 "|" $3 "|" (($2 in local) ? "local" : "repo") }'
 }
-packages=$(packages_$family | awk -F'|' '{ gsub(/\\/, "\\\\", $2); gsub(/"/, "\\\"", $2);
+# The files of each package, one "package|path" line each, a package's lines together.
+files_apt() {
+    awk '{ n = FILENAME; sub(/.*\//, "", n); sub(/\.list$/, "", n); print n "|" $0 }' \
+        /var/lib/dpkg/info/*.list 2>/dev/null || true
+}
+files_dnf() {
+    rpm -qa --qf '[%{=NAME}|%{FILENAMES}\n]' 2>/dev/null || true
+}
+# The packages whose files are another host's, one name a line: each of their files that
+# is no directory lies on a network or shared filesystem (OS_UPDATES_SHARED_FSTYPES, the
+# role's 'network' | fstype_patterns: plugins/module_utils/fstypes.py, the one list).
+# OpenHPC's tree is one: its compute nodes mount /opt/ohpc/pub from the host that
+# installs into it (OpenHPC's install guide), while their own package database keeps the
+# version their image was built with, hidden under the mount: that version is no file
+# the node runs, and it differed from the installing host's with nothing different
+# (hwloc-ohpc, ohpc-filesystem, 2026-12-20). The installing host reports none either:
+# one tree, nothing to compare. A package with files of its own beside the tree
+# (pmix-ohpc's /opt/ohpc/admin) is reported as ever.
+shared_packages() {
+    [ -n "${OS_UPDATES_SHARED_FSTYPES:-}" ] || return 0
+    mounts=$(findmnt -rn -o TARGET,FSTYPE 2>/dev/null \
+        | awk -v re="^(${OS_UPDATES_SHARED_FSTYPES})\$" '$2 ~ re { print $1 }') || true
+    [ -n "$mounts" ] || return 0
+    files_$family | awk -F'|' -v mounts="$mounts" '
+        BEGIN { n = split(mounts, m, "\n") }
+        function shared(p,   i) {
+            for (i = 1; i <= n; i++) if (p == m[i] || index(p, m[i] "/") == 1) return 1
+            return 0
+        }
+        function flush(   i) {
+            if (pkg != "" && on) { print "S|" pkg; for (i = 1; i <= k; i++) print "L|" pkg "|" own[i] }
+            on = 0; k = 0
+        }
+        $1 != pkg { flush(); pkg = $1 }
+        { if (shared($2)) on = 1; else own[++k] = $2 }
+        END { flush() }' \
+    | while IFS='|' read -r kind name path; do
+        if [ "$kind" = S ]; then echo "$name"
+        elif [ ! -d "$path" ] || [ -L "$path" ]; then echo "!$name"
+        fi
+    done | awk '/^!/ { no[substr($0, 2)] = 1; next } { s[$0] = 1 } END { for (p in s) if (!(p in no)) print p }'
+}
+shared=$(shared_packages)
+packages=$(packages_$family | awk -F'|' -v shared="$shared" '
+    BEGIN { n = split(shared, s, "\n"); for (i = 1; i <= n; i++) skip[s[i]] = 1 } !($1 in skip)' \
+    | awk -F'|' '{ gsub(/\\/, "\\\\", $2); gsub(/"/, "\\\"", $2);
     printf "os_updates_package_info{package=\"%s\",version=\"%s\",source=\"%s\"} 1\n", $1, $2, $3 }')
 problems=${problems:+"# HELP os_updates_dpkg_problems Packages dpkg --audit reports half-installed or half-configured.
 # TYPE os_updates_dpkg_problems gauge

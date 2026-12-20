@@ -38,7 +38,8 @@ os_updates_reboot_seconds: "{{ os_updates_reboot_upgrade_seconds | int + os_upda
 # os_updates_reboot_required and _since_seconds, os_updates_dpkg_problems for an
 # interrupted dpkg, os_updates_apt_ok when apt cannot simulate (it says nothing of the
 # age of the lists apt simulates from: os_updates_lists_last_success_timestamp_seconds
-# does, below), os_updates_package_info per installed package for the fleet drift alert,
+# does, below), os_updates_package_info per installed package for the fleet drift alert
+# (none whose files all lie on a shared tree, another host's: OpenHPC's /opt/ohpc/pub),
 # and from the host's component record os_updates_component_info (each component's
 # version) and os_updates_package_component_info (each package's component), so the
 # drift alerts name the playbook that levels it), measured daily, after every dpkg run

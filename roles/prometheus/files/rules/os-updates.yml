@@ -181,7 +181,10 @@ groups:
       # offers (source="local": a .deb installed from a URL) is levelled by the component
       # that installs it (the hosts' component records name it; components.yml its
       # playbook), not by an upgrade. A package whose component's recorded versions
-      # differ is that component's alert, below: one cause, one alert.
+      # differ is that component's alert, below: one cause, one alert. A package whose
+      # files all lie on a shared tree (OpenHPC's /opt/ohpc/pub, mounted from the host
+      # that installs into it) is no host's series (os-updates-metrics): the version a
+      # node's image recorded for it is no file the node runs.
       - alert: OsPackageVersionsDiffer
         expr: |
           count by (package, source) (count by (package, version, source) (os_updates_package_info)) > 1

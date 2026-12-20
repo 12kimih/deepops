@@ -294,6 +294,45 @@ class DnfTests(unittest.TestCase):
             )
 
 
+class SharedTreeTests(unittest.TestCase):
+    """A package whose files lie on a shared filesystem (OpenHPC's /opt/ohpc/pub, mounted
+    from the host that installs into it) is no host's own to report (2026-12-20)."""
+
+    def test_a_package_wholly_on_a_shared_tree_is_no_series(self):
+        with tempfile.TemporaryDirectory() as d:
+            pub, admin = Path(d, "pub"), Path(d, "admin")
+            (pub / "hwloc").mkdir(parents=True)
+            (admin / "pmix").mkdir(parents=True)
+            files = {
+                "openssl": [f"{d}/usr/lib/libssl.so"],
+                "hwloc-ohpc": [f"{pub}/hwloc", f"{pub}/hwloc/libhwloc.so"],
+                "ohpc-filesystem": [f"{pub}", f"{admin}"],  # its own: directories only
+                "pmix-ohpc": [f"{admin}/pmix", f"{admin}/pmix/libpmix.so", f"{pub}/modulefiles/pmix"],
+            }
+            listed = "".join(f"{name}|{path}\\n" for name, paths in files.items() for path in paths)
+            versions = "".join(f"P|{name}|1-1\\n" for name in files)
+            rpm = f"""case " $* " in *FILENAMES*) printf '{listed}' ;; *) printf '{versions}' ;; esac\n"""
+            findmnt = f"printf '/ xfs\\n{pub} gpfs\\n/proc proc\\n'\n"
+            bin_, state, out = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
+            env = environment(bin_, state, dnf=DNF, rpm=rpm, findmnt=findmnt)
+            for name in STUBS:
+                (bin_ / name).unlink()
+            conf = Path(d, "automatic.conf")
+            conf.write_text("[commands]\nupgrade_type = security\n")
+            env |= {"OS_UPDATES_DNF_AUTOMATIC": str(conf), "REBOOT": "", "BROKEN": ""}
+            env["OS_UPDATES_SHARED_FSTYPES"] = "nfs|gpfs|fuse(blk|[.].+)?"
+            subprocess.run(["sh", str(SCRIPT), str(out)], env=env, check=True, capture_output=True)
+            text = (out / "os-updates.prom").read_text()
+            found = sorted(
+                x.split('"')[1] for x in text.splitlines() if x.startswith("os_updates_package_info{")
+            )
+            self.assertEqual(found, ["openssl", "pmix-ohpc"])
+            del env["OS_UPDATES_SHARED_FSTYPES"]
+            subprocess.run(["sh", str(SCRIPT), str(out)], env=env, check=True, capture_output=True)
+            text = (out / "os-updates.prom").read_text()
+            self.assertEqual(text.count("os_updates_package_info{"), 4, "without the list, every package")
+
+
 class ComponentTests(unittest.TestCase):
     """The host's component record as series, so an alert names a package's component."""
 

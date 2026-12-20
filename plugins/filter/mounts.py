@@ -176,12 +176,15 @@ def mount_atime(entries, policy, declared=None):
 
 
 def fstype_patterns(kind):
-    """The filesystem types of KIND as regular expressions, each matched whole: "served"
-    (another host serves it, fstypes.SERVED_FSTYPES) with every FUSE type. What
-    node_exporter leaves out of its filesystem collector (node_exporter_fs_types_exclude)."""
-    if kind != "served":
-        raise ValueError(f"fstype_patterns knows the served kind only, not {kind!r}")
-    return [*SERVED_FSTYPES, FUSE_PATTERN]
+    """The filesystem types of KIND as regular expressions, each matched whole, with
+    every FUSE type: "served" (another host serves it, fstypes.SERVED_FSTYPES), what
+    node_exporter leaves out of its filesystem collector (node_exporter_fs_types_exclude);
+    "network" (no host's own, fstypes.NETWORK_FSTYPES), the trees os-updates-metrics
+    reports no package of (roles/os_updates)."""
+    kinds = {"served": SERVED_FSTYPES, "network": NETWORK_FSTYPES}
+    if kind not in kinds:
+        raise ValueError(f"fstype_patterns knows the kinds {', '.join(kinds)}, not {kind!r}")
+    return [*kinds[kind], FUSE_PATTERN]
 
 
 class FilterModule:

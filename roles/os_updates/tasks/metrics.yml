@@ -38,6 +38,7 @@
             TimeoutStartSec=15min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
+            Environment=OS_UPDATES_SHARED_FSTYPES={{ 'network' | fstype_patterns | join('|') }}
             ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
           # At every boot: the kept metrics at once (the textfile directory is usually
           # tmpfs), with the reboot flag measured afresh, then a full measurement, so a
@@ -56,6 +57,7 @@
             TimeoutStartSec=15min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
+            Environment=OS_UPDATES_SHARED_FSTYPES={{ 'network' | fstype_patterns | join('|') }}
             {% if deepops_image_build | bool %}
             ExecStart=/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}
             {% else %}
