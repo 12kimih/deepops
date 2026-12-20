@@ -659,8 +659,9 @@ and in no reservation, oldest diagnosis first, one at a time, within a time budg
 
 1. A MAINT reservation holds the node. Slurm refuses it when a job has landed in the
    meantime, and the node is skipped, so no user job shares a node with the diagnostics.
-2. `dcgmi diag -r 2 -j` runs as a Slurm job holding all of the node's GPUs (sq and
+2. `dcgm-diag -r 2 -j` runs as a Slurm job holding all of the node's GPUs (sq and
    accounting show them used; root's jobs may take any count, a node with 7 GPUs too).
+   It runs `dcgmi diag` once per GPU model, as DCGM runs on GPUs of one model only.
 3. A failed test is rerun once in the same reservation. Failed twice, the node is drained
    with the reason `gpu-diag: <tests>`, which neither NHC nor the maintenance resume lifts
    (`gpu_diag_idle_drain_on_failure`); failed then passed, it stays in service as flaky.

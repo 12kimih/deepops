@@ -4,7 +4,8 @@ dependencies:
     vars: {platforms_role: nvidia_dcgm}
   - role: nvidia_versions  # nvidia_driver_cuda_major, nvidia_dgx_cuda_major
   - role: proxy_defaults  # proxy_env
-  - role: deepops_paths  # dcgm_hostengine_socket, deepops_image_build, deepops_nvidia_gpu_condition
+  - role: deepops_paths  # dcgm_hostengine_socket, dcgm_diag_program, deepops_image_build, deepops_nvidia_gpu_condition
+  - role: cluster_tools_lib  # cluster_tools.dcgm_diag
 
 galaxy_info:
   namespace: deepops

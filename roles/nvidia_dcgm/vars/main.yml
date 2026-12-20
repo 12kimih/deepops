@@ -11,7 +11,7 @@ dcgm_socket_dropin: /etc/systemd/system/nvidia-dcgm.service.d/50-deepops-socket.
 dcgm_items: >-
   {{ ([] if dcgm_is_dgx | bool
       else ['package:datacenter-gpu-manager*', 'unit:nvidia-dcgm.service'])
-     + ['file:' ~ dcgm_socket_dropin] }}
+     + ['file:' ~ dcgm_socket_dropin, 'file:' ~ dcgm_diag_program] }}
 # DCGM talks to the GPUs through NVML: a host the GPU fact (roles/facts, read from the PCI
 # bus, driver or not) shows none on converges to absent, so a DCGM someone left there
 # goes with the deploy. Without the fact nothing is decided (kept).

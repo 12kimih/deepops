@@ -85,7 +85,7 @@
 
 # Optional: run Data Center GPU Manager diagnostic as health check.
 # Requires that DCGM be installed.
-# {{ host.name }} || check_nv_dcgmi_diag unix://{{ dcgm_hostengine_socket }}
+# {{ host.name }} || check_nv_dcgmi_diag unix://{{ dcgm_hostengine_socket }} {{ dcgm_diag_program }}
 
 # Optional: check NVIDIA driver version against expected version.
 # Use this check to keep all nodes on the cluster at the same driver version

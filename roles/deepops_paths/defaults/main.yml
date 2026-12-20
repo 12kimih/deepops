@@ -234,6 +234,10 @@ deepops_selinux_packages: "{{ ['policycoreutils-python-utils'] if deepops_selinu
 # its clients are root's (the diagnostics of roles/gpu_diag_idle, roles/maintenance and
 # NHC); a job on the node reaches no GPU through it. dcgmi takes it as --host unix://<path>.
 dcgm_hostengine_socket: /run/deepops-dcgm/nv-hostengine.sock
+# The DCGM diagnostics over every GPU of a host, one run per GPU model (dcgmi diag takes
+# one model at a time; cluster_tools.dcgm_diag), installed with DCGM (roles/nvidia_dcgm)
+# and run by all three: dcgmi diag's own arguments (--host, -r, -j).
+dcgm_diag_program: /usr/local/sbin/dcgm-diag
 
 # Source builds (roles/source_build), root's and never world-writable: the trees (gone
 # once installed), the release archives, and the manifest of what each installed.

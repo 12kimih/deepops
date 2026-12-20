@@ -93,7 +93,8 @@
         maintenance_slurm_view.rc != 0 or not _node.found or _node.invalid or not (_node.responding
         and _node.slurmd_started | default(0, true) | int >= maintenance_slurmd_start.stdout | int)
 
-# Fails the node on any failed test; the run stops with the node still drained. After
+# Fails the node on any failed test (one run per GPU model, dcgm_diag_program); the run
+# stops with the node still drained. After
 # a reboot the host engine may still be starting: only that is waited for. A hung run is
 # killed at its level's limit and fails the node like a failed test.
 - name: Run the DCGM diagnostics
@@ -106,8 +107,7 @@
       - --quiet
       - "--property=RuntimeMaxSec={{ dcgm_diag_timeout[maintenance_verify_dcgm_level | int] }}"
       - --
-      - dcgmi
-      - diag
+      - "{{ dcgm_diag_program }}"
       - --host
       - "unix://{{ dcgm_hostengine_socket }}"
       - -r

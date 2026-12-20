@@ -57,7 +57,7 @@ CONFIG_KEYS = {
 }
 # The host engine dcgmi asks (its --host: unix://<socket> where roles/nvidia_dcgm puts it);
 # "" (configs written before it) is dcgmi's default.
-CONFIG_OPTIONAL = {"hostengine": str}
+CONFIG_OPTIONAL = {"hostengine": str, "program": str}
 # What a pass records for a node. pass, fail and flaky are a diagnosis (they count for
 # the period); error and skipped are not.
 RESULTS = ("pass", "fail", "flaky", "error", "skipped")
@@ -190,15 +190,18 @@ def verdict(returncode, output):
     return "pass", [], ""
 
 
-def diag_args(node, reservation, gres, level, timeout, hostengine=""):
+def diag_args(node, reservation, gres, level, timeout, hostengine="", program="dcgmi"):
     """srun's arguments for one run on NODE inside RESERVATION, holding GRES (as root, an
     administrator's job: job_submit.lua lets it past the users' rules, tests R6), asking
-    the host engine at HOSTENGINE (dcgmi's default when empty)."""
+    the host engine at HOSTENGINE (dcgmi's default when empty), through PROGRAM: dcgmi
+    itself, or dcgm-diag (cluster_tools.dcgm_diag, one run per GPU model, which dcgmi diag
+    needs on a node of two models)."""
     minutes = math.ceil(timeout / 60)
     return [
         f"--reservation={reservation}", f"--nodelist={node}", "--nodes=1", "--ntasks=1",
         "--exclusive", f"--gres={gres}", f"--time={minutes}", "--job-name=gpu-diag", "--quiet",
-        "dcgmi", "diag", *(["--host", hostengine] if hostengine else []), "-r", str(level), "-j",
+        *([program] if program != "dcgmi" else ["dcgmi", "diag"]),
+        *(["--host", hostengine] if hostengine else []), "-r", str(level), "-j",
     ]  # fmt: skip
 
 
@@ -207,7 +210,15 @@ def run_diag(node, reservation, gres, cfg):
     timeout = timeout_of(cfg)
     rc, out, err = slurm.step(
         "srun",
-        *diag_args(node, reservation, gres, cfg["level"], timeout, cfg.get("hostengine", "")),
+        *diag_args(
+            node,
+            reservation,
+            gres,
+            cfg["level"],
+            timeout,
+            cfg.get("hostengine", ""),
+            cfg.get("program", "dcgmi"),
+        ),
         timeout=timeout + 120,
     )
     result, failed, why = verdict(rc, out)

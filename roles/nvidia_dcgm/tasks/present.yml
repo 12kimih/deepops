@@ -164,6 +164,15 @@
 # A refused or missing socket shows here, not in the next diagnostic run. Judged by the
 # connection, not the exit status: discovery also exits non-zero for a module it could
 # not load (no NVSwitch), though connected. A node image's engine starts on its nodes.
+- name: Install the diagnostics over every GPU model
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ dcgm_diag_program }}"
+      module: cluster_tools.dcgm_diag
+
 - name: Check the host engine answers on its socket
   ansible.builtin.command:
     argv: [dcgmi, discovery, --host, "unix://{{ dcgm_hostengine_socket }}", -l]

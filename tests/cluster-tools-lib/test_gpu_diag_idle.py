@@ -194,6 +194,22 @@ class Node(unittest.TestCase):
         self.assertEqual(job[-5:], ["dcgmi", "diag", "-r", "2", "-j"])
         sock = gd.diag_args("n1", "gpu-diag-n1", "gpu:b10:7", 2, 1200, "unix:///run/x/s.sock")
         self.assertEqual(sock[-7:], ["dcgmi", "diag", "--host", "unix:///run/x/s.sock", "-r", "2", "-j"])
+        program = gd.diag_args("n1", "gpu-diag-n1", "gpu:b10:7", 2, 1200, "", "/usr/local/sbin/dcgm-diag")
+        self.assertEqual(program[-4:], ["/usr/local/sbin/dcgm-diag", "-r", "2", "-j"])
+
+    def test_the_runs_of_two_models_are_judged_together(self):
+        def run(model, status):
+            return {
+                "name": model,
+                "gpus": "0",
+                "exit": 0,
+                "result": {"tests": [{"name": "memory", "results": [{"status": status}]}]},
+            }
+
+        both = json.dumps({"groups": [run("A", "Pass"), run("B", "Pass")]})
+        self.assertEqual(gd.verdict(0, both)[0], "pass")
+        one = json.dumps({"groups": [run("A", "Pass"), run("B", "Fail")]})
+        self.assertEqual(gd.verdict(1, one)[:2], ("fail", ["memory"]))
 
 
 class Pass(unittest.TestCase):

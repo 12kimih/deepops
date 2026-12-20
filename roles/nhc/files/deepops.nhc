@@ -84,12 +84,15 @@ check_nv_pcie_link_width() {
     return 0
 }
 
-# dcgmi exits non-zero when a test fails or DCGM is unreachable; a missing dcgmi fails.
-# $1: the host engine (dcgmi --host, unix://<socket>); dcgmi's default when absent.
+# The diagnostics exit non-zero when a test fails or DCGM is unreachable; a missing
+# program fails. $1: the host engine (--host, unix://<socket>); dcgmi's default when
+# absent. $2: the program, dcgm-diag (one run per GPU model, which dcgmi diag needs on a
+# node of two models; roles/nvidia_dcgm installs it); without it, dcgmi diag itself.
 check_nv_dcgmi_diag() {
-    local out host=()
+    local out host=() program=(dcgmi diag)
     [ -n "$1" ] && host=(--host "$1")
-    if ! out="$(timeout 900 dcgmi diag "${host[@]}" -r 1 2>&1)" || grep -qiE 'error|fail' <<<"$out"; then
+    [ -n "$2" ] && program=("$2")
+    if ! out="$(timeout 900 "${program[@]}" "${host[@]}" -r 1 2>&1)" || grep -qiE 'error|fail' <<<"$out"; then
         die 1 "${FUNCNAME[0]}: DCGM diag -r 1 failed"
         return 1
     fi
