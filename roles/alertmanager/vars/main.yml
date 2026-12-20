@@ -86,3 +86,18 @@ _alert_notices_unit: alert-notices.service
 _alert_notices_cfg:
   channel: "{{ slack_alert_channel }}"
   token_file: "{{ _alert_notices_token }}"
+
+# The heartbeat check made through the Healthchecks API (tasks/present.yml): only where
+# no ping URL is given and a key is; the check as the deploy sets it, and as found.
+_alertmanager_heartbeat_by_api: "{{ alertmanager_heartbeat_url | length == 0 and alertmanager_heartbeat_api_key | length > 0 }}"
+_alertmanager_heartbeat_check:
+  slug: "{{ alertmanager_heartbeat_slug }}"
+  name: "{{ cluster_info.name }} {{ inventory_hostname }} Alertmanager"
+  tags: deepops alertmanager
+  desc: >-
+    Alertmanager's Watchdog: pinged about once a minute while alerts reach Slack. Its
+    silence means the monitoring host, Prometheus or Alertmanager is down, or Slack
+    refuses the alerts.
+  timeout: "{{ alertmanager_heartbeat_period | int }}"
+  grace: "{{ alertmanager_heartbeat_grace | int }}"
+_alertmanager_heartbeat_old: "{{ (_alertmanager_heartbeat_found.json | default({})).checks | default([]) | first | default({}) }}"

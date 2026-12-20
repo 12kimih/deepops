@@ -34,6 +34,18 @@ alertmanager_slack_title_cluster: false
 # heartbeat receiver, which then sends nothing, so nothing outside notices either; a
 # deploy says so.
 alertmanager_heartbeat_url: ""
+# Or let the deploy make that check: a Healthchecks project's read-write API key (its
+# Project Settings, API Access), vaulted. Each Alertmanager gets a check of its own, the
+# slug below, made at its first deploy with every integration the project has then, and
+# set to the period and grace below at each; alertmanager_heartbeat_url, when set, wins.
+# One key may serve every cluster: the slugs differ by the cluster's name.
+alertmanager_heartbeat_api_key: ""
+alertmanager_heartbeat_api: https://healthchecks.io/api/v3  # or a self-hosted Healthchecks'
+alertmanager_heartbeat_slug: "{{ (cluster_info.name ~ '-' ~ inventory_hostname) | lower | regex_replace('[^a-z0-9_-]+', '-') }}"
+# The pings come about once a minute (the Watchdog route): the check is late after the
+# period and down after the grace more, so a restart of the monitoring host passes unheard.
+alertmanager_heartbeat_period: 120
+alertmanager_heartbeat_grace: 300
 # Grafana's address: linked from each Slack alert title, and before each alert's own
 # dashboard (its `dashboard` annotation, over the alert's time); empty drops both links.
 alertmanager_dashboard_url: "{{ grafana_root_url }}"

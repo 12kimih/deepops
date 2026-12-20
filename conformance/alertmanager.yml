@@ -18,6 +18,7 @@ upstreams:
       - {url: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, title: "Release notes v0.35.1 (read through the GitHub releases API)", read: 2026-12-06}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/metrics.go, title: "notify/metrics.go (the notification counters and their labels)", read: 2026-12-10}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/slack/slack.go, title: "notify/slack/slack.go (the channel a post and an update name)", read: 2026-12-10}
+      - {url: https://healthchecks.io/docs/api/, title: "Healthchecks Management API v3 (List existing checks, Create a check: slug, timeout, grace, channels, unique)", read: 2026-12-20}
     requirements:
       - id: idle-timeout-fix
         text: 'v0.35.1: "Raise the HTTP server idle timeout from 90s to 6m so it outlasts the 5m client idle timeout used by Prometheus, avoiding failed alert POSTs on connections closed by the server." Not observed yet (no notification errors in 7 days).'
@@ -63,6 +64,11 @@ upstreams:
         text: 'alertmanager_notifications_failed_total, "The total number of failed notifications.", has the labels integration and reason (receiver_name only under the receiver-names-in-metrics feature flag, off here); InitializeFor makes every (integration, reason) series of the integrations it knows, slack among them, at 0 when it starts, so increase() sees the first failure. The Watchdog rule stops on it, so a refused Slack notice silences the external heartbeat.'
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/metrics.go
         code: [roles/alertmanager/defaults/main.yml#alertmanager_heartbeat_url, scripts/validation/validate_monitoring.py#SLACK_FAILED]
+        verdict: conforms
+      - id: heartbeat-check-api
+        text: 'The Management API v3 authenticates with an X-Api-Key header (keys are per project; a read-only key omits ping_url); GET /api/v3/checks/?slug= lists the checks of that slug; POST /api/v3/checks/ with "unique": ["slug"] updates the matching check (200) or creates one (201) and returns its ping_url; timeout and grace are seconds, at least 60; "channels": "*" assigns every existing integration, and none is assigned by default. API v3 no longer derives the slug from the name.'
+        source: https://healthchecks.io/docs/api/
+        code: ["roles/alertmanager/tasks/present.yml#Make or set this Alertmanager's heartbeat check", roles/alertmanager/vars/main.yml#_alertmanager_heartbeat_check]
         verdict: conforms
       - id: slack-channel-id
         text: 'The receiver''s channel is rendered and sent to chat.postMessage as written, a #name or an ID alike, with no check of its form; update_message and post_updates_to_thread then name the channel by the ID Slack returned for the first post (store.SetStr("channelId", data.Channel)), never by the configured value. slack_alert_channel may so be the channel''s ID, which a rename never breaks.'

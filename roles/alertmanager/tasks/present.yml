@@ -65,13 +65,51 @@
       sends every alert nowhere. Set one (docs/slurm-cluster/slurm-monitor.md, Alertmanager).
   when: not alertmanager_slack_bot | bool and alertmanager_slack_api_url | length == 0
 
+# The external check, made through the Healthchecks API where only its key is set: read
+# by its slug, made or set anew only when it is missing or differs (Healthchecks' upsert,
+# unique on the slug), and its ping URL is the heartbeat's address from then on.
+- name: Read this Alertmanager's heartbeat check
+  ansible.builtin.uri:
+    url: "{{ alertmanager_heartbeat_api }}/checks/?slug={{ alertmanager_heartbeat_slug | urlencode }}"
+    headers: {X-Api-Key: "{{ alertmanager_heartbeat_api_key }}"}
+    timeout: 30
+  register: _alertmanager_heartbeat_found
+  check_mode: false  # a read
+  no_log: true  # the key, and the ping URL that lets anyone keep the check green
+  when: _alertmanager_heartbeat_by_api
+
+- name: Make or set this Alertmanager's heartbeat check
+  ansible.builtin.uri:
+    url: "{{ alertmanager_heartbeat_api }}/checks/"
+    method: POST
+    headers: {X-Api-Key: "{{ alertmanager_heartbeat_api_key }}"}
+    body_format: json
+    body: "{{ _alertmanager_heartbeat_check | combine({'unique': ['slug'], 'channels': '*'} if not _alertmanager_heartbeat_old else {'unique': ['slug']}) }}"
+    status_code: [200, 201]
+    timeout: 30
+  register: _alertmanager_heartbeat_made
+  changed_when: true
+  no_log: true
+  when:
+    - _alertmanager_heartbeat_by_api
+    - not _alertmanager_heartbeat_old or _alertmanager_heartbeat_old | dict2items | selectattr('key', 'in', _alertmanager_heartbeat_check) | items2dict != _alertmanager_heartbeat_check
+
+- name: Ping the check this deploy made or found
+  ansible.builtin.set_fact:
+    alertmanager_heartbeat_url: >-
+      {{ (_alertmanager_heartbeat_made.json | default({})).ping_url
+         | default(_alertmanager_heartbeat_old.ping_url | default('')) }}
+  no_log: true
+  when: _alertmanager_heartbeat_by_api
+
 - name: Warn that nothing outside watches the alerts
   warn:
     msg: >-
       alertmanager_heartbeat_url is empty: nobody hears of a dead monitoring host or of
       Slack refusing the alerts. Point it at an external check (e.g. a healthchecks.io
-      ping URL; docs/slurm-cluster/slurm-monitor.md).
-  when: alertmanager_heartbeat_url | length == 0
+      ping URL), or give alertmanager_heartbeat_api_key to have it made
+      (docs/slurm-cluster/slurm-monitor.md).
+  when: alertmanager_heartbeat_url | length == 0 and not (_alertmanager_heartbeat_by_api and ansible_check_mode)
 
 # By ID a renamed channel breaks nothing; by #name Alertmanager's bot posts, the first
 # notices' keeper and the cluster bot's tidy stop finding it the day it is renamed

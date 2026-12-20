@@ -453,6 +453,12 @@ The `Watchdog` alert proves the whole path works. Point
 `alertmanager_heartbeat_url` at an external check (for example a healthchecks.io ping
 URL with a 2 minute period and 5 minutes of grace): Alertmanager pings it about every minute,
 and the external service alerts when the pings stop, which covers a dead monitoring host.
+Or give `alertmanager_heartbeat_api_key`, a Healthchecks project's read-write API key
+(Project Settings, API Access), and the deploy makes that check itself, one per
+Alertmanager (slug `<cluster name>-<host>`), with that period and grace
+(`alertmanager_heartbeat_period`, `alertmanager_heartbeat_grace`) and every integration
+the project has when it is made; a later deploy sets it again only where it differs.
+One key can serve every cluster.
 Watchdog also stops for 15 minutes after Slack refused a notice (an expired token or
 webhook, the bot taken out of the channel; Alertmanager's
 `alertmanager_notifications_failed_total{integration="slack"}`): Slack cannot carry the

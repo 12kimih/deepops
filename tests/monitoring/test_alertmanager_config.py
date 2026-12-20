@@ -275,8 +275,21 @@ class Transport(unittest.TestCase):
         """The heartbeat is all that tells of a dead monitoring host or a Slack that
         refuses the notices (the Watchdog rule): a deploy without one warns."""
         warn = task("Warn that nothing outside watches the alerts")
-        self.assertTrue(condition(warn["when"], {"alertmanager_heartbeat_url": ""}))
-        self.assertFalse(condition(warn["when"], {"alertmanager_heartbeat_url": "https://hc.example/ping/x"}))
+        none = {
+            "alertmanager_heartbeat_url": "",
+            "_alertmanager_heartbeat_by_api": False,
+            "ansible_check_mode": False,
+        }
+        self.assertTrue(condition(warn["when"], none))
+        self.assertFalse(
+            condition(warn["when"], {**none, "alertmanager_heartbeat_url": "https://hc.example/ping/x"})
+        )
+        # A preview where the API would make the check has no URL yet, and no reason to warn.
+        self.assertFalse(
+            condition(
+                warn["when"], {**none, "_alertmanager_heartbeat_by_api": True, "ansible_check_mode": True}
+            )
+        )
         (heartbeat,) = [r for r in config()["receivers"] if r["name"] == "heartbeat"]
         self.assertEqual(set(heartbeat), {"name"}, "routed, and sent nowhere")
 
