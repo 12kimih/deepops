@@ -5,8 +5,9 @@
                                            database and compare it with the live one
     slurm-backup publish CONFIG.json       at deploy: write the metrics for the configured destinations
 
-What is backed up: the accounting database (mariadb-dump, one consistent snapshot
-with --single-transaction, compressed as it streams), the StateSaveLocation tree
+What is backed up: the accounting database where this controller holds it (mariadb-dump,
+one consistent snapshot with --single-transaction, compressed as it streams; database
+empty on the other clusters' controllers of one shared slurmdbd), the StateSaveLocation tree
 (queued jobs, reservations), the directories of other controller records the
 configuration names (dirs: the energy ledger's days, cluster_tools.energy_ledger) and,
 where a destination asks for it, the MUNGE key. A
@@ -91,7 +92,7 @@ def load_config(path):
 def problems_in(cfg):
     """What makes cfg unusable, as messages (empty when it is fine)."""
     out = []
-    for name in ("database", "state_dir", "metrics_file", "textfile_dir", "textfile", "work_dir"):
+    for name in ("state_dir", "metrics_file", "textfile_dir", "textfile", "work_dir"):
         if not str(cfg.get(name) or ""):
             out.append(f"{name} is not set")
     if int(cfg.get("weekly_day", 7)) not in range(1, 8):
@@ -211,20 +212,23 @@ def add_tree(tar, root):
 
 def build(cfg, staging, timeout):
     """Dump, archive and checksum into staging; return the file names."""
-    dump = ["mariadb-dump", "--single-transaction", "--quick", "--routines", "--triggers", "--events"]
-    with open(staging / DB_FILE, "wb") as out:
-        try:
-            # Compressed as it streams: no uncompressed copy of the database on disk.
-            proc.run(
-                ["bash", "-o", "pipefail", "-c", '"$@" | gzip -c', "bash", *dump, cfg["database"]],
-                timeout=timeout,
-                stdout=out,
-            )
-        except proc.CalledProcessError as e:
-            raise RuntimeError(f"mariadb-dump failed ({e.returncode})") from None
+    files = []
+    if cfg["database"]:
+        dump = ["mariadb-dump", "--single-transaction", "--quick", "--routines", "--triggers", "--events"]
+        with open(staging / DB_FILE, "wb") as out:
+            try:
+                # Compressed as it streams: no uncompressed copy of the database on disk.
+                proc.run(
+                    ["bash", "-o", "pipefail", "-c", '"$@" | gzip -c', "bash", *dump, cfg["database"]],
+                    timeout=timeout,
+                    stdout=out,
+                )
+            except proc.CalledProcessError as e:
+                raise RuntimeError(f"mariadb-dump failed ({e.returncode})") from None
+        files.append(DB_FILE)
     with tarfile.open(staging / STATE_FILE, "w:gz") as tar:
         add_tree(tar, Path(cfg["state_dir"]))
-    files = [DB_FILE, STATE_FILE]
+    files.append(STATE_FILE)
     dirs = [Path(d) for d in cfg.get("dirs") or [] if Path(d).is_dir()]
     if dirs:
         with tarfile.open(staging / DIRS_FILE, "w:gz") as tar:
@@ -409,12 +413,21 @@ def fetch_newest(dest, into, timeout, producer, required=(DB_FILE, STATE_FILE), 
     return newest, problems
 
 
+def required(cfg):
+    """The files every set of this controller lists: the dump only where it holds the
+    database."""
+    return (DB_FILE, STATE_FILE) if cfg["database"] else (STATE_FILE,)
+
+
 def restore(cfg, files, timeout):
-    """Load the dump into a scratch database and compare it with live; the problems."""
+    """Load the dump into a scratch database and compare it with live; the problems. A
+    controller without the database has its state archive checked alone."""
     problems = []
     with tarfile.open(files / STATE_FILE) as tar:
         if not tar.getnames():
             problems.append(f"{STATE_FILE}: empty")
+    if not cfg["database"]:
+        return problems
     scratch = cfg.get("restore_database", "slurm_backup_restore_test")
     mysql(f"DROP DATABASE IF EXISTS `{scratch}`; CREATE DATABASE `{scratch}`", timeout)
     try:
@@ -443,7 +456,9 @@ def restore_test(cfg):
     newest, problems = cfg["destinations"][0]["path"], []
     with locked(cfg) as work, tempfile.TemporaryDirectory(prefix="restore-", dir=work) as tmp:
         try:
-            newest, problems = fetch_newest(cfg["destinations"][0], Path(tmp), timeout, PRODUCER)
+            newest, problems = fetch_newest(
+                cfg["destinations"][0], Path(tmp), timeout, PRODUCER, required(cfg)
+            )
             if not problems:
                 problems = restore(cfg, Path(tmp), timeout)
         except FAILURES as exc:

@@ -20,7 +20,10 @@ group_vars:
   slurm_partition_conf: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00, DefaultTime: null, DefMemPerCPU: null}
   slurm_partitions:
     - {PartitionName: gpu, Nodes: "gpu[01-02]", Default: true, DefCpuPerGPU: 4, TRESBillingWeights: "CPU=0,Mem=0,GRES/gpu:gtype=1.0"}
-  slurm_cgroup_conf: {CgroupPlugin: cgroup/v2, ConstrainSwapSpace: true}
+  # A site file without deepops' SignalChildrenProcesses.
+  slurm_cgroup_conf: {SignalChildrenProcesses: null}
+  # A site that keeps every record (Slurm's default).
+  slurm_db_keep_months: 0
   slurm_gres_conf: {AutoDetect: null}
   # A site whose slurmdbd lowers user names (no PreserveCaseUser): null leaves it out.
   slurm_dbd_conf: {PidFile: /var/run/slurmdbd/slurmdbd.pid, Parameters: null}

@@ -2,7 +2,8 @@
 # slurm_backup -- daily backups of the Slurm controller's irreplaceable state, kept in
 # more than one place, with a monthly restore test and freshness metrics.
 #
-# Backed up: the accounting database (one consistent mariadb-dump snapshot), the
+# Backed up: the accounting database on the host that holds it (one consistent
+# mariadb-dump snapshot; slurm_dbd_host), the
 # StateSaveLocation tree, slurm_backup_dirs, and the MUNGE key for destinations that ask
 # for it. Each run writes <dest>/slurm/daily/<date>/ with a SHA256SUMS file and, on
 # the weekly day, the same set under <dest>/slurm/weekly/<date>/; older sets beyond
@@ -18,7 +19,8 @@
 # slurm_backup_restore_test_last_success_timestamp_seconds, ...), so an alert can fire
 # when a backup goes stale.
 #
-# Runs on the first controller. Opt-in: no destinations, no backup; emptying the list
+# Runs on each Slurm cluster's first controller (several clusters of one slurmdbd each
+# keep their own state; the database host dumps the database too). Opt-in: no destinations, no backup; emptying the list
 # later, or slurm_enable_backup off, stops the timers and removes the units,
 # configuration and metrics (the backup sets stay).
 

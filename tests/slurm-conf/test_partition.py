@@ -51,13 +51,20 @@ class Partition(unittest.TestCase):
         return dict(field.split("=", 1) for field in lines[0].split())
 
     def test_whole_nodes_without_gpus_and_slurms_defaults_left_out(self):
-        """Slurm 26.05 has Exclusive=NODE in place of OverSubscribe=EXCLUSIVE; State=UP,
-        OverSubscribe=NO and MaxTime=UNLIMITED are Slurm's own."""
+        """Slurm 26.05 has Exclusive=NODE in place of OverSubscribe=EXCLUSIVE; State=UP and
+        OverSubscribe=NO are Slurm's own."""
         for manage_gpus, expected in ((True, None), (False, "NODE")):
             with self.subTest(slurm_manage_gpus=manage_gpus):
                 partition = self.partition(slurm_manage_gpus=manage_gpus)
                 self.assertEqual(partition.get("Exclusive"), expected)
-                self.assertFalse({"OverSubscribe", "State", "MaxTime"} & set(partition))
+                self.assertFalse({"OverSubscribe", "State"} & set(partition))
+
+    def test_no_job_runs_longer_than_seven_days_unless_the_site_says(self):
+        """deepops' ceiling, the backfill's window."""
+        self.assertEqual(self.partition()["MaxTime"], "7-00:00:00")
+        self.assertEqual(
+            self.partition(slurm_partition_conf={"MaxTime": "UNLIMITED"})["MaxTime"], "UNLIMITED"
+        )
 
     def test_a_job_without_time_gets_twelve_hours_unless_the_site_says(self):
         self.assertEqual(self.partition()["DefaultTime"], "12:00:00")

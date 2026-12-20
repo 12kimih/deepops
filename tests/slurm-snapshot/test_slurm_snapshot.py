@@ -631,7 +631,8 @@ class Config(unittest.TestCase):
         self.assertEqual(g["slurm_conf"]["PriorityWeightQOS"], 1000)
         self.assertNotIn("TaskPlugin", g["slurm_conf"])  # deepops' default, spelt otherwise
         self.assertNotIn("SelectType", g["slurm_conf"])
-        self.assertEqual(g["slurm_cgroup_conf"], {"ConstrainSwapSpace": "yes"})
+        # deepops' cgroup defaults the live file does not have: null keeps Slurm's.
+        self.assertEqual(g["slurm_cgroup_conf"], {"CgroupPlugin": None, "SignalChildrenProcesses": None})
         self.assertEqual(g["slurm_node_policy"], {"State": "UNKNOWN"})
         # deepops' DefaultTime and DefMemPerCPU are not on the fixture's lines: null keeps
         # them out.

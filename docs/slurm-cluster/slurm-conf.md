@@ -26,7 +26,7 @@ slurm_conf:
   SlurmctldParameters: [enable_configless, rl_enable]
   PropagateResourceLimitsExcept: null     # Slurm's default: propagate all
 slurm_cgroup_conf:
-  ConstrainSwapSpace: true
+  ConstrainSwapSpace: false               # deepops' default: true
 ```
 
 A list is written with commas (`SelectTypeParameters`), or as a line per item for a key
@@ -116,19 +116,21 @@ same settings (`slurm_cluster`), and show the CPUs and memory that are declared.
 events, reservations, suspensions, changes, usage) that many months: slurmdbd purges
 what is older at the start of each month, archiving it first into `slurm_db_archive_dir`
 (SlurmUser's, 0700, created by the role and never removed by it). `sacctmgr archive load
-file=<archive>` reads a file back. 0, the default, keeps everything, as Slurm does; a
-key in `slurm_dbd_conf` (`PurgeStepAfter: 6months`) wins over the figure for its kind.
+file=<archive>` reads a file back. The default is 24 (two years); 0 keeps everything,
+as Slurm does; a key in `slurm_dbd_conf` (`PurgeStepAfter: 6months`) wins over the
+figure for its kind.
 
 ## Partitions
 
 `slurm_partitions` is the list of partitions, each with its `PartitionName`, every one
 laid over what every partition shares, in Slurm's own keys: the site's
 `slurm_partition_conf` over deepops' `slurm_partition_conf_defaults` (`DefaultTime=12:00:00`: a job
-without `--time` runs at most twelve hours; null leaves a key out). The default is one
+without `--time` runs at most twelve hours; `MaxTime=7-00:00:00`: none runs longer than
+seven days, the backfill window; null leaves a key out). The default is one
 partition, `batch`, of every node (without GPUs each job takes whole nodes, `Exclusive=NODE`).
 
 ```yaml
-slurm_partition_conf: {MaxTime: 7-00:00:00}
+slurm_partition_conf: {MaxTime: 30-00:00:00}
 slurm_partitions:
   - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
 ```

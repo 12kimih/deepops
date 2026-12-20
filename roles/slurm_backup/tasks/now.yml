@@ -10,19 +10,20 @@
       (roles/slurm_backup) first.
     quiet: true
 
-# The dump reads the accounting database, which only the DbdHost has.
-- name: Require the DbdHost
+# Each cluster's backup runs on its first controller (the registry's first: cluster),
+# the DbdHost's with the accounting database.
+- name: Require the cluster's first controller
   ansible.builtin.assert:
-    that: is_dbd_host | bool
+    that: is_cluster_primary | bool
     fail_msg: >-
-      The backup runs on the DbdHost ({{ slurm_dbd_host }}), where the accounting
-      database is, not on {{ inventory_hostname }}.
+      The backup of {{ slurm_cluster_name }} runs on its first controller
+      ({{ slurm_cluster_primary }}), not on {{ inventory_hostname }}.
     quiet: true
 
 - name: Install the backups
   ansible.builtin.include_tasks: present.yml
 
-- name: Back up the accounting database, the controller state and the MUNGE key now
+- name: Back up the controller state, the MUNGE key and the accounting database where it is now
   systemd_unit:
     name: slurm-backup@backup.service
     state: started

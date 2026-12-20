@@ -215,7 +215,9 @@ slurm_job_submit_policy:
 # How long the accounting database keeps its records, in months, every kind alike (jobs,
 # their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges
 # what is older each month, archiving it first into slurm_db_archive_dir, which `sacctmgr
-# archive load` reads back (slurmdbd.conf(5) Purge*After, Archive*). 0 keeps everything,
-# Slurm's default. roles/record_archive copies the archive to a larger disk.
-slurm_db_keep_months: 0
+# archive load` reads back (slurmdbd.conf(5) Purge*After, Archive*): two years, so the
+# database stays the size of two years' work and nothing older is lost. 0 keeps
+# everything in the database, Slurm's default. roles/record_archive copies the archive to
+# a larger disk.
+slurm_db_keep_months: 24
 slurm_db_archive_dir: /var/spool/slurmdbd-archive

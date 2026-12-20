@@ -41,8 +41,10 @@ egress_policy_unlimited_tcp_ports: [80, 443]
 # account gets the cluster's address listed),
 egress_policy_denied_tcp_ports: [25]
 # and to every other port through the new-connection limits below. UDP only to these
-# ports (NTP; QUIC on UDP 443 is not allowed).
-egress_policy_allowed_udp_ports: [123]
+# ports: NTP, and the mesh VPN allowed below (Tailscale's STUN, 3478, and its WireGuard
+# port, 41641, which it otherwise relays over TCP 443 more slowly); QUIC on UDP 443 is
+# not allowed.
+egress_policy_allowed_udp_ports: [123, 3478, 41641]
 
 # Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver
 # (roles/dns_resolver, which blocks tunnel services by name), never to another
@@ -154,4 +156,4 @@ egress_policy_tunnel_programs:
 # mesh VPN whose access each user's own account controls (tailscaled,
 # for one), never a service that publishes a port to the internet (tailscale funnel)
 # nor one that opens the cluster's networks (tailscale routes: both blocked by default).
-egress_policy_tunnel_programs_allowed: []
+egress_policy_tunnel_programs_allowed: [tailscaled]

@@ -34,9 +34,10 @@ traffic without a socket (forwarded packets, the kernel's NFS client), replies t
 accepted connections, and the uids in `egress_policy_exempt_uids` (by default the
 deployers, people.yml role `deployer`). A VPN daemon running as root (tailscaled) keeps working. A
 user's own tailscaled (userspace networking) reaches its tailnet through Tailscale's
-relays over 443 when its direct paths are closed; a site that allows it
-(`egress_policy_tunnel_programs_allowed`) may open UDP 3478 (STUN) and 41641 in
-`egress_policy_allowed_udp_ports` for direct connections. It allows no Tailscale Funnel,
+relays over 443 when its direct paths are closed; by default users may run it
+(`egress_policy_tunnel_programs_allowed: [tailscaled]`) and UDP 3478 (STUN) and 41641 are
+open in `egress_policy_allowed_udp_ports` for its direct connections; a site that allows
+no tunnel sets them to `[]` and `[123]`. It allows no Tailscale Funnel,
 which serves a port to the whole internet: a user's tailscaled whose serve configuration
 lets one through (read every minute at its socket, LocalAPI `serve-config`, `AllowFunnel`)
 is the tunnel program `tailscale funnel`, and so is the foreground `tailscale funnel`
@@ -393,7 +394,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_denied_networks` | `'{{ hostvars \| bmc_networks(groups \| machines) }}'` | Destinations users may never reach, on any port, the cluster's networks included: the BMC networks the inventory names (each host's bmc_mgmt_address network and every bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are guarded by the BMC's login alone. The deployers (egress_policy_exempt_uids) still reach them. |
 | `egress_policy_unlimited_tcp_ports` | `[80, 443]` | Outside the cluster users open TCP connections to any port: to these with no limit (web), |
 | `egress_policy_denied_tcp_ports` | `[25]` | to these never (mail submission straight to other servers: spam from a compromised account gets the cluster's address listed), |
-| `egress_policy_allowed_udp_ports` | `[123]` | and to every other port through the new-connection limits below. UDP only to these ports (NTP; QUIC on UDP 443 is not allowed). |
+| `egress_policy_allowed_udp_ports` | `[123, 3478, 41641]` | and to every other port through the new-connection limits below. UDP only to these ports: NTP, and the mesh VPN allowed below (Tailscale's STUN, 3478, and its WireGuard port, 41641, which it otherwise relays over TCP 443 more slowly); QUIC on UDP 443 is not allowed. |
 | `egress_policy_dns_local_only` | `true` | Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver (roles/dns_resolver, which blocks tunnel services by name), never to another resolver, internal ones included, so the block cannot be bypassed. The role refuses to run while /etc/resolv.conf does not name a loopback resolver first. false lets users query any resolver. |
 | `egress_policy_dns_addresses` | `[8.8.8.8, 8.8.4.4, 1.1.1.1, 1.0.0.1, 1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3, 104.16.248.249, 104.16.249.249, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220, 94.140.14.14, 94.140.15.15, '2001:4860:4860::8888', '2001:4860:4860::8844', '2606:4700:4700::1111', '2606:4700:4700::1001', '2620:fe::fe', '2620:fe::9']` | Public resolvers that answer DNS over HTTPS, closed to users on every port with the above (their names: dns_resolver_doh_domains): a program with its own resolver would get past the resolver's block. |
 | `egress_policy_allow_ping` | `true` | Users may ping hosts outside the cluster (ICMP echo). |
@@ -409,7 +410,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_metrics` | `true` | Listening sockets of users and running tunnel programs, as node_exporter textfile metrics (roles/prometheus/files/rules/egress-policy.yml alerts on them). |
 | `egress_policy_metrics_interval` | `60s` |  |
 | `egress_policy_tunnel_programs` | `[cloudflared, ngrok, frpc, frps, bore, lt, localtunnel, chisel, zrok, rathole, gost, inlets, pagekite.py, tunnelto, tmole, loophole, playit, wstunnel, devtunnel, code tunnel, code-tunnel, tailscaled, tailscale funnel, tailscale routes, zerotier-one, wireguard-go]` | Tunnel programs, by executable or script name (a release's file name too: frpc_linux_amd64_v0.3), or "program subcommand". `ssh -R` to a host outside the cluster publishes a port of it there and is reported beside them. |
-| `egress_policy_tunnel_programs_allowed` | `[]` | Of those, what the site lets users run (in the metrics, allowed="true", without an alert): a mesh VPN whose access each user's own account controls (tailscaled, for one), never a service that publishes a port to the internet (tailscale funnel) nor one that opens the cluster's networks (tailscale routes: both blocked by default). |
+| `egress_policy_tunnel_programs_allowed` | `[tailscaled]` | Of those, what the site lets users run (in the metrics, allowed="true", without an alert): a mesh VPN whose access each user's own account controls (tailscaled, for one), never a service that publishes a port to the internet (tailscale funnel) nor one that opens the cluster's networks (tailscale routes: both blocked by default). |
 <!-- END GENERATED: role-variables:egress_policy -->
 
 <!-- BEGIN GENERATED: role-variables:ingress_policy -->

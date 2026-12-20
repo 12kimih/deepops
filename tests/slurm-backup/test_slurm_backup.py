@@ -138,6 +138,20 @@ class Backup(Controller):
         prom = (self.base / "prom" / "slurm-backup.prom").read_text()
         self.assertIn(f'slurm_backup_last_status{{destination="{self.base / "secondary"}"}} 1', prom)
 
+    def test_a_controller_without_the_database_backs_up_its_state_alone(self):
+        """Each Slurm cluster of one shared slurmdbd backs up its own controller; only the
+        DbdHost dumps the database (roles/slurm_backup tasks/present.yml)."""
+        os.remove(self.base / "bin" / "mariadb-dump")  # it is never run
+        self.cfg["database"] = ""
+        self.assertEqual(sb.problems_in(self.cfg), [])
+        self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        primary = self.base / "primary" / "slurm" / "daily" / "2026-11-21"
+        self.assertEqual(sorted(os.listdir(primary)), sorted([sb.STATE_FILE, sb.MUNGE_FILE, sb.SUMS_FILE]))
+        self.assertEqual(sb.required(self.cfg), (sb.STATE_FILE,))
+        self.assertEqual(sb.restore_test(self.cfg), 0)
+        prom = (self.base / "prom" / "slurm-backup.prom").read_text()
+        self.assertIn("slurm_backup_restore_test_status{} 1", prom)
+
     def test_the_directories_named_go_in_one_archive(self):
         ledger = self.base / "energy-ledger"
         (ledger / "days").mkdir(parents=True)

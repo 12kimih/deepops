@@ -369,7 +369,8 @@ class Ruleset(unittest.TestCase):
     def test_web_ntp_and_ping_but_not_quic(self):
         text = self.nft()
         self.assertIn("tcp dport { 80, 443 } accept", text)
-        self.assertIn("udp dport { 123 } accept", text)
+        self.assertIn("udp dport { 123, 3478, 41641 } accept", text)
+        self.assertIn("udp dport { 123 } accept", self.nft(egress_policy_allowed_udp_ports=[123]))
         self.assertIn("icmp type echo-request accept", text)
         self.assertNotIn("icmp type echo-request", self.nft(egress_policy_allow_ping=False))
 
@@ -751,7 +752,10 @@ class Resolver(unittest.TestCase):
         )
         programs = load(ROLE)["egress_policy_tunnel_programs"]
         self.assertIn("tailscaled", programs, "watched unless the site allows it")
-        self.assertEqual(load(ROLE)["egress_policy_tunnel_programs_allowed"], [])
+        # The mesh VPN each user's own account controls, and no other tunnel; its direct
+        # paths open.
+        self.assertEqual(load(ROLE)["egress_policy_tunnel_programs_allowed"], ["tailscaled"])
+        self.assertEqual(load(ROLE)["egress_policy_allowed_udp_ports"], [123, 3478, 41641])
 
     def test_tailscale_stays_reachable(self):
         # The administrators' tailscaled needs its control plane.

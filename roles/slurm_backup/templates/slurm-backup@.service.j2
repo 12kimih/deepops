@@ -1,8 +1,10 @@
 # Managed by roles/slurm_backup.
 [Unit]
 Description=Slurm controller backup: %i
+{% if is_dbd_host | bool %}
 After=mariadb.service
 Wants=mariadb.service
+{% endif %}
 # A destination on an NFS mount that is not there would be the bare mount point on the
 # local disk: the backup would land there and report success. Mounted first, or no run.
 RequiresMountsFor={{ slurm_backup_destinations | map(attribute='path') | join(' ') }}

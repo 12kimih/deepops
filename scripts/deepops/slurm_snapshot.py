@@ -1399,7 +1399,7 @@ class Draft:
             if text2 is None:
                 continue
             p2 = self.conf.slurm_conf_parse(text2, conf_name)
-            mine = {}
+            mine, present = {}, set()
             for key, values in p2["global"].items():
                 spelt = self.conf._spelt(conf_name, "global", key)
                 value = values if len(values) > 1 else values[0]
@@ -1408,6 +1408,7 @@ class Draft:
                 except self.conf.Error as e:
                     self.miss("slurm", f"{conf_name}: {spelt}={value}: {e}")
                     continue
+                present.add(name)
                 default = defaults[dvar].get(name)
                 if (
                     default is not None
@@ -1418,6 +1419,9 @@ class Draft:
                 if name == "AutoDetect" and str(value).lower() == "nvml":
                     continue  # the role's default while slurm_manage_gpus
                 mine[name] = typed(value)
+            # null for a key of deepops' the live file does not have, as for the partitions:
+            # the cluster keeps Slurm's default for it.
+            mine.update({k: None for k in defaults[dvar] if k not in present})
             if mine:
                 group[var] = mine
             for (part, key), fields in p2["records"].items():

@@ -214,12 +214,13 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [node_exporter]
-  # Daily controller backups with a monthly restore test, on the first controller; the
+  # Daily controller backups with a monthly restore test, on each Slurm cluster's first
+  # controller (the database where it is held, roles/slurm_backup); the
   # role is absent until slurm_backup_destinations names one. The backup sets stay.
   slurm_backup:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_backup }}", group: slurm-master, first: true}
+      - {switch: "{{ slurm_enable_backup }}", group: slurm-master, first: cluster}
   # Weekly DCGM diagnostics on the idle GPU nodes, run from the first controller; only
   # where the nodes have DCGM. Each node's last result stays.
   gpu_diag_idle:

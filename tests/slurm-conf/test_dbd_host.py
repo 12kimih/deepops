@@ -139,16 +139,22 @@ class DbdHost(unittest.TestCase):
         self.assertEqual(units("ctl01"), {"mariadb", "munge", "slurmdbd", "slurmctld"})
         self.assertEqual(units("ctl02"), {"munge", "slurmctld"})
 
-    def test_the_backup_is_installed_on_the_dbd_host_alone(self):
+    def test_the_backup_is_installed_where_the_deploy_places_it(self):
+        """The registry places it on each cluster's first controller (first: cluster);
+        the role installs it wherever it runs with a destination, and dumps the database
+        only on the DbdHost."""
         task = load("roles/slurm_backup/tasks/main.yml")[1]
         base = {"slurm_backup_destinations": [{"path": "/backup"}], "slurm_backup_state": "present"}
-        for host, wanted in (("ctl01", "present.yml"), ("ctl02", "absent.yml")):
+        for host in ("ctl01", "ctl02"):
             v = {**values("slurm_backup", host), **base, **task["vars"]}
-            self.assertEqual(render(task["include_tasks"], v), wanted, host)
+            self.assertEqual(render(task["include_tasks"], v), "present.yml", host)
+        config = next(t for t in load("roles/slurm_backup/tasks/present.yml")
+                      if same_name(t.get("name"), "Write the backup configuration"))  # fmt: skip
+        self.assertIn("slurm_accounting_database if is_dbd_host | bool else ''", config["copy"]["content"])
 
     def test_a_backup_now_refuses_another_host(self):
-        task, _ = named("roles/slurm_backup/tasks/now.yml", "Require the DbdHost")
-        self.assertEqual(task["assert"]["that"], "is_dbd_host | bool")
+        task, _ = named("roles/slurm_backup/tasks/now.yml", "Require the cluster's first controller")
+        self.assertEqual(task["assert"]["that"], "is_cluster_primary | bool")
 
 
 class UpgradeBackup(unittest.TestCase):

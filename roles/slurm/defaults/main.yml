@@ -394,6 +394,9 @@ slurm_conf: {}
 # node. A job without --time runs at most DefaultTime: twelve hours, so the backfill
 # plans with a real limit and nobody holds nodes for days unasked; a partition whose
 # MaxTime is shorter gives its MaxTime (plugins/filter/slurm_conf.py slurm_partition_settings).
+# No job runs longer than MaxTime, seven days, which the backfill plans as far ahead as
+# (slurm_backfill_parameters: bf_window "at least as long as the highest allowed time
+# limit", slurm.conf(5)), so a large job is not passed over for ever by short ones.
 # A job that names no memory gets DefMemPerCPU for each CPU: auto, the memory the
 # partition's nodes give jobs (RealMemory less MemSpecLimit) shared by their usable CPUs,
 # the least over its nodes, worked out at each deploy (slurm_memory_per_cpu), so a changed
@@ -402,6 +405,7 @@ slurm_conf: {}
 # site's (a partition's, slurm_partition_conf's or slurm_conf's) takes its place.
 slurm_partition_conf_defaults:
   DefaultTime: "12:00:00"
+  MaxTime: 7-00:00:00
   DefMemPerCPU: auto
 slurm_partition_conf: {}
 slurm_partitions:
@@ -413,9 +417,18 @@ slurm_partitions:
     Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"
 # cgroup.conf(5)
 slurm_cgroup_conf_defaults:
+  # v2 named, not Slurm's default autodetect: a node booted on cgroup v1 fails at once
+  # instead of running on the v1 plugin the roles do not set up (namespace/linux needs v2).
+  CgroupPlugin: cgroup/v2
   ConstrainCores: true
   ConstrainDevices: true
   ConstrainRAMSpace: true
+  # A job's memory is its RAM limit: it does not spill into swap past it.
+  ConstrainSwapSpace: true
+  # The signal at a time limit, a cancel or a preemption reaches every process of the
+  # step, the training process under the batch shell too, so it can checkpoint within
+  # KillWait (cgroup.conf(5)).
+  SignalChildrenProcesses: true
 slurm_cgroup_conf: {}
 # mpi.conf(5), PMIx's settings. An MPI library keeps its session's files under the
 # directory PMIx names (PMIX_TMPDIR); without one set here Slurm names TmpFS

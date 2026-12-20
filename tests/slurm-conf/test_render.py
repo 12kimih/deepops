@@ -90,8 +90,9 @@ class Retention(unittest.TestCase):
             self.assertIn(f"{archive}=YES", got)
         self.assertEqual(len(got), 1 + 2 * len(sc.DB_RECORDS))
 
-    def test_none_by_default_and_a_sites_own_key_wins(self):
-        self.assertEqual(self.dbd(), [])
+    def test_two_years_by_default_none_at_zero_and_a_sites_own_key_wins(self):
+        self.assertIn("PurgeJobAfter=24months", self.dbd())
+        self.assertEqual(self.dbd(slurm_db_keep_months=0), [])
         got = self.dbd(slurm_db_keep_months=24, slurm_dbd_conf={"PurgeStepAfter": "6months"})
         self.assertIn("PurgeStepAfter=6months", got)
 
@@ -390,7 +391,7 @@ class Role(unittest.TestCase):
             conf,
         )
         self.assertIn(
-            "PartitionName=batch Default=YES DefaultTime=12:00:00 DefMemPerCPU=256 Nodes=ALL",
+            "PartitionName=batch Default=YES DefaultTime=12:00:00 DefMemPerCPU=256 MaxTime=7-00:00:00 Nodes=ALL",
             conf,
         )
 
