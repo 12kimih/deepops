@@ -229,6 +229,26 @@ class UnsourcedPackages(unittest.TestCase):
         self.assertIn("absent.yml", tasks, "removed the one way packages are removed")
 
 
+class FilesKeptByRecord(unittest.TestCase):
+    def test_a_file_a_staying_component_claims_is_put_back_whatever_the_removal_did(self):
+        # nvidia-docker2 shipped /etc/docker/daemon.json, which roles/docker writes: its
+        # removal moved the file aside, from Docker, which stays (2026-12-21).
+        record = {
+            "components": {"docker": {"state": "present"}, "dnf_automatic": {"state": "removing"}},
+            "items": {
+                "file:/etc/docker/daemon.json": ["docker"],
+                "edit:/etc/dnf/automatic.conf": ["dnf_automatic"],
+            },
+        }
+        self.assertEqual(_packages.record_kept_files(record), {"/etc/docker/daemon.json": ["docker"]})
+        self.assertEqual(_packages.record_kept_files({}), {})
+        absent = (ROOT / "roles/host_baseline/tasks/absent.yml").read_text()
+        always = absent.split("          always:\n", 1)[1]
+        self.assertIn("loop: \"{{ host_baseline_rpm_kept }}\"", always.split("Refuse a removal that left")[0],
+                      "put back also when a package's script failed the removal midway")  # fmt: skip
+        self.assertIn("reject('in', host_baseline_rpm_kept)", absent, "a copy put back is never removed")
+
+
 class KeptByPattern(unittest.TestCase):
     """A removal keeps what a pattern protects that it would free, but not one kernel's."""
 

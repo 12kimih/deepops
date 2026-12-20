@@ -26,6 +26,10 @@ options:
     type: list
     elements: str
     default: []
+  kept:
+    description: "{path: [components]}: files deepops components that stay write, which a purge must not delete."
+    type: dict
+    default: {}
   root: {description: "The installation the packages are in (dpkg --root): paths are read under it.", type: str, default: /}
   admindir: {description: "dpkg's database directory; omitted, ROOT/var/lib/dpkg.", type: str}
 """
@@ -225,7 +229,7 @@ def running(users):
     return sorted(found)
 
 
-def judged(module, names, removing, installed, reviewed):
+def judged(module, names, removing, installed, reviewed, kept=None):
     """package_purge.plan of NAMES with what it reads of the host."""
     scripts = {
         name: {kind: script(admindir(module), name, kind) for kind in ("prerm", "postrm")} for name in names
@@ -236,6 +240,7 @@ def judged(module, names, removing, installed, reviewed):
         "paths": paths(module, read["paths"]),
         "conffiles": conffiles(module, names) if names else {},
         "running": running(read["users"]),
+        "kept": kept or {},
     }
     return package_purge.plan(names, removing, installed, scripts, facts, reviewed)
 
@@ -245,6 +250,7 @@ def main():
         argument_spec={
             "names": {"type": "list", "elements": "str"},
             "reviewed": {"type": "list", "elements": "str", "default": []},
+            "kept": {"type": "dict", "default": {}},
             "root": {"type": "str", "default": "/"},
             "admindir": {"type": "str"},
         },
@@ -257,7 +263,7 @@ def main():
         wanted = set(asked)  # a name without its architecture names every one
         names = [n for n in removed + list(installed) if n in wanted or package_purge.base(n) in wanted]
     removing = [n for n in names if n in installed]
-    planned = judged(module, names, removing, installed, module.params["reviewed"])
+    planned = judged(module, names, removing, installed, module.params["reviewed"], module.params["kept"])
     module.exit_json(changed=False, removed=sorted(removed), removing=sorted(removing), **planned)
 
 

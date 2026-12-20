@@ -11,6 +11,7 @@
     rpm_query | release_package_kept(request)              -> true where the host has the release package
     policy | apt_policy_unsourced                          -> ["libssl1.0.0", ...] installed beyond every repository
     latest | dnf_unsourced(extras, upgrades)               -> ["MegaRAID_Storage_Manager", ...] the same on the RHEL family
+    record | record_kept_files                             -> {"/etc/docker/daemon.json": ["docker"]} files staying components claim
     freed | packages_kept_by_pattern(protected)            -> ["linux-generic"] protected by a pattern, not one kernel's
     names | packages_versioned                             -> ["linux-image-6.8.0-90-generic"] one kernel's or driver's
 
@@ -282,6 +283,25 @@ def dnf_unsourced(latest, extras, upgrades):
     )
 
 
+def record_kept_files(record):
+    """{path: [components]} of the files components that stay claim in RECORD (the host's
+    component record): each file: or edit: item with an owner present or installing. A
+    package that shipped such a file (nvidia-docker2 /etc/docker/daemon.json, which
+    roles/docker writes) would take it along when it goes, from a component that keeps it."""
+    staying = {
+        name
+        for name, entry in (record.get("components") or {}).items()
+        if (entry or {}).get("state") in ("present", "installing")
+    }
+    kept = {}
+    for item, owners in (record.get("items") or {}).items():
+        kind, _, path = item.partition(":")
+        names = sorted(staying & set(owners or []))
+        if kind in ("file", "edit") and path.startswith("/") and names:
+            kept[path] = sorted(set(kept.get(path, [])) | set(names))
+    return kept
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -296,6 +316,7 @@ class FilterModule:
             "release_package_kept": release_package_kept,
             "apt_policy_unsourced": apt_policy_unsourced,
             "dnf_unsourced": dnf_unsourced,
+            "record_kept_files": record_kept_files,
             "packages_kept_by_pattern": packages_kept_by_pattern,
             "packages_versioned": packages_versioned,
         }

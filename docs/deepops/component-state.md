@@ -351,7 +351,11 @@ The same claims decide what `host_baseline_unsourced_packages_keep` purges: an i
 package no repository supplies (a release's leftovers, a vendor's or a beta's `.deb` or
 `.rpm`) that nothing claims, on the Debian family from `apt-cache policy`, on the RHEL
 family from `dnf repoquery` (`--extras`, `--upgrades`); a host with no record yet is left
-alone.
+alone. A package that goes never takes a file a component that stays claims (a `file:`
+or `edit:` item; `record_kept_files`), as nvidia-docker2 shipped `/etc/docker/daemon.json`,
+which `roles/docker` writes: rpm moves such a file aside and host_baseline puts it back,
+even when a package's script failed the removal midway; dpkg's purge would delete it, so
+that purge is held.
 
 ## Order
 

@@ -156,3 +156,9 @@ _host_baseline_mark:
   redhat:
     manual: [dnf, "--comment={{ deepops_package_mark }}=host_baseline", -q, mark, install]
     auto: [dnf, "--comment={{ deepops_package_mark }}=host_baseline", -q, mark, remove]
+
+# The configuration files of the packages a removal takes (rpm -qc, read before it) that a
+# component which stays claims: rpm moves them aside, and absent.yml puts them back.
+host_baseline_rpm_kept: >-
+  {{ host_baseline_rpm_config.stdout_lines | default([]) | select('match', '/')
+     | select('in', component_record_read | default({}) | record_kept_files) | list }}

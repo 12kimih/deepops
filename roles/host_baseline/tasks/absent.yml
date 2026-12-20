@@ -469,10 +469,12 @@
 
             # The copy rpm kept of a configuration file deepops wrote (an edit: or file: item
             # of the record read above, before the role that wrote it gave up its claim) is
-            # deepops' own leftover: it goes with the package, as Debian's purge takes a
-            # conffile (2026-12-20: dnf-automatic's, left on every node once its policy went
-            # off). A copy of a file no record names is the site's own edit: kept, and
-            # reported (host_audit prompt_copies).
+            # deepops' own leftover when no component that stays claims the file: it goes
+            # with the package, as Debian's purge takes a conffile (2026-12-20:
+            # dnf-automatic's, left on every node once its policy went off). One a component
+            # that stays still claims was put back in place (below). A copy of a file no
+            # record names is the site's own edit: kept, and reported (host_audit
+            # prompt_copies).
             - name: Remove the copies rpm kept of the files deepops wrote (RHEL family)
               ansible.builtin.file:
                 path: "{{ item }}.rpmsave"
@@ -481,7 +483,7 @@
                 {{ host_baseline_rpm_config.stdout_lines | default([]) | select('match', '/')
                    | select('in', (component_record_read['items'] | default({})).keys()
                                   | select('match', '^(edit|file):/') | map('regex_replace', '^[a-z]+:', '') | list)
-                   | list }}
+                   | reject('in', host_baseline_rpm_kept) | list }}
               when:
                 - ansible_facts.os_family == 'RedHat'
                 - host_baseline_removed_native is changed
@@ -496,6 +498,19 @@
               ansible.builtin.include_tasks: purge.yml
               when: ansible_facts.os_family == 'Debian'
           always:
+            # A package that goes may have shipped a file a component that stays now writes
+            # (nvidia-docker2's /etc/docker/daemon.json, which roles/docker writes): rpm
+            # moves it aside as <file>.rpmsave, taking it from that component. It is put back,
+            # whether the removal finished or a package's script failed it midway; a file the
+            # package's removal left in place keeps its copy for the report.
+            - name: Put back the files of components that stay, which rpm moved aside (RHEL family)
+              ansible.builtin.command:
+                argv: [mv, --no-clobber, --, "{{ item }}.rpmsave", "{{ item }}"]
+                creates: "{{ item }}"
+                removes: "{{ item }}.rpmsave"
+              loop: "{{ host_baseline_rpm_kept }}"
+              when: ansible_facts.os_family == 'RedHat'
+
             - name: Refuse a removal that left a unit of the host down
               ansible.builtin.include_tasks: units_after.yml
               vars:

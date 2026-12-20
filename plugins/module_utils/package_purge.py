@@ -1059,7 +1059,8 @@ def plan(names, removing, installed, scripts, facts, reviewed=()):
     "owners": [packages shipping its file]}}, "paths": {path: {"exists": bool, "owners":
     [packages listing it or what is under it], "above": [{"dir": each directory above it
     that a package lists, nearest first, "owners": [those packages]}]}}, "conffiles": {name: {path: [other
-    packages listing it]}}, "running": [users running a process]}. REVIEWED: packages a
+    packages listing it]}}, "running": [users running a process], "kept": {path: [deepops
+    components that stay and write it]}}. REVIEWED: packages a
     person cleared.
 
     {"purge": [names whose purge is proven their own], "held": {name: [reasons]} (left in
@@ -1093,6 +1094,10 @@ def plan(names, removing, installed, scripts, facts, reviewed=()):
         for path, owners in sorted((facts.get("conffiles", {}).get(name) or {}).items()):
             if {base(o) for o in owners} - own:
                 reasons.append(f"its configuration file {path} is also {', '.join(owners)}'s")
+            if path in (facts.get("kept") or {}):
+                reasons.append(
+                    f"its configuration file {path} is written by {', '.join(facts['kept'][path])}, which stays"
+                )
         if reasons and base(name) not in cleared:
             out["held"][name] = reasons
         else:

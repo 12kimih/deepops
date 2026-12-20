@@ -183,6 +183,25 @@ class Plan(unittest.TestCase):
         got = self.plan(["old"], conffiles={"old": {"/etc/default/x": ["new"], "/etc/old.conf": []}})
         self.assertEqual(got["held"], {"old": ["its configuration file /etc/default/x is also new's"]})
 
+    def test_a_configuration_file_a_staying_component_writes_holds_the_purge(self):
+        # nvidia-docker2 lists /etc/docker/daemon.json, which roles/docker writes: dpkg's
+        # purge would delete it from Docker, which stays.
+        found = facts(conffiles={"nvidia-docker2": {"/etc/docker/daemon.json": []}})
+        found["kept"] = {"/etc/docker/daemon.json": ["docker"]}
+        got = purge.plan(["nvidia-docker2"], [], INSTALLED, {}, found)
+        self.assertEqual(
+            got["held"],
+            {
+                "nvidia-docker2": [
+                    "its configuration file /etc/docker/daemon.json is written by docker, which stays"
+                ]
+            },
+        )
+        self.assertEqual(
+            purge.plan(["nvidia-docker2"], [], INSTALLED, {}, facts(conffiles=found["conffiles"]))["purge"],
+            ["nvidia-docker2"],
+        )
+
     def test_a_person_clears_a_held_package_by_name(self):
         scripts = {"mariadb-server-10.6": MARIADB_POSTRM}
         got = self.plan(

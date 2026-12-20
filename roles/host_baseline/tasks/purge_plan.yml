@@ -6,10 +6,18 @@
 # purged (rc): said here, and kept with its reasons in _host_baseline_purge_held_record
 # until it is purged, or a person who read its scripts names it in
 # host_baseline_purge_reviewed. Debian family only.
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
+# A configuration file of the package that a component which stays writes (one dpkg's
+# purge would delete) holds the purge, as one another package lists does.
 - name: Plan the purge
   purge_plan:
     names: "{{ host_baseline_purge_names | default(omit) }}"
     reviewed: "{{ host_baseline_purge_reviewed }}"
+    kept: "{{ component_record_read | record_kept_files }}"
   register: host_baseline_purge
   check_mode: false  # read-only; --check needs the result
 
