@@ -118,6 +118,16 @@ answering; every controller names both (`AccountingStorageHost`,
 cluster and the others copy it. Each host backs up its own copy (`roles/slurm_backup`).
 With fewer, the first holds the database alone.
 
+The cluster's one-host services join one systemd target (`failover_target`), which
+runs on one of these hosts at a time: the one holding a lease kept in that database
+(`roles/failover_lease`, `cluster_tools.failover_lease`). Each host records every few seconds that it
+is alive, and the first live host in the failover order holds the lease; one that returns
+takes it back from those after it. A host that cannot write to the database (it lost the
+quorum, or its server stopped) cannot renew the lease, and stops the target before the lease
+runs out; only then does the next host take it, so the services never run on two hosts.
+`/usr/local/libexec/failover-lease status /etc/deepops/failover-lease.json` says who holds it. With one host the target
+simply runs there.
+
 After every host of the database stopped at once, the deploy starts it again from the last
 to leave when they stopped in order; after a crash the hosts take up their last view as
 they return (`pc.recovery`). When one of them never returns, the deploy refuses and says

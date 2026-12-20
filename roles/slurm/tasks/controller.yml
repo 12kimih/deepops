@@ -77,6 +77,16 @@
     galera_keep_server: "{{ is_db_host }}"
   when: not slurm_db_galera | bool and slurm_galera_was.stat.exists | default(false)
 
+# Which of the database's hosts runs the cluster's one-host services: the lease holder where
+# they keep it together, else the one host.
+- name: Pick the host of the cluster's one-host services
+  ansible.builtin.include_role:
+    name: failover_lease
+    public: true
+  vars:
+    failover_lease_hosts: "{{ slurm_db_hosts if slurm_db_galera | bool else [] }}"
+  when: is_db_host and not slurm_db_preview_pending | bool
+
 # The settings Slurm's accounting guide asks of the database, applied without a restart.
 - name: Configure the accounting database
   ansible.builtin.include_tasks: database.yml

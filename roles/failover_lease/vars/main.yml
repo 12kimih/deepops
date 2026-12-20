@@ -1,0 +1,10 @@
+---
+_failover_lease_on: "{{ failover_lease_hosts | length > 1 }}"
+_failover_lease_unit: failover-lease
+_failover_lease_command: /usr/local/libexec/failover-lease
+_failover_lease_config: /etc/deepops/failover-lease.json
+failover_lease_items: >-
+  {{ ['file:/etc/systemd/system/' ~ failover_target]
+     + (['file:/etc/systemd/system/' ~ _failover_lease_unit ~ '.service', 'file:' ~ _failover_lease_config,
+         'file:' ~ _failover_lease_command, 'file:' ~ node_exporter_prom_dir ~ '/failover_lease.prom']
+        if _failover_lease_on | bool else []) }}

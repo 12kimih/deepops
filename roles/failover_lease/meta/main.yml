@@ -1,0 +1,14 @@
+---
+dependencies:
+  - role: deploy_defaults  # failover_target
+  - role: deepops_paths  # deepops_services_slice
+  - role: prometheus_paths  # node_exporter_prom_dir
+  - role: slurm_paths  # slurm_db_socket: the server the hosts keep the database in
+
+galaxy_info:
+  namespace: deepops
+  role_name: failover_lease
+  author: DeepOps
+  description: The lease that picks the failover host running the cluster's one-host services
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

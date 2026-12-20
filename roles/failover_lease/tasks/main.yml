@@ -1,0 +1,128 @@
+---
+- name: Install the target of the one-host services
+  ansible.builtin.template:
+    src: deepops-primary.target.j2
+    dest: "/etc/systemd/system/{{ failover_target }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Pick the host of the one-host services by a lease
+  when: _failover_lease_on | bool
+  block:
+    - name: Check the hosts of the lease
+      ansible.builtin.assert:
+        that: inventory_hostname in failover_lease_hosts
+        fail_msg: "{{ inventory_hostname }} is no host of the lease ({{ failover_lease_hosts }})."
+        quiet: true
+
+    - name: Create the lease's database
+      ansible.mariadb.mariadb_db:
+        name: "{{ failover_lease_database }}"
+        state: present
+        login_user: root
+        login_unix_socket: "{{ failover_lease_socket }}"
+
+    - name: Install the lease's command
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: command
+      vars:
+        cluster_tools_lib_command:
+          dest: "{{ _failover_lease_command }}"
+          module: cluster_tools.failover_lease
+
+    - name: Create the lease's settings directory
+      ansible.builtin.file:
+        path: "{{ _failover_lease_config | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the lease's settings
+      ansible.builtin.copy:
+        content: "{{ _settings | to_nice_json }}\n"
+        dest: "{{ _failover_lease_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        _settings:
+          host: "{{ inventory_hostname }}"
+          place: "{{ failover_lease_hosts.index(inventory_hostname) }}"
+          ttl: "{{ failover_lease_ttl | int }}"
+          interval: "{{ failover_lease_interval | int }}"
+          target: "{{ failover_target }}"
+          database: "{{ failover_lease_database }}"
+          socket: "{{ failover_lease_socket }}"
+          textfile: "{{ node_exporter_prom_dir }}/failover_lease.prom"
+      register: failover_lease_settings
+
+    - name: Install the lease's service
+      ansible.builtin.template:
+        src: failover-lease.service.j2
+        dest: "/etc/systemd/system/{{ _failover_lease_unit }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      register: failover_lease_service
+
+    # The target follows the lease alone: no host starts it at boot.
+    - name: Leave the target to the lease
+      systemd_unit:
+        name: "{{ failover_target }}"
+        enabled: false
+        daemon_reload: true
+
+    - name: Run the lease
+      systemd_unit:
+        name: "{{ _failover_lease_unit }}.service"
+        enabled: true
+        state: >-
+          {{ 'restarted' if failover_lease_settings is changed or failover_lease_service is changed
+             else 'started' }}
+        daemon_reload: true
+
+- name: Run the one-host services on this host alone
+  when: not _failover_lease_on | bool
+  block:
+    - name: Look for a lease an earlier run set up
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ _failover_lease_unit }}.service"
+      register: failover_lease_was
+
+    - name: Stop the lease
+      systemd_unit:
+        name: "{{ _failover_lease_unit }}.service"
+        enabled: false
+        state: stopped
+      when: failover_lease_was.stat.exists
+
+    - name: Remove the lease's service, settings and command
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/etc/systemd/system/{{ _failover_lease_unit }}.service"
+        - "{{ _failover_lease_config }}"
+        - "{{ _failover_lease_command }}"
+        - "{{ node_exporter_prom_dir }}/failover_lease.prom"
+
+    - name: Start the one-host services' target, at boot too
+      systemd_unit:
+        name: "{{ failover_target }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+
+- name: Record what the lease installed
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: failover_lease
+    component_record_items: "{{ failover_lease_items }}"
+  tags: [always]

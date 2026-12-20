@@ -40,13 +40,12 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 
-from . import proc
+from . import mariadb
 
 _LOCKS = {}
 _GUARD = threading.Lock()
 _DB = {}
 _IN_DB = set()
-DB_TIMEOUT = 30
 TABLE = "documents"
 
 
@@ -69,7 +68,7 @@ def configure(db):
     if len(set(names)) != len(names):
         raise StateError(f"two state documents share a file name: {sorted(paths)}")
     _DB.update(db)
-    have = set(_sql(f"SELECT name FROM {TABLE}").splitlines())
+    have = {row[0] for row in _sql(f"SELECT name FROM {TABLE}")}
     for path in paths:
         name = _name(path)
         if name in have:
@@ -96,27 +95,22 @@ def _kept(path):
 
 
 def _sql(statement):
-    argv = ["mariadb", "--batch", "--skip-column-names", f"--socket={_DB['socket']}", _DB["database"],
-            "-e", statement]  # fmt: skip
+    """The rows of STATEMENT in the state database (cluster_tools.mariadb)."""
     try:
-        return proc.run(argv, timeout=DB_TIMEOUT, capture_output=True, text=True).stdout
-    except (proc.CalledProcessError, proc.TimeoutExpired, OSError) as e:
-        raise StateError(f"state database {_DB['database']}: {getattr(e, 'stderr', '') or e}") from None
-
-
-def _hex(text):
-    return text.encode().hex()
+        return mariadb.run(_DB["database"], _DB["socket"], statement)
+    except mariadb.Error as e:
+        raise StateError(f"state {e}") from None
 
 
 def _get(name):
     """The document NAME holds in the database, or None."""
-    out = _sql(f"SELECT HEX(doc) FROM {TABLE} WHERE name = UNHEX('{_hex(name)}')").strip()
-    return json.loads(bytes.fromhex(out).decode()) if out else None
+    rows = _sql(f"SELECT HEX(doc) FROM {TABLE} WHERE name = {mariadb.hexed(name)}")
+    return json.loads(bytes.fromhex(rows[0][0]).decode()) if rows else None
 
 
 def _put(name, data):
     _sql(
-        f"REPLACE INTO {TABLE} (name, doc) VALUES (UNHEX('{_hex(name)}'), UNHEX('{_hex(json.dumps(data))}'))"
+        f"REPLACE INTO {TABLE} (name, doc) VALUES ({mariadb.hexed(name)}, {mariadb.hexed(json.dumps(data))})"
     )
 
 

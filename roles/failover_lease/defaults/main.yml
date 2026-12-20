@@ -1,0 +1,15 @@
+---
+# failover_lease -- which failover host runs the cluster's one-host services now
+# (cluster_tools.failover_lease): a lease in the database the hosts keep together (roles/galera).
+# The hosts that take the services over, in failover order (roles/slurm: slurm_db_hosts
+# where they keep the database together). One or none: this host runs them alone.
+failover_lease_hosts: []
+# How long a lease lasts without renewal, and how often each host renews or tries to take
+# it, in seconds: a host that stops answering loses it within ttl, and the next takes it
+# then; the holder stops its services two intervals before (cluster_tools.failover_lease MARGIN).
+failover_lease_ttl: 30
+failover_lease_interval: 5
+# The database of the lease, beside the cluster's own in the hosts' MariaDB servers.
+failover_lease_database: deepops_failover
+# The server's socket, by which root reaches it (unix_socket).
+failover_lease_socket: "{{ slurm_db_socket }}"

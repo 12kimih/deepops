@@ -1,0 +1,20 @@
+{{ ansible_managed | comment }}
+# roles/failover_lease: whether this host runs the cluster's one-host services
+# ({{ failover_target }}): it holds the lease in the database the failover hosts keep
+# together (cluster_tools.failover_lease). It keeps the module it started with: a restart would
+# stop the services and give the lease up.
+[Unit]
+Description=The failover hosts' lease on the one-host services (deepops)
+Wants=mariadb.service
+After=mariadb.service network-online.target
+
+[Service]
+Slice={{ deepops_services_slice }}
+ExecStart={{ _failover_lease_command }} run {{ _failover_lease_config }}
+Restart=always
+RestartSec={{ failover_lease_interval }}
+# Long enough to stop the services and give the lease up.
+TimeoutStopSec=10min
+
+[Install]
+WantedBy=multi-user.target
