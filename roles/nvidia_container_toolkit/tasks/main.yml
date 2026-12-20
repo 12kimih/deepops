@@ -54,3 +54,16 @@
     - nvidia_container_toolkit_state == 'present'
     - "'nvidia_container_toolkit' not in component_record_left"
     - (ansible_facts.ansible_local.gpus.count | default(0) | int) == 0
+
+# Nor anything of it: a runtime an earlier install registered with Docker names a
+# program a host without GPUs does not keep (its packages are no component's there, and
+# roles/host_baseline purges them as no repository's once the toolkit's repository is
+# gone), so Docker forgets it as on the toolkit's removal.
+- name: Docker | drop the NVIDIA runtime from a host without GPUs
+  ansible.builtin.include_tasks: docker.yml
+  vars:
+    nvidia_container_toolkit_docker_wanted: false
+  when:
+    - nvidia_container_toolkit_state == 'present'
+    - "'nvidia_container_toolkit' not in component_record_left"
+    - (ansible_facts.ansible_local.gpus.count | default(0) | int) == 0
