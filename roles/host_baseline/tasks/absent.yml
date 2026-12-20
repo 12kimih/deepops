@@ -103,9 +103,10 @@
             # can take it as a dependency nothing else holds, whichever role ran first: a
             # desktop's purge would have autoremoved libopengl0, which jobs load and which
             # the driver role installs by name only once it runs (2026-11-22). Only what is
-            # installed and marked automatic, and only names given whole: a pattern
+            # installed and marked automatic, and of a pattern's matches only what the
+            # removal would free that is not built for one kernel: a pattern
             # (linux-image-*) also matches the old kernels, which must stay automatic for
-            # apt to remove them; patterns are kept by the refusal below. Nothing is
+            # apt to remove them; the rest is kept by the refusal below. Nothing is
             # installed.
             # dpkg-query given no name lists every package: none needed, none read.
             - name: Read which packages the host needs are installed (Debian)
@@ -124,11 +125,39 @@
               changed_when: false
               check_mode: false  # read-only; --check needs the result
 
+            # A package a pattern protects that only the removed ones held (the kernel's
+            # metapackage under a transitional one, linux-signed-generic) would be freed
+            # with them: read what the removal frees beyond what is unneeded already, and
+            # keep the protected ones that are not one kernel's
+            # (plugins/filter/packages.py, packages_kept_by_pattern).
+            - name: Work out what removing them frees before any mark (Debian)
+              ansible.builtin.command:
+                argv: "{{ ['apt-get', '-s', '-q', 'remove', '--autoremove'] + host_baseline_installed }}"
+              environment:
+                LC_ALL: C
+              register: host_baseline_plan_freed
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+
+            - name: Read what apt would remove as unneeded already (Debian)
+              ansible.builtin.command:
+                argv: [apt-get, -s, -q, autoremove]
+              environment:
+                LC_ALL: C
+              register: host_baseline_unneeded_bare
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+
             - name: Note the needed packages still marked automatic (Debian)
               ansible.builtin.set_fact:
                 host_baseline_unmarked: >-
-                  {{ host_baseline_needed.stdout_lines | default([]) | dpkg_packages('installed')
-                     | map('regex_replace', ':.*$', '') | unique | intersect(host_baseline_auto.stdout_lines) | list }}
+                  {{ (host_baseline_needed.stdout_lines | default([]) | dpkg_packages('installed')
+                      | map('regex_replace', ':.*$', '') | list
+                      + (host_baseline_plan_freed.stdout | regex_findall('(?m)^Remv (\S+)')
+                         | difference(host_baseline_unneeded_bare.stdout | regex_findall('(?m)^Remv (\S+)'))
+                         | difference(host_baseline_installed)
+                         | packages_kept_by_pattern(host_baseline_protected_packages + _host_baseline_recorded)))
+                     | unique | intersect(host_baseline_auto.stdout_lines) | list }}
 
             # A metapackage (Section metapackages: ubuntu-desktop) holds nothing of its own,
             # only dependencies: one the removal takes goes as a bundle, its contents staying

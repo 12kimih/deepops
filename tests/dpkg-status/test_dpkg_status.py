@@ -146,6 +146,8 @@ class Readers(unittest.TestCase):
         got = render(unmarked["set_fact"]["host_baseline_unmarked"], {
             "host_baseline_needed": self.lines(CAPTURED_ARCH + "rc  old 1\n"),
             "host_baseline_auto": {"stdout_lines": ["libc6", "old"]}, "ansible_facts": {"os_family": "Debian"},
+            "host_baseline_plan_freed": {"stdout": ""}, "host_baseline_unneeded_bare": {"stdout": ""},
+            "host_baseline_installed": [], "host_baseline_protected_packages": [], "_host_baseline_recorded": [],
         })  # fmt: skip
         self.assertEqual(got, ["libc6"])
 

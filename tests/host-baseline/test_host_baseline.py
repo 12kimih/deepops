@@ -148,6 +148,79 @@ class OrphanServices(unittest.TestCase):
         self.assertEqual([u.split()[0] for u in units], ["ypxfrd.service", "a\\x2db.service"])
 
 
+POLICY = """\
+libssl1.0.0:
+  Installed: 1.0.2n-1ubuntu5.13
+  Candidate: 1.0.2n-1ubuntu5.13
+  Version table:
+ *** 1.0.2n-1ubuntu5.13 100
+        100 /var/lib/dpkg/status
+rclone:
+  Installed: 1.69.0-beta.8455
+  Candidate: 1.69.0-beta.8455
+  Version table:
+ *** 1.69.0-beta.8455 100
+        100 /var/lib/dpkg/status
+     1.60.1+dfsg-3ubuntu0.24.04.6 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages
+libc6:
+  Installed: 2.39-0ubuntu8.12
+  Candidate: 2.39-0ubuntu8.13
+  Version table:
+     2.39-0ubuntu8.13 500
+        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+ *** 2.39-0ubuntu8.12 100
+        100 /var/lib/dpkg/status
+tmux:
+  Installed: 3.4-1ubuntu0.3
+  Candidate: 3.4-1ubuntu0.3
+  Version table:
+ *** 3.4-1ubuntu0.3 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+        100 /var/lib/dpkg/status
+libfoo:i386:
+  Installed: 1.0
+  Candidate: 1.0
+  Version table:
+ *** 1.0 100
+        100 /var/lib/dpkg/status
+"""
+
+
+class UnsourcedPackages(unittest.TestCase):
+    """tasks_from unsourced_packages: what no repository supplies is purged, an update not
+    yet taken is not."""
+
+    def test_in_no_repository_or_beyond_every_one(self):
+        self.assertEqual(_packages.apt_policy_unsourced(POLICY), ["libfoo:i386", "libssl1.0.0", "rclone"])
+        self.assertEqual(_packages.apt_policy_unsourced(""), [])
+
+    def test_off_by_default_and_never_without_a_record(self):
+        defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
+        self.assertIsNone(defaults["host_baseline_unsourced_packages_keep"])
+        tasks = (ROOT / "roles/host_baseline/tasks/unsourced_packages.yml").read_text()
+        self.assertIn("if component_record_read | length > 0 else []", tasks)
+        self.assertIn("absent.yml", tasks, "removed the one way packages are removed")
+
+
+class KeptByPattern(unittest.TestCase):
+    """A removal keeps what a pattern protects that it would free, but not one kernel's."""
+
+    def test_the_kernel_metapackage_stays_its_kernels_go(self):
+        freed = ["linux-generic", "linux-image-6.8.0-90-generic", "linux-headers-6.8.0-90:amd64",
+                 "linux-modules-nvidia-580-server-open-6.8.0-151-generic", "libssl1.0.0:amd64"]  # fmt: skip
+        protected = ["linux-generic*", "linux-image-*", "linux-headers-*", "linux-modules-*"]
+        self.assertEqual(_packages.packages_kept_by_pattern(freed, protected), ["linux-generic"])
+        self.assertEqual(_packages.packages_kept_by_pattern(freed, []), [])
+
+    def test_the_removal_marks_them_before_its_plan(self):
+        tasks = (ROOT / "roles/host_baseline/tasks/absent.yml").read_text()
+        self.assertLess(
+            tasks.index("packages_kept_by_pattern"),
+            tasks.index("Work out what removing them would take with them (Debian)"),
+        )
+
+
 class ManualPackages(unittest.TestCase):
     """tasks_from manual_packages: what nothing claims is marked automatic, a week later
     removed when nothing needs it; a run removes nothing it marked itself."""
@@ -285,13 +358,28 @@ class NeededPackagesStay(unittest.TestCase):
     UNMARKED = "Note the needed packages still marked automatic (Debian)"
     PLAN = "Work out what removing them would take with them (Debian)"
 
-    def facts(self, needed, auto):
-        return {"ansible_facts": {"os_family": "Debian"},
+    FREED = {"host_baseline_plan_freed": {"stdout": ""}, "host_baseline_unneeded_bare": {"stdout": ""},
+             "host_baseline_installed": [], "host_baseline_protected_packages": [], "_host_baseline_recorded": []}  # fmt: skip
+
+    def facts(self, needed, auto, **more):
+        return {"ansible_facts": {"os_family": "Debian"}, **self.FREED, **more,
                 "host_baseline_needed": {"stdout_lines": needed}, "host_baseline_auto": {"stdout_lines": auto}}  # fmt: skip
 
-    def unmarked(self, needed, auto):
+    def unmarked(self, needed, auto, **more):
         return render(self.TASKS[self.UNMARKED]["ansible.builtin.set_fact"]["host_baseline_unmarked"],
-                      self.facts(needed, auto))  # fmt: skip
+                      self.facts(needed, auto, **more))  # fmt: skip
+
+    def test_what_a_pattern_protects_the_removal_alone_frees_is_marked(self):
+        # linux-signed-generic alone held linux-generic; the old kernel stays automatic.
+        freed = (
+            "Remv linux-signed-generic [6.8.0-155.155]\nRemv linux-generic [6.8.0-155.155]\nRemv zip [3]\n"
+        )
+        got = self.unmarked([], ["linux-generic", "zip", "linux-image-6.8.0-90-generic"],
+                            host_baseline_plan_freed={"stdout": freed + "Remv linux-image-6.8.0-90-generic [1]\n"},
+                            host_baseline_unneeded_bare={"stdout": "Remv zip [3]\n"},
+                            host_baseline_installed=["linux-signed-generic"],
+                            host_baseline_protected_packages=["linux-generic*", "linux-image-*", "zip"])  # fmt: skip
+        self.assertEqual(got, ["linux-generic"], "what was unneeded already is not this removal's")
 
     def test_the_mark_comes_before_the_plan(self):
         self.assertLess(
@@ -320,7 +408,7 @@ class NeededPackagesStay(unittest.TestCase):
         self.assertFalse(condition(read["when"], {"_host_baseline_needed": []}))
         self.assertEqual(render(self.TASKS[self.UNMARKED]["ansible.builtin.set_fact"]["host_baseline_unmarked"],
                                 {"host_baseline_needed": {"skipped": True}, "host_baseline_auto": {"stdout_lines": ["zip"]},
-                                 "ansible_facts": {"os_family": "Debian"}}), [])  # fmt: skip
+                                 "ansible_facts": {"os_family": "Debian"}, **self.FREED}), [])  # fmt: skip
 
     def test_on_the_rhel_family_needed_packages_dnf_holds_as_dependencies_are_marked(self):
         task = self.TASKS["Note the needed packages held only as dependencies (RHEL family)"]

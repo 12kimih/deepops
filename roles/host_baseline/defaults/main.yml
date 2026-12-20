@@ -103,6 +103,13 @@ host_baseline_manual_packages_keep: null
 # its web server). So a site starts with the names it has decided to let go, and widens
 # to null once the report (claimed by nothing and left alone) shows only hand installs.
 host_baseline_manual_packages_only: null
+# Packages no repository supplies (tasks_from: unsourced_packages): in none of the host's
+# sources any more (a release's leftovers after upgrades) or installed newer than every
+# version one has (a vendor's or a beta's .deb), so never updated. Each that nothing
+# claims (these shell patterns, the site's declared packages, the protected ones, what a
+# component records or a role's install names, the Essential ones) is purged at once.
+# null (the default) leaves them alone; [] purges every one nothing else claims.
+host_baseline_unsourced_packages_keep: null
 # Days between marking a package automatic and removing it (tasks_from: manual_packages):
 # time to read the report and to declare what should stay.
 host_baseline_manual_packages_grace_days: 7

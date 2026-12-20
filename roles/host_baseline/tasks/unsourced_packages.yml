@@ -1,0 +1,69 @@
+---
+# Packages no repository supplies: the package is in none of the host's sources any more
+# (a release's leftovers after upgrades: libssl1.0.0, python3.5, gcc-4.7, an old kernel's
+# tools) or what is installed is newer than any version one has (a vendor's or a beta's
+# .deb). Neither gets a security update, and hosts kept alike differ by them. Each that
+# nothing claims (host_baseline_unsourced_packages_keep, the site's declared packages,
+# the protected ones, what a component records or a role's install names, the Essential
+# ones) is purged through tasks_from absent, whose refusal stops a removal that would
+# take what the host needs. An update not yet taken is not one: a repository has a newer
+# version (plugins/filter/packages.py, apt_policy_unsourced). A host no play has recorded
+# yet is left alone: what its roles installed from a vendor's .deb would read as claimed
+# by nothing. Debian family only.
+- name: Read the installed packages
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, -f, "${db:Status-Abbrev} ${binary:Package}\n"]
+  register: host_baseline_dpkg
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read where each installed version comes from
+  ansible.builtin.command:
+    argv: "{{ ['apt-cache', 'policy'] + host_baseline_dpkg.stdout_lines | dpkg_packages('installed') }}"
+  environment:
+    LC_ALL: C
+  register: host_baseline_policy
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the Essential packages
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      dpkg-query -W -f='${binary:Package} ${Essential}\n' | awk '$2 == "yes" { print $1 }'
+    executable: /bin/bash
+  register: host_baseline_essential
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
+- name: Note the packages no repository supplies that nothing claims
+  ansible.builtin.set_fact:
+    host_baseline_unsourced: >-
+      {{ (_found | reject('in', _found | packages_matching(_claimed)) | list)
+         if component_record_read | length > 0 else [] }}
+  vars:
+    _found: "{{ host_baseline_policy.stdout | apt_policy_unsourced }}"
+    _claimed: >-
+      {{ host_baseline_unsourced_packages_keep + (software_extra_packages | default([]))
+         + host_baseline_protected_packages + _host_baseline_recorded
+         + (component_record_read | packages_named or [])
+         + host_baseline_essential.stdout_lines }}
+
+- name: Report the packages no repository supplies
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }}: {{ 'no component record here yet, so nothing is purged
+      this run; ' if component_record_read | length == 0 else '' }}in no repository, or
+      newer than every one has, and claimed by nothing, so purged now:
+      {{ host_baseline_unsourced | join(', ') or 'none' }}
+
+- name: Purge the packages no repository supplies
+  ansible.builtin.include_tasks: absent.yml
+  vars:
+    host_baseline_absent_packages: "{{ host_baseline_unsourced }}"
+  when: host_baseline_unsourced | length > 0

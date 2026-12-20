@@ -9,6 +9,8 @@
     result.results | dnf_removals                          -> ["httpd", ...] what the dnf module's transaction removes
     result.results | dnf_installs                          -> ["mod_ssl", ...] what it installs
     rpm_query | release_package_kept(request)              -> true where the host has the release package
+    policy | apt_policy_unsourced                          -> ["libssl1.0.0", ...] installed beyond every repository
+    freed | packages_kept_by_pattern(protected)            -> ["linux-generic"] protected by a pattern, not one kernel's
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -190,6 +192,61 @@ def packages_manual_plan(manual, auto, record, claimed, today, only=None, instal
     }
 
 
+# A package built for one kernel names its release: linux-image-6.8.0-90-generic,
+# linux-headers-6.8.0-90, linux-modules-nvidia-580-server-open-6.8.0-151-generic.
+_ONE_KERNEL = re.compile(r"-\d+\.\d+\.\d+-\d+(?:-|$)")
+
+
+def packages_kept_by_pattern(freed, protected):
+    """Of FREED (what a removal would autoremove, names with or without an architecture),
+    the names a shell pattern of PROTECTED matches and that are not built for one kernel:
+    what the removal keeps, marked installed by name first, instead of being refused for
+    taking it. A transitional package that alone held the kernel's metapackage
+    (linux-signed-generic, linux-generic automatic beside it) is a leftover to purge, and
+    the metapackage stays; a kernel's own packages must stay automatic, for apt to remove
+    them with their kernel."""
+    pats = [str(p) for p in protected or []]
+    names = {re.sub(r":.*$", "", str(n)) for n in freed or []}
+    return sorted(n for n in names if not _ONE_KERNEL.search(n) and any(fnmatchcase(n, p) for p in pats))
+
+
+_POLICY_PACKAGE = re.compile(r"^(\S+):$")
+_POLICY_VERSION = re.compile(r"^ (\*\*\*| {3}) (\S+) -?\d+$")
+_POLICY_SOURCE = re.compile(r"^ {8}-?\d+ (.+)$")
+DPKG_STATUS = "/var/lib/dpkg/status"
+
+
+def apt_policy_unsourced(policy):
+    """The installed packages whose version no repository has and none surpasses, from
+    `LC_ALL=C apt-cache policy <installed packages>` (POLICY, its text): the package is in
+    no configured repository any more (apt-patterns(7) ?obsolete: a release's leftovers,
+    a removed PPA's), or what is installed is newer than every version one has (a vendor's
+    or a beta's .deb). apt-cache lists a package's versions highest first and the dpkg
+    status file as the source of what is installed, so such a package's installed version
+    (***) comes first with that file its only source. An installed version a repository
+    has replaced is an update not yet taken, not one of these: it comes below the newer.
+    Names as apt-cache gives them (name, or name:arch for a foreign architecture)."""
+    found, name, first, versions = [], None, None, {}
+
+    def close():
+        if name is not None and first is not None and first[0] and versions[first[1]] == [DPKG_STATUS]:
+            found.append(name)
+
+    for line in str(policy or "").splitlines():
+        if m := _POLICY_PACKAGE.match(line):
+            close()
+            name, first, versions = m.group(1), None, {}
+        elif m := _POLICY_VERSION.match(line):
+            versions[m.group(2)] = []
+            if first is None:
+                first = (m.group(1) == "***", m.group(2))
+            current = m.group(2)
+        elif (m := _POLICY_SOURCE.match(line)) and versions:
+            versions[current].append(m.group(1).strip())
+    close()
+    return sorted(set(found))
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -202,4 +259,6 @@ class FilterModule:
             "dnf_removals": dnf_removals,
             "dnf_installs": dnf_installs,
             "release_package_kept": release_package_kept,
+            "apt_policy_unsourced": apt_policy_unsourced,
+            "packages_kept_by_pattern": packages_kept_by_pattern,
         }

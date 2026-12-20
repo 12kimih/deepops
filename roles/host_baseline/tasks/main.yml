@@ -88,6 +88,12 @@
     - ansible_facts.os_family == 'Debian'
     - host_baseline_manual_packages_keep is not none
 
+- name: Purge the packages no repository supplies (Debian)
+  ansible.builtin.include_tasks: unsourced_packages.yml
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - host_baseline_unsourced_packages_keep is not none
+
 - name: Purge the packages removed but not purged (Debian)
   ansible.builtin.include_tasks: purge_removed.yml
   when:
