@@ -362,6 +362,30 @@ class Digest(unittest.TestCase):
         (self.config / "host_vars/n1").write_text("paths_port: 3001\n")
         self.assertEqual(self.moved(before, self.digests()), {("n1", "app")})
 
+    def test_the_switch_of_a_component_a_default_names_counts(self):
+        """2026-12-20: fail2ban lets the cluster bot in from cluster_bot_host, a default
+        that names the bot's entry of the component map (component_hosts(groups,
+        'cluster_bot')); turning the bot on moved no fail2ban digest, the deploy left
+        fail2ban as it was, and the bot was kept out of every host."""
+        self.edit(
+            "roles/helper/vars/main.yml",
+            "other: {group: all}",
+            'other: {group: all, switch: "{{ other_on }}"}',
+        )
+        # in a role of defaults alone, as cluster_bot_host is
+        self.edit("roles/app/templates/app.conf.j2", "{{ roster }}", "{{ roster }} {{ check_peer }}")
+        path = self.repo / "roles/check/defaults/main.yml"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "other_on: false\n"
+            "check_peer: \"{{ deepops_component_registry | component_hosts(groups, 'other') | join }}\"\n"
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "peer")
+        before = self.digests()
+        (self.config / "host_vars/n1").write_text("other_on: true\n")
+        self.assertIn(("n1", "app"), self.moved(before, self.digests()))
+
     def test_a_comment_in_a_yaml_config_file_moves_nothing(self):
         """2026-12-09: a comment fixed in people.yml put every component of every host
         behind; a YAML config file counts by what it says, another file by its bytes."""

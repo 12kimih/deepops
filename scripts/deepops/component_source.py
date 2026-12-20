@@ -615,7 +615,7 @@ class Closure:
         shared role of paths or defaults changes many times a day, almost never for this
         component); an inert role by those entries alone (it changes nothing on a host,
         but its defaults are what the code reads). Of the component map
-        (deepops_component_registry), only the entries the code names; of the platforms
+        (deepops_component_registry), only the entries the code or a value it takes names; of the platforms
         (deepops_platforms), each one's pending roles among those it runs."""
         reached = self.reached(role)
         roles = {r for r in reached if r == role or not self.inert(r)}
@@ -698,6 +698,14 @@ class Closure:
             # of role names put every component behind at each change of the roster,
             # its people naming a setting).
             texts += settings.templates(value)
+            # A component a template names is read of the map as the code's own are
+            # (cluster_bot_host names cluster_bot's entry, whose switch decides which host
+            # fail2ban lets the bot in from): a map taken already is taken again with it.
+            named = set(re.findall(r"['\"](\w+)['\"]", "\n".join(settings.templates(value)))) - quoted
+            if named:
+                quoted |= named
+                if name != REGISTRY and taken.pop(REGISTRY, None):
+                    todo.append(REGISTRY)
             exprs += settings.evaluated(value)
             words |= settings.evaluated_words(value)
             for more in settings.names_read(value) - names:
