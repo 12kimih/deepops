@@ -3,8 +3,11 @@
 a static proof that its SSH login reads nothing from a network filesystem and needs
 nothing from the directory server. roles/break_glass runs it on every host.
 
-    break-glass-check [--sshd-config FILE] LOGIN...    one JSON object; exit 0 when every
-                                                       check of every login holds, 1 if not
+    break-glass-check --network-fstypes PATTERN [--sshd-config FILE] LOGIN...
+        one JSON object; exit 0 when every check of every login holds, 1 if not.
+        PATTERN: the filesystem types no host holds as its own, as alternatives each
+        matched whole (the role's 'network' | fstype_patterns | join('|'):
+        plugins/module_utils/fstypes.py, the one list, every FUSE type with it)
 
 The path of such a login, and what each check proves of it:
   local_account   the account is in /etc/passwd (not only in the directory)
@@ -53,10 +56,6 @@ import re
 import subprocess
 import sys
 
-NETWORK_FS = (
-    "nfs", "nfs4", "cifs", "smb3", "smbfs", "ceph", "glusterfs", "lustre", "beegfs", "gpfs",
-    "9p", "afs", "autofs", "fuse.sshfs", "fuse.glusterfs", "fuse.ceph", "fuse.s3fs", "fuse.rclone",
-)  # fmt: skip
 DIRECTORY_MODULES = ("pam_sss.so", "pam_ldap.so", "pam_krb5.so", "pam_winbind.so")
 
 
@@ -82,9 +81,16 @@ def fstype(path, table):
     return "unknown"
 
 
-def local(path, table):
+def network_types(pattern):
+    """PATTERN (--network-fstypes) as one expression that matches a type whole."""
+    return re.compile(f"(?:{pattern})")
+
+
+def local(path, table, network):
+    """Whether PATH lies on a filesystem of this host's own, and its type: none of
+    NETWORK's types, and placed (an unknown one may be anything)."""
     kind = fstype(path, table)
-    return kind not in NETWORK_FS and kind != "unknown", kind
+    return network.fullmatch(kind) is None and kind != "unknown", kind
 
 
 def target(path):
@@ -219,7 +225,7 @@ def sudo_problems(login, group, sudoers, shadow, pamdir):
     return bad + pam_problems(pam_lines("sudo", pamdir))
 
 
-def check(login, *, passwd, shadow, group, sudoers, nsswitch, mountinfo, sshd, pamdir, motd_dir):
+def check(login, *, passwd, shadow, group, sudoers, nsswitch, mountinfo, network, sshd, pamdir, motd_dir):
     table = mounts(mountinfo)
     out = {}
     entry = passwd_entry(passwd, login)
@@ -246,10 +252,10 @@ def check(login, *, passwd, shadow, group, sudoers, nsswitch, mountinfo, sshd, p
     out["nss_files"] = {"ok": not bad, "detail": "; ".join(bad) or "files first"}
     for name in ("home", "shell"):
         path = entry[name]
-        ok, kind = local(path, table) if path else (False, "none")
+        ok, kind = local(path, table, network) if path else (False, "none")
         out[name] = {"ok": ok, "detail": f"{path or 'none'} on {kind}"}
     files = key_files(settings, login, entry["home"])
-    remote = [f"{p} on {local(p, table)[1]}" for p in files if not local(p, table)[0]]
+    remote = [f"{p} on {local(p, table, network)[1]}" for p in files if not local(p, table, network)[0]]
     command = [c for c in settings.get("authorizedkeyscommand", []) if c.lower() != "none"]
     out["keys"] = {
         "ok": not remote and not command,
@@ -270,7 +276,7 @@ def check(login, *, passwd, shadow, group, sudoers, nsswitch, mountinfo, sshd, p
         scripts = []
     for name in scripts:
         path = target(os.path.join(motd_dir, name))
-        ok, kind = local(path, table)
+        ok, kind = local(path, table, network)
         if not ok:
             remote.append(f"{name} -> {path} on {kind}")
     out["motd"] = {"ok": not remote, "detail": "; ".join(remote) or f"{len(scripts)} scripts, all local"}
@@ -389,6 +395,8 @@ def door(login, port, methods="publickey"):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("logins", nargs="+")
+    p.add_argument("--network-fstypes", required=True, metavar="PATTERN",
+                   help="the filesystem types no host holds as its own, alternatives matched whole")  # fmt: skip
     p.add_argument("--root", default="/", help="read /etc and /proc under this directory (tests)")
     p.add_argument("--sshd-config", default="", help="sshd -T output to read instead of running sshd")
     p.add_argument("--door-port", type=int, default=0, help="roles/sshd's last-resort door, checked too")
@@ -409,6 +417,7 @@ def main(argv=None):
             sudoers=read(os.path.join(root, "etc/sudoers")),
             nsswitch=read(os.path.join(root, "etc/nsswitch.conf")) or "",
             mountinfo=read(os.path.join(root, "proc/self/mountinfo")) or "",
+            network=network_types(args.network_fstypes),
             sshd=sshd,
             pamdir=os.path.join(root, "etc/pam.d"),
             motd_dir=os.path.join(root, "etc/update-motd.d"),

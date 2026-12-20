@@ -94,7 +94,8 @@
     - name: Check each last-resort login needs no network filesystem and no directory server
       ansible.builtin.command:
         argv: >-
-          {{ [_break_glass_check] + (['--door-port', sshd_door_port | int | string] if sshd_door_port | int > 0 else [])
+          {{ [_break_glass_check, '--network-fstypes', 'network' | fstype_patterns | join('|')]
+             + (['--door-port', sshd_door_port | int | string] if sshd_door_port | int > 0 else [])
              + (['--door-methods', sshd_door_methods | join(' ')] if sshd_door_port | int > 0 else [])
              + (break_glass_users | list) }}
       register: break_glass_offline

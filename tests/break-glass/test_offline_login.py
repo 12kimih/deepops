@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import bounds  # noqa: E402
+import in_tree  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / "roles/break_glass/files/break-glass-check"
@@ -22,6 +23,8 @@ loader = importlib.machinery.SourceFileLoader("break_glass_check", str(CHECK))
 spec = importlib.util.spec_from_loader("break_glass_check", loader)
 bg = importlib.util.module_from_spec(spec)
 loader.exec_module(bg)
+# What the roles pass (--network-fstypes): the one list's, as the filter writes it.
+NETWORK = "|".join(in_tree.load("plugins/filter/mounts.py").fstype_patterns("network"))
 
 MOUNTINFO = """\
 22 1 8:4 / / rw,relatime shared:1 - ext4 /dev/sda4 rw
@@ -65,7 +68,8 @@ class Checks(unittest.TestCase):
     def check(self, passwd=PASSWD_LOCAL, shadow=SHADOW, nsswitch=NSSWITCH, sshd=SSHD, mountinfo=MOUNTINFO, group=GROUP,
               sudoers=SUDOERS):  # fmt: skip
         return bg.check(
-            "user", passwd=passwd, shadow=shadow, group=group, sudoers=sudoers, nsswitch=nsswitch, mountinfo=mountinfo, sshd=sshd,
+            "user", passwd=passwd, shadow=shadow, group=group, sudoers=sudoers, nsswitch=nsswitch, mountinfo=mountinfo,
+            network=bg.network_types(NETWORK), sshd=sshd,
             pamdir=str(self.root / "etc/pam.d"), motd_dir=str(self.root / "etc/update-motd.d"),
         )  # fmt: skip
 
@@ -159,6 +163,13 @@ class Checks(unittest.TestCase):
         self.assertFalse(got["ok"])
         self.assertIn("/sw/motd/99-news on nfs4", got["detail"])
 
+    def test_a_home_on_any_fuse_type_or_the_one_lists_types_fails(self):
+        for kind in ("fuse.gcsfuse", "fuseblk", "gpfs", "autofs"):
+            mountinfo = MOUNTINFO + f"92 22 0:52 / /var/lib/break-glass rw,relatime - {kind} src rw\n"
+            got = self.check(mountinfo=mountinfo)["home"]
+            self.assertFalse(got["ok"], kind)
+            self.assertIn(f"on {kind}", got["detail"])
+
     def test_a_path_is_placed_by_its_mountpoint_alone(self):
         table = bg.mounts(MOUNTINFO)
         self.assertEqual(bg.fstype("/home2/x", table), "ext4")
@@ -173,7 +184,7 @@ class Checks(unittest.TestCase):
         ):
             self.write(name, text)
         sshd = self.write("sshd-T", SSHD)
-        done = subprocess.run([sys.executable, str(CHECK), "--root", str(self.root), "--sshd-config", str(sshd), "user"],
+        done = subprocess.run([sys.executable, str(CHECK), "--network-fstypes", NETWORK, "--root", str(self.root), "--sshd-config", str(sshd), "user"],
                               capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
         self.assertEqual(done.returncode, 1, done.stderr)
         out = json.loads(done.stdout)

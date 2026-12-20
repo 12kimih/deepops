@@ -180,7 +180,8 @@ def fstype_patterns(kind):
     every FUSE type: "served" (another host serves it, fstypes.SERVED_FSTYPES), what
     node_exporter leaves out of its filesystem collector (node_exporter_fs_types_exclude);
     "network" (no host's own, fstypes.NETWORK_FSTYPES), the trees os-updates-metrics
-    reports no package of (roles/os_updates)."""
+    reports no package of (roles/os_updates) and the paths break-glass-check refuses
+    under a last-resort login (roles/break_glass, roles/root_access)."""
     kinds = {"served": SERVED_FSTYPES, "network": NETWORK_FSTYPES}
     if kind not in kinds:
         raise ValueError(f"fstype_patterns knows the kinds {', '.join(kinds)}, not {kind!r}")

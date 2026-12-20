@@ -7,7 +7,8 @@ daemon answers for it (FUSE, any kind). So a role does not purge, measure or set
 options of it as if it were local, and nothing that must never stall sits on it.
 
 Read by plugins/filter/mounts.py (the network_fstype filter and fstab_entries' network
-field, for roles; fstype_patterns, node_exporter's exclusion), shipped in cluster_tools
+field, for roles; fstype_patterns, node_exporter's exclusion and what os-updates-metrics
+and break-glass-check are told), shipped in cluster_tools
 (roles/cluster_tools_lib vars _cluster_tools_lib_shared_modules: cleanup's remote
 types), and read by the monitoring: the GPU node dashboard (scripts/dashboards), the
 alert rules (their fstype matchers are SHARED_PROMQL and NOT_OWN_PROMQL, as
