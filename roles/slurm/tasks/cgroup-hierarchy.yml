@@ -1,0 +1,18 @@
+---
+# Whether the node runs the unified cgroup v2 hierarchy (cgroup.controllers present).
+# There the memory controller is on by default, swapaccount= no longer exists (Linux
+# 6.1+) and Slurm needs no kernel arguments, so compute.yml leaves such a node's boot
+# alone; and CgroupPlugin's autodetect is cgroup/v2, which the controller's check of
+# risky changes reads (vars/main.yml _slurm_conf_detected).
+# https://slurm.schedmd.com/cgroup_v2.html
+- name: Check for the unified cgroup v2 hierarchy
+  ansible.builtin.stat:
+    path: /sys/fs/cgroup/cgroup.controllers
+  register: slurm_cgroup_v2
+  when: not deepops_image_build | bool
+
+# In a node image /sys is the build server's: the node boots systemd's default, the
+# unified hierarchy (RHEL 9 and Ubuntu since 21.10), under Warewulf's kernel arguments.
+- name: Note the hierarchy the host runs
+  ansible.builtin.set_fact:
+    slurm_cgroup_unified: "{{ deepops_image_build | bool or slurm_cgroup_v2.stat.exists }}"

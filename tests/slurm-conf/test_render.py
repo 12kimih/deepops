@@ -227,6 +227,23 @@ class Diff(unittest.TestCase):
         defaults = "NodeName=DEFAULT RealMemory=9\nNodeName=n1 CPUs=2\n"
         self.assertIn(("node", "DEFAULT"), sc.slurm_conf_parse(defaults, "slurm.conf")["records"])
 
+    def test_naming_the_cgroup_plugin_autodetect_found_is_no_risk(self):
+        """CgroupPlugin left out is autodetect: naming cgroup/v2 on nodes that run the
+        unified hierarchy keeps every running step where it is; elsewhere, or not known,
+        it is refused as before."""
+        diff = sc.slurm_conf_diff(
+            "ConstrainCores=yes\n", "CgroupPlugin=cgroup/v2\nConstrainCores=yes\n", "cgroup.conf"
+        )
+        self.assertEqual(
+            [r["change"] for r in sc.slurm_conf_risky(diff)], ["cgroup.conf: CgroupPlugin=cgroup/v2"]
+        )
+        v2 = {"cgroup.conf": {"cgroupplugin": "cgroup/v2"}}
+        self.assertEqual(sc.slurm_conf_risky(diff, detected=v2), [])
+        named = sc.slurm_conf_diff("CgroupPlugin=autodetect\n", "CgroupPlugin=cgroup/v2\n", "cgroup.conf")
+        self.assertEqual(sc.slurm_conf_risky(named, detected=v2), [])
+        v1 = sc.slurm_conf_diff("ConstrainCores=yes\n", "CgroupPlugin=cgroup/v1\n", "cgroup.conf")
+        self.assertEqual(len(sc.slurm_conf_risky(v1, detected=v2)), 1)
+
     def test_a_gres_line_naming_several_nodes_is_one_per_node(self):
         old = "NodeName=g[1-2] Name=gpu Type=a File=/dev/nvidia[0-7]\n"
         new = "NodeName=g1 Name=gpu Type=a File=/dev/nvidia[0-7]\nNodeName=g2 Name=gpu Type=a File=/dev/nvidia[0-7]\n"

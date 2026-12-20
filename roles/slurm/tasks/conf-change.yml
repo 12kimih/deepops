@@ -47,7 +47,7 @@
 
 - name: Refuse a change that costs running jobs or the controller's state
   vars:
-    _risky: "{{ slurm_conf_declared | slurm_conf_risky(slurm_conf_accepted_changes) }}"
+    _risky: "{{ slurm_conf_declared | slurm_conf_risky(slurm_conf_accepted_changes, _slurm_conf_detected) }}"
   ansible.builtin.assert:
     that: _risky | length == 0
     fail_msg: |-

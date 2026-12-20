@@ -34,6 +34,16 @@
 - name: Setup slurm systemd services
   ansible.builtin.include_tasks: service-files.yml
 
+# Which cgroup hierarchy each node runs, before the controller weighs a cgroup.conf
+# change against it (conf-change.yml, _slurm_conf_detected).
+- name: Note the cgroup hierarchy of the nodes
+  ansible.builtin.include_tasks:
+    file: cgroup-hierarchy.yml
+    apply:
+      tags: [always]
+  when: is_compute
+  tags: always
+
 - name: Setup slurm controller
   ansible.builtin.include_tasks: controller.yml
   when: is_controller

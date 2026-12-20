@@ -30,10 +30,11 @@ equivalence check of a site's own file against the role's rendering
 on the controller against this run's rendering (roles/slurm/tasks/conf-change.yml). A
 secret's value (SECRETS) is never in it.
 
-Risk. slurm_conf_risky(differences, accepted): the differences Slurm's manual says cost
-running jobs or the controller's state (RISKY, each with the manual's reason), as lines
-"where: Key=new"; a line listed in ACCEPTED (slurm_conf_accepted_changes) is the
-operator's decision and is left out.
+Risk. slurm_conf_risky(differences, accepted, detected): the differences Slurm's manual
+says cost running jobs or the controller's state (RISKY, each with the manual's reason),
+as lines "where: Key=new"; a line listed in ACCEPTED (slurm_conf_accepted_changes) is the
+operator's decision and is left out. DETECTED is what a key left at autodetect resolves
+to on the cluster's hosts ({file: {key: value}}), so naming that value is no change.
 
 Cluster. The nodes (name, CPUs, memory, GPUs) and partitions (nodes, time limit), for
 the admin and user docs (scripts/docs/site_facts.py cluster), so none types the cluster. slurm_cluster reads
@@ -767,12 +768,20 @@ def _spelling(key, value):
     return value
 
 
-def slurm_conf_risky(differences, accepted=None):
+def slurm_conf_risky(differences, accepted=None, detected=None):
     """Of DIFFERENCES (slurm_conf_diff, each with its "conf"), those that cost running
     jobs or state, as {"change": "where: Key=new", "old", "why"}; a change listed in
     ACCEPTED is left out. A record's line that is new costs nothing; one that goes, or
-    whose registered fields change, does."""
+    whose registered fields change, does. DETECTED ({file: {key (lower-case): value}})
+    is what a key left out or at autodetect is on the hosts: CgroupPlugin's autodetect
+    is cgroup/v2 where every node runs the unified hierarchy, and naming it so keeps
+    every running step where it is."""
     accepted = {str(x).strip() for x in accepted or []}
+
+    def resolved(conf, key, value):
+        found = (detected or {}).get(conf, {}).get(key)
+        return found if found and (value is None or str(value).lower() == "autodetect") else value
+
     new_nodes = {
         d["where"].split(" ", 1)[1] for d in differences if d.get("added") and d["where"].startswith("node ")
     }
@@ -781,7 +790,9 @@ def slurm_conf_risky(differences, accepted=None):
         conf, key = d.get("conf", ""), d["key"].lower()
         kind, _, name = d["where"].partition(" ")
         if d["where"] == conf:
-            same = d.get("same") or _normal(conf, key, d["old"]) == _normal(conf, key, d["new"])
+            same = d.get("same") or _normal(conf, key, resolved(conf, key, d["old"])) == _normal(
+                conf, key, resolved(conf, key, d["new"])
+            )
             why = None if same else RISKY.get(conf, {}).get(key)
         elif d.get("same"):
             why = None

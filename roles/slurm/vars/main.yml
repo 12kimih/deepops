@@ -343,3 +343,15 @@ slurm_namespace_applied_file: "{{ deepops_state_dir }}/slurmd-namespace.sha256"
 _slurm_build_platform: >-
   {{ 'rocky-' ~ os_updates_rocky_minor if os_updates_rocky_minor | length > 0
      else ansible_facts | platform(deepops_platforms) }}
+
+# What a cgroup.conf key left at autodetect is on this host's Slurm cluster, for the
+# check of risky changes (conf-change.yml): CgroupPlugin is cgroup/v2 where every node of
+# the cluster runs the unified hierarchy in this run (tasks/cgroup-hierarchy.yml); unknown
+# where one is outside the run, so a change of it stays refused there.
+_slurm_cluster_nodes: "{{ slurm_cluster_hosts | select('in', groups | machines('slurm-node')) | list }}"
+_slurm_conf_detected: >-
+  {{ {'cgroup.conf': {'cgroupplugin': 'cgroup/v2'}}
+     if _slurm_cluster_nodes | length > 0
+        and _slurm_cluster_nodes | map('extract', hostvars) | selectattr('slurm_cgroup_unified', 'defined')
+            | map(attribute='slurm_cgroup_unified') | map('bool') | select | list | length == _slurm_cluster_nodes | length
+     else {} }}

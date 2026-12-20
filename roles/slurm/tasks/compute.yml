@@ -6,23 +6,8 @@
     name: [numactl, psmisc]
     state: present
 
-# The kernel arguments below only help on the legacy cgroup v1 hierarchy. On the
-# unified v2 hierarchy (cgroup.controllers present) the memory controller is on by
-# default, swapaccount= no longer exists (Linux 6.1+), and Slurm needs no kernel
-# arguments, so v2 nodes are left alone instead of being edited and rebooted.
-# https://slurm.schedmd.com/cgroup_v2.html
-- name: Check for the unified cgroup v2 hierarchy
-  ansible.builtin.stat:
-    path: /sys/fs/cgroup/cgroup.controllers
-  register: slurm_cgroup_v2
-  when: not deepops_image_build | bool
-
-# In a node image /sys is the build server's: the node boots systemd's default, the
-# unified hierarchy (RHEL 9 and Ubuntu since 21.10), under Warewulf's kernel arguments.
-- name: Note the hierarchy the host runs
-  ansible.builtin.set_fact:
-    slurm_cgroup_unified: "{{ deepops_image_build | bool or slurm_cgroup_v2.stat.exists }}"
-
+# Which hierarchy the node runs (slurm_cgroup_unified) is noted before the controller's
+# tasks: tasks/cgroup-hierarchy.yml.
 - name: Refuse per-job private directories on cgroup v1
   ansible.builtin.assert:
     that: slurm_cgroup_unified | bool

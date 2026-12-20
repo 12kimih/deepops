@@ -137,7 +137,7 @@ upstreams:
       - id: cgroup-v2
         text: cgroup v2 (autodetect recommended, forcing cgroup/v2 allowed); slurmd runs under systemd with Delegate=yes; dbus and eBPF at build time.
         source: https://slurm.schedmd.com/cgroup_v2.html
-        code: [roles/slurm/defaults/main.yml#slurm_cgroup_conf_defaults, roles/slurm/tasks/compute.yml#Check for the unified cgroup v2 hierarchy]
+        code: [roles/slurm/defaults/main.yml#slurm_cgroup_conf_defaults, roles/slurm/tasks/cgroup-hierarchy.yml#Check for the unified cgroup v2 hierarchy]
         verdict: conforms
       - id: cgroup-sluid
         text: From 26.05 job cgroup directories are named by SLUID, not job_<id> (CgroupJobIdPaths); the epilog reads the structure, not the name.
