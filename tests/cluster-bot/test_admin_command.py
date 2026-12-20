@@ -20,7 +20,7 @@ TEMPLATES = ROOT / "roles/cluster_bot/templates"
 SITE = {"deepops_dir": "/opt/x", "cluster_tools_lib_dir": "/usr/local/lib/tools", "cluster_bot_user": "bot user",
         "system_accounts": {"bot user": {"home": "/var/lib/bot"}}, "cluster_bot_prefs_file": "/var/lib/p/p.json",
         "node_exporter_unprivileged_dir": "/var/lib/x/textfile", "ansible_managed": "Ansible managed",
-        "deepops_services_slice": "system-deepops.slice"}  # fmt: skip
+        "deepops_services_slice": "system-deepops.slice", "failover_target": "deepops-primary.target"}  # fmt: skip
 
 
 def rendered(name):
@@ -68,6 +68,22 @@ class AdminCommand(unittest.TestCase):
             "file:{{ _cluster_bot_admin_command }}",
             load("roles/cluster_bot/vars/main.yml")["cluster_bot_items"],
         )
+
+
+class OneHost(unittest.TestCase):
+    """The bot is on each failover host and runs on one at a time: its service and its
+    timers are part of the one-host services' target and started by it alone, never at
+    boot or with every timer (roles/failover_lease)."""
+
+    def test_the_bot_and_its_timers_run_with_the_target(self):
+        for name in ("cluster-bot.service.j2", "cluster-bot-scopes.timer.j2"):
+            with self.subTest(name=name):
+                text = rendered(name)
+                self.assertIn("PartOf=deepops-primary.target", text)
+                if "[Install]" in text:
+                    self.assertIn("WantedBy=deepops-primary.target", text)
+                    self.assertNotIn("WantedBy=multi-user.target", text)
+                    self.assertNotIn("WantedBy=timers.target", text)
 
 
 if __name__ == "__main__":

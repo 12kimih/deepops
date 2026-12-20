@@ -1,7 +1,11 @@
 # Cluster bot (Slack)
 
-`roles/cluster_bot` runs the cluster's Slack app on the first `slurm-master`: slash
-commands, forms and buttons for requests users make themselves. It connects to Slack in
+`roles/cluster_bot` runs the cluster's Slack app: slash commands, forms and buttons for
+requests users make themselves. It is installed on every `slurm-master` the failover group
+lists (the first without one) and runs on one at a time, the host running the cluster's
+one-host services (`roles/failover_lease`), with its state in the database those hosts
+keep together, so the next host takes over where it stopped; each host's key is let in
+on the hosts it acts on. It connects to Slack in
 Socket Mode, an outbound WebSocket, so no port is opened and no public URL is needed.
 It runs as its own account (`cluster_bot_user`, from `system_accounts`) under a hardened
 systemd unit, and acts on other hosts only over its SSH key, whose one forced command

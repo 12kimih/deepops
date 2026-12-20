@@ -2,10 +2,13 @@
 # roles/cluster_bot: cluster_bot.rounds {{ _cluster_bot_round.name }}, every {{ _cluster_bot_round.every }} s.
 [Unit]
 Description={{ _cluster_bot_round.what }} every {{ _cluster_bot_round.every }} s
+# One of the cluster's one-host services: it runs where their target does, on one host at
+# a time (roles/failover_lease).
+PartOf={{ failover_target }}
 
 [Timer]
 OnBootSec=2min
 OnUnitActiveSec={{ _cluster_bot_round.every }}s
 
 [Install]
-WantedBy=timers.target
+WantedBy={{ failover_target }}

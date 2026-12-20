@@ -26,6 +26,7 @@
     - name: Authorize the bot's key where a service is offered to it
       ansible.builtin.include_role:
         name: cluster_bot_access
+        public: true
         tasks_from: authorize
   tags:
     - cluster-bot

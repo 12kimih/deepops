@@ -1243,9 +1243,15 @@ tests:
                 m1; Prometheus must answer and sacct work there. Once fixed,
                 the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
 
-  - name: a round of the bot that has not succeeded for three hours warns, each by its name
+  - name: a round of the bot that has not succeeded for three hours warns, each by its name, where the bot runs
     interval: 1h
     input_series:
+      - series: 'deepops_failover_primary{host="ctl", instance="ctl:9100"}'
+        values: '1x10'
+      - series: 'deepops_failover_primary{host="ctl2", instance="ctl2:9100"}'
+        values: '0x10'
+      - series: 'cluster_bot_round_last_success_timestamp_seconds{host="ctl2", instance="ctl2:9100", round="bans"}'
+        values: '0x10'
       - series: 'cluster_bot_round_last_success_timestamp_seconds{host="ctl", instance="ctl:9100", round="bans"}'
         values: '0x10'
       - series: 'cluster_bot_round_last_success_timestamp_seconds{host="ctl", instance="ctl:9100", round="shared-data"}'

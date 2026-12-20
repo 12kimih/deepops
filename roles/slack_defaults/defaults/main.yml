@@ -102,12 +102,15 @@ slack_apps_config: "{{ slack_apps_dir }}/config.json"
 slack_app_token: ""
 
 # The cluster bot (roles/cluster_bot): its local account on every host it runs on or
-# acts on (roles/system_accounts), the host it runs on, and its SSH key there, whose
-# public half the hosts it acts on authorize for one forced command
-# (roles/cluster_bot_access).
+# acts on (roles/system_accounts), the hosts it is installed on in failover order (it
+# runs on the one holding the one-host services, roles/failover_lease; the first is
+# cluster_bot_host), and its SSH key on each, whose public half the hosts it acts on
+# authorize for one forced command (roles/cluster_bot_access).
 cluster_bot_user: cluster-bot
-cluster_bot_host: >-
-  {{ (deepops_component_registry | component_hosts(groups, 'cluster_bot', deepops_component_removals, clusters=slurm_clusters))[:1] | join }}
+cluster_bot_hosts: >-
+  {{ deepops_component_registry | component_hosts(groups, 'cluster_bot', deepops_component_removals, clusters=slurm_clusters)
+     | failover_order(groups) }}
+cluster_bot_host: "{{ cluster_bot_hosts[:1] | join }}"
 cluster_bot_key: "{{ system_accounts[cluster_bot_user].home }}/.ssh/id_ed25519"
 # Each person's choices about notices (cluster_bot.prefs: who muted job notices), written
 # by the bot and read by the notifiers on the same host (roles/job_notice), so its

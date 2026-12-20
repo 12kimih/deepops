@@ -23,7 +23,9 @@ deepops_components.<key>); role names its role directory where that differs.
 
 A rule holds when its switch is on and the host is in its group (only the group's first
 host with first: true; with first: cluster, the group's first host in each Slurm cluster;
-first in failover order, deepops_machines.FAILOVER,
+with first: failover, those of the group the failover group lists, every one ready to take
+over a one-host service (its target runs on one at a time, roles/failover_lease), or the
+first without any; first in failover order, deepops_machines.FAILOVER,
 CLUSTERS, the Slurm hosts by cluster, slurm_clusters: what one cluster has once,
 such as its node recovery or its software tree, where an inventory holds several). Rules of both deploys sit side by side, so a host in the Slurm
 and the Kubernetes deploy keeps what either wants. A component another present
@@ -65,7 +67,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 from deepops_bool import to_bool  # noqa: E402
-from deepops_machines import failover_order, machines  # noqa: E402
+from deepops_machines import FAILOVER, failover_order, machines  # noqa: E402
 
 
 # What a component's hardware: names, as a host's ansible_local facts (roles/facts) show it.
@@ -142,8 +144,8 @@ def check(registry, roles=None):
         for i, rule in enumerate((c or {}).get("rules") or []):
             if not isinstance(rule, dict) or "switch" not in rule or not rule.get("group"):
                 problems.append(f"{name}.rules[{i}]: needs switch and group")
-            elif rule.get("first", False) not in (True, False, "cluster"):
-                problems.append(f"{name}.rules[{i}]: first is true or cluster")
+            elif rule.get("first", False) not in (True, False, "cluster", "failover"):
+                problems.append(f"{name}.rules[{i}]: first is true, cluster or failover")
         for need in (c or {}).get("needs") or []:
             if need not in registry:
                 problems.append(f"{name}.needs: unknown component {need}")
@@ -172,13 +174,17 @@ def component_role(registry, name):
     return (registry[name] or {}).get("role") or name
 
 
-def first_hosts(members, first, clusters, where):
-    """Of MEMBERS (a group's machines in order), those a rule's FIRST keeps: all (none),
-    the first (true), or the first in each of CLUSTERS (cluster), members of no cluster
-    counting as one more. Refused without CLUSTERS: a caller that forgets them would take
-    the first of the inventory for every cluster."""
+def first_hosts(members, first, clusters, where, groups=None):
+    """Of MEMBERS (a group's machines in failover order), those a rule's FIRST keeps: all
+    (none), the first (true), those the failover group of GROUPS lists, else the first
+    (failover), or the first in each of CLUSTERS (cluster), members of no cluster counting
+    as one more. Refused without CLUSTERS: a caller that forgets them would take the first
+    of the inventory for every cluster."""
     if not first:
         return members
+    if first == "failover":
+        listed = set((groups or {}).get(FAILOVER) or ())
+        return [h for h in members if h in listed] or members[:1]
     if first != "cluster":
         return members[:1]
     if clusters is None:
@@ -221,6 +227,7 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
                     rule["first"],
                     clusters,
                     f"{name}.rules",
+                    groups,
                 )
                 if rule.get("first")
                 else list(groups.get(rule["group"]) or [])

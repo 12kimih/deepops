@@ -54,7 +54,11 @@ groups:
           evidence: "In 1h: {{ with printf `sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless cluster_bot_requests_unanswered_total{host=%q} offset 1h))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"problem\" (sortByLabel \"kind\" (sortByLabel \"name\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.problem }} {{ $s.Labels.kind }} {{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # Slack not answering, or the daily check not running: the alert above is blind.
       - alert: ClusterBotScopesUnchecked
-        expr: time() - cluster_bot_scopes_last_success_timestamp_seconds > 2 * 86400
+        # Not on a host standing by for the one-host services: it keeps its last run
+        # (roles/failover_lease, deepops_failover_primary 0).
+        expr: |
+          time() - cluster_bot_scopes_last_success_timestamp_seconds > 2 * 86400
+          unless on (host) deepops_failover_primary == 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
@@ -71,7 +75,9 @@ groups:
       # that keeps failing said so only in the journal before; one whose bot or timer
       # stopped too.
       - alert: ClusterBotRoundStale
-        expr: time() - cluster_bot_round_last_success_timestamp_seconds > 3 * 3600
+        expr: |
+          time() - cluster_bot_round_last_success_timestamp_seconds > 3 * 3600
+          unless on (host) deepops_failover_primary == 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:

@@ -269,12 +269,48 @@
     group: root
     mode: "0755"
 
+# The bot is on each failover host and runs on the one where the cluster's one-host
+# services do: its units are part of their target (roles/failover_lease, which the Slurm
+# deploy installs on the hosts that keep the cluster's database).
+- name: Look for the target of the one-host services
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ failover_target }}"
+  register: cluster_bot_target
+
+- name: Check the target of the one-host services is there
+  ansible.builtin.assert:
+    that: cluster_bot_target.stat.exists or ansible_check_mode
+    fail_msg: >-
+      {{ failover_target }} is not installed on {{ inventory_hostname }}: roles/failover_lease
+      installs it (playbooks/slurm-cluster/slurm.yml) on the hosts that keep the cluster's
+      database, where the bot runs.
+    quiet: true
+
+- name: Read whether the one-host services run here
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ failover_target }}"]
+  register: cluster_bot_primary
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Enabled into the target since 2026-12-21; before, at boot and with every timer.
+- name: Take the bot's units out of the boot and timers targets
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ ['/etc/systemd/system/multi-user.target.wants/' ~ _cluster_bot_unit,
+        '/etc/systemd/system/timers.target.wants/' ~ _cluster_bot_scopes_unit ~ '.timer']
+       + _cluster_bot_rounds | map(attribute='name') | map('regex_replace', '^', '/etc/systemd/system/timers.target.wants/cluster-bot-')
+         | map('regex_replace', '$', '.timer') | list }}
+
 # Without both tokens there is nothing to connect with: installed, not running.
-- name: Run the cluster bot, or keep it stopped without both tokens
+- name: Run the cluster bot where the one-host services run, or keep it stopped without both tokens
   systemd_unit:
     name: "{{ _cluster_bot_unit }}"
     enabled: "{{ _cluster_bot_ready }}"
-    state: "{{ 'started' if _cluster_bot_ready else 'stopped' }}"
+    state: "{{ 'started' if _cluster_bot_ready and _cluster_bot_here else 'stopped' }}"
     daemon_reload: true
 
 # The rounds that act on other hosts (cluster_bot.rounds: the bans shared, the shared
@@ -298,7 +334,7 @@
   systemd_unit:
     name: "cluster-bot-{{ item.name }}.timer"
     enabled: "{{ item.runs | bool }}"
-    state: "{{ 'started' if item.runs | bool else 'stopped' }}"
+    state: "{{ 'started' if item.runs | bool and _cluster_bot_here else 'stopped' }}"
     daemon_reload: true
   loop: "{{ _cluster_bot_rounds }}"
   loop_control:
@@ -319,7 +355,7 @@
   systemd_unit:
     name: "{{ _cluster_bot_scopes_unit }}.timer"
     enabled: "{{ _cluster_bot_ready }}"
-    state: "{{ 'started' if _cluster_bot_ready else 'stopped' }}"
+    state: "{{ 'started' if _cluster_bot_ready and _cluster_bot_here else 'stopped' }}"
     daemon_reload: true
 
 - name: Check the token's scopes now
@@ -328,7 +364,7 @@
     tasks_from: refresh
   vars:
     textfile_keep_producers: [{name: "{{ _cluster_bot_scopes_unit }}.service", textfile: cluster-bot-scopes.prom}]
-  when: _cluster_bot_ready
+  when: _cluster_bot_ready and _cluster_bot_here
 
 - name: Record the component as present
   ansible.builtin.include_role:

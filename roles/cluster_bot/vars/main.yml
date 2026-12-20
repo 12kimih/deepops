@@ -30,6 +30,9 @@ _cluster_bot_known_hosts: "{{ _cluster_bot_etc }}/known_hosts"
 # (cluster_bot.commands): what the owner imports into the app (docs: cluster-bot.md).
 _cluster_bot_manifest: "{{ _cluster_bot_etc }}/slack-app-manifest.json"
 _cluster_bot_ready: "{{ slack_bot_token | length > 0 and slack_app_token | length > 0 }}"
+# Whether the one-host services run on this host now (roles/failover_lease), so the bot
+# does (present.yml reads it).
+_cluster_bot_here: "{{ cluster_bot_primary.stdout | default('') == 'active' }}"
 # The daily check of the token's scopes (cluster_bot.scopes) and what it last told the
 # administrators.
 _cluster_bot_scopes_unit: cluster-bot-scopes

@@ -110,6 +110,7 @@
 - name: Offer the bot the shared data
   ansible.builtin.include_role:
     name: cluster_bot_access
+    public: true
   vars:
     cluster_bot_access_service: "{{ _shared_space_bot_service }}"
   when: cluster_bot_host | length > 0

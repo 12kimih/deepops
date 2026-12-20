@@ -412,7 +412,7 @@ class Desired(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "first: cluster needs clusters"):
             components.components_desired(reg, groups, "a")
         bad = {"once": {"rules": [{"switch": True, "group": "slurm-master", "first": "yes"}]}}
-        with self.assertRaisesRegex(Exception, "first is true or cluster"):
+        with self.assertRaisesRegex(Exception, "first is true, cluster or failover"):
             components.components_desired(bad, groups, "a", clusters=clusters)
 
     def test_a_switch_is_read_as_ansibles_bool_filter_reads_it(self):

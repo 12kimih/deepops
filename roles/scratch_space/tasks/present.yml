@@ -124,6 +124,7 @@
     - name: Offer the record of the removals to the usage report
       ansible.builtin.include_role:
         name: cluster_bot_access
+        public: true
       vars:
         cluster_bot_access_service: "{{ _scratch_space_bot_service }}"
       when: _scratch_space_offered | bool

@@ -56,7 +56,7 @@
           target: "{{ failover_target }}"
           database: "{{ failover_lease_database }}"
           socket: "{{ failover_lease_socket }}"
-          textfile: "{{ node_exporter_prom_dir }}/failover_lease.prom"
+          textfile: "{{ _failover_lease_textfile }}"
       register: failover_lease_settings
 
     - name: Install the lease's service
@@ -107,7 +107,7 @@
         - "/etc/systemd/system/{{ _failover_lease_unit }}.service"
         - "{{ _failover_lease_config }}"
         - "{{ _failover_lease_command }}"
-        - "{{ node_exporter_prom_dir }}/failover_lease.prom"
+        - "{{ _failover_lease_textfile }}"
 
     - name: Start the one-host services' target, at boot too
       systemd_unit:

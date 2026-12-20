@@ -22,5 +22,6 @@
     - name: Authorize the report's key where a service it uses is offered
       ansible.builtin.include_role:
         name: cluster_bot_access
+        public: true
         tasks_from: authorize
   tags: ['slurm-usage-report', 'monitoring']

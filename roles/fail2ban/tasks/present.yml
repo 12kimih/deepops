@@ -286,6 +286,7 @@
     - name: Offer the bot the bans service
       ansible.builtin.include_role:
         name: cluster_bot_access
+        public: true
       vars:
         cluster_bot_access_service: "{{ _fail2ban_bot_service }}"
 

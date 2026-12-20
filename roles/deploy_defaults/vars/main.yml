@@ -663,13 +663,14 @@ deepops_component_registry:
     removal: explicit
     rules:
       - {switch: "{{ slurm_enable_warewulf }}", group: warewulf-server, first: true}
-  # The cluster's Slack app (roles/cluster_bot), on one host: the first slurm-master.
+  # The cluster's Slack app (roles/cluster_bot), running on one host at a time: installed
+  # on each failover host, it runs where the one-host services do (roles/failover_lease).
   cluster_bot:
     # Users meet it, but no step of its own: users drive it from Slack, which no step can
     user: false
     rules:
-      - {switch: "{{ slurm_enable_cluster_bot }}", group: slurm-master, first: true}
-      - {switch: "{{ server_enable_cluster_bot }}", group: server-metric, first: true}
+      - {switch: "{{ slurm_enable_cluster_bot }}", group: slurm-master, first: failover}
+      - {switch: "{{ server_enable_cluster_bot }}", group: server-metric, first: failover}
   # The cluster's Slack apps kept as their manifests, from the cluster bot's host.
   slack_apps:
     user: false

@@ -3,7 +3,6 @@ it anything, and each other client's key (cluster_bot_access_clients) only a hos
 offers one of its services, forced to those alone, from its own host's address; the sudo
 rule allows exactly those forced commands. Rendered from the tasks themselves."""
 
-import base64
 import sys
 import unittest
 from pathlib import Path
@@ -23,10 +22,6 @@ BASE = {
     "hostvars": {"bot": {"cluster_address": "192.0.2.1"}, "metric": {"cluster_address": "192.0.2.2"}},
     "cluster_bot_access_service": {}, "cluster_bot_access_clients": [CLIENT],
 }  # fmt: skip
-
-
-def key(text):
-    return {"content": base64.b64encode(f"ssh-ed25519 {text}\n".encode()).decode()}
 
 
 class Authorize(unittest.TestCase):
@@ -57,7 +52,7 @@ class Authorize(unittest.TestCase):
         ]
         variables = dict(
             BASE, cluster_bot_host=bot, _cluster_bot_access_clients_here=here,
-            cluster_bot_access_key=key("BOT"),
+            _cluster_bot_access_bot_keys=[{"host": bot, "key": "ssh-ed25519 BOT"}] if bot else [],
             _cluster_bot_access_client_keys=[{"host": h, "name": CLIENT["name"], "key": f"ssh-ed25519 {k}"}
                                              for h, k in read if k],
         )  # fmt: skip
@@ -68,6 +63,28 @@ class Authorize(unittest.TestCase):
             for line in render(task["copy"]["content"], variables).splitlines()
             if not line.startswith("#")
         ]
+
+    def test_the_bot_on_each_failover_host_is_let_in_from_there(self):
+        task = AUTHORIZE[
+            "Allow the bot's key, for the dispatcher only, and each other client's, for its services"
+        ]
+        variables = dict(
+            BASE, cluster_bot_host="bot", _cluster_bot_access_clients_here=[], _cluster_bot_access_client_keys=[],
+            hostvars={**BASE["hostvars"], "bot2": {"cluster_address": "192.0.2.3"}},
+            _cluster_bot_access_bot_keys=[{"host": "bot", "key": "ssh-ed25519 BOT"},
+                                          {"host": "bot2", "key": "ssh-ed25519 BOT2"}],
+        )  # fmt: skip
+        for name, value in task["vars"].items():
+            variables[name] = render(value, variables)
+        lines = [
+            line
+            for line in render(task["copy"]["content"], variables).splitlines()
+            if not line.startswith("#")
+        ]
+        self.assertEqual(lines, [
+            f'command="sudo -n {SERVE}",restrict,from="192.0.2.1" ssh-ed25519 BOT',
+            f'command="sudo -n {SERVE}",restrict,from="192.0.2.3" ssh-ed25519 BOT2',
+        ])  # fmt: skip
 
     def test_each_key_is_forced_to_what_it_may_use_from_its_own_host(self):
         self.assertEqual(self.keys([CLIENT]), [

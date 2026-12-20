@@ -30,14 +30,26 @@
       {%- endfor -%}
       {{ out }}
 
-- name: Read the bot's public key on its host
-  ansible.builtin.slurp:
-    src: "{{ cluster_bot_key }}.pub"
-  delegate_to: "{{ cluster_bot_host or omit }}"  # resolved before the when (no bot host: skipped)
-  register: cluster_bot_access_key
-  failed_when: false
-  run_once: true  # the same key for every host: no condition of one host's here
-  when: cluster_bot_host | length > 0
+# The bot is on each failover host, running on one at a time (roles/failover_lease): the
+# key of each, none until its role made it (peer_read: a host that cannot be reached is
+# named and the rest goes on). Its includers include it publicly (peer_read's output).
+- name: Read the bot's public key on each of its hosts
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: "{{ cluster_bot_hosts }}"
+    peer_read_argv: [sh, -c, '[ ! -f "$1" ] || cat -- "$1"', key, "{{ cluster_bot_key }}.pub"]
+    peer_read_what: the cluster bot's public key
+  when: cluster_bot_hosts | length > 0
+
+- name: Note the bot's public keys
+  ansible.builtin.set_fact:
+    _cluster_bot_access_bot_keys: >-
+      {%- set out = [] -%}
+      {%- for host, key in (peer_read_output if cluster_bot_hosts | length > 0 else {}).items() if key | trim -%}
+      {%- set _ = out.append({'host': host, 'key': key | trim}) -%}
+      {%- endfor -%}
+      {{ out }}
 
 # Each other client's key on each host it runs on (peer_read: a host that cannot be
 # reached is named and the rest goes on); none until its own role made it.
@@ -71,10 +83,10 @@
     mode: "0600"
     content: |
       # roles/cluster_bot_access: the keys that reach the services in {{ cluster_bot_serve_dir }}, each what it may use.
-      {% if cluster_bot_host and cluster_bot_access_key.content is defined %}
-      # The cluster bot on {{ cluster_bot_host }}: every service here.
-      command="sudo -n {{ cluster_bot_serve }}",restrict,from="{{ _from[cluster_bot_host] }}" {{ cluster_bot_access_key.content | b64decode | trim }}
-      {% endif %}
+      {% for bot in _cluster_bot_access_bot_keys %}
+      # The cluster bot on {{ bot.host }}: every service here.
+      command="sudo -n {{ cluster_bot_serve }}",restrict,from="{{ _from[bot.host] }}" {{ bot.key }}
+      {% endfor %}
       {% for read in _cluster_bot_access_client_keys if read.name in _clients %}
       {% set client = _clients[read.name] %}
       # {{ client.name }} on {{ read.host }}: {{ client.services | join(', ') }} alone.
@@ -83,7 +95,7 @@
   vars:
     _clients: "{{ dict(_cluster_bot_access_clients_here | map(attribute='name') | zip(_cluster_bot_access_clients_here)) }}"
     _hosts: >-
-      {{ ([cluster_bot_host] if cluster_bot_host else [])
+      {{ _cluster_bot_access_bot_keys | map(attribute='host') | list
          + _cluster_bot_access_client_keys | map(attribute='host') | list }}
     _from: "{{ hostvars | cluster_addresses(_hosts | unique, cluster_networks) }}"
   when: _cluster_bot_access_on
