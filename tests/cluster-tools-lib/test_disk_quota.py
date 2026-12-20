@@ -240,6 +240,12 @@ class Apply(unittest.TestCase):
         self.assertNotIn(prom.key("disk_quota_left_as_is", filesystem="/", user="alice"), values)
         self.assertEqual(dq.left_as_is_lines(host, CFG), ["/: not a person, left as it is: carol"])
 
+    def test_a_filesystem_not_on_yet_has_no_one_left_as_is(self):
+        # The preview of a first apply: no quota file, quotas off; repquota would fail.
+        host = FakeHost()
+        self.assertEqual(dq.left_as_is_lines(host, CFG), [])
+        self.assertFalse([a for a in host.ran if a[0] == "repquota"])
+
     def test_accounting_only_sets_no_limit(self):
         steps = plan(FakeHost(), {"filesystems": {"/": {}}, "release": ["alice"], **LEVELS})
         self.assertFalse([s for s in steps if s.startswith("setquota -u ")])

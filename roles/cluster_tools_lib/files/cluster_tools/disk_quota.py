@@ -972,9 +972,13 @@ def scan(host, cfg, now):
 
 
 def left_as_is_lines(host, cfg):
-    """One line per filesystem naming the accounts left as they are there (left_as_is)."""
+    """One line per filesystem naming the accounts left as they are there (left_as_is).
+    A filesystem whose quotas are not on yet holds no one's limit, and has no quota file
+    to read: a preview of its first apply read one and failed (2026-12-20)."""
     out = []
     for mount in cfg.get("filesystems") or {}:
+        if filesystem_steps(host, mount, cfg):
+            continue
         logins = left_as_is(held(host, mount, cfg), cfg, mount)
         if logins:
             out.append(left_as_is_line(mount, logins))
