@@ -42,3 +42,19 @@
     argv: [chroot, "{{ _warewulf_image_rootfs }}", dnf, "--comment={{ deepops_package_mark }}=warewulf", -y, -q, remove, warewulf-dracut]
     unless: [sh, -c, '! chroot "$1" rpm -q warewulf-dracut', sh, "{{ _warewulf_image_rootfs }}"]
   when: not _warewulf_set_two_stage | bool
+
+# The package comes from a file, which no repository the image reads supplies, and no
+# play of the image installs it: unclaimed, the image's own cleanup (roles/host_baseline,
+# host_baseline_unsourced_packages_keep) would purge what its boot needs. The image's
+# record claims it while the set boots in two stages.
+- name: Record the dracut module in the image
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  tags: [always]
+  vars:
+    component_record_name: warewulf_boot
+    component_record_path: "{{ _warewulf_image_rootfs }}{{ deepops_component_record }}"
+    component_record_items: "{{ warewulf_boot_items }}"

@@ -306,6 +306,9 @@ _warewulf_overlay_files: >-
   (cd "$d" && find . ! -type d ! -path './warewulf/*') || exit 1;
   done) || exit 1;
   printf '%s\n' "$files" | sed 's/^[.]//; s/[.]ww$//' | sort -u
+# What the image's record claims of its boot (tasks/image_boot.yml): the dracut module a
+# set that boots in two stages needs.
+warewulf_boot_items: "{{ ['package:warewulf-dracut'] if _warewulf_set_two_stage | bool else [] }}"
 warewulf_overlays_items: "{{ warewulf_overlays_files.stdout_lines | map('regex_replace', '^', 'edit:') | list }}"
 
 # What this component installs, for its record (roles/component_record). The images and
