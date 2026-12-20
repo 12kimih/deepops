@@ -122,6 +122,10 @@ QUERIES = {
     # for the jobs alone, without their steps, and --duplicates for each run of a job
     # requeued, which held its resources for its own time (cluster_tools.usage_bill).
     "usage": (("sacct", "--json", "--clusters=all", "--allusers", "--allocations", "--duplicates"), "jobs"),
+    # The clusters the accounting database holds: those a controller serves now are the
+    # ones a read can name (load's CLUSTER; a renamed cluster's old name keeps its
+    # history and no controller).
+    "clusters": (("sacctmgr", "--json", "show", "clusters"), "clusters"),
 }
 # Kinds whose records name a cluster and mean the one the reply comes from (its meta).
 LOCAL_CLUSTER = {"associations"}
@@ -197,6 +201,7 @@ FIELDS = {
         "tres",
     ),
     "usage": ("cluster", "job_id", "user", "account", "partition", "time", "tres"),
+    "clusters": ("name", "controller"),
 }
 
 
@@ -225,11 +230,24 @@ def check(kind, data):
     return data
 
 
-def load(kind, *names):
+def load(kind, *names, cluster=""):
     """Read QUERIES[KIND] from Slurm (only the records NAMES, when given), checked
-    against FIELDS[KIND]: through the host's share when it has one for KIND."""
+    against FIELDS[KIND]: through the host's share when it has one for KIND. CLUSTER:
+    another cluster of the accounting database (served()), whose controller answers what
+    scontrol asks (Slurm's multi-cluster operation, --clusters); the database answers the
+    rest for every cluster alike."""
+    cmd = QUERIES[kind][0]
+    if cluster:
+        if cmd[0] == "scontrol":
+            cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])
+        return parse(kind, run(*cmd, *names), cluster)
     text = None if names else shared(kind)
-    return parse(kind, run(*QUERIES[kind][0], *names) if text is None else text)
+    return parse(kind, run(*cmd, *names) if text is None else text)
+
+
+def served():
+    """The names of the clusters of the accounting database a controller serves now."""
+    return sorted(c["name"] for c in load("clusters")["clusters"] if (c["controller"] or {}).get("host"))
 
 
 # --- The host's share -------------------------------------------------------------
@@ -273,9 +291,10 @@ def shared(kind):
     raise Failed(head.decode(errors="replace").partition(" ")[2] or f"{path}: no answer")
 
 
-def parse(kind, text):
+def parse(kind, text, cluster=""):
     """TEXT, Slurm's reply to QUERIES[KIND], parsed, made printable and checked: what
-    load() does with the reply, for a caller that runs the command itself."""
+    load() does with the reply, for a caller that runs the command itself. CLUSTER: the
+    cluster the reply is for, where not the one it comes from (load's)."""
     try:
         data = json.loads(text)
     except ValueError as e:
@@ -284,7 +303,7 @@ def parse(kind, text):
         raise SchemaError(f"{QUERIES[kind][0][0]}: the reply for {kind} is not a JSON object")
     data = check(kind, printable(data))
     if kind in LOCAL_CLUSTER:
-        key, here = QUERIES[kind][1], cluster_name(data)
+        key, here = QUERIES[kind][1], cluster or cluster_name(data)
         data[key] = [r for r in data[key] if r["cluster"] == here]
     return data
 

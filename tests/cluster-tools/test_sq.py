@@ -757,5 +757,65 @@ class TitleTests(unittest.TestCase):
         self.assertEqual(build.call_args.kwargs["title"], "Lab cluster")
 
 
+class OtherClusters(unittest.TestCase):
+    """-a shows, after this cluster, each other one its accounting database serves (one
+    database for several clusters, Slurm's multi-cluster operation): each under its
+    name, read from its own controller; one that fails says why and the others show."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.scene = Path(cls.dir.name) / "scene"
+        shutil.copytree(SCENE, cls.scene)
+        here = json.loads((SCENE / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
+        served = {"host": "ctl", "port": 6817}
+        clusters = [
+            {"name": n, "controller": c}
+            for n, c in (
+                (here, served),
+                ("other", served),
+                ("retired", {"host": "", "port": 0}),
+                ("gone", served),
+            )
+        ]
+        (cls.scene / "clusters.json").write_text(json.dumps({"clusters": clusters, "errors": [], "meta": {}}))
+        other = cls.scene / "clusters/other"
+        other.mkdir(parents=True)
+        for kind in ("nodes", "partitions", "jobs", "config"):
+            if not (SCENE / f"{kind}.json").exists():
+                continue
+            data = json.loads((SCENE / f"{kind}.json").read_text())
+            data["meta"]["slurm"]["cluster"] = "other"
+            (other / f"{kind}.json").write_text(json.dumps(data))
+        (cls.scene / "clusters/gone").mkdir()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def run_sq(self, *args):
+        r = run_tool("sq", *args, env={"FIXTURES": str(self.scene), "USER": "user1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_all_shows_every_served_cluster_under_its_name(self):
+        text = self.run_sq("-a", "--ascii", "--no-users")
+        here = json.loads((SCENE / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
+        heads = re.findall(r"(?m)^ *\S?CLUSTER (\S+)$", text)
+        self.assertEqual(heads, [here, "gone", "other"], "this cluster first, each under its name")
+        self.assertNotIn("retired", text, "a name no controller serves is history only")
+        self.assertIn("scontrol:", text.split("gone", 1)[1], "why the cluster that failed was not read")
+        self.assertEqual(text.count("JOBS"), 2, "this cluster's jobs and the other's")
+
+    def test_without_all_this_cluster_alone(self):
+        self.assertNotIn("CLUSTER", self.run_sq("--ascii", "--no-users"))
+
+    def test_json_gives_each_other_cluster(self):
+        data = json.loads(self.run_sq("--json", "-a"))
+        self.assertEqual([c["cluster"] for c in data["other_clusters"]], ["gone", "other"])
+        self.assertIn("error", data["other_clusters"][0])
+        self.assertEqual(len(data["other_clusters"][1]["jobs"]), len(data["jobs"]))
+
+
 if __name__ == "__main__":
     unittest.main()

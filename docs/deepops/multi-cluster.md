@@ -103,7 +103,9 @@ inventory with a `slurm_cluster_name` per cluster (host_vars, or a group's vars)
 [multi-cluster operation](https://slurm.schedmd.com/multi_cluster.html). Each cluster has
 its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all share one
 `slurmdbd` (`slurm_dbd_host`, the first controller in the failover order) and one MUNGE key,
-so `sacct -M`, `squeue -M` and `sbatch -M` reach every cluster from any of them. A server
+so `sacct -M`, `squeue -M` and `sbatch -M` reach every cluster from any of them, and `sq -a`
+shows each after its own (the clusters a controller serves, `cluster_tools.slurm.served`;
+the live GPU figures of its own cluster alone, which its monitoring stack keeps). A server
 that is a whole cluster is in `slurm-master`, `slurm-node` and `slurm-login` at once.
 
 With three controllers or more in the `[failover]` group (`config.example/inventory`), each

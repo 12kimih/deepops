@@ -1,0 +1,29 @@
+{
+ "clusters": [
+  {
+   "controller": {
+    "host": "",
+    "port": 0
+   },
+   "name": "cluster1"
+  },
+  {
+   "controller": {
+    "host": "controller",
+    "port": 6817
+   },
+   "name": "testcluster"
+  }
+ ],
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ }
+}

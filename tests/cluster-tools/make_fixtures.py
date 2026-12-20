@@ -6,6 +6,7 @@ Capture on a Slurm client (read-only):
     scontrol -d --json show jobs > jobs.json; sacctmgr --json show qos > qos.json
     sacctmgr --json show assoc > assoc.json;  scontrol --json show config > config.json
     sacct --json --clusters=all -a -S now-3days -E now > accounting.json
+    sacctmgr --json show clusters > clusters.json
 then run:  make_fixtures.py CAPTURE_DIR fixtures/slurm-<release>
 Only the files the capture holds are written, so a part can be refreshed alone.
 
@@ -97,7 +98,7 @@ ACCOUNTING_KEPT = 12  # each record carries its steps' TRES lists
 STEPS_KEPT = 4  # the first of a job's steps: a job of many srun steps would swell the file
 STEP_NAMES = {"batch", "extern", "interactive"}  # Slurm's own; others are commands
 JOBS_KEPT = 40
-FILES = ("nodes", "partitions", "jobs", "qos", "assoc", "accounting", "config")
+FILES = ("nodes", "partitions", "jobs", "qos", "assoc", "accounting", "config", "clusters")
 
 
 def _whole(name):
@@ -191,7 +192,10 @@ def main(src, dst):
     # The reply's own cluster (its meta) is testcluster; any other the database holds
     # (a renamed cluster's history keeps the old name) is cluster<N>.
     here = {d["meta"]["slurm"]["cluster"] for d in raw.values()}
-    others = {j["cluster"] for j in accounting} | {a["cluster"] for a in assoc}
+    clusters = raw.get("clusters", {"clusters": []})["clusters"]
+    others = (
+        {j["cluster"] for j in accounting} | {a["cluster"] for a in assoc} | {c["name"] for c in clusters}
+    )
     for i, c in enumerate(sorted(others - here)):
         names[c] = f"cluster{i + 1}"
     names.update({c: "testcluster" for c in here})
@@ -233,6 +237,19 @@ def main(src, dst):
         "config": lambda d: {"slurm_conf": pick(d["slurm_conf"], CONFIG_FIELDS)},
         "assoc": lambda d: {"associations": [pick(a, ASSOC_FIELDS) for a in d["associations"]]},
         "accounting": lambda d: {"jobs": accounting_jobs(accounting)},
+        # Each cluster's name, and whether a controller serves it: its address goes.
+        "clusters": lambda d: {
+            "clusters": [
+                {
+                    "name": c["name"],
+                    "controller": {
+                        "host": "controller" if c["controller"]["host"] else "",
+                        "port": c["controller"]["port"],
+                    },
+                }
+                for c in d["clusters"]
+            ]
+        },
     }
     out = {f: {"meta": d["meta"], **build[f](d)} for f, d in raw.items()}
     for n in out.get("nodes", {"nodes": []})["nodes"]:

@@ -88,8 +88,8 @@ COMMAND = Command(
         Opt("-n", "--name", metavar="NAMES", section="Filters", help="only these job names"),
         Opt("--queue", metavar="WHICH", choices=("mine", "all", "none"), fallback="all", section="Sections",
             help="the job list: mine (a job filter shows what it selects), all, or none"),
-        opt_all("everything: everyone's jobs (--queue all), USERS and every pool's nodes", section="Sections",
-                renamed=("-Q",)),
+        opt_all("everything: everyone's jobs (--queue all), USERS, every pool's nodes, and after this cluster "
+                "each other one its accounting database serves", section="Sections", renamed=("-Q",)),
         Opt("--no-queue", dest="queue", action="store_const", const="none", section="Sections",
             help="no job list (--queue none)"),
         Opt("-U", "--users", negate=True, fallback=True, section="Sections",
@@ -1392,40 +1392,42 @@ CONFIG_TTL = 3600  # and slurm.conf, which changes with a deploy
 _cache = {}
 
 
-def _accounting(kind, watching, ttl=QOS_TTL):
+def _accounting(kind, watching, ttl=QOS_TTL, cluster=""):
     """Slurm's KIND (qos, associations: for the USERS view's high/low split and each
-    person's team; config: for the CPUs a pending job will get); None when it does not
-    answer (the view goes without). A watch reads it again every TTL seconds, not at
-    every redraw."""
-    hit = _cache.get(kind)
+    person's team; config: for the CPUs a pending job will get; clusters: the others -a
+    shows) of CLUSTER (slurm.load's); None when it does not answer (the view goes
+    without). A watch reads it again every TTL seconds, not at every redraw."""
+    hit = _cache.get((kind, cluster))
     if watching and hit and time.time() - hit[0] < ttl:
         return hit[1]
     try:
-        data = slurm.load(kind)
+        data = slurm.served() if kind == "clusters" else slurm.load(kind, cluster=cluster)
     except slurm.Error:  # no sacctmgr here, or slurmdbd away: the view goes without
         return None
-    _cache[kind] = (time.time(), data)
+    _cache[(kind, cluster)] = (time.time(), data)
     return data
 
 
-def snapshot(args):
+def snapshot(args, cluster=""):
     """One consistent read: three controller calls; slurm.conf, read once a watch, for the
     CPUs pending jobs will get; the QoS for the USERS view, and the associations for its
-    teams."""
-    nodes, parts, jobs = slurm.load("nodes"), slurm.load("partitions"), slurm.load("jobs")
+    teams. CLUSTER: another cluster of the accounting database (slurm.load's), shown
+    without the live GPU figures, which its own monitoring stack keeps."""
+    nodes, parts, jobs = (slurm.load(k, cluster=cluster) for k in ("nodes", "partitions", "jobs"))
+    watching = bool(args.interval)
     wanted = args.users or args.json
-    qos = _accounting("qos", bool(args.interval)) if wanted else None
+    qos = _accounting("qos", watching) if wanted else None
     assoc = (
-        _accounting("associations", bool(args.interval))
+        _accounting("associations", watching, cluster=cluster)
         if (args.teams and args.users or args.json) and qos
         else None
     )
-    config = _accounting("config", bool(args.interval), CONFIG_TTL)
+    config = _accounting("config", watching, CONFIG_TTL, cluster)
     me = cli.me()
     sel = Filters(me if args.me else "", args.user, args.partition, args.nodelist, args.states, args.jobs,
                   args.account, args.qos, args.name)  # fmt: skip
     live, live_read = None, None
-    if args.json or (args.resources and args.view == "gpus"):
+    if not cluster and (args.json or (args.resources and args.view == "gpus")):
         live, live_read = _live()
     return build(
         nodes,
@@ -1434,7 +1436,7 @@ def snapshot(args):
         sel,
         me,
         args.gres,
-        title=site.info().get("title"),
+        title=cluster or site.info().get("title"),
         qos_data=qos,
         assoc_data=assoc,
         groups=reader_groups(args.all),
@@ -1457,10 +1459,41 @@ def _live():
         return None, str(e)
 
 
+def others(args, model):
+    """[(name, model or the error it was not read for)] of each other cluster -a shows:
+    those the accounting database serves besides MODEL's, a failing one not failing the
+    rest."""
+    if not args.all:
+        return []
+    out = []
+    for name in _accounting("clusters", bool(args.interval), CONFIG_TTL) or ():
+        if name == model["cluster"]:
+            continue
+        try:
+            out.append((name, snapshot(args, name)))
+        except slurm.Error as e:
+            out.append((name, e))
+    return out
+
+
 def frame(theme, args):
+    """The text of one read; with other clusters (-a), each one's, this one's first,
+    under a heading that names it."""
     model = snapshot(args)
+    text = show(theme, model, args)
+    rest = others(args, model)
+    if rest:
+        text = _cluster_part(theme, model["cluster"], text)
+    for name, other in rest:
+        failed = isinstance(other, slurm.Error)
+        body = theme.note([(str(other), "crit")]) + "\n" if failed else show(theme, other, args)
+        text += "\n" + _cluster_part(theme, name, body)
     # No nodes: Slurm's answer held nothing to show (no scontrol access here).
-    return show(theme, model, args), UNKNOWN if not model["nodes"] else OK
+    return text, UNKNOWN if not model["nodes"] else OK
+
+
+def _cluster_part(theme, name, body):
+    return theme.section(f"CLUSTER {name}", theme.cols).rstrip() + "\n\n" + body
 
 
 def watch(theme, args):
@@ -1494,7 +1527,13 @@ def main(argv=None):
             return watch(theme, args)
         if args.json:
             model = snapshot(args)
-            json.dump(to_json(model, args), sys.stdout, indent=1, default=str)
+            data = to_json(model, args)
+            if args.all:
+                data["other_clusters"] = [
+                    {"cluster": name, "error": str(m)} if isinstance(m, slurm.Error) else to_json(m, args)
+                    for name, m in others(args, model)
+                ]
+            json.dump(data, sys.stdout, indent=1, default=str)
             sys.stdout.write("\n")
             return OK if model["nodes"] else UNKNOWN
         text, rc = frame(theme, args)

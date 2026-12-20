@@ -186,6 +186,7 @@ FIXTURE_FILE = {
     "accounting": "accounting",
     # The same sacct reply over a time window instead of job ids: one capture holds both.
     "usage": "accounting",
+    "clusters": "clusters",
 }
 
 
@@ -245,6 +246,32 @@ class SchemaTests(unittest.TestCase):
     def test_a_missing_list_is_raised(self):
         with self.assertRaisesRegex(slurm.SchemaError, "no 'nodes' list"):
             slurm.check("nodes", {"meta": {}})
+
+
+class OtherClusterTests(unittest.TestCase):
+    """Reads of another cluster of the accounting database: scontrol asks its controller
+    (--clusters), the database answers the rest; a cluster no controller serves (a renamed
+    one's history) is not one to read."""
+
+    def test_served_leaves_out_a_cluster_without_a_controller(self):
+        text = (FIXTURES / "slurm-26.05/clusters.json").read_text()
+        with mock.patch.object(slurm, "run", return_value=text):
+            self.assertEqual(slurm.served(), ["testcluster"])
+
+    def test_scontrol_names_the_cluster_and_the_database_does_not(self):
+        calls = []
+
+        def run(*cmd):
+            calls.append(cmd)
+            kind = "assoc" if cmd[0] == "sacctmgr" else "config"
+            return (FIXTURES / f"slurm-26.05/{kind}.json").read_text()
+
+        with mock.patch.object(slurm, "run", run):
+            slurm.load("config", cluster="other")
+            assoc = slurm.load("associations", cluster="other")
+        self.assertEqual(calls[0][:2], ("scontrol", "--clusters=other"))
+        self.assertNotIn("--clusters=other", calls[1])
+        self.assertEqual(assoc["associations"], [], "the other cluster's own associations alone")
 
 
 class ErrorTests(unittest.TestCase):
