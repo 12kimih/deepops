@@ -400,8 +400,13 @@ def still_changed(paths):
     if not paths:
         return []
     if not os.path.isdir(package_files.DPKG_INFO):
-        lines = run_lines(["rpm", "-Vf", "--", *paths], codes=None)
-        return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"} & set(paths))
+        # A file gone since is no change, as on dpkg below: rpm -Vf refuses a path that
+        # does not exist (error:), and the whole run went unread with it.
+        present = [p for p in paths if os.path.lexists(p)]
+        if not present:
+            return []
+        lines = run_lines(["rpm", "-Vf", "--", *present], codes=None)
+        return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"} & set(present))
     shipped, left = package_files.shipped_checksums(), []
     for path in paths:
         # Gone: dpkg --verify says missing, not changed. Asked first: without a checksum

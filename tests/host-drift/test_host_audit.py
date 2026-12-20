@@ -269,7 +269,7 @@ class Audit(unittest.TestCase):
                     ha.changed_conffiles()
                 if not dpkg:
                     with self.assertRaisesRegex(OSError, "exited"):
-                        ha.still_changed(["/etc/a"])
+                        ha.still_changed([__file__])  # a file that is there: rpm is asked
         # What it found, not a failure: dpkg exits 1 and rpm with the count that differ.
         for dpkg, answer in (
             (True, done([], 1, "??5?????? c /etc/a\n", "")),
@@ -332,17 +332,24 @@ class StillChanged(unittest.TestCase):
                 self.assertEqual(ha.still_changed([edited, back, gone, purged, unknown]), [edited, unknown])
                 self.assertEqual(ha.still_changed([]), [])
 
-    def test_rpm_is_asked_about_those_files(self):
-        said = ["S.5....T.  c /etc/a", ".......T.  c /etc/b", "S.5....T.    /usr/bin/other"]
+    def test_rpm_is_asked_about_those_files_still_there(self):
+        """rpm -Vf refuses a path that does not exist: a file gone since (its package
+        removed) is no change, as on dpkg, and never asked about (2026-12-20)."""
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        a, b, gone = str(d / "a"), str(d / "b"), str(d / "gone")
+        for path in (a, b):
+            Path(path).write_text("x")
+        said = [f"S.5....T.  c {a}", f".......T.  c {b}", "S.5....T.    /usr/bin/other"]
+        asked = []
         with (
             dpkg_here(False),
-            mock.patch.object(
-                ha,
-                "run_lines",
-                side_effect=lambda argv, **kw: self.assertEqual(argv[:3], ["rpm", "-Vf", "--"]) or said,
-            ),
+            mock.patch.object(ha, "run_lines", side_effect=lambda argv, **kw: asked.append(argv) or said),
         ):
-            self.assertEqual(ha.still_changed(["/etc/a", "/etc/b"]), ["/etc/a"])
+            self.assertEqual(ha.still_changed([a, b, gone]), [a])
+            self.assertEqual(asked, [["rpm", "-Vf", "--", a, b]])
+            self.assertEqual(ha.still_changed([gone]), [])
+            self.assertEqual(len(asked), 1, "nothing left to ask")
 
 
 class Pam(unittest.TestCase):
