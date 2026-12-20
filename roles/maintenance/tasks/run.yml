@@ -61,6 +61,19 @@
       ansible.builtin.set_fact:
         maintenance_failure: "{{ ansible_failed_task.name }}: {{ (_said | string).splitlines()[-20:] | join(' / ') }}"
 
+    # Slurm may have put a reason of its own on the node meanwhile (an invalid
+    # registration: "gres/gpu count reported lower than configured"), and a rerun after
+    # the fix then saw a node someone else took out and left it drained (2026-12-20).
+    # The run's own reason goes back on, with the step that failed, so the rerun returns
+    # it (drain.yml: "<reason> : ..." is the run's).
+    - name: Keep the run's reason on the node it took out
+      change_command:
+        argv: ["{{ maintenance_slurm_bin }}/scontrol", update, "nodename={{ inventory_hostname }}", state=drain,
+               "reason={{ maintenance_reason }} : {{ ansible_failed_task.name }}"]
+      delegate_to: "{{ maintenance_slurm_delegate }}"
+      throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
+      when: maintenance_drained_here | default(false) | bool
+
 - name: Fail the node, now that its batch is done
   ansible.builtin.fail:
     msg: "{{ inventory_hostname }} stays drained. {{ maintenance_failure }}"
