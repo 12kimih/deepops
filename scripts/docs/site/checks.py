@@ -192,6 +192,8 @@ def typed_forms(data):
         forms |= {f"{p['leave_grace_days']}일"}
     forms |= {f"{round(p['warn_fraction'] * 100)}%"}
     forms |= {f"{p['idle_hours']}시간"}
+    if p.get("actions_days"):
+        forms |= {f"{p['actions_days']}일"}
     forms |= set(blocks.login_parts(data))
     forms |= {v for v in ((data.get("chat") or {}).get("channels") or {}).values() if v}
     if (data.get("bot") or {}).get("command"):

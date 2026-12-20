@@ -206,6 +206,7 @@ PUBLIC = {
         "inodes_per_tib",
         "quota_exception",
         "idle_hours",
+        "actions_days",
         "leave_grace_days",
         "shared_stale_days",
         "shared_grace_days",
@@ -332,6 +333,9 @@ POLICY = {
     # The rule on jobs leaving their GPUs idle (roles/slurm_usage_report): idle after
     # idle_hours, cancelled then where cluster_cancel_idle_gpus is enforce (the register).
     "idle_hours": "slurm_usage_report_idle_hours",
+    # The days of a person's automatic actions a login and `usage actions` show
+    # (cluster_tools.actions), where the usage report keeps them.
+    "actions_days": "cluster_user_actions_days",
     "leave_grace_days": "people_leave_grace_days",
     # The shared data's unused time (roles/shared_space): an entry no one read for
     # shared_stale_days is told to the administrators, and on a cleanup set to enforce
