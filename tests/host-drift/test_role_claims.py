@@ -56,7 +56,7 @@ RECORDED = [
         "roles/os_updates/vars/main.yml",
         "file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action",
     ),
-    ("roles/os_updates/vars/main.yml", "file:/usr/local/sbin/os-updates-metrics"),
+    ("roles/os_updates/vars/main.yml", "'file:' ~ os_updates_metrics_command"),
     ("roles/os_updates/vars/main.yml", "'file:' ~ _os_updates_reboot_command"),
     (
         "roles/os_updates/vars/main.yml",

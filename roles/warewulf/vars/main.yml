@@ -310,6 +310,13 @@ warewulf_overlays_items: "{{ warewulf_overlays_files.stdout_lines | map('regex_r
 
 # What this component installs, for its record (roles/component_record). The images and
 # the overlay images Warewulf builds are data: never items.
+# Which image each node boots and each image's packages fingerprint, for Prometheus
+# (files/warewulf-image-metrics): an hourly timer, and a run after every image build
+# (services.yml). A node that runs an earlier build of its image: NodeImageNotBooted.
+_warewulf_image_metrics_command: /usr/local/libexec/warewulf-image-metrics
+_warewulf_image_metrics_textfile: "{{ node_exporter_prom_dir }}/warewulf-images.prom"
+_warewulf_image_metrics_units: [warewulf-image-metrics.service, warewulf-image-metrics.timer]
+
 warewulf_items: >-
   {{ ['package:warewulf', 'file:' ~ warewulf_conf_file, 'file:' ~ warewulf_nodes_file,
       'file:' ~ warewulf_configured_file, 'file:' ~ warewulf_host_overlay_source,
@@ -321,4 +328,7 @@ warewulf_items: >-
      + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else [])
      + (['edit:/etc/dhcp/dhcpd.conf'] if _warewulf_platform.dhcp_service | default('') == 'dhcpd' else [])
      + (_warewulf_rebuild_unit_files | map(attribute='name') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
-        if warewulf_syncuser_rebuild | bool else []) }}
+        if warewulf_syncuser_rebuild | bool else [])
+     + ['unit:warewulf-image-metrics.timer', 'unit:warewulf-image-metrics.service',
+        'file:' ~ _warewulf_image_metrics_command, 'file:' ~ _warewulf_image_metrics_textfile]
+     + _warewulf_image_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}

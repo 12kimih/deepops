@@ -70,7 +70,7 @@ class Triggers(unittest.TestCase):
             r"{% if deepops_image_build \| bool %}(.+?){% else %}(.+?){% endif %}", boot, re.S
         ).groups()
         self.assertEqual(re.findall(r"^ExecStart=(.+)$", image, re.M),
-                         ["/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}"])  # fmt: skip
+                         ["{{ os_updates_metrics_command }} --components {{ node_exporter_prom_dir }}"])  # fmt: skip
         self.assertNotIn("--components", host)
 
     def test_boot_publishes_then_measures_after_the_network(self):

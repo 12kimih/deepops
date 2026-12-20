@@ -384,6 +384,54 @@ tests:
               summary: "2 different generic kernels run on the ubuntu 24.04 hosts"
               description: "A node left out of the last maintenance reboot runs the old one. `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` reboots each into the installed kernel."
 
+  # A diskless node booted before its image was built again runs the earlier build: it is
+  # behind its image (its fingerprint is not the image's now), no drift, until it boots.
+  # A node that reports no fingerprint (down) is not behind.
+  - name: a node that runs an earlier build of its image is behind it, and no drift
+    interval: 1h
+    input_series:
+      - series: 'os_updates_package_info{host="hub", instance="hub:9100", package="pmix", source="repo", version="4.2.9-370"}'
+        values: '1x40'
+      - series: 'os_updates_package_info{host="n1", instance="n1:9100", package="pmix", source="repo", version="4.2.9-310"}'
+        values: '1x40'
+      - series: 'os_updates_package_info{host="n2", instance="n2:9100", package="pmix", source="repo", version="4.2.9-370"}'
+        values: '1x40'
+      - series: 'os_updates_packages_digest_info{host="n1", instance="n1:9100", digest="aaaa"}'
+        values: '1x40'
+      - series: 'os_updates_packages_digest_info{host="n2", instance="n2:9100", digest="bbbb"}'
+        values: '1x40'
+      - series: 'warewulf_node_image_info{host="hub", instance="hub:9100", node="n1", image="nodes"}'
+        values: '1x40'
+      - series: 'warewulf_node_image_info{host="hub", instance="hub:9100", node="n2", image="nodes"}'
+        values: '1x40'
+      - series: 'warewulf_node_image_info{host="hub", instance="hub:9100", node="n3", image="nodes"}'
+        values: '1x40'
+      - series: 'warewulf_image_packages_info{host="hub", instance="hub:9100", image="nodes", digest="bbbb"}'
+        values: '1x40'
+      - series: 'node_uname_info{host="n1", instance="n1:9100", release="5.14.0-611.1.el9_7.x86_64"}'
+        values: '1x40'
+      - series: 'node_uname_info{host="n2", instance="n2:9100", release="5.14.0-611.5.el9_7.x86_64"}'
+        values: '1x40'
+      - series: 'node_os_info{host="n1", instance="n1:9100", id="rocky", version_id="9.7", name="Rocky Linux"}'
+        values: '1x40'
+      - series: 'node_os_info{host="n2", instance="n2:9100", id="rocky", version_id="9.7", name="Rocky Linux"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: OsPackageVersionsDiffer
+        exp_alerts: []
+      - eval_time: 30h
+        alertname: OsKernelsDiffer
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: NodeImageNotBooted
+        exp_alerts:
+          - exp_labels: {severity: info, host: n1, image: nodes, digest: bbbb}
+            exp_annotations:
+              evidence: "Nodes behind on this image: n1."
+              summary: "n1 still runs an earlier build of its image nodes"
+              description: "The image was built again since the node booted (or a package was changed on the node by hand), so it runs other packages than the image holds. It takes the image at its next boot; until then the alerts that compare hosts (OsPackageVersionsDiffer, OsKernelsDiffer, ComponentVersionsDiffer) leave it out. Reboot it when its jobs allow (a drain first, or the maintenance window). Nothing is wrong until then."
+
   - name: a local package names the component that installs it; a component's own drift is its alert alone
     interval: 1h
     input_series:

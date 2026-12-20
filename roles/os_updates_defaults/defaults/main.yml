@@ -91,3 +91,8 @@ os_updates_rocky_minor: ""
 os_updates_rocky_baseurl_pattern: "^#?baseurl=https?://dl[.]rockylinux[.]org/(?:[$]contentdir/[$]releasever|vault/rocky/[0-9]+[.][0-9]+)/"
 # The vault tree of os_updates_rocky_minor, which the pattern's prefix becomes.
 os_updates_rocky_vault_url: "https://dl.rockylinux.org/vault/rocky/{{ os_updates_rocky_minor }}/"
+
+# The metrics command (roles/os_updates files/os-updates-metrics). Another role calls it
+# for the fingerprint of a system's packages (--digest ROOT): roles/warewulf, of each
+# image, to tell a node that runs an earlier build of it.
+os_updates_metrics_command: /usr/local/sbin/os-updates-metrics

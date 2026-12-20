@@ -11,7 +11,7 @@
     - name: Install the pending-updates metrics command
       ansible.builtin.copy:
         src: os-updates-metrics
-        dest: /usr/local/sbin/os-updates-metrics
+        dest: "{{ os_updates_metrics_command }}"
         owner: root
         group: root
         mode: "0755"
@@ -39,7 +39,7 @@
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             Environment=OS_UPDATES_SHARED_FSTYPES={{ 'network' | fstype_patterns | join('|') }}
-            ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
+            ExecStart={{ os_updates_metrics_command }} {{ node_exporter_prom_dir }}
           # At every boot: the kept metrics at once (the textfile directory is usually
           # tmpfs), with the reboot flag measured afresh, then a full measurement, so a
           # boot after an upgrade never shows the packages it had before. Not the
@@ -59,10 +59,10 @@
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             Environment=OS_UPDATES_SHARED_FSTYPES={{ 'network' | fstype_patterns | join('|') }}
             {% if deepops_image_build | bool %}
-            ExecStart=/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}
+            ExecStart={{ os_updates_metrics_command }} --components {{ node_exporter_prom_dir }}
             {% else %}
-            ExecStart=/usr/local/sbin/os-updates-metrics --publish {{ node_exporter_prom_dir }}
-            ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
+            ExecStart={{ os_updates_metrics_command }} --publish {{ node_exporter_prom_dir }}
+            ExecStart={{ os_updates_metrics_command }} {{ node_exporter_prom_dir }}
             {% endif %}
 
             [Install]
@@ -79,7 +79,7 @@
             Type=oneshot
             TimeoutStartSec=1min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
-            ExecStart=/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}
+            ExecStart={{ os_updates_metrics_command }} --components {{ node_exporter_prom_dir }}
           timer: |
             # Managed by roles/os_updates.
             [Unit]
@@ -187,7 +187,7 @@
         path: "{{ item }}"
         state: absent
       loop:
-        - /usr/local/sbin/os-updates-metrics
+        - "{{ os_updates_metrics_command }}"
         - /etc/systemd/system/os-updates-metrics.service
         - /etc/systemd/system/os-updates-metrics.publish.service
         - /etc/systemd/system/os-updates-metrics.components.service

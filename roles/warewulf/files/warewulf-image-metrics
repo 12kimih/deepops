@@ -1,0 +1,142 @@
+#!/usr/bin/python3
+"""warewulf-image-metrics: which image each node boots, and each such image's packages
+as one fingerprint, as node_exporter textfile metrics (roles/warewulf).
+
+    warewulf-image-metrics TEXTFILE DIGEST_COMMAND CHROOT_DIR
+
+  warewulf_node_image_info{node, image} 1         the image each node boots (wwctl)
+  warewulf_image_packages_info{image, digest} 1   the packages of each image a node
+                                                  boots, the fingerprint DIGEST_COMMAND
+                                                  --digest ROOT gives (os-updates-metrics,
+                                                  which takes every host's own the same way)
+
+A node whose own fingerprint (os_updates_packages_digest_info) is not its image's runs an
+earlier build of it, or a package changed on it by hand: NodeImageNotBooted says so, and
+the alerts that compare hosts leave it out until it boots the image
+(roles/prometheus/files/rules/os-updates.yml). An image open for a build (anything
+mounted under its root: roles/warewulf image_open) keeps the fingerprint it had: a build
+changes it step by step, and its nodes are behind only once it is built; one first seen
+open has none yet. An image's root is CHROOT_DIR/<image>/rootfs (Warewulf's Images).
+Python 3.9 or newer, standard library only.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+TIMEOUT = 300
+IMAGE = "warewulf_image_packages_info"
+NODE = "warewulf_node_image_info"
+_LINE = re.compile(IMAGE + r'\{image="((?:[^"\\]|\\.)*)",digest="([0-9a-f]+)"\} 1$')
+
+
+def label(value):
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def unlabel(value):
+    return re.sub(r"\\(.)", lambda m: "\n" if m.group(1) == "n" else m.group(1), value)
+
+
+def wwctl(*args):
+    out = subprocess.run(["wwctl", *args], capture_output=True, text=True, timeout=TIMEOUT, check=True)
+    return json.loads(out.stdout or "{}")
+
+
+def node_images(nodes, profiles):
+    """{node: image}: a node's own image name (wwctl gives it merged), else the last of its
+    profiles that names one, as Warewulf applies them in order."""
+    out = {}
+    for name, node in nodes.items():
+        image = node.get("image name") or ""
+        if not image:
+            for p in node.get("profiles") or []:
+                image = (profiles.get(p) or {}).get("image name") or image
+        if image:
+            out[name] = image
+    return out
+
+
+def mounted_under(root, mountinfo="/proc/self/mountinfo"):
+    """Whether anything is mounted at or under ROOT (an image open for a build)."""
+    with open(mountinfo) as f:
+        for line in f:
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), line.split()[4])
+            if point == root or point.startswith(root + "/"):
+                return True
+    return False
+
+
+def kept(path):
+    """{image: digest} the textfile had."""
+    try:
+        with open(path) as f:
+            return {unlabel(m.group(1)): m.group(2) for m in map(_LINE.match, f.read().splitlines()) if m}
+    except OSError:
+        return {}
+
+
+def digests(images, digest_command, chroot_dir, before):
+    """{image: digest} of IMAGES: measured, or BEFORE's where the image is open."""
+    out = {}
+    for image in sorted(images):
+        root = os.path.join(chroot_dir, image, "rootfs")
+        if mounted_under(root):
+            if image in before:
+                out[image] = before[image]
+            continue
+        got = subprocess.run([digest_command, "--digest", root], capture_output=True, text=True,
+                             timeout=TIMEOUT, check=True).stdout.strip()  # fmt: skip
+        if not re.fullmatch(r"[0-9a-f]+", got):
+            raise RuntimeError(f"{digest_command} --digest {root} gave no fingerprint: {got!r}")
+        out[image] = got
+    return out
+
+
+def render(by_node, by_image):
+    lines = [
+        f"# HELP {NODE} The image each node boots (wwctl node list; value always 1).",
+        f"# TYPE {NODE} gauge",
+        *(f'{NODE}{{node="{label(n)}",image="{label(i)}"}} 1' for n, i in sorted(by_node.items())),
+        f"# HELP {IMAGE} The packages of an image a node boots as one fingerprint (os-updates-metrics --digest; value always 1).",
+        f"# TYPE {IMAGE} gauge",
+        *(f'{IMAGE}{{image="{label(i)}",digest="{d}"}} 1' for i, d in sorted(by_image.items())),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write(path, text):
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".warewulf-images-", dir=directory)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 3:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    textfile, digest_command, chroot_dir = argv
+    try:
+        by_node = node_images(wwctl("node", "list", "--json"), wwctl("profile", "list", "--json"))
+        by_image = digests(set(by_node.values()), digest_command, chroot_dir, kept(textfile))
+        write(textfile, render(by_node, by_image))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+        print(f"warewulf-image-metrics: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

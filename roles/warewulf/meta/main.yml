@@ -9,6 +9,8 @@ dependencies:
   - role: people_defaults  # people_uid_min and people_uid_max, the directory's range in an image
   - role: directory_defaults  # directory_sssd_reader_file, a secret the roles write in an image
   - role: system_accounts  # system_account_uids, the services an image keeps in the people range
+  - role: prometheus_paths  # node_exporter_prom_dir, where the image metrics go
+  - role: os_updates_defaults  # os_updates_metrics_command, each image's packages fingerprint
 
 galaxy_info:
   namespace: deepops

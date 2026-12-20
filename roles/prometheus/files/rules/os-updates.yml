@@ -173,6 +173,37 @@ groups:
           #   pending_updates();
           #   units('apt-daily|apt-daily-upgrade|unattended-upgrades')
           evidence: "Last refresh: {{ with printf `os_updates_lists_last_success_timestamp_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}none on record{{ end }}. Declared age: {{ with printf `os_updates_lists_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(apt-daily|apt-daily-upgrade|unattended-upgrades)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # A diskless node runs the image it booted. One built again since (an upgrade, a
+      # package added) reaches it at its next boot, and until then its packages, kernel and
+      # component records are the earlier build's: behind its image, no drift of its own.
+      # Its packages' fingerprint against the one its image has now says which nodes those
+      # are (os_updates_packages_digest_info, roles/os_updates; warewulf_image_packages_info,
+      # roles/warewulf, the same fingerprint of the image's root); a package changed on the
+      # node by hand shows the same way, and goes at the same boot. A node that reports no
+      # fingerprint (down, or not measured yet) is no node behind.
+      - record: deepops:node_image_behind:info
+        expr: |
+          max by (host, image, digest) (
+            label_replace(warewulf_node_image_info, "host", "$1", "node", "(.+)")
+            * on (image) group_left (digest) max by (image, digest) (warewulf_image_packages_info)
+          )
+          unless on (host, digest) os_updates_packages_digest_info
+          and on (host) os_updates_packages_digest_info
+      - alert: NodeImageNotBooted
+        expr: deepops:node_image_behind:info
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.host }} still runs an earlier build of its image {{ $labels.image }}"
+          description: >-
+            The image was built again since the node booted (or a package was changed on the
+            node by hand), so it runs other packages than the image holds. It takes the image
+            at its next boot; until then the alerts that compare hosts (OsPackageVersionsDiffer,
+            OsKernelsDiffer, ComponentVersionsDiffer) leave it out. Reboot it when its jobs
+            allow (a drain first, or the maintenance window). Nothing is wrong until then.
+          # evidence: rows('Nodes behind on this image', 'deepops:node_image_behind:info{image=%q}', '{host}', by='image')
+          evidence: "Nodes behind on this image: {{ with printf `deepops:node_image_behind:info{image=%q}` $labels.image | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
       # Hosts drift apart between maintenance windows: an update one node took and
       # another held back, a package or kernel changed by hand, a component's playbook
       # run on some of its hosts only. Unattended upgrades land on each node at its own
@@ -184,10 +215,14 @@ groups:
       # differ is that component's alert, below: one cause, one alert. A package whose
       # files all lie on a shared tree (OpenHPC's /opt/ohpc/pub, mounted from the host
       # that installs into it) is no host's series (os-updates-metrics): the version a
-      # node's image recorded for it is no file the node runs.
+      # node's image recorded for it is no file the node runs. A node behind its image
+      # (NodeImageNotBooted) is left out: its versions are its earlier build's, and the
+      # image it boots next is what counts.
       - alert: OsPackageVersionsDiffer
         expr: |
-          count by (package, source) (count by (package, version, source) (os_updates_package_info)) > 1
+          count by (package, source) (count by (package, version, source) (
+            os_updates_package_info unless on (host) deepops:node_image_behind:info
+          )) > 1
           unless on (package) max by (package) (
             os_updates_package_component_info
             * on (component) group_left ()
@@ -210,7 +245,10 @@ groups:
       # A component's playbook run on some of its hosts (a --limit) leaves the others at
       # the version they had; their component records say so.
       - alert: ComponentVersionsDiffer
-        expr: count by (component) (count by (component, version) (os_updates_component_info{version!=""})) > 1
+        expr: |
+          count by (component) (count by (component, version) (
+            os_updates_component_info{version!=""} unless on (host) deepops:node_image_behind:info
+          )) > 1
         for: 26h
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -360,7 +398,7 @@ groups:
             count by (id, version_id, flavour, release) (
               label_replace(
                 label_replace(
-                  max by (host, release) (node_uname_info)
+                  max by (host, release) (node_uname_info unless on (host) deepops:node_image_behind:info)
                   * on (host) group_left (id, version_id)
                   topk by (host) (1, max by (host, id, version_id) (node_os_info)),
                   "flavour", "$1", "release", ".*[-+]([a-z][a-z0-9-]*)"

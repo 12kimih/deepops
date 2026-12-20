@@ -41,6 +41,7 @@ PLAIN = {
     "class": "a fixed class word",
     "clock": "whether a clock is trusted",
     "component": "a component name from the component map",
+    "digest": "a fingerprint of a system's installed packages, hex (os-updates-metrics --digest)",
     "configured_write": "a RAID write policy word",
     "controller": "a RAID controller index",
     "created_by": "the login that created an Alertmanager silence",

@@ -35,7 +35,7 @@ os_updates_items: >-
           + ([] if deepops_image_build | bool else ['file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action'])
           + (os_updates_rocky_repos.files | default([]) | map(attribute='path') | map('regex_replace', '^', 'edit:') | list
              if os_updates_rocky_minor | length > 0 else []))
-     + ['file:/usr/local/sbin/os-updates-metrics']
+     + ['file:' ~ os_updates_metrics_command]
      + (_os_updates_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list) }}
 # The exporter's units (tasks/metrics.yml): in a node image, the component record's alone.
 _os_updates_metrics_units: >-

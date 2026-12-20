@@ -1416,6 +1416,14 @@ Evidence: Last refresh, Declared age, Pending packages, Units.
 
 Why: apt plans an upgrade from the package lists it last fetched, and plans with success from lists of any age: on a host that cannot refresh them (its mirror or proxy gone, no name service, a full disk) apt_ok stays 1 and nothing new is ever pending, so every alert above is quiet and the rolling update would pass the node over as up to date. The age is the host's own (os_updates_lists_max_age_days), the refresh the stamp apt's success hook writes; 0, no refresh on record, is as old.
 
+### NodeImageNotBooted
+
+{host} still runs an earlier build of its image {image} (severity `info`, after `1h`)
+
+The image was built again since the node booted (or a package was changed on the node by hand), so it runs other packages than the image holds. It takes the image at its next boot; until then the alerts that compare hosts (OsPackageVersionsDiffer, OsKernelsDiffer, ComponentVersionsDiffer) leave it out. Reboot it when its jobs allow (a drain first, or the maintenance window). Nothing is wrong until then.
+
+Evidence: Nodes behind on this image.
+
 ### OsPackageVersionsDiffer
 
 {package} is installed at {value} different versions across the hosts (severity `warning`, after `26h`)
@@ -1424,7 +1432,7 @@ No package repository offers it, so an upgrade cannot change it: {component} ins
 
 Evidence: Versions, Installed by.
 
-Why: Hosts drift apart between maintenance windows: an update one node took and another held back, a package or kernel changed by hand, a component's playbook run on some of its hosts only. Unattended upgrades land on each node at its own time, so a difference counts once it outlasts a day. (roles/maintenance consistency.yml is the same comparison, run on demand.) A package no apt source offers (source="local": a .deb installed from a URL) is levelled by the component that installs it (the hosts' component records name it; components.yml its playbook), not by an upgrade. A package whose component's recorded versions differ is that component's alert, below: one cause, one alert. A package whose files all lie on a shared tree (OpenHPC's /opt/ohpc/pub, mounted from the host that installs into it) is no host's series (os-updates-metrics): the version a node's image recorded for it is no file the node runs.
+Why: Hosts drift apart between maintenance windows: an update one node took and another held back, a package or kernel changed by hand, a component's playbook run on some of its hosts only. Unattended upgrades land on each node at its own time, so a difference counts once it outlasts a day. (roles/maintenance consistency.yml is the same comparison, run on demand.) A package no apt source offers (source="local": a .deb installed from a URL) is levelled by the component that installs it (the hosts' component records name it; components.yml its playbook), not by an upgrade. A package whose component's recorded versions differ is that component's alert, below: one cause, one alert. A package whose files all lie on a shared tree (OpenHPC's /opt/ohpc/pub, mounted from the host that installs into it) is no host's series (os-updates-metrics): the version a node's image recorded for it is no file the node runs. A node behind its image (NodeImageNotBooted) is left out: its versions are its earlier build's, and the image it boots next is what counts.
 
 ### ComponentVersionsDiffer
 

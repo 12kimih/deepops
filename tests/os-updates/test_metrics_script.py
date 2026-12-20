@@ -35,6 +35,9 @@ TOOLS = (
     "python3",
     "rm",
     "sed",
+    "sha256sum",
+    "sort",
+    "cut",
     "tail",
     "touch",
 )
@@ -60,6 +63,7 @@ def environment(bin_, state, run=None, flag=None, lists=None, **stubs):
         **os.environ,
         "PATH": sandbox_path(bin_, TOOLS),
         "OS_UPDATES_STATE": str(state),
+        "OS_UPDATES_ROOT": str(state),  # whose packages the fingerprint is of: none here
         "OS_UPDATES_RUN": str(run or state),
         "OS_UPDATES_REBOOT_FLAG": str(flag or Path(state, "no-reboot-required")),
         "OS_UPDATES_LISTS_STAMP": str(lists or Path(state, "no-update-success-stamp")),
@@ -442,6 +446,45 @@ class BootRepublishTests(unittest.TestCase):
                 after, {"os_updates_reboot_required": "0", "os_updates_reboot_required_since_seconds": "0"}
             )
             self.assertTrue((textfile / "os-updates-components.prom").exists(), "both files go back")
+
+
+class FingerprintTests(unittest.TestCase):
+    """One fingerprint of the installed packages, the same function for a host's own root
+    and an image's (--digest ROOT, roles/warewulf), taken afresh on every publish."""
+
+    QUERY = "printf '%s\\n' 'ii |libfoo|1.0' 'ii |bash|5.2' 'rc |gone|1' 'ii |openssl|3.0'\n"
+
+    def digest(self, d, query, root):
+        bin_, state = Path(d, "bin"), Path(d, "state")
+        env = environment(bin_, state, **{"dpkg-query": query})
+        out = subprocess.run(["sh", str(SCRIPT), "--digest", str(root)], env=env, check=True,
+                             capture_output=True, text=True).stdout.strip()  # fmt: skip
+        return out
+
+    def test_an_images_root_and_the_order_listed_make_no_difference(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "image")
+            (root / "var/lib/dpkg").mkdir(parents=True)
+            (root / "var/lib/dpkg/status").touch()
+            first = self.digest(d, self.QUERY, root)
+            self.assertRegex(first, r"^[0-9a-f]{16}$")
+            shuffled = "printf '%s\\n' 'ii |openssl|3.0' 'ii |libfoo|1.0' 'ii |bash|5.2'\n"
+            self.assertEqual(self.digest(d, shuffled, root), first, "a removed package is none")
+            newer = "printf '%s\\n' 'ii |openssl|3.1' 'ii |libfoo|1.0' 'ii |bash|5.2'\n"
+            self.assertNotEqual(self.digest(d, newer, root), first)
+
+    def test_every_publish_takes_it_afresh_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
+            env = environment(bin_, state)
+            for args in ([], ["--publish"], ["--publish"]):
+                subprocess.run(
+                    ["sh", str(SCRIPT), *args, str(textfile)], env=env, check=True, capture_output=True
+                )
+            lines = [x for x in (textfile / "os-updates.prom").read_text().splitlines()
+                     if "os_updates_packages_digest_info" in x]  # fmt: skip
+            self.assertEqual(len(lines), 3, lines)
+            self.assertRegex(lines[2], r'^os_updates_packages_digest_info\{digest="[0-9a-f]{16}"\} 1$')
 
 
 if __name__ == "__main__":

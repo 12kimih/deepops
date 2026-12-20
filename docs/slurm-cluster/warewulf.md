@@ -278,6 +278,17 @@ runs leaves the image mounted and not built: run it again.
 A deploy to the running nodes still converges them, until their next boot: the image is
 what they boot.
 
+A node booted before its image was built again runs the earlier build until it reboots.
+The server publishes which image each node boots and each such image's packages as one
+fingerprint (`warewulf-image-metrics`, hourly and after every image build:
+`warewulf_node_image_info`, `warewulf_image_packages_info`), taken as every host takes its
+own (`os-updates-metrics --digest`, `os_updates_packages_digest_info`). A node whose
+fingerprint is not its image's is behind it (`deepops:node_image_behind:info`): the
+`NodeImageNotBooted` notice names it, and the alerts that compare hosts
+(`OsPackageVersionsDiffer`, `OsKernelsDiffer`, `ComponentVersionsDiffer`) leave it out, its
+versions being the earlier build's. Reboot it when its jobs allow, or at the maintenance
+window; a package changed on a node by hand shows the same way and goes at the same boot.
+
 ## Migrating from Warewulf 3
 
 Warewulf publishes no guide from Warewulf 3 to 4; what follows is derived from the two

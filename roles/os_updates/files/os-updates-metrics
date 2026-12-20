@@ -8,6 +8,7 @@
 #   os-updates-metrics <textfile-dir>               measure, keep, publish
 #   os-updates-metrics --publish <textfile-dir>     publish the kept files only (at boot)
 #   os-updates-metrics --components <textfile-dir>  the component record's series only
+#   os-updates-metrics --digest [<root>]            the installed packages' fingerprint
 #
 # The component record's series are a file of their own (os-updates-components.prom):
 # the record changes with every deploy, and component_record refreshes them as soon as
@@ -20,6 +21,26 @@
 # kept copy from before the reboot would report the reboot it just had as pending.
 set -eu
 state=${OS_UPDATES_STATE:-/var/lib/os-updates}  # overridable for the tests
+
+# The installed packages as one fingerprint: the sha256 of each one's name, version and
+# architecture, sorted, of the system under ROOT (/ by default; dpkg's where it has a dpkg
+# status, rpm's otherwise). A diskless node's equals its image's while it runs the image's
+# last build: roles/warewulf's image metrics take each image's with this same function
+# (--digest ROOT), so one definition says when they are alike (NodeImageNotBooted).
+packages_digest() {
+    root=${1:-/}
+    if [ -f "$root/var/lib/dpkg/status" ]; then
+        dpkg-query --admindir="$root/var/lib/dpkg" -W -f '${db:Status-Abbrev}|${binary:Package}|${Version}\n' \
+            | awk -F'|' 'substr($1, 2, 1) == "i" { print $2 "|" $3 }'
+    else
+        rpm --root "$root" -qa --qf '%{NAME}|%{EVR}|%{ARCH}\n'
+    fi | LC_ALL=C sort | sha256sum | cut -c1-16
+}
+if [ "${1:-}" = --digest ]; then
+    packages_digest "${2:-/}"
+    exit 0
+fi
+
 mode=measure
 case "${1:-}" in
     --publish) mode=publish; shift ;;
@@ -57,14 +78,22 @@ reboot_state() {
 
 # The packages' file first: a kept copy an older version of this command wrote still has
 # the component series, and they leave it before their own file brings them back (a
-# series in two files makes node_exporter refuse both).
+# series in two files makes node_exporter refuse both). The fingerprint is taken afresh
+# on every publish, as the reboot state is: the copy a node's image keeps was measured
+# before the image's last packages went in, and a boot publishes it before measuring.
 publish() {
     if [ -f "$state/os-updates.prom" ]; then
         reboot_state
+        digest=$(packages_digest "${OS_UPDATES_ROOT:-/}")  # overridable for the tests
         tmp=$(mktemp "$dir/.os-updates.XXXXXX")
         sed -e "s/^os_updates_reboot_required .*/os_updates_reboot_required $reboot/" \
             -e "s/^os_updates_reboot_required_since_seconds .*/os_updates_reboot_required_since_seconds $reboot_since/" \
+            -e "/^os_updates_packages_digest_info[{ ]/d" \
+            -e "/^# [A-Z]* os_updates_packages_digest_info /d" \
             "$state/os-updates.prom" > "$tmp"
+        printf '%s\n' "# HELP os_updates_packages_digest_info The installed packages' fingerprint (os-updates-metrics --digest; value always 1)." \
+            "# TYPE os_updates_packages_digest_info gauge" \
+            "os_updates_packages_digest_info{digest=\"$digest\"} 1" >> "$tmp"
         chmod 0644 "$tmp"
         mv "$tmp" "$dir/os-updates.prom"
     fi

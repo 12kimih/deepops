@@ -118,3 +118,37 @@
     state: absent
   loop: "{{ _warewulf_rebuild_unit_files | map(attribute='name') | list }}"
   when: not warewulf_syncuser_rebuild | bool
+
+# Which image each node boots and each image's packages fingerprint, every hour and at
+# once after each run here (an image build ends with it: image_close), so a node that runs
+# an earlier build of its image shows within minutes of the build (NodeImageNotBooted).
+- name: Install the image metrics command
+  ansible.builtin.copy:
+    src: warewulf-image-metrics
+    dest: "{{ _warewulf_image_metrics_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the image metrics units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _warewulf_image_metrics_units }}"
+
+- name: Publish the image metrics hourly
+  systemd_unit:
+    name: warewulf-image-metrics.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Publish the image metrics now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: warewulf-image-metrics.service, textfile: "{{ _warewulf_image_metrics_textfile | basename }}"}]
