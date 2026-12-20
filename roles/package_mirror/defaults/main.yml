@@ -24,6 +24,12 @@ package_mirror_state: present
 #      gpgkey: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9"}
 package_mirror_repos: []
 
+# The architectures fetched (dnf reposync --arch; its default is every architecture a
+# repository holds, as OpenHPC's aarch64 tree and source packages beside x86_64): the
+# mirror host's and noarch, as the hosts that read the mirror run on it. List more where
+# hosts of another architecture read it (x86_64, aarch64, noarch).
+package_mirror_arches: "{{ [ansible_facts.architecture, 'noarch'] }}"
+
 # When the timer fetches (systemd.time(7) OnCalendar), in the hours the shared network
 # is quiet; and dnf's download limit (dnf.conf(5) throttle, bytes per second with k or
 # M), so a first fetch of tens of GB does not fill the line others use. "" for none.

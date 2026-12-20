@@ -49,7 +49,11 @@ the lowest CPU and disk priority and within `package_mirror_throttle` (dnf.conf(
   kept, and the run fails);
 - keeps the repository's own metadata (`--download-metadata`), deletes what upstream
   dropped (`--delete`), and, unless `newest_only` is false, only each package's newest
-  version (`--newest-only`).
+  version (`--newest-only`);
+- fetches only `package_mirror_arches` (`--arch`; reposync's default is every
+  architecture, so a repository with an aarch64 tree and source packages beside x86_64,
+  as OpenHPC's, would bring all three): the mirror host's architecture and noarch by
+  default. A package of another that an earlier run fetched goes with `--delete`.
 
 When every repository was fetched, the day's snapshot is published:
 

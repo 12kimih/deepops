@@ -9,6 +9,7 @@ _package_mirror_cfg:
   root: "{{ package_mirror_root | regex_replace('/+$', '') }}"
   repos: "{{ package_mirror_repos }}"
   throttle: "{{ package_mirror_throttle | string }}"
+  arches: "{{ package_mirror_arches | list }}"
   keep: "{{ package_mirror_keep | int }}"
   pinned: "{{ package_mirror_pinned }}"
   textfile: "{{ _package_mirror_textfile }}"

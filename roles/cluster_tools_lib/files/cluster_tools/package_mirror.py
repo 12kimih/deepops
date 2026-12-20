@@ -4,7 +4,8 @@
     package-mirror show [--config FILE]   the snapshots kept, and the one latest names
 
 The config (roles/package_mirror writes it) names the mirror's directory (root), the
-repositories ({name, url, gpgkey, newest_only}), dnf's download limit (throttle), how
+repositories ({name, url, gpgkey, newest_only}), the architectures fetched (arches;
+every one a repository holds without it), dnf's download limit (throttle), how
 many snapshots are kept beside the pinned ones (keep, pinned), and the node_exporter
 textfile with its kept copy (roles/textfile_keep restores it at boot). Under the root:
 
@@ -46,7 +47,7 @@ CONFIG_KEYS = {
     "textfile": str,
     "kept": str,
 }
-CONFIG_OPTIONAL = {}
+CONFIG_OPTIONAL = {"arches": list}
 CONFIG_RETIRED = {}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -79,6 +80,9 @@ def load_config(path):
         if not isinstance(repo.get("newest_only", True), bool):
             raise config.ConfigError(f"{path}: repos: {repo['name']}: newest_only is true or false")
         names.add(repo["name"])
+    for arch in cfg.get("arches", []):
+        if not NAME.match(str(arch)):
+            raise config.ConfigError(f"{path}: arches: an architecture's name, not {arch!r}")
     if cfg["keep"] < 1:
         raise config.ConfigError(f"{path}: keep must be 1 or more")
     for day in cfg["pinned"]:
@@ -87,11 +91,13 @@ def load_config(path):
     return cfg
 
 
-def reposync_argv(repo, dest, throttle):
+def reposync_argv(repo, dest, throttle, arches=()):
     """dnf reposync for REPO alone, into DEST: the repository from its URL (no .repo file
     of the host is read for it), its packages checked against its key, the host's
     excludes ignored (a mirror is the repository's, not the host's choice), modular
-    packages not filtered, its metadata kept, what upstream dropped deleted."""
+    packages not filtered, its metadata kept, what upstream dropped deleted. With ARCHES,
+    those architectures alone (--arch: "default is all architectures", reposync(8)), so
+    --delete removes a package of another that an earlier run fetched."""
     name = repo["name"]
     argv = [
         "dnf", "-q", "-y", "reposync",
@@ -105,6 +111,7 @@ def reposync_argv(repo, dest, throttle):
         argv.append(f"--setopt=throttle={throttle}")
     if repo.get("newest_only", True):
         argv.append("--newest-only")
+    argv += [f"--arch={a}" for a in arches]
     return argv
 
 
@@ -193,7 +200,7 @@ def sync(cfg, run=proc.run, today=None, now=time.time):
             dest = os.path.join(root, ".sync", repo["name"])
             os.makedirs(dest, mode=0o755, exist_ok=True)
             start = now()
-            argv = reposync_argv(repo, dest, cfg["throttle"])
+            argv = reposync_argv(repo, dest, cfg["throttle"], cfg.get("arches", []))
             try:
                 code = run(argv, timeout=FETCH_TIMEOUT, check=False, input=b"").returncode
             except proc.TimeoutExpired:

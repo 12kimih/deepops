@@ -33,6 +33,7 @@ class Mirror(unittest.TestCase):
             "root": str(self.dir / "shared/repos"),
             "repos": [REPO, dict(REPO, name="ohpc", newest_only=False)],
             "throttle": "10M",
+            "arches": ["x86_64", "noarch"],
             "keep": 2,
             "pinned": [],
             "textfile": str(self.dir / "mirror.prom"),
@@ -115,8 +116,10 @@ class Mirror(unittest.TestCase):
                      "--disableexcludes=all", "--download-metadata", "--delete", "--newest-only",
                      "--setopt=throttle=10M", "--download-path=/m/.sync/epel", "--norepopath"):  # fmt: skip
             self.assertIn(part, argv)
-        every = pm.reposync_argv(dict(REPO, newest_only=False), "/d", "")
+        self.assertFalse([a for a in argv if a.startswith("--arch")], "no list: every architecture")
+        every = pm.reposync_argv(dict(REPO, newest_only=False), "/d", "", ["x86_64", "noarch"])
         self.assertNotIn("--newest-only", every)
+        self.assertEqual([a for a in every if a.startswith("--arch")], ["--arch=x86_64", "--arch=noarch"])
         self.assertFalse([a for a in every if a.startswith("--setopt=throttle")])
 
     def test_a_missing_storage_is_refused(self):

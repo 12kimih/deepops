@@ -929,6 +929,7 @@ etcd_deployment_type: kubeadm
 # of [package-mirror] in the quiet hours at a capped rate. "" keeps no mirror.
 #package_mirror_root: ""
 #package_mirror_repos: []
+#package_mirror_arches: "{{ [ansible_facts.architecture, 'noarch'] }}"
 #package_mirror_schedule: "*-*-* 02:30:00"
 #package_mirror_throttle: 8M
 #package_mirror_keep: 14
