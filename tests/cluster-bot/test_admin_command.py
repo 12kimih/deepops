@@ -85,6 +85,27 @@ class OneHost(unittest.TestCase):
                     self.assertNotIn("WantedBy=multi-user.target", text)
                     self.assertNotIn("WantedBy=timers.target", text)
 
+    def test_nothing_starts_a_one_host_unit_off_the_target(self):
+        # A role whose units run with the target starts or restarts them, in a task or
+        # a handler, only where the target runs: a restart starts a stopped unit, and so
+        # started the bot on every failover host at once.
+        from repo_scan import ansible_files, conditioned_tasks, tracked
+
+        roles = {
+            ROOT / "roles" / Path(t).resolve().relative_to(ROOT).parts[1]
+            for t in tracked("roles/*/templates/*.j2")
+            if "WantedBy={{ failover_target }}" in (ROOT / t).read_text()
+        }
+        self.assertIn(ROOT / "roles" / "cluster_bot", roles)
+        for path in ansible_files():
+            if not any((ROOT / path).resolve().is_relative_to(r) for r in roles):
+                continue
+            for task, conditions in conditioned_tasks(path):
+                state = str((task.get("systemd_unit") or {}).get("state", ""))
+                if "start" in state:
+                    with self.subTest(path=path, task=task.get("name")):
+                        self.assertRegex(f"{state} {conditions}", r"_here\b")
+
 
 if __name__ == "__main__":
     unittest.main()
