@@ -152,6 +152,14 @@ stale_files_host_rules:
     type: files
     dirs: [/etc/fwupd]
     pattern: '[a-z0-9_]+\.conf\.old'
+  # The copy rpm kept of dnf-automatic's configuration when roles/os_updates, which had
+  # edited it, removed the package (policy off): nothing reads it once the package is
+  # gone. A removal now takes it at once (roles/host_baseline absent.yml); this is what
+  # one before 2026-12-20 left.
+  - name: the copy of dnf-automatic's configuration its removal left
+    type: files
+    dirs: [/etc/dnf]
+    pattern: 'automatic\.conf\.rpmsave'
   # `ufw reset` keeps every rules file it replaces as <file>.<YYYYMMDD_HHMMSS> and nothing
   # reads them again; a purge leaves them, as they are no package's (roles/ingress_policy
   # removes ufw).

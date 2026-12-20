@@ -336,6 +336,15 @@ class Evidence(unittest.TestCase):
         [rule] = [r for r in rules.values() if r["dirs"] == ["/etc/fwupd"]]
         self.assertEqual(mod.match_rule({**rule, "dirs": [str(self.tmp / "fwupd")]}), [old])
 
+    def test_only_dnf_automatics_kept_copy_goes_of_the_dnf_copies(self):
+        [rule] = [
+            r for r in role_defaults("stale_files")["stale_files_host_rules"] if r.get("dirs") == ["/etc/dnf"]
+        ]
+        kept = self.put("dnf/automatic.conf.rpmsave")
+        self.put("dnf/dnf.conf.rpmsave")
+        self.put("dnf/automatic.conf.rpmnew")
+        self.assertEqual(mod.match_rule({**rule, "dirs": [str(self.tmp / "dnf")]}), [kept])
+
     def test_ansible_backup_copies_are_told_by_their_name(self):
         name = next(
             r["pattern"]

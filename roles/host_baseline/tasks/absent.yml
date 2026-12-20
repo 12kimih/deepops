@@ -397,6 +397,21 @@
               ansible.builtin.include_tasks: snaps.yml
               when: "'snapd' in host_baseline_removal | map('regex_replace', ':.*$', '') | list"
 
+            # rpm erases a package's configuration file changed since its install by keeping
+            # it as <file>.rpmsave (rpm(8), erase), which nothing reads once the package is
+            # gone. Which of the packages' files are configuration is known only while they
+            # are installed (rpm -qc), so it is read before the removal.
+            - name: Read the configuration files of what goes (RHEL family)
+              ansible.builtin.command:
+                argv: "{{ ['rpm', '-qc'] + host_baseline_removal }}"
+              register: host_baseline_rpm_config
+              changed_when: false
+              failed_when: false  # one already gone is said, not failed: the rest are listed
+              check_mode: false  # read-only; --check needs the result
+              when:
+                - ansible_facts.os_family == 'RedHat'
+                - host_baseline_removal | length > 0
+
             # Removed, not purged: the purge is judged once each package's own scripts have
             # stopped what was its own.
             - name: Remove the packages declared absent
@@ -422,6 +437,25 @@
               when:
                 - host_baseline_removal | length > 0
                 - host_baseline_removal_foreign
+
+            # The copy rpm kept of a configuration file deepops wrote (an edit: or file: item
+            # of the record read above, before the role that wrote it gave up its claim) is
+            # deepops' own leftover: it goes with the package, as Debian's purge takes a
+            # conffile (2026-12-20: dnf-automatic's, left on every node once its policy went
+            # off). A copy of a file no record names is the site's own edit: kept, and
+            # reported (host_audit prompt_copies).
+            - name: Remove the copies rpm kept of the files deepops wrote (RHEL family)
+              ansible.builtin.file:
+                path: "{{ item }}.rpmsave"
+                state: absent
+              loop: >-
+                {{ host_baseline_rpm_config.stdout_lines | default([]) | select('match', '/')
+                   | select('in', (component_record_read['items'] | default({})).keys()
+                                  | select('match', '^(edit|file):/') | map('regex_replace', '^[a-z]+:', '') | list)
+                   | list }}
+              when:
+                - ansible_facts.os_family == 'RedHat'
+                - host_baseline_removed_native is changed
 
             - name: Plan the purge of what was removed (Debian)
               ansible.builtin.include_tasks: purge_plan.yml
