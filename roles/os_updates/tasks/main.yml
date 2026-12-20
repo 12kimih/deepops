@@ -1,8 +1,12 @@
 ---
 - name: Check the update policy
   ansible.builtin.assert:
-    that: os_updates_policy in ["security", "off", "unmanaged"]
-    fail_msg: "os_updates_policy must be security, off or unmanaged, not {{ os_updates_policy }}"
+    that:
+      - os_updates_policy in ["security", "off", "unmanaged"]
+      - os_updates_image_policy in ["security", "off"]
+    fail_msg: >-
+      os_updates_policy must be security, off or unmanaged, not {{ os_updates_policy }};
+      os_updates_image_policy security or off, not {{ os_updates_image_policy }}.
 
 - name: Hold the Rocky Linux repositories to one minor release
   ansible.builtin.include_tasks: rocky_minor.yml
@@ -21,14 +25,15 @@
 # apt-daily-upgrade on Debian, which unattended-upgrades also rides) on every node of an
 # image would download the repositories' indexes onto each node's memory at every boot,
 # for no upgrade to use them, and fail where the nodes reach no mirror before their
-# resolver is up. Masked in an image, given back anywhere else.
-- name: Keep the package manager's own refresh off in an image
+# resolver is up. Masked on a host Warewulf boots, in its image and running alike (a run
+# on a running node gave it back until the next boot), given back anywhere else.
+- name: Keep the package manager's own refresh off where Warewulf boots the host
   ansible.builtin.include_role:
     name: host_baseline
     tasks_from: masked
   vars:
     host_baseline_masked_owner: os_updates
-    host_baseline_masked_units: "{{ os_updates_image_timers[ansible_facts.os_family] if deepops_image_build | bool else [] }}"
+    host_baseline_masked_units: "{{ os_updates_image_timers[ansible_facts.os_family] if deepops_warewulf_booted | bool else [] }}"
   when: os_updates_policy != "unmanaged"
 
 - name: Record what this role writes

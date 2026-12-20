@@ -7,4 +7,4 @@ galaxy_info:
   license: BSD-3-Clause
   min_ansible_version: "2.17"
 dependencies:
-  - role: deepops_paths  # deepops_image_build
+  - role: deepops_paths  # deepops_warewulf_booted

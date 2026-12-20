@@ -7,9 +7,9 @@
 # Outside the services' budget (docs/deepops/service-budget.md): it starts the filesystem's client.
 [Unit]
 Description=Join the IBM Storage Scale cluster
-Wants=network-online.target{% if deepops_image_build | bool %} wwclient.service{% endif %}
+Wants=network-online.target{% if deepops_warewulf_booted | bool %} wwclient.service{% endif %}
 
-After=network-online.target{% if deepops_image_build | bool %} wwclient.service{% endif %}
+After=network-online.target{% if deepops_warewulf_booted | bool %} wwclient.service{% endif %}
 
 Before=mmautoload.service {{ storage_scale_client_join_before | join(' ') }}
 

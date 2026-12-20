@@ -37,3 +37,15 @@
   vars:
     host_baseline_absent_packages: [dnf-automatic]
   when: os_updates_policy == "off"
+
+# A node image's share of the hosts' unattended upgrade, done at each build
+# (os_updates_image_policy): its nodes boot it at their next reboot, all alike. The
+# held-back stacks wait for a maintenance window there too.
+- name: Upgrade the image's packages with the security fixes
+  change_command:
+    argv: "{{ ['dnf', '--comment=' ~ deepops_package_mark ~ '=os_updates', '-y', 'upgrade', '--security'] + (os_updates_held_back | list | map('regex_replace', '^', '--exclude=') | list) }}"
+  register: os_updates_image_upgrade
+  changed_when: ansible_check_mode or os_updates_image_upgrade.stdout is not search('(?m)^Nothing to do')
+  when:
+    - deepops_image_build | bool
+    - os_updates_image_policy == "security"
