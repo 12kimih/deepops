@@ -5,6 +5,8 @@ tigervnc_package_file: "tigervncserver_{{ tigervnc_package_version }}_{{ tigervn
 # The package's own configuration files, which this role writes whole.
 tigervnc_users_file: /etc/tigervnc/vncserver.users
 tigervnc_options_file: /etc/tigervnc/vncserver-config-mandatory
+# The package's defaults, below each person's own: none, as every option is mandatory.
+tigervnc_defaults_file: /etc/tigervnc/vncserver-config-defaults
 # The units of the desktops declared.
 tigervnc_units: "{{ tigervnc_displays.values() | map('regex_replace', '^(.*)$', 'vncserver@:\\1.service') | list }}"
 # Every instance systemd has loaded or enabled on the host (tasks/instances.yml).
@@ -22,7 +24,8 @@ tigervnc_session_gone: |
 
 # What this component installs, for its record (roles/component_record).
 tigervnc_items: >-
-  {{ ['package:tigervncserver', 'edit:' ~ tigervnc_users_file, 'edit:' ~ tigervnc_options_file]
+  {{ ['package:tigervncserver', 'edit:' ~ tigervnc_users_file, 'edit:' ~ tigervnc_options_file,
+      'edit:' ~ tigervnc_defaults_file]
      + tigervnc_units | map('regex_replace', '^', 'unit:') | list
      + (tigervnc_desktop_packages + tigervnc_desktop_apps | map(attribute='packages') | flatten
         + (['snapd'] if tigervnc_desktop_snaps | length > 0 else []))

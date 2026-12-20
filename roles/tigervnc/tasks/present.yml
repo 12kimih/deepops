@@ -52,6 +52,17 @@
     group: root
     mode: "0644"
 
+# A hand edit there would sit below each person's own options, unseen: none is kept.
+- name: Leave no defaults below the mandatory options
+  ansible.builtin.copy:
+    dest: "{{ tigervnc_defaults_file }}"
+    content: |
+      # Managed by DeepOps (roles/tigervnc): no defaults; every option is in
+      # {{ tigervnc_options_file }}.
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Set the options of every desktop
   ansible.builtin.template:
     src: vncserver-config-mandatory.j2
