@@ -5,12 +5,13 @@
 # the releases the cluster is built for. From the upstream conformance audit (storage
 # group, section 9), against the 2013 StorCLI Reference Manual; the background checks were
 # read again in the 2022 guides (copies a reseller hosts). No storcli release notes were
-# read.
+# read. On Rocky Linux 9 the CLI is Dell's PERCCLI build for a Dell PERC (cli-path-rhel);
+# Dell's install article refuses automated reads, so that path is from the package itself.
 upstreams:
   - name: Broadcom StorCLI
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [rocky-9, ubuntu-24.04]
     roles: [raid_defaults, raid_metrics, raid_policy]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -92,6 +93,16 @@ upstreams:
         kind: path
         text: The storcli package installs the CLI as /opt/MegaRAID/storcli/storcli64.
         source: "observed: dpkg -l storcli (007.2507.0000.0000) and the RAID metrics it feeds, Ubuntu 24.04"
+        code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
+      - id: cli-path-rhel
+        kind: path
+        text: >-
+          On the RHEL family a Dell PERC is read with Dell's build of the CLI, PERCCLI: its
+          Linux tarball holds a noarch rpm that installs /opt/MegaRAID/perccli/perccli64 (its
+          postinstall removes the 32-bit perccli), whose commands and JSON answers are
+          storcli's; raid_storcli names it. The roles run the CLI only, so nothing else of
+          theirs differs by platform.
+        source: "observed: rpm -qpl and the scriptlets of perccli-007.2313.0000.0000-1.noarch.rpm from PERCCLI_7.2313.0_A14_Linux.tar.gz, and cluster_tools.raid_metrics collecting through it, Rocky Linux 9.7, 2026-12-21"
         code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
     own_settings:
       raid_cache_protection: a declaration of whether the controller has a cache protection module; it only steers deepops' alerts, and WB falls back by itself

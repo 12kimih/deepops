@@ -18,7 +18,10 @@ controller:
 
 Both refuse a host without `raid_storcli` (`roles/raid_defaults`, default
 `/opt/MegaRAID/storcli/storcli64`): no repository carries storcli, so the site pins
-Broadcom's package in `software_vendor_packages` (`playbooks/generic/software.yml`).
+Broadcom's package in `software_vendor_packages` (`playbooks/generic/software.yml`). A
+Dell PERC is read with Dell's build of it, PERCCLI, the same commands and answers: its
+Linux tarball holds the rpm (and a deb), which installs
+`/opt/MegaRAID/perccli/perccli64`, the host's `raid_storcli` then.
 storcli writes `storcli.log` where it runs; the tools run it in a throwaway directory.
 
 ## What it reports

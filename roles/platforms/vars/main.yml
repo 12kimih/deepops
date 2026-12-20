@@ -202,8 +202,6 @@ deepops_platforms:
       - nvidia_hpc_sdk
       - openmpi
       - prometheus-slurm-exporter
-      - raid_metrics
-      - raid_policy
       - rolling_updates
       - runai
       - shared_data_watch
