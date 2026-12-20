@@ -29,6 +29,7 @@ NOT_SHOWN = {
     ("cluster_tools_lib/files/cluster_tools/sq.py", "watch"): "the command's live footer, a terminal's clock",
     ("cluster_tools_lib/files/cluster_tools/host_drift.py", "<any>"): "a command's output for administrators",
     ("cluster_tools_lib/files/cluster_tools/units_kept.py", "<any>"): "a command's output for administrators",
+    ("cluster_tools_lib/files/cluster_tools/people_renumber.py", "_now"): "the record's state file, read by the playbook",
     ("cluster_tools_lib/files/cluster_tools/scratch_space.py", "<any>"):
         "the purge list's file and the command's output, read by tools and administrators",
     ("cluster_tools_lib/files/cluster_tools/slurm_backup.py", "<any>"): "a backup file's name",

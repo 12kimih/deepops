@@ -40,8 +40,8 @@ upstreams:
         source: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md
         code:
           - roles/podman/tasks/present.yml#Write the subordinate UID and GID ranges
-          - roles/podman/defaults/main.yml#podman_subid_base
-          - roles/podman/defaults/main.yml#podman_subid_count
+          - roles/people_defaults/defaults/main.yml#people_subid_base
+          - roles/people_defaults/defaults/main.yml#people_subid_count
           - roles/podman/templates/subid.j2
         verdict: conforms
       - id: system-migrate
@@ -160,7 +160,7 @@ upstreams:
         source: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md
         code:
           - roles/podman/tasks/present.yml#Write the subordinate UID and GID ranges
-          - roles/podman/defaults/main.yml#podman_subid_base
+          - roles/people_defaults/defaults/main.yml#people_subid_base
         verdict: conforms
       - id: storage-local
         text: '"podman does not support container storage over NFS": rootless_storage_path gives a local directory; $UID in it is the rootless user''s UID.'

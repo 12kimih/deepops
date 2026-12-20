@@ -913,10 +913,8 @@ hpcsdk_install_in_path: false
 # Docker images with `apptainer` or `singularity` (docs/container/apptainer.md).
 #slurm_enable_apptainer: false
 # Who gets a subordinate UID/GID range, computed from the roster UID so every node
-# agrees (start = base + (uid - 1000) * count). The base must exceed every roster UID.
+# agrees (people_subid_base and people_subid_count, in group_vars/all.yml).
 #podman_people: "{{ people }}"
-#podman_subid_base: 100000
-#podman_subid_count: 65536
 # Per-user image storage, on node-local disk (never NFS).
 #podman_storage_root: /var/lib/podman-storage
 # The package's daily `podman auto-update` as root: off, as no deploy made what it pulls.

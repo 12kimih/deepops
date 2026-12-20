@@ -21,6 +21,14 @@ people_default_shell: /bin/bash
 people_uid_min: 1000
 people_uid_max: 60000
 
+# Each person's subordinate UID and GID range (/etc/subuid, /etc/subgid: a rootless
+# container's IDs), computed from their roster UID so every host agrees without
+# coordination (people_subids: start = base + (uid - 1000) * count). The base must exceed
+# every roster UID; count 65536 covers the IDs any image uses. roles/podman writes the
+# ranges; playbooks/utilities/people-renumber.yml moves a host's own ranges onto them.
+people_subid_base: 100000
+people_subid_count: 65536
+
 # The roster's ladder of permissions: a user < an administrator (role
 # admin) < a deployer (role deployer, which requires admin: who runs the playbooks). Each
 # rule names who it leaves out in its own role's defaults, by role: no person is exempt

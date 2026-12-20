@@ -156,7 +156,7 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
 - **Subordinate IDs.** `/etc/subuid` and `/etc/subgid` are owned by the role and list
   one range per active person in `podman_people` (normally the people roster:
   `podman_people: "{{ people }}"`). A range is computed from the UID alone, starting
-  at `podman_subid_base + (uid - 1000) * podman_subid_count`, so every node writes
+  at `people_subid_base + (uid - 1000) * people_subid_count`, so every node writes
   the same files and nobody's range moves when the roster changes. The deploy fails
   if the base does not exceed every roster UID or a range would pass the 32-bit ID
   space. Entries added by hand or by `useradd` are removed on the next run.
@@ -261,7 +261,7 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   too. Job containers (enroot, podman) copy them the same way and cannot be restarted,
   so the resolver's address never changes (`roles/dns_resolver`).
 
-Changing `podman_subid_base` or `podman_subid_count` moves every range; users then
+Changing `people_subid_base` or `people_subid_count` moves every range; users then
 need `podman system migrate` (or `podman system reset -f`) on each node.
 
 ### Replacing docker-rootless

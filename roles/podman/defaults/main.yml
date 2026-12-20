@@ -61,11 +61,9 @@ podman_cdi_spec: "{{ nvidia_container_toolkit_cdi_spec }}"
 podman_cdi_spec_newest: 0.6.0
 
 # Roster-shaped mapping (login -> {uid, status}) of the people who get a range (default:
-# the roster), and the ranges' layout: start = base + (uid - 1000) * count. The base must exceed every
-# roster UID; count 65536 covers the IDs any image uses.
+# the roster); the ranges' layout is the roster's (people_subid_base, people_subid_count
+# in roles/people_defaults).
 podman_people: "{{ people }}"
-podman_subid_base: 100000
-podman_subid_count: 65536
 
 # Per-user image storage (rootless_storage_path, as <root>/<UID>) on node-local disk:
 # never NFS, where overlay does not work and small-file I/O is slow. Each user's

@@ -1,0 +1,140 @@
+---
+# Move hosts' own accounts onto the roster's numbers (cluster_tools.people_renumber). A
+# host whose accounts were made by hand gives a person another UID than the roster's
+# (and the other hosts'); roles/people never renumbers one (roles/local_accounts refuses),
+# so this is the one step that does. Each roster person's UID, their own group's GID
+# (people_gid) and their subordinate ID ranges (people_subid_base, people_subid_count)
+# become the roster's, and so does every file on the host's local filesystems that has
+# one of the old numbers. Nobody logs in and the people's processes end while it walks the
+# files (minutes to an hour, by how many there are): a maintenance window's work. The
+# session that runs it is spared; it ends after, and the play goes on in a new one (its
+# own account may have been renumbered). The hosts run at once, each its own walk.
+#
+#   ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts> --check
+#   ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts>
+#
+# The preview names every account, group and range that would move and what is refused
+# (a number another account holds). Then the people component finds each account as the
+# roster has it (deploy.py, or playbooks/generic/people.yml).
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Require hostlist
+      ansible.builtin.assert:
+        that: hostlist is defined
+        fail_msg: Name the hosts to renumber with -e hostlist=...
+        quiet: true
+      run_once: true
+  roles:
+    - role: people_defaults
+    - role: cluster_tools_lib
+  vars:
+    _people_renumber_command: /usr/local/sbin/people-renumber
+    _people_renumber_config: "{{ cluster_tools_lib_config_dir }}/people-renumber.json"
+    _people_renumber_record: "{{ deepops_state_dir }}/people-renumber"
+    _people_renumber_subids: "{{ people | people_subids(people_subid_base, people_subid_count) }}"
+    _people_renumber_cfg:
+      people: "{{ people | people_local_accounts }}"
+      subids: "{{ dict(_people_renumber_subids | map(attribute='name') | zip(_people_renumber_subids)) }}"
+      record: "{{ _people_renumber_record }}"
+  tasks:
+    - name: Install the renumbering command
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: command
+      vars:
+        cluster_tools_lib_command:
+          dest: "{{ _people_renumber_command }}"
+          module: cluster_tools.people_renumber
+
+    # The roster's numbers: root's to read.
+    - name: Write the roster's numbers for the command
+      ansible.builtin.copy:
+        dest: "{{ _people_renumber_config }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: "{{ _people_renumber_cfg | to_nice_json }}\n"
+        validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.people_renumber %s"
+
+    # From standard input, so a preview shows it before the file above is written.
+    - name: Work out what moves
+      ansible.builtin.command:
+        argv: ["{{ _people_renumber_command }}", plan, --config, "-"]
+        stdin: "{{ _people_renumber_cfg | to_json }}"
+      register: people_renumber_plan
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Show what moves
+      ansible.builtin.debug:
+        msg: "{{ people_renumber_plan.stdout | from_json }}"
+
+    - name: Refuse a move onto a number something else holds
+      ansible.builtin.assert:
+        that: (people_renumber_plan.stdout | from_json).refused | length == 0
+        fail_msg: "{{ (people_renumber_plan.stdout | from_json).refused | join('; ') }}"
+        quiet: true
+
+    # In a unit of its own, so a dropped connection cannot stop it halfway; --wait returns
+    # its exit status. The shell's PID: this session and its ancestors are spared.
+    - name: Renumber the accounts and their files
+      change_shell:
+        cmd: >-
+          exec systemd-run --wait --collect --quiet --unit=deepops-people-renumber
+          --property=TimeoutStartSec=infinity
+          {{ _people_renumber_command }} apply --config {{ _people_renumber_config }} --spare $$
+      register: people_renumber_apply
+      when: (_plan.accounts + _plan.groups + _plan.subuids + _plan.subgids) | length > 0
+      vars:
+        _plan: "{{ people_renumber_plan.stdout | from_json }}"
+
+    # This session's account may have a new number now: the next task logs in again.
+    - name: End this session
+      ansible.builtin.meta: reset_connection
+
+    - name: Read the record of the move
+      ansible.builtin.slurp:
+        src: "{{ _people_renumber_record }}/state.json"
+      register: people_renumber_state
+      when: people_renumber_apply is changed
+
+    - name: Show the files moved on each filesystem
+      ansible.builtin.debug:
+        msg: "{{ (people_renumber_state.content | b64decode | from_json).counts }}"
+      when: people_renumber_apply is changed
+
+    - name: Refuse a move that left files it could not renumber
+      ansible.builtin.assert:
+        that:
+          - _state.state == 'done'
+          - _state.counts | map(attribute='errors') | sum == 0
+        fail_msg: "Not every file was renumbered ({{ _people_renumber_record }}/state.json): {{ _state.counts | map(attribute='first_errors') | flatten }}"
+        quiet: true
+      vars:
+        _state: "{{ people_renumber_state.content | b64decode | from_json }}"
+      when: people_renumber_apply is changed
+
+    - name: Work out what is left to move
+      ansible.builtin.command:
+        argv: ["{{ _people_renumber_command }}", plan, --config, "-"]
+        stdin: "{{ _people_renumber_cfg | to_json }}"
+      register: people_renumber_left
+      changed_when: false
+      check_mode: false  # read-only
+      when: people_renumber_apply is changed
+
+    - name: Check every account, group and range has the roster's numbers
+      ansible.builtin.assert:
+        that: (_left.accounts + _left.groups + _left.subuids + _left.subgids) | length == 0
+        fail_msg: "Still not the roster's: {{ _left }}"
+        quiet: true
+      vars:
+        _left: "{{ people_renumber_left.stdout | from_json }}"
+      when: people_renumber_apply is changed
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

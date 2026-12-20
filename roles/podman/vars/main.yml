@@ -3,7 +3,7 @@
 # which roles/platforms refuses).
 _podman_packages: "{{ podman_packages[ansible_facts | platform(deepops_platforms)] | default([]) }}"
 # The users' subordinate ranges, computed from the roster alone.
-podman_subids: "{{ podman_people | people_subids(podman_subid_base, podman_subid_count) }}"
+podman_subids: "{{ podman_people | people_subids(people_subid_base, people_subid_count) }}"
 # Root's podman storage (storage.conf runroot, graphroot): podman's defaults, kept.
 _podman_runroot: /run/containers/storage
 _podman_graphroot: /var/lib/containers/storage

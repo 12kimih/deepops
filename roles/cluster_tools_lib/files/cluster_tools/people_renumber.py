@@ -1,0 +1,532 @@
+"""people_renumber: a host's own accounts moved onto the roster's numbers
+(playbooks/utilities/people-renumber.yml). A host whose accounts were made by hand gives
+the same person another UID than the roster's (and the other hosts'); roles/local_accounts
+refuses to renumber an account, so the move is this one step, with nobody logged in.
+
+    people-renumber plan  [--config PATH]               what would change; nothing changes
+    people-renumber apply [--config PATH] [--spare PID]
+
+For each roster person with an account here: their UID, the GID of their own group (the
+group of their login's name) and their subordinate ID ranges (/etc/subuid, /etc/subgid,
+lines they have already) become the roster's. apply, in this order:
+
+  1. refuses when a number wanted is held by an account, group or range that is not moved
+     (a service's, a person not in the roster's), or when an earlier apply stopped while it
+     walked the files (its record says walking: the files are then partly moved and a
+     second walk would move some twice; see the record)
+  2. /run/nologin: nobody but root logs in until the end (pam_nologin(8))
+  3. ends every process of an old UID or subordinate ID (TERM, then KILL), but those of
+     PID --spare and its ancestors (the session that runs apply) and its own
+  4. walks every local filesystem once (by device: a bind mount is the same files) and
+     gives each file, directory and link its new owner and group, read from its owner
+     before the walk (so a number one person leaves and another takes moves once); a file
+     of several links once; the set-user-ID and set-group-ID bits chown(2) clears put back;
+     POSIX ACL entries naming a moved number renumbered too (a file capability, which
+     chown also clears, is no person's file's: not kept)
+  5. writes /etc/passwd, /etc/group, /etc/subuid, /etc/subgid (each file replaced whole,
+     under lckpwdf(3), the copies before it kept in the record)
+  6. removes /run/nologin (also when a step failed: nobody, administrators included, could
+     log in otherwise)
+
+The session spared keeps running with its old UID: once apply returns, it ends (a new
+login has the new one). The record (CONFIG record, root's): state.json with the plan, the
+counts and walking or done.
+
+CONFIG (JSON, the playbook): people ({login: {uid, gid}}), subids ({login: {start,
+count}}), record (a directory); optional: workers (threads per filesystem, 16).
+Python 3.9 or newer, standard library only.
+"""
+
+import argparse
+import ctypes
+import datetime
+import errno
+import json
+import os
+import queue
+import shutil
+import signal
+import stat
+import struct
+import sys
+import threading
+import time
+
+from . import cleanup, config
+from .cli import run_main
+from .exits import CannotRun
+from .files import write_atomic
+
+PATH = "/etc/cluster-tools/people-renumber.json"
+CONFIG_KEYS = {"people": dict, "subids": dict, "record": str}
+CONFIG_OPTIONAL = {"workers": int}
+WORKERS = 16
+NOLOGIN = "/run/nologin"
+ETC = "/etc"
+DATABASES = ("passwd", "group", "subuid", "subgid")
+# Filesystems that keep owners on disk; the others (tmpfs, proc, a network one) are not
+# this host's files or are gone at the next boot.
+LOCAL_FSTYPES = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs"})
+ACL_ACCESS, ACL_DEFAULT = "system.posix_acl_access", "system.posix_acl_default"
+ACL_USER, ACL_GROUP = 0x02, 0x08
+
+
+def load_config(path):
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    for key, fields in (("people", ("uid", "gid")), ("subids", ("start", "count"))):
+        bad = [
+            k
+            for k, v in cfg[key].items()
+            if not isinstance(v, dict) or not all(isinstance(v.get(f), int) for f in fields)
+        ]
+        if bad:
+            raise config.ConfigError(f"{path}: {key}: each a {{{', '.join(fields)}}} of numbers: {bad}")
+    if not os.path.isabs(cfg["record"]):
+        raise config.ConfigError(f"{path}: record: an absolute path: {cfg['record']!r}")
+    return cfg
+
+
+def read_lines(etc=ETC):
+    """{database: [line, ...]} of the four files (a missing subuid or subgid: none)."""
+    out = {}
+    for name in DATABASES:
+        try:
+            with open(os.path.join(etc, name), encoding="utf-8") as f:
+                out[name] = f.read().splitlines()
+        except FileNotFoundError:
+            out[name] = []
+    return out
+
+
+def _fields(lines):
+    return [line.split(":") for line in lines if line and not line.startswith("#")]
+
+
+def plan(cfg, lines):
+    """{uids: {old: new}, gids: {old: new}, subuids: [[old_start, count, new_start]],
+    subgids: [...], accounts: [[login, old, new]], groups: [[name, old, new]], refused:
+    [why]} from CFG and LINES (read_lines). Numbers as the roster wants them; nothing that
+    already matches."""
+    people = cfg["people"]
+    passwd, group = _fields(lines["passwd"]), _fields(lines["group"])
+    uids, gids, accounts, groups, refused = {}, {}, [], [], []
+    for f in passwd:
+        want = people.get(f[0])
+        if want and int(f[2]) != int(want["uid"]):
+            uids[int(f[2])] = int(want["uid"])
+            accounts.append([f[0], int(f[2]), int(want["uid"])])
+    for f in group:
+        want = people.get(f[0])
+        if want and int(f[2]) != int(want["gid"]):
+            gids[int(f[2])] = int(want["gid"])
+            groups.append([f[0], int(f[2]), int(want["gid"])])
+    for f in passwd:
+        if int(f[2]) not in uids and int(f[2]) in uids.values():
+            refused.append(
+                f"UID {f[2]} is wanted by {_who(accounts, int(f[2]))} and held by {f[0]}, which is not moved"
+            )
+    for f in group:
+        if int(f[2]) not in gids and int(f[2]) in gids.values():
+            refused.append(
+                f"GID {f[2]} is wanted by {_who(groups, int(f[2]))} and held by group {f[0]}, which is not moved"
+            )
+    out = {"uids": uids, "gids": gids, "accounts": accounts, "groups": groups, "refused": refused}
+    for name, key in (("subuid", "subuids"), ("subgid", "subgids")):
+        out[key] = _ranges(name, _fields(lines[name]), cfg["subids"], refused)
+    return out
+
+
+def _who(moves, number):
+    return ", ".join(m[0] for m in moves if m[2] == number)
+
+
+def _ranges(name, fields, subids, refused):
+    moves, kept = [], []
+    for f in fields:
+        want = subids.get(f[0])
+        start, count = int(f[1]), int(f[2])
+        if not want:
+            kept.append((f[0], start, count))
+        elif (start, count) != (int(want["start"]), int(want["count"])):
+            if count > int(want["count"]):
+                refused.append(f"/etc/{name}: {f[0]} has {count} IDs, more than the {want['count']} wanted")
+            moves.append([start, count, int(want["start"])])
+    for owner, start, count in kept:
+        for old, n, new in moves:
+            if new < start + count and start < new + n:
+                refused.append(
+                    f"/etc/{name}: the range wanted from {new} overlaps {owner}'s, which is not moved"
+                )
+    return moves
+
+
+def mapper(ids, ranges):
+    """A function ID -> its new number, or None when it does not move."""
+    ranges = sorted(ranges)
+
+    def new(number):
+        if number in ids:
+            return ids[number]
+        for start, count, to in ranges:
+            if start <= number < start + count:
+                return to + number - start
+        return None
+
+    return new
+
+
+def rewritten(lines, moves):
+    """LINES (read_lines) with MOVES (plan) applied: the four files as they will be."""
+    uid, gid = mapper(moves["uids"], []), mapper(moves["gids"], [])
+    out = {}
+    for name in DATABASES:
+        out[name] = []
+        for line in lines[name]:
+            f = line.split(":")
+            if line and not line.startswith("#") and len(f) >= 3:
+                if name == "passwd":
+                    f[2] = str(_or(uid(int(f[2])), f[2]))
+                    f[3] = str(_or(gid(int(f[3])), f[3]))
+                elif name == "group":
+                    f[2] = str(_or(gid(int(f[2])), f[2]))
+                else:
+                    to = [m[2] for m in moves[name + "s"] if m[0] == int(f[1])]
+                    f[1] = str(to[0]) if to else f[1]
+            out[name].append(":".join(f))
+    return out
+
+
+def _or(value, default):
+    return default if value is None else value
+
+
+def filesystems(mountinfo="/proc/self/mountinfo"):
+    """[(device, path)] the local filesystems to walk, one path each: the mount of its root
+    (a bind mount of a directory in it shows the same files again)."""
+    by_device = {}
+    with open(mountinfo) as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            fields, fstype = left.split(), right.split()[0]
+            if fstype not in LOCAL_FSTYPES:
+                continue
+            device, root, path = fields[2], fields[3], _unescape(fields[4])
+            best = by_device.get(device)
+            if best is None or len(root) < len(best[0]):
+                by_device[device] = (root, path)
+    return sorted((device, path) for device, (root, path) in by_device.items())
+
+
+def _unescape(path):
+    return path.encode().decode("unicode_escape").encode("latin-1").decode("utf-8", "surrogateescape")
+
+
+def acl_renumbered(value, uid, gid):
+    """VALUE (an ACL extended attribute, version 2) with its named users and groups moved,
+    or None when none moves."""
+    if len(value) < 4 or (len(value) - 4) % 8:
+        return None
+    out, changed = bytearray(value[:4]), False
+    for at in range(4, len(value), 8):
+        tag, perm, number = struct.unpack_from("<HHI", value, at)
+        to = uid(number) if tag == ACL_USER else gid(number) if tag == ACL_GROUP else None
+        if to is not None:
+            number, changed = to, True
+        out += struct.pack("<HHI", tag, perm, number)
+    return bytes(out) if changed else None
+
+
+class Walk:
+    """One filesystem's files given their new owners: WORKERS threads take directories
+    from a queue. counts: seen, changed, errors (the first 20 kept)."""
+
+    def __init__(self, device, path, uid, gid, workers=WORKERS):
+        self.path, self.uid, self.gid, self.workers = path, uid, gid, workers
+        self.device = os.lstat(path).st_dev
+        self.todo = queue.Queue()
+        self.links, self.lock = set(), threading.Lock()
+        self.counts = {
+            "device": device,
+            "path": path,
+            "seen": 0,
+            "changed": 0,
+            "errors": 0,
+            "first_errors": [],
+        }
+
+    def run(self):
+        self.counts["seen"] += 1
+        self.counts["changed"] += self.fix(self.path, os.lstat(self.path))
+        self.todo.put(self.path)
+        threads = [threading.Thread(target=self.worker, daemon=True) for _ in range(self.workers)]
+        for t in threads:
+            t.start()
+        self.todo.join()
+        for _ in threads:
+            self.todo.put(None)
+        for t in threads:
+            t.join()
+        return self.counts
+
+    def worker(self):
+        while True:
+            directory = self.todo.get()
+            if directory is None:
+                self.todo.task_done()
+                return
+            try:
+                self.directory(directory)
+            except Exception as e:  # noqa: BLE001  a worker that died would leave the queue unfinished
+                self.error(directory, e)
+            finally:
+                self.todo.task_done()
+
+    def directory(self, directory):
+        seen = changed = 0
+        try:  # read without moving the directory's access time (cleanup.scandir)
+            with cleanup.scandir(directory) as found:
+                names = [e.name for e in found]
+        except OSError as e:
+            return self.error(directory, e)
+        for name in names:
+            path = os.path.join(directory, name)
+            try:
+                st = os.lstat(path)
+            except OSError as e:
+                self.error(path, e)
+                continue
+            if st.st_dev != self.device:  # another filesystem's mount point: its own walk
+                continue
+            seen += 1
+            try:
+                changed += self.fix(path, st)
+            except OSError as e:
+                self.error(path, e)
+            if stat.S_ISDIR(st.st_mode):
+                self.todo.put(path)
+        with self.lock:
+            self.counts["seen"] += seen
+            self.counts["changed"] += changed
+
+    def fix(self, path, st):
+        """1 when PATH got a new owner, group or ACL."""
+        if not stat.S_ISDIR(st.st_mode) and st.st_nlink > 1:
+            with self.lock:
+                if st.st_ino in self.links:  # one filesystem: the inode number is the file
+                    return 0
+                self.links.add(st.st_ino)
+        uid, gid = self.uid(st.st_uid), self.gid(st.st_gid)
+        acls = [] if stat.S_ISLNK(st.st_mode) else self.acls(path, stat.S_ISDIR(st.st_mode))
+        if uid is None and gid is None and not acls:
+            return 0
+        if uid is not None or gid is not None:
+            os.lchown(path, -1 if uid is None else uid, -1 if gid is None else gid)
+            if not stat.S_ISLNK(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
+                os.chmod(path, stat.S_IMODE(st.st_mode))
+        for name, value in acls:
+            os.setxattr(path, name, value, follow_symlinks=False)
+        return 1
+
+    def acls(self, path, directory):
+        out = []
+        for name in (ACL_ACCESS, ACL_DEFAULT) if directory else (ACL_ACCESS,):
+            try:
+                value = os.getxattr(path, name, follow_symlinks=False)
+            except OSError as e:
+                if e.errno in (errno.ENODATA, errno.ENOTSUP):
+                    continue
+                raise
+            new = acl_renumbered(value, self.uid, self.gid)
+            if new is not None:
+                out.append((name, new))
+        return out
+
+    def error(self, path, e):
+        if getattr(e, "errno", None) == errno.ENOENT:  # gone meanwhile (a root service's file)
+            return
+        with self.lock:
+            self.counts["errors"] += 1
+            if len(self.counts["first_errors"]) < 20:
+                self.counts["first_errors"].append(f"{path}: {getattr(e, 'strerror', None) or e!r}")
+
+
+def ancestors(pid, proc_root="/proc"):
+    """PID and every process above it."""
+    out = set()
+    while pid > 1 and pid not in out:
+        out.add(pid)
+        try:
+            with open(f"{proc_root}/{pid}/stat") as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return out
+
+
+def processes_of(uids, spared, proc_root="/proc"):
+    """PIDs whose real, effective, saved or filesystem UID UIDS(uid) says moves, but SPARED."""
+    out = []
+    for name in os.listdir(proc_root):
+        if not name.isdigit() or int(name) in spared:
+            continue
+        try:
+            with open(f"{proc_root}/{name}/status") as f:
+                for line in f:
+                    if line.startswith("Uid:"):
+                        if any(uids(int(u)) is not None for u in line.split()[1:]):
+                            out.append(int(name))
+                        break
+        except OSError:
+            continue
+    return out
+
+
+def end_processes(uids, spared, wait=10):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in processes_of(uids, spared):
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + wait
+        while processes_of(uids, spared) and time.monotonic() < deadline:
+            time.sleep(0.5)
+    left = processes_of(uids, spared)
+    if left:
+        raise CannotRun(f"processes of the old UIDs still run after KILL: {left[:20]}")
+
+
+def _libc():
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def write_databases(new, etc=ETC, lock=True):
+    """The four files as NEW says, each replaced whole (its mode kept), under lckpwdf."""
+    libc = _libc() if lock else None
+    if libc and libc.lckpwdf() != 0:
+        raise CannotRun(f"lckpwdf: {os.strerror(ctypes.get_errno())}")
+    try:
+        for name in DATABASES:
+            path = os.path.join(etc, name)
+            if not os.path.exists(path):
+                continue
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+            write_atomic(path, "\n".join(new[name]) + "\n", mode)
+    finally:
+        if libc:
+            libc.ulckpwdf()
+
+
+def _state(record):
+    try:
+        with open(os.path.join(record, "state.json")) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def _save(record, state):
+    write_atomic(
+        os.path.join(record, "state.json"), json.dumps(state, indent=1, sort_keys=True) + "\n", 0o600
+    )
+
+
+def show(moves, out):
+    print(
+        json.dumps(
+            {k: v for k, v in moves.items() if k in ("accounts", "groups", "subuids", "subgids", "refused")},
+            sort_keys=True,
+        ),
+        file=out,
+    )
+
+
+def apply(cfg, spare=None, out=sys.stdout, etc=ETC, walk=None):
+    record = cfg["record"]
+    os.makedirs(record, mode=0o700, exist_ok=True)
+    earlier = _state(record)
+    if earlier.get("state") == "walking":
+        raise CannotRun(
+            f"an earlier apply stopped while it walked the files (started {earlier.get('started')}): "
+            f"they are partly renumbered; see {record}/state.json before anything else"
+        )
+    lines = read_lines(etc)
+    moves = plan(cfg, lines)
+    show(moves, out)
+    if moves["refused"]:
+        raise CannotRun("; ".join(moves["refused"]))
+    if not (moves["accounts"] or moves["groups"] or moves["subuids"] or moves["subgids"]):
+        return {"changed": False}
+    uid = mapper(moves["uids"], moves["subuids"])
+    gid = mapper(moves["gids"], moves["subgids"])
+    state = {"state": "walking", "started": _now(), "plan": _json_plan(moves)}
+    with open(NOLOGIN, "w") as f:
+        f.write("Accounts are being renumbered; logins are back in a few minutes.\n")
+    try:
+        end_processes(uid, ancestors(spare or os.getpid()) | ancestors(os.getpid()))
+        for name in DATABASES:
+            src = os.path.join(etc, name)
+            if os.path.exists(src):
+                shutil.copy2(src, os.path.join(record, f"{name}.before"))
+        _save(record, state)
+        counts = (walk or walk_all)(uid, gid, cfg.get("workers", WORKERS), out)
+        write_databases(rewritten(lines, moves), etc)
+        state.update(state="done", ended=_now(), counts=counts)
+        _save(record, state)
+    finally:
+        try:
+            os.unlink(NOLOGIN)
+        except FileNotFoundError:
+            pass
+    print(json.dumps({"changed": True, "counts": counts}, sort_keys=True), file=out)
+    return {"changed": True, "counts": counts}
+
+
+def _now():
+    """This moment for the record (ISO 8601, with its offset)."""
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _json_plan(moves):
+    return {k: ({str(a): b for a, b in v.items()} if isinstance(v, dict) else v) for k, v in moves.items()}
+
+
+def walk_all(uid, gid, workers, out):
+    """Every local filesystem at once (each its own threads); counts per filesystem. A
+    line on OUT every minute while they run."""
+    walks = [Walk(device, path, uid, gid, workers) for device, path in filesystems()]
+    results, threads = {}, []
+    for w in walks:
+        t = threading.Thread(target=lambda w=w: results.__setitem__(w.path, w.run()), daemon=True)
+        t.start()
+        threads.append(t)
+    while any(t.is_alive() for t in threads):
+        for t in threads:
+            t.join(timeout=60 / len(threads))
+        print(
+            json.dumps({w.path: [w.counts["seen"], w.counts["changed"]] for w in walks}), file=out, flush=True
+        )
+    return [results[w.path] for w in walks]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="people-renumber", description="This host's accounts onto the roster's numbers."
+    )
+    ap.add_argument("action", choices=("plan", "apply"))
+    ap.add_argument("--config", default=PATH)
+    ap.add_argument("--spare", type=int, help="a process (with its ancestors) apply leaves running")
+    args = ap.parse_args(sys.argv[1:] if argv is None else argv)
+
+    def body():
+        cfg = load_config(args.config)
+        if args.action == "plan":
+            show(plan(cfg, read_lines()), sys.stdout)
+        else:
+            apply(cfg, args.spare)
+
+    return run_main("people-renumber", body)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

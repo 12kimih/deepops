@@ -25,6 +25,8 @@ retired_settings:
   has_gpus: nothing; the component map reads each host's GPUs from its own facts (hardware gpus on dcgm_exporter in roles/deploy_defaults/vars/main.yml, roles/facts gpus.fact), so the exporter runs, and Prometheus scrapes it, only where they are
   rsyslog_server_udp_port: nothing; the log server listens on TCP only (rsyslog_server_tcp_port), which every client forwards over, and rsyslog cannot tell a spoofed UDP sender
   raid_metrics_storcli: raid_storcli in roles/raid_defaults, the one storcli path roles/raid_metrics and roles/raid_policy share
+  podman_subid_base: people_subid_base in roles/people_defaults, the roster's layout of the subordinate ID ranges, which roles/podman writes and playbooks/utilities/people-renumber.yml moves a host's ranges onto
+  podman_subid_count: people_subid_count in roles/people_defaults, the width of each person's subordinate ID range
   slurm_usage_report_notice_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared
   slurm_usage_report_notify_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared
   slurm_usage_report_disk_repeat_days: nothing; a person is told once of each thing, a state again only after it cleared

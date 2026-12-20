@@ -432,6 +432,11 @@
 #people_roster: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/people.yml') | from_yaml | people_check }}"  # example
 #people: "{{ people_roster.people }}"  # example
 #people_attributes: "{{ people_roster.attributes }}"  # example
+# Each person's subordinate UID/GID range (/etc/subuid, /etc/subgid), computed from their
+# roster UID so every host agrees: start = base + (uid - 1000) * count. The base must
+# exceed every roster UID.
+#people_subid_base: 100000
+#people_subid_count: 65536
 # The roster's collaboration folders (roles/shared_space), one group each.
 #shared_projects: "{{ people_roster.projects | default({}) }}"  # example
 # The shared Hugging Face model cache (roles/model_cache_defaults,

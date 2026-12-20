@@ -1,0 +1,250 @@
+"""cluster_tools.people_renumber (playbooks/utilities/people-renumber.yml), run from the
+package as roles/cluster_tools_lib ships it. Nothing is chowned: the walk's system calls
+are recorded, on a tree of the test's own files."""
+
+import importlib
+import io
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+LIB = ROOT / "roles/cluster_tools_lib"
+SHARED = [p.replace("{{ role_path }}/../../", "") for p in
+          yaml.safe_load((LIB / "vars/main.yml").read_text())["_cluster_tools_lib_shared_modules"]]  # fmt: skip
+
+PACKAGE = Path(tempfile.mkdtemp())
+(PACKAGE / "cluster_tools").mkdir()
+for source in sorted((LIB / "files/cluster_tools").glob("*.py")) + [ROOT / p for p in SHARED]:
+    shutil.copy(source, PACKAGE / "cluster_tools" / source.name)
+for name in [m for m in sys.modules if m == "cluster_tools" or m.startswith("cluster_tools.")]:
+    del sys.modules[name]
+sys.path.insert(0, str(PACKAGE))
+pr = importlib.import_module("cluster_tools.people_renumber")
+sys.path.remove(str(PACKAGE))
+
+UID, GID = os.getuid(), os.getgid()
+
+# alice and bob swap numbers here (each wants the other's), carol keeps hers, svc is a
+# service account the roster does not name.
+LINES = {
+    "passwd": [
+        "root:x:0:0:root:/root:/bin/bash",
+        "alice:x:1001:1001::/home/alice:/bin/bash",
+        "bob:x:1002:1002::/home/bob:/bin/bash",
+        "carol:x:1003:1003::/home/carol:/bin/bash",
+        "svc:x:22078:22078::/local/svc:/usr/sbin/nologin",
+    ],
+    "group": [
+        "root:x:0:",
+        "alice:x:1001:",
+        "bob:x:1002:",
+        "carol:x:1003:",
+        "sudo:x:27:alice",
+        "svc:x:22078:",
+    ],
+    "subuid": ["alice:100000:65536", "bob:165536:65536", "root:1000000:65536"],
+    "subgid": ["alice:100000:65536", "bob:165536:65536", "root:1000000:65536"],
+}
+CFG = {
+    "people": {
+        "alice": {"uid": 1002, "gid": 1002},
+        "bob": {"uid": 1001, "gid": 1001},
+        "carol": {"uid": 1003, "gid": 1003},
+        "dave": {"uid": 1004, "gid": 1004},
+    },
+    "subids": {"alice": {"start": 165536, "count": 65536}, "bob": {"start": 100000, "count": 65536}},
+    "record": "/nonexistent",
+}
+
+
+def tearDownModule():
+    shutil.rmtree(PACKAGE)
+
+
+class Plan(unittest.TestCase):
+    def test_swapped_numbers_move_once_each(self):
+        moves = pr.plan(CFG, LINES)
+        self.assertEqual(moves["uids"], {1001: 1002, 1002: 1001})
+        self.assertEqual(moves["gids"], {1001: 1002, 1002: 1001})
+        self.assertEqual(moves["subuids"], [[100000, 65536, 165536], [165536, 65536, 100000]])
+        self.assertEqual(moves["refused"], [])
+
+    def test_matching_accounts_plan_nothing(self):
+        cfg = dict(CFG, people={"carol": {"uid": 1003, "gid": 1003}}, subids={})
+        moves = pr.plan(cfg, LINES)
+        self.assertEqual((moves["accounts"], moves["groups"], moves["subuids"]), ([], [], []))
+
+    def test_a_number_a_service_holds_is_refused(self):
+        cfg = dict(CFG, people={"carol": {"uid": 22078, "gid": 1003}}, subids={})
+        self.assertIn("held by svc", pr.plan(cfg, LINES)["refused"][0])
+        cfg = dict(CFG, people={"carol": {"uid": 1003, "gid": 27}}, subids={})
+        self.assertIn("held by group sudo", pr.plan(cfg, LINES)["refused"][0])
+
+    def test_a_range_over_one_not_moved_is_refused(self):
+        cfg = dict(CFG, subids={"alice": {"start": 1000000, "count": 65536}})
+        self.assertTrue(any("overlaps root's" in why for why in pr.plan(cfg, LINES)["refused"]))
+
+    def test_rewritten_files(self):
+        new = pr.rewritten(LINES, pr.plan(CFG, LINES))
+        self.assertIn("alice:x:1002:1002::/home/alice:/bin/bash", new["passwd"])
+        self.assertIn("bob:x:1001:1001::/home/bob:/bin/bash", new["passwd"])
+        self.assertIn("svc:x:22078:22078::/local/svc:/usr/sbin/nologin", new["passwd"])
+        self.assertIn("sudo:x:27:alice", new["group"])
+        self.assertEqual(new["subuid"], ["alice:165536:65536", "bob:100000:65536", "root:1000000:65536"])
+
+    def test_mapper_ranges(self):
+        new = pr.mapper({1001: 1002}, [[100000, 65536, 300000]])
+        self.assertEqual((new(1001), new(100005), new(165536), new(7)), (1002, 300005, None, None))
+
+
+class Acl(unittest.TestCase):
+    def test_named_entries_move(self):
+        acl = struct.pack("<I", 2) + b"".join(
+            struct.pack("<HHI", tag, 7, number)
+            for tag, number in ((0x01, 0xFFFFFFFF), (0x02, 1001), (0x08, 1002), (0x20, 0xFFFFFFFF))
+        )
+        new = pr.acl_renumbered(acl, pr.mapper({1001: 1002}, []), pr.mapper({1002: 1001}, []))
+        self.assertEqual(struct.unpack_from("<HHI", new, 12)[2], 1002)
+        self.assertEqual(struct.unpack_from("<HHI", new, 20)[2], 1001)
+        self.assertIsNone(pr.acl_renumbered(acl, pr.mapper({}, []), pr.mapper({}, [])))
+
+
+class Mounts(unittest.TestCase):
+    def test_one_path_per_device_local_only(self):
+        info = tempfile.NamedTemporaryFile("w", delete=False)
+        info.write(
+            "22 1 259:4 / / rw - ext4 /dev/a rw\n"
+            "30 22 259:1 / /media/ssd\\040one rw - xfs /dev/b rw\n"
+            "31 22 259:1 /sw /sw rw - xfs /dev/b rw\n"
+            "32 22 0:5 / /run rw - tmpfs tmpfs rw\n"
+            "33 22 0:50 / /mnt/nfs rw - nfs4 h:/x rw\n"
+        )
+        info.close()
+        self.addCleanup(os.unlink, info.name)
+        self.assertEqual(pr.filesystems(info.name), [("259:1", "/media/ssd one"), ("259:4", "/")])
+
+
+class Processes(unittest.TestCase):
+    def setUp(self):
+        self.proc = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.proc)
+        for pid, ppid, uid in ((10, 1, 1001), (11, 10, 1001), (12, 1, 1001), (13, 1, 120000), (14, 1, 1003)):
+            (self.proc / str(pid)).mkdir()
+            (self.proc / str(pid) / "stat").write_text(f"{pid} (x y) S {ppid} 0 0\n")
+            (self.proc / str(pid) / "status").write_text(f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+
+    def test_ancestors_spared_ranges_ended(self):
+        self.assertEqual(pr.ancestors(11, str(self.proc)), {10, 11})
+        moves = pr.mapper({1001: 1002}, [[100000, 65536, 300000]])
+        self.assertEqual(sorted(pr.processes_of(moves, {10, 11}, str(self.proc))), [12, 13])
+
+
+class Walking(unittest.TestCase):
+    """The walk on a tree of the test's own files, its owner moved to another number."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "d/e").mkdir(parents=True)
+        (self.tmp / "d/e/f").write_text("x")
+        os.link(self.tmp / "d/e/f", self.tmp / "d/g")
+        (self.tmp / "s").write_text("x")
+        os.chmod(self.tmp / "s", 0o4755)
+        os.symlink("d", self.tmp / "l")
+        self.calls = []
+        real = {n: getattr(pr.os, n) for n in ("lchown", "chmod", "setxattr")}
+        for name in real:
+            setattr(
+                pr.os,
+                name,
+                lambda *a, n=name, **k: self.calls.append((n, os.path.relpath(a[0], self.tmp)) + a[1:]),
+            )
+            self.addCleanup(setattr, pr.os, name, real[name])
+
+    def test_every_entry_once_bits_back(self):
+        uid = pr.mapper({UID: UID + 1}, [])
+        counts = pr.Walk("0:0", str(self.tmp), uid, pr.mapper({}, []), workers=3).run()
+        chowned = sorted(c[1] for c in self.calls if c[0] == "lchown")
+        self.assertEqual(len([p for p in chowned if p in ("d/e/f", "d/g")]), 1)
+        self.assertEqual(sorted(set(chowned) - {"d/e/f", "d/g"}), [".", "d", "d/e", "l", "s"])
+        self.assertIn(("chmod", "s", 0o4755), self.calls)
+        self.assertEqual((counts["seen"], counts["changed"], counts["errors"]), (7, 6, 0))
+
+    def test_nothing_to_move_touches_nothing(self):
+        pr.Walk("0:0", str(self.tmp), pr.mapper({}, []), pr.mapper({}, []), workers=2).run()
+        self.assertEqual(self.calls, [])
+
+
+class Apply(unittest.TestCase):
+    """apply's order and its refusals, on files of a temporary /etc; the walk and the
+    process ending stand in."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.etc = self.tmp / "etc"
+        self.etc.mkdir()
+        for name, lines in LINES.items():
+            (self.etc / name).write_text("\n".join(lines) + "\n")
+        self.cfg = dict(CFG, record=str(self.tmp / "record"))
+        for name, value in (("NOLOGIN", str(self.tmp / "nologin")), ("end_processes", lambda *a: None)):
+            self.addCleanup(setattr, pr, name, getattr(pr, name))
+            setattr(pr, name, value)
+        real = pr.write_databases
+        self.addCleanup(setattr, pr, "write_databases", real)
+        pr.write_databases = lambda new, etc: real(new, etc, lock=False)
+
+    def walk(self, uid, gid, workers, out):
+        self.assertTrue(os.path.exists(pr.NOLOGIN))
+        self.assertEqual(uid(1001), 1002)
+        return [{"path": "/", "seen": 1, "changed": 1}]
+
+    def test_apply_then_nothing_left(self):
+        result = pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+        self.assertTrue(result["changed"])
+        self.assertFalse(os.path.exists(pr.NOLOGIN))
+        self.assertIn("alice:x:1002:1002::/home/alice:/bin/bash", (self.etc / "passwd").read_text())
+        state = json.loads((self.tmp / "record/state.json").read_text())
+        self.assertEqual(state["state"], "done")
+        self.assertTrue((self.tmp / "record/passwd.before").exists())
+        again = pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+        self.assertEqual(again, {"changed": False})
+
+    def test_a_walk_cut_short_stops_the_next_apply(self):
+        def broken(*a):
+            raise OSError(5, "Input/output error")
+
+        with self.assertRaises(OSError):
+            pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=broken)
+        self.assertFalse(os.path.exists(pr.NOLOGIN))
+        self.assertIn("alice:x:1001:", (self.etc / "passwd").read_text())
+        with self.assertRaisesRegex(pr.CannotRun, "stopped while it walked"):
+            pr.apply(self.cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+
+    def test_refused_changes_nothing(self):
+        cfg = dict(self.cfg, people={"carol": {"uid": 22078, "gid": 1003}}, subids={})
+        with self.assertRaisesRegex(pr.CannotRun, "held by svc"):
+            pr.apply(cfg, out=io.StringIO(), etc=str(self.etc), walk=self.walk)
+        self.assertFalse(os.path.exists(pr.NOLOGIN))
+        self.assertEqual((self.etc / "passwd").read_text().splitlines(), LINES["passwd"])
+
+
+class Config(unittest.TestCase):
+    def test_bad_entries_refused(self):
+        path = Path(tempfile.mkdtemp()) / "c.json"
+        self.addCleanup(shutil.rmtree, path.parent)
+        path.write_text(json.dumps(dict(CFG, people={"a": {"uid": "1"}})))
+        with self.assertRaisesRegex(Exception, "people: each a"):
+            pr.load_config(str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

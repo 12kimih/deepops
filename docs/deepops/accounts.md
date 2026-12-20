@@ -180,8 +180,27 @@ local account or its group has another number than the roster's. The LDAP server
 the same: before it changes anything, `ldap_tree` compares each person's `uidNumber` and
 `gidNumber`, and their group's `gidNumber`, with what the directory holds, and refuses
 the whole run, naming each entry. Either way, make the roster say what the host or the
-directory has, or move the files to the new numbers by hand (`chown`, `chgrp`) and
-change the account first.
+directory has, or move the host onto the roster's numbers.
+
+Hosts whose accounts were made by hand, one by one, give the same person another UID on
+each: the roster can hold one number only. `playbooks/utilities/people-renumber.yml`
+moves each host's local accounts onto it, in a maintenance window:
+
+```sh
+ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts> --check
+ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts>
+```
+
+Each roster person's UID, their own group's GID and their subordinate ID ranges
+(`people_subid_base`, `people_subid_count`) become the roster's. So does every file on the
+host's local filesystems that has an old number, its POSIX ACL entries included, in one
+walk that reads each file's owner before moving it: a number one person leaves and another
+takes moves once. The preview names what moves, and refuses a number another account,
+group or range holds. While it walks, nobody logs in (`/run/nologin`) and the people's
+processes are ended, all but the session that runs it, which ends after. An apply cut short
+mid-walk leaves its record (`/var/lib/deepops/people-renumber/state.json`) and the next
+apply refuses to start: walking again would move some files twice. Then the people
+component finds every account as the roster has it.
 
 To draft a migrating site's roster from its live accounts, save `getent passwd` and
 `getent group` from the host that holds them, then:
