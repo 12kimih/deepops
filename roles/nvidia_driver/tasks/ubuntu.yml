@@ -75,10 +75,12 @@
          if nvidia_driver_install_method == 'ubuntu_repo' and nvidia_driver_package | length == 0
          else {'before': _installed if nvidia_driver_switch | default(false) | bool else [], 'after': []} }}
   vars:
+    # The component's own packages (vars/main.yml), so its X driver goes with its branch:
+    # left behind, its removal followed the libraries' and was refused as the
+    # component's own (2026-12-20).
     _installed: >-
       {{ nvidia_driver_existing_packages.stdout_lines | default([]) | dpkg_packages('installed')
-         | select('match', '(nvidia-|libnvidia-|linux-(modules|objects|signatures)-nvidia-)')
-         | reject('search', 'container') | list }}
+         | packages_matching(nvidia_driver_packages_owned) }}
 
 - name: Remove the other NVIDIA driver packages (Ubuntu)
   ansible.builtin.include_tasks: purge.yml

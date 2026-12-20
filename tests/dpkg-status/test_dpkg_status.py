@@ -166,11 +166,21 @@ class Readers(unittest.TestCase):
                 "nvidia_driver_existing_packages": self.lines(
                     "ii  libnvidia-compute-580-server:amd64 580\nii  nvidia-container-toolkit 1.17\n"
                     "rc  nvidia-dkms-570 570\nun  nvidia-prime \nii  linux-modules-nvidia-580-server-generic 6.8\nii  bash 5\n"
-                )
+                    "ii  xserver-xorg-video-nvidia-580-server 580\nii  nvidia-settings 510\n"
+                ),
+                # The component's own patterns (vars/main.yml): the X driver is the branch's.
+                "nvidia_driver_packages_owned": load(ROOT / "roles/nvidia_driver/vars/main.yml")[
+                    "_nvidia_driver_packages"
+                ]["Debian"],
             },
         )
         self.assertEqual(
-            got, ["libnvidia-compute-580-server:amd64", "linux-modules-nvidia-580-server-generic"]
+            got,
+            [
+                "libnvidia-compute-580-server:amd64",
+                "linux-modules-nvidia-580-server-generic",
+                "xserver-xorg-video-nvidia-580-server",
+            ],
         )
         purge = task("roles/os_updates/tasks/debian.yml", "Purge what the removed kernels left")
         got = render(
