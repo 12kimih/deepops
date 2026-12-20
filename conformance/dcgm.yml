@@ -45,6 +45,12 @@ upstreams:
         source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
         code: [roles/nvidia_dcgm/tasks/present.yml#Use the CUDA 12 build for GPUs older than Turing on a CUDA 13 driver]
         verdict: conforms
+      - id: mixed-generations-both-builds
+        kind: other
+        text: 'The guide names no host with GPUs of both kinds. On one (Volta and Turing, R580, DCGM 1:4.8.0-2), the diagnostics of the Turing GPUs load plugins/cuda13 and fail with only the CUDA 12 build ("Unable to change to the plugin dir .../plugins/cuda13/"), those of the Volta GPUs pass with it; datacenter-gpu-manager-4-cuda-all depends on -cuda11, -cuda12 and -cuda13 of one release, so the builds install side by side. Such a host gets the driver''s build and the CUDA 12 build.'
+        source: "observed: dcgm-diag -r 1 on a host of 4 Volta and 4 Turing GPUs, R580 (2026-12-20); apt-cache show datacenter-gpu-manager-4-cuda-all 1:4.8.0-2, Ubuntu 24.04"
+        code: [roles/nvidia_dcgm/tasks/present.yml#Use the CUDA 12 build for GPUs older than Turing on a CUDA 13 driver, roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_names]
+        verdict: conforms
       - id: recommends
         text: '"Install the runtime package for the selected CUDA major version and its recommended packages"; "Installing the recommended packages provides additional DCGM functionality which is not present in the DCGM opensource product" (the proprietary packages, the diagnostics among them).'
         source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html

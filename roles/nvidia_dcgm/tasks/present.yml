@@ -20,16 +20,21 @@
 # Before the first reboot into a new driver nvidia-smi does not answer; the PCI device
 # IDs (roles/facts gpus.fact) tell the generation then (plugins/filter/nvidia.py,
 # nvidia_pre_turing). Taking an unanswered query for "no old GPU" put the wrong build on
-# Pascal and Volta.
+# Pascal and Volta. Only old GPUs: the CUDA 12 build alone; old and new: both builds.
 - name: Use the CUDA 12 build for GPUs older than Turing on a CUDA 13 driver
   ansible.builtin.set_fact:
-    _dcgm_cuda_major: "12"
+    _dcgm_cuda_major: "{{ '12' if _all_old else dcgm_driver_cuda_major }}"
+    _dcgm_cuda_extra: "{{ [] if _all_old else ['12'] }}"
   vars:
-    _old_by_capability: "{{ dcgm_compute_caps.stdout_lines | map('float') | select('lt', 7.5) | list }}"
-    _old_by_id: "{{ ansible_facts.ansible_local.gpus.device_ids | nvidia_pre_turing }}"
+    _answered: "{{ dcgm_compute_caps.rc | default(1) == 0 }}"
+    _all: "{{ dcgm_compute_caps.stdout_lines if _answered else ansible_facts.ansible_local.gpus.device_ids | default([]) }}"
+    _old: >-
+      {{ dcgm_compute_caps.stdout_lines | map('float') | select('lt', 7.5) | list if _answered
+         else _all | nvidia_pre_turing }}
+    _all_old: "{{ _old | length == _all | length }}"
   when:
     - dcgm_driver_cuda_major | int >= 13
-    - (_old_by_capability if dcgm_compute_caps.rc | default(1) == 0 else _old_by_id) | length > 0
+    - _old | length > 0
 
 # Resolved here: host_baseline and component_record evaluate their arguments in their
 # own scope, where nvidia_versions (this role's dependency) supplies nothing. The record
@@ -70,7 +75,7 @@
     - name: Note whether the DCGM packages change
       ansible.builtin.set_fact:
         dcgm_replacing: >-
-          {{ dcgm_pkg_name not in ansible_facts.packages
+          {{ dcgm_pkg_names | reject('in', ansible_facts.packages) | list | length > 0
              or ansible_facts.packages | packages_matching(_dcgm_other_packages) | length > 0 }}
 
     # "Update the package registry cache" before the packages change: dnf's own `clean
@@ -112,7 +117,7 @@
 
     - name: Install the DCGM package for the driver's CUDA major
       repo_package:
-        name: "{{ dcgm_pkg_name }}"
+        name: "{{ dcgm_pkg_names }}"
         state: present
         # The recommended packages carry the functionality outside DCGM's open-source
         # part, the diagnostics among it: apt's --install-recommends, dnf's

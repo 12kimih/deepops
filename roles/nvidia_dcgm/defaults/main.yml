@@ -17,15 +17,22 @@ dcgm_state: present
 # One exception from the same guide: "On Maxwell, Pascal, and Volta systems using driver
 # version 580, set CUDA_VERSION=12", so a host whose GPUs are older than Turing (compute
 # capability below 7.5) on a CUDA 13 driver gets the CUDA 12 build (tasks/present.yml
-# reads the GPUs into _dcgm_cuda_major).
+# reads the GPUs into _dcgm_cuda_major). The guide names no host of both kinds: there
+# DCGM runs each GPU's diagnostics from the build of its own generation (the CUDA 12
+# plugins for the old ones, the CUDA 13 plugins for Turing and newer), so such a host
+# gets both, the driver's and the CUDA 12 build (_dcgm_cuda_extra), side by side as
+# NVIDIA's datacenter-gpu-manager-4-cuda-all installs them.
 # https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
 _dcgm_cuda_major: "{{ dcgm_driver_cuda_major }}"
+_dcgm_cuda_extra: []
 dcgm_pkg_name: "datacenter-gpu-manager-4-cuda{{ _dcgm_cuda_major }}"
+dcgm_pkg_names: "{{ [dcgm_pkg_name] + _dcgm_cuda_extra | map('regex_replace', '^', 'datacenter-gpu-manager-4-cuda') | list }}"
 # Removed first: the 3.x series and every DCGM 4 package built for another CUDA major
 # (-cuda12, -cuda12-cublas, -multinode-cuda12, ...; globs, resolved by host_baseline).
 dcgm_other_pkgs: >-
   {{ ['datacenter-gpu-manager', 'datacenter-gpu-manager-config']
-     + nvidia_cuda_min_driver_branch | list | map('string') | reject('equalto', _dcgm_cuda_major | string)
+     + nvidia_cuda_min_driver_branch | list | map('string')
+       | reject('in', [_dcgm_cuda_major | string] + _dcgm_cuda_extra | map('string') | list)
        | map('regex_replace', '^', 'datacenter-gpu-manager-4-*cuda') | map('regex_replace', '$', '*') | list }}
 
 # The CUDA repository that carries DCGM: roles/package_repos (tasks_from: cuda).
