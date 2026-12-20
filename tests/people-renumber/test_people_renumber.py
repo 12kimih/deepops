@@ -105,6 +105,27 @@ class Plan(unittest.TestCase):
         self.assertEqual((new(1001), new(100005), new(165536), new(7)), (1002, 300005, None, None))
 
 
+class OtherGroups(unittest.TestCase):
+    def test_a_shared_group_in_the_way_moves_too(self):
+        lines = dict(
+            LINES,
+            passwd=LINES["passwd"] + ["erin:x:1006:1006::/home/erin:/bin/bash"],
+            group=LINES["group"] + ["erin:x:1006:", "lab:x:1005:erin"],
+        )
+        cfg = dict(CFG, people=dict(CFG["people"], erin={"uid": 1005, "gid": 1005}))
+        refused = pr.plan(cfg, lines)["refused"]
+        self.assertTrue([r for r in refused if "held by group lab" in r])
+        moves = pr.plan(dict(cfg, groups={"lab": 50001}), lines)
+        self.assertEqual(moves["refused"], [])
+        self.assertIn(["lab", 1005, 50001], moves["groups"])
+        self.assertEqual((moves["gids"][1005], moves["gids"][1006]), (50001, 1005))
+
+    def test_one_gid_of_two_groups_is_refused(self):
+        lines = dict(LINES, group=LINES["group"] + ["twin:x:1001:"])
+        refused = pr.plan(CFG, lines)["refused"]
+        self.assertTrue([r for r in refused if "GID 1001 is held by several groups" in r], refused)
+
+
 class Acl(unittest.TestCase):
     def test_named_entries_move(self):
         acl = struct.pack("<I", 2) + b"".join(

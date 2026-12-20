@@ -38,7 +38,8 @@ counts and walking or done.
 
 CONFIG (JSON, the playbook): people ({login: {uid, gid}}), subids ({login: {start,
 count}}), record (a directory); optional: workers (threads per filesystem, 16), uid_dirs
-(absolute paths, {uid} in the last name).
+(absolute paths, {uid} in the last name), groups ({name: gid}: other local groups moved
+too, a shared group made by hand that holds a number the roster gives a person).
 Python 3.9 or newer, standard library only.
 """
 
@@ -64,7 +65,7 @@ from .files import write_atomic
 
 PATH = "/etc/cluster-tools/people-renumber.json"
 CONFIG_KEYS = {"people": dict, "subids": dict, "record": str}
-CONFIG_OPTIONAL = {"workers": int, "uid_dirs": list}
+CONFIG_OPTIONAL = {"workers": int, "uid_dirs": list, "groups": dict}
 WORKERS = 16
 NOLOGIN = "/run/nologin"
 ETC = "/etc"
@@ -89,6 +90,9 @@ def load_config(path):
             raise config.ConfigError(f"{path}: {key}: each a {{{', '.join(fields)}}} of numbers: {bad}")
     if not os.path.isabs(cfg["record"]):
         raise config.ConfigError(f"{path}: record: an absolute path: {cfg['record']!r}")
+    bad = sorted(k for k, v in cfg.get("groups", {}).items() if not isinstance(v, int) or k in cfg["people"])
+    if bad:
+        raise config.ConfigError(f"{path}: groups: a GID each, of groups no person's own: {bad}")
     bad = [
         d
         for d in cfg.get("uid_dirs", [])
@@ -128,16 +132,23 @@ def plan(cfg, lines):
         if want and int(f[2]) != int(want["uid"]):
             uids[int(f[2])] = int(want["uid"])
             accounts.append([f[0], int(f[2]), int(want["uid"])])
+    others = cfg.get("groups", {})
     for f in group:
-        want = people.get(f[0])
-        if want and int(f[2]) != int(want["gid"]):
-            gids[int(f[2])] = int(want["gid"])
-            groups.append([f[0], int(f[2]), int(want["gid"])])
+        want = int(people[f[0]]["gid"]) if f[0] in people else others.get(f[0])
+        if want is not None and int(f[2]) != int(want):
+            gids[int(f[2])] = int(want)
+            groups.append([f[0], int(f[2]), int(want)])
     for f in passwd:
         if int(f[2]) not in uids and int(f[2]) in uids.values():
             refused.append(
                 f"UID {f[2]} is wanted by {_who(accounts, int(f[2]))} and held by {f[0]}, which is not moved"
             )
+    holders = {}
+    for f in group:
+        holders.setdefault(int(f[2]), []).append(f[0])
+    for gid, names in sorted(holders.items()):
+        if gid in gids and len(names) > 1:  # a file's group is a number: whose, no one can tell
+            refused.append(f"GID {gid} is held by several groups ({', '.join(names)}); one moves")
     for f in group:
         if int(f[2]) not in gids and int(f[2]) in gids.values():
             refused.append(

@@ -14,6 +14,7 @@
 #
 #   ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts> --check
 #   ansible-playbook -K playbooks/utilities/people-renumber.yml -e hostlist=<hosts>
+#   -e '{"people_renumber_groups": {"<group>": <gid>}}'   a shared group in the way, moved too
 #
 # The preview names every account, group and range that would move and what is refused
 # (a number another account holds). Then the people component finds each account as the
@@ -40,7 +41,19 @@
     - role: podman_defaults  # podman_storage_root
     - role: cluster_tools_lib
   vars:
+    # Other local groups to move, name: GID, the same on every host: a shared group made
+    # by hand that holds a number the roster gives a person (the preview refuses it).
+    people_renumber_groups: {}
     _people_renumber_command: /usr/local/sbin/people-renumber
+    _people_renumber_plan:
+      - "{{ cluster_tools_lib_python }}"
+      - -I
+      - -c
+      - import sys; sys.path.insert(0, sys.argv[1]); from cluster_tools.people_renumber import main; sys.exit(main(sys.argv[2:]))
+      - "{{ cluster_tools_lib_dir }}"
+      - plan
+      - --config
+      - "-"
     _people_renumber_config: "{{ cluster_tools_lib_config_dir }}/people-renumber.json"
     _people_renumber_record: "{{ deepops_state_dir }}/people-renumber"
     _people_renumber_subids: "{{ people | people_subids(people_subid_base, people_subid_count) }}"
@@ -48,6 +61,7 @@
       people: "{{ people | people_local_accounts }}"
       subids: "{{ dict(_people_renumber_subids | map(attribute='name') | zip(_people_renumber_subids)) }}"
       record: "{{ _people_renumber_record }}"
+      groups: "{{ people_renumber_groups }}"
       # Each person's directories named by their UID: enroot's and Podman's.
       uid_dirs: >-
         {{ enroot_user_dirs | map('replace', '$(id -u)', '{uid}') | list
@@ -72,10 +86,11 @@
         content: "{{ _people_renumber_cfg | to_nice_json }}\n"
         validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.people_renumber %s"
 
-    # From standard input, so a preview shows it before the file above is written.
+    # From the live package and standard input, so a preview, which installs neither
+    # the command nor its config, shows it too.
     - name: Work out what moves
       ansible.builtin.command:
-        argv: ["{{ _people_renumber_command }}", plan, --config, "-"]
+        argv: "{{ _people_renumber_plan }}"
         stdin: "{{ _people_renumber_cfg | to_json }}"
       register: people_renumber_plan
       changed_when: false
@@ -112,12 +127,12 @@
       ansible.builtin.slurp:
         src: "{{ _people_renumber_record }}/state.json"
       register: people_renumber_state
-      when: people_renumber_apply is changed
+      when: people_renumber_apply is changed and not ansible_check_mode
 
     - name: Show the files moved on each filesystem
       ansible.builtin.debug:
         msg: "{{ (people_renumber_state.content | b64decode | from_json).counts }}"
-      when: people_renumber_apply is changed
+      when: people_renumber_apply is changed and not ansible_check_mode
 
     - name: Refuse a move that left files it could not renumber
       ansible.builtin.assert:
@@ -128,16 +143,16 @@
         quiet: true
       vars:
         _state: "{{ people_renumber_state.content | b64decode | from_json }}"
-      when: people_renumber_apply is changed
+      when: people_renumber_apply is changed and not ansible_check_mode
 
     - name: Work out what is left to move
       ansible.builtin.command:
-        argv: ["{{ _people_renumber_command }}", plan, --config, "-"]
+        argv: "{{ _people_renumber_plan }}"
         stdin: "{{ _people_renumber_cfg | to_json }}"
       register: people_renumber_left
       changed_when: false
       check_mode: false  # read-only
-      when: people_renumber_apply is changed
+      when: people_renumber_apply is changed and not ansible_check_mode
 
     - name: Check every account, group and range has the roster's numbers
       ansible.builtin.assert:
@@ -146,7 +161,7 @@
         quiet: true
       vars:
         _left: "{{ people_renumber_left.stdout | from_json }}"
-      when: people_renumber_apply is changed
+      when: people_renumber_apply is changed and not ansible_check_mode
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
