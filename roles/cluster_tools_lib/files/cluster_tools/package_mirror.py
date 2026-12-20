@@ -115,6 +115,19 @@ def reposync_argv(repo, dest, throttle, arches=()):
     return argv
 
 
+def createrepo_argv(dest):
+    """createrepo_c over DEST once reposync has fetched it. reposync's metadata is
+    upstream's (--download-metadata), which lists every version and architecture upstream
+    holds, while --newest-only and --arch fetched only some; reposync(8): "It might be
+    useful to update metadata using createrepo_c --update to remove the packages with
+    missing RPM files from metadata. Otherwise, DNF ends with an error due to the missing
+    files whenever it tries to download older packages." --update reuses the entry of
+    each package it holds unchanged, the additional metadata (updateinfo, comps, modules)
+    is kept (--keep-all-metadata, createrepo_c(8)'s default), and --retain-old-md 0 keeps
+    no file of the metadata it replaces."""
+    return ["createrepo_c", "-q", "--update", "--retain-old-md", "0", dest]
+
+
 def link_tree(src, dst):
     """DST as a copy of SRC: each package a hard link (the same file, no second space),
     the metadata (repodata) copied, since reposync may write it again in place."""
@@ -200,15 +213,23 @@ def sync(cfg, run=proc.run, today=None, now=time.time):
             dest = os.path.join(root, ".sync", repo["name"])
             os.makedirs(dest, mode=0o755, exist_ok=True)
             start = now()
-            argv = reposync_argv(repo, dest, cfg["throttle"], cfg.get("arches", []))
-            try:
-                code = run(argv, timeout=FETCH_TIMEOUT, check=False, input=b"").returncode
-            except proc.TimeoutExpired:
-                code = f"timeout after {FETCH_TIMEOUT} s"
+            # The metadata of this run alone: upstream's, then rewritten for what came.
+            shutil.rmtree(os.path.join(dest, METADATA), ignore_errors=True)
+            steps = (
+                ("reposync", reposync_argv(repo, dest, cfg["throttle"], cfg.get("arches", []))),
+                ("createrepo_c", createrepo_argv(dest)),
+            )
+            for step, argv in steps:
+                try:
+                    code = run(argv, timeout=FETCH_TIMEOUT, check=False, input=b"").returncode
+                except proc.TimeoutExpired:
+                    code = f"timeout after {FETCH_TIMEOUT} s"
+                if code != 0:
+                    break
             ok = code == 0 and os.path.isfile(os.path.join(dest, METADATA, "repomd.xml"))
             if not ok:
                 failed.append(repo["name"])
-                print(f"package-mirror: {repo['name']}: reposync failed ({code})", file=sys.stderr)
+                print(f"package-mirror: {repo['name']}: {step} failed ({code})", file=sys.stderr)
             values[prom.key("package_mirror_repo_synced", repo=repo["name"])] = int(ok)
             values[prom.key("package_mirror_repo_sync_seconds", repo=repo["name"])] = round(now() - start, 1)
             values[prom.key("package_mirror_repo_packages", repo=repo["name"])] = count_packages(dest)

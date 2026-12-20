@@ -55,6 +55,13 @@ the lowest CPU and disk priority and within `package_mirror_throttle` (dnf.conf(
   as OpenHPC's, would bring all three): the mirror host's architecture and noarch by
   default. A package of another that an earlier run fetched goes with `--delete`.
 
+Then `createrepo_c --update` makes the metadata list what was fetched: upstream's lists
+every version and architecture, and dnf fails on one whose file the mirror does not hold
+(reposync(8)). It reuses each unchanged package's entry, so it reads no package again
+(seconds for OpenHPC, under a minute for EPEL), and keeps the additional metadata
+(updateinfo, comps, modules). A repository whose reposync or createrepo_c fails publishes
+nothing.
+
 When every repository was fetched, the day's snapshot is published:
 
 ```

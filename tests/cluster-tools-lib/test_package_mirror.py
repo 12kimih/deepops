@@ -40,15 +40,23 @@ class Mirror(unittest.TestCase):
             "kept": str(self.dir / "kept.prom"),
         }
         self.version = "1.0"
-        self.fail = set()
+        self.failing = set()
+        self.fail_createrepo = set()
         self.calls = []
 
     def reposync(self, argv, **_kw):
-        """What dnf reposync leaves: one package of the current version, the metadata."""
+        """What dnf reposync leaves: one package of the current version, the metadata;
+        createrepo_c rewrites the metadata of what came."""
         self.calls.append(argv)
+        if argv[0] == "createrepo_c":
+            if argv[-1] in self.fail_createrepo:
+                return subprocess.CompletedProcess(argv, 1)
+            names = sorted(p.name for p in Path(argv[-1]).glob("*.rpm"))
+            (Path(argv[-1]) / "repodata/repomd.xml").write_text(" ".join(names))
+            return subprocess.CompletedProcess(argv, 0)
         name = next(a.split("=", 1)[1] for a in argv if a.startswith("--repo="))
         dest = Path(next(a.split("=", 1)[1] for a in argv if a.startswith("--download-path=")))
-        if name in self.fail:
+        if name in self.failing:
             return subprocess.CompletedProcess(argv, 1)
         for old in dest.glob("*.rpm"):
             old.unlink()
@@ -70,7 +78,7 @@ class Mirror(unittest.TestCase):
         self.assertEqual(self.sync("2026-12-02"), 0)
         self.assertEqual(sorted(p.name for p in self.snapshot("2026-12-01").glob("*.rpm")), ["tool-1.0.rpm"])
         self.assertEqual(sorted(p.name for p in self.snapshot("2026-12-02").glob("*.rpm")), ["tool-2.0.rpm"])
-        self.assertEqual((self.snapshot("2026-12-01") / "repodata/repomd.xml").read_text(), "1.0")
+        self.assertEqual((self.snapshot("2026-12-01") / "repodata/repomd.xml").read_text(), "tool-1.0.rpm")
         self.assertEqual(pm.latest(self.cfg["root"]), "2026-12-02")
         # A package is a link to the fetched file: no second copy.
         sync_file = Path(self.cfg["root"]) / ".sync/epel/tool-2.0.rpm"
@@ -85,7 +93,7 @@ class Mirror(unittest.TestCase):
 
     def test_a_failed_repository_publishes_nothing(self):
         self.sync("2026-12-01")
-        self.fail = {"ohpc"}
+        self.failing = {"ohpc"}
         self.version = "2.0"
         self.assertEqual(self.sync("2026-12-02"), 1)
         self.assertEqual(pm.snapshots(self.cfg["root"]), ["2026-12-01"])
@@ -94,6 +102,27 @@ class Mirror(unittest.TestCase):
         self.assertEqual(values[prom.key("package_mirror_repo_synced", repo="ohpc")], "0")
         self.assertEqual(values[prom.key("package_mirror_repo_synced", repo="epel")], "1")
         self.assertEqual(Path(self.cfg["kept"]).read_text(), Path(self.cfg["textfile"]).read_text())
+
+    def test_the_metadata_lists_what_was_fetched(self):
+        dest = str(Path(self.cfg["root"]) / ".sync/epel")
+        stale = Path(dest) / "repodata/old-primary.xml.gz"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("an earlier run's")
+        self.sync("2026-12-01")
+        steps = [a for a in self.calls if a[0] == "createrepo_c"]
+        self.assertEqual(steps[0], ["createrepo_c", "-q", "--update", "--retain-old-md", "0", dest])
+        self.assertLess(self.calls.index(steps[0]), len(self.calls))
+        self.assertEqual(self.calls[self.calls.index(steps[0]) - 1][1:4], ["-q", "-y", "reposync"])
+        self.assertEqual((self.snapshot("2026-12-01") / "repodata/repomd.xml").read_text(), "tool-1.0.rpm")
+        self.assertFalse(stale.exists(), "each run's metadata is its own")
+
+    def test_a_failed_createrepo_publishes_nothing(self):
+        self.fail_createrepo = {str(Path(self.cfg["root"]) / ".sync/ohpc")}
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(pm.sync(self.cfg, run=self.reposync, today="2026-12-01"), 1)
+        self.assertEqual(pm.snapshots(self.cfg["root"]), [])
+        self.assertIn("ohpc: createrepo_c failed (1)", err.getvalue())
 
     def test_a_day_run_twice_replaces_its_snapshot(self):
         self.sync("2026-12-01")

@@ -5,6 +5,8 @@ _package_mirror_config: "{{ cluster_tools_lib_config_dir }}/package-mirror.json"
 _package_mirror_name: package-mirror-sync  # the textfile <name>.prom and its kept copy (roles/textfile_keep)
 _package_mirror_textfile: "{{ node_exporter_prom_dir }}/{{ _package_mirror_name }}.prom"
 _package_mirror_units: [package-mirror.service, package-mirror.timer]
+# createrepo_c rewrites each fetched repository's metadata (cluster_tools.package_mirror).
+_package_mirror_packages: [createrepo_c]
 _package_mirror_cfg:
   root: "{{ package_mirror_root | regex_replace('/+$', '') }}"
   repos: "{{ package_mirror_repos }}"
@@ -18,6 +20,7 @@ _package_mirror_cfg:
 # its service before their files. The mirror's directory is data and stays.
 package_mirror_items: >-
   {{ ['unit:package-mirror.timer', 'unit:package-mirror.service']
+     + _package_mirror_packages | map('regex_replace', '^', 'package:') | list
      + _package_mirror_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _package_mirror_command, 'file:' ~ _package_mirror_config,
         'file:' ~ _package_mirror_textfile,

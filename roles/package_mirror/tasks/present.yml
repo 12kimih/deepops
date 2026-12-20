@@ -42,6 +42,12 @@
     name: dnf-plugins-core
     state: present
 
+- name: Install what rewrites the fetched metadata
+  repo_package:
+    use: dnf
+    name: "{{ _package_mirror_packages }}"
+    state: present
+
 - name: Create the mirror directory
   ansible.builtin.file:
     path: "{{ package_mirror_root }}"
