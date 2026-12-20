@@ -12,7 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 import scenario
-from cluster_tools import sq as sq_tool, vocab
+from cluster_tools import render, sq as sq_tool, vocab
 from common import run_tool
 
 TMP = tempfile.TemporaryDirectory()
@@ -485,6 +485,43 @@ class QueueTests(unittest.TestCase):
 
     def test_queue_values_complete(self):
         self.assertIn('--queue) COMPREPLY=($(compgen -W "$(printf', out("--completion", "bash"))
+
+
+class LiveGpuTests(unittest.TestCase):
+    """--view gpus with the monitoring stack's figures (cluster_tools.gpu_live): what each
+    GPU does now, and a free GPU a process outside Slurm uses is "outside"."""
+
+    LIVE = {
+        ("g1", 0): {"busy": 0.42, "memory": 2**30, "capacity": 48 * 2**30, "power": 210.4, "outside": []},
+        ("g1", 1): {"busy": 0.9, "memory": None, "capacity": None, "power": None,
+                    "outside": [{"user": "lee", "process": "vllm", "bytes": 3 * 2**30},
+                                {"user": "user1", "process": "python", "bytes": 2**30}]},
+    }  # fmt: skip
+
+    def build(self, live):
+        nodes = {"nodes": [_node("g1", ["gpu"], 32, gpus=2)]}
+        parts = {"partitions": [{"name": "gpu", "partition": {"state": ["UP"]}}]}
+        return sq_tool.build(nodes, parts, {"jobs": []}, sq_tool.Filters(), "user1", live=live)
+
+    def test_a_free_gpu_used_outside_slurm_says_so(self):
+        model = self.build(self.LIVE)
+        self.assertEqual({g["index"]: g["state"] for g in model["gpus"]}, {0: "free", 1: "outside"})
+        self.assertTrue(model["gpus"][1]["mine"], "the reader's own process outside Slurm")
+        model["live_read"] = True
+        text = sq_tool.show_gpus(render.Theme(color=False, cols=140), model)
+        self.assertIn("OUTSIDE SLURM", text)
+        self.assertRegex(text, r"g1 +0 +b200 +free .*42% +1G/48G +210W")
+        self.assertIn("lee vllm 3G, user1 python 1G", text)
+        self.assertIn("1 used outside Slurm", text)
+
+    def test_without_the_monitoring_stack_slurms_columns_alone(self):
+        model = self.build(None)
+        self.assertNotIn("live", model["gpus"][0])
+        model["live_read"] = None
+        self.assertNotIn("UTIL", sq_tool.show_gpus(render.Theme(color=False, cols=140), model))
+        model["live_read"] = "http://m:9090: timed out"
+        self.assertIn("no live figures: http://m:9090: timed out",
+                      sq_tool.show_gpus(render.Theme(color=False, cols=140), model))  # fmt: skip
 
 
 class FilterTests(unittest.TestCase):

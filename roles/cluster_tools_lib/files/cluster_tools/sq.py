@@ -16,6 +16,7 @@ import sys
 import time
 from fnmatch import fnmatchcase
 
+from . import gpu_live
 from . import qos as quota
 from . import render, site, slurm, vocab
 from . import cli
@@ -109,7 +110,8 @@ COMMAND = Command(
         Opt("-N", "--nodes", "--show-nodes", dest="view", action="store_const", const="nodes", brief=True,
             section="Layout", help="a flat node list, as in sinfo -N (--view nodes)"),
         Opt("-G", "--gpus", dest="view", action="store_const", const="gpus", brief=True, section="Layout",
-            help="each GPU of each node: its type, who holds it and for how long (--view gpus)"),
+            help="each GPU of each node: its type, who holds it and for how long, and from the "
+            "monitoring stack what it does now and who uses it outside Slurm (--view gpus)"),
         Opt("--gres", metavar="NAME", section="Layout",
             help="the generic resource to count (default: the one most nodes have)"),
         Opt("-i", "--interval", "--iterate", metavar="SEC", type=_interval, brief=True, section="Layout",
@@ -492,12 +494,18 @@ def build(
     assoc_data=None,
     groups=None,
     config=None,
+    live=None,
+    live_read=None,
 ):
     """The model of one snapshot: jobs, users, why jobs wait, and the resource pools.
     TITLE names the cluster row; Slurm's ClusterName otherwise. GROUPS, the reader's group
     names, leaves out the pools of partitions closed to them, as sinfo does; None lists
     every partition (sq -a, as sinfo -a). CONFIG, slurm.conf as Slurm holds it, says how
-    a pending job's CPUs will be counted."""
+    a pending job's CPUs will be counted. LIVE, what each GPU is doing now
+    (cluster_tools.gpu_live, {(node, index): figures}; None where it was not read), adds
+    those figures to each GPU, and a GPU Slurm leaves free that a process outside any
+    job uses is "outside". LIVE_READ says whether they were read (True), why not (a
+    line), or that the cluster has no monitoring stack (None)."""
     now = int(time.time() if now is None else now)  # whole seconds, as Slurm keeps time
     nodes, key = _read_nodes(nodes_data, gres)
     by_name = {n["name"]: n for n in nodes}
@@ -688,11 +696,16 @@ def build(
         for index, kind in enumerate(n["index_types"]):
             j = holder.get((n["name"], index))
             busy = bool(j) or index in n["index_used"]
+            now_ = (live or {}).get((n["name"], index)) or {**dict.fromkeys(gpu_live.FIGURES), "outside": []}
+            state = "used" if busy else ("off" if not n["open"] else "free")
+            if state == "free" and now_["outside"]:
+                state = "outside"
             gpus.append({
                 "node": n["name"], "index": index, "type": kind,
-                "state": "used" if busy else ("off" if not n["open"] else "free"), "node_class": n["class"],
+                "state": state, "node_class": n["class"],
                 "user": j["user"] if j else "", "job": j["label"] if j else "", "elapsed": j["elapsed"] if j else 0,
-                "mine": bool(j) and j["user"] == me,
+                "mine": bool(j) and j["user"] == me or any(p["user"] == me for p in now_["outside"]),
+                **({"live": now_} if live is not None else {}),
             })  # fmt: skip
 
     return {
@@ -704,7 +717,7 @@ def build(
         "why_details": details, "pools": pool_tree,
         "nodes": [node_row(n, "") for n in nodes], "node_filter": sel,
         "held_cpu": sum(j["alloc"]["cpu"] for j in held), "held_gres": sum(j["alloc"]["gres"] for j in held),
-        "mine": me,
+        "mine": me, "live_read": live_read,
     }  # fmt: skip
 
 
@@ -1109,36 +1122,67 @@ def show_why(t, model, detail=False):
     return grid(width).render("WHY", tally) + "\n"
 
 
-GPU_ROLE = {"free": "ok", "used": "sub", "off": "hot"}
+GPU_ROLE = {"free": "ok", "used": "sub", "off": "hot", "outside": "warn"}
+
+
+def _live_cells(live):
+    """The cells UTIL, MEM, POWER and OUTSIDE SLURM of one GPU's live figures."""
+    busy, mem, cap, power = (live[k] for k in gpu_live.FIGURES)
+    pct = round(100 * busy) if busy is not None else None
+    used = render.size(mem) if mem is not None else "-"
+    outside = ", ".join(
+        f"{p['user']} {p['process']} {render.size(p['bytes'])}".strip() for p in live["outside"]
+    )
+    return [
+        ("-" if pct is None else f"{pct}%", "faint" if not pct else ("ok" if pct >= 50 else "sub")),
+        (f"{used}/{render.size(cap)}" if cap else used, "sub"),
+        ("-" if power is None else f"{power:.0f}W", "muted"),
+        (outside, "warn" if outside else "text"),
+    ]
 
 
 def show_gpus(t, model, detail=False):
     """Each GPU of each node the filters leave: its index and type, whether it is free,
-    who holds it with which job and for how long (sq --view gpus)."""
+    who holds it with which job and for how long (sq --view gpus); where the monitoring
+    stack answers, what it does now (UTIL, MEM, POWER) and who runs on it outside any
+    Slurm job (OUTSIDE SLURM: user, command and memory)."""
     sel = model["node_filter"]
     by_node = {r["name"]: r for r in model["nodes"]}
     rows = [g for g in model["gpus"] if sel.node(by_node[g["node"]])]
     if not rows:
         return t.note([(f"No node here has a {model['gres']}.", "faint")]) + "\n"
     nodes = len({g["node"] for g in rows})
-    g = Grid(t, ["NODE", model["gres"].upper(), "TYPE", "STATE", "USER", "JOB", "TIME"],
-             align=["l", "r", "l", "l", "l", "l", "r"], maxw=[NAME_MAX])  # fmt: skip
+    live = model.get("live_read") is True
+    headers = ["NODE", model["gres"].upper(), "TYPE", "STATE", "USER", "JOB", "TIME"]
+    align = ["l", "r", "l", "l", "l", "l", "r"]
+    if live:
+        headers += ["UTIL", "MEM", "POWER", "OUTSIDE SLURM"]
+        align += ["r", "r", "r", "l"]
+    g = Grid(t, headers, align=align, maxw=[NAME_MAX], wrap=(len(headers) - 1,) if live else ())
     last = None
     for r in rows:
         if last is not None and r["node"] != last:
             g.rule()
         node = by_node[r["node"]]
         state = r["state"] if r["state"] != "off" else (node["state"] if detail else node["class"])
-        g.row([
+        cells = [
             (r["node"] if r["node"] != last else "", "node"), (str(r["index"]), "sub"), (r["type"] or "-", "sub"),
             (state, GPU_ROLE[r["state"]]),
             (r["user"] or ("?" if r["state"] == "used" else ""), t.c["node"] + t.bold if r["mine"] else "text"),
             (r["job"], "sub"), (render.duration(r["elapsed"]) if r["elapsed"] else "", "muted"),
-        ], gutter=(t.g["self"], "self") if r["mine"] else "")  # fmt: skip
+        ]  # fmt: skip
+        if live:
+            cells += _live_cells(r["live"])
+        g.row(cells, gutter=(t.g["self"], "self") if r["mine"] else "")
         last = r["node"]
     free = sum(1 for r in rows if r["state"] == "free")
+    outside = sum(1 for r in rows if r["state"] == "outside")
     tally = [(f"{nodes} node{'s' * (nodes != 1)}", "sub"), (f"{len(rows)} {model['gres']}s", "sub"),
              (f"{free} free", "ok" if free else "faint")]  # fmt: skip
+    if outside:
+        tally.append((f"{outside} used outside Slurm", "warn"))
+    if model.get("live_read") not in (True, None):
+        tally.append((f"no live figures: {model['live_read']}", "faint"))
     return g.render("RESOURCES", tally) + "\n"
 
 
@@ -1269,7 +1313,7 @@ def to_json(model, args):
     return {
         "cluster": model["cluster"], "gres": model["gres"],
         "jobs": model["jobs"], "users": model["users"], "gpu_types": model["gpu_types"], "teams": model["teams"],
-        "pending": model["why"], "gpus": model["gpus"],
+        "pending": model["why"], "gpus": model["gpus"], "live_read": model.get("live_read"),
         "resources": [{k: v for k, v in r.items() if k not in ("occupancy", "partitions")} for r in resources],
     }  # fmt: skip
 
@@ -1314,6 +1358,9 @@ def snapshot(args):
     me = cli.me()
     sel = Filters(me if args.me else "", args.user, args.partition, args.nodelist, args.states, args.jobs,
                   args.account, args.qos, args.name)  # fmt: skip
+    live, live_read = None, None
+    if args.json or (args.resources and args.view == "gpus"):
+        live, live_read = _live()
     return build(
         nodes,
         parts,
@@ -1326,7 +1373,22 @@ def snapshot(args):
         assoc_data=assoc,
         groups=reader_groups(args.all),
         config=config,
+        live=live,
+        live_read=live_read,
     )
+
+
+def _live():
+    """(what each GPU does now, True) from the monitoring stack (cluster_tools.gpu_live,
+    the site's prometheus_url); (None, why) where it does not answer, (None, None) where
+    the cluster has none: the GPU view goes without those columns, saying why."""
+    api = gpu_live.api_for(site.info().get("prometheus_url"))
+    if api is None:  # a cluster without monitoring: Slurm's columns alone, nothing to say
+        return None, None
+    try:
+        return gpu_live.read(api), True
+    except gpu_live.Error as e:
+        return None, str(e)
 
 
 def frame(theme, args):
