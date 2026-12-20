@@ -11,6 +11,7 @@
     rpm_query | release_package_kept(request)              -> true where the host has the release package
     policy | apt_policy_unsourced                          -> ["libssl1.0.0", ...] installed beyond every repository
     freed | packages_kept_by_pattern(protected)            -> ["linux-generic"] protected by a pattern, not one kernel's
+    names | packages_versioned                             -> ["linux-image-6.8.0-90-generic"] one kernel's or driver's
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -192,9 +193,19 @@ def packages_manual_plan(manual, auto, record, claimed, today, only=None, instal
     }
 
 
-# A package built for one kernel names its release: linux-image-6.8.0-90-generic,
-# linux-headers-6.8.0-90, linux-modules-nvidia-580-server-open-6.8.0-151-generic.
-_ONE_KERNEL = re.compile(r"-\d+\.\d+\.\d+-\d+(?:-|$)")
+# A package built for one kernel names its release (linux-image-6.8.0-90-generic,
+# linux-headers-6.8.0-90, linux-modules-nvidia-580-server-open-6.8.0-151-generic), one
+# for one NVIDIA driver release names that (nvidia-firmware-580-server-580.159.03).
+_VERSIONED = re.compile(
+    r"^linux-.+-\d+\.\d+\.\d+-\d+(?:-[a-z0-9.]+)*$|^nvidia-firmware-.+-\d+\.\d+(?:\.\d+)?$"
+)
+
+
+def packages_versioned(names):
+    """The names of NAMES (with or without an architecture) built for one kernel release or
+    one NVIDIA driver release: what apt's versioned-kernel rule keeps (the running kernel,
+    the newest, the one before) or lets go as a whole."""
+    return sorted({b for b in (re.sub(r":.*$", "", str(n)) for n in names or []) if _VERSIONED.match(b)})
 
 
 def packages_kept_by_pattern(freed, protected):
@@ -207,7 +218,8 @@ def packages_kept_by_pattern(freed, protected):
     them with their kernel."""
     pats = [str(p) for p in protected or []]
     names = {re.sub(r":.*$", "", str(n)) for n in freed or []}
-    return sorted(n for n in names if not _ONE_KERNEL.search(n) and any(fnmatchcase(n, p) for p in pats))
+    versioned = set(packages_versioned(names))
+    return sorted(n for n in names if n not in versioned and any(fnmatchcase(n, p) for p in pats))
 
 
 _POLICY_PACKAGE = re.compile(r"^(\S+):$")
@@ -261,4 +273,5 @@ class FilterModule:
             "release_package_kept": release_package_kept,
             "apt_policy_unsourced": apt_policy_unsourced,
             "packages_kept_by_pattern": packages_kept_by_pattern,
+            "packages_versioned": packages_versioned,
         }

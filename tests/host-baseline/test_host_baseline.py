@@ -221,6 +221,27 @@ class KeptByPattern(unittest.TestCase):
         )
 
 
+class VersionedPackages(unittest.TestCase):
+    """One kernel's or one driver release's packages: what apt keeps or lets go as a whole,
+    purged by os_updates once apt calls them unneeded (2026-12-20: a host kept four kernels)."""
+
+    def test_one_release_s_packages(self):
+        names = ["linux-image-6.8.0-106-generic", "linux-headers-6.8.0-106", "linux-tools-6.8.0-106:amd64",
+                 "linux-modules-nvidia-580-server-6.8.0-90-generic", "nvidia-firmware-580-server-580.159.03",
+                 "linux-generic", "linux-image-generic-hwe-24.04", "linux-libc-dev", "nvidia-firmware-580-server",
+                 "slirp4netns"]  # fmt: skip
+        self.assertEqual(_packages.packages_versioned(names), [
+            "linux-headers-6.8.0-106", "linux-image-6.8.0-106-generic",
+            "linux-modules-nvidia-580-server-6.8.0-90-generic", "linux-tools-6.8.0-106",
+            "nvidia-firmware-580-server-580.159.03"])  # fmt: skip
+
+    def test_os_updates_purges_only_those_apt_calls_unneeded(self):
+        tasks = (ROOT / "roles/os_updates/tasks/debian.yml").read_text()
+        self.assertIn("argv: [apt-get, -s, -q, autoremove]", tasks)
+        self.assertIn("regex_findall('(?m)^Remv (\\S+)') | packages_versioned", tasks)
+        self.assertIn("tasks_from: absent", tasks)
+
+
 class ManualPackages(unittest.TestCase):
     """tasks_from manual_packages: what nothing claims is marked automatic, a week later
     removed when nothing needs it; a run removes nothing it marked itself."""

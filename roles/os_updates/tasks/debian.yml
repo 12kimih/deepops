@@ -96,6 +96,32 @@
     group: root
     mode: "0644"
 
+# A package built for one kernel or one driver release (linux-image-6.8.0-106-generic,
+# its modules, headers and tools; nvidia-firmware-580-server-580.159.03) is left
+# installed after the newer one boots: apt keeps the running and the newest kernel and the one before
+# (its own versioned-kernel rule) and calls the rest unneeded, but only an autoremove
+# takes them, and the maintenance upgrade and unattended-upgrades run none for a kernel
+# apt held back (one host kept four kernels, 2026-12-20). The ones apt calls unneeded
+# are purged here, through tasks_from absent (its refusal of what the host needs);
+# plugins/filter/packages.py packages_versioned says which are one release's.
+- name: Read what apt calls unneeded
+  ansible.builtin.command:
+    argv: [apt-get, -s, -q, autoremove]
+  environment:
+    LC_ALL: C
+  register: os_updates_unneeded
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Purge the kernels and driver releases apt no longer needs
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: absent
+  vars:
+    host_baseline_absent_packages: >-
+      {{ os_updates_unneeded.stdout | regex_findall('(?m)^Remv (\S+)') | packages_versioned }}
+  when: host_baseline_absent_packages | length > 0
+
 # Unattended-upgrades and autoremove remove an old kernel without purging it: its
 # configuration and /lib/modules/<version> (modules.* files depmod wrote) stay with the
 # package in state rc, one set per kernel ever installed. Only kernel packages are
