@@ -11,7 +11,7 @@
 #cluster_tools_user_slice_limits: {IOReadBandwidthMax: "/dev/sda 256M"}  # example
 # What each login node keeps for its system over deepops' 8 CPUs (whole cores people's
 # sessions never run on), 32 GiB (memory its services keep when memory runs short; the
-# rest is the most everyone's sessions hold together) and 96 GiB of an ext4 root disk
+# rest is the most everyone's sessions hold together) and 128 GiB of an ext4 root disk
 # (space people's files together never take; the system's accounts write on):
 # cluster_tools_system_reserve_defaults, these key by key; 0 keeps none of that kind.
 #cluster_tools_system_reserve: {}

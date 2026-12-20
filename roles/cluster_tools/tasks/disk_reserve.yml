@@ -1,8 +1,8 @@
 ---
 # The root filesystem's space only the system writes (cluster_tools_system_reserve disk):
-# ext4's reserved blocks (tune2fs(8) -r), for root and the members of
-# cluster_tools_system_reserve_group (-g), every system account. People's files together
-# stop at the reserve; the system's services go on writing. With none asked, ext4's own
+# ext4's reserved blocks (tune2fs(8) -r), for root and the members of the group
+# system-reserve (-g, roles/system_accounts), every system account. People's files
+# together stop at the reserve; the system's services go on writing. With none asked, ext4's own
 # reserve comes back: mke2fs(8)'s 5%, root's alone.
 - name: Read the mounts as the kernel has them
   ansible.builtin.include_role:

@@ -166,7 +166,7 @@ cluster_tools_user_slice_role_limits: {}
 # alone may fill (2026-12-21: the system's accounts held 18-29 GiB of the standalone
 # servers' root disks, 168 GiB of a head node's). The site's cluster_tools_system_reserve goes over these key by key; 0
 # keeps none of that kind.
-cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 96G}
+cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 128G}
 cluster_tools_system_reserve: {}
 # Whether people's processes may swap where the system keeps its reserve: never, as Slurm's jobs get no swap (AllowedSwapSpace=0): a process at the limit
 # is killed at once rather than slowing the whole host on its swap disk.
