@@ -31,7 +31,7 @@ class RepoMirror(unittest.TestCase):
     def test_a_section_reads_the_mirror_and_back(self):
         there = mirror.apply(EPEL, {"epel": URL})
         section = there.split("[epel-debuginfo]")[0]
-        self.assertIn(f"baseurl={URL}\n", section)
+        self.assertIn(f"baseurl={URL}\nskip_if_unavailable=1\n", section)
         self.assertIn(
             "#deepops-mirror: metalink=https://mirrors.fedoraproject.org/metalink?repo=epel-$releasever",
             section,
@@ -55,11 +55,14 @@ class RepoMirror(unittest.TestCase):
         )
 
     def test_a_baseurl_of_its_own_is_kept_and_put_back(self):
-        ohpc = "[OpenHPC]\nbaseurl=http://repos.example/OpenHPC/3/EL_9\nexclude=slurm*\n"
+        ohpc = (
+            "[OpenHPC]\nbaseurl=http://repos.example/OpenHPC/3/EL_9\nskip_if_unavailable=0\nexclude=slurm*\n"
+        )
         there = mirror.apply(ohpc, {"OpenHPC": URL})
         self.assertEqual(
             there,
-            f"[OpenHPC]\n#deepops-mirror: baseurl=http://repos.example/OpenHPC/3/EL_9\nbaseurl={URL}\nexclude=slurm*\n",
+            "[OpenHPC]\n#deepops-mirror: baseurl=http://repos.example/OpenHPC/3/EL_9\n"
+            f"#deepops-mirror: skip_if_unavailable=0\nbaseurl={URL}\nskip_if_unavailable=1\nexclude=slurm*\n",
         )
         self.assertEqual(mirror.apply(there, {}), ohpc)
 

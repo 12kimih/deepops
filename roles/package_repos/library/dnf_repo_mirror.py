@@ -10,8 +10,10 @@ description:
     excludes, so every other option of a section (its excludes, its key) stays.
   - Each section of the files I(package) owns (rpm -ql) whose repository id is in
     I(read) reads that URL alone: each of its own baseurl, metalink and mirrorlist lines
-    is kept commented after the marker C(#deepops-mirror:), and one baseurl line is the
-    mirror's. Every repository the package defines is covered, also one no role names
+    is kept commented after the marker C(#deepops-mirror:), as is its own
+    skip_if_unavailable, and the mirror's baseurl line follows with skip_if_unavailable=1:
+    a host whose mount of the mirror is down still installs from its other repositories.
+    Every repository the package defines is covered, also one no role names
     (epel-release's epel-cisco-openh264 beside epel).
   - A section not in I(read) that the module changed before reads what it read before:
     its baseurl line goes and the marked lines come back. A section it never changed
@@ -38,7 +40,9 @@ from ansible.module_utils.basic import AnsibleModule
 
 MARK = "#deepops-mirror: "
 SECTION = re.compile(r"^\s*\[(?P<id>[^\]]+)\]\s*$")
-SOURCE = re.compile(r"^\s*(baseurl|metalink|mirrorlist)\s*=", re.I)
+# The lines a mirror replaces: where the repository is read from, and whether a host may go
+# on without it (the mirror's storage down, a host still installs from the rest).
+SOURCE = re.compile(r"^\s*(baseurl|metalink|mirrorlist|skip_if_unavailable)\s*=", re.I)
 
 
 def sections(lines):
@@ -64,7 +68,7 @@ def section_body(body, baseurl):
         else:
             body = [MARK + line if SOURCE.match(line) else line for line in body]
         last = max([i for i, line in enumerate(body) if line.startswith(MARK)], default=-1)
-        return body[: last + 1] + [f"baseurl={baseurl}"] + body[last + 1 :]
+        return body[: last + 1] + [f"baseurl={baseurl}", "skip_if_unavailable=1"] + body[last + 1 :]
     if marked:
         return [
             line[len(MARK) :] if line.startswith(MARK) else line for line in body if not SOURCE.match(line)

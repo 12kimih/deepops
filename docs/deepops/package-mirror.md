@@ -90,6 +90,13 @@ added; the edit is claimed (`package_mirror_read:<package>`), and a repository t
 `package_mirror_reads` reads its own source again. A node image reads it the same way:
 its build mounts the root read-only (`roles/warewulf`, `_warewulf_image_mounts`).
 
+A repository read from the mirror is `skip_if_unavailable`: a host whose mount of the
+storage is down (a parallel file system's client being repaired) still installs from its
+other repositories, the Rocky Linux ones among them, and an install from the mirror's
+says it finds no such package. The purge of unsourced packages reads with every
+repository required (`roles/host_baseline`), so a missing mirror stops it rather than
+making the mirror's packages look unsourced.
+
 With `latest`, every host reads the same snapshot until the next fetch, so the nightly
 updates of a day agree; a date holds them there until it is moved, the way
 `os_updates_rocky_minor` holds Rocky Linux to a vault tree.
