@@ -1,5 +1,6 @@
-"""roles/package_repos library/dnf_repo_mirror: a release package's .repo file reads the
-site's mirror in one section, every other line kept, and reads its own source again."""
+"""roles/package_repos library/dnf_repo_mirror: the .repo files a release package ships
+read the site's mirror in each section the site names, every other line kept, and read
+their own source again."""
 
 import sys
 import unittest
@@ -28,7 +29,7 @@ URL = "file:///sw/repos/latest/epel-9/"
 
 class RepoMirror(unittest.TestCase):
     def test_a_section_reads_the_mirror_and_back(self):
-        there = mirror.apply(EPEL, "epel", URL)
+        there = mirror.apply(EPEL, {"epel": URL})
         section = there.split("[epel-debuginfo]")[0]
         self.assertIn(f"baseurl={URL}\n", section)
         self.assertIn(
@@ -37,25 +38,30 @@ class RepoMirror(unittest.TestCase):
         )
         self.assertNotIn("\nmetalink=", section)
         self.assertIn("gpgcheck=1", section)
-        # Only that section: the next keeps its own source.
+        # Only the sections named: the next keeps its own source.
         self.assertIn("[epel-debuginfo]\nmetalink=", there)
-        self.assertEqual(mirror.apply(there, "epel", URL), there, "a rerun changes nothing")
-        moved = mirror.apply(there, "epel", "file:///sw/repos/snapshots/2026-12-21/epel-9/")
+        self.assertEqual(mirror.apply(there, {"epel": URL}), there, "a rerun changes nothing")
+        moved = mirror.apply(there, {"epel": "file:///sw/repos/snapshots/2026-12-21/epel-9/"})
         self.assertEqual(moved.count("baseurl=file://"), 1)
-        self.assertEqual(mirror.apply(there, "epel", ""), EPEL, "back to the file's own source")
-        self.assertEqual(mirror.apply(EPEL, "epel", ""), EPEL, "a section never changed stays")
+        self.assertEqual(mirror.apply(there, {}), EPEL, "back to the file's own source")
+        self.assertEqual(mirror.apply(EPEL, {}), EPEL, "a section never changed stays")
+
+    def test_every_section_of_the_file_is_judged(self):
+        both = EPEL + "\n[epel-cisco-openh264]\nmetalink=https://mirrors.example/openh264\n"
+        there = mirror.apply(both, {"epel": URL, "epel-cisco-openh264": "file:///sw/repos/latest/openh264/"})
+        self.assertEqual(there.count("#deepops-mirror: metalink="), 2)
+        self.assertEqual(
+            mirror.apply(there, {"epel": URL}).count("#deepops-mirror: "), 1, "one leaves, one stays"
+        )
 
     def test_a_baseurl_of_its_own_is_kept_and_put_back(self):
         ohpc = "[OpenHPC]\nbaseurl=http://repos.example/OpenHPC/3/EL_9\nexclude=slurm*\n"
-        there = mirror.apply(ohpc, "OpenHPC", URL)
+        there = mirror.apply(ohpc, {"OpenHPC": URL})
         self.assertEqual(
             there,
             f"[OpenHPC]\n#deepops-mirror: baseurl=http://repos.example/OpenHPC/3/EL_9\nbaseurl={URL}\nexclude=slurm*\n",
         )
-        self.assertEqual(mirror.apply(there, "OpenHPC", ""), ohpc)
-
-    def test_a_repository_no_file_defines_changes_nothing(self):
-        self.assertEqual(mirror.apply(EPEL, "crb", URL), EPEL)
+        self.assertEqual(mirror.apply(there, {}), ohpc)
 
 
 if __name__ == "__main__":

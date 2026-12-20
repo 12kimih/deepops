@@ -83,7 +83,8 @@ Each host reads the snapshot in place (`file://<root>/latest/<name>/`), from its
 of the storage (`package_mirror_read`, `roles/deploy_defaults`). A repository a
 role writes (`roles/package_repos`, tasks_from repo: Docker's, nginx's) names the mirror
 in its file. One a release package shipped (`epel-release`, `ohpc-release`) is edited in
-place, as its excludes are (`library/dnf_repo_mirror.py`): its baseurl, metalink and
+place, as its excludes are (`library/dnf_repo_mirror.py`), whichever of the package's
+`.repo` files defines it (`epel-cisco-openh264` too): its baseurl, metalink and
 mirrorlist lines stay, commented after `#deepops-mirror:`, and the mirror's baseurl is
 added; the edit is claimed (`package_mirror_read:<package>`), and a repository that leaves
 `package_mirror_reads` reads its own source again. A node image reads it the same way:

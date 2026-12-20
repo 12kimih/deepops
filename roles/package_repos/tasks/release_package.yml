@@ -156,13 +156,14 @@
 
 # A repository of the package that the site reads from its mirror (package_mirror_reads)
 # reads the snapshot in the package's own file, its other options kept (an exclude, the
-# key); one that left the map reads the file's source again. The edits are claimed, so
+# key); one that left the map reads the file's source again. Every repository the
+# package's files define is judged, also one no role names (epel-release's
+# epel-cisco-openh264 beside epel). The edits are claimed, so
 # the hand-change report knows them as deepops'.
 - name: Point the package's repositories at the site's mirror, or back
   dnf_repo_mirror:
-    repo: "{{ item }}"
-    baseurl: "{{ package_mirror_read[item] | default('') }}"
-  loop: "{{ package_repos_release.repos }}"
+    package: "{{ package_repos_release.name }}"
+    read: "{{ package_mirror_read }}"
   register: package_repos_release_mirror
   when: package_repos_release.state | default('present') == 'present'
 
@@ -172,9 +173,5 @@
     tasks_from: claim
   vars:
     component_record_name: "package_mirror_read:{{ package_repos_release.name }}"
-    component_record_items: >-
-      {{ package_repos_release_mirror.results | default([])
-         | selectattr('found', 'defined') | selectattr('found')
-         | selectattr('item', 'in', package_mirror_read)
-         | map(attribute='path') | unique | map('regex_replace', '^', 'edit:') | list }}
+    component_record_items: "{{ package_repos_release_mirror.paths | default([]) | map('regex_replace', '^', 'edit:') | list }}"
   when: package_repos_release.state | default('present') == 'present'
