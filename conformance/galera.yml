@@ -1,0 +1,68 @@
+---
+# MariaDB Galera Cluster (roles/galera): Ubuntu's galera-4 and MariaDB 10.11's wsrep, read
+# in MariaDB's own Galera Cluster documentation, with the SST scripts the packages install
+# (/usr/bin/wsrep_sst_common, wsrep_sst_mariabackup) read on the host.
+upstreams:
+  - name: MariaDB Galera Cluster
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04]
+    unaudited: [ubuntu-26.04, rocky-9, rocky-10]
+    unaudited_reason: Only Ubuntu 24.04's packages (galera-4, mariadb-server 10.11) were read; no site runs the role elsewhere yet.
+    roles: [galera]
+    release_notes: https://mariadb.com/docs/release-notes/community-server/10.11
+    documents:
+      - {url: "https://mariadb.com/kb/en/configuring-mariadb-galera-cluster/", title: "Configuring MariaDB Galera Cluster", read: 2026-12-21}
+      - {url: "https://mariadb.com/kb/en/securing-communications-in-galera-cluster/", title: "Securing Communications in Galera Cluster", read: 2026-12-21}
+      - {url: "https://mariadb.com/kb/en/mariabackup-sst-method/", title: "mariadb-backup SST Method", read: 2026-12-21}
+      - {url: "https://mariadb.com/kb/en/getting-started-with-mariadb-galera-cluster/", title: "Getting Started with MariaDB Galera Cluster", read: 2026-12-21}
+      - {url: "https://mariadb.com/kb/en/galera-cluster-recovery/", title: "Galera Cluster Recovery", read: 2026-12-21}
+    requirements:
+      - id: mandatory-options
+        text: 'The mandatory options: wsrep_provider, wsrep_cluster_address, binlog_format=ROW, wsrep_on=ON, default_storage_engine=InnoDB, innodb_doublewrite=1; innodb_autoinc_lock_mode=2 "should be used when BINLOG_FORMAT is set to ROW".'
+        source: https://mariadb.com/kb/en/configuring-mariadb-galera-cluster/
+        code: [roles/galera/tasks/main.yml#Write the cluster's settings]
+        verdict: conforms
+      - id: replication-tls
+        text: 'TLS for the replication traffic through the wsrep_provider_options socket.ssl_cert, socket.ssl_key and socket.ssl_ca (the server itself listens on the loopback alone, roles/slurm bind_address).'
+        source: https://mariadb.com/kb/en/securing-communications-in-galera-cluster/
+        code: [roles/galera/tasks/main.yml#Issue the host's certificate, roles/galera/tasks/main.yml#Write the cluster's settings]
+        verdict: conforms
+      - id: sst-tls
+        text: '"Enabling TLS for replication traffic ... does not encrypt SST traffic"; "set encrypt=3" in [sst] with tca, tcert and tkey.'
+        source: https://mariadb.com/kb/en/mariabackup-sst-method/
+        code: [roles/galera/tasks/main.yml#Write the cluster's settings]
+        verdict: conforms
+      - id: sst-user
+        text: 'The SST user needs RELOAD, PROCESS, LOCK TABLES, BINLOG MONITOR and REPLICA MONITOR; with unix_socket "the user account would have to have the same name as the operating system user account that is running the mysqld process", and the password of wsrep_sst_auth left empty.'
+        source: https://mariadb.com/kb/en/mariabackup-sst-method/
+        code: [roles/galera/tasks/main.yml#Write the cluster's settings]
+        verdict: conforms
+      - id: sst-packages
+        text: 'mariadb-backup on every node, and socat "needed to stream the backup from the donor node to the joiner node".'
+        source: https://mariadb.com/kb/en/mariabackup-sst-method/
+        code: [roles/galera/tasks/main.yml#Install Galera and what copies the database to a joining host]
+        verdict: conforms
+      - id: bootstrap
+        text: 'A new cluster starts on one node with galera_new_cluster; the others then start normally and join it.'
+        source: https://mariadb.com/kb/en/getting-started-with-mariadb-galera-cluster/
+        code: [roles/galera/tasks/main.yml#Start the cluster from the host that holds the database, roles/galera/tasks/main.yml#Join the cluster or take its new settings one host at a time]
+        verdict: conforms
+    assumptions:
+      - id: mysql-socket-account
+        kind: other
+        text: 'MariaDB 10.4 and later create mysql@localhost with ALL PRIVILEGES, identified via unix_socket: the SST account needs no creation.'
+        source: "observed: mariadb-server 1:10.11.14-0ubuntu0.24.04.1, SHOW GRANTS FOR 'mysql'@'localhost', 2026-12-21"
+        code: [roles/galera/templates/zz-deepops-galera.cnf.j2]
+      - id: sst-reads-server-tls
+        kind: maintainer-script
+        text: 'wsrep_sst_common takes [sst] tca, tcert and tkey; with none set it falls back to the server''s ssl-ca, ssl-cert and ssl-key.'
+        source: "observed: /usr/bin/wsrep_sst_common (mariadb-server 1:10.11.14-0ubuntu0.24.04.1), 2026-12-21"
+        code: [roles/galera/templates/zz-deepops-galera.cnf.j2]
+      - id: provider-path
+        kind: path
+        text: Ubuntu's galera-4 installs the provider at /usr/lib/galera/libgalera_smm.so.
+        source: "observed: galera-4 26.4.16-2build4, 2026-12-21"
+        code: [roles/galera/vars/main.yml#_galera_provider]
+    own_settings:
+      galera_keep_server: what the including role knows of a host leaving the cluster (its server still holds a database of its own), no upstream capability

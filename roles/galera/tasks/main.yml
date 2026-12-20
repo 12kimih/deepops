@@ -1,0 +1,198 @@
+---
+- name: Check the cluster's hosts
+  ansible.builtin.assert:
+    that:
+      - galera_name | length > 0
+      - galera_hosts | length >= 3
+      - inventory_hostname in galera_hosts
+    fail_msg: >-
+      A Galera cluster needs a name and three hosts or more, this one among them (two lose
+      their quorum together when either stops): galera_name {{ galera_name }},
+      galera_hosts {{ galera_hosts }}.
+    quiet: true
+
+- name: Install Galera and what copies the database to a joining host
+  repo_package:
+    name: "{{ _galera_packages[ansible_facts.os_family] }}"
+    state: present
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ _galera_tls_dir }}"
+    state: directory
+    owner: root
+    group: mysql
+    mode: "0750"
+
+# Each host proves itself to the others (clientAuth) as it serves them (serverAuth).
+- name: Issue the host's certificate
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: cert
+  vars:
+    internal_ca_name: "{{ _galera_ca_name }}"
+    internal_ca_host: "{{ _galera_ca_host }}"
+    internal_ca_cert_names: "{{ [inventory_hostname, _galera_address] | unique }}"
+    internal_ca_cert_extended_key_usage: [serverAuth, clientAuth]
+    internal_ca_cert_path: "{{ _galera_tls_dir }}/server.crt"
+    internal_ca_key_path: "{{ _galera_tls_dir }}/server.key"
+    internal_ca_key_group: mysql
+
+- name: Note whether the certificate changed
+  ansible.builtin.set_fact:
+    galera_cert_changed: "{{ internal_ca_cert_result is changed }}"
+
+- name: Trust the cluster's CA
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: trust
+  vars:
+    internal_ca_name: "{{ _galera_ca_name }}"
+    internal_ca_host: "{{ _galera_ca_host }}"
+    internal_ca_trust_path: "{{ _galera_tls_dir }}/ca.crt"
+
+- name: Give a joining host the time to copy the database
+  systemd_dropin:
+    path: "{{ _galera_dropin }}"
+    content: |
+      # Managed by DeepOps (roles/galera): a joining host copies the whole database before
+      # it reports started.
+      [Service]
+      TimeoutStartSec={{ galera_start_timeout }}
+
+- name: Read whether this server is in the cluster
+  ansible.builtin.command:
+    argv: [mariadb, -N, -B, -e, "SHOW GLOBAL STATUS LIKE 'wsrep_cluster_status'"]
+  register: galera_status
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; the decisions below need it
+
+- name: Look for the database that starts the cluster
+  ansible.builtin.stat:
+    path: "{{ _galera_datadir }}/{{ galera_database }}"
+  register: galera_data
+  when: galera_database | length > 0
+
+# A host that was in the cluster keeps its state there: safe_to_bootstrap 1 on the last to
+# leave after an orderly stop of them all (Resetting the Quorum, Find the Most Advanced Node).
+- name: Read the cluster state this host kept
+  ansible.builtin.slurp:
+    src: "{{ _galera_datadir }}/grastate.dat"
+  register: galera_grastate
+  failed_when: false
+
+- name: Write the cluster's settings
+  ansible.builtin.template:
+    src: zz-deepops-galera.cnf.j2
+    dest: "{{ galera_cnf }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: galera_cnf_written
+
+# The decision every host makes alike, from what each of them reported. With no host in a
+# running cluster: if they were one before, the last to leave an orderly stop starts it
+# again (after a crash every host waits for the others and takes up the last view itself,
+# pc.recovery: only a host that never comes back leaves that to a person, from the most
+# advanced, Resetting the Quorum); never one before, the one host holding the database,
+# or the first.
+- name: Work out how the cluster forms
+  ansible.builtin.set_fact:
+    galera_formed: "{{ _galera_members | length > 0 }}"
+    galera_seed: >-
+      {{ (_galera_safe | first) if _galera_been | length > 0 and _galera_safe | length == 1
+         else '' if _galera_been | length > 0
+         else (_galera_holders | first) if _galera_holders | length == 1
+         else '' if _galera_holders | length > 1
+         else galera_hosts | first }}
+    galera_in_cluster: "{{ galera_status.stdout | default('') is search('Primary') }}"
+  vars:
+    _galera_reported: "{{ galera_hosts | select('in', ansible_play_hosts) | map('extract', hostvars) | list }}"
+    _galera_members: >-
+      {{ _galera_reported | selectattr('galera_status.stdout', 'defined') | selectattr('galera_status.stdout', 'search', 'Primary')
+         | map(attribute='inventory_hostname') | list }}
+    _galera_been: >-
+      {{ _galera_reported | selectattr('galera_grastate.content', 'defined') | map(attribute='inventory_hostname') | list }}
+    _galera_safe: >-
+      {%- set out = [] -%}
+      {%- for h in _galera_reported if h.galera_grastate.content is defined
+          and h.galera_grastate.content | b64decode is search('(?m)^safe_to_bootstrap: *1') -%}
+      {%- set _ = out.append(h.inventory_hostname) -%}
+      {%- endfor -%}
+      {{ out }}
+    _galera_holders: >-
+      {{ _galera_reported | selectattr('galera_data.stat.exists', 'defined') | selectattr('galera_data.stat.exists')
+         | map(attribute='inventory_hostname') | list }}
+
+- name: Refuse to start a cluster without a host to start it from
+  ansible.builtin.assert:
+    that:
+      - galera_formed or _galera_missing | length == 0
+      - galera_formed or galera_seed | length > 0
+    fail_msg: >-
+      No host of {{ galera_name }} is in a running cluster, and
+      {{ 'the run lacks ' ~ (_galera_missing | join(', ')) ~ ': run on all of them'
+         if _galera_missing | length > 0 else
+         'no host is marked safe to start it from (safe_to_bootstrap: 1 in ' ~ _galera_datadir ~ '/grastate.dat): '
+         ~ 'find the most advanced one (mariadbd --wsrep-recover on each, the highest seqno), set it there and run again'
+         if _galera_been_any else
+         galera_database ~ ' is on several hosts: keep the one to start from, move the others aside' }}
+      (roles/galera).
+    quiet: true
+  vars:
+    _galera_missing: "{{ galera_hosts | difference(ansible_play_hosts) }}"
+    _galera_been_any: >-
+      {{ galera_hosts | select('in', ansible_play_hosts) | map('extract', hostvars)
+         | selectattr('galera_grastate.content', 'defined') | list | length > 0 }}
+
+- name: Start the cluster from the host that holds the database
+  when:
+    - not galera_formed | bool
+    - inventory_hostname == galera_seed
+  block:
+    - name: Stop the server that runs alone
+      systemd_unit:
+        name: mariadb
+        state: stopped
+
+    - name: Start the cluster here
+      change_command:
+        argv: [galera_new_cluster]
+
+# One at a time: each joining host copies the database from a running one.
+- name: Join the cluster or take its new settings one host at a time
+  systemd_unit:
+    name: mariadb
+    state: restarted
+    enabled: true
+  throttle: 1
+  when:
+    - inventory_hostname != galera_seed or galera_formed | bool
+    - not galera_in_cluster | bool or galera_cnf_written is changed or galera_cert_changed | bool
+
+- name: Wait until the server is in step with the cluster
+  ansible.builtin.command:
+    argv: [mariadb, -N, -B, -e, "SHOW GLOBAL STATUS LIKE 'wsrep_local_state_comment'"]
+  register: galera_state
+  until: "'Synced' in galera_state.stdout"
+  retries: 120
+  delay: 5
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Keep the server started at boot
+  systemd_unit:
+    name: mariadb
+    enabled: true
+
+- name: Record what the cluster's settings installed
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: galera
+    component_record_items: "{{ galera_items }}"
+  tags: [always]

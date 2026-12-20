@@ -6,8 +6,8 @@
     quiet: true
 
 # Without a destination there is nothing to back up to: nothing of it stays installed.
-# Each cluster's controller backs up its own state; the DbdHost (is_dbd_host,
-# roles/slurm_paths) the accounting database too (tasks/present.yml).
+# Each cluster's controller backs up its own state; each host holding the accounting
+# database (is_db_host, roles/slurm_paths) its copy too (tasks/present.yml).
 - name: "Make slurm_backup {{ _slurm_backup_effective }}"
   vars:
     _slurm_backup_effective: >-

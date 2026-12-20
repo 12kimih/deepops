@@ -17,12 +17,15 @@ service_ports:
   nginx_docker_cache: ["{{ nginx_docker_cache_port }}"]
   standalone_container_registry: ["{{ standalone_container_registry_port }}"]
 # The services of no component (deepops_managed_roles): sshd on every host, Slurm's
-# daemons on the hosts of the Slurm deploy. slapd keeps its package's ports, below 1024,
+# daemons on the hosts of the Slurm deploy, Galera's where the accounting database is
+# one of a cluster (roles/galera). slapd keeps its package's ports, below 1024,
 # which only root may bind anyway.
 service_ports_managed: >-
   {{ sshd_listen_ports
      + ([slurm_slurmctld_port, slurm_slurmd_port, slurm_slurmdbd_port]
-        if inventory_hostname in groups['slurm-cluster'] | default([]) else []) }}
+        if inventory_hostname in groups['slurm-cluster'] | default([]) else [])
+     + ([galera_port, galera_ist_port, galera_sst_port]
+        if inventory_hostname in groups['slurm-cluster'] | default([]) and slurm_db_galera | bool else []) }}
 # This host's reserved ports, as sorted numbers (0, a service turned off, is none).
 service_ports_reserved: >-
   {{ (service_ports | dict2items

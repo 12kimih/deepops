@@ -194,9 +194,6 @@ slurm_pmix_runtime_package:
 # Set only by playbooks/slurm-cluster/slurm-upgrade.yml: lets the role change the
 # installed Slurm version (or replace the source build), in the order the playbook runs it.
 slurm_upgrade: false
-# Seconds to wait for slurmdbd to listen after a start: the first start of a new major
-# release converts the accounting database first, which can take tens of minutes.
-slurm_dbd_wait_timeout: 3600
 # Where slurmd and sackd fetch the configuration (configless): the controllers, in
 # order (SlurmctldHost order in slurm.conf).
 slurm_conf_servers: >-

@@ -33,8 +33,11 @@
 - name: Apply the package change
   ansible.builtin.meta: flush_handlers
 
+# The DbdHost converts alone: a backup started beside it would find it silent while it
+# converts and take over, converting too. The backup starts after every controller
+# (playbooks/slurm-cluster/slurm-upgrade.yml).
 - name: Convert the accounting database
-  when: is_dbd_host
+  when: is_dbd_primary
   block:
     - name: Start slurmdbd
       systemd_unit:

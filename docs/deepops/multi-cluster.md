@@ -101,10 +101,26 @@ networks shared with others, and what the published rules say of jobs is off the
 Hosts that each run their own Slurm, under one roster and one accounting, are one
 inventory with a `slurm_cluster_name` per cluster (host_vars, or a group's vars): Slurm's
 [multi-cluster operation](https://slurm.schedmd.com/multi_cluster.html). Each cluster has
-its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all share the
-first controller's `slurmdbd` (`slurm_dbd_host`) and one MUNGE key, so `sacct -M`, `squeue
--M` and `sbatch -M` reach every cluster from any of them. A server that is a whole cluster
-is in `slurm-master`, `slurm-node` and `slurm-login` at once.
+its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all share one
+`slurmdbd` (`slurm_dbd_host`, the first controller in the failover order) and one MUNGE key,
+so `sacct -M`, `squeue -M` and `sbatch -M` reach every cluster from any of them. A server
+that is a whole cluster is in `slurm-master`, `slurm-node` and `slurm-login` at once.
+
+With three controllers or more in the `[failover]` group (`config.example/inventory`), each
+of them holds the accounting database, one MariaDB Galera cluster (`roles/galera`):
+every write is certified on all of them before it commits, so any can take over with
+nothing lost, and the database stays up while a majority does. The first runs `slurmdbd`
+(`DbdHost`), the second its backup (`DbdBackupHost`), which takes over when the first stops
+answering; every controller names both (`AccountingStorageHost`,
+`AccountingStorageBackupHost`). The first time, the host that holds the database starts the
+cluster and the others copy it. Each host backs up its own copy (`roles/slurm_backup`).
+With fewer, the first holds the database alone.
+
+After every host of the database stopped at once, the deploy starts it again from the last
+to leave when they stopped in order; after a crash the hosts take up their last view as
+they return (`pc.recovery`). When one of them never returns, the deploy refuses and says
+how to choose the host to start from (MariaDB's
+[Resetting the Quorum](https://mariadb.com/docs/galera-cluster/high-availability/resetting-the-quorum-cluster-bootstrap)).
 
 What a cluster has once runs on its primary controller, the first of its `slurm-master`
 hosts (the group `slurm-primary`, `playbooks/slurm-cluster/slurm-primary.yml`): its package

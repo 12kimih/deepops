@@ -125,17 +125,33 @@ is_compute: "{{ inventory_hostname in (groups['slurm-node'] | default([])) }}"
 # both (a standalone server, each its own Slurm cluster) is where people work, directly
 # and in jobs: no login node's limits there.
 is_login_node: "{{ inventory_hostname in (groups['slurm-login'] | default([])) and not is_compute }}"
-# The one host that runs slurmdbd and its MariaDB database: slurmdbd.conf DbdHost and
-# slurm.conf AccountingStorageHost, the first slurm-master in failover order (the
-# inventory's failover group). A cluster has one accounting
-# database; a second controller (slurm_enable_ha) runs slurmctld only. Everything that
-# belongs to the database (MariaDB, slurmdbd, sacctmgr, its backup, the units the
-# maintenance check expects) follows is_dbd_host, never is_controller.
-slurm_dbd_host: "{{ groups | primary('slurm-master') }}"
-# The accounting database on the DbdHost: slurmdbd.conf's StorageLoc, the database
-# user's grant (roles/slurm) and what roles/slurm_backup dumps and restores.
+# The hosts that hold the accounting database, in failover order: the slurm-masters of
+# the inventory's failover group when three or more (one MariaDB Galera cluster keeps the
+# database whole on each, roles/galera), else the first slurm-master alone. Every
+# cluster of the inventory shares it (Slurm's multi-cluster operation).
+slurm_db_hosts: >-
+  {{ (groups | failover_hosts('slurm-master')) if (groups | failover_hosts('slurm-master')) | length >= 3
+     else (groups | failover_hosts('slurm-master'))[:1] }}
+# slurmdbd runs on the first of them (slurmdbd.conf DbdHost, slurm.conf
+# AccountingStorageHost) and waits on the second to take over (DbdBackupHost,
+# AccountingStorageBackupHost: Slurm's accounting guide, Storage Backup Host, asks both of
+# the same database, which Galera makes theirs). A second controller (slurm_enable_ha)
+# runs slurmctld only. What belongs to the database (MariaDB, its settings, its backup)
+# follows is_db_host, what belongs to slurmdbd is_dbd_host, never is_controller.
+slurm_dbd_host: "{{ slurm_db_hosts | first | default('') }}"
+slurm_dbd_backup_host: "{{ slurm_db_hosts[1] | default('') }}"
+# The accounting database: slurmdbd.conf's StorageLoc, the database user's grant
+# (roles/slurm) and what roles/slurm_backup dumps and restores.
 slurm_accounting_database: slurm_acct_db
-is_dbd_host: "{{ inventory_hostname == slurm_dbd_host }}"
+is_db_host: "{{ inventory_hostname in slurm_db_hosts }}"
+is_dbd_host: "{{ inventory_hostname in [slurm_dbd_host, slurm_dbd_backup_host] }}"
+is_dbd_primary: "{{ inventory_hostname == slurm_dbd_host }}"
+# Seconds to wait for slurmdbd to listen after a start: the first start of a new major
+# release converts the accounting database first, which can take tens of minutes.
+slurm_dbd_wait_timeout: 3600
+# Whether this host's copy of the accounting database is one of a Galera cluster
+# (roles/galera): slurm_db_hosts are three or more, a quorum that outlives one of them.
+slurm_db_galera: "{{ is_db_host | bool and slurm_db_hosts | length >= 3 }}"
 # The host that writes its cluster's part of accounting (the cluster, its associations).
 is_cluster_primary: "{{ inventory_hostname == slurm_cluster_primary }}"
 

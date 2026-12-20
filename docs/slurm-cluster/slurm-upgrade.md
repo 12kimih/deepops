@@ -171,15 +171,18 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 2. Each cluster's primary controller (`slurm-primary`): builds and publishes the packages.
 3. Controllers: while one of them is behind `slurm_version`, stops every `slurmctld`
    (with HA, both at once: a backup controller left running would take over and keep
-   writing the shared StateSaveLocation), then `slurmdbd`, then a backup on the DbdHost
-   (`slurm-backup@backup.service`: the accounting database, StateSaveLocation and the
-   MUNGE key; `slurm_backup_destinations` must be set), taken with all of them stopped
+   writing the shared StateSaveLocation), then `slurmdbd`, then a backup on each cluster's
+   primary controller (`slurm-backup@backup.service`: the accounting database where it
+   holds a copy, StateSaveLocation and the MUNGE key; `slurm_backup_destinations` must be
+   set), taken with all of them stopped
    as upgrades.html prefers (a failed backup starts them again and stops the run). A
    rerun on controllers that already have the version (after a run that stopped past
    their install, or on a converged cluster) stops and backs up nothing: the role starts
    what is stopped, as any deploy does. Then, one controller at a time, it installs,
    starts `slurmdbd` on the DbdHost (the first start of a new major release converts the
-   database first; the role waits up to `slurm_dbd_wait_timeout`) and then `slurmctld`;
+   database first; the role waits up to `slurm_dbd_wait_timeout`) and then `slurmctld`
+   (a backup `slurmdbd`, `DbdBackupHost`, starts only after every controller, on the
+   converted database);
    checks `scontrol version` and `ping`, `sinfo`, `sacct`, the accounting cluster and,
    with the Lua plugin, a test-only submission through `job_submit.lua`. Running jobs
    keep running. A test-only submission only weighs nodes in service, so while every

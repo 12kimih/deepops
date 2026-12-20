@@ -1,7 +1,7 @@
 # Managed by roles/slurm_backup.
 [Unit]
 Description=Slurm controller backup: %i
-{% if is_dbd_host | bool %}
+{% if is_db_host | bool %}
 After=mariadb.service
 Wants=mariadb.service
 {% endif %}

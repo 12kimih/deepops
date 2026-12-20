@@ -1,0 +1,28 @@
+---
+# galera -- MariaDB Galera Cluster: the MariaDB servers of galera_hosts kept one
+# database, each write certified on all of them before it commits (synchronous
+# replication), so every host holds the whole of it and any can take over (MariaDB's
+# Galera Cluster documentation). The role whose database it is includes it on each of
+# those hosts, after it installed MariaDB:
+#
+#   - ansible.builtin.include_role:
+#       name: galera
+#     vars:
+#       galera_hosts: "{{ slurm_db_hosts }}"   # 3 or more: a quorum outlives one host
+#       galera_database: "{{ slurm_accounting_database }}"   # whose data starts it
+#
+# Replication and state transfers run over TLS from a CA of the cluster's own
+# (roles/internal_ca, on the first host), each host proving itself to the others
+# (wsrep_provider_options socket.ssl_*, [sst] encrypt=3). The first time, the host whose
+# data directory holds galera_database (the one database a standalone server held)
+# starts the cluster and the others join it with a full copy; with none, the first host.
+# A host that comes back after a stop joins with what it missed (IST); after every host
+# stopped at once, the last view is taken up again as they return (pc.recovery).
+# A host runs one MariaDB server, so one cluster (its name and ports: galera_defaults).
+galera_hosts: []
+galera_database: ""
+# How long a joining host may take to copy the database (systemd's start timeout).
+galera_start_timeout: 1h
+# Leaving the cluster (tasks_from: absent): whether the host's MariaDB still serves a
+# database of its own, restarted alone, or stops.
+galera_keep_server: true

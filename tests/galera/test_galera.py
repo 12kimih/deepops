@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""roles/galera: how the hosts decide, from what each reported, whether a cluster runs,
+which host starts one, and when they refuse; and the settings Galera requires."""
+
+import base64
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ansible_yaml import load, render, role_variables, same_name  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+TASKS = ROOT / "roles/galera/tasks/main.yml"
+HOSTS = ["h1", "h2", "h3"]
+
+
+def task(name):
+    return next(t for t in load(TASKS) if same_name(t.get("name"), name))
+
+
+def grastate(safe):
+    text = f"# GALERA saved state\nversion: 2.1\nseqno:   -1\nsafe_to_bootstrap: {safe}\n"
+    return {"content": base64.b64encode(text.encode()).decode()}
+
+
+def report(status="", holds=False, safe=None):
+    """What one host reported: its wsrep status, whether it holds the database, its
+    grastate.dat (None: never in a cluster)."""
+    return {
+        "galera_status": {"stdout": f"wsrep_cluster_status\t{status}" if status else ""},
+        "galera_data": {"stat": {"exists": holds}},
+        "galera_grastate": grastate(safe) if safe is not None else {"failed": True},
+    }
+
+
+def decide(host, reports, play=HOSTS):
+    hostvars = {h: {"inventory_hostname": h, **r} for h, r in reports.items()}
+    v = {
+        **role_variables("galera"),
+        "galera_name": "db",
+        "galera_hosts": HOSTS,
+        "galera_database": "acct",
+        "ansible_play_hosts": play,
+        "inventory_hostname": host,
+        "hostvars": hostvars,
+        **hostvars[host],
+        "ansible_facts": {"os_family": "Debian"},
+    }
+    t = task("Work out how the cluster forms")
+    v.update(t["vars"])
+    facts = {k: render(e, v) for k, e in t["set_fact"].items()}
+    v.update(facts)
+    refuse = task("Refuse to start a cluster without a host to start it from")
+    v.update(refuse["vars"])
+    held = all(render("{{ " + c + " }}", v) for c in refuse["assert"]["that"])
+    return facts, held
+
+
+class Decision(unittest.TestCase):
+    def test_a_running_cluster_is_joined(self):
+        reports = {"h1": report("Primary", safe=0), "h2": report(), "h3": report("Primary", safe=0)}
+        facts, held = decide("h2", reports)
+        self.assertTrue(facts["galera_formed"])
+        self.assertFalse(facts["galera_in_cluster"])
+        self.assertTrue(held)
+        self.assertTrue(decide("h1", reports)[0]["galera_in_cluster"])
+
+    def test_the_host_holding_the_database_starts_a_new_cluster(self):
+        reports = {"h1": report(), "h2": report(holds=True), "h3": report()}
+        facts, held = decide("h1", reports)
+        self.assertFalse(facts["galera_formed"])
+        self.assertEqual(facts["galera_seed"], "h2")
+        self.assertTrue(held)
+
+    def test_with_no_database_anywhere_the_first_starts(self):
+        facts, held = decide("h3", {h: report() for h in HOSTS})
+        self.assertEqual(facts["galera_seed"], "h1")
+        self.assertTrue(held)
+
+    def test_two_holders_are_refused(self):
+        reports = {"h1": report(holds=True), "h2": report(holds=True), "h3": report()}
+        facts, held = decide("h1", reports)
+        self.assertEqual(facts["galera_seed"], "")
+        self.assertFalse(held)
+
+    def test_after_an_orderly_stop_the_last_to_leave_starts(self):
+        reports = {
+            "h1": report(holds=True, safe=0),
+            "h2": report(holds=True, safe=0),
+            "h3": report(holds=True, safe=1),
+        }
+        facts, held = decide("h1", reports)
+        self.assertEqual(facts["galera_seed"], "h3")
+        self.assertTrue(held)
+
+    def test_after_a_crash_a_person_chooses(self):
+        reports = {h: report(holds=True, safe=0) for h in HOSTS}
+        facts, held = decide("h1", reports)
+        self.assertEqual(facts["galera_seed"], "")
+        self.assertFalse(held)
+
+    def test_a_new_cluster_needs_every_host_in_the_run(self):
+        reports = {"h1": report(holds=True), "h2": report()}
+        _facts, held = decide("h1", reports, play=["h1", "h2"])
+        self.assertFalse(held)
+
+
+class Settings(unittest.TestCase):
+    def test_the_mandatory_options_are_set(self):
+        text = (ROOT / "roles/galera/templates/zz-deepops-galera.cnf.j2").read_text()
+        for line in (
+            "wsrep_on = ON",
+            "binlog_format = ROW",
+            "default_storage_engine = InnoDB",
+            "innodb_autoinc_lock_mode = 2",
+            "innodb_doublewrite = 1",
+            "encrypt = 3",
+            "wsrep_sst_method = mariabackup",
+        ):
+            self.assertIn(line, text)
+        for option in ("socket.ssl_cert=", "socket.ssl_key=", "socket.ssl_ca=", "pc.recovery=TRUE"):
+            self.assertIn(option, text)
+
+    def test_hosts_restart_one_at_a_time(self):
+        self.assertEqual(task("Join the cluster or take its new settings one host at a time")["throttle"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

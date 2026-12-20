@@ -1,0 +1,41 @@
+---
+# A host no longer one of a cluster's (fewer than three hosts, or this one left them): its
+# MariaDB runs alone again on the data it holds, or, where it holds no database of the
+# role's any more, stops; the data stays for the operator (roles/slurm controller.yml).
+- name: Look for the cluster's settings
+  ansible.builtin.stat:
+    path: "{{ galera_cnf }}"
+  register: galera_was
+  tags: [always]  # the record step below reads it under any --tags
+
+- name: Remove the cluster's settings
+  when: galera_was.stat.exists
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ galera_items | reject('eq', 'file:' ~ _galera_dropin) | map('regex_replace', '^file:', '') | list }}"
+  register: galera_removed
+
+- name: Remove the start timeout
+  systemd_dropin:
+    path: "{{ _galera_dropin }}"
+    state: absent
+
+- name: Run MariaDB alone on what it holds
+  systemd_unit:
+    name: mariadb
+    state: "{{ 'restarted' if galera_keep_server | bool else 'stopped' }}"
+    enabled: "{{ galera_keep_server | bool }}"
+  when: galera_removed is changed
+
+- name: Record that the cluster's settings are gone
+  when: galera_was.stat.exists
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: galera
+    component_record_items: []
+  tags: [always]

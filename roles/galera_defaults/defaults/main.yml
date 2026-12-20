@@ -1,0 +1,16 @@
+---
+# galera_defaults -- what roles/galera and the roles around it (the reserved ports,
+# roles/service_ports_defaults) read of the hosts' Galera cluster. A host runs one
+# MariaDB server, so it is one cluster's at most: every database its server keeps is
+# in it.
+galera_name: deepops
+# The ports Galera listens on (MariaDB's Galera Cluster documentation, Network Ports):
+# replication, incremental state transfer (IST), state snapshot transfer (SST).
+galera_port: 4567
+galera_ist_port: 4568
+galera_sst_port: 4444
+# The cluster's settings in the server's configuration: a host that has them is one of a
+# cluster (the role that leaves one looks for them).
+galera_cnf: >-
+  {{ '/etc/mysql/mariadb.conf.d/zz-deepops-galera.cnf' if ansible_facts.os_family == 'Debian'
+     else '/etc/my.cnf.d/zz-deepops-galera.cnf' }}

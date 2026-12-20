@@ -1,0 +1,30 @@
+# Managed by DeepOps (roles/galera): this host's MariaDB is one of the Galera Cluster
+# {{ galera_name }} ({{ galera_hosts | join(', ') }}), each write certified on all of
+# them before it commits.
+[mariadb]
+wsrep_on = ON
+wsrep_provider = {{ _galera_provider }}
+wsrep_cluster_name = {{ galera_name }}
+wsrep_cluster_address = gcomm://{{ _galera_peers | map('regex_replace', '$', ':' ~ galera_port) | join(',') }}
+wsrep_node_name = {{ inventory_hostname }}
+wsrep_node_address = {{ _galera_address }}:{{ galera_port }}
+wsrep_sst_receive_address = {{ _galera_address }}:{{ galera_sst_port }}
+# Replication on this host's own address alone, over TLS, each peer proving itself with
+# a certificate of the cluster's CA; the last view taken up again after a full stop.
+wsrep_provider_options = "gmcast.listen_addr=tcp://{{ _galera_address }}:{{ galera_port }};ist.recv_addr={{ _galera_address }}:{{ galera_ist_port }};socket.ssl_cert={{ _galera_tls_dir }}/server.crt;socket.ssl_key={{ _galera_tls_dir }}/server.key;socket.ssl_ca={{ _galera_tls_dir }}/ca.crt;pc.recovery=TRUE"
+# A joining host's copy, taken by mariadb-backup as the OS account mysql, which the
+# server lets in by its socket alone (unix_socket): no password anywhere.
+wsrep_sst_method = mariabackup
+wsrep_sst_auth = mysql:
+# What Galera asks of every node (Configuring MariaDB Galera Cluster, Mandatory Options).
+binlog_format = ROW
+default_storage_engine = InnoDB
+innodb_autoinc_lock_mode = 2
+innodb_doublewrite = 1
+
+[sst]
+# The copy over TLS too, with the same certificates (mariadb-backup SST Method, TLS).
+encrypt = 3
+tca = {{ _galera_tls_dir }}/ca.crt
+tcert = {{ _galera_tls_dir }}/server.crt
+tkey = {{ _galera_tls_dir }}/server.key

@@ -152,6 +152,8 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── free_space
 │   ├── fs_usage
 │   ├── fs_usage_defaults
+│   ├── galera
+│   ├── galera_defaults
 │   ├── gpu_diag_idle
 │   ├── grafana
 │   ├── helm_release

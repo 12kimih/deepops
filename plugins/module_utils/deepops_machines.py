@@ -43,3 +43,11 @@ def primary(groups, *names):
     """The host of the groups NAMES that holds a one-host service: their first machine in
     failover order, or '' when they have none."""
     return next(iter(failover_order(machines(groups, *names), groups)), "")
+
+
+def failover_hosts(groups, *names):
+    """The machines of the groups NAMES that take over one another's one-host service,
+    in failover order: those the FAILOVER group lists, or without any, the primary alone."""
+    listed = set(groups.get(FAILOVER) or ())
+    hosts = [h for h in failover_order(machines(groups, *names), groups) if h in listed]
+    return hosts or [h for h in [primary(groups, *names)] if h]

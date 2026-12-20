@@ -108,7 +108,7 @@
 # with HA (slurm_enable_ha) the other slurmctld would otherwise take over and keep
 # writing the shared StateSaveLocation while it is copied, and the controllers are then
 # upgraded one at a time below, each slurmctld starting only on its new version. The
-# backup runs on the DbdHost (is_dbd_host), where the database is. A failed backup
+# backup runs on each host of the accounting database (is_db_host). A failed backup
 # starts them again and stops the run. /etc/slurm, also on the docs' list, is not in
 # it: every file there is rendered from this repository and the site config, whose
 # commits are its backup.
@@ -295,3 +295,25 @@
         public: true
         tasks_from: upgrade-job
       when: not ansible_check_mode
+
+# The backup slurmdbd (DbdBackupHost) starts once the DbdHost runs the new release on the
+# converted database, never before it (roles/slurm convert.yml, controller.yml).
+- hosts: slurm-master
+  become: true
+  roles:
+    - role: slurm_paths
+  tasks:
+    - name: Start the backup slurmdbd after the DbdHost
+      when: is_dbd_host and not is_dbd_primary
+      block:
+        - name: Wait for the DbdHost's slurmdbd
+          ansible.builtin.wait_for:
+            host: "{{ hostvars[slurm_dbd_host].ansible_host | default(slurm_dbd_host) }}"
+            port: "{{ slurm_slurmdbd_port }}"
+            timeout: "{{ slurm_dbd_wait_timeout }}"
+
+        - name: Start the backup slurmdbd
+          systemd_unit:
+            name: slurmdbd
+            state: started
+            enabled: true

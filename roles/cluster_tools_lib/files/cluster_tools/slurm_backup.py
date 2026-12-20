@@ -357,8 +357,15 @@ def backup(cfg):
     return 1 if failed else 0
 
 
+# What this host's server does here stays its own: in a Galera cluster (roles/galera) every
+# host tests its own copy, and a scratch database replicated would meet the others'.
+LOCAL = "--init-command=SET SESSION wsrep_on=OFF"
+
+
 def mysql(sql, timeout, database=None):
-    argv = ["mariadb", "--batch", "--skip-column-names"] + ([database] if database else []) + ["-e", sql]
+    argv = (
+        ["mariadb", LOCAL, "--batch", "--skip-column-names"] + ([database] if database else []) + ["-e", sql]
+    )
     return proc.run(argv, timeout=timeout, capture_output=True, text=True).stdout
 
 
@@ -433,7 +440,7 @@ def restore(cfg, files, timeout):
     try:
         with open(files / DB_FILE, "rb") as dump:
             proc.run(
-                ["bash", "-o", "pipefail", "-c", 'gzip -dc | "$@"', "bash", "mariadb", scratch],
+                ["bash", "-o", "pipefail", "-c", 'gzip -dc | "$@"', "bash", "mariadb", LOCAL, scratch],
                 timeout=timeout,
                 stdin=dump,
             )

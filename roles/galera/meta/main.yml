@@ -1,0 +1,12 @@
+---
+dependencies:
+  - role: galera_defaults  # galera_name, the ports
+  - role: prometheus_paths  # tls_expiry_dir (the certificates' expiry)
+
+galaxy_info:
+  namespace: deepops
+  role_name: galera
+  author: DeepOps
+  description: MariaDB Galera Cluster, the hosts' MariaDB servers kept one database
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

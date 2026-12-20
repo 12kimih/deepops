@@ -270,7 +270,7 @@ upstreams:
       - id: dbd-first-start
         text: The first slurmdbd start after an upgrade (a database conversion) must not be killed by a systemd timeout.
         source: https://slurm.schedmd.com/upgrades.html
-        code: [roles/slurm/tasks/service-files.yml#Let slurmdbd finish a database conversion, roles/slurm/defaults/main.yml#slurm_dbd_wait_timeout]
+        code: [roles/slurm/tasks/service-files.yml#Let slurmdbd finish a database conversion, roles/slurm_paths/defaults/main.yml#slurm_dbd_wait_timeout]
         verdict: conforms
       - id: recompile-plugins
         text: Plugins built against Slurm are rebuilt after a major upgrade ("Customized Slurm Plugins").

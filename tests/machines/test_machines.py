@@ -94,11 +94,18 @@ class FailoverOrder(unittest.TestCase):
         self.assertEqual(components.component_hosts(reg, groups, "bot"), ["b"])
         self.assertEqual(components.components_desired(reg, groups, "a")["bot"], "absent")
 
+    def test_the_hosts_that_take_over_are_those_listed(self):
+        groups = {**self.GROUPS, deepops_machines.FAILOVER: ["c", "a", "x"]}
+        self.assertEqual(deepops_machines.failover_hosts(groups, "slurm-master"), ["c", "a"])
+        self.assertEqual(deepops_machines.failover_hosts(self.GROUPS, "slurm-master"), ["a"])
+        self.assertEqual(deepops_machines.failover_hosts(self.GROUPS, "slurm-nfs"), [])
+
     def test_the_filters_are_the_functions(self):
         filters = machines.FilterModule().filters()
         groups = {**self.GROUPS, deepops_machines.FAILOVER: ["d"]}
         self.assertEqual(filters["primary"](groups, "slurm-master"), "d")
         self.assertEqual(filters["failover_order"](["a", "d"], groups), ["d", "a"])
+        self.assertEqual(filters["failover_hosts"](groups, "slurm-master"), ["d"])
 
     def test_no_one_host_is_a_group_s_first_by_inventory(self):
         """A host picked as a group's first goes through primary or failover_order."""

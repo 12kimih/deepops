@@ -3,7 +3,8 @@ dependencies:
   - role: deploy_defaults  # deepops_components
   - role: network_defaults  # sshd_listen_ports
   - role: prometheus_paths  # the monitoring ports (web_gateway_port through web_gateway_defaults)
-  - role: slurm_paths  # slurm_slurmctld_port, slurm_slurmd_port, slurm_slurmdbd_port
+  - role: slurm_paths  # slurm_slurmctld_port, slurm_slurmd_port, slurm_slurmdbd_port, slurm_db_galera
+  - role: galera_defaults  # galera_port, galera_ist_port, galera_sst_port
   - role: rsyslog_defaults  # rsyslog_server_tcp_port
   - role: nginx_docker_cache_defaults  # nginx_docker_cache_port
   - role: standalone_container_registry_defaults  # standalone_container_registry_port
