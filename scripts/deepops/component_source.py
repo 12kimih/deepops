@@ -925,7 +925,7 @@ class Sources:
         hosts, in the inventory's order}, the host's own groups, and whether it is in each
         group only that is read of."""
         every, named, own, member = reads
-        groups = {**self.config.group_hosts, "all": list(self.config.hosts)}
+        groups = dict(self.config.group_hosts)
         out = {g: groups.get(g, []) for g in (sorted(groups) if every else sorted(named))}
         if own:
             out[" group_names"] = self.config.hosts.get(host, [])

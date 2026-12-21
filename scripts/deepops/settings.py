@@ -584,7 +584,8 @@ class Config:
         self._load_inventory(tree.text(inventory))
 
     def _load_inventory(self, text):
-        """Hosts, each host's groups in Ansible's order, and the inventory file's own vars."""
+        """Hosts, each host's groups in Ansible's order, each group's hosts (group_hosts:
+        Ansible's groups), and the inventory file's own vars."""
         self.hosts, self.group_hosts, self.inv_group_vars, self.inv_host_vars = {}, {}, {}, {}
         if text is None:
             return
@@ -611,8 +612,11 @@ class Config:
                     k: plain(v) for k, v in host.vars.items() if k not in ("inventory_file", "inventory_dir")
                 }
                 for g in groups:
-                    self.group_hosts.setdefault(g.name, []).append(host.name)
                     self.inv_group_vars[g.name] = {k: plain(v) for k, v in g.vars.items()}
+            # Each group's hosts in the group's own order, all included: Ansible's groups.
+            # Not in the inventory's host order: the failover group's order is the order
+            # its hosts take over, and the expected state read the first one wrong.
+            self.group_hosts = {name: hosts for name, hosts in inv.get_groups_dict().items() if hosts}
 
     def chain(self, host):
         """HOST's variable sources, lowest precedence first: (label, {name: Entry or value})."""

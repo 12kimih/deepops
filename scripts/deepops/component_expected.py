@@ -317,7 +317,7 @@ def desired(tree, config, owner_map, hosts=None):
     registry = managed.get(component_source.REGISTRY) or {}
     derived = {k: v for k, v in managed.items() if isinstance(v, str)}
     components = _components_filter()
-    groups = {**config.group_hosts, "all": sorted(config.hosts)}
+    groups = dict(config.group_hosts)
     clusters = slurm_clusters(config, groups)
     out = {}
     for host in sorted(hosts if hosts is not None else config.hosts):

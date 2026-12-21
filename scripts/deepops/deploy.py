@@ -214,9 +214,7 @@ class Monitoring:
         self.state = state or component_expected.state(config_dir)
         config = settings.Config(settings.site_tree(config_dir))
         owner_map = settings.owners(settings.Tree(ROOT), private=True)
-        order = component_expected._components_filter().machines(
-            {**config.group_hosts, "all": list(config.hosts)}
-        )
+        order = component_expected._components_filter().machines(dict(config.group_hosts))
         hosts = [h for h in order if self.state.states.get(h, {}).get("prometheus") in ("present", "kept")]
         if not hosts:
             sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")

@@ -137,6 +137,14 @@ class Resolution(unittest.TestCase):
         c = self.config({"inventory": "[slurm-node]\nh1\n[slurm-cluster:children]\nslurm-node\n"})
         self.assertEqual(c.hosts["h1"], ["all", "slurm-cluster", "slurm-node"])
 
+    def test_each_group_keeps_its_own_order_as_ansibles_groups(self):
+        # The failover group lists the hosts in the order they take over, not the
+        # inventory's: its first is the primary.
+        c = self.config({"inventory": "[all]\na\nb\nc\n[failover]\nb\na\n[pair:children]\nfailover\n"})
+        self.assertEqual(c.group_hosts["failover"], ["b", "a"])
+        self.assertEqual(c.group_hosts["pair"], ["b", "a"])
+        self.assertEqual(c.group_hosts["all"], ["a", "b", "c"])
+
     def test_an_inventory_that_does_not_parse_is_an_error(self):
         with self.assertRaises(Exception):
             self.config({"inventory": "[a:children]\nmissing\n[b\n"})
