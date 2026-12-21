@@ -51,15 +51,36 @@ SLURM_DIR = "/etc/slurm"
 SLURMD_COPY = "/run/slurm/conf"
 
 
-def gres_conf(slurm_dir, environ=os.environ):
-    """The gres.conf beside the slurm.conf Slurm reads here: SLURM_CONF's, SLURM_DIR's, or
-    slurmd's configless copy."""
+def slurm_conf(slurm_dir, environ=os.environ):
+    """The slurm.conf Slurm reads here: SLURM_CONF's, SLURM_DIR's, or slurmd's configless
+    copy."""
     if environ.get("SLURM_CONF"):
-        return os.path.join(os.path.dirname(environ["SLURM_CONF"]), "gres.conf")
+        return environ["SLURM_CONF"]
     for d in (slurm_dir, SLURMD_COPY):
         if os.path.exists(os.path.join(d, "slurm.conf")):
-            return os.path.join(d, "gres.conf")
-    return os.path.join(slurm_dir, "gres.conf")
+            return os.path.join(d, "slurm.conf")
+    return os.path.join(slurm_dir, "slurm.conf")
+
+
+def gres_conf(slurm_dir, environ=os.environ):
+    """The gres.conf beside the slurm.conf Slurm reads here (slurm_conf)."""
+    return os.path.join(os.path.dirname(slurm_conf(slurm_dir, environ)), "gres.conf")
+
+
+# A GPU in slurmd's own account of its GRES (slurmd -G, "Gres Name=gpu Type=a40 Count=1
+# Index=0 ... File=/dev/nvidia0 ..."): the type Slurm gives each device file, whatever
+# gres.conf leaves to AutoDetect (types, files). Type=(null): an untyped GPU.
+SLURMD_GPU = re.compile(r"\bGres Name=gpu Type=(\S+) .*?\bFile=(\S+)")
+
+
+def device_types(text):
+    """{device file: Slurm type} of the GPUs slurmd -G's output TEXT lists, "" for an
+    untyped one."""
+    return {
+        device: "" if kind == "(null)" else kind
+        for kind, named in SLURMD_GPU.findall(text or "")
+        for device in files(named)
+    }
 
 
 def ranges(text):

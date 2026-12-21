@@ -42,6 +42,7 @@ import time
 
 CalledProcessError = subprocess.CalledProcessError
 TimeoutExpired = subprocess.TimeoutExpired
+PIPE, STDOUT = subprocess.PIPE, subprocess.STDOUT
 # How long the pipes of a killed session are drained before giving up on them.
 REAP_TIMEOUT = 5
 
