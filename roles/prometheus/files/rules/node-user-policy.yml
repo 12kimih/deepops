@@ -1,7 +1,7 @@
 ---
-# A user manager (user@UID.service) running on a Slurm compute node for a user who does
-# not linger (roles/node_user_policy, node_user_policy_watch_user_managers). None should
-# start there: pam_systemd is off under pam_slurm_adopt (roles/slurm), so one means it
+# A user manager (user@UID.service) running on a Slurm compute node that is no login
+# node, for a user who does not linger (roles/node_user_policy,
+# node_user_policy_watch_user_managers). None should start there: pam_systemd is off under pam_slurm_adopt (roles/slurm), so one means it
 # came back or a path went around pam_slurm_adopt. 2026-12-02: a pam-auth-update put
 # pam_systemd back on every compute node and ordinary users' managers (one with its own
 # daemon) ran outside their jobs for a day unseen. The login node keeps everyone's.
