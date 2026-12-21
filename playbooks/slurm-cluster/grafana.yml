@@ -6,6 +6,10 @@
     docker_only_if_missing: true
   when: deepops_phase == 'converge'
 
+# Run alone it brings the directory's secrets it reads (its LDAP bind password).
+- name: Create the directory's missing secrets
+  import_playbook: ../generic/directory-secrets.yml
+
 # Every host it runs on converges: present where deepops_components says so (the
 # switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
 - hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"

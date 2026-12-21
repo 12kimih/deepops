@@ -4,23 +4,10 @@
 # Every part is on when configured: the directories by directory_service, nis_domain and
 # ldap_suffix (roles/deploy_defaults), the rest by their own settings, so with the
 # default config nothing changes.
-# The directory's secret files the site config lacks (its read-only accounts'
-# passwords), made on the controller, never replaced (roles/site_secrets).
+# The directory's secret files, made first: every playbook that reads one imports them,
+# so each runs alone too (ldap-server.yml, slurm-cluster/grafana.yml).
 - name: Create the directory's missing secrets
-  hosts: "{{ hostlist | default('all') }}"
-  gather_facts: false
-  become: false
-  tags:
-    - always
-  roles:
-    - role: directory_defaults
-    - role: site_secrets
-      site_secrets: "{{ directory_site_secrets }}"
-  post_tasks:
-    - name: Record what this play deployed
-      ansible.builtin.include_role:
-        name: component_record
-        tasks_from: sources
+  import_playbook: directory-secrets.yml
 
 - hosts: "{{ hostlist | default('all') }}"
   become: true

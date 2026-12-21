@@ -785,7 +785,7 @@ class RunSources(unittest.TestCase):
 
 
 class RecordOwner(unittest.TestCase):
-    """2026-12-02: authentication.yml's first play makes the directory's secrets on the
+    """2026-12-02: directory-secrets.yml's play makes the directory's secrets on the
     controller as the operator (become: false); its play-end record took that and failed
     writing /etc/ansible/facts.d (Permission denied). Writing the record never takes the
     play's become: the host's own record is written as root, a test's at its own path not."""
@@ -812,7 +812,7 @@ class RecordOwner(unittest.TestCase):
         self.assertEqual(
             found,
             [
-                "playbooks/generic/authentication.yml",
+                "playbooks/generic/directory-secrets.yml",
                 "playbooks/slurm-cluster/site-secrets.yml",
                 "playbooks/slurm-cluster/site-secrets.yml",
             ],

@@ -108,8 +108,9 @@ ldap_ca_file: /etc/ldap/deepops-ca.crt
 # Read-only accounts that search the directory: nothing is readable without one
 # (anonymous binds see nothing). sssd is every host's; grafana finds who signs in there.
 # Each one's password is a file in the site config, made when missing (roles/
-# site_secrets, vaulted; authentication.yml's first play) and set in the directory from
-# there, so none is ever typed or chosen. A lost file is made again and the directory and
+# site_secrets, vaulted; playbooks/generic/directory-secrets.yml, which every playbook
+# that reads one imports) and set in the directory from there, so none is ever typed or
+# chosen. A lost file is made again and the directory and
 # the clients follow on the next run.
 ldap_readers: [sssd, grafana]
 ldap_secrets_dir: "{{ inventory_dir }}/files/ldap"

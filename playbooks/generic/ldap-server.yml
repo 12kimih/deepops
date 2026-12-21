@@ -2,6 +2,10 @@
 # The LDAP directory server (docs/deepops/accounts.md): every host it runs on converges to what
 # deepops_components says (roles/deploy_defaults/vars/main.yml). Taking it away is
 # explicit only (deepops_component_removals).
+# Run alone it brings the directory's secrets it reads (its read-only accounts').
+- name: Create the directory's missing secrets
+  import_playbook: directory-secrets.yml
+
 - hosts: "{{ hostlist | default('all') }}"
   become: true
   roles:
