@@ -38,8 +38,11 @@ import re
 
 PROPERTIES = (
     "Id", "Names", "LoadState", "ActiveState", "UnitFileState", "Job", "InvocationID", "TriggeredBy",
-    "BusName", "Slice", "Transient", "FragmentPath", "SourcePath",
+    "BusName", "Slice", "Transient", "FragmentPath", "SourcePath", "PartOf", "BindsTo", "Requires",
 )  # fmt: skip
+# The dependencies by which a unit stops when another is stopped (systemd.unit(5):
+# Requires=, BindsTo=, PartOf=): one that names a unit of the change's goes with it.
+STOPS_WITH = ("Requires", "BindsTo", "PartOf")
 KINDS = ("service", "socket", "timer", "path", "mount")
 # States a unit passes through on its way; a reader waits them out before judging.
 MOVING = ("activating", "deactivating", "reloading")
@@ -112,11 +115,33 @@ def _unowned_mount(name, fields):
     )  # fmt: skip
 
 
+def with_dependents(shown, own):
+    """OWN, by every name, with the units of SHOWN that systemd stops when one of them
+    stops (STOPS_WITH), and theirs in turn: a driver's removal stops its persistence daemon,
+    and the power cap PartOf it with it."""
+    own = set(own)
+    for fields in shown.values():
+        names = set(fields.get("Names", "").split()) | {fields.get("Id", "")}
+        if own & names:
+            own |= names
+    grown = True
+    while grown:
+        grown = False
+        for name, fields in shown.items():
+            names = set(fields.get("Names", "").split()) | {name}
+            if names <= own:
+                continue
+            if own & {d for key in STOPS_WITH for d in fields.get(key, "").split()}:
+                own |= names
+                grown = True
+    return own
+
+
 def watched(shown, boot=(), own=()):
     """{unit: {"enabled", "invocation", "boot"}}: the units of SHOWN a change is held to
     (see the module's text). BOOT: the units the boot target pulls in; OWN: the change's
     own units, by any of their names."""
-    own, boot = set(own), set(boot)
+    own, boot = with_dependents(shown, own), set(boot)
     out = {}
     for name, fields in sorted(shown.items()):
         if fields.get("LoadState") != "loaded" or fields.get("ActiveState") != "active":

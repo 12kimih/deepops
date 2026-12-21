@@ -293,6 +293,19 @@ class Kept(unittest.TestCase):
     def test_the_changes_own_units_are_not_watched_by_any_name(self):
         self.assertNotIn("mariadb.service", self.before(own=["mysql.service"]))
 
+    def test_a_unit_that_stops_with_the_changes_own_goes_with_it(self):
+        """A driver switch: the power cap is PartOf the persistence daemon the switch
+        stops, so systemd stops it too, and the guard counted it as left down (2026-12-21).
+        Requires= and BindsTo= stop a unit the same way; through a chain too."""
+        show = (
+            "Id=nvidia-persistenced.service\nLoadState=loaded\nActiveState=active\n\n"
+            "Id=nvidia-power-limit.service\nLoadState=loaded\nActiveState=active\nPartOf=nvidia-persistenced.service\n\n"
+            "Id=cap-report.service\nLoadState=loaded\nActiveState=active\nBindsTo=nvidia-power-limit.service\n\n"
+            "Id=other.service\nLoadState=loaded\nActiveState=active\nAfter=nvidia-persistenced.service\n"
+        )
+        got = guard.watched(guard.parse(show), (), ["nvidia-persistenced.service"])
+        self.assertEqual(sorted(got), ["other.service"])
+
     def test_the_incident_a_unit_still_on_the_host_stopped(self):
         got = self.judge(self.after(mariadb_service={"ActiveState": "inactive"}))
         self.assertEqual((got["stopped"], got["disabled"]), ({"mariadb.service": "inactive"}, []))
