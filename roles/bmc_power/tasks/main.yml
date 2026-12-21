@@ -3,10 +3,12 @@
 # the host's bmc_ipaddr; the password goes through the environment rather than argv.
 # Anything but status acts on every BMC the play reaches, the controller and the NFS
 # servers too: the hosts must be named.
-- name: Require hostlist for a power action
+- name: Require hostlist for a power action or a boot device
   ansible.builtin.assert:
-    that: hostlist is defined or bmc_power_action == 'status'
-    fail_msg: "-e bmc_power_action={{ bmc_power_action }} needs -e hostlist=... naming the hosts."
+    that: hostlist is defined or (bmc_power_action == 'status' and bmc_power_boot | length == 0)
+    fail_msg: >-
+      -e bmc_power_action={{ bmc_power_action }}{{ ' -e bmc_power_boot=' ~ bmc_power_boot if bmc_power_boot else '' }}
+      needs -e hostlist=... naming the hosts.
     quiet: true
   run_once: true
   tags:

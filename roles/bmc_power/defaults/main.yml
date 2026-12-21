@@ -10,3 +10,12 @@ bmc_power_action: status
 # drained and empty first (maintenance require_drained, as for a reboot); a hung node
 # Slurm already counts DOWN passes. true acts anyway, losing its jobs.
 bmc_power_undrained: false
+# The device the host boots from once, at its next boot (ipmitool chassis bootdev, IPMI
+# "boot flags"): bios stops in its firmware setup, as for a setting only the setup screen
+# changes; pxe, disk, cdrom, safe or diag. Set before the power action, so with
+# bmc_power_action=reset or cycle the host comes up there. Empty leaves the boot order
+# alone. The flag is the BMC's and lapses after that one boot.
+bmc_power_boot: ""
+# Ask for the UEFI boot path with it (IPMI boot flags "BIOS boot type: EFI"); false for a
+# host still booting in legacy BIOS mode.
+bmc_power_boot_efi: true

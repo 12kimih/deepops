@@ -5,6 +5,7 @@
 #
 #   -e bmc_power_action=status|on|off|cycle|reset|soft|diag   (default status)
 #   -e hostlist=...                                          target a subset
+#   -e bmc_power_boot=bios|pxe|disk|cdrom|safe|diag          boot there once, next boot
 - hosts: "{{ hostlist | default('all') }}"
   gather_facts: false
   tags:

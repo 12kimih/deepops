@@ -53,6 +53,12 @@ upstreams:
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
         code: ["roles/bmc_power/tasks/chassis.yml#Chassis power {{ bmc_power_action }}"]
         verdict: conforms
+      - id: chassis-bootdev
+        text: 'chassis bootdev <device> sets the boot flags for the next boot only ("Set boot device parameter used for next boot"; options=persistent would keep it): bios "Force boot into BIOS setup", pxe, disk, safe, diag, cdrom; options=efiboot sets the boot type to "Extensible Firmware Interface Boot (EFI)" (lib/ipmi_chassis.c), which a UEFI host needs and a legacy BIOS host does not take (bmc_power_boot_efi).'
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_chassis.c
+        code: ["roles/bmc_power/tasks/chassis.yml#Boot once from {{ bmc_power_boot }}", roles/bmc_power/defaults/main.yml#bmc_power_boot_efi]
+        expect: {bmc_power_boot_efi: true}
+        verdict: conforms
       - id: cipher-suite
         text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, falling back to 3 when the list cannot be read. The role pins 3, with the reason that ipmitool "asks for the strongest suite it knows, and a BMC that does not offer it answers invalid role instead of falling back", which lanplus.c contradicts.'
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c

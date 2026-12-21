@@ -1,15 +1,20 @@
 ---
-# One chassis power action (bmc_power_action) through the host's BMC, the one place the
-# repository drives ipmitool out-of-band (playbooks/utilities/power.yml). Refuses the machine running
-# Ansible for anything but status and on: powering it off cuts the run off; and a
-# compute node that takes or runs jobs, as a reboot does (bmc_power_undrained).
+# One chassis power action (bmc_power_action) through the host's BMC, after the device
+# its next boot is from (bmc_power_boot) where one is given: the one place the
+# repository drives ipmitool out-of-band (playbooks/utilities/power.yml). Refuses the
+# machine running Ansible for anything but status and on: powering it off cuts the run
+# off; and a compute node that takes or runs jobs, as a reboot does (bmc_power_undrained).
 - name: Require a BMC address and credentials
   ansible.builtin.assert:
     that:
       - bmc_ipaddr | length > 0
       - bmc_password | length > 0
       - bmc_power_action in ["status", "on", "off", "cycle", "reset", "soft", "diag"]
-    fail_msg: "Set bmc_ipaddr and bmc_password -- see docs/deepops/bmc.md"
+      - bmc_power_boot in ["", "bios", "pxe", "disk", "cdrom", "safe", "diag"]
+    fail_msg: >-
+      Set bmc_ipaddr and bmc_password, bmc_power_action to one of status, on, off, cycle,
+      reset, soft, diag and bmc_power_boot to empty or one of bios, pxe, disk, cdrom, safe,
+      diag -- see docs/deepops/bmc.md
     quiet: true
 
 - name: Find out whether this host is the machine running Ansible
@@ -44,12 +49,20 @@
 # ipmitool -E reads IPMI_PASSWORD; the shell sets it from stdin (a last line without a
 # newline counts). Ansible's `environment:` would put it on the module's command line
 # (VAR=value), readable in ps by every user (rule 9).
-- name: "Chassis power {{ bmc_power_action }}"
+- name: "Boot once from {{ bmc_power_boot }}"
   change_command:
     argv: >-
-      {{ ['sh', '-c', 'IFS= read -r IPMI_PASSWORD || [ -n "$IPMI_PASSWORD" ] || exit 2; export IPMI_PASSWORD; exec "$@"', 'ipmitool',
-          'ipmitool', '-I', 'lanplus', '-C', bmc_cipher_suite | string, '-H', bmc_ipaddr, '-U', bmc_user_name,
-          '-E', 'chassis', 'power', bmc_power_action] }}
+      {{ _bmc_power_ipmitool + ['chassis', 'bootdev', bmc_power_boot]
+         + (['options=efiboot'] if bmc_power_boot_efi | bool else []) }}
+    stdin: "{{ bmc_password }}"
+  no_log: true
+  delegate_to: localhost
+  become: false
+  when: bmc_power_boot | length > 0
+
+- name: "Chassis power {{ bmc_power_action }}"
+  change_command:
+    argv: "{{ _bmc_power_ipmitool + ['chassis', 'power', bmc_power_action] }}"
     stdin: "{{ bmc_password }}"
   no_log: true
   delegate_to: localhost

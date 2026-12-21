@@ -181,6 +181,19 @@ Anything but `status` and `on` refuses the machine running Ansible, and a Slurm 
 node that takes or runs jobs, as a reboot does: drain it first (a hung node Slurm
 already counts DOWN passes), or pass `-e bmc_power_undrained=true` to act anyway.
 
+A setting only the firmware setup screen changes (where the BMC's Redfish BIOS settings
+need a licence) is reached the same way: `-e bmc_power_boot=bios` makes the host's next
+boot stop in its setup screen, and with `bmc_power_action=reset` (or `cycle`) that boot is
+now; open the BMC's remote console whenever convenient, the setup screen waits.
+
+```bash
+ansible-playbook playbooks/utilities/power.yml -e hostlist=gpu01 -e bmc_power_boot=bios -e bmc_power_action=reset
+```
+
+`bmc_power_boot` also takes `pxe`, `disk`, `cdrom`, `safe` and `diag`; it holds for one
+boot only. It asks for the UEFI boot path (`bmc_power_boot_efi: true`); set it false
+for a host booting in legacy BIOS mode.
+
 ### Hardware that needs a cold start
 
 Some hardware comes back whole only from a cold start: devices (GPUs, NICs) drop off

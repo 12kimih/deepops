@@ -1,0 +1,5 @@
+---
+# ipmitool against the host's BMC, its password read from stdin (tasks/chassis.yml).
+_bmc_power_ipmitool: >-
+  {{ ['sh', '-c', 'IFS= read -r IPMI_PASSWORD || [ -n "$IPMI_PASSWORD" ] || exit 2; export IPMI_PASSWORD; exec "$@"', 'ipmitool',
+      'ipmitool', '-I', 'lanplus', '-C', bmc_cipher_suite | string, '-H', bmc_ipaddr, '-U', bmc_user_name, '-E'] }}
