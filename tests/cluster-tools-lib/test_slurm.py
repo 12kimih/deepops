@@ -118,32 +118,39 @@ class JobTests(unittest.TestCase):
              "user": "a", "account": "x", "qos": "low"},
             {"cluster": "c1", "job_id": 9, "array": none, "user": "a", "account": "x", "qos": "high"},
             {"cluster": "c2", "job_id": 9, "array": none, "user": "a", "account": "x", "qos": "low"},
+            # Requeued after its QoS changed: each run under its own.
+            {"cluster": "c1", "job_id": 6, "array": none, "user": "a", "account": "x", "qos": "low",
+             "time": {"start": 100, "end": 200}},
+            {"cluster": "c1", "job_id": 6, "array": none, "user": "a", "account": "x", "qos": "high",
+             "time": {"start": 300, "end": 0}},
         ]  # fmt: skip
         for r in records:
-            r.update(partition="p", time={}, tres=[])
+            r.setdefault("time", {"start": 10, "end": 20})
+            r.update(partition="p", tres=[])
         asked = []
 
         def read(*cmd):
             asked.append(cmd)
             return json.dumps({"jobs": records})
 
-        jobs = {("7", "a", "x"), ("82731_31", "a", "x"), ("9", "a", "x"), ("5", "a", "x")}
+        jobs = {("7", "a", "x"), ("82731_31", "a", "x"), ("9", "a", "x"), ("5", "a", "x"), ("6", "a", "x")}
         start = time.mktime((2026, 12, 1, 0, 0, 0, 0, 0, -1))
         self.assertEqual(
-            slurm.accounting_qos(jobs, start, start + 86400, read),
-            {("7", "a", "x"): "high", ("82731_31", "a", "x"): "low"},
-        )
+            slurm.accounting_runs(jobs, start, start + 86400, read),
+            {("7", "a", "x"): ((10, 20, "high"),), ("82731_31", "a", "x"): ((10, 20, "low"),),
+             ("6", "a", "x"): ((100, 200, "low"), (300, 0, "high"))},
+        )  # fmt: skip
         # One read of the window; two clusters' records that disagree answer nothing.
         window = ("--starttime=2026-12-01T00:00:00", "--endtime=2026-12-02T00:00:00")
         self.assertEqual(asked, [(*slurm.QUERIES["usage"][0], *window)])
-        self.assertEqual(slurm.accounting_qos(set(), start, start, read), {})
+        self.assertEqual(slurm.accounting_runs(set(), start, start, read), {})
         self.assertEqual(len(asked), 1)
 
         def down(*cmd):
             raise slurm.Failed("sacct: no answer in 20 s")
 
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(slurm.accounting_qos(jobs, start, start, down), {})
+            self.assertEqual(slurm.accounting_runs(jobs, start, start, down), {})
         self.assertIn("no answer", err.getvalue())
 
     def test_gpus_per_node_and_mismatch(self):

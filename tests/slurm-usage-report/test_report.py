@@ -468,9 +468,19 @@ class RenderTests(unittest.TestCase):
         self.assertEqual([(r["gpu_type"], r["held"]) for r in rows], [("", 60.0), ("t", 60.0)])
 
     def test_a_job_recorded_without_its_qos_takes_it_from_the_accounting(self):
+        whole = (0, 3600)
+        asked_windows = []
+
         class Prom:
             def query(self, expr, at=None):
                 held = "<=" not in expr
+                if 'job_id="6"' in expr:  # job 6 alone, over one of its runs
+                    asked_windows.append(at)
+                    minutes = 20 if at == 1200 else 30
+                    return [{"metric": {"user": "a", "gpu_type": "t", "qos": "", "job_id": "6", "account": "x"},
+                             "value": [0, str(minutes) if held else "0"]},
+                            {"metric": {"user": "a", "gpu_type": "t", "qos": "high", "job_id": "6", "account": "x"},
+                             "value": [0, "5" if held else "0"]}]  # fmt: skip
                 return [
                     {"metric": {"user": "a", "gpu_type": "t", "qos": "", "job_id": "7", "account": "x"},
                      "value": [0, "60" if held else "0"]},
@@ -478,24 +488,35 @@ class RenderTests(unittest.TestCase):
                      "value": [0, "30" if held else "0"]},
                     {"metric": {"user": "a", "gpu_type": "t", "qos": "high", "job_id": "9", "account": "x"},
                      "value": [0, "10" if held else "0"]},
+                    {"metric": {"user": "a", "gpu_type": "t", "qos": "", "job_id": "6", "account": "x"},
+                     "value": [0, "50" if held else "0"]},
+                    {"metric": {"user": "a", "gpu_type": "t", "qos": "high", "job_id": "6", "account": "x"},
+                     "value": [0, "5" if held else "0"]},
                 ]  # fmt: skip
 
         asked = []
 
         def qos_of(jobs, start, end):
             asked.append((jobs, start, end))
-            return {("7", "a", "x"): "high"}
+            # Job 6 ran under low until 1200, then, requeued, under high.
+            return {
+                ("7", "a", "x"): ((0, 0, "high"),),
+                ("6", "a", "x"): ((0, 1200, "low"), (1500, 0, "high")),
+            }
 
-        rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=qos_of)
-        self.assertEqual(asked, [({("7", "a", "x"), ("8", "a", "x")}, 0, 3600)])
-        self.assertEqual([(r["qos"], r["held"]) for r in rows], [("high", 70.0), ("", 30.0)])
+        rows = report.collect_hours(Prom(), 5, *whole, qos_of=qos_of)
+        self.assertEqual(asked, [({("7", "a", "x"), ("8", "a", "x"), ("6", "a", "x")}, *whole)])
+        # Each run's minutes recorded without a QoS under that run's; those recorded with
+        # one stand under their own, counted once.
+        self.assertEqual(asked_windows, [1200, 1200, 3600, 3600])
+        self.assertEqual([(r["qos"], r["held"]) for r in rows], [("high", 105.0), ("", 30.0), ("low", 20.0)])
         # None (another cluster's share) asks nothing; the default asks this cluster's
         # accounting, so no caller (restyle drawing an earlier message) leaves it out.
         self.assertEqual(
-            [r["qos"] for r in report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)], ["", "high"]
+            [r["qos"] for r in report.collect_hours(Prom(), 5, *whole, qos_of=None)], ["", "high"]
         )
         default = inspect.signature(report.collect_hours).parameters["qos_of"].default
-        self.assertIs(default, report.accounting_qos)
+        self.assertIs(default, report.accounting_runs)
 
     def test_every_gpu_message_shows_hours_by_type_and_qos(self):
         """Every GPU status message shows the hours by GPU type and QoS, after its top

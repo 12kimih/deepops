@@ -504,14 +504,16 @@ def window(start, end):
     return (f"--starttime={sacct_time(start)}", f"--endtime={sacct_time(end)}")
 
 
-def accounting_qos(jobs, start, end, read=None):
-    """{(job id, user, account): QoS} of JOBS, such triples, from the job runs Slurm's
-    accounting has from START to END (Unix times): one read of the window (the usage
-    query), where a list of thousands of ids took longer than a client waits. READ: run.
-    An id is a job's label (accounting_label) or its own. A triple no record answers for,
-    or whose records disagree, is left out: of the clusters one database holds, only the
-    job's own matches all three. A database that does not answer leaves them all out,
-    said on stderr: the hours stand without their QoS."""
+def accounting_runs(jobs, start, end, read=None):
+    """{(job id, user, account): ((start, end, QoS), ...)} of JOBS, such triples, from the
+    job runs Slurm's accounting has from START to END (Unix times), the earliest first; an
+    end of 0 is a run still going. One read of the window (the usage query), where a list
+    of thousands of ids took longer than a client waits. READ: run. An id is a job's label
+    (accounting_label) or its own. A job requeued may run again under another QoS (its
+    QoS changed meanwhile), so each run keeps its own; a triple whose QoS differs between
+    clusters is left out (of the clusters one database holds, the job's own cannot be
+    told), as is one no record answers for. A database that does not answer leaves them
+    all out, said on stderr: the hours stand without their QoS."""
     if not jobs:
         return {}
     try:
@@ -519,11 +521,20 @@ def accounting_qos(jobs, start, end, read=None):
     except Error as e:
         print(f"the QoS of jobs recorded without it: {e}", file=sys.stderr)
         return {}
-    found = defaultdict(set)
+    found = defaultdict(list)
     for r in records:
+        times = r.get("time") or {}
+        run_ = (num(times.get("start")) or 0, num(times.get("end")) or 0, r.get("qos") or "")
         for job in {accounting_label(r), str(r["job_id"])}:
-            found[(job, r["user"], r.get("account") or "")].add(r.get("qos") or "")
-    return {k: q for k in jobs for q in found.get(k, ()) if len(found[k]) == 1 and q}
+            found[(job, r["user"], r.get("account") or "")].append((r.get("cluster"), run_))
+    out = {}
+    for key in jobs:
+        recs = found.get(key, ())
+        qos = {q for _, (_, _, q) in recs}
+        if not recs or "" in qos or (len(qos) > 1 and len({c for c, _ in recs}) > 1):
+            continue
+        out[key] = tuple(sorted({r for _, r in recs}))
+    return out
 
 
 # --- Acting on one job ---------------------------------------------------------------

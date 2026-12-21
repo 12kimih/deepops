@@ -139,7 +139,7 @@ from .slack import (
 from .slack import member as slack_member
 from .slurm import (
     Error,
-    accounting_qos,
+    accounting_runs,
     job_gpus,
     job_label,
     job_tasks,
@@ -412,36 +412,62 @@ CARD_BY = ("host", "device")
 CARD_TYPES = 'max by (host, device, gpu_type) (host_evidence_gpu_type{gpu_type!=""})'
 
 
-def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_qos):
+def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs):
     """[{user, gpu_type, qos, held, idle}] in GPU-hours from START to END (Unix times):
     each minute a job held a GPU, and each such minute its utilisation was at or under
     THRESHOLD percent, the most held first. Every GPU status message's hours are this one
     measure: the day message's (today so far), the day's summary's, the week's and the
     month's; per_person() and kinds() sum them each way. MATCH: held_util's. QOS_OF: the
-    QoS of the jobs whose series carry none, those recorded before the exporter labelled
-    it: this cluster's accounting by default, so every reader of the hours (the reports,
-    restyle drawing an earlier message again) has them; None for another cluster's share,
-    which another accounting database holds."""
-    minutes = max(round((end - start) / 60), 1)
-    held_expr = f"{held_util(match)}[{minutes}m:1m]"
-    idle_expr = f"({held_util(match)} <= {threshold / 100:g})[{minutes}m:1m]"
-    jobs = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
-    by = ", ".join(HOURS_BY + JOB_BY + CARD_BY)
+    runs (slurm.accounting_runs) of the jobs whose series carry no QoS, those recorded
+    before the exporter labelled it: this cluster's accounting by default, so every reader
+    of the hours (the reports, restyle drawing an earlier message again) has them; a job
+    whose runs had different QoS (requeued after its QoS changed) is measured run by run;
+    None for another cluster's share, which another accounting database holds."""
     retired = renames(prom)
     cards_now = {}
-    for field, expr in (("held", held_expr), ("idle", idle_expr)):
-        for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=end):
-            labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
-            if not labels.get("gpu_type"):
-                if not cards_now:
-                    cards_now = {tuple(c["metric"].get(k, "") for k in CARD_BY): c["metric"]["gpu_type"]
-                                 for c in prom.query(CARD_TYPES) if c["metric"].get("gpu_type")} or {None: ""}  # fmt: skip
-                card = tuple(labels.get(k, "") for k in CARD_BY)
-                labels["gpu_type"] = retired["gpu_type"].get(cards_now.get(card, ""), cards_now.get(card, ""))
-            key = tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)
-            jobs[key][field] += float(r["value"][1])
+
+    def card_type(labels):
+        # A series recorded without the card's type has the one it has now (CARD_TYPES).
+        if not cards_now:
+            cards_now.update({tuple(c["metric"].get(k, "") for k in CARD_BY): c["metric"]["gpu_type"]
+                              for c in prom.query(CARD_TYPES) if c["metric"].get("gpu_type")} or {None: ""})  # fmt: skip
+        found = cards_now.get(tuple(labels.get(k, "") for k in CARD_BY), "")
+        return retired["gpu_type"].get(found, found)
+
+    def measure(sel, s, e):
+        """{(*HOURS_BY, *JOB_BY): {held, idle}} of the series SEL matches from S to E."""
+        minutes = max(round((e - s) / 60), 1)
+        out = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
+        by = ", ".join(HOURS_BY + JOB_BY + CARD_BY)
+        for field, expr in (("held", f"{held_util(sel)}[{minutes}m:1m]"),
+                            ("idle", f"({held_util(sel)} <= {threshold / 100:g})[{minutes}m:1m]")):  # fmt: skip
+            for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=e):
+                labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
+                labels["gpu_type"] = labels.get("gpu_type") or card_type(labels)
+                out[tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)][field] += float(r["value"][1])
+        return out
+
+    jobs = measure(match, start, end)
     unknown = {(job, user, account) for user, _, qos, job, account in jobs if not qos and job}
-    found = qos_of(unknown, start, end) if qos_of is not None and unknown else {}
+    runs = qos_of(unknown, start, end) if qos_of is not None and unknown else {}
+    found = {key: r[0][2] for key, r in runs.items() if len({q for _, _, q in r}) == 1}
+    for (job, user, account), job_runs in runs.items():
+        if (job, user, account) in found:
+            continue
+        for key in [k for k in jobs if k[2] == "" and (k[3], k[0], k[4]) == (job, user, account)]:
+            del jobs[key]
+        sel = ",".join(f'{k}="{v}"' for k, v in (("job_id", job), ("user", user), ("account", account)))
+        for run_start, run_end, qos in job_runs:
+            s, e = max(run_start, start), min(run_end or end, end)
+            if e <= s:
+                continue
+            # Only its minutes recorded without a QoS: the others stand under their own.
+            for (u, gpu_type, labelled, _, _), hours in measure(sel, s, e).items():
+                if labelled:
+                    continue
+                row = jobs[(u, gpu_type, qos, job, account)]
+                row["held"] += hours["held"]
+                row["idle"] += hours["idle"]
     rows = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
     for (user, gpu_type, qos, job, account), hours in jobs.items():
         row = rows[(user, gpu_type, qos or found.get((job, user, account), ""))]
