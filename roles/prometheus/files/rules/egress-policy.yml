@@ -122,7 +122,7 @@ groups:
             {{ $labels.address }} port {{ $labels.port }}/{{ $labels.proto }}, open from outside the cluster
           description: >-
             No inbound filter keeps this socket from outside the cluster. The ingress policy
-            (slurm_enable_ingress_policy, ingress_policy_people_sockets_cluster_only) keeps
+            (deepops_components.ingress_policy, ingress_policy_people_sockets_cluster_only) keeps
             every socket of a person's logins and user units to the cluster's hosts:
             `systemctl status ingress-policy` there.
           # evidence: rows('Exposed listeners of the user', 'egress_policy_user_listener{user=%q, exposed="true"} == 1', '{process} {address} {port}/{proto} on {host}', by='user')

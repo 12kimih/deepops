@@ -324,7 +324,7 @@ Why: A try the policy stopped: the resolver sends a tunnel service's name to an 
 
 {user}'s {process} on {host} listens on {address} port {port}/{proto}, open from outside the cluster (severity `warning`, after `30m`)
 
-No inbound filter keeps this socket from outside the cluster. The ingress policy (slurm_enable_ingress_policy, ingress_policy_people_sockets_cluster_only) keeps every socket of a person's logins and user units to the cluster's hosts: `systemctl status ingress-policy` there.
+No inbound filter keeps this socket from outside the cluster. The ingress policy (deepops_components.ingress_policy, ingress_policy_people_sockets_cluster_only) keeps every socket of a person's logins and user units to the cluster's hosts: `systemctl status ingress-policy` there.
 
 Evidence: Exposed listeners of the user.
 

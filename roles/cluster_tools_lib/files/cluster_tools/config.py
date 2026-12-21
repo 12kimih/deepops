@@ -64,7 +64,7 @@ def read(path):
     try:
         cfg = json.loads(sys.stdin.read() if str(path) == "-" else Path(path).read_text())
     except OSError as e:
-        raise ConfigError(f"{path}: cannot be read: {e.strerror}") from None
+        raise ConfigError(f"{path}: cannot be read: {e.strerror}") from e  # its kind: rules.reason
     except ValueError as e:
         raise ConfigError(f"{path}: not JSON: {e}") from None
     if not isinstance(cfg, dict):

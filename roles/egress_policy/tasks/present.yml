@@ -56,7 +56,7 @@
     fail_msg: >-
       /etc/resolv.conf names {{ egress_policy_nameservers | join(', ') or 'no resolver' }}
       first, so users, who may send DNS only to this host's own resolver, would have
-      none. Deploy roles/dns_resolver (slurm_enable_dns_resolver) first, or set
+      none. Deploy roles/dns_resolver (deepops_components.dns_resolver) first, or set
       egress_policy_dns_local_only: false.
   when:
     - egress_policy_dns_local_only

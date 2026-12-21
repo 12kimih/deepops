@@ -171,7 +171,7 @@ RULES = (
           "cluster_end_tunnels"),
          "usage", "policy/rules/#tunnel"),
     Rule("gpu-outside-job", "Slurm 잡 밖 GPU 프로세스", "notice, end", "person_alerts",
-         ("slurm_enable_monitoring", "cluster_end_gpu_processes"), "usage", "policy/rules/#gpu-outside-job"),
+         ("cluster_end_gpu_processes",), "usage", "policy/rules/#gpu-outside-job"),
     Rule("process-outside-job", "컴퓨팅 노드의 Slurm 잡 밖 프로세스", "notice, end", "person_alerts",
          ("node_user_policy_jobs_only", "cluster_end_processes_outside_jobs"), "usage",
          "policy/rules/#process-outside-job"),
@@ -315,7 +315,10 @@ NO_PROMETHEUS = "Prometheus 주소 없음"
 
 def reason(error):
     """A short reason for a source that failed, for the person reading it (i18n): never
-    the exception itself (an errno, a path, a URL)."""
+    the exception itself (an errno, a path, a URL). A config that cannot be read says why
+    (its cause: config.read)."""
+    if isinstance(error.__cause__, OSError):
+        error = error.__cause__
     if isinstance(error, slurm.Error):
         return tr("Slurm 응답 없음")
     if isinstance(error, PermissionError):

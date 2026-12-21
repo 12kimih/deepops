@@ -4,6 +4,8 @@
 _slurm_usage_report_name: slurm-usage-report
 _slurm_usage_report_command: "/usr/local/libexec/{{ _slurm_usage_report_name }}"
 _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_report_name }}.json"
+# Whether the bot runs here, whose restyle reads the config (tasks/present.yml).
+_slurm_usage_report_bot_reads: "{{ deepops_components.cluster_bot | default('absent') == 'present' }}"
 # The runs: the hourly report, the weekly and monthly summaries, the daily disk usage report, the
 # I/O rule, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
 # configuration; all but the hourly keep their own state files beside its. args is a
@@ -85,6 +87,10 @@ slurm_usage_report_runs: >-
 # slack_defaults cluster_bot_access_clients: usage-report), its host key pinned here.
 _slurm_usage_report_client: "{{ cluster_bot_access_clients | selectattr('name', 'eq', 'usage-report') | first }}"
 _slurm_usage_report_known_hosts: "{{ _slurm_usage_report_client.key | dirname }}/known_hosts"
+# The hosts that refuse new SSH sessions past the rate (roles/ssh_rate), of whichever kind
+# of cluster: the report tells the people refused there.
+_slurm_usage_report_ssh_rate_hosts: >-
+  {{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals, clusters=slurm_clusters) }}
 _slurm_usage_report_scratch_hosts: >-
   {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals, clusters=slurm_clusters)
      if _slurm_usage_report_tells | bool else [] }}

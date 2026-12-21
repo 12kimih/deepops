@@ -89,15 +89,26 @@
           {{ _slurm_usage_report_scratch_where[key.item] }} {{ (key.content | b64decode).split()[:2] | join(' ') }}
           {% endfor %}
 
-# Holds the bot token.
+# The bot's restyle draws the earlier GPU messages again from the sources this config
+# names, as the report reads them (cluster_bot.restyle): where the bot runs, its group
+# reads the config, and its account is made first (the bot's own play may come later).
+- name: Create the bot's account, which reads the config here
+  ansible.builtin.include_role:
+    name: local_accounts
+  vars:
+    local_accounts: "{{ {cluster_bot_user: system_accounts[cluster_bot_user]} }}"
+    local_accounts_groups: "{{ system_groups }}"
+  when: _slurm_usage_report_bot_reads
+
+# Holds the bot token, which the bot holds too.
 - name: Install the report config
   diff: false  # the file holds a secret; --diff would print it
   ansible.builtin.template:
     src: config.json.j2
     dest: "{{ _slurm_usage_report_config }}"
     owner: root
-    group: root
-    mode: "0600"
+    group: "{{ cluster_bot_user if _slurm_usage_report_bot_reads else 'root' }}"
+    mode: "0640"
     # The report checks its own config, so a mistake fails the deploy, not the run.
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.usage_report %s"
   # The user map comes from the people roster.

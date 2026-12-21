@@ -39,7 +39,7 @@
   "gpu_per_node": cluster_cancel_gpu_per_node,
   "unrunnable": cluster_cancel_unrunnable_jobs | enforcement_mode('cluster_cancel_unrunnable_jobs'),
   "idle_cancel": cluster_cancel_idle_gpus | enforcement_mode('cluster_cancel_idle_gpus'),
-  "ssh_rate": slurm_enable_ssh_rate | bool,
+  "ssh_rate": _slurm_usage_report_ssh_rate_hosts | length > 0,
   "dm_log_channel": slack_dm_log_channel if slack else "",
   "dm_metrics": _slurm_usage_report_dm_metrics if slack else "",
   "actions_file": _slurm_usage_report_actions_file,

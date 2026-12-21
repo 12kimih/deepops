@@ -70,7 +70,7 @@ slurm_usage_report_io_schedule: "*:0/5"
 slurm_usage_report_fs_schedule: "*:0/5"
 
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while
-# slurm_enable_ssh_rate is on): a person whose new logins are refused gets a DM when it
+# ssh_rate runs on some host): a person whose new logins are refused gets a DM when it
 # starts, and again only after no block of theirs was seen for 15 minutes; the warning
 # level gets none. The administrators read them in the notices' log, no
 # channel line.

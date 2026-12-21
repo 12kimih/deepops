@@ -2378,7 +2378,7 @@ tests:
               evidence: "Exposed listeners of the user: python3 0.0.0.0 8888/tcp on n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob's python3 on n1 listens on 0.0.0.0 port 8888/tcp, open from outside the cluster"
-              description: "No inbound filter keeps this socket from outside the cluster. The ingress policy (slurm_enable_ingress_policy, ingress_policy_people_sockets_cluster_only) keeps every socket of a person's logins and user units to the cluster's hosts: `systemctl status ingress-policy` there."
+              description: "No inbound filter keeps this socket from outside the cluster. The ingress policy (deepops_components.ingress_policy, ingress_policy_people_sockets_cluster_only) keeps every socket of a person's logins and user units to the cluster's hosts: `systemctl status ingress-policy` there."
 
   - name: new outbound connections over a limit warn per host and limit; other rejections do not
     interval: 1m

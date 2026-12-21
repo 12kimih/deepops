@@ -56,8 +56,13 @@ class Require(unittest.TestCase):
                 Path(d, "c.json").write_text(text)
                 with self.subTest(text=text), self.assertRaisesRegex(config.ConfigError, word):
                     config.read(Path(d, "c.json"))
-            with self.assertRaisesRegex(config.ConfigError, "cannot be read"):
+            with self.assertRaisesRegex(config.ConfigError, "cannot be read") as caught:
                 config.read(Path(d, "absent.json"))
+        # Why it cannot be read, for whom the failure is said (a restyle said only "확인 실패").
+        from cluster_tools import rules
+
+        self.assertEqual(rules.reason(caught.exception), rules.reason(FileNotFoundError()))
+        self.assertNotEqual(rules.reason(caught.exception), rules.reason(ValueError()))
 
     def test_a_dash_reads_standard_input(self):
         with mock.patch.object(sys, "stdin", io.StringIO('{"a": 1}')):

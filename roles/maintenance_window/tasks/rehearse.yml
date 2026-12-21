@@ -24,7 +24,7 @@
     that: maintenance_window_rehearsal_stack.rc == 0
     fail_msg: >-
       pam_namespace is not in /etc/pam.d/common-session: run
-      playbooks/generic/login-private-dirs.yml first (slurm_enable_login_private_dirs
+      playbooks/generic/login-private-dirs.yml first (deepops_components.login_private_dirs
       on, login_private_dirs_activation: window), then this again.
     quiet: true
 
