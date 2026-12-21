@@ -254,6 +254,14 @@ class Blocks(unittest.TestCase):
             self.assertEqual(blocks.body(DATA, f"rule:{rule_id}:forbids"), "금지\n")
         with self.assertRaises(SystemExit):
             blocks.body(DATA, "rule:ssh-rate:forbids")
+        # A GPU outside jobs where the cluster runs jobs and the switch is off: allowed, and where to see it.
+        off = [dict(r, active=False, values={"cluster_end_gpu_processes": "off"}) if r["id"] == "gpu-outside-job" else r
+               for r in DATA["rules"]]  # fmt: skip
+        self.assertEqual(blocks.body(dict(DATA, partitions=[{"name": "p"}], rules=off), "rule:gpu-outside-job"),
+                         "Slurm 잡 밖에서도 GPU를 쓸 수 있습니다. GPU마다 누가 쓰고 있는지는 `sq -G`에 보입니다.\n")  # fmt: skip
+        self.assertEqual(
+            blocks.body(dict(DATA, partitions=[], rules=off), "rule:gpu-outside-job"), "\n", "no Slurm"
+        )
 
     def test_login_leftovers_say_what_is_kept_and_each_kind_by_its_mode(self):
         values = {"login_leftovers_cpu_percent": 1, "login_leftovers_idle_hours": 24, "login_leftovers_ide_hours": 12,

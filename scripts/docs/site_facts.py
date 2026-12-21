@@ -602,6 +602,10 @@ def has_login_nodes(config):
     return bool(set(groups.get("slurm-login") or ()) - set(groups.get("slurm-node") or ()))
 
 
+# The login node of a cluster given without an inventory (rules_active), a host of no settings.
+LOGIN_HOST = "login"
+
+
 def rules_active(config):
     """{rule id: bool}: whether this cluster runs each rule on some of its hosts, the
     role's own gates (roles/cluster_tools/vars/main.yml _cluster_tools_usage_active) over
@@ -614,14 +618,16 @@ def rules_active(config):
     gates = role.get("_cluster_tools_usage_active", {})
     registry = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml").get("deepops_component_registry", {})
     env = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, autoescape=False)  # noqa: S701
-    # What the gates use of Ansible: bool (a native value or a word), extract, machines and the
-    # roster's filter, over the site's roster and its hosts' own vars (host_settings; one
-    # host more without any, as every host without a file has the role defaults); the
-    # components' map as far as the settings go (one host, "", wherever a switch is on).
+    # What the gates use of Ansible: bool (a native value or a word), extract, machines, the
+    # rules' switches (enforcement_mode) and the roster's filter, over the site's roster and
+    # its hosts' own vars (host_settings; one host more without any, as every host without
+    # a file has the role defaults); the components' map as far as the settings go (one
+    # host, "", wherever a switch is on).
     env.filters["bool"] = to_bool
     env.filters["extract"] = lambda item, container: container[item]
     env.filters["people_disk_limited"] = _filter("people").people_disk_limited
     env.filters["machines"] = _filter("machines").machines
+    env.filters["enforcement_mode"] = _filter("enforcement").enforcement_mode
 
     # Whether any host has it: which Slurm cluster's first host (clusters) does not matter.
     def component_hosts(_registry, _groups, component, removals=(), clusters=None):
@@ -638,6 +644,11 @@ def rules_active(config):
         # Not the node images' group: a host of it is no machine (deepops_machines).
         named = {rule["group"] for c in registry.values() for rule in c.get("rules") or []}
         groups_ = {name: [""] for name in named - {_filter("machines").IMAGES}}
+        # Its login nodes apart from its computing nodes, as config.example draws a cluster:
+        # the computing nodes are jobs-only (node_user_policy_jobs_only).
+        if "slurm-login" in groups_:
+            groups_["slurm-login"] = [LOGIN_HOST]
+            hosts[LOGIN_HOST] = {}
     groups_ = collections.defaultdict(list, {**groups_, "all": list(hosts)})
     inventory = {
         "people": (_yaml(Path(config) / "people.yml").get("people") or {}) if config else {},
@@ -650,6 +661,9 @@ def rules_active(config):
     for group in [None, *others]:
         s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
         s["_cluster_tools_job_nodes"] = env.from_string(role["_cluster_tools_job_nodes"]).render(s)
+        s["_cluster_tools_jobs_only_nodes"] = env.from_string(role["_cluster_tools_jobs_only_nodes"]).render(
+            s
+        )
         s["_cluster_tools_gpu_counts"] = env.from_string(role["_cluster_tools_gpu_counts"]).render(s)
         s["_cluster_tools_slice_limits"] = slice_limits(s, group == "slurm-login" and login_nodes)
         s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)

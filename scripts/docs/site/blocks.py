@@ -818,9 +818,12 @@ def forbidden_rule(data, entry, what, done):
 
 
 def gpu_outside_rule(data):
-    """A process on a GPU in no job: forbidden, and ended."""
+    """A process on a GPU in no job: forbidden, and ended; where the cluster runs jobs and
+    its switch is off, allowed, and shown by sq -G."""
     r = rule(data, "gpu-outside-job")
     if not r["active"]:
+        if data.get("partitions") and r["values"].get("cluster_end_gpu_processes") in ("off", False):
+            return "Slurm 잡 밖에서도 GPU를 쓸 수 있습니다. GPU마다 누가 쓰고 있는지는 `sq -G`에 보입니다.\n"
         return "\n"
     done = ended(r, "cluster_end_gpu_processes", "발견하는 즉시 프로세스를 자동으로 종료합니다")
     return forbidden_rule(data, r, "Slurm 잡 밖에서 GPU를 쓰는 것은", done) + "\n"

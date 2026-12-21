@@ -870,6 +870,25 @@ class RulesActive(unittest.TestCase):
         self.assertEqual({i: slurm[i] for i in jobs}, dict.fromkeys(jobs, True))
         self.assertEqual((servers["ssh-rate"], slurm["ssh-rate"]), (True, False))
 
+    def test_what_runs_outside_jobs_is_ruled_where_it_is_ended(self):
+        """Servers that are their own Slurm clusters are login nodes too: no node is
+        jobs-only, so a person's processes outside jobs are no rule there; a GPU or a
+        container outside jobs is none where its switch is off (allowed)."""
+        own = ("[slurm-master]\nh1\nh2\n[slurm-node:children]\nslurm-master\n[slurm-login:children]\nslurm-master\n"
+               "[slurm-cluster:children]\nslurm-master\n[slurm-metric:children]\nslurm-master\n")  # fmt: skip
+        rules = ("process-outside-job", "gpu-outside-job", "container-outside-slurm")
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as off:
+            config = site(tmp, "")
+            (config / "inventory").write_text(own)
+            servers = self.active(config)
+            config = site(off, 'cluster_end_gpu_processes: "off"\ncluster_remove_containers: "off"\n')
+            (config / "inventory").write_text(own)
+            allowed = self.active(config)
+        self.assertEqual(
+            {i: servers[i] for i in rules}, {**dict.fromkeys(rules, True), "process-outside-job": False}
+        )
+        self.assertEqual({i: allowed[i] for i in rules}, dict.fromkeys(rules, False))
+
     def test_only_a_login_node_that_runs_no_jobs_limits_its_logins(self):
         """A login node is of slurm-login and not of slurm-node (roles/slurm_paths
         is_login_node): servers that are their own Slurm clusters, both at once, are where

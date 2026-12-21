@@ -155,6 +155,10 @@ _cluster_tools_enforcers:
   container_gc: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals, clusters=slurm_clusters) }}"
 # The nodes Slurm runs jobs on: none, and the rules about jobs are not this cluster's.
 _cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
+# Those of them no one logs in to, jobs-only as node_user_policy_jobs_only has them by
+# default: where a person's processes outside jobs are ended. A Slurm node that is a login
+# node too (a standalone server running its own Slurm) is none.
+_cluster_tools_jobs_only_nodes: "{{ _cluster_tools_job_nodes | reject('in', groups | machines('slurm-login')) | list }}"
 # The GPU counts per node a job is held to, wherever the policy says them: the cluster's, a
 # partition's own or a QoS's (the three roles/prometheus publishes for the alert).
 _cluster_tools_gpu_counts: >-
@@ -178,12 +182,18 @@ _cluster_tools_usage_active:
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run
   # where their measure is (the host evidence's containers and GPU processes, the egress
   # policy's metrics).
-  container-outside-slurm: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
+  # Each is off where its switch is: what the switch leaves running is allowed.
+  container-outside-slurm: >-
+    {{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0
+       and cluster_remove_containers | enforcement_mode('cluster_remove_containers') != 'off' }}
   container-cache: "{{ _cluster_tools_enforcers.container_gc | length > 0 }}"
   tunnel: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
-  gpu-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
-  # The computing nodes are jobs-only by default (node_user_policy_jobs_only).
-  process-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
+  gpu-outside-job: >-
+    {{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0
+       and cluster_end_gpu_processes | enforcement_mode('cluster_end_gpu_processes') != 'off' }}
+  process-outside-job: >-
+    {{ _cluster_tools_jobs_only_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0
+       and cluster_end_processes_outside_jobs | enforcement_mode('cluster_end_processes_outside_jobs') != 'off' }}
   # Judged on the login nodes and standalone servers by the host evidence
   # (cluster_tools.login_leftovers), while some kind of it is not off.
   login-leftovers: >-
