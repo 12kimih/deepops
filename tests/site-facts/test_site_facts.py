@@ -172,9 +172,24 @@ class Slurm(unittest.TestCase):
         self.assertEqual(
             got,
             {"kill_wait_seconds": 45, "preempt_grace_seconds": 45, "sigkill_after_seconds": 90,
-             "resume_timeout_seconds": 600, "preempt_user_signal": False},
+             "resume_timeout_seconds": 600, "preempt_user_signal": False, "clusters": 0},
         )  # fmt: skip
         self.assertNotIn("resume_timeout_seconds", sf.PUBLIC["slurm"], "an admin timing")
+
+    def test_the_slurm_clusters_counted_as_the_roles_group_them(self):
+        """2026-12-22: a site of several Slurm clusters (each host's slurm_cluster_name, one
+        slurmdbd) read as one: its pages said one cluster's partitions held every server.
+        The count is public; the names, a site's hosts, are not."""
+        inventory = "[slurm-master]\na\nb\n[slurm-node]\na\nb\nc\n[slurm-cluster:children]\nslurm-master\nslurm-node\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, host_vars={"a": "slurm_cluster_name: a\n", "b": "slurm_cluster_name: b\n"})
+            (config / "inventory").write_text(inventory)
+            self.assertEqual([list(c) for c in sf.slurm_clusters(config)], [["a"], ["b"], ["c"]])
+            self.assertEqual(sf.slurm_values(config)["clusters"], 3)
+            for host in ("a", "b"):
+                (config / "host_vars" / host).write_text("")
+            self.assertEqual(sf.slurm_values(config)["clusters"], 1, "no names: one cluster")
+        self.assertIn("clusters", sf.PUBLIC["slurm"])
 
     def test_killwait_as_slurm_reads_it_and_a_qos_grace_of_its_own(self):
         """2026-12-09: "KillWait = 120" or a trailing comment lost the times, and a

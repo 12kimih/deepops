@@ -157,6 +157,7 @@ sys.path.insert(0, str(ROOT / "scripts/deepops"))
 sys.path.insert(0, str(ROOT / "plugins/module_utils"))
 import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
+from deepops_machines import machines  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
 from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm  # noqa: E402
@@ -237,6 +238,7 @@ PUBLIC = {
     },
     "paths": {"scratch", "software", "shared", "shared_data"},
     "slurm": {
+        "clusters",
         "kill_wait_seconds",
         "preempt_grace_seconds",
         "sigkill_after_seconds",
@@ -920,7 +922,19 @@ def slurm_values(config):
     preempt = values.get("preemptparameters") or ""
     preempt = preempt if isinstance(preempt, (list, tuple)) else str(preempt).split(",")
     out["preempt_user_signal"] = "send_user_signal" in [str(p).strip() for p in preempt]
+    out["clusters"] = len(slurm_clusters(config))
     return out
+
+
+def slurm_clusters(config):
+    """The Slurm clusters of the site, each its hosts, as roles/slurm_paths groups them
+    (slurm_clusters: each host's slurm_cluster_name); [] without Slurm hosts. Several are
+    Slurm's multi-cluster operation: a job runs on the cluster it is submitted to (or -M)."""
+    if not config:
+        return []
+    groups = _inventory(config).group_hosts
+    hosts = machines(groups, "slurm-cluster", "slurm-master", "slurm-node")
+    return _slurm_conf.slurm_clusters(hosts, {h: host_settings(config, h) for h in hosts})
 
 
 # The partitions' time limits the pages state (a job without --time gets DefaultTime, and
