@@ -156,10 +156,12 @@ class SlackTests(unittest.TestCase):
             [self.http_error(429, "1"), self.http_error(429, "1")],
             [self.http_error(429)],
             [self.http_error(429, "3600")],
-            [self.http_error(500)],
+            # Slack failed (5xx): no answer, so its copy is looked for, which fails as well.
+            [self.http_error(500)] + [self.http_error(500) for _ in range(slack.TRANSIENT_TRIES)],
         ):
             with self.subTest(errors=[(e.code, e.headers.get("Retry-After")) for e in errors]):
                 with (
+                    mock.patch("sys.stderr", io.StringIO()),
                     mock.patch("urllib.request.urlopen", side_effect=errors),
                     mock.patch("time.sleep"),
                     self.assertRaisesRegex(slack.Error, "chat.postMessage failed: HTTP Error"),
@@ -216,6 +218,56 @@ class SlackTests(unittest.TestCase):
                 ):
                     slack.Slack("xoxb-test").call(method)
                 self.assertEqual(urlopen.call_count, calls)
+
+    def test_a_post_with_no_answer_is_sent_again_only_when_it_did_not_land(self):
+        """2026-12-21: the day's disk report was lost to one timeout of its post. A post
+        carries its own mark; one Slack gave no answer to is looked for by it, and sent
+        again only when it is not there; when that cannot be read, never."""
+
+        class Client(slack.Slack):
+            def __init__(self, landed, readable=True):
+                super().__init__("xoxb-test")
+                self.landed, self.readable, self.posts, self.copy = landed, readable, [], None
+
+            def call(self, method, **params):
+                if method == "chat.postMessage":
+                    self.posts.append(json.loads(params["metadata"]))
+                    if len(self.posts) == 1:
+                        if self.landed:
+                            self.copy = {"ts": "9.9", "metadata": self.posts[0]}
+                        raise slack.NoAnswer("Slack chat.postMessage failed: The read operation timed out")
+                    return {"ok": True, "ts": "1.2"}
+                if method == "conversations.replies":
+                    if not self.readable:
+                        raise slack.Error(
+                            "Slack conversations.replies failed: missing_scope", code="missing_scope"
+                        )
+                    return {"ok": True, "messages": [{"ts": "1.0"}] + ([self.copy] if self.copy else [])}
+                raise AssertionError(method)
+
+        with mock.patch("time.sleep"):
+            took = Client(landed=True)
+            self.assertEqual(took.post("C1", "x", thread_ts="1.0"), "9.9")
+            self.assertEqual(len(took.posts), 1)
+            lost = Client(landed=False)
+            self.assertEqual(lost.post("C1", "x", thread_ts="1.0"), "1.2")
+            self.assertEqual(len(lost.posts), 2)
+            self.assertEqual(lost.posts[0], lost.posts[1], "the same post, with the same mark")
+            unread = Client(landed=False, readable=False)
+            with mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(slack.NoAnswer):
+                unread.post("C1", "x", thread_ts="1.0")
+            self.assertEqual(len(unread.posts), 1)
+            self.assertIn("not sent again", err.getvalue())
+
+    def test_every_post_carries_its_own_mark_beside_its_callers(self):
+        client = Fake({"chat.postMessage": {"ok": True, "ts": "1.2"}})
+        client.post("C1", "a", thread_ts="1.0")
+        client.post("C1", "b", thread_ts="1.0", metadata={"event_type": "k", "event_payload": {"key": "x"}})
+        first, second = (json.loads(c[1]["metadata"]) for c in client.calls)
+        self.assertEqual(first["event_type"], slack.SENT)
+        self.assertEqual(second["event_type"], "k")
+        self.assertEqual(second["event_payload"]["key"], "x")
+        self.assertNotEqual(first["event_payload"][slack.SENT_KEY], second["event_payload"][slack.SENT_KEY])
 
     def test_an_answer_that_is_not_an_object_fails(self):
         with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"[1]")):

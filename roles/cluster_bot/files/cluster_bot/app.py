@@ -47,6 +47,7 @@ from cluster_tools import config, dates, rich, state  # the cluster's library (P
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
 from cluster_tools.slack import Error as SlackError
+from cluster_tools.slack import NoAnswer as SlackNoAnswer
 from cluster_tools.slack import escape, mentioning  # the library
 
 from . import (
@@ -146,13 +147,13 @@ def preflight(path):
 
 def refused_token(dms):
     """Slack's refusal of the bot's token (auth.test answered ok false: revoked, invalid),
-    or "" when it took it. No answer at all raises (cluster_tools.slack.Error): a start
-    that may pass on the next try."""
+    or "" when it took it. No answer at all raises (cluster_tools.slack.NoAnswer): a
+    start that may pass on the next try."""
     try:
         dms.call("auth.test")
+    except SlackNoAnswer:
+        raise
     except SlackError as e:
-        if e.code is None:
-            raise
         return str(e)
     return ""
 

@@ -83,9 +83,13 @@ A cluster that tells no one (cluster_tools.notices: medium none) makes the same 
 through the same dm(), on a client with TELLS false: no DM goes, the log's entry is the
 notice, word for word what a person would have read, and says it was not sent. One log, one look and one caller's code on every cluster.
 
-Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError.
+Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError,
+NoAnswer the Error of a call Slack gave no answer to (a timeout, a reset, HTTP 5xx).
 Each call is bounded by TIMEOUT seconds. A call Slack rate-limits (HTTP 429) is sent
-again once, after the Retry-After it names (at most RETRY_MAX seconds). A run with a
+again once, after the Retry-After it names (at most RETRY_MAX seconds). A post with no
+answer may still have been taken: every post carries a mark of its own (SENT_KEY in its
+metadata payload), and it is sent again only when its channel or thread holds no
+message with that mark, so a timeout loses no report and none is posted twice. A run with a
 time of its own to keep gives the client a BUDGET (seconds, from the client's making):
 once spent, every further call fails at once (code "over_budget"), and no wait or
 timeout runs past it, so a Slack that hangs cannot hold a run past its unit's time. Interactive features (buttons, forms, Socket
@@ -102,6 +106,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime
 
 from . import dates, rich
@@ -124,7 +129,7 @@ TRANSIENT_WAIT = 2
 # GONE, PINNED, UNPINNED). Never a post: Slack may have taken the first.
 REPEATABLE = re.compile(
     r"[a-zA-Z.]+\.(?:list|history|replies|info|test|lookupByEmail|getPermalink)"
-    r"|chat\.(?:update|delete)|pins\.(?:add|remove)|views\.publish"
+    r"|chat\.(?:update|delete)|pins\.(?:add|remove)|views\.publish|conversations\.open"
 )
 # A Slack member ID (users, and workspace-wide W... IDs).
 MEMBER = re.compile(r"[UW][A-Z0-9]+")
@@ -168,6 +173,13 @@ CLASSES = {
     "answer": "the answer to a person's request (the cluster bot)",
     "restored": "a deleted message posted back from the delete log (cluster-bot restore)",
 }
+# The metadata event_type of a post that has no mark of its caller's, and the payload key
+# of every post's own mark (_send): what finds a post Slack gave no answer to.
+SENT = "cluster_sent"
+SENT_KEY = "sent"
+# How far before a post's sending its copy is looked for: Slack's clock against this
+# host's (seconds).
+SENT_SKEW = 120
 # The metadata event_type of an administrators' action (post(cls="action")): its payload's
 # key is what post() finds an earlier one by, within the action's repeat.
 ACTION = "cluster_action"
@@ -206,6 +218,11 @@ class Error(RuntimeError):
     def __init__(self, message, code=None):
         super().__init__(message)
         self.code = code
+
+
+class NoAnswer(Error):
+    """Slack gave no answer (a timeout, a reset, an answer cut short, HTTP 5xx): the call
+    may or may not have taken effect. CODE is None."""
 
 
 class NotDelivered(Error):
@@ -409,7 +426,7 @@ class Slack:
                 failed = e
             tries += 1
             if not repeatable or tries >= TRANSIENT_TRIES:
-                raise Error(f"Slack {method} failed: {failed or type(failed).__name__}") from failed
+                raise NoAnswer(f"Slack {method} failed: {failed or type(failed).__name__}") from failed
             time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left(method)))
         if not isinstance(body, dict):
             raise Error(f"Slack {method} failed: the answer is not a JSON object")
@@ -575,19 +592,49 @@ class Slack:
 
     def _send(self, channel, msg, thread_ts=None, metadata=None):
         """Post MSG (rich.message: {"text", "blocks"}, and "attachments" when it has any) as
-        it is; its ts."""
+        it is, METADATA (or SENT's) with its own mark; its ts. A post Slack gave no answer
+        to is sent again, TRANSIENT_TRIES in all, only when no message in its channel or
+        thread carries its mark (_landed); when that cannot be read the NoAnswer stands."""
+        mark = uuid.uuid4().hex
+        meta = metadata or {"event_type": SENT, "event_payload": {}}
+        meta = {**meta, "event_payload": {**(meta.get("event_payload") or {}), SENT_KEY: mark}}
         params = {"channel": channel, "text": msg["text"], "blocks": json.dumps(msg["blocks"]),
-                  "unfurl_links": "false", "unfurl_media": "false"}  # fmt: skip
+                  "unfurl_links": "false", "unfurl_media": "false", "metadata": json.dumps(meta)}  # fmt: skip
         if msg.get("attachments"):
             params["attachments"] = json.dumps(msg["attachments"])
         if thread_ts:
             params["thread_ts"] = thread_ts
-        if metadata:
-            params["metadata"] = json.dumps(metadata)
-        ts = self.call("chat.postMessage", **params).get("ts")
+        tries, began = 0, time.time()
+        while True:
+            try:
+                ts = self.call("chat.postMessage", **params).get("ts")
+                break
+            except NoAnswer as e:
+                tries += 1
+                if self.dry_run or tries >= TRANSIENT_TRIES:
+                    raise
+                time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left("chat.postMessage")))
+                try:
+                    ts = self._landed(channel, thread_ts, mark, began)
+                except Error as unread:
+                    print(f"slack: {channel}: a post with no answer not sent again: its copy not read: {unread}",
+                          file=sys.stderr)  # fmt: skip
+                    raise e from None
+                if ts:
+                    break
         if not ts:
             raise Error(f"Slack chat.postMessage to {channel}: answered ok without the message's ts")
         return ts
+
+    def _landed(self, channel, thread_ts, mark, since):
+        """The ts of the message in CHANNEL (under THREAD_TS) carrying the post mark MARK,
+        posted SINCE (a Unix time) or after, or None."""
+        cid = channel_id(self, channel)
+        found = replies(self, cid, thread_ts) if thread_ts else history(self, cid, oldest=since - SENT_SKEW)
+        for m in found:
+            if ((m.get("metadata") or {}).get("event_payload") or {}).get(SENT_KEY) == mark:
+                return m["ts"]
+        return None
 
     def dm_channel(self, member):
         """MEMBER's DM channel: where dm() sends, and where an operator's own preview of

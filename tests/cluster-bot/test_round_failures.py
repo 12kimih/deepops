@@ -345,8 +345,8 @@ class Start(unittest.TestCase):
             self.assertEqual(code, app.EX_CONFIG)
             self.assertIn("token_revoked", err)
             socket.assert_not_called()
-            with self.assertRaises(slack.Error):
-                self.main(path, slack.Error("Slack auth.test failed: timed out"))
+            with self.assertRaises(slack.NoAnswer):
+                self.main(path, slack.NoAnswer("Slack auth.test failed: timed out"))
 
     def test_the_bot_names_only_what_the_hosts_systemd_knows_and_never_stays_failed(self):
         """Rocky 9's systemd 252 has no RestartSteps (254): with a start limit of 6 an hour
