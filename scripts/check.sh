@@ -268,9 +268,7 @@ stop_steps() {
     [ ! -d "${logs}/host-guard" ] || end_marked "DEEPOPS_HOST_GUARD=${logs}/host-guard"
 }
 watcher=""
-trap '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then scratch_drop "${logs}"; fi' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+on_exit '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then scratch_drop "${logs}"; fi'
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
 # and they need no site secret: a throwaway vault password file for the one ansible.cfg
 # names, so the checks run where no site config is (scripts/deepops/unrecorded.py, the
@@ -302,6 +300,14 @@ export ANSIBLE_CACHE_PLUGIN_CONNECTION="${logs}/facts"
 mkdir "${logs}/host-guard"
 while IFS= read -r line; do export "${line?}"; done < <("${python}" tests/lib/host_guard.py "${logs}/host-guard")
 [ -n "${DEEPOPS_HOST_GUARD:-}" ] || { echo "tests/lib/host_guard.py gave no guard; nothing is run" >&2; exit 2; }
+# The steps run in sessions of their own, out of reach of a stop of this run's process
+# group: its EXIT trap ends them, which a run ended outright (SIGKILL: a timeout, the
+# out-of-memory killer) never runs. A guard in a session of its own, without the mark it
+# looks for, ends them once this shell is gone, however it went.
+env -u DEEPOPS_HOST_GUARD setsid bash -c "$(declare -f end_marked)"'
+    tail --pid="$1" -f /dev/null 2>/dev/null; end_marked "DEEPOPS_HOST_GUARD=$2"' guard "$$" "${DEEPOPS_HOST_GUARD}" \
+    </dev/null >/dev/null 2>&1 &
+disown "$!"  # no step: neither counted nor waited for
 # End a step that runs past its limit (limits, from its own last times: check_times.py)
 # and has stopped working, so one waiting for what never comes does not hold a check slot
 # or the push queue. Its log then says what each of its processes was waiting on (the

@@ -121,6 +121,27 @@ class Scratch(unittest.TestCase):
         _, third = self.start()
         self.assertFalse(path.exists())
 
+    def test_a_stop_signalled_again_while_ending_still_ends_the_run_cleanly(self):
+        # The cleanup takes a while (a check ends its steps); a second TERM arrives in it.
+        script = (
+            f'set -euo pipefail; . "{LIB}"; scratch_dir dir run; '
+            'on_exit \'sleep 0.5; scratch_drop "$dir"; echo cleaned >&2\'; echo "$dir"; '
+            "while :; do sleep 0.05; done"
+        )
+        proc = subprocess.Popen(
+            ["bash", "-c", script], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        self.addCleanup(self.end, proc)
+        path = Path(proc.stdout.readline().strip())
+        for _ in range(3):
+            proc.send_signal(signal.SIGTERM)
+            time.sleep(0.1)
+        self.assertEqual(proc.wait(timeout=bounds.CHILD), 143)
+        self.assertEqual(proc.stderr.read().strip(), "cleaned")
+        proc.stderr.close()
+        self.assertFalse(path.exists())
+        self.assertEqual(self.entries(), [])
+
     def test_nothing_outside_the_root_is_dropped(self):
         outside = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: outside.rmdir() if outside.exists() else None)

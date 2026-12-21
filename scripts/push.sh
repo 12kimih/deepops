@@ -154,7 +154,9 @@ leave() {
     drop_train_tree
     drop_check_tree
 }
-trap leave EXIT
+# A stop (INT, TERM) waits for the check running in the foreground, which a stop of the
+# process group ends too, before its tree goes from under it.
+on_exit leave
 make_config_tree() {
     drop_config_tree
     config_pages=""

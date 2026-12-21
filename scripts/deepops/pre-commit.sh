@@ -22,7 +22,7 @@ clear_git_env
 local_caches
 work=""
 scratch_dir work hook
-trap 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"' EXIT
+on_exit 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"'
 export_tree "${repo}" "${tree}" "${work}/tree"
 cd "${work}/tree"
 # The file list keeps pre-commit from stashing; with nothing but deletions staged,

@@ -28,7 +28,7 @@ clear_git_env
 
 work=""
 scratch_dir work config-hook
-trap 'drop_tree "${deepops}" "${work}/deepops"; scratch_drop "${work}"' EXIT
+on_exit 'drop_tree "${deepops}" "${work}/deepops"; scratch_drop "${work}"'
 rev="${DEEPOPS_REV:-}"
 if [ -z "${rev}" ]; then
     git -C "${deepops}" fetch -q origin main \

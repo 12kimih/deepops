@@ -5,6 +5,8 @@
 #   scratch_dir <variable> <name>   a private directory for this run, its path put in
 #                                   <variable> (never $(...): the lock is this shell's)
 #   scratch_drop "${dir}"           remove it (from the caller's EXIT trap)
+#   on_exit '<command>'             the EXIT trap, run to its end however the shell
+#                                   ends short of SIGKILL (below)
 #   private_dir <path>              make PATH this account's own directory, or refuse
 #   local_caches                    the tools' caches on the root's filesystem (below)
 #
@@ -127,6 +129,21 @@ scratch_prune_worktrees() {
 # A locked worktree goes only with --force twice.
 scratch_worktree_remove() {
     git -C "$1" worktree remove --force --force "$2" >/dev/null 2>&1 || true
+}
+
+# on_exit COMMAND: COMMAND (one string, as trap takes it) as this shell's EXIT trap. INT, TERM and HUP end
+# the shell (status 128+N), and from the first of them on every one is ignored: a second
+# (a process group stopped twice, Ctrl-C pressed again) arriving while the shell ends ran
+# the signal's trap again, whose exit skipped COMMAND, and a check's steps ran on with
+# no one to end them. Commands COMMAND starts inherit the ignored signals.
+on_exit() {
+    local sig
+    # shellcheck disable=SC2064 # COMMAND is a string to run then, as trap takes it
+    trap "trap '' INT TERM HUP; $1" EXIT
+    for sig in INT:130 TERM:143 HUP:129; do
+        # shellcheck disable=SC2064 # the status is fixed now, on purpose
+        trap "trap '' INT TERM HUP; exit ${sig#*:}" "${sig%%:*}"
+    done
 }
 
 scratch_drop() {
