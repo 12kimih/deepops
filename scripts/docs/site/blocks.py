@@ -119,7 +119,8 @@ Generators:
   paths:shared_data the shared data folders, as paths
   chat:ROLE       the Slack channel of ROLE (announce, help, status, admin), as code
   rule:sessions   whether srun and salloc GPU sessions must name a team QoS, checked at
-                  submit (policy.interactive_team_qos), or only asked to
+                  submit (policy.interactive_team_qos), or only asked to; nothing where
+                  the cluster has no team QoS
   quota:section   the per-person disk limits (what happens at one, the warning, a table),
                   or that there are none: it appears when the cluster sets limits
   quota:each:M    "사용자당 5 TB까지 쓸 수 있고, " for mount M, or nothing
@@ -1136,6 +1137,11 @@ def shared_data(data):
 
 
 def sessions_rule(data):
+    """Which QoS a GPU session (srun, salloc) names: a team's, refused without one where
+    submit checks it (policy.interactive_team_qos); nothing where no QoS is a team's
+    (site.json qos: none a person's own association grants)."""
+    if data.get("qos") is not None and not any(q.get("own") for q in data["qos"]):
+        return ""
     if data["policy"]["interactive_team_qos"]:
         return (
             "`srun`이나 `salloc`으로 여는 GPU 세션은 기본 QoS로 시작할 수 없습니다. "

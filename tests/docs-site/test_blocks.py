@@ -477,6 +477,10 @@ class Blocks(unittest.TestCase):
         off = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=False))
         self.assertIn("기본 QoS로 시작할 수 없습니다", blocks.sessions_rule(on))
         self.assertNotIn("거부", blocks.sessions_rule(off))
+        # A cluster whose QoS are all open to everyone has no team QoS to name.
+        tiers = [{"name": "low", "own": False}, {"name": "high", "own": False}]
+        self.assertEqual(blocks.sessions_rule(dict(off, qos=tiers)), "")
+        self.assertIn("팀 QoS", blocks.sessions_rule(dict(off, qos=[*tiers, {"name": "t", "own": True}])))
 
     def test_the_limits_appear_when_the_cluster_sets_them(self):
         none = dict(DATA, quota={})
