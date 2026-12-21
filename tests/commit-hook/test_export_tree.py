@@ -58,6 +58,36 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(listed.splitlines()), 1, listed)
         self.assertEqual((self.repo / "config" / "page.md").read_text(), "a peer's edit\n")
 
+    def test_a_killed_runs_tree_goes_and_no_other_hosts_or_persons(self):
+        """The trees are locked with this host's name, so a prune on another host, which
+        cannot see this host's /tmp, keeps them; the next run here drops the entry of a
+        killed run's tree, and never one of another host's run or a person's own."""
+        host = subprocess.run(["uname", "-n"], capture_output=True, text=True, check=True).stdout.strip()
+        dead = self.base / "dead" / "tree"
+        dead.parent.mkdir()
+        sh('export_tree "$1" HEAD "$2"', str(self.repo), str(dead))
+        listed = subprocess.run(["git", "-C", str(self.repo), "worktree", "list", "--porcelain"],
+                                capture_output=True, text=True, check=True).stdout  # fmt: skip
+        self.assertIn(f"worktree {dead}\nHEAD", listed)
+        self.assertIn(f"locked scratch run on {host}", listed)
+        others = {"theirs": ["--lock", "--reason", "scratch run on another-host"], "mine": []}
+        for name, lock in others.items():
+            subprocess.run(["git", "-C", str(self.repo), "worktree", "add", "-q", *lock, "--detach",
+                            str(self.base / name), "HEAD"], check=True)  # fmt: skip
+        for path in (dead.parent, self.base / "theirs", self.base / "mine"):
+            subprocess.run(["rm", "-rf", str(path)], check=True)  # gone from this host's view
+        next_run = self.base / "next" / "tree"
+        next_run.parent.mkdir()
+        sh('export_tree "$1" HEAD "$2"', str(self.repo), str(next_run))
+        listed = subprocess.run(["git", "-C", str(self.repo), "worktree", "list", "--porcelain"],
+                                capture_output=True, text=True, check=True).stdout  # fmt: skip
+        self.assertNotIn(str(dead), listed)
+        self.assertIn(str(self.base / "theirs"), listed)
+        self.assertIn(str(self.base / "mine"), listed)
+        sh('drop_tree "$1" "$2"', str(self.repo), str(next_run))
+        self.assertNotIn(str(next_run), subprocess.run(["git", "-C", str(self.repo), "worktree", "list"],
+                         capture_output=True, text=True, check=True).stdout)  # fmt: skip
+
     def test_a_config_that_is_no_checkout_of_its_own_is_linked(self):
         plain = self.base / "plain"
         subprocess.run(["git", "clone", "-q", str(self.repo), str(plain)], check=True)

@@ -95,7 +95,7 @@ config_scratch=""
 . scripts/deepops/scratch.sh
 drop_config_tree() {
     if [[ -n "${config_tree}" ]]; then
-        git -C "${config}" worktree remove --force "${config_tree}" >/dev/null 2>&1 || true
+        scratch_worktree_remove "${config}" "${config_tree}"
         scratch_drop "${config_scratch}"
         config_tree=""
     fi
@@ -111,7 +111,7 @@ train_tree=""
 train_scratch=""
 drop_train_tree() {
     if [[ -n "${train_tree}" ]]; then
-        git worktree remove --force "${train_tree}" >/dev/null 2>&1 || true
+        scratch_worktree_remove . "${train_tree}"
         git branch -q -D "push-train-$$" >/dev/null 2>&1 || true
         scratch_drop "${train_scratch}"
         train_tree=""
@@ -125,7 +125,7 @@ check_tree=""
 check_scratch=""
 drop_check_tree() {
     if [[ -n "${check_tree}" ]]; then
-        git worktree remove --force "${check_tree}" >/dev/null 2>&1 || true
+        scratch_worktree_remove . "${check_tree}"
         git branch -q -D "push-check-$$" >/dev/null 2>&1 || true
         scratch_drop "${check_scratch}"
         check_tree=""
@@ -136,13 +136,13 @@ check_commit() {
     local commit="$1" rc=0
     shift
     drop_check_tree
-    git worktree prune
+    scratch_prune_worktrees .
     scratch_dir check_scratch check || return 1
     check_tree="${check_scratch}/tree"
     if [[ -f scripts/deepops/worktree.py ]]; then  # with the links and the environment the check reads
-        python3 scripts/deepops/worktree.py add "${check_tree}" "push-check-$$" --from "${commit}" >/dev/null
+        python3 scripts/deepops/worktree.py add "${check_tree}" "push-check-$$" --from "${commit}" --lock "$(scratch_worktree_reason)" >/dev/null
     else
-        git worktree add -q -b "push-check-$$" "${check_tree}" "${commit}"
+        git worktree add -q --lock --reason "$(scratch_worktree_reason)" -b "push-check-$$" "${check_tree}" "${commit}"
     fi || { drop_check_tree; return 1; }
     (cd "${check_tree}" && "$@") || rc=$?
     drop_check_tree
@@ -171,8 +171,8 @@ make_config_tree() {
     scratch_dir config_scratch push
     config_tree="${config_scratch}/config"
     # A killed run's tree is swept with its directory (scratch.sh); its entry goes here.
-    git -C "${config}" worktree prune
-    git -C "${config}" worktree add -q --detach "${config_tree}" HEAD
+    scratch_prune_worktrees "${config}"
+    git -C "${config}" worktree add -q --lock --reason "$(scratch_worktree_reason)" --detach "${config_tree}" HEAD
     if ! git -C "${config_tree}" rebase -q --rebase-merges "${config_base}" >/dev/null 2>&1; then
         git -C "${config_tree}" rebase --abort >/dev/null 2>&1 || true
         echo "push.sh: the config checkout's unpushed commits do not rebase onto ${remote}/${branch}; rebase them there first" >&2
@@ -321,13 +321,13 @@ train() {
     fetch .
     onto="$(git rev-parse "${remote}/${branch}")"
     ! git merge-base --is-ancestor HEAD "${onto}" || return 1
-    git worktree prune
+    scratch_prune_worktrees .
     scratch_dir train_scratch train || return 1
     train_tree="${train_scratch}/tree"
     if [[ -f scripts/deepops/worktree.py ]]; then  # with the links and the environment the check reads
-        python3 scripts/deepops/worktree.py add "${train_tree}" "push-train-$$" --from "${onto}" >/dev/null
+        python3 scripts/deepops/worktree.py add "${train_tree}" "push-train-$$" --from "${onto}" --lock "$(scratch_worktree_reason)" >/dev/null
     else
-        git worktree add -q -b "push-train-$$" "${train_tree}" "${onto}"
+        git worktree add -q --lock --reason "$(scratch_worktree_reason)" -b "push-train-$$" "${train_tree}" "${onto}"
     fi || { drop_train_tree; return 1; }
     if ! git -C "${train_tree}" rebase -q --rebase-merges --onto "${onto}" "${onto}" "$(git rev-parse HEAD)" >/dev/null 2>&1; then
         git -C "${train_tree}" rebase --abort >/dev/null 2>&1 || true

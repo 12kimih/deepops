@@ -110,6 +110,14 @@ is predictable, so it is used only as the account's own directory (`private_dir`
 0700, a link or a directory another account owns refused, with what to do); the
 check slots below live in it.
 
+A run's copy of the tree is a git worktree in that directory, locked with the host's
+name (`git worktree add --lock`). The clone may be on shared storage that several hosts
+use, each with its own `/tmp`: `git worktree prune` drops every worktree it cannot see,
+so on one host it dropped the worktrees of another host's runs, and git failed in them.
+These scripts never prune; each removes only its own host's entries of runs that are
+gone (`scratch_prune_worktrees`). A worktree of your own in a host's `/tmp`, beside a
+clone on shared storage, wants the same: `git worktree lock` it.
+
 The caches the checks read (uv, pip, pre-commit, Go, Python bytecode
 where a prefix is set, `XDG_CACHE_HOME`) move to `<scratch root>/cache` when they are on
 another filesystem than the scratch root, such as a busy shared home (`local_caches`);

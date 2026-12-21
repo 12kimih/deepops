@@ -99,6 +99,36 @@ scratch_dir() {
     printf -v "${_variable}" '%s' "${_dir}"
 }
 
+# A run's worktree is locked with this host's name (scratch_worktree_reason), so that
+# `git worktree prune` keeps it: prune drops the entry of every worktree whose directory
+# it cannot see, and a clone on shared storage holds runs of several hosts, each under its
+# own host's /tmp (2026-12-21: a prune on one host dropped a worktree in another host's
+# /tmp, and git failed in it). git-worktree(1) has lock for one "stored on a portable
+# device or network share which is not always mounted". So these scripts never prune:
+# scratch_prune_worktrees removes this host's entries of runs that are gone, and nothing
+# of another host's or a person's own.
+scratch_worktree_reason() {
+    printf 'scratch run on %s\n' "$(uname -n)"
+}
+
+scratch_prune_worktrees() {
+    local repo="$1" reason line path=""
+    reason="$(scratch_worktree_reason)"
+    while IFS= read -r line; do
+        case "${line}" in
+            "worktree "*) path="${line#worktree }" ;;
+            "locked ${reason}")
+                [ -e "${path}" ] || git -C "${repo}" worktree remove --force --force "${path}" >/dev/null 2>&1 || true
+                ;;
+        esac
+    done < <(git -C "${repo}" worktree list --porcelain 2>/dev/null)
+}
+
+# A locked worktree goes only with --force twice.
+scratch_worktree_remove() {
+    git -C "$1" worktree remove --force --force "$2" >/dev/null 2>&1 || true
+}
+
 scratch_drop() {
     local dir="$1"
     [ -n "${dir}" ] || return 0

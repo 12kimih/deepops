@@ -2,9 +2,12 @@
 """A scratch worktree of this clone, ready for the checks, and the Python environments
 the worktrees share.
 
-    worktree.py add PATH [BRANCH] [--from REF]   a worktree at REF (default: origin/main,
+    worktree.py add PATH [BRANCH] [--from REF] [--lock REASON]
+                                                 a worktree at REF (default: origin/main,
                                                  fetched) on a new BRANCH (default: PATH's
-                                                 name), with what no commit holds
+                                                 name), with what no commit holds; locked
+                                                 with REASON (git worktree lock) when it is
+                                                 on a disk other hosts of the clone lack
     worktree.py env [PATH] [--quiet]             point PATH's .venv (default: here) at
                                                  the environment of its uv.lock
     worktree.py remove PATH                      the worktree and its branch once main holds
@@ -174,7 +177,8 @@ def add(args):
     # A name means what it means here (HEAD, a branch checked out here), as a commit.
     commit = git(here, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    git(clone, "worktree", "add", "--quiet", "-b", branch, os.fspath(path), commit)
+    lock = ["--lock", "--reason", args.lock] if args.lock else []
+    git(clone, "worktree", "add", "--quiet", *lock, "-b", branch, os.fspath(path), commit)
     for name in LINKS:
         source = here / name if (here / name).exists() else clone / name
         if source.exists() and not (path / name).exists():
@@ -317,6 +321,9 @@ def main(argv=None):
     one.add_argument("path", help="a path, or a bare name: <clone>.worktrees/NAME")
     one.add_argument("branch", nargs="?")
     one.add_argument("--from", dest="ref", help="the commit to start at (default: origin/main, fetched)")
+    one.add_argument(
+        "--lock", metavar="REASON", help="lock it (git worktree lock): prune keeps it where it cannot see it"
+    )
     one.set_defaults(run=add)
     one = commands.add_parser("env", help="point a checkout's .venv at the environment of its lock")
     one.add_argument("path", nargs="?", default=".")

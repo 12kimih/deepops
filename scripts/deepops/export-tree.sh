@@ -13,12 +13,15 @@
 # its committed HEAD in a throwaway worktree of its own beside the tree: linked, the
 # checks read its working files, which a peer edits in a shared clone, so one commit's
 # check judged pages and settings no commit held, and passed once the peer was done.
-# scripts/push.sh reads committed config too.
+# scripts/push.sh reads committed config too. Each worktree is a run's of this host
+# (scratch.sh, scratch_worktree_reason).
+# shellcheck source=scripts/deepops/scratch.sh
+. "$(dirname -- "${BASH_SOURCE[0]}")/scratch.sh"
 export_tree() {
     local repo="$1" tree="$2" dir="$3" path
     # A killed run's copy is swept with its directory (scratch.sh); its entry goes here.
-    git -C "${repo}" worktree prune
-    git -C "${repo}" worktree add --quiet --detach --no-checkout "${dir}" HEAD
+    scratch_prune_worktrees "${repo}"
+    git -C "${repo}" worktree add --quiet --lock --reason "$(scratch_worktree_reason)" --detach --no-checkout "${dir}" HEAD
     git -C "${dir}" read-tree "${tree}"
     git -C "${dir}" checkout-index --all --force
     for path in submodules/kubespray roles/galaxy collections config; do
@@ -27,8 +30,8 @@ export_tree() {
             if [ -e "${dir}/${path}" ]; then
                 continue
             elif [ "${path}" = config ] && own_checkout "${repo}/config"; then
-                git -C "${repo}/config" worktree prune
-                git -C "${repo}/config" worktree add --quiet --detach "${dir}.config" HEAD
+                scratch_prune_worktrees "${repo}/config"
+                git -C "${repo}/config" worktree add --quiet --lock --reason "$(scratch_worktree_reason)" --detach "${dir}.config" HEAD
                 ln -s "${dir}.config" "${dir}/config"
             else
                 ln -s "${repo}/${path}" "${dir}/${path}"
@@ -48,9 +51,9 @@ drop_tree() {
     local config common
     config="$(readlink "$2/config" 2>/dev/null || true)"
     if [ "${config}" = "$2.config" ] && common="$(git -C "${config}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
-        git --git-dir="${common}" worktree remove --force "${config}" >/dev/null 2>&1 || true
+        git --git-dir="${common}" worktree remove --force --force "${config}" >/dev/null 2>&1 || true
     fi
-    git -C "$1" worktree remove --force "$2" >/dev/null 2>&1 || true
+    scratch_worktree_remove "$1" "$2"
 }
 
 # A hook runs with git's GIT_* variables set for the repository it serves; commands on
