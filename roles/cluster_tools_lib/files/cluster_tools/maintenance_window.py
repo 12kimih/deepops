@@ -9,6 +9,11 @@
     maintenance-window CONFIG check     what would refuse a work now or hold the window's end; changes nothing
     maintenance-window CONFIG needs     what the works need stopped, as JSON (the role
                                         reserves the nodes only when all jobs must stop)
+    maintenance-window CONFIG confirm   an administrator's go-ahead: the window runs at its
+                                        start only once given (see below)
+    maintenance-window CONFIG extend MINUTES
+                                        the window's end moved MINUTES past it (or past now),
+                                        while the administrators' own work is under way
 
 A window is stated once (the site's schedule): its start and end, and the works it
 carries. From that come the Slurm reservation (no job starts that would still run at the
@@ -24,7 +29,16 @@ it changes something for. The window stops the union and nothing more, so a wind
 whose works move a directory ends a few jobs and takes minutes, and only one that takes
 a filesystem away closes the cluster.
 
-The run, on the server at the start:
+A window takes the cluster only with a person's go-ahead given for it: `confirm`, run by
+an administrator before the start, records who said so for this start, end and these
+works (a window moved or changed needs it again). The alert MaintenanceWindowUnconfirmed
+calls the administrators from a week before. At a start not confirmed the run calls the
+window off: the reservation goes, nothing is cancelled, the status channel says the
+cluster is open, and the administrators hear why (2026-12-21: a window stated a week
+before started at its hour while the person responsible had forgotten it, and nothing had
+asked them again).
+
+The run, on the server at a confirmed start:
 
   1. says the start in Slack;
   2. cancels the jobs the works need gone;
@@ -125,7 +139,10 @@ CONFIG_OPTIONAL = {
 }
 # dry_run silenced Slack alone and no role set it: mode (report) is the switch now.
 CONFIG_RETIRED = {"dry_run": "2026-12-10"}
-PHASES = ("idle", "running", "waiting", "done", "skipped", "held")
+# unconfirmed: called off at its start, never confirmed (Run.call_off); final, as done
+# and skipped are.
+PHASES = ("idle", "running", "waiting", "done", "skipped", "held", "unconfirmed")
+FINAL = ("done", "skipped", "unconfirmed")
 DEFAULTS = {
     "title": "점검",
     "job_wait_seconds": 300,
@@ -207,6 +224,10 @@ def line_extended(title, end):
 
 def line_held(title):
     return f"{title} 연장: 종료 시각 미정"
+
+
+def line_called_off(title):
+    return f"{title} 취소: 진행하지 않음, 클러스터 사용 가능"
 
 
 def line_end(title, now):
@@ -754,8 +775,11 @@ class ByHand:
     """What the administrators do on the nodes themselves with every job stopped: a
     driver branch, firmware, a kernel every node reboots into. The run at the start stops
     every job and calls them; their `works` once it is done is the statement that it is,
-    and opens the cluster. A window whose end comes first stays closed (held): a node
-    half through it takes no job."""
+    and opens the cluster. Its end opens the cluster as well, the work said not done: a
+    work under way is extended by those doing it (`extend`), and nobody doing it is no
+    reason to keep the cluster closed (2026-12-21: a by_hand window nobody started would
+    have stayed closed, a day at a time, until someone came). A node an administrator
+    left half through it is theirs to drain."""
 
     kind = "by_hand"
     by_hand = True
@@ -837,7 +861,7 @@ class Run:
         """needs() of a window still to be carried. One that ended (done, or its work
         skipped) needs nothing: the cluster opened, and the role, which reserves the nodes
         for what this says, would close it again at any later deploy."""
-        if self.state["phase"] in ("done", "skipped"):
+        if self.state["phase"] in FINAL:
             return {"jobs": [], "sessions": None}
         return self.needs()
 
@@ -900,6 +924,26 @@ class Run:
 
     def end(self):
         return when(self.state["end"])
+
+    # the go-ahead
+
+    def window_id(self):
+        """What a confirmation is given for: the start, the end and the works (their
+        labels, not the settings the roles derive, such as the logins a move knows)."""
+        return [self.cfg["start"], self.cfg["end"], [w.label for w in self.works]]
+
+    def confirmed(self):
+        return (self.state.get("confirmed") or {}).get("window") == self.window_id()
+
+    def confirm(self, who):
+        """WHO's go-ahead for this window, kept with its state until the window changes."""
+        if not self.start:
+            raise Error("no window is set: nothing to confirm")
+        if self.state["phase"] != "idle":
+            raise Error(f"the window is {self.state['phase']}: its start has run, nothing to confirm")
+        self.state["confirmed"] = {"window": self.window_id(), "by": who, "at": stamp(self.host.now())}
+        self.step(f"confirmed by {who}")
+        self.metrics()
 
     # Slack: a window never fails for it
 
@@ -1349,8 +1393,31 @@ class Run:
             raise
         return OK
 
+    def call_off(self):
+        """The start of a window nobody confirmed: nothing stopped, nothing done, the
+        reservation removed and the cluster said open. A reservation that cannot be
+        removed leaves the phase idle, so the next look tries again."""
+        try:
+            self.open()
+        except Hold as e:
+            self.call(
+                f"Maintenance window {self.cfg['start']} was never confirmed and is called off, but {e}."
+            )
+            return CANNOT_RUN
+        self.say(line_called_off(self.cfg["title"]))
+        self.call(
+            f"Maintenance window {self.cfg['start']} was never confirmed (`{self.command()} confirm`) "
+            "and is called off: nothing was stopped or done, and the cluster is open. Set a new "
+            "window in the schedule and tell people."
+        )
+        self.phase("unconfirmed", "never confirmed")
+        return OK
+
     def run(self):
-        """The window at its start (tick calls it once the start has come)."""
+        """The window at its start (tick calls it once the start has come). Only a
+        confirmed window takes anything; on report nothing is taken, so none is needed."""
+        if not self.state.get("prepared") and self.acts and not self.confirmed():
+            return self.call_off()
         if not self.state.get("prepared"):
             self.phase("running")
             try:
@@ -1375,14 +1442,28 @@ class Run:
         return [w for w in self.works if getattr(w, "by_hand", False)]
 
     def lapse(self):
-        """A window whose end came with its works never run: finished as it stands, but
-        held while the administrators' own work is not said done (its nodes may be half
-        through it)."""
-        if self.by_hand():
-            self.hold("the window's end came before the administrators' work was said done")
-            return CANNOT_RUN
-        self.note("the window's end came and its works were never run")
+        """A window whose end came with its works never run or never said done: finished
+        as it stands, and the cluster open. Those under way with a work extend the window
+        (`extend`); nobody is kept out for a work nobody is doing."""
+        self.note(
+            "the window's end came before the administrators said their work done, and the "
+            "cluster opened: a node still rebooting or down takes no job until it is back and "
+            "healthy, and one left half through the work is yours to drain; a work under way "
+            f"keeps the cluster closed with `{self.command()} extend MINUTES`"
+            if self.by_hand()
+            else "the window's end came and its works were never run"
+        )
         return self.works_now(finish_only=True)
+
+    def extend_by(self, minutes):
+        """An administrator's extension of a window under way: its end MINUTES past the
+        end, or past now when the end is gone, said in the status channel."""
+        if self.state["phase"] not in ("waiting", "running"):
+            raise Error(f"the window is {self.state['phase']}: only one under way is extended")
+        until = max(self.end(), self.host.now()) + minutes * 60
+        self.extend(until)
+        self.say(line_extended(self.cfg["title"], until))
+        self.metrics()
 
     # the notice to people whose jobs the window cancels
 
@@ -1466,6 +1547,8 @@ class Run:
                     key("maintenance_window_armed", **label): int(self.cfg["armed"]),
                 }
             )
+            if self.acts:  # on report nothing is taken, and no go-ahead is asked for
+                values[key("maintenance_window_confirmed", **label)] = int(self.confirmed())
             for phase in PHASES:
                 values[key("maintenance_window_phase", phase=phase, **label)] = int(
                     self.state["phase"] == phase
@@ -1483,7 +1566,7 @@ class Run:
             return OK
         now, phase = self.host.now(), self.state["phase"]
         status = OK
-        if phase in ("done", "skipped"):
+        if phase in FINAL:
             pass
         elif phase == "held":
             self.keep_held()
@@ -1536,10 +1619,12 @@ def check(cfg, host=None):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     usage = __doc__.split("\n\n")[1]
-    if len(argv) != 2 or argv[1] not in ("tick", "works", "check", "needs"):
+    commands = ("tick", "works", "check", "needs", "confirm")
+    minutes = argv[2] if len(argv) == 3 and argv[1] == "extend" else None
+    if not ((len(argv) == 2 and argv[1] in commands) or ((minutes or "").isdigit() and int(minutes) > 0)):
         print(usage, file=sys.stderr)
         return CANNOT_RUN
-    path, command = argv
+    path, command = argv[:2]
 
     def go():
         cfg = load_config(path)
@@ -1549,7 +1634,7 @@ def main(argv=None):
             print(json.dumps(Run(cfg).outstanding(), sort_keys=True))
             return OK
         # The state is read under the lock: what another run wrote until now is in it.
-        with only_run(cfg, command, wait=LOCK_WAIT if command == "works" else 0) as holder:
+        with only_run(cfg, command, wait=0 if command == "tick" else LOCK_WAIT) as holder:
             if command == "tick":
                 return OK if holder else Run(cfg).tick_now()
             if holder:
@@ -1557,6 +1642,17 @@ def main(argv=None):
             run = Run(cfg)
             if not run.start:
                 raise Error(f"{path}: no window is set")
+            if command == "confirm":
+                who = os.environ.get("SUDO_USER") or pwd.getpwuid(os.getuid()).pw_name
+                run.confirm(who)
+                print(
+                    f"confirmed by {who}: {run.cfg['start']} to {run.cfg['end']}, {'; '.join(w.label for w in run.works)}"
+                )
+                return OK
+            if command == "extend":
+                run.extend_by(int(minutes))
+                print(f"the window ends {run.state['end']}")
+                return OK
             status = run.works_now()
             run.metrics()
             return status

@@ -41,6 +41,11 @@ maintenance_window_title: 점검
 # people whose /tmp changes. Its end is the latest it is meant to take: it ends when
 # its works do.
 maintenance_window_works: []
+# Whatever the works, the run takes nothing at a start an administrator has not
+# confirmed (`maintenance-window CONFIG confirm` on the host): it calls the window off
+# and the cluster stays open. MaintenanceWindowUnconfirmed asks for it from a week before.
+# The window's end opens the cluster whatever was left undone; those still at a work
+# extend it (`maintenance-window CONFIG extend MINUTES`).
 # The run carries the works itself. They are armed only once each kind has been
 # rehearsed on this host (playbooks/utilities/maintenance-rehearsal.yml); unarmed, the
 # run stops what the works need stopped and calls the administrators to run them.

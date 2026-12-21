@@ -47,6 +47,27 @@ groups:
           # evidence: fact("Starts in {value:duration}");
           #   rows('Works', 'maintenance_window_work_done{host=%q, window=%q}', '{work} done {value}', by=('host', 'window'))
           evidence: "Starts in {{ $value | humanizeDuration }}. Works: {{ with printf `maintenance_window_work_done{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := sortByLabel \"work\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.work }} done {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      # A window takes the cluster only once an administrator confirmed it
+      # (`maintenance-window <config> confirm`); at a start not confirmed it is called off.
+      # A window on report takes nothing and exports no confirmed series.
+      # From a week before, so the person who stated it is asked again while there is time
+      # (2026-12-21: a window stated a week before ran while they had forgotten it).
+      - alert: MaintenanceWindowUnconfirmed
+        expr: |
+          (maintenance_window_start_timestamp_seconds - time() < 7 * 86400)
+          and (maintenance_window_start_timestamp_seconds > time())
+          and on (host, window) (maintenance_window_confirmed == 0)
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The maintenance window {{ $labels.window }} starts in {{ $value | humanizeDuration }} and nobody confirmed it"
+          description: >-
+            Unconfirmed, it is called off at its start and the cluster stays open. To hold
+            it, `sudo maintenance-window <config> confirm` on {{ $labels.host }}; if it is
+            not wanted, take it out of the schedule and tell people.
+          # evidence: fact("Starts in {value:duration}");
+          #   rows('Works', 'maintenance_window_work_done{host=%q, window=%q}', '{work} done {value}', by=('host', 'window'))
+          evidence: "Starts in {{ $value | humanizeDuration }}. Works: {{ with printf `maintenance_window_work_done{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := sortByLabel \"work\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.work }} done {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # The start came and no run began: the timer is off, the tool failed before its
       # first step, or the host was down. Nothing was stopped and nothing was done.
       - alert: MaintenanceWindowNotRun
@@ -85,7 +106,7 @@ groups:
         expr: |
           (maintenance_window_work_done == 0)
           and on (host, window) (time() > maintenance_window_end_timestamp_seconds)
-          and on (host, window) (maintenance_window_phase{phase=~"skipped|waiting|idle"} == 1)
+          and on (host, window) (maintenance_window_phase{phase=~"skipped|unconfirmed|waiting|idle"} == 1)
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}

@@ -1,10 +1,10 @@
 # Maintenance windows
 
 A maintenance window is stated once, in the site's schedule, and carried out at its
-start by the cluster itself. Nothing in it waits for a person to be awake: the
-reservation, the run, the lines in Slack and the proof that people can log in again all
-come from the same two times, and a window that was announced and then not prepared or
-not run is an alert.
+start by the cluster itself, once an administrator has confirmed it. Nothing in it waits
+for a person to be awake at the start: the reservation, the run, the lines in Slack and
+the proof that people can log in again all come from the same two times, and a window
+that was announced and then not prepared, not confirmed or not run is an alert.
 
 `roles/maintenance_window` (`playbooks/utilities/maintenance-window.yml`) installs it on
 the host the works are done on (by default the first Slurm controller, which must be a
@@ -55,7 +55,7 @@ the role that already holds it (`plugins/filter/maintenance_window.py`).
 |---|---|---|
 | `move_to_owners` | each top-level entry of `source` renamed into its owner's home, `<home>/<login>/from-<source's name>/<entry>`; the source removed once empty. `cluster_tools.move_to_owners`, the module `playbooks/utilities/move-to-owners.yml` runs too | the running jobs whose working directory, script, output or error file is `source` or below it: what Slurm knows of where a job works. A job that only reads there by a path inside its script is not known, and not cancelled |
 | `private_dirs` | each login's own `/tmp` and `/var/tmp` from then on (`roles/login_private_dirs` with `login_private_dirs_activation: window`): the settings pam_namespace reads are written and seen to work (a new session of each of `maintenance_window_login_users` must see its own instance; settings that do not work are taken back), then each person's own entries of the shared directories are renamed into their instance, so every path they use stays; so is each person's entry of a directory that holds one per person and is not theirs (`login_private_dirs_nested`: enroot's containers, `/tmp/enroot-data/user-<uid>`, in a directory of root's), into the same place in their instance | the login sessions of everyone but the accounts that keep the shared directories, ended by the work itself once the settings are seen to work and before anything moves, a detached tmux or screen included |
-| `by_hand` | what the administrators do on the nodes themselves (`what`, a few words: a driver branch, firmware, a kernel every node reboots into). The run at the start never carries it: it stops every job and calls the administrators, whose `maintenance-window CONFIG works` once it is done is the statement that it is, and opens the cluster. A window whose end comes first stays closed (held): a node half through it takes no job. It needs no rehearsal | every job: the nodes are reserved |
+| `by_hand` | what the administrators do on the nodes themselves (`what`, a few words: a driver branch, firmware, a kernel every node reboots into). The run at the start never carries it: it stops every job and calls the administrators, whose `maintenance-window CONFIG works` once it is done is the statement that it is, and opens the cluster. The window's end opens it too, the work said not done: those doing it keep it closed with `maintenance-window CONFIG extend MINUTES`, and nobody doing it is no reason to keep everyone out. A node left half through it is the administrators' to drain. It needs no rehearsal | every job: the nodes are reserved |
 
 The window stops the union of what its works need stopped, and nothing more. A window
 of these two works ends a few jobs and the login sessions, and takes minutes. The Slurm
@@ -100,11 +100,34 @@ move cut short leaves the work not done, and takes the settings back (no login o
 on an instance its entries never reached): the administrators are called and
 `maintenance-window <config> works` carries it again.
 
+## The go-ahead
+
+A window that takes anything runs only with a person's go-ahead for it, given before
+its start on the host:
+
+```bash
+sudo maintenance-window /etc/cluster-tools/maintenance-window.json confirm
+```
+
+It records who gave it, for this start, end and these works: a window moved, lengthened
+or given another work needs it again. From a week before the start
+`MaintenanceWindowUnconfirmed` asks the administrators for it. At a start not confirmed
+the run calls the window off: nothing is cancelled, ended or carried, the reservation is
+removed, the status channel says the cluster stays open, and the administrators hear
+why; its works end not done (`MaintenanceWindowWorkNotDone`), for another window. A
+window on `report` takes nothing and asks for none.
+
+A schedule entry is not the go-ahead. The window is stated, and announced, days or
+weeks ahead; the go-ahead is given by a person who knows it is still wanted, close
+enough to it to remember. On 2026-12-21 a window stated and announced a week before
+started at its hour while the person responsible had forgotten it, and nothing had asked
+them again. An agent never confirms a window: it asks the person responsible.
+
 ## What happens at the start
 
 A timer looks every minute (`maintenance-window.timer`, `maintenance_window_interval`). Before the start it tells,
 by DM, the people whose jobs the window will cancel: once when the window is first seen
-and once a day before. At the start the run:
+and once a day before. At a confirmed start the run:
 
 1. says the start in the status channel (`maintenance_window_channel`);
 2. cancels the jobs the works need gone, each marked first as the cluster's cancel (its
@@ -129,7 +152,9 @@ it ran long, or an administrator's `works` came late), first extends the window 
 `maintenance_window_extend_minutes` from then and says so. A run that cannot end well (a fault of
 the tool, logins not proven) holds: the window's end moves `maintenance_window_hold_hours`
 out, and again for as long as it is held, the administrators' group is mentioned in their channel, and `maintenance-window
-<config> works` finishes and opens once someone has seen to it.
+<config> works` finishes and opens once someone has seen to it. A window whose works were
+never run or never said done by its end is not held: it finishes and opens (see
+`by_hand` above).
 
 `maintenance_window_mode` is every enforcer's switch (`cluster_tools.enforcement`):
 `enforce` (the default) does all of the above. `report` runs the same steps and takes
@@ -177,6 +202,8 @@ them. Run the rehearsal, then `maintenance-window.yml` again.
 | `maintenance-window <config> check` | what would refuse each work now; changes nothing |
 | `maintenance-window <config> needs` | what the works need stopped, as JSON |
 | `maintenance-window <config> works` | the works now, then the finish; on a window whose start never ran (`MaintenanceWindowNotRun`), the start's line and cancel first |
+| `maintenance-window <config> confirm` | the go-ahead for the window as it is set (above); refused once its start has run |
+| `maintenance-window <config> extend MINUTES` | a window under way ends MINUTES past its end (or past now, when the end is gone), said in the status channel |
 | `maintenance-window <config> tick` | what the timer runs |
 
 `<config>` is `/etc/cluster-tools/maintenance-window.json`.
@@ -189,6 +216,7 @@ them. Run the rehearsal, then `maintenance-window.yml` again.
 | Alert | When |
 |---|---|
 | `MaintenanceWindowUnreserved` | a window that needs every job stopped has no reservation covering it |
+| `MaintenanceWindowUnconfirmed` | a window starts within a week and nobody confirmed it |
 | `MaintenanceWindowUnarmed` | a window starts within a day and its works are not armed |
 | `MaintenanceWindowNotRun` | the start passed and no run began |
 | `MaintenanceWindowHeld` | a run held |

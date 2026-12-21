@@ -256,9 +256,13 @@ class Base(unittest.TestCase):
         path.write_text(json.dumps(cfg))
         return mw.load_config(str(path))
 
-    def started(self, works, **more):
+    def started(self, works, confirmed=True, **more):
+        """A run of the window; CONFIRMED, an administrator said go before it (every test
+        but those of the go-ahead itself)."""
         chat = FakeSlack()
         run = mw.Run(self.config(works, **more), self.w, chat)
+        if confirmed and run.start and run.state["phase"] == "idle" and not run.confirmed():
+            run.confirm("admin1")
         for work in run.works:
             if isinstance(work, mw.PrivateDirs):
                 work.parent = (UID, 0o755)  # a test's instance parent is its own
@@ -279,6 +283,9 @@ class Texts(unittest.TestCase):
         self.assertEqual(mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")),
                          "`/home` 점검 연장: 종료 예정 2026-12-09(수) 11:00")  # fmt: skip
         self.assertEqual(
+            mw.line_called_off("`/home` 점검"), "`/home` 점검 취소: 진행하지 않음, 클러스터 사용 가능"
+        )
+        self.assertEqual(
             mw.notice_text(a, b, ["96398", "96423"]),
             "점검: 2026-12-09(수) 02:00부터 10:00까지\n취소 시각: 2026-12-09(수) 02:00\n잡: `96398`, `96423`",
         )
@@ -291,6 +298,7 @@ class Texts(unittest.TestCase):
         for text in (
             mw.line_start("`/home` 점검", a, b),
             mw.line_held("`/home` 점검"),
+            mw.line_called_off("`/home` 점검"),
             mw.notice_text(a, b, ["1"]),
         ):
             with self.subTest(text=text):
@@ -546,7 +554,7 @@ class TheRun(Base):
         self.assertEqual((late.state["phase"], Stop.carried), ("skipped", 0))
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
 
-    def test_the_administrators_own_work_waits_for_them_and_holds_past_the_end(self):
+    def test_the_administrators_own_work_waits_for_them_and_their_works_opens(self):
         hand = {"kind": "by_hand", "what": "NVIDIA driver 620, reboot"}
         self.assertEqual(self.started([hand])[0].needs(), {"jobs": mw.ALL, "sessions": None})
         self.w.queue = [job(1, "x", "2026-12-12T00:00")]
@@ -555,17 +563,85 @@ class TheRun(Base):
         self.assertEqual(run.state["phase"], "waiting")
         self.assertIn("scancel 1", self.words())
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "NVIDIA driver 620, reboot" in t])
-        # the end comes first: closed and extended, never opened on half-done nodes
-        self.w.t = mw.when(END) + 60
-        late, _ = self.started([hand])
-        late.tick_now()
-        self.assertEqual(late.state["phase"], "held")
-        self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
         # the administrators' `works`: done, the cluster opens
         done, _ = self.started([hand])
         self.assertEqual(done.works_now(), 0)
         self.assertEqual(done.state["phase"], "done")
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+
+    def test_the_end_of_a_window_nobody_works_in_opens_the_cluster(self):
+        """2026-12-21: a by_hand window nobody started held the cluster closed past its
+        end, a day at a time. Its end opens it, the work said not done."""
+        hand = {"kind": "by_hand", "what": "NVIDIA driver 620, reboot"}
+        run, _ = self.started([hand])
+        run.tick_now()
+        self.w.t = mw.when(END) + 60
+        late, chat = self.started([hand])
+        late.tick_now()
+        self.assertEqual(late.state["phase"], "skipped")
+        self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+        self.assertIn(mw.line_end("`/home` 점검", self.w.t), [t for _, _, t in chat.posts])
+        admin = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertTrue(admin and "Not done: by_hand NVIDIA driver 620, reboot" in admin[-1], admin)
+        self.assertIn("extend MINUTES", admin[-1])
+
+    def test_those_doing_the_work_extend_the_window(self):
+        hand = {"kind": "by_hand", "what": "NVIDIA driver 620, reboot"}
+        run, chat = self.started([hand])
+        with self.assertRaises(mw.Error):
+            run.extend_by(60)  # nothing is under way before the start
+        run.tick_now()
+        self.w.t = mw.when(END) - 300
+        run.extend_by(90)
+        self.assertEqual(run.state["end"], "2026-12-09T11:30")
+        self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T11:30", self.words())
+        self.assertIn(
+            mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:30")), [t for _, _, t in chat.posts]
+        )
+        self.w.t = mw.when(END) + 60
+        again, _ = self.started([hand])
+        again.tick_now()
+        self.assertEqual(again.state["phase"], "waiting", "the extended end has not come")
+
+    def test_a_window_nobody_confirmed_is_called_off_at_its_start(self):
+        """2026-12-21: a window stated a week before ran at its hour while the person
+        responsible had forgotten it. Without a go-ahead its start takes nothing."""
+        self.w.queue = [job(1, "x", "2026-12-12T00:00")]
+        run, chat = self.started([{"kind": "stop"}], confirmed=False)
+        self.assertFalse(run.confirmed())
+        self.assertEqual(run.tick_now(), 0)
+        self.assertEqual(run.state["phase"], "unconfirmed")
+        self.assertEqual(Stop.carried, 0)
+        self.assertFalse([c for c in self.words() if c.startswith("scancel")])
+        self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+        self.assertIn(mw.line_called_off("`/home` 점검"), [t for c, _, t in chat.posts if c == "#status"])
+        admin = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertTrue(admin and "never confirmed" in admin[-1] and "confirm`" in admin[-1], admin)
+        self.assertEqual(run.outstanding(), {"jobs": [], "sessions": None}, "no deploy reserves it again")
+        self.assertIn(
+            'maintenance_window_confirmed{window="maintenance"} 0', Path(run.cfg["textfile"]).read_text()
+        )
+        with self.assertRaises(mw.Error):
+            run.confirm("admin1")  # its start has run
+
+    def test_a_go_ahead_is_for_the_window_it_was_given_for(self):
+        run, _ = self.started([{"kind": "stop"}], confirmed=False)
+        run.confirm("admin1")
+        self.assertTrue(run.confirmed())
+        self.assertEqual(run.state["confirmed"]["by"], "admin1")
+        self.assertIn("confirmed by admin1", [s for _, s in run.state["steps"]])
+        for change in ({"end": "2026-12-09T11:00"}, {"works": [{"kind": "stop"}, self.move()]}):
+            with self.subTest(change=change):
+                moved = mw.Run({**run.cfg, **change}, self.w)
+                self.assertFalse(moved.confirmed(), "a changed window is asked again")
+        moved = mw.Run({**run.cfg, "start": "2027-01-31T09:00", "end": "2027-01-31T10:00"}, self.w)
+        self.assertFalse(moved.confirmed())
+
+    def test_on_report_no_go_ahead_is_asked(self):
+        run, _ = self.started([{"kind": "stop"}], confirmed=False, mode="report")
+        run.tick_now()
+        self.assertNotEqual(run.state["phase"], "unconfirmed")
+        self.assertNotIn("maintenance_window_confirmed", Path(run.cfg["textfile"]).read_text())
 
     def test_the_administrators_work_says_what_it_is(self):
         for work in (

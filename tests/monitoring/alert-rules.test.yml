@@ -4749,6 +4749,9 @@ tests:
         values: '0x260'
       - series: 'maintenance_window_armed{host="m1", instance="m1:9100", window="maintenance"}'
         values: '0x260'
+      # confirmed only after the first hour
+      - series: 'maintenance_window_confirmed{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '0x60 1x200'
       - series: 'maintenance_window_phase{host="m1", instance="m1:9100", window="maintenance", phase="idle"}'
         values: '1x260'
       - series: 'maintenance_window_phase{host="m1", instance="m1:9100", window="maintenance", phase="held"}'
@@ -4789,6 +4792,17 @@ tests:
               evidence: "Starts in 2h 29m 0s. Works: move_to_owners /d done 0."
               summary: "The maintenance window maintenance starts within a day and its works are not armed"
               description: "Rehearse the works on m1 (playbooks/utilities/maintenance-rehearsal.yml), then run playbooks/utilities/maintenance-window.yml again; or run the works by hand at the start (`maintenance-window <config> works`)."
+      - eval_time: 1m
+        alertname: MaintenanceWindowUnconfirmed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m1, instance: "m1:9100", window: maintenance}
+            exp_annotations:
+              evidence: "Starts in 2h 59m 0s. Works: move_to_owners /d done 0."
+              summary: "The maintenance window maintenance starts in 2h 59m 0s and nobody confirmed it"
+              description: "Unconfirmed, it is called off at its start and the cluster stays open. To hold it, `sudo maintenance-window <config> confirm` on m1; if it is not wanted, take it out of the schedule and tell people."
+      - eval_time: 1h30m
+        alertname: MaintenanceWindowUnconfirmed
+        exp_alerts: []
       - eval_time: 3h15m
         alertname: MaintenanceWindowNotRun
         exp_alerts: []

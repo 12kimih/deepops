@@ -1114,6 +1114,16 @@ Evidence: Works.
 
 Why: The run's works are carried by the tool only once each kind was rehearsed on the host; unarmed, the start stops what the works need stopped and waits for an administrator, who may not be awake.
 
+### MaintenanceWindowUnconfirmed
+
+The maintenance window {window} starts in {value} and nobody confirmed it (severity `warning`)
+
+Unconfirmed, it is called off at its start and the cluster stays open. To hold it, `sudo maintenance-window <config> confirm` on {host}; if it is not wanted, take it out of the schedule and tell people.
+
+Evidence: Works.
+
+Why: A window takes the cluster only once an administrator confirmed it (`maintenance-window <config> confirm`); at a start not confirmed it is called off. A window on report takes nothing and exports no confirmed series. From a week before, so the person who stated it is asked again while there is time (2026-12-21: a window stated a week before ran while they had forgotten it).
+
 ### MaintenanceWindowNotRun
 
 The maintenance window {window} passed its start and was not run (severity `critical`)
