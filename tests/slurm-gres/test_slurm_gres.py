@@ -42,5 +42,36 @@ class GresDevices(unittest.TestCase):
         )
 
 
+class Unmatched(unittest.TestCase):
+    """slurm_gres_unmatched: a Type AutoDetect cannot match to the node's GPUs."""
+
+    NAMES = ["NVIDIA H100 80GB HBM3"] * 2
+
+    def unmatched(self, lines, names=None, autodetect="AutoDetect=nvml\n"):
+        text = autodetect + "".join(f"NodeName=n1 Name=gpu {line}\n" for line in lines)
+        return gres.slurm_gres_unmatched(text, "n1", self.NAMES if names is None else names)
+
+    def test_a_type_is_part_of_the_name_lowercased_with_underscores(self):
+        self.assertEqual(self.unmatched(["Type=h100_80gb Count=2"]), [])
+        self.assertEqual(self.unmatched(["Type=H100 Count=2"]), [], "case aside")
+        self.assertEqual(self.unmatched(["Type=hbm3 Count=2"]), [])
+
+    def test_a_type_in_no_name_is_named(self):
+        self.assertEqual(self.unmatched(["Type=h10080gb Count=2"]), ["h10080gb"])
+        self.assertEqual(
+            self.unmatched(["Type=a100 Count=1", "Type=h100 Count=1"], ["NVIDIA A100-SXM4-80GB"]),
+            ["h100"],
+        )
+
+    def test_without_autodetect_types_are_the_sites(self):
+        self.assertEqual(self.unmatched(["Type=mytype File=/dev/nvidia0"], autodetect=""), [])
+        self.assertEqual(self.unmatched(["Type=mytype File=/dev/nvidia0"], autodetect="AutoDetect=off\n"), [])
+
+    def test_a_line_without_type_or_of_another_name_is_not_judged(self):
+        self.assertEqual(self.unmatched(["Count=2"]), [])
+        text = "AutoDetect=nvml\nNodeName=n1 Name=mps Type=x Count=100\n"
+        self.assertEqual(gres.slurm_gres_unmatched(text, "n1", self.NAMES), [])
+
+
 if __name__ == "__main__":
     unittest.main()

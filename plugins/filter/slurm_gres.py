@@ -1,6 +1,8 @@
 """slurm_gres_devices: the device files gres.conf gives a node for one GRES.
+slurm_gres_unmatched: the GPU Types of a node's lines that AutoDetect cannot match.
 
     {{ lookup('template', slurm_gres_conf_template) | slurm_gres_devices(inventory_hostname) }}
+    {{ lookup('template', slurm_gres_conf_template) | slurm_gres_unmatched(inventory_hostname, names) }}
 
 A hand-maintained gres.conf states facts about hardware (how many GPUs, which
 /dev/nvidiaN) next to site policy (Cores, the Type names users request). The deploy
@@ -33,6 +35,27 @@ def slurm_gres_devices(text, host, name="gpu"):
     return sorted(devices)
 
 
+def slurm_gres_unmatched(text, host, names, name="gpu"):
+    """The Type of each of HOST's Name=<name> lines in gres.conf TEXT that is part of none
+    of NAMES (the names the node's GPUs report to NVML, nvidia-smi --query-gpu=name), in
+    order; [] where AutoDetect is off. Under AutoDetect Slurm keeps a found GPU for a
+    line only when the line's Type, case aside, is part of its name lowercased with each
+    space an underscore (gres_gpu.c _normalize_sys_gres_types,
+    gpu_common_underscorify_tolower); otherwise it ignores the GPUs it found, and a line
+    without File is dropped, so the node has fewer GPUs than slurm.conf gives it."""
+    lines, autodetect = node_records(text, host)
+    if autodetect == "off":
+        return []
+    found = [str(n).strip().lower().replace(" ", "_") for n in names if str(n).strip()]
+    out = []
+    for line in lines:
+        keys = {k.lower(): v for k, v in line.items()}
+        wanted = str(keys.get("type", "")).lower()
+        if keys.get("name") == name and wanted and not any(wanted in n for n in found):
+            out.append(keys["type"])
+    return out
+
+
 class FilterModule:
     def filters(self):
-        return {"slurm_gres_devices": slurm_gres_devices}
+        return {"slurm_gres_devices": slurm_gres_devices, "slurm_gres_unmatched": slurm_gres_unmatched}

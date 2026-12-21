@@ -240,6 +240,11 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/gres.conf]
         verdict: conforms
+      - id: autodetect-type-match
+        text: 'Under AutoDetect slurmd keeps a found GPU for a gres.conf record only when the record''s Type, case aside, is a substring of the GPU''s NVML name lowercased with spaces as underscores (_normalize_sys_gres_types, gpu_common_underscorify_tolower); otherwise "The following autodetected GPUs are being ignored", and a record without File is dropped. The deploy refuses such a Type with the names the GPUs report.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/plugins/gres/gpu/gres_gpu.c
+        code: [plugins/filter/slurm_gres.py#slurm_gres_unmatched, roles/slurm/tasks/gres-check.yml#Refuse a GPU Type AutoDetect cannot match to the node's GPUs]
+        verdict: conforms
       - id: healthcheck-timeout
         text: HealthCheckProgram is killed after HealthCheckTimeout (default 60; 0 is reset to the default); NHC's own bound stays below it.
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
@@ -307,7 +312,12 @@ upstreams:
       - id: def-cpu-per-gpu
         text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; the submit policy sets --cpus-per-task of a GPU job that names its tasks from each partition''s DefCpuPerGPU, and SLURM_CPUS_PER_TASK of its batch step, which srun reads as -c ("Same as -c, --cpus-per-task", srun.1 INPUT ENVIRONMENT VARIABLES).'
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
-        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/vars/main.yml#_slurm_def_cpus_per_gpu]
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/vars/main.yml#_slurm_gpu_defaults]
+        verdict: conforms
+      - id: def-mem-with-set-cpus
+        text: 'DefMemPerCPU is the "Default real memory size available per usable allocated CPU", so a GPU job whose --cpus-per-task the submit policy sets would get that partition''s DefMemPerCPU times those CPUs; the policy sets the memory per CPU with them (job_desc.min_mem_per_cpu, settable from job_submit.lua: job_submit_lua.c "min_mem_per_cpu"), so a task''s CPUs hold its GPUs'' default memory there (DefMemPerGPU, else DefCpuPerGPU times DefMemPerCPU), the least over the job''s partitions. Per CPU rather than --mem-per-gpu, as slurmd writes the job''s memory per CPU into a batch job''s environment (env.c env_array_for_batch_job, SLURM_MEM_PER_CPU) and each srun in it asks for that.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#def_mem_per_gpu, plugins/filter/slurm_conf.py#slurm_partition_gpu_defaults]
         verdict: conforms
       - id: job-submit-environment
         text: A job_submit.lua plugin may read and set job_desc.environment of a batch job (job_submit_plugins.html; job_submit_lua.c _set_job_env_field); an srun or salloc request has none.

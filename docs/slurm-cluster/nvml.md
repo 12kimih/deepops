@@ -22,7 +22,8 @@ for the GPU, lower case with spaces as underscores, or a substring of it: an
 `NVIDIA A100-SXM4-80GB` reports `nvidia_a100-sxm4-80gb`, so `gpu:a100:8` matches. `slurmd -C` on a node prints
 the detected names. A type that is no substring of the detected name (`a100sxm` for
 `nvidia_a100-sxm4-80gb`) does not match, and the node is drained
-for a GRES count mismatch. Either rename the type to a substring (users' `--gres` and
+for a GRES count mismatch; the deploy refuses such a type first, naming what the GPUs
+report. Either rename the type to a substring (users' `--gres` and
 accounting TRES change with it), or keep the name and describe those nodes by hand,
 which turns AutoDetect off for them only:
 

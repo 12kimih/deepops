@@ -438,6 +438,41 @@ def slurm_partition_cores(records, partitions, partition_defaults=None):
     return out
 
 
+def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None):
+    """{partition: {cpus, memory}} of each partition with a default count of CPUs per GPU:
+    cpus, its DefCpuPerGPU (its own over the shared LAYERS, else CLUSTER's, slurm.conf's
+    own settings); memory, what Slurm gives each of a job's GPUs there by default, in MiB:
+    its DefMemPerGPU, else cpus times its DefMemPerCPU (auto worked out from RECORDS,
+    slurm_node_records, as slurm_partition_settings does), else CLUSTER's DefMemPerGPU or
+    DefMemPerCPU the same way; 0 where it cannot be known (a node without a record, a
+    DefMemPerNode). The submit policy sizes a GPU job that names its tasks by these
+    (job_submit.lua DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU)."""
+    cluster = cluster or {}
+    names = [str(r["NodeName"]) for r in records]
+    out = {}
+    for partition in partitions or []:
+        own = slurm_partition_settings([*layers, partition], cluster=cluster)
+        cpus = own.get("DefCPUPerGPU", cluster.get("DefCPUPerGPU"))
+        if cpus in (None, ""):
+            continue
+        cpus = int(cpus)
+        per_gpu = own.get("DefMemPerGPU")
+        per_cpu = own.get("DefMemPerCPU")
+        if per_gpu is None and per_cpu is None and own.get("DefMemPerNode") is None:
+            per_gpu, per_cpu = cluster.get("DefMemPerGPU"), cluster.get("DefMemPerCPU")
+        if str(per_cpu).lower() == AUTO:
+            members = _partition_members(own, names)
+            per_cpu = slurm_memory_per_cpu(own, records) if members and set(members) <= set(names) else None
+        if per_gpu not in (None, ""):
+            memory = int(per_gpu)
+        elif per_cpu not in (None, ""):
+            memory = cpus * int(per_cpu)
+        else:
+            memory = 0
+        out[str(own["PartitionName"])] = {"cpus": cpus, "memory": memory}
+    return out
+
+
 def slurm_node_records(hostvars, nodes, manage_gpus=True, tmp_disk=None, local=None, complete=True):
     """Each of NODES' slurm.conf record (slurm_node_settings), in order, the one reading
     of them: the node lines, a partition's DefMemPerCPU: auto, and its cores
@@ -1075,6 +1110,7 @@ class FilterModule:
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,
             "slurm_partition_cores": slurm_partition_cores,
+            "slurm_partition_gpu_defaults": slurm_partition_gpu_defaults,
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,
             "slurm_backfill_parameters": slurm_backfill_parameters,

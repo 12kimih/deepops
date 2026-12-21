@@ -105,7 +105,10 @@
 --                          whole cores only for a job that names no task count; one that
 --                          does gets it in CPUs, half as many at two threads a core, and
 --                          with --ntasks-per-gpu none at all. Set by the role
---                          (_slurm_def_cpus_per_gpu), not here.
+--                          (_slurm_gpu_defaults), not here.
+--   DEF_MEM_PER_GPU        each partition's default memory per GPU in MiB: its DefMemPerGPU,
+--                          or DefCpuPerGPU times DefMemPerCPU; 0 unknown. Set by the role
+--                          (_slurm_gpu_defaults), not here.
 --   PARTITION_CORES        each partition's cores (slurm.conf): cpu_job_cpus, the most
 --                          CPUs a CPU-only job gets on one of its nodes, its cores but
 --                          those kept for the system (CoreSpecCount) and for its GPUs
@@ -175,8 +178,13 @@ local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
 local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
 local CORE_CPUS             = {{ _slurm_core_cpus | default(1) | int }}
 local DEF_CPUS_PER_GPU      = {
-{% for part, cpus in _slurm_def_cpus_per_gpu | default({}) | dictsort %}
-    [{{ lua_str(part) }}] = {{ cpus | int }},
+{% for part, gpu in _slurm_gpu_defaults | default({}) | dictsort %}
+    [{{ lua_str(part) }}] = {{ gpu.cpus | int }},
+{% endfor %}
+}
+local DEF_MEM_PER_GPU       = {
+{% for part, gpu in _slurm_gpu_defaults | default({}) | dictsort %}
+    [{{ lua_str(part) }}] = {{ gpu.memory | int }},
 {% endfor %}
 }
 local PARTITION_CORES       = {
@@ -532,7 +540,15 @@ end
 --             Lua number exactly.
 --   memory -- rejected, never reset. Unset memory is NO_VAL64, which a Lua double
 --             cannot hold: it rounds to 2^64 and reaches slurmctld as 0, i.e.
---             --mem=0, the whole node.
+--             --mem=0, the whole node. A job whose CPUs this policy sets (tasks,
+--             below) gets its memory set with them, per CPU, so its CPUs hold its
+--             GPUs' default memory (DEF_MEM_PER_GPU): Slurm would give it the
+--             partition's DefMemPerCPU for each CPU set, and a partition whose
+--             default gives a GPU more CPUs gives each CPU less memory, so the job
+--             would get less there than its default. Per CPU, not --mem-per-gpu:
+--             slurmd writes the job's memory per CPU into a batch job's environment
+--             (SLURM_MEM_PER_CPU) whatever else it asked for, and each srun in it
+--             asks for that.
 --   tasks  -- each task takes at least one CPU, so -n above the GPU count would
 --             outgrow DefCpuPerGPU; capped at one task per GPU. A job that names its
 --             tasks in any form (-n, --ntasks-per-node, --ntasks-per-gpu,
@@ -1012,6 +1028,19 @@ local function def_cpus_per_gpu(partition)
     return least
 end
 
+-- The smallest default memory per GPU (DEF_MEM_PER_GPU) of the partitions of a
+-- comma-separated list, nil when one of them has none known: the job may start in any of
+-- them, and takes no more memory per GPU anywhere than its default there, as with CPUs.
+local function def_mem_per_gpu(partition)
+    local least = nil
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local n = DEF_MEM_PER_GPU[name]
+        if n == nil or n <= 0 then return nil end
+        if least == nil or n < least then least = n end
+    end
+    return least
+end
+
 -- NAME in a batch job's environment, nil where it is not set (or there is none: srun).
 local function job_environment(job_desc, name)
     if job_desc.script == nil or job_desc.environment == nil then return nil end
@@ -1019,7 +1048,8 @@ local function job_environment(job_desc, name)
 end
 
 -- A GPU job naming its tasks (see [2c]): each task's CPUs, its GPUs' share of
--- DEF_CPUS_PER_GPU x CORE_CPUS each, in whole cores, as --cpus-per-task; and a batch
+-- DEF_CPUS_PER_GPU x CORE_CPUS each, in whole cores, as --cpus-per-task, and memory per
+-- CPU so they hold its GPUs' share of DEF_MEM_PER_GPU ([2c] memory); and a batch
 -- job's SLURM_CPUS_PER_TASK, which slurmd keeps for the batch step with the job's count
 -- env.c env_array_for_batch_job) and srun reads as -c. A job naming no tasks is left to
 -- Slurm, which then gives it DefCpuPerGPU in whole cores itself, and a srun inside it
@@ -1055,6 +1085,8 @@ local function size_gpu_tasks(job_desc, req, partition)
     end
     local cpus = math.max(math.floor(per_gpu * CORE_CPUS * gpus_per_task / CORE_CPUS) * CORE_CPUS, CORE_CPUS)
     set_task_cpus(job_desc, cpus, 1)
+    local memory = def_mem_per_gpu(partition)
+    if memory ~= nil then job_desc.min_mem_per_cpu = math.floor(memory * gpus_per_task / cpus) end
     if job_desc.script ~= nil and job_desc.environment ~= nil then
         job_desc.environment["SLURM_CPUS_PER_TASK"] = string.format("%d", cpus)
     end

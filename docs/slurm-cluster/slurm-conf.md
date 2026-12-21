@@ -94,8 +94,13 @@ follows the reserve ([Partitions](#partitions)).
 
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
 counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node has and
-slurmd finds them itself (`AutoDetect=nvml`); a site that lists every GPU sets
-`slurm_gres_conf: {AutoDetect: null}`. Each line's `Cores` must be exactly the cores of
+slurmd finds them itself (`AutoDetect=nvml`). Under AutoDetect a line may give only the
+type and count (`{Name: gpu, Type: gtype, Count: 8}`) and slurmd finds the device files
+and cores; the type must be part of the name NVML reports ([GPU type names](nvml.md#gpu-type-names)),
+which the deploy checks. A site that lists every GPU by hand sets
+`slurm_gres_conf: {AutoDetect: null}`; from driver 620 the GPUs' device minors may change
+between boots (the driver probes them in parallel), which such lines then have to follow.
+Each line's `Cores` must be exactly the cores of
 its GPUs' socket, in Slurm's numbering: the deploy refuses one that is not, and the
 node's health check drains the node when its GPUs no longer match (a GPU back under
 another device minor after a reboot). `gres-topology lines --type gtype` on the node

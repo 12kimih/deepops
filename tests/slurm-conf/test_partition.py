@@ -150,14 +150,17 @@ class Partition(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "DefMemPerCPU and DefMemPerGPU in one layer"):
             memory(partitions=[{**own[0], "DefMemPerCPU": 256}])
 
-    def test_a_reader_of_other_keys_needs_no_node(self):
-        """The submit policy's DefCpuPerGPU per partition reads the partitions without the
-        nodes: auto stays auto there, nothing is refused."""
+    def test_a_partition_of_nodes_without_records_is_no_refusal(self):
+        """The submit policy's defaults per GPU read a partition whose nodes the run has no
+        record of: its CPUs per GPU stand, its memory per GPU is unknown (0), nothing is
+        refused."""
         variables = {
             **DEFAULTS,
+            "hostvars": {},
+            "groups": {"all": [], "slurm-node": []},
             "slurm_partitions": [{"PartitionName": "gpu", "Nodes": "node09", "DefCpuPerGPU": 8}],
         }
-        self.assertEqual(render("{{ _slurm_def_cpus_per_gpu }}", variables), {"gpu": 8})
+        self.assertEqual(render("{{ _slurm_gpu_defaults }}", variables), {"gpu": {"cpus": 8, "memory": 0}})
 
 
 if __name__ == "__main__":

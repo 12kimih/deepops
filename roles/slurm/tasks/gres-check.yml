@@ -1,22 +1,27 @@
 ---
-# The facts in a hand-maintained gres.conf must hold on the node: every /dev/nvidiaN it
-# names present, at least as many GPUs answering, and each line's Cores its GPUs' own
-# socket's (cluster_tools.gres_topology; NHC checks it again at boot and periodically).
-# A GPU it leaves out on purpose (one kept from Slurm's jobs) is no mismatch: Slurm hands
-# out only what gres.conf lists. The Type names users request are the site's and never
-# compared. A GPU that died or moved shows up here, before slurmd would mark the node
-# INVALID; with AutoDetect Slurm checks it itself.
+# The facts in gres.conf must hold on the node. Under AutoDetect=off (a hand-maintained
+# gres.conf): every /dev/nvidiaN it names present, at least as many GPUs answering, and
+# each line's Cores its GPUs' own socket's (cluster_tools.gres_topology; NHC checks it
+# again at boot and periodically). A GPU it leaves out on purpose (one kept from Slurm's
+# jobs) is no mismatch: Slurm hands out only what gres.conf lists. Under AutoDetect
+# Slurm finds the files and cores itself, and a line's Type must be part of the name its
+# GPUs report (slurm_gres_unmatched); Cores written beside it are still judged. A GPU
+# that died or moved, or a Type no GPU answers to, shows up here before slurmd would
+# mark the node INVALID.
 - name: Read the GPU devices gres.conf gives this node
   ansible.builtin.set_fact:
-    slurm_gres_expected: "{{ lookup('ansible.builtin.template', slurm_gres_conf_template) | slurm_gres_devices(inventory_hostname) }}"
+    slurm_gres_text: "{{ _text }}"
+    slurm_gres_expected: "{{ _text | slurm_gres_devices(inventory_hostname) }}"
+  vars:
+    _text: "{{ lookup('ansible.builtin.template', slurm_gres_conf_template) }}"
 
 - name: Compare the node's GPUs with gres.conf
-  when: slurm_gres_expected is not none and slurm_gres_expected | length > 0
+  when: hostvars[inventory_hostname].slurm_gres | default([]) | length > 0
   block:
     # In a transient unit: an ssh session may not see the GPUs (DeviceAllow).
-    - name: Count the GPUs the driver answers for
+    - name: Read the GPUs the driver answers for
       ansible.builtin.command:
-        argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, nvidia-smi, --query-gpu=index, "--format=csv,noheader"]
+        argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, nvidia-smi, --query-gpu=name, "--format=csv,noheader"]
       register: slurm_gres_gpus
       changed_when: false
       failed_when: false
@@ -48,6 +53,20 @@
         quiet: true
       vars:
         _present: "{{ slurm_gres_files.stdout_lines | map('trim') | select | list }}"
+      when: slurm_gres_gpus.rc == 0 and slurm_gres_expected is not none
+
+    - name: Refuse a GPU Type AutoDetect cannot match to the node's GPUs
+      ansible.builtin.assert:
+        that: _unmatched | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: slurm_gres Type {{ _unmatched | join(', ') }} is part of no name its
+          GPUs report ({{ _names | unique | join(', ') }}); Slurm's AutoDetect matches a Type to the name
+          lowercased with each space an underscore, and ignores the GPUs otherwise. Use part of
+          {{ _names | map('lower') | map('replace', ' ', '_') | unique | join(', ') }}.
+        quiet: true
+      vars:
+        _names: "{{ slurm_gres_gpus.stdout_lines | map('trim') | select | list }}"
+        _unmatched: "{{ slurm_gres_text | slurm_gres_unmatched(inventory_hostname, _names) }}"
       when: slurm_gres_gpus.rc == 0
 
     - name: Install the command that judges gres.conf against the GPUs' sockets
@@ -60,7 +79,7 @@
     - name: Refuse gres.conf Cores that are not each GPU's socket's
       ansible.builtin.command:
         argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, "{{ gres_topology_program }}", check, --conf, "-", --node, "{{ inventory_hostname }}"]
-        stdin: "{{ lookup('ansible.builtin.template', slurm_gres_conf_template) }}"
+        stdin: "{{ slurm_gres_text }}"
       register: slurm_gres_topology
       changed_when: false
       failed_when: slurm_gres_topology.rc != 0

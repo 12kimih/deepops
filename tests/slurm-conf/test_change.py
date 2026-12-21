@@ -340,6 +340,41 @@ class Cluster(unittest.TestCase):
         )
         self.assertEqual(sc.slurm_node_settings(hosts["n1"], "n1")["CPUs"], 8)
 
+    def test_a_gpu_job_s_default_memory_is_per_gpu_on_every_partition(self):
+        """2026-12-21: a job whose --cpus-per-task the submit policy set from the least
+        DefCpuPerGPU of its partitions got DefMemPerCPU for each of those CPUs, about a
+        third less than its GPU's default on a partition giving a GPU more CPUs, each
+        with less memory; the policy is rendered each partition's memory per GPU to set
+        the job's memory by."""
+        shape = {"Sockets": 2, "CoresPerSocket": 48, "ThreadsPerCore": 1, "MemSpecLimit": 32768}
+        hosts = {
+            "a1": {"slurm_node_conf": {**shape, "CPUs": 96, "RealMemory": 512000, "CoreSpecCount": 4}},
+            "b1": {"slurm_node_conf": {**shape, "CPUs": 144, "CoresPerSocket": 72, "RealMemory": 512000,
+                                       "CoreSpecCount": 4}},
+        }  # fmt: skip
+        records = sc.slurm_node_records(hosts, list(hosts), complete=False)
+        shared = [{"DefMemPerCPU": "auto"}]
+        partitions = [
+            {"PartitionName": "a", "Nodes": "a1", "DefCpuPerGPU": 10},
+            {"PartitionName": "b", "Nodes": "b1", "DefCpuPerGPU": 16},
+            {"PartitionName": "own", "Nodes": "b1", "DefCpuPerGPU": 16, "DefMemPerGPU": 60000},
+            {"PartitionName": "node", "Nodes": "b1", "DefCpuPerGPU": 16, "DefMemPerNode": 1000},
+            {"PartitionName": "unknown", "Nodes": "z9", "DefCpuPerGPU": 4},
+            {"PartitionName": "cpu", "Nodes": "a1"},
+        ]
+        got = sc.slurm_partition_gpu_defaults(records, partitions, shared, {})
+        a, b = (512000 - 32768) // (96 - 4), (512000 - 32768) // (144 - 4)
+        self.assertEqual(got["a"], {"cpus": 10, "memory": 10 * a})
+        self.assertEqual(got["b"], {"cpus": 16, "memory": 16 * b})
+        self.assertEqual(got["own"], {"cpus": 16, "memory": 60000}, "DefMemPerGPU as given")
+        self.assertEqual(got["node"], {"cpus": 16, "memory": 0}, "per node: unknown per GPU")
+        self.assertEqual(got["unknown"], {"cpus": 4, "memory": 0}, "no record of its node")
+        self.assertNotIn("cpu", got, "no DefCpuPerGPU")
+        cluster = sc.slurm_partition_gpu_defaults(
+            records, [{"PartitionName": "c", "Nodes": "a1"}], [], {"DefCPUPerGPU": 8, "DefMemPerGPU": 4096}
+        )
+        self.assertEqual(cluster, {"c": {"cpus": 8, "memory": 4096}}, "slurm.conf's own, for every partition")
+
     def test_a_cpu_job_gets_the_cores_neither_the_system_nor_the_gpus_keep(self):
         """2026-12-15: a CPU job of 17 CPUs on a GPU node with 16 left over got only
         "Requested node configuration is not available"; job_submit.lua is rendered the
