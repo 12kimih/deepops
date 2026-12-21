@@ -43,7 +43,10 @@ export_tree "${deepops}" "${rev}" "${work}/deepops"
 
 cd "${work}/deepops"
 export DEEPOPS_CONFIG_DIR="${site}" DEEPOPS_SITE_REV="${tree}"
-"${deepops}/.venv/bin/python" scripts/deepops/config_lint.py redundant dead shadow retired removals
+# Every check, as scripts/check.sh runs them on the config it links: a list kept here
+# let a value the full check refuses (machines) be committed to a site check.sh never
+# links (2026-12-21).
+"${deepops}/.venv/bin/python" scripts/deepops/config_lint.py
 "${deepops}/.venv/bin/python" scripts/docs/generate.py --check --site
 # The roster as staged, with the settings beside it: a UID a lab's group already has
 # passed here and stopped the directory's deploy.
