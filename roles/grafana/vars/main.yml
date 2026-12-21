@@ -21,10 +21,13 @@ grafana_items: >-
      + _grafana_set_own.files | map(attribute='dest') | map('regex_replace', '^', 'file:') | list
      + _grafana_set_own.dirs | map('regex_replace', '^', 'dir:') | list
      + grafana_dashboard_folders | map('regex_replace', '^', 'dir:' ~ grafana_dashboards_dir ~ '/') | list
-     + ['dir:' ~ grafana_dashboards_dir,
-        'dir:' ~ grafana_config_dir ~ '/provisioning/datasources',
-        'dir:' ~ grafana_config_dir ~ '/provisioning/dashboards',
-        'dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir] }}
+     + ['dir:' ~ grafana_dashboards_dir]
+     + _grafana_provisioning_kinds | map('regex_replace', '^', 'dir:' ~ grafana_config_dir ~ '/provisioning/') | list
+     + ['dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir] }}
+# The kinds of provisioning Grafana reads at start, each from its own directory (Grafana's
+# Provision Grafana: data sources, dashboards, plugins, alerting); a missing one is an
+# error in its log at every start.
+_grafana_provisioning_kinds: [datasources, dashboards, plugins, alerting]
 # Where deepops' own calls reach Grafana: its port, under grafana_root_url's sub path when
 # Grafana serves from one.
 _grafana_url: >-

@@ -68,9 +68,18 @@
   loop:
     - "{{ grafana_config_dir }}"
     - "{{ grafana_config_dir }}/provisioning"
-    - "{{ grafana_config_dir }}/provisioning/datasources"
-    - "{{ grafana_config_dir }}/provisioning/dashboards"
     - "{{ grafana_dashboards_dir }}"
+
+# Every kind of provisioning Grafana reads, each a directory: the host's tree replaces
+# the image's, which has them all, empty.
+- name: Create a directory for each kind of provisioning
+  ansible.builtin.file:
+    path: "{{ grafana_config_dir }}/provisioning/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _grafana_provisioning_kinds }}"
 
 # Each folder's directory, where the components put their dashboards and its provider reads.
 - name: Create the dashboard folders' directories

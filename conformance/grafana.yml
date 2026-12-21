@@ -57,6 +57,11 @@ upstreams:
         source: https://grafana.com/docs/grafana/v13.4/administration/provisioning/
         code: [roles/grafana/templates/prometheus-dashboard.yml.j2#disableDeletion, roles/grafana/templates/prometheus-datasource.yml.j2]
         verdict: conforms
+      - id: provisioning-directories
+        text: 'Grafana reads each kind of provisioning from its own directory under the provisioning path: data sources, dashboards, "YAML configuration files in the provisioning/plugins directory", and alerting resources; the image ships them all, empty, and a missing one is an error at every start ("Failed to read plugin provisioning files from directory"). The role mounts the host''s provisioning tree over the image''s, so it makes each.'
+        source: https://grafana.com/docs/grafana/v13.4/administration/provisioning/
+        code: [roles/grafana/vars/main.yml#_grafana_provisioning_kinds, roles/grafana/tasks/present.yml#Create a directory for each kind of provisioning]
+        verdict: conforms
       - id: log-filter-claim
         text: 'The role''s claim that 13.3''s search-manifest-watcher warned at every poll and that upstream calls the empty answer a normal steady state: 13.4.0 moves both empty-list messages from warning to debug, "An empty list is a normal, steady state on installs without app manifests, so log it at debug: warning on every poll was about 3,500 log lines a day there". The filter stays (the logger still warns and informs on other events) until the image boot test shows the logger quiet without it.'
         source: https://github.com/grafana/grafana/blob/v13.4.0/pkg/storage/unified/resource/manifest_watcher.go
