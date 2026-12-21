@@ -512,21 +512,30 @@ def accounting_runs(jobs, start, end, read=None):
     (accounting_label) or its own. A job requeued may run again under another QoS (its
     QoS changed meanwhile), so each run keeps its own; a triple whose QoS differs between
     clusters is left out (of the clusters one database holds, the job's own cannot be
-    told), as is one no record answers for. A database that does not answer leaves them
-    all out, said on stderr: the hours stand without their QoS."""
+    told), as is one no record answers for. The window's read misses a job whose record
+    has no eligible time (slurmdbd selects a window by it; an array's task recorded with
+    none, 26.05): the ids it left out are read again by id, those few alone. A database
+    that does not answer leaves them all out, said on stderr: the hours stand without
+    their QoS."""
     if not jobs:
         return {}
+    found = defaultdict(list)
+
+    def add(*selection):
+        for r in parse("usage", (read or run)(*QUERIES["usage"][0], *selection))["jobs"]:
+            times = r.get("time") or {}
+            run_ = (num(times.get("start")) or 0, num(times.get("end")) or 0, r.get("qos") or "")
+            for job in {accounting_label(r), str(r["job_id"])}:
+                found[(job, r["user"], r.get("account") or "")].append((r.get("cluster"), run_))
+
     try:
-        records = parse("usage", (read or run)(*QUERIES["usage"][0], *window(start, end)))["jobs"]
+        add(*window(start, end))
+        missed = sorted({job for job, *_ in jobs} - {job for job, *_ in found})
+        if missed:
+            add(f"--jobs={','.join(missed)}")
     except Error as e:
         print(f"the QoS of jobs recorded without it: {e}", file=sys.stderr)
         return {}
-    found = defaultdict(list)
-    for r in records:
-        times = r.get("time") or {}
-        run_ = (num(times.get("start")) or 0, num(times.get("end")) or 0, r.get("qos") or "")
-        for job in {accounting_label(r), str(r["job_id"])}:
-            found[(job, r["user"], r.get("account") or "")].append((r.get("cluster"), run_))
     out = {}
     for key in jobs:
         recs = found.get(key, ())

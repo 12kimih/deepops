@@ -127,24 +127,36 @@ class JobTests(unittest.TestCase):
         for r in records:
             r.setdefault("time", {"start": 10, "end": 20})
             r.update(partition="p", tres=[])
+        # An array's task recorded with no eligible time: slurmdbd leaves it out of a
+        # window's read, and answers for it by id.
+        unseen = {"cluster": "c1", "job_id": 101014, "array": {"job_id": 100908, "task_id": value(64)},
+                  "user": "a", "account": "x", "qos": "low", "time": {"start": 30, "end": 40},
+                  "partition": "p", "tres": []}  # fmt: skip
         asked = []
 
         def read(*cmd):
             asked.append(cmd)
-            return json.dumps({"jobs": records})
+            by_id = any(c.startswith("--jobs=") for c in cmd)
+            return json.dumps({"jobs": [unseen] if by_id else records})
 
-        jobs = {("7", "a", "x"), ("82731_31", "a", "x"), ("9", "a", "x"), ("5", "a", "x"), ("6", "a", "x")}
+        jobs = {("7", "a", "x"), ("82731_31", "a", "x"), ("9", "a", "x"), ("5", "a", "x"), ("6", "a", "x"),
+                ("100908_64", "a", "x")}  # fmt: skip
         start = time.mktime((2026, 12, 1, 0, 0, 0, 0, 0, -1))
         self.assertEqual(
             slurm.accounting_runs(jobs, start, start + 86400, read),
             {("7", "a", "x"): ((10, 20, "high"),), ("82731_31", "a", "x"): ((10, 20, "low"),),
-             ("6", "a", "x"): ((100, 200, "low"), (300, 0, "high"))},
+             ("6", "a", "x"): ((100, 200, "low"), (300, 0, "high")), ("100908_64", "a", "x"): ((30, 40, "low"),)},
         )  # fmt: skip
-        # One read of the window; two clusters' records that disagree answer nothing.
+        # One read of the window, then by id the ids it left out; two clusters' records
+        # that disagree answer nothing.
         window = ("--starttime=2026-12-01T00:00:00", "--endtime=2026-12-02T00:00:00")
-        self.assertEqual(asked, [(*slurm.QUERIES["usage"][0], *window)])
+        self.assertEqual(asked, [(*slurm.QUERIES["usage"][0], *window),
+                                 (*slurm.QUERIES["usage"][0], "--jobs=100908_64,5")])  # fmt: skip
         self.assertEqual(slurm.accounting_runs(set(), start, start, read), {})
-        self.assertEqual(len(asked), 1)
+        self.assertEqual(len(asked), 2)
+        asked.clear()
+        slurm.accounting_runs({("7", "a", "x")}, start, start + 86400, read)
+        self.assertEqual(len(asked), 1, "all in the window: one read")
 
         def down(*cmd):
             raise slurm.Failed("sacct: no answer in 20 s")
