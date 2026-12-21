@@ -292,6 +292,29 @@ groups:
           #   rows('Their GPU jobs', 'count by (job_id, node) (slurm_gpu_allocated{user=%q})', 'job {job_id} {value:count} on {node}', by='user')
           evidence: "{{ printf \"%.0f\" $value }} GPUs on {{ $labels.node }}, job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}). Their GPU jobs: {{ with printf `count by (job_id, node) (slurm_gpu_allocated{user=%q})` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"node\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} {{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # A job Slurm judged never to run as asked (cluster_tools.metrics
+      # slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0),
+      # as after a change of the nodes, partitions or GPU types took away what it asks
+      # for. It would wait for good and count against its person's queued jobs. The hour
+      # leaves time to give back what a change took by mistake; then the run that tells
+      # people (cluster_tools.usage_report alerts) cancels it
+      # (cluster_cancel_unrunnable_jobs). No DM: the job never ran (person_alerts.QUIET);
+      # the administrators' record of notices has the cancel.
+      - alert: JobUnrunnable
+        expr: slurm_job_unrunnable
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: info, class: user, user_rule: unrunnable-job}
+        annotations:
+          summary: "Job {{ $labels.job_id }} of {{ $labels.user }} can never run as asked"
+          description: >-
+            Slurm judged that no node of its partitions can hold it (BadConstraints at
+            priority 0). The job is cancelled where the rule is on enforce
+            (cluster_cancel_unrunnable_jobs), without a DM to {{ $labels.user }}.
+            `scontrol show job {{ $labels.job_id }}` shows the request.
+          # dashboard: none()
+          # evidence: fact('Job {job_id} of {user} ({account}, {partition}, {qos}), waiting since {value:time}')
+          evidence: "Job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}, {{ $labels.qos }}), waiting since {{ $value | humanizeTimestamp }}."
       # A hung GPU: fully busy with no job holding it and no memory in use (no process
       # has a context on it), as after a crashed job; it needs a reset or a reboot. NHC
       # drains a node on the XIDs NVIDIA lists, but this one may log none.

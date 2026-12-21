@@ -510,6 +510,7 @@ the administrators see it:
 | `EgressConnectionsUserRejected` | `outbound-connections` | a limit | DM, when it starts and again after it cleared | `EgressConnectionsRejected` |
 | `LoginProcessKilled` (login nodes, standalone servers) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`) or everyone's together (`cluster_tools_system_reserve`; its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
+| `JobUnrunnable` | `unrunnable-job` | Slurm's judgement: a job no node can ever run (BadConstraints at priority 0) is cancelled after an hour (`cluster_cancel_unrunnable_jobs`) | `usage` only, never a DM (`person_alerts.QUIET`) | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells. What a
 forbidden rule names is ended as it is found (`cluster_tools.forbidden`:
@@ -519,7 +520,7 @@ what was done; no person is exempt, but the jobs-only rule's own
 list (`node_user_policy_jobs_only_users`). Each rule's
 setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
 `cluster_end_processes_outside_jobs`, `cluster_remove_containers`,
-`cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end
+`cluster_cancel_gpu_per_node`, `cluster_cancel_unrunnable_jobs`) is `enforce` or `report`; on report, or where an end
 failed, the alert of the running thing fires, the notices' record has it once, and the
 person gets no DM (a DM only of what was done; `cluster_tools.person_alerts`
 `told`) and sees it in `usage`. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).

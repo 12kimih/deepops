@@ -80,7 +80,8 @@ slurm_usage_report_ssh_schedule: "*:0/5"
 # person runs (a container outside Slurm, a tunnel program; the rules with a user_rule
 # label, roles/prometheus) is told to that person by DM once, what one run did in one DM
 # (cluster_tools.person_alerts, cluster_tools.notices), and a job outside the GPU counts per node is
-# cancelled (cluster_cancel_gpu_per_node). The administrators read them in the notices'
+# cancelled (cluster_cancel_gpu_per_node), as is one Slurm judged never to run, without a
+# DM (cluster_cancel_unrunnable_jobs). The administrators read them in the notices'
 # log, no channel line.
 slurm_usage_report_alerts_schedule: "*:0/5"
 

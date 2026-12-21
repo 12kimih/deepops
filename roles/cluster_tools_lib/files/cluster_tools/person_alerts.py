@@ -7,7 +7,7 @@
 An alert about something one person runs (a container outside Slurm on a computing
 node, a tunnel program, a process on a GPU in no job, new outbound connections past the
 limit, a job holding GPUs on a node outside the site's counts, a process left behind on
-a login node) is acted on by that
+a login node, a job Slurm judged never to run) is acted on by that
 person, so they are told, not only the administrators who would have to pass it on.
 Such an alert says so in
 its rule file (roles/prometheus/files/rules): the label user_rule names the rule of
@@ -43,7 +43,7 @@ and changes nothing; cluster_tools.usage_report --alerts sends the DMs. Python 3
 newer, standard library only.
 """
 
-from . import rules
+from . import rules, vocab
 from .i18n import tr
 from .disk_report import host_of
 from .enforcement import REPORT_ONLY
@@ -216,6 +216,20 @@ def _gpus_per_node(m):
     return f"{job} {_state(m)}: {held}" if m.get(OUTCOME) else f"{job} {held}"
 
 
+# A job Slurm judged never to run (slurm.job_unrunnable): waiting, or what came of it.
+WAITING = "대기 중"
+
+
+def _unrunnable(m):
+    job = tr("잡 {id}").format(id=f"`{_code(m, 'job_id')}`")
+    return f"{job} {_state(m) if m.get(OUTCOME) else tr(WAITING)}"
+
+
+def _unrunnable_level(prom):
+    """Slurm's own judgement, the word sq shows for its reason (vocab.PENDING_REASON_KO)."""
+    return tr(vocab.PENDING_REASON_KO[vocab.UNRUNNABLE])
+
+
 # The counts a job may hold on a node, bit N for N GPUs: the cluster's, and a partition's
 # or a QoS's own (roles/prometheus publishes them; 0 where a partition allows any).
 COUNTS_MASK = "deepops_slurm_gpus_per_node_allowed_mask"
@@ -284,6 +298,7 @@ TEXTS = {
     "login-leftovers": (_leftover, _leftover_level),
     "outbound-connections": (_connections, _connections_level),
     "gpu-per-node": (_gpus_per_node, _counts_level),
+    "unrunnable-job": (_unrunnable, _unrunnable_level),
     "login-limits": (_login, _login_level),
 }
 # The rules here whose `usage` row is their own enforcer's (cluster_tools.rules), told by
@@ -348,13 +363,19 @@ def fact(item):
 # The rules whose alert fires while its host refuses the thing: the firing is what was
 # done (new outbound connections refused past the per-user limit).
 REFUSES = {"outbound-connections"}
+# The rules whose person is never sent a DM, what was done included: a job Slurm judged
+# never to run took nothing from anyone, and its cancel is in sacct and the person's
+# `usage` row.
+QUIET = {"unrunnable-job"}
 
 
 def told(item):
     """Whether the person of ITEM is sent a DM: only of what was done:
-    its outcome (OUTCOMES), or a refusal while it fires (REFUSES). One that still runs,
-    on report or because its end failed, is the administrators' (their alert, the record
-    of notices) and the person's `usage` row."""
+    its outcome (OUTCOMES), or a refusal while it fires (REFUSES), and never under a QUIET
+    rule. One that still runs, on report or because its end failed, is the
+    administrators' (their alert, the record of notices) and the person's `usage` row."""
+    if item["rule"] in QUIET:
+        return False
     return bool(item["labels"].get(OUTCOME)) or item["rule"] in REFUSES
 
 

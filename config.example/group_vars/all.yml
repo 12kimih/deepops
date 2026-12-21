@@ -903,6 +903,7 @@ etcd_deployment_type: kubeadm
 #cluster_end_processes_outside_jobs: enforce
 #cluster_remove_containers: enforce
 #cluster_cancel_gpu_per_node: enforce
+#cluster_cancel_unrunnable_jobs: enforce
 #cluster_cancel_idle_gpus: enforce
 
 # What people leave on a login node over time (docs/slurm-cluster/login-leftovers.md):

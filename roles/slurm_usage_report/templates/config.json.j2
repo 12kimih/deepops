@@ -37,6 +37,7 @@
   "fs_cancel_jobs": slurm_usage_report_fs_cancel_jobs | enforcement_mode('slurm_usage_report_fs_cancel_jobs'),
   "fs_end_processes": slurm_usage_report_fs_end_processes | enforcement_mode('slurm_usage_report_fs_end_processes'),
   "gpu_per_node": cluster_cancel_gpu_per_node,
+  "unrunnable": cluster_cancel_unrunnable_jobs | enforcement_mode('cluster_cancel_unrunnable_jobs'),
   "idle_cancel": cluster_cancel_idle_gpus | enforcement_mode('cluster_cancel_idle_gpus'),
   "ssh_rate": slurm_enable_ssh_rate | bool,
   "dm_log_channel": slack_dm_log_channel if slack else "",

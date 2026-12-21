@@ -379,7 +379,7 @@ class Texts(unittest.TestCase):
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
                admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"},
-               gpu_per_node="report")  # fmt: skip
+               gpu_per_node="report", unrunnable="report")  # fmt: skip
 
     def run_alerts(self, series, state, now=NOW, fail=(), figures=None, records=None, **settings):
         sent = []
@@ -476,6 +476,33 @@ class Run(unittest.TestCase):
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
             self.assertEqual(report.rule_cancelled(cfg, {}), [{"user": "kim", "label": "77", "gpus": []}],
                              "the hour's record names it")  # fmt: skip
+
+    def test_a_job_slurm_judged_never_to_run_is_cancelled_once_and_nobody_sent_a_dm(self):
+        """The administrators' record has the cancel once; its person gets no DM
+        (person_alerts.QUIET), the cancel included. On report nothing is cancelled."""
+        waits = [alert("unrunnable-job", "kim", host="ctl", job_id="88")]
+        done, records = [], []
+
+        def cancel(job, rule, failures, run, label=None, user=None):
+            done.append((job, rule, user))
+            return True
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report.ladder, "cancel", cancel), \
+                mock.patch("sys.stderr"):  # fmt: skip
+            self.assertEqual(self.run_alerts(waits, d, records=records), [], "on report: no DM")
+            self.assertEqual(done, [], "on report: not cancelled")
+            self.assertEqual(records, [("kim", "unrunnable-job", "`ctl` 잡 `88` 대기 중")])
+        records = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report.ladder, "cancel", cancel), \
+                mock.patch("sys.stderr"):  # fmt: skip
+            self.assertEqual(self.run_alerts(waits, d, records=records, unrunnable="enforce"), [])
+            self.assertEqual(done, [("88", "unrunnable-job", "kim")])
+            self.assertEqual(records, [("kim", "unrunnable-job", "`ctl` 잡 `88` 자동 취소")])
+            again = []
+            self.assertEqual(self.run_alerts(waits, d, NOW + 300, records=again, unrunnable="enforce"), [])
+            self.assertEqual((len(done), again), (1, []), "cancelled and recorded once")
+            cfg = dict(self.CFG, state_file=f"{d}/state.json")
+            self.assertEqual(report.rule_cancelled(cfg, {}), [], "not in the hourly status record")
 
     def test_a_job_that_had_ended_is_not_told_and_one_that_could_not_be_cancelled_is(self):
         off = [alert("gpu-per-node", "kim", host="n4", node="n4", job_id="77")]

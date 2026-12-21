@@ -844,6 +844,22 @@ def container_rule(data):
     return f"컨테이너는 Slurm 잡 안에서만 실행하세요. {said}\n"
 
 
+def unrunnable_rule(data):
+    """A job Slurm judged never to run as asked (BadConstraints at priority 0): cancelled
+    after its alert's time where the rule is on enforce (cluster_cancel_unrunnable_jobs),
+    with no notice to anyone's person (person_alerts.QUIET)."""
+    r = rule(data, "unrunnable-job")
+    if not r["active"]:
+        return "\n"
+    said = (
+        "Slurm이 요청을 받아들일 노드가 없다고 판정한 잡(대기 사유 `BadConstraints`)은 실행되지 않습니다. "
+        "클러스터 구성이 바뀌어 요청한 GPU 타입이나 노드가 없어지면 이렇게 됩니다."
+    )
+    if r["values"].get("cluster_cancel_unrunnable_jobs") != "enforce":
+        return f"{said} 요청을 바꿔 다시 제출하세요.\n"
+    return f"{said} 이런 잡은 **{_span(r['after_seconds'])}** 뒤 자동으로 취소하며, 따로 알리지 않습니다. 요청을 바꿔 다시 제출하세요.\n"
+
+
 def container_cache_rule(data):
     """The container images each node keeps (cluster_tools.container_gc): removed unused
     for the period, the least recently used first above the fill level, with no notice."""
@@ -969,7 +985,7 @@ RULE_SENTENCES = {
     "running-limits": running_rule,
     "io-heavy": io_rule, "outbound-connections": outbound_connections_rule,
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
-    "container-cache": container_cache_rule,
+    "container-cache": container_cache_rule, "unrunnable-job": unrunnable_rule,
     "tunnel": tunnel_rule, "login-leftovers": leftovers_rule,
 }  # fmt: skip
 # The rules that forbid a thing; every other is a limit (none only tells).

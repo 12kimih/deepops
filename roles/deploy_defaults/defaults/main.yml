@@ -305,6 +305,11 @@ cluster_cancel_idle_gpus: enforce
 # own), which a job no filter saw, or one changed since, can: cancelled
 # (roles/slurm_usage_report).
 cluster_cancel_gpu_per_node: enforce
+# A job Slurm judged never to run as asked (BadConstraints at priority 0, as after a
+# change of nodes, partitions or GPU types): cancelled an hour after, without a DM
+# (roles/slurm_usage_report; the JobUnrunnable alert). Slurm cancels a job whose
+# dependency can never be met itself (DependencyParameters kill_invalid_depend).
+cluster_cancel_unrunnable_jobs: enforce
 # What people leave on a login node over time (roles/host_evidence,
 # cluster_tools.login_leftovers, docs/slurm-cluster/login-leftovers.md), told apart from
 # what they keep running on purpose: a tmux or screen session while it is used, an

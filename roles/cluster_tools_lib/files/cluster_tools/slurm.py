@@ -18,7 +18,7 @@ import sys
 import time
 from collections import defaultdict
 
-from . import proc, sizes
+from . import proc, sizes, vocab
 from .render import printable
 from .exits import CannotRun, NoAnswer
 
@@ -471,6 +471,18 @@ def job_label(job):
         num(job.get("array_job_id")),
         num(job.get("array_task_id")),
         job.get("array_task_string"),
+    )
+
+
+def job_unrunnable(job):
+    """Whether Slurm judged JOB (a `scontrol show jobs` record) never to run as asked: it
+    waits with reason vocab.UNRUNNABLE and priority 0 (job_scheduler.c "non-runnable": no
+    node of its partitions can hold it). The same reason at another priority is one
+    partition's passing try (node_scheduler.c); a change of the nodes' features gives
+    such a job its priority back (job_mgr.c), so it is not unrunnable any more."""
+    state = {f.upper() for f in job.get("job_state") or []}
+    return (
+        "PENDING" in state and job.get("state_reason") == vocab.UNRUNNABLE and num(job.get("priority")) == 0
     )
 
 

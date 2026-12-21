@@ -505,7 +505,7 @@ class RunTests(unittest.TestCase):
                 mock.patch.object(report, "Prometheus", lambda url: prom),
                 mock.patch.object(report, "Slack", Slack),
                 mock.patch.object(report.person_alerts, "collect", lambda prom: []),
-                mock.patch.object(report, "cancel_over_counts", lambda items, *a: items),
+                mock.patch.object(report, "cancel_jobs", lambda items, *a: items),
                 mock.patch.object(report.time, "time", lambda: now),
             ):
                 try:

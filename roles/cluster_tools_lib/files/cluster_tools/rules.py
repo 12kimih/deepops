@@ -54,6 +54,9 @@ PATH = "/etc/cluster-tools/usage.json"
 # A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences,
 # the usage report's word (usage_report.IDLE_JOB) and this rule's title.
 IDLE_JOB = "GPU 유휴 잡"
+# A job Slurm judged never to run as asked (slurm.job_unrunnable), the glossary's
+# unrunnable_job.
+UNRUNNABLE_JOB = "실행 불가 잡"
 CONFIG_KEYS = {"prometheus_url": str}
 CONFIG_OPTIONAL = {
     "gpu_idle": dict,
@@ -183,6 +186,8 @@ RULES = (
          "policy/rules/#outbound-connections"),
     Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
          ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
+    Rule("unrunnable-job", UNRUNNABLE_JOB, "cancel", "person_alerts", ("cluster_cancel_unrunnable_jobs",), "usage",
+         "policy/rules/#unrunnable-job"),
     Rule("running-limits", "실행 자원 한도", "limit", "slurm",
          ("max_tres_per_user, max_jobs_per_user, grp_tres (accounting.yml)", "MaxTRESPerUser, MaxJobsPerUser, GrpTRES (a QoS)"),
          "usage submit", "policy/rules/#running"),
@@ -1045,6 +1050,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("login-leftovers", lambda: person_alert("login-leftovers", user, cfg, prom)),
         ("outbound-connections", lambda: person_alert("outbound-connections", user, cfg, prom)),
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
+        ("unrunnable-job", lambda: person_alert("unrunnable-job", user, cfg, prom)),
         ("running-limits", lambda: running(user, cfg, jobs, load)),
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"), cfg.get("job_accounts", ()))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),

@@ -129,6 +129,8 @@ def node_state(state):
 # job's state in Korean alone. A code not listed is shown as Slurm writes it.
 NODE_STATE_KO = {"down": "다운 (down)", "fail": "장애 (fail)", "draining": "할당 중지 중 (draining)",
                  "drained": "할당 중지 (drain)"}  # fmt: skip
+# Slurm's reason for a job it judged no node can run (slurm.job_unrunnable).
+UNRUNNABLE = "BadConstraints"
 PENDING_REASON_KO = {
     "Priority": "우선순위",
     "Resources": "자원 부족",
@@ -142,6 +144,7 @@ PENDING_REASON_KO = {
     "QOSGrpGRES": "QoS GPU 총량 도달",
     "QOSMaxGRESPerUser": "QoS 사용자별 GPU 한도 도달",
     "AssocGrpGRES": "계정 GPU 총량 도달",
+    UNRUNNABLE: "실행 불가",
 }
 JOB_STATE_KO = {
     "COMPLETED": "완료",

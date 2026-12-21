@@ -2060,6 +2060,14 @@ Evidence: Their GPU jobs.
 
 Why: A job holding a number of GPUs on a node outside the per-node counts the submit filter holds its requests to (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own: gpus_per_node_by_partition, gpus_per_node_by_qos), judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds), whatever the request's spelling, and however it came to be: a request the filter never read, a job changed by scontrol update, a rule changed since it started. Each job's counts are job_node:slurm_gpus_per_node_allowed_mask:max (its QoS's, else its partition's, else the cluster's); where none limits it, nothing fires. The run that tells people (cluster_tools.usage_report alerts) cancels the job (cluster_cancel_gpu_per_node) and tells its person by DM (user_rule, cluster_tools.person_alerts). root's jobs are not a person's (the GPU diagnostics hold a node's every GPU).
 
+### JobUnrunnable
+
+Job {job_id} of {user} can never run as asked (severity `info`, class `user`, after `1h`)
+
+Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to {user}. `scontrol show job {job_id}` shows the request.
+
+Why: A job Slurm judged never to run as asked (cluster_tools.metrics slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0), as after a change of the nodes, partitions or GPU types took away what it asks for. It would wait for good and count against its person's queued jobs. The hour leaves time to give back what a change took by mistake; then the run that tells people (cluster_tools.usage_report alerts) cancels it (cluster_cancel_unrunnable_jobs). No DM: the job never ran (person_alerts.QUIET); the administrators' record of notices has the cancel.
+
 ### GpuStuck
 
 GPU {device} on {host} is busy with no job and no memory in use: hung (severity `critical`, after `10m`)

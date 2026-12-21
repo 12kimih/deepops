@@ -51,7 +51,7 @@ With --bill it mails the usage bill of the last period that ended instead
 accounting, weighed by the site's rates), once per period.
 
 With --alerts it cancels each job holding a number of GPUs on a node outside the site's
-counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
+counts and each job Slurm judged never to run (gpu_per_node, unrunnable, cancel_jobs) and tells each person an alert names (a
 container outside Slurm, a tunnel program: cluster_tools.person_alerts, the alerts
 Prometheus holds firing) what was done about it, a run's together in one DM; one
 that still runs (on report, or an end that failed) goes to the administrators' record of
@@ -979,6 +979,7 @@ CONFIG_KEYS = {
 # No notify_medium: people are told by Slack DM, as before the channel was a setting
 # (cluster_tools.notices CHANNELS: slack, none).
 # No gpu_per_node: a job outside the GPU counts per node is told and not cancelled.
+# No unrunnable: a job Slurm judged never to run waits (the administrators' record).
 # No idle_cancel: no job is cancelled for idle GPUs (report).
 # No success_textfile: no run says it came through (succeeded).
 # No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due).
@@ -987,7 +988,7 @@ CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_m
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "io_login_host": "",
-                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
+                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report", "unrunnable": "report",
                    "idle_cancel": "report", "scratch_removed": {}, "bill": {},
                    "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off",
                    "sources": [], "disk_mounts": "/",
@@ -996,7 +997,7 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "io_login_host": str,
-                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str,
+                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "unrunnable": str, "idle_cancel": str,
                    "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
                    "sources": list, "disk_mounts": str,
                    "actions_file": str, "actions_textfile": str, "actions_days": int}  # fmt: skip
@@ -1052,7 +1053,7 @@ def load_config(path):
     if not cfg["io_minutes"] * 60 <= cfg["io_cancel_window_hours"] * 3600 <= 86400:
         raise ConfigError(f"{path}: io_cancel_window_hours holds io_minutes and is a day at most")
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
-    for name in ("io_cancel_jobs", "io_end_processes", "gpu_per_node"):
+    for name in ("io_cancel_jobs", "io_end_processes", *JOB_CANCELS.values()):
         cfg[name] = enforcement.mode(cfg[name], name, path)
     cfg["idle_cancel"] = enforcement.mode(cfg["idle_cancel"], "idle_cancel", path, enforcement.SETTINGS)
     for name in ("fs_cancel_jobs", "fs_end_processes"):
@@ -1874,7 +1875,8 @@ def rule_cancelled(cfg, recorded):
     """The jobs the rules of the other runs cancelled (the I/O rule's io.json, the GPU
     counts' alerts.json: "cancelled") that no hourly record has named yet (RECORDED:
     {job: when}, the hourly state's, updated), as the hour's cancelled jobs:
-    [{user, label, gpus}]."""
+    [{user, label, gpus}]. A QUIET rule's (person_alerts: a job that never ran) is in the
+    administrators' record of notices alone."""
     cancelled = {}
     for name in ("io.json", "alerts.json"):
         cancelled.update(side_state(cfg, name)[1].get("cancelled", {}))
@@ -1882,6 +1884,8 @@ def rule_cancelled(cfg, recorded):
         del recorded[jid]
     out = []
     for jid, item in sorted(cancelled.items()):
+        if isinstance(item, dict) and item.get("rule") in person_alerts.QUIET:
+            continue
         if jid not in recorded and isinstance(item, dict) and item.get("user"):
             recorded[jid] = item.get("t", 0)
             out.append({"user": item["user"], "label": item.get("label", jid), "gpus": []})
@@ -1955,41 +1959,47 @@ def ssh(cfg, args):
         raise RuntimeError("; ".join(failures))
 
 
-def cancel_over_counts(items, cfg, cancelled, now, failures):
-    """The GPUs-per-node rule on ITEMS (person_alerts.collect), on CFG's gpu_per_node:
-    each job over the site's counts is cancelled (cluster_tools.ladder, marked first) and
-    recorded in CANCELLED ({job: {t, user, label}}). ITEMS as they are told: a cancelled
-    job's with that outcome and the counts allowed, and without the ones of jobs that had
+# The rules whose alert names a job that is cancelled (cluster_tools.ladder) where the
+# rule is on enforce, each by its config key: a job outside the GPU counts per node, a
+# job Slurm judged never to run.
+JOB_CANCELS = {"gpu-per-node": "gpu_per_node", "unrunnable-job": "unrunnable"}
+
+
+def cancel_jobs(items, cfg, cancelled, now, failures):
+    """The rules of JOB_CANCELS on ITEMS (person_alerts.collect), each on its own mode in
+    CFG: each job its alert names is cancelled (cluster_tools.ladder, marked first) and
+    recorded in CANCELLED ({job: {t, user, label, rule}}). ITEMS as they are told: a cancelled
+    job's with that outcome and its rule's level, and without the ones of jobs that had
     ended (their alert stands for a while) or were cancelled by an earlier run."""
-    if not enforcement.acts(cfg["gpu_per_node"]):
-        return items
-    out, level = [], None
+    out, levels = [], {}
     for item in items:
         job = item["labels"].get("job_id")
-        if item["rule"] != "gpu-per-node" or not job:
+        key = JOB_CANCELS.get(item["rule"])
+        if key is None or not job or not enforcement.acts(cfg[key]):
             out.append(item)
             continue
         before = len(failures)
         if job not in cancelled and ladder.cancel(job, item["rule"], failures, run, user=item["user"]):
-            cancelled[job] = {"t": int(now), "user": item["user"], "label": job}
-            journal(f"cancelled job {job} of {item['user']} (gpu-per-node) on {item['host']}")
-            level = level or person_alerts.limit(item["rule"], Prometheus(cfg["prometheus_url"]))
+            cancelled[job] = {"t": int(now), "user": item["user"], "label": job, "rule": item["rule"]}
+            journal(f"cancelled job {job} of {item['user']} ({item['rule']}) on {item['host']}")
+            if item["rule"] not in levels:
+                levels[item["rule"]] = person_alerts.limit(item["rule"], Prometheus(cfg["prometheus_url"]))
             out.append(
                 dict(
                     item,
                     labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED},
-                    limit=level,
+                    limit=levels[item["rule"]],
                 )
             )
         elif len(failures) > before:
-            out.append(item)  # it could not be cancelled: it still runs, the administrators' record
+            out.append(item)  # it could not be cancelled: it still waits or runs, the administrators' record
     return out
 
 
 def alerts(cfg, args):
     """The alerts that name a person (cluster_tools.person_alerts: the alerts Prometheus
-    holds firing with a user_rule label): a job outside the GPU counts per node is
-    cancelled first (cancel_over_counts; what else a rule forbids was ended on its host),
+    holds firing with a user_rule label): the jobs of JOB_CANCELS are
+    cancelled first (cancel_jobs; what else a rule forbids was ended on its host),
     then each of what was done (person_alerts.told) is told once under its rule's title,
     with the disk hard limits reached (disk_due), in one DM per person per run. One that still runs (on report, or an end that failed)
     is written to the administrators' record of notices alone (Slack.record), once while
@@ -2012,7 +2022,7 @@ def alerts(cfg, args):
                  if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     failures = []
     if not args.dry_run:
-        items = cancel_over_counts(items, cfg, cancelled, now, failures)
+        items = cancel_jobs(items, cfg, cancelled, now, failures)
     # What else the run tells, each with a record of its own: [(path, record, {login:
     # [(rule, key, text)]})].
     others = []

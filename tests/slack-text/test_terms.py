@@ -277,7 +277,7 @@ class Glossary(unittest.TestCase):
     def test_the_reports_name_is_the_glossarys(self):
         self.assertEqual(usage_report.IDLE_JOB, terms.term(ENTRIES, "idle_job"))
         for e in filter(lambda e: e.get("code"), ENTRIES):
-            module = next(m for m in (usage_report, disk_report) if hasattr(m, e["code"]))
+            module = next(m for m in (usage_report, disk_report, rules) if hasattr(m, e["code"]))
             self.assertEqual(getattr(module, e["code"]), e["use"], f"{module.__name__}.{e['code']}")
 
     def test_the_user_docs_get_the_same_list(self):

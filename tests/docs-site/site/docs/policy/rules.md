@@ -82,6 +82,13 @@
 
 확인: <!-- BEGIN GENERATED: rule:gpu-per-node:check --><!-- END GENERATED: rule:gpu-per-node:check -->
 
+## <!-- BEGIN GENERATED: rule:unrunnable-job:title --><!-- END GENERATED: rule:unrunnable-job:title --> { #unrunnable-job }
+
+<!-- BEGIN GENERATED: rule:unrunnable-job -->
+<!-- END GENERATED: rule:unrunnable-job -->
+
+확인: <!-- BEGIN GENERATED: rule:unrunnable-job:check --><!-- END GENERATED: rule:unrunnable-job:check -->
+
 ## <!-- BEGIN GENERATED: rule:running-limits:title --><!-- END GENERATED: rule:running-limits:title --> { #running }
 
 <!-- BEGIN GENERATED: rule:running-limits -->

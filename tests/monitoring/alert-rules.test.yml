@@ -1520,6 +1520,26 @@ tests:
               summary: "Job 7 of kim holds 3 GPUs on n1"
               description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it came to be. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 7` shows the request."
 
+  # A job Slurm judged never to run fires after the hour that leaves time to give back
+  # what a change took; its value is when it was submitted.
+  - name: a job Slurm judged never to run, after an hour
+    interval: 1m
+    input_series:
+      - series: 'slurm_job_unrunnable{host="m", instance="m:9100", user="kim", account="a", partition="p", qos="normal", job_id="88"}'
+        values: '1700000000x70'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: JobUnrunnable
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: JobUnrunnable
+        exp_alerts:
+          - exp_labels: {severity: info, class: user, user_rule: unrunnable-job, host: m, instance: "m:9100", user: kim, account: a, partition: p, qos: normal, job_id: "88"}
+            exp_annotations:
+              evidence: "Job 88 of kim (a, p, normal), waiting since 2023-11-14 22:13:20 +0000 UTC."
+              summary: "Job 88 of kim can never run as asked"
+              description: "Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to kim. `scontrol show job 88` shows the request."
+
   - name: no allowed counts published, no GPUs-per-node alert
     interval: 1m
     input_series:

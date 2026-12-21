@@ -25,6 +25,15 @@ terms:
     why: 'A noun in titles and sentences alike; "GPU를 쓰지 않는 잡"
       alone read as a CPU-only job. Its definition is kept once, in the user docs'' GPU
       session rules (a GPU the job was allocated sat idle the whole time).'
+  - use: 실행 불가 잡
+    id: unrunnable_job
+    code: UNRUNNABLE_JOB
+    not:
+      - 실행(?:이)? ?불가능한 잡
+      - 실행(?:할|될) 수 없는 잡
+      - 돌 수 없는 잡
+    why: A job Slurm judged no node can ever run as asked (BadConstraints at priority
+      0), in the word sq gives its reason (실행 불가); the rule cancels it without a DM.
   - use: GPU 유휴 시간
     not:
       - 쉰 (?:GPU|상태)

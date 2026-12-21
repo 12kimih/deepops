@@ -138,6 +138,24 @@ class TextfileTests(unittest.TestCase):
         )
         self.assertEqual(got, {n: kind for n, (_, _, kind) in cases.items() if kind})
 
+    def test_a_job_slurm_judged_never_to_run_says_since_when(self):
+        """BadConstraints at priority 0 is Slurm's "non-runnable" (job_scheduler.c); the
+        same reason at another priority is one partition's passing try, and a held job
+        or one with another reason is no such job."""
+
+        def pending(job_id, reason, priority):
+            return running(job_id, "dave", "", [], state="PENDING", state_reason=reason, priority=value(priority),
+                           submit_time=value(1700000000))  # fmt: skip
+
+        jobs = {"jobs": [pending(5, "BadConstraints", 0), pending(6, "BadConstraints", 300), pending(7, "JobHeldUser", 0),
+                         pending(8, "Priority", 0), running(9, "erin", "gpu1", ["gpu:a10:1(IDX:0)"], state_reason="None",
+                                                            priority=value(0))]}  # fmt: skip
+        text = metrics.textfile(jobs, {"nodes": []})
+        got = [line for line in text.splitlines() if line.startswith("slurm_job_unrunnable{")]
+        self.assertEqual(got, ['slurm_job_unrunnable{user="dave",account="acct1",partition="a10-1",qos="normal",'
+                               'job_id="5"} 1700000000'])  # fmt: skip
+        self.assertIn("# TYPE slurm_job_unrunnable gauge", text)
+
 
 class WriteTests(unittest.TestCase):
     def test_command_writes_and_keeps_the_old_file_on_failure(self):

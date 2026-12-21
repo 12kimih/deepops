@@ -2,6 +2,8 @@
 
 Slurm's own exporters report jobs and nodes, not which GPU each job holds. This writes:
   slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id} 1 per allocated GPU
+  slurm_job_unrunnable{user,account,partition,qos,job_id}   since when (its submit time) a
+                                       job Slurm judged never to run waits (slurm.job_unrunnable)
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
   slurm_gpu_nvml_order{node}           1 when Slurm's GPU indexes there are NVML's (nvml_order)
   slurm_node_state{node,state}         1 per node, Slurm's base state (idle, mixed, down...)
@@ -124,6 +126,17 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
                 "qos": job.get("qos") or "", "job_id": slurm.job_label(job),
             }  # fmt: skip
             lines.append(series("slurm_gpu_allocated", labels, 1))
+    lines += [
+        "# HELP slurm_job_unrunnable Since when a job Slurm judged never to run waits (its submit time).",
+        "# TYPE slurm_job_unrunnable gauge",
+    ]
+    for job in jobs_data["jobs"]:
+        if slurm.job_unrunnable(job):
+            labels = {
+                "user": job["user_name"], "account": job.get("account") or "",
+                "partition": job.get("partition") or "", "qos": job.get("qos") or "", "job_id": slurm.job_label(job),
+            }  # fmt: skip
+            lines.append(series("slurm_job_unrunnable", labels, int(slurm.num(job.get("submit_time")) or 0)))
     lines += [
         "# HELP slurm_gpu_configured GPUs configured on a node, by type.",
         "# TYPE slurm_gpu_configured gauge",
