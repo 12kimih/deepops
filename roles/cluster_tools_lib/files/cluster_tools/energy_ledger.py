@@ -144,12 +144,7 @@ def day_bounds(day):
 
 def read_runs(start, end, run=slurm.run):
     """Every run of every job within [START, END), as run_record()s."""
-    fmt = "%Y-%m-%dT%H:%M:%S"
-    text = run(
-        *slurm.QUERIES["usage"][0],
-        f"--starttime={time.strftime(fmt, time.localtime(start))}",
-        f"--endtime={time.strftime(fmt, time.localtime(end))}",
-    )
+    text = run(*slurm.QUERIES["usage"][0], *slurm.window(start, end))
     return [r for r in (run_record(j, end) for j in slurm.parse("usage", text)["jobs"]) if r]
 
 
@@ -607,9 +602,8 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
         raise ValueError(f"{day} has not ended")
     api = api or Prometheus(cfg["prometheus"])
     runs = read_runs(start, end, run)
-    iso = "%Y-%m-%dT%H:%M:%S"
     found = maintenance or accounting.maintenance(
-        time.strftime(iso, time.localtime(start)), time.strftime(iso, time.localtime(end)),
+        slurm.sacct_time(start), slurm.sacct_time(end),
         admin_groups=set(cfg["maintenance"]["admin_groups"]), reservations=set(cfg["maintenance"]["reservations"]),
         run=run,
     )  # fmt: skip

@@ -15,6 +15,8 @@ import os
 import re
 import socket
 import sys
+import time
+from collections import defaultdict
 
 from . import proc, sizes
 from .render import printable
@@ -200,7 +202,7 @@ FIELDS = {
         "steps",
         "tres",
     ),
-    "usage": ("cluster", "job_id", "user", "account", "partition", "time", "tres"),
+    "usage": ("cluster", "job_id", "user", "account", "partition", "time", "tres", "qos"),
     "clusters": ("name", "controller"),
 }
 
@@ -478,6 +480,38 @@ def accounting_label(job):
     array's unstarted tasks keeps its own id: sacct gives their set as a bitmap."""
     array = job.get("array") or {}
     return _label(job["job_id"], num(array.get("job_id")), num(array.get("task_id")))
+
+
+def sacct_time(t):
+    """T (a Unix time) as sacct and sacctmgr take a time: local, to the second."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t))
+
+
+def window(start, end):
+    """sacct's options for the job runs from START to END (Unix times)."""
+    return (f"--starttime={sacct_time(start)}", f"--endtime={sacct_time(end)}")
+
+
+def accounting_qos(jobs, start, end, read=None):
+    """{(job id, user, account): QoS} of JOBS, such triples, from the job runs Slurm's
+    accounting has from START to END (Unix times): one read of the window (the usage
+    query), where a list of thousands of ids took longer than a client waits. READ: run.
+    An id is a job's label (accounting_label) or its own. A triple no record answers for,
+    or whose records disagree, is left out: of the clusters one database holds, only the
+    job's own matches all three. A database that does not answer leaves them all out,
+    said on stderr: the hours stand without their QoS."""
+    if not jobs:
+        return {}
+    try:
+        records = parse("usage", (read or run)(*QUERIES["usage"][0], *window(start, end)))["jobs"]
+    except Error as e:
+        print(f"the QoS of jobs recorded without it: {e}", file=sys.stderr)
+        return {}
+    found = defaultdict(set)
+    for r in records:
+        for job in {accounting_label(r), str(r["job_id"])}:
+            found[(job, r["user"], r.get("account") or "")].add(r.get("qos") or "")
+    return {k: q for k in jobs for q in found.get(k, ()) if len(found[k]) == 1 and q}
 
 
 # --- Acting on one job ---------------------------------------------------------------

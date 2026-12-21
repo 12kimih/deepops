@@ -21,6 +21,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+from cluster_tools.slurm import FIELDS  # noqa: E402
+
 GPU_NAMES = ["a10", "a30", "a40", "h100", "h200", "b200", "l4", "t4"]
 KEEP_WORDS = {"root", "normal", "low", "high", "hotfix", "debug", "maintenance", ""}
 
@@ -80,19 +83,9 @@ JOB_FIELDS = (
 QOS_FIELDS = ("name", "description", "priority", "preempt", "flags", "limits")
 CONFIG_FIELDS = ("SelectTypeParameters", "PreemptType", "PreemptMode")
 ASSOC_FIELDS = ("cluster", "account", "user", "qos", "default", "is_default", "partition")
-ACCOUNTING_FIELDS = (
-    "cluster",
-    "job_id",
-    "user",
-    "account",
-    "partition",
-    "nodes",
-    "state",
-    "time",
-    "array",
-    "steps",
-    "tres",
-)
+# What the tools read of a sacct record, by ids and over a time window alike: both
+# queries are checked against this one capture (test_slurm FIXTURE_FILE).
+ACCOUNTING_FIELDS = tuple(dict.fromkeys(FIELDS["accounting"] + FIELDS["usage"]))
 STEP_FIELDS = ("step", "state")
 ACCOUNTING_KEPT = 12  # each record carries its steps' TRES lists
 STEPS_KEPT = 4  # the first of a job's steps: a job of many srun steps would swell the file

@@ -340,7 +340,7 @@ class Files(unittest.TestCase):
             def slurm_run(*argv):
                 if argv[0] == "sacct":
                     return json.dumps({"jobs": [{"cluster": "c", "job_id": 1, "user": "a1", "account": "x",
-                                                 "partition": "p", "nodes": "c1", "reservation": {"name": ""},
+                                                 "partition": "p", "nodes": "c1", "reservation": {"name": ""}, "qos": "normal",
                                                  "time": {"start": start, "end": start + 3600},
                                                  "tres": {"allocated": [{"type": "cpu", "name": "", "count": 100}]}}]})  # fmt: skip
                 return partitions_reply(partition("p", "c1"))

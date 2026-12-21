@@ -1,7 +1,10 @@
 """Unit tests for cluster_tools.slurm (roles/cluster_tools_lib), no cluster needed."""
 
+import contextlib
+import io
 import json
 import sys
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -105,6 +108,43 @@ class JobTests(unittest.TestCase):
         # The record of an array's unstarted tasks: sacct gives their set as a bitmap.
         pending = {"job_id": 83728, "array": {"job_id": 83728, "task_id": {"set": False}, "task": "0x3"}}
         self.assertEqual(slurm.accounting_label(pending), "83728")
+
+    def test_the_qos_of_jobs_from_the_accounting_by_id_user_and_account(self):
+        none = {"job_id": 0, "task_id": {"set": False}}
+        records = [
+            {"cluster": "c1", "job_id": 7, "array": none, "user": "a", "account": "x", "qos": "high"},
+            {"cluster": "c2", "job_id": 7, "array": none, "user": "b", "account": "y", "qos": "low"},
+            {"cluster": "c1", "job_id": 83634, "array": {"job_id": 82731, "task_id": value(31)},
+             "user": "a", "account": "x", "qos": "low"},
+            {"cluster": "c1", "job_id": 9, "array": none, "user": "a", "account": "x", "qos": "high"},
+            {"cluster": "c2", "job_id": 9, "array": none, "user": "a", "account": "x", "qos": "low"},
+        ]  # fmt: skip
+        for r in records:
+            r.update(partition="p", time={}, tres=[])
+        asked = []
+
+        def read(*cmd):
+            asked.append(cmd)
+            return json.dumps({"jobs": records})
+
+        jobs = {("7", "a", "x"), ("82731_31", "a", "x"), ("9", "a", "x"), ("5", "a", "x")}
+        start = time.mktime((2026, 12, 1, 0, 0, 0, 0, 0, -1))
+        self.assertEqual(
+            slurm.accounting_qos(jobs, start, start + 86400, read),
+            {("7", "a", "x"): "high", ("82731_31", "a", "x"): "low"},
+        )
+        # One read of the window; two clusters' records that disagree answer nothing.
+        window = ("--starttime=2026-12-01T00:00:00", "--endtime=2026-12-02T00:00:00")
+        self.assertEqual(asked, [(*slurm.QUERIES["usage"][0], *window)])
+        self.assertEqual(slurm.accounting_qos(set(), start, start, read), {})
+        self.assertEqual(len(asked), 1)
+
+        def down(*cmd):
+            raise slurm.Failed("sacct: no answer in 20 s")
+
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(slurm.accounting_qos(jobs, start, start, down), {})
+        self.assertIn("no answer", err.getvalue())
 
     def test_gpus_per_node_and_mismatch(self):
         job = {"job_id": 1, "nodes": "gpu[1-2]", "gres_detail": ["gpu:a10:1(IDX:5)", "gpu:a10:2(IDX:0-1)"]}

@@ -58,18 +58,20 @@ class Hours(unittest.TestCase):
         sources = site_usage.load(SOURCES, "c.json")
         seen = []
 
-        def collect(prom, threshold, start, end, match=""):
-            seen.append((prom.url, prom.headers, match))
+        def collect(prom, threshold, start, end, match="", qos_of=None):
+            seen.append((prom.url, prom.headers, match, qos_of))
             if "s2" in prom.url:
                 raise RuntimeError("down")
             return [{"user": "u", "gpu_type": "t1", "qos": "high_t1", "held": 2.0, "idle": 1.0}]
 
         missing = []
-        rows = site_usage.hours(sources, 5, 0, 60, collect, missing)
+        rows = site_usage.hours(sources, 5, 0, 60, collect, missing, qos_of=len)
         self.assertEqual([(r["source"], r["qos"]) for r in rows], [("s1", "high_t1"), ("other", "high")])
         self.assertEqual(missing, ["s2: down"])
         self.assertEqual(seen[2][1], {"Authorization": "Bearer " + "t" * 32})
         self.assertEqual(seen[2][2], 'account=~"t1[0-9]*"')
+        # The accounting answers for the site's own clusters, not for a share of another.
+        self.assertEqual([s[3] for s in seen], [len, len, None])
         self.assertEqual(report.missing_note(missing), "응답 없음: s2.")
 
 

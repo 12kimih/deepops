@@ -139,6 +139,7 @@ from .slack import (
 from .slack import member as slack_member
 from .slurm import (
     Error,
+    accounting_qos,
     job_gpus,
     job_label,
     job_tasks,
@@ -385,26 +386,38 @@ def outside_fact(rows):
 
 # What the hours are kept by: the person, the GPU's type and the job's QoS.
 HOURS_BY = ("user", "gpu_type", "qos")
+# What tells one job's hours apart until they are summed by HOURS_BY: its id and account,
+# by which Slurm's accounting gives the QoS of a series recorded without one.
+JOB_BY = ("job_id", "account")
 
 
-def collect_hours(prom, threshold, start, end, match=""):
+def collect_hours(prom, threshold, start, end, match="", qos_of=None):
     """[{user, gpu_type, qos, held, idle}] in GPU-hours from START to END (Unix times):
     each minute a job held a GPU, and each such minute its utilisation was at or under
     THRESHOLD percent, the most held first. Every GPU status message's hours are this one
     measure: the day message's (today so far), the day's summary's, the week's and the
-    month's; per_person() and kinds() sum them each way. MATCH: held_util's."""
+    month's; per_person() and kinds() sum them each way. MATCH: held_util's. QOS_OF
+    (accounting_qos, or None): the QoS of the jobs whose series carry none, those
+    recorded before the exporter labelled it."""
     minutes = max(round((end - start) / 60), 1)
     held_expr = f"{held_util(match)}[{minutes}m:1m]"
     idle_expr = f"({held_util(match)} <= {threshold / 100:g})[{minutes}m:1m]"
-    rows = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
-    by = ", ".join(HOURS_BY)
+    jobs = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
+    by = ", ".join(HOURS_BY + JOB_BY)
     for field, expr in (("held", held_expr), ("idle", idle_expr)):
         for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=end):
             labels = {**r["metric"]}
             if labels.get("qos") == RETIRED_OUTSIDE_SLURM:
                 labels["qos"] = OUTSIDE_SLURM
-            key = tuple(labels.get(k, "") for k in HOURS_BY)
-            rows[key][field] += float(r["value"][1])
+            key = tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)
+            jobs[key][field] += float(r["value"][1])
+    unknown = {(job, user, account) for user, _, qos, job, account in jobs if not qos and job}
+    found = qos_of(unknown, start, end) if qos_of is not None and unknown else {}
+    rows = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
+    for (user, gpu_type, qos, job, account), hours in jobs.items():
+        row = rows[(user, gpu_type, qos or found.get((job, user, account), ""))]
+        row["held"] += hours["held"]
+        row["idle"] += hours["idle"]
     return sorted(
         ({**dict(zip(HOURS_BY, k)), **v} for k, v in rows.items() if k[0]),
         key=lambda r: (-r["held"], r["user"], r["gpu_type"], r["qos"]),
@@ -438,7 +451,7 @@ def kinds(rows):
 def collect_week(prom, threshold, days=WEEK_DAYS, now=None):
     """collect_hours over the DAYS before NOW (default: now)."""
     end = time.time() if now is None else now
-    return collect_hours(prom, threshold, end - days * 86400, end)
+    return collect_hours(prom, threshold, end - days * 86400, end, qos_of=accounting_qos)
 
 
 def last_month(now=None):
@@ -1376,7 +1389,7 @@ def monthly(cfg, args):
         rows = site_hours(cfg, start, end, missing, PERIOD_TIMEOUT)
     else:
         prom = Prometheus(cfg["prometheus_url"], timeout=PERIOD_TIMEOUT)
-        rows = collect_hours(prom, cfg["idle_util_threshold"], start, end)
+        rows = collect_hours(prom, cfg["idle_util_threshold"], start, end, qos_of=accounting_qos)
     post_period(
         client(cfg, args), cfg, args, render_month(rows, cfg["idle_util_threshold"], start), rows, missing
     )
@@ -2113,7 +2126,14 @@ def site_hours(cfg, start, end, missing, timeout=None):
     """collect_hours from START to END of every source (cluster_tools.site_usage.hours),
     each row with its source; a source that does not answer named in MISSING."""
     return site_usage.hours(
-        cfg["sources"], cfg["idle_util_threshold"], start, end, collect_hours, missing, timeout
+        cfg["sources"],
+        cfg["idle_util_threshold"],
+        start,
+        end,
+        collect_hours,
+        missing,
+        timeout,
+        accounting_qos,
     )
 
 
@@ -2214,7 +2234,10 @@ def day_hours(cfg, date, now=None, failures=None):
     FAILURES, when Prometheus does not answer: the message leaves its hours out."""
     try:
         return collect_hours(
-            Prometheus(cfg["prometheus_url"]), cfg["idle_util_threshold"], *day_window(date, now)
+            Prometheus(cfg["prometheus_url"]),
+            cfg["idle_util_threshold"],
+            *day_window(date, now),
+            qos_of=accounting_qos,
         )
     except (RuntimeError, OSError, ValueError) as e:
         if failures is not None:

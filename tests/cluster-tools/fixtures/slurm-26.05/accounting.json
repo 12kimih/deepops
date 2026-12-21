@@ -15,6 +15,7 @@
    "job_id": 80742,
    "nodes": "gpu2",
    "partition": "a30-1",
+   "qos": "high",
    "state": {
     "current": [
      "COMPLETED"
@@ -220,6 +221,7 @@
    "job_id": 81489,
    "nodes": "gpu2",
    "partition": "a30-1",
+   "qos": "low",
    "state": {
     "current": [
      "COMPLETED"
@@ -425,6 +427,7 @@
    "job_id": 81230,
    "nodes": "gpu6",
    "partition": "a30-2",
+   "qos": "high",
    "state": {
     "current": [
      "CANCELLED"
@@ -630,6 +633,7 @@
    "job_id": 81573,
    "nodes": "gpu5",
    "partition": "a10-2",
+   "qos": "low",
    "state": {
     "current": [
      "FAILED"
@@ -835,6 +839,7 @@
    "job_id": 81699,
    "nodes": "gpu4",
    "partition": "a30-1",
+   "qos": "high",
    "state": {
     "current": [
      "OUT_OF_MEMORY"
@@ -1040,6 +1045,7 @@
    "job_id": 81822,
    "nodes": "gpu4",
    "partition": "a30-1",
+   "qos": "low",
    "state": {
     "current": [
      "PREEMPTED"
@@ -1245,6 +1251,7 @@
    "job_id": 81857,
    "nodes": "gpu4",
    "partition": "a30-1",
+   "qos": "high",
    "state": {
     "current": [
      "CANCELLED"
@@ -1652,6 +1659,7 @@
    "job_id": 82396,
    "nodes": "gpu3",
    "partition": "a10-2",
+   "qos": "low",
    "state": {
     "current": [
      "FAILED"
@@ -1857,6 +1865,7 @@
    "job_id": 82500,
    "nodes": "gpu7",
    "partition": "a30-2",
+   "qos": "high",
    "state": {
     "current": [
      "NODE_FAIL"
@@ -2162,6 +2171,7 @@
    "job_id": 83732,
    "nodes": "gpu8",
    "partition": "a10-1",
+   "qos": "low",
    "state": {
     "current": [
      "PENDING",
@@ -2282,6 +2292,7 @@
    "job_id": 80797,
    "nodes": "gpu4",
    "partition": "a30-1",
+   "qos": "high",
    "state": {
     "current": [
      "COMPLETED"

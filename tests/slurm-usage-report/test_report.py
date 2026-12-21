@@ -416,11 +416,38 @@ class RenderTests(unittest.TestCase):
         self.assertIn("<= 0.05", asked[1][0])
         # Each held GPU carries its job's QoS from Slurm's own series, earlier windows too.
         self.assertTrue(
-            all("group_left (qos)" in e and "by (user, gpu_type, qos)" in e for e, _ in asked), asked
+            all(
+                "group_left (qos)" in e and "by (user, gpu_type, qos, job_id, account)" in e for e, _ in asked
+            ),
+            asked,
         )
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 90.0, "idle": 30.0}])
         self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
                                               {"gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
+
+    def test_a_job_recorded_without_its_qos_takes_it_from_the_accounting(self):
+        class Prom:
+            def query(self, expr, at=None):
+                held = "<=" not in expr
+                return [
+                    {"metric": {"user": "a", "gpu_type": "t", "qos": "", "job_id": "7", "account": "x"},
+                     "value": [0, "60" if held else "0"]},
+                    {"metric": {"user": "a", "gpu_type": "t", "qos": "", "job_id": "8", "account": "x"},
+                     "value": [0, "30" if held else "0"]},
+                    {"metric": {"user": "a", "gpu_type": "t", "qos": "high", "job_id": "9", "account": "x"},
+                     "value": [0, "10" if held else "0"]},
+                ]  # fmt: skip
+
+        asked = []
+
+        def qos_of(jobs, start, end):
+            asked.append((jobs, start, end))
+            return {("7", "a", "x"): "high"}
+
+        rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=qos_of)
+        self.assertEqual(asked, [({("7", "a", "x"), ("8", "a", "x")}, 0, 3600)])
+        self.assertEqual([(r["qos"], r["held"]) for r in rows], [("high", 70.0), ("", 30.0)])
+        self.assertEqual([r["qos"] for r in report.collect_hours(Prom(), 5, 0, 3600)], ["", "high"])
 
     def test_every_gpu_message_shows_hours_by_type_and_qos(self):
         """Every GPU status message shows the hours by GPU type and QoS, after its top
