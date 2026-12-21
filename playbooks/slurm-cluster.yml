@@ -310,6 +310,11 @@
   vars:
     deepops_phase: install
 
+- name: Install monitoring services | Install Thanos
+  import_playbook: slurm-cluster/thanos.yml
+  vars:
+    deepops_phase: install
+
 - name: Install monitoring services | Install grafana
   import_playbook: slurm-cluster/grafana.yml
   vars:
@@ -987,6 +992,11 @@
 
 - name: Remove the Grafana where it is no longer wanted
   import_playbook: slurm-cluster/grafana.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the Thanos where it is no longer wanted
+  import_playbook: slurm-cluster/thanos.yml
   vars:
     deepops_phase: remove
 

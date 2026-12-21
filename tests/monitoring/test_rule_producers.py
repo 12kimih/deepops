@@ -28,7 +28,7 @@ from validate_monitoring import metric_names, repo_rules  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import tracked  # noqa: E402
 
-EXPORTER_FAMILIES = ("node_", "ipmi_", "prometheus_", "alertmanager_", "DCGM_")
+EXPORTER_FAMILIES = ("node_", "ipmi_", "prometheus_", "alertmanager_", "thanos_", "DCGM_")
 BUILTIN = {"up", "ALERTS", "ALERTS_FOR_STATE"}
 SCRAPE_LABELS = {"host", "instance", "job", "__name__"}
 SELECTOR = re.compile(r"([A-Za-z_:][A-Za-z0-9_:]*)\{([^}]*)\}")

@@ -1,0 +1,150 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: thanos
+    component_record_action: begin
+    component_record_items: "{{ thanos_items }}"
+
+# The sidecar serves this host's Prometheus; the components map makes Prometheus present
+# wherever Thanos is (needs).
+- name: Check this host runs Prometheus
+  ansible.builtin.assert:
+    that: deepops_components.prometheus | default('absent') == 'present'
+    fail_msg: Thanos serves the Prometheus of its own host, and this host runs none.
+    quiet: true
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ thanos_config_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ _thanos_tls_dir }}"
+    state: directory
+    owner: root
+    group: "{{ _thanos_user }}"
+    mode: "0750"
+
+- name: Find the host that holds the cluster's CA
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: holder
+  vars:
+    internal_ca_name: "{{ _thanos_ca_name }}"
+    internal_ca_candidates: "{{ thanos_hosts }}"
+
+# Each host proves itself to the others (clientAuth, its Query) as it serves them
+# (serverAuth, its sidecar), by the address they reach it at.
+- name: Issue the host's certificate
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: cert
+  vars:
+    internal_ca_name: "{{ _thanos_ca_name }}"
+    internal_ca_host: "{{ _thanos_ca_host }}"
+    internal_ca_cert_names: "{{ [inventory_hostname, _thanos_address] | unique }}"
+    internal_ca_cert_extended_key_usage: [serverAuth, clientAuth]
+    internal_ca_cert_path: "{{ _thanos_tls_files.cert }}"
+    internal_ca_key_path: "{{ _thanos_tls_files.key }}"
+    internal_ca_key_group: "{{ _thanos_user }}"
+
+- name: Note whether the certificate changed
+  ansible.builtin.set_fact:
+    _thanos_cert_changed: "{{ internal_ca_cert_result is changed }}"
+
+- name: Trust the cluster's CA
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: trust
+  vars:
+    internal_ca_name: "{{ _thanos_ca_name }}"
+    internal_ca_host: "{{ _thanos_ca_host }}"
+    internal_ca_trust_path: "{{ _thanos_tls_files.ca }}"
+
+# The Query reads the file again by itself (--endpoint.sd-config-reload-interval, 5m):
+# a host joining or leaving needs no restart.
+- name: Install the sidecars the Query reads
+  ansible.builtin.template:
+    src: endpoints.yml.j2
+    dest: "{{ _thanos_endpoints_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# How many sidecars the Query reads, which ThanosViewIncomplete compares the connected
+# ones with (roles/prometheus rules/thanos.yml).
+- name: Publish the sidecars the Query reads
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: thanos-endpoints
+    textfile_keep_content: |
+      # HELP deepops_thanos_endpoints The sidecars this host's Thanos Query reads (thanos_hosts).
+      # TYPE deepops_thanos_endpoints gauge
+      deepops_thanos_endpoints {{ thanos_hosts | length }}
+
+# A unit already there takes a new certificate by a restart (below); a new one reads it
+# as it starts.
+- name: Read which containers ran before
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+  loop: ["{{ thanos_sidecar_svc_name }}", "{{ thanos_query_svc_name }}"]
+  register: _thanos_units_before
+
+- name: Pull the image
+  ansible.builtin.include_role:
+    name: container_image
+  vars:
+    container_image: "{{ thanos_container }}"
+
+- name: Run the sidecar
+  ansible.builtin.include_role:
+    name: container_service
+  vars:
+    container_service:
+      unit: "{{ thanos_sidecar_svc_name }}"
+      description: Thanos sidecar of the Prometheus
+      image: "{{ thanos_container }}"
+      options: [--network host, "--user={{ _thanos_user }}:{{ _thanos_user }}"]
+      mounts: "{{ _thanos_mounts }}"
+      args: "{{ _thanos_sidecar_args }}"
+      config_files: "{{ _thanos_tls_files.values() | list }}"
+      notify: [Restart thanos sidecar]
+      health_url: "http://127.0.0.1:{{ thanos_sidecar_http_port }}/-/ready"
+
+- name: Run the Query
+  ansible.builtin.include_role:
+    name: container_service
+  vars:
+    container_service:
+      unit: "{{ thanos_query_svc_name }}"
+      description: Thanos Query over the cluster's Prometheus servers
+      image: "{{ thanos_container }}"
+      options: [--network host, "--user={{ _thanos_user }}:{{ _thanos_user }}"]
+      mounts: "{{ _thanos_mounts }}"
+      args: "{{ _thanos_query_args }}"
+      config_files: ["{{ _thanos_endpoints_file }}"]
+      notify: [Restart thanos query]
+      health_url: "http://127.0.0.1:{{ thanos_query_http_port }}/-/ready"
+
+- name: Take the new certificate
+  systemd_unit:
+    name: "{{ item.item }}"
+    state: restarted
+  loop: "{{ _thanos_units_before.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: _thanos_cert_changed | bool and item.stat.exists
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: thanos
+    component_record_action: present
+    component_record_items: "{{ thanos_items }}"
+    component_record_version: "{{ thanos_container | regex_replace('@.*', '') }}"

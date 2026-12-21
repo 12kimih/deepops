@@ -74,6 +74,12 @@ slurm_enable_miniforge: false
 # the shared software tree by the first slurm-master (roles/job_examples)
 slurm_enable_job_examples: false
 slurm_enable_monitoring: true
+# What one monitoring stack (Prometheus, Alertmanager, Grafana) watches: cluster, every
+# host, from the first host the prometheus component is on; host, its own host alone, on
+# every host it is on (servers people use each apart, each with its own Grafana and
+# heartbeat, none hidden by another's outage), every host's Grafana showing them all
+# (roles/thanos).
+monitoring_scope: cluster
 # Grafana for the people, over TLS at the address of roles/web_gateway_defaults (needs a
 # name and a certificate, roles/web_gateway)
 slurm_enable_web_gateway: false

@@ -164,6 +164,7 @@ deepops_platforms:
       - storage_scale_client
       - storage_scale_filesets
       - submit_holds
+      - thanos
       - tigervnc
       - warewulf
       - web_gateway

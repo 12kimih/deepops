@@ -7,11 +7,6 @@ prometheus_cfg_endpoint_dir: "{{ prometheus_config_dir }}/endpoints"
 prometheus_port: 9090
 # The Docker volume of its data directory (roles/record_archive reads its blocks).
 prometheus_docker_volume_name: deepops_prometheus_metrics
-# What one monitoring stack (Prometheus, Alertmanager, Grafana) watches: cluster, every
-# host, from the first host the prometheus component is on; host, its own host alone, on
-# every host it is on (servers people use each apart, each with its own Grafana and
-# heartbeat, none hidden by another's outage).
-monitoring_scope: cluster
 # Where other hosts reach Prometheus' HTTP API (the cluster's commands): the first host
 # the prometheus component is on (deepops_components), or with monitoring_scope host a
 # host's own where it runs one; empty without one. Another host's is the same filter on
@@ -23,6 +18,18 @@ prometheus_url: "{{ prometheus_url_format | format(prometheus_host) if prometheu
 # The URL of the Prometheus on a host: prometheus_url_format | format(host).
 prometheus_url_format: "http://%s:{{ prometheus_port }}"
 alertmanager_port: 9093
+# Thanos (roles/thanos), with monitoring_scope host: a sidecar serves each host's
+# Prometheus to the cluster's other hosts on the gRPC port (mutual TLS), the other ports
+# answer on loopback alone; a Query on each host reads every host's sidecar for its
+# Grafana.
+thanos_sidecar_grpc_port: 10901
+thanos_sidecar_http_port: 10902
+thanos_query_grpc_port: 10903
+thanos_query_http_port: 10904
+# The URL of the Thanos Query on a host: thanos_query_url_format | format(host).
+thanos_query_url_format: "http://%s:{{ thanos_query_http_port }}"
+# Every host the thanos component is on, in inventory order: the sidecars each Query reads.
+thanos_hosts: "{{ deepops_component_registry | component_hosts(groups, 'thanos', deepops_component_removals, clusters=slurm_clusters) }}"
 # The URL of the Alertmanager on a host: alertmanager_url_format | format(host).
 alertmanager_url_format: "http://%s:{{ alertmanager_port }}"
 # Basic authentication (the exporter toolkit's --web.config.file) on the monitoring

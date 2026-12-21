@@ -117,6 +117,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `k8s_nfs_client` | `nfs-client-provisioner` | `k8s_nfs_client_provisioner` | the first `kube_control_plane` | - | with its switch |
 | `prometheus` | `prometheus` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
 | `alertmanager` | `alertmanager` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
+| `thanos` | `thanos` | `monitoring_scope`, `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker`, `prometheus` | with its switch |
 | `grafana` | `grafana` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker`, `prometheus` | with its switch |
 | `web_gateway` | `web_gateway` | `server_enable_web_gateway`, `slurm_enable_web_gateway` | `slurm-metric`, `server-metric` | `grafana` | with its switch |
 | `node_exporter` | `prometheus-node-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |

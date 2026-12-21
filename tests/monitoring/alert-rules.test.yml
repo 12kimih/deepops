@@ -1213,6 +1213,42 @@ tests:
               summary: "Prometheus cannot deliver alerts to Alertmanager"
               description: "No alert reaches anyone: check Alertmanager on the monitoring host (`systemctl status docker.alertmanager.service`) and Prometheus' log (`journalctl -u docker.prometheus.service`)."
 
+  - name: ThanosViewIncomplete counts the sidecars missing, none connected as 0, a Query down as no view
+    interval: 1m
+    input_series:
+      # a reads three sidecars and reaches two; b reads three and reaches none (no series);
+      # c's Query is down (ExporterDown's).
+      - series: 'deepops_thanos_endpoints{host="a",instance="a:9100",job="cluster",module="node-exporter"}'
+        values: '3x30'
+      - series: 'deepops_thanos_endpoints{host="b",instance="b:9100",job="cluster",module="node-exporter"}'
+        values: '3x30'
+      - series: 'deepops_thanos_endpoints{host="c",instance="c:9100",job="cluster",module="node-exporter"}'
+        values: '3x30'
+      - series: 'thanos_store_nodes_grpc_connections{host="a",instance="localhost:10904",job="thanos",module="thanos-query",store_type="sidecar",external_labels="{cluster=\"x\", prometheus=\"a\"}"}'
+        values: '1x30'
+      - series: 'thanos_store_nodes_grpc_connections{host="a",instance="localhost:10904",job="thanos",module="thanos-query",store_type="sidecar",external_labels="{cluster=\"x\", prometheus=\"b\"}"}'
+        values: '1x30'
+      - series: 'up{host="a",instance="localhost:10904",job="thanos",module="thanos-query"}'
+        values: '1x30'
+      - series: 'up{host="b",instance="localhost:10904",job="thanos",module="thanos-query"}'
+        values: '1x30'
+      - series: 'up{host="c",instance="localhost:10904",job="thanos",module="thanos-query"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ThanosViewIncomplete
+        exp_alerts:
+          - exp_labels: {host: "a", severity: "warning"}
+            exp_annotations:
+              evidence: "Connected: {cluster=\"x\", prometheus=\"a\"}, {cluster=\"x\", prometheus=\"b\"}. Units: no data."
+              summary: "1 Prometheus servers missing from the Grafana on a"
+              description: "The Thanos Query on a reaches fewer of the cluster's sidecars than it reads, so its dashboards leave those hosts out. Check each missing host's sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host reaches its gRPC port: the Query's log names the endpoint and the error (`journalctl -u docker.thanos-query.service`)."
+          - exp_labels: {host: "b", severity: "warning"}
+            exp_annotations:
+              evidence: "Connected: no data. Units: no data."
+              summary: "3 Prometheus servers missing from the Grafana on b"
+              description: "The Thanos Query on b reaches fewer of the cluster's sidecars than it reads, so its dashboards leave those hosts out. Check each missing host's sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host reaches its gRPC port: the Query's log names the endpoint and the error (`journalctl -u docker.thanos-query.service`)."
+
   - name: AlertmanagerNotificationsFailing fires
     interval: 1m
     input_series:

@@ -1198,6 +1198,16 @@ No alert reaches anyone: check Alertmanager on the monitoring host (`systemctl s
 
 Evidence: Errors a minute, Queued, Alertmanager target up, Units.
 
+### ThanosViewIncomplete
+
+{value} Prometheus servers missing from the Grafana on {host} (severity `warning`, after `15m`)
+
+The Thanos Query on {host} reaches fewer of the cluster's sidecars than it reads, so its dashboards leave those hosts out. Check each missing host's sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host reaches its gRPC port: the Query's log names the endpoint and the error (`journalctl -u docker.thanos-query.service`).
+
+Evidence: Connected, Units.
+
+Why: A host's Grafana shows the cluster's Prometheus servers through its Thanos Query (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out of every panel there. Its Query down is ExporterDown's; a Query up with none connected has no connection series at all, and counts as 0.
+
 ### AlertmanagerNotificationsFailing
 
 Alertmanager fails to send to {integration} (severity `critical`, after `10m`)

@@ -2,18 +2,26 @@
 global:
   scrape_interval: {{ prometheus_cfg_scrape_interval }}
   evaluation_interval: {{ prometheus_cfg_evaluation_interval }}
-{% if cluster_info.name | default('') %}
-  # The cluster's system ID (cluster_info.name) on every alert this server sends, so the
-  # notices of two clusters in one Slack workspace tell which is which (roles/alertmanager
-  # slack.tmpl). Prometheus adds external labels only to what leaves the server (alerts,
-  # federation, remote write): its own queries, recording rules and dashboards never see
-  # them, and an alert's own label of that name wins. A $ is written $$: Prometheus
-  # reads $var there as an environment variable.
+  # Labels Prometheus adds only to what leaves the server (alerts, federation, remote
+  # write, a Thanos sidecar's series): its own queries, recording rules and dashboards
+  # never see them, and a series' own label of that name wins. A $ is written $$:
+  # Prometheus reads $var there as an environment variable.
   external_labels:
+{% if cluster_info.name | default('') %}
+    # The cluster's system ID (cluster_info.name) on every alert, so the notices of two
+    # clusters in one Slack workspace tell which is which (roles/alertmanager slack.tmpl).
     cluster: {{ cluster_info.name | replace('$', '$$') | to_json }}
 {% endif %}
+    # This server among the cluster's (roles/thanos: each host's series apart in one
+    # view, as Thanos asks of every Prometheus it reads); dropped from alerts below.
+    prometheus: {{ inventory_hostname | replace('$', '$$') | to_json }}
 
 alerting:
+  # An alert is the same alert whichever server sends it: the server's label stays off
+  # (relabelled after the external labels are added).
+  alert_relabel_configs:
+    - action: labeldrop
+      regex: prometheus
   alertmanagers:
     - static_configs:
         - targets: ['localhost:{{ alertmanager_port }}']
@@ -32,6 +40,14 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:{{ prometheus_port }}']
         labels: {host: '{{ inventory_hostname }}', module: prometheus}
+{% if deepops_components.thanos | default('absent') == 'present' %}
+  - job_name: thanos
+    static_configs:
+      - targets: ['localhost:{{ thanos_sidecar_http_port }}']
+        labels: {host: '{{ inventory_hostname }}', module: thanos-sidecar}
+      - targets: ['localhost:{{ thanos_query_http_port }}']
+        labels: {host: '{{ inventory_hostname }}', module: thanos-query}
+{% endif %}
   - job_name: alertmanager
 {% if alertmanager_web_password %}
     basic_auth:

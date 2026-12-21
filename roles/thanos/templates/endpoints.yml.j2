@@ -1,0 +1,14 @@
+{{ ansible_managed | comment }}
+# Every host's sidecar (thanos_hosts), this host's own included, each reached at its
+# inventory address and proving itself with a certificate of the cluster's CA, as this
+# host does to it.
+default_client_config:
+  tls_config:
+    enabled: true
+    cert_file: {{ _thanos_tls_files.cert | to_json }}
+    key_file: {{ _thanos_tls_files.key | to_json }}
+    ca_file: {{ _thanos_tls_files.ca | to_json }}
+endpoints:
+{% for host in thanos_hosts %}
+  - address: {{ (hostvars[host].ansible_host | default(host) ~ ':' ~ thanos_sidecar_grpc_port) | to_json }}
+{% endfor %}

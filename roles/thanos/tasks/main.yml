@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: thanos_state in ['present', 'absent', 'kept']
+    fail_msg: "thanos_state must be present, absent or kept, not {{ thanos_state }}."
+    quiet: true
+
+- name: "Make thanos {{ thanos_state }}"
+  ansible.builtin.include_tasks: "{{ thanos_state }}.yml"
+  when: thanos_state != 'kept'

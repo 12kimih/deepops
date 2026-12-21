@@ -1,0 +1,22 @@
+---
+# Run alone it brings the Docker it needs; a deploy imports Docker itself, before it.
+- name: Install docker
+  import_playbook: ../container/docker.yml
+  vars:
+    docker_only_if_missing: true
+  when: deepops_phase == 'converge'
+
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: thanos
+      thanos_state: "{{ deepops_components.thanos | component_phase(deepops_phase) }}"
+  tags: ['thanos', 'monitoring']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

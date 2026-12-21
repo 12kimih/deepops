@@ -1,0 +1,17 @@
+---
+# thanos -- one view of a cluster whose hosts each run their own Prometheus
+# (monitoring_scope host, roles/deploy_defaults): a sidecar beside this host's Prometheus
+# serves its series to the cluster's hosts (Thanos' StoreAPI over gRPC, mutual TLS from
+# the cluster's own CA, roles/internal_ca), and a Query reads every host's sidecar
+# (thanos_hosts) for this host's Grafana. Each host keeps its own Prometheus, rules,
+# alerts and heartbeat: a host down hides nothing of the others, and the view shows those
+# that answer (Grafana marks the panel; ThanosViewIncomplete names the missing ones).
+# The sidecar adds each Prometheus's external labels (roles/prometheus: prometheus, its
+# host, which tells the hosts' series apart) to what it serves.
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+thanos_state: present
+thanos_container: "quay.io/thanos/thanos:v0.42.5@sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7"
+thanos_config_dir: /etc/thanos
+thanos_sidecar_svc_name: docker.thanos-sidecar.service
+thanos_query_svc_name: docker.thanos-query.service

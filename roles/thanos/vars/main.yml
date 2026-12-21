@@ -1,0 +1,50 @@
+---
+_thanos_tls_dir: "{{ thanos_config_dir }}/tls"
+# The CA of the cluster's Thanos, kept on whichever host holds it (internal_ca holder).
+_thanos_ca_name: thanos
+_thanos_ca_host: "{{ internal_ca_holder | default(thanos_hosts | first | default('')) }}"
+# Where the cluster's other hosts reach this host's sidecar: its inventory address.
+_thanos_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+# The containers run as nobody, as Prometheus does: the image's own user (uid 1001) may
+# be a person's on the host, who could then read the key.
+_thanos_user: "65534"
+# Both containers see the configuration directory, read-only, at the same path.
+_thanos_mounts:
+  - {src: "{{ thanos_config_dir }}", dst: "{{ thanos_config_dir }}", readonly: true}
+_thanos_tls_files:
+  cert: "{{ _thanos_tls_dir }}/server.crt"
+  key: "{{ _thanos_tls_dir }}/server.key"
+  ca: "{{ _thanos_tls_dir }}/ca.crt"
+_thanos_endpoints_file: "{{ thanos_config_dir }}/endpoints.yml"
+# The sidecar serves this host's Prometheus on every address (the gRPC port, reached by
+# the cluster's hosts alone: roles/ingress_policy) to a client with a certificate of the
+# cluster's CA; it uploads nothing (no object storage), so it needs no TSDB of its own.
+_thanos_sidecar_args:
+  - sidecar
+  - "--prometheus.url={{ prometheus_url_format | format('localhost') }}"
+  - "--grpc-address=:{{ thanos_sidecar_grpc_port }}"
+  - "--http-address=127.0.0.1:{{ thanos_sidecar_http_port }}"
+  - "--grpc-server-tls-cert={{ _thanos_tls_files.cert }}"
+  - "--grpc-server-tls-key={{ _thanos_tls_files.key }}"
+  - "--grpc-server-tls-client-ca={{ _thanos_tls_files.ca }}"
+# The Query answers Grafana on loopback; its own gRPC port (no flag turns it off) too.
+_thanos_query_args:
+  - query
+  - "--http-address=127.0.0.1:{{ thanos_query_http_port }}"
+  - "--grpc-address=127.0.0.1:{{ thanos_query_grpc_port }}"
+  - "--endpoint.sd-config-file={{ _thanos_endpoints_file }}"
+# What this component installs, for its record (roles/component_record).
+thanos_items: >-
+  {{ ['unit:' ~ thanos_sidecar_svc_name, 'container:' ~ thanos_sidecar_svc_name,
+      'file:/etc/systemd/system/' ~ thanos_sidecar_svc_name,
+      'unit:' ~ thanos_query_svc_name, 'container:' ~ thanos_query_svc_name,
+      'file:/etc/systemd/system/' ~ thanos_query_svc_name,
+      'file:' ~ _thanos_endpoints_file,
+      'file:' ~ _thanos_tls_files.cert, 'file:' ~ _thanos_tls_files.key, 'file:' ~ _thanos_tls_files.ca,
+      'dir:' ~ _thanos_tls_dir,
+      'file:' ~ tls_expiry_dir ~ '/' ~ _thanos_ca_name ~ '.json']
+     + (['file:' ~ tls_expiry_dir ~ '/' ~ _thanos_ca_name ~ '_ca.json'] if inventory_hostname == _thanos_ca_host else [])
+     + ['file:' ~ node_exporter_prom_dir ~ '/thanos-endpoints.prom',
+        'file:' ~ node_exporter_prom_keep_dir ~ '/thanos-endpoints.prom',
+        'file:/etc/tmpfiles.d/deepops-textfile-thanos-endpoints.conf',
+        'dir:' ~ thanos_config_dir] }}

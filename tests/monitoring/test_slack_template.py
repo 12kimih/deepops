@@ -138,13 +138,26 @@ class Cluster(unittest.TestCase):
         cfg = yaml.safe_load(render(template, {**values, "cluster_info": {"name": "c1: east $HOME"}}))
         self.assertEqual(
             cfg["global"]["external_labels"],
-            {"cluster": "c1: east $$HOME"},
+            {"cluster": "c1: east $$HOME", "prometheus": "m"},
             "a $ kept, not read as a variable",
         )
         for unnamed in ({"name": ""}, {"title": "A cluster"}):
             with self.subTest(cluster_info=unnamed):
                 cfg = yaml.safe_load(render(template, {**values, "cluster_info": unnamed}))
-                self.assertNotIn("external_labels", cfg["global"], "no empty label")
+                self.assertEqual(
+                    cfg["global"]["external_labels"], {"prometheus": "m"}, "no empty cluster label"
+                )
+
+    def test_an_alert_is_the_same_whichever_server_sends_it(self):
+        """Each server's own label (prometheus, which Thanos tells their series apart by)
+        never reaches Alertmanager: relabelling after the external labels drops it."""
+        template = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
+        values = {**role_variables("prometheus_paths"), **role_variables("prometheus"), "ansible_managed": "",
+                  "inventory_hostname": "m", "prometheus_slurmctld_targets": [], "cluster_info": {"name": "c1"}}  # fmt: skip
+        cfg = yaml.safe_load(render(template, values))
+        self.assertEqual(
+            cfg["alerting"]["alert_relabel_configs"], [{"action": "labeldrop", "regex": "prometheus"}]
+        )
 
     def test_the_cluster_is_the_system_id(self):
         """One name for the cluster: the system ID the deploy locks also take

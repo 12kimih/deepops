@@ -11,9 +11,17 @@ datasources:
     uid: prometheus
     type: prometheus
     access: proxy
+{% if deepops_components.thanos | default('absent') == 'present' %}
+    # Every host's Prometheus of the cluster, through this host's Thanos Query (roles/thanos).
+    url: {{ thanos_query_url_format | format('localhost') }}
+{% else %}
     url: {{ prometheus_url_format | format('localhost') }}
+{% endif %}
     isDefault: true
     editable: false
     jsonData:
+{% if deepops_components.thanos | default('absent') == 'present' %}
+      prometheusType: Thanos
+{% endif %}
       # Lets $__rate_interval cover at least four scrapes.
       timeInterval: "{{ prometheus_cfg_scrape_interval }}"

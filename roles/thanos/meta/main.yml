@@ -1,0 +1,15 @@
+---
+# prometheus_port, the Thanos ports, thanos_hosts and tls_expiry_dir: roles/prometheus_paths.
+dependencies:
+  - role: platforms
+    vars: {platforms_role: thanos}
+  - role: prometheus_paths
+  - role: deploy_defaults
+
+galaxy_info:
+  namespace: deepops
+  role_name: thanos
+  author: DeepOps
+  description: Thanos sidecar and Query, one view of the Prometheus servers of a cluster
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

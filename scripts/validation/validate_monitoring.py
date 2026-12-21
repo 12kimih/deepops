@@ -229,6 +229,8 @@ SOURCES = {
     "pin_watch": r"pinned_download_\w+",  # each pinned download against its URL (roles/pin_watch)
     "prometheus": r"prometheus_\w+|up|scrape_\w+|ALERTS|ALERTS_FOR_STATE",
     "alertmanager": r"alertmanager_\w+",
+    "thanos": r"thanos_\w+",  # the Thanos sidecar's and Query's own (roles/thanos)
+    "thanos_endpoints": r"deepops_thanos_endpoints",  # the sidecars a Query reads (roles/thanos)
     "process": r"process_\w+",  # every exporter's own process
 }
 

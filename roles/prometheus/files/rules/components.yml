@@ -396,6 +396,9 @@ groups:
         labels: {component: submit_holds, playbook: playbooks/slurm-cluster/submit-holds.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: thanos, playbook: playbooks/slurm-cluster/thanos.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: tigervnc, playbook: playbooks/generic/tigervnc.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

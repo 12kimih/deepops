@@ -91,8 +91,13 @@ work there. The hosts of `server-metric` run Prometheus, Alertmanager and Grafan
 them watches every server, or with `monitoring_scope: host` each watches only itself,
 with its own Grafana address and its own heartbeat (a check each Alertmanager makes
 through `alertmanager_heartbeat_api_key`, or `alertmanager_heartbeat_url` in its
-host_vars), so one server's outage hides no other's. One Slack app signs people in to
-every Grafana (its manifest lists each one's redirect URL). They trust one another by address, not by network
+host_vars), so one server's outage hides no other's. Every server's Grafana still shows
+them all: a Thanos sidecar beside each Prometheus serves its series to the others, and a
+Thanos Query on each server reads every sidecar for its Grafana (`roles/thanos`, gRPC
+over mutual TLS from the servers' own CA; each series carries its server in the
+`prometheus` label, which alerts leave out). A server that does not answer is missing from
+the panels until it does, and `ThanosViewIncomplete` names the Grafana that lacks it. One
+Slack app signs people in to every Grafana (its manifest lists each one's redirect URL). They trust one another by address, not by network
 (`cluster_networks` holds each server's address as a `/32`), as they often stand on
 networks shared with others, and what the published rules say of jobs is off there.
 

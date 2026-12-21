@@ -78,6 +78,10 @@ component is placed:
 | 9100/tcp | `node_exporter_port` | `prometheus_paths` |
 | 9290/tcp | `ipmi_exporter_port` | `prometheus_paths` |
 | 9400/tcp | `dcgm_exporter_port` | `prometheus_paths` |
+| 10901/tcp | `thanos_sidecar_grpc_port` | `prometheus_paths` |
+| 10902/tcp | `thanos_sidecar_http_port` | `prometheus_paths` |
+| 10903/tcp | `thanos_query_grpc_port` | `prometheus_paths` |
+| 10904/tcp | `thanos_query_http_port` | `prometheus_paths` |
 | 31500/tcp | `container_registry_node_port` | `k8s-internal-container-registry` |
 <!-- END GENERATED: ports -->
 

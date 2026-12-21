@@ -1021,6 +1021,9 @@ hpcsdk_install_in_path: false
 # Monitoring stack                                                             #
 ################################################################################
 #slurm_enable_monitoring: true
+# What one monitoring stack watches: cluster, every host from the first Prometheus host;
+# host, each host its own, every host's Grafana showing them all (roles/thanos).
+#monitoring_scope: cluster
 
 # The monitoring services (Prometheus, Grafana, exporters) run on the [slurm-metric]
 # inventory group.

@@ -83,6 +83,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | standalone-container-registry | `standalone_container_registry_image` | `registry:3.1.4@sha256:638d463b27fb` |  |
 | storage_scale_client | `storage_scale_client_version` | `5.2.3-6.5` |  |
 | storage_scale_client | `storage_scale_client_gskit_version` | `8.0.55-19.1` |  |
+| thanos | `thanos_container` | `quay.io/thanos/thanos:v0.42.5@sha256:0a546b98a8dd` |  |
 | tigervnc | `tigervnc_version` | `1.16.2` |  |
 | warewulf | `warewulf_version` | `4.7.2` |  |
 | web_gateway | `web_gateway_nginx_branch` | `1.30` |  |

@@ -1,0 +1,11 @@
+---
+# A changed unit (container_service notify). Both containers keep no state.
+- name: Restart thanos sidecar
+  systemd_unit:
+    name: "{{ thanos_sidecar_svc_name }}"
+    state: restarted
+
+- name: Restart thanos query
+  systemd_unit:
+    name: "{{ thanos_query_svc_name }}"
+    state: restarted

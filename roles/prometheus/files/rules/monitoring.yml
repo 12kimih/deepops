@@ -42,6 +42,30 @@ groups:
           #   rows('Alertmanager target up', 'up{module="alertmanager"}', '{host} {value}');
           #   units('docker[.]alertmanager', host=None)
           evidence: "Errors a minute: {{ with query `60 * rate(prometheus_notifications_errors_total[5m])` }}{{ range $i, $s := sortByLabel \"alertmanager\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.alertmanager }} {{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Queued: {{ with query `prometheus_notifications_queue_length` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Alertmanager target up: {{ with query `up{module=\"alertmanager\"}` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with query `node_systemd_unit_state{name=~\"(docker[.]alertmanager)[.]service\"} == 1` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host\" (sortByLabel \"state\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # A host's Grafana shows the cluster's Prometheus servers through its Thanos Query
+      # (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out
+      # of every panel there. Its Query down is ExporterDown's; a Query up with none
+      # connected has no connection series at all, and counts as 0.
+      - alert: ThanosViewIncomplete
+        expr: >-
+          max by (host) (deepops_thanos_endpoints)
+          - on (host) (sum by (host) (thanos_store_nodes_grpc_connections{store_type="sidecar"})
+                       or on (host) max by (host) (0 * (up{module="thanos-query"} == 1)))
+          > 0
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} Prometheus servers missing from the Grafana on {{ $labels.host }}"
+          description: >-
+            The Thanos Query on {{ $labels.host }} reaches fewer of the cluster's sidecars than
+            it reads, so its dashboards leave those hosts out. Check each missing host's
+            sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host
+            reaches its gRPC port: the Query's log names the endpoint and the error
+            (`journalctl -u docker.thanos-query.service`).
+          # evidence: rows('Connected', 'thanos_store_nodes_grpc_connections{host=%q, store_type="sidecar"}', '{external_labels}', by='host');
+          #   units('docker[.]thanos-(sidecar|query)')
+          evidence: "Connected: {{ with printf `thanos_store_nodes_grpc_connections{host=%q, store_type=\"sidecar\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"external_labels\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.external_labels }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]thanos-(sidecar|query))[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: AlertmanagerNotificationsFailing
         expr: rate(alertmanager_notifications_failed_total[5m]) > 0
         for: 10m

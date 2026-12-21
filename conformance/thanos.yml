@@ -1,0 +1,65 @@
+---
+# Thanos (roles/thanos): its sidecar beside each host's Prometheus and its Query for each
+# host's Grafana, run as containers by roles/container_service, where monitoring_scope is
+# host. Read in the v0.42.5 tree: the component docs, the image's Dockerfile and the
+# sidecar's calls to Prometheus.
+upstreams:
+  - name: Thanos
+    pin: roles/thanos/defaults/main.yml#thanos_container
+    scheme: semver
+    version: "v0.42.5"
+    roles: [thanos]
+    release_notes: https://github.com/thanos-io/thanos/releases
+    documents:
+      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/sidecar.md", title: "Sidecar (v0.42.5)", read: 2026-12-21}
+      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/query.md", title: "Querier/Query (v0.42.5)", read: 2026-12-21}
+      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/Dockerfile", title: "The image's Dockerfile (v0.42.5)", read: 2026-12-21}
+      - {url: "https://github.com/thanos-io/thanos/blob/v0.42.5/pkg/promclient/promclient.go", title: "The sidecar's Prometheus client (v0.42.5)", read: 2026-12-21}
+      - {url: "https://github.com/grafana/grafana/blob/v13.4.0/docs/sources/datasources/prometheus/configure/_index.md", title: "Grafana: configure the Prometheus data source (v13.4.0)", read: 2026-12-21}
+    requirements:
+      - id: unique-external-labels
+        text: '"The Prometheus external_labels section of the Prometheus configuration file has unique labels in the overall Thanos system": each server names itself (prometheus: its host).'
+        source: https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/sidecar.md
+        code: [roles/prometheus/templates/prometheus.yml.j2]
+        verdict: conforms
+      - id: grpc-mutual-tls
+        text: 'The sidecar serves its StoreAPI with --grpc-server-tls-cert and --grpc-server-tls-key, and checks clients with --grpc-server-tls-client-ca ("If no client CA is specified, there is no client verification on server side").'
+        source: https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/query.md
+        code: [roles/thanos/vars/main.yml#_thanos_sidecar_args, roles/thanos/tasks/present.yml#Issue the host's certificate]
+        verdict: conforms
+      - id: endpoint-sd-config
+        text: '--endpoint is "(Deprecated)"; endpoints are given in the file of --endpoint.sd-config-file, with TLS per endpoint or for all in default_client_config, and the file is read again every --endpoint.sd-config-reload-interval (5m).'
+        source: https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/query.md
+        code: [roles/thanos/vars/main.yml#_thanos_query_args, roles/thanos/templates/endpoints.yml.j2, roles/thanos/tasks/present.yml#Install the sidecars the Query reads]
+        verdict: conforms
+      - id: no-upload
+        text: 'Object storage (--objstore.*) and equal block durations are for the sidecar that uploads; one that "just exposes StoreAPI" leaves Prometheus'' local compaction on.'
+        source: https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/sidecar.md
+        code: [roles/thanos/vars/main.yml#_thanos_sidecar_args]
+        verdict: conforms
+      - id: grafana-type
+        text: 'The data source names its backend, "Prometheus type": Prometheus, Mimir, Thanos or Cortex ("Setting this incorrectly may cause unexpected behavior").'
+        source: https://github.com/grafana/grafana/blob/v13.4.0/docs/sources/datasources/prometheus/configure/_index.md
+        code: [roles/grafana/templates/prometheus-datasource.yml.j2]
+        verdict: conforms
+    assumptions:
+      - id: no-admin-api
+        kind: other
+        text: 'The sidecar.md line that the admin API "is enabled to support sidecar to get metadata from Prometheus like external labels" is older than the code: the sidecar reads them from /api/v1/status/config, its flags from /api/v1/status/flags and the version from /api/v1/status/buildinfo; only Snapshot (/api/v1/admin/tsdb/snapshot, uploading compacted blocks) calls the admin API, so Prometheus keeps it off (conformance/prometheus.yml lifecycle-admin-off).'
+        source: "observed: pkg/promclient/promclient.go and cmd/thanos/sidecar.go, v0.42.5, 2026-12-21"
+        code: [roles/thanos/vars/main.yml#_thanos_sidecar_args]
+      - id: no-tsdb-mount
+        kind: path
+        text: The sidecar opens --tsdb.path only in its uploader (the shipper); one without object storage reads Prometheus over its remote-read API alone, so no TSDB volume is mounted.
+        source: "observed: cmd/thanos/sidecar.go, v0.42.5, 2026-12-21"
+        code: [roles/thanos/vars/main.yml#_thanos_mounts]
+      - id: image-user
+        kind: other
+        text: The image runs as uid 1001 (USER 1001); the role runs it as 65534, whose group alone reads the key, as uid 1001 may be a person's on the host.
+        source: "observed: Dockerfile, v0.42.5, 2026-12-21"
+        code: [roles/thanos/vars/main.yml#_thanos_user]
+      - id: grpc-tls-default-min
+        kind: other
+        text: The gRPC server and client default to TLS 1.3 (--grpc-server-tls-min-version, --grpc-client-tls-min-version, 1.3), left so.
+        source: https://github.com/thanos-io/thanos/blob/v0.42.5/docs/components/query.md
+        code: [roles/thanos/templates/endpoints.yml.j2]

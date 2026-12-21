@@ -164,6 +164,14 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
       - {switch: "{{ server_enable_monitoring }}", group: server-metric}
     needs: [docker]
+  # One view of a cluster whose hosts each run their own Prometheus (monitoring_scope
+  # host): every host's Grafana reads them all.
+  thanos:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_monitoring and monitoring_scope == 'host' }}", group: slurm-metric}
+      - {switch: "{{ server_enable_monitoring and monitoring_scope == 'host' }}", group: server-metric}
+    needs: [docker, prometheus]
   grafana:
     user: [web]
     rules:
