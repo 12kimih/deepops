@@ -231,7 +231,12 @@ does the same with the cluster's own deploy in place of the command: it mounts w
 mounts (`warewulf_image_mounts`), reaches the image through Ansible's chroot connection
 (`community.general.chroot`), runs `playbooks/slurm-cluster.yml` on it, then runs the exit
 script, unmounts and runs `wwctl image build`. The chroot connection runs on the
-controller, so the playbook runs on the Warewulf server, as root. Each node set's image
+controller, so the playbook runs on the Warewulf server, as root, from a checkout of the
+user who deploys; so the run must leave nothing of root's in it. `uv run --no-sync` keeps
+uv from writing the environment (run `uv sync` as yourself first when `uv.lock` moved),
+and `PYTHONDONTWRITEBYTECODE=1` keeps Python's bytecode cache out of the checkout:
+without it, root's `__pycache__` beside the plugins was left there, which the user could
+then neither update nor remove. Each node set's image
 is a host the play adds, in the groups of the nodes that boot it (so the cluster's
 settings reach it as they reach a node), and in the group `warewulf-image`, which a limit
 must name too; the deploy runs in every set's image at once.
@@ -242,7 +247,7 @@ capabilities to change the server's firewall, network, modules or clock, and `/p
 is mounted read-only:
 
 ```bash
-sudo env "PATH=$PATH" uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
+sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 uv run --no-sync ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
 ```
 
 An image's hardware is its nodes': in the chroot `/sys` is the server's. So the first
@@ -259,7 +264,7 @@ the nodes, open the image and build it run whatever the tags, and the rest of th
 stays as the last full run left it (its root holds it between runs):
 
 ```bash
-sudo env "PATH=$PATH" uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
+sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 uv run --no-sync ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
 ```
 
 The deploy gives the image what it gives its nodes, component by component (the

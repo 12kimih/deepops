@@ -6,9 +6,8 @@
 # warewulf-image, so the component map decides each component there as for a node, and
 # each role does in an image what a node needs at boot: it installs and writes, and leaves
 # services, kernel settings and the running host's state to the boot
-# (docs/slurm-cluster/warewulf.md, Changing an image). Run on the Warewulf server, as root:
-#
-#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
+# (docs/slurm-cluster/warewulf.md, Changing an image). Run on the Warewulf server, as root,
+# with the command that section gives (it leaves nothing of root's in the checkout).
 #
 # A limit names the group warewulf-image too: the image is a host the play adds, and a
 # limit without it leaves the image out (the close then refuses to build). Every play of
@@ -24,9 +23,7 @@
 #
 # The plays that read the nodes, open the image and build it run whatever the tags
 # (always): --tags names the components to deploy into the image again, the rest of it
-# kept as the last full run left it (the image's root holds it between runs):
-#
-#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
+# kept as the last full run left it (the image's root holds it between runs).
 - name: Read the hardware of the nodes the image boots
   hosts: warewulf-node
   tags: [always]

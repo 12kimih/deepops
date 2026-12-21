@@ -5,7 +5,7 @@
 # image added as a host the chroot connection reaches.
 #
 # community.general.chroot runs chroot on the controller itself: the play must run on
-# the server, as root (sudo ansible-playbook ... -c local).
+# the server, as root (docs/slurm-cluster/warewulf.md, Changing an image).
 - name: Check the play runs on the Warewulf server
   ansible.builtin.assert:
     that: ansible_connection | default('ssh') == 'local'
