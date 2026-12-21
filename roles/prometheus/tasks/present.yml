@@ -123,6 +123,21 @@
       deepops_slurm_node{node="{{ node }}"} 1
       {% endfor %}
 
+# The GPU types the site renamed (slurm_gpu_types_renamed): what was recorded under an
+# old name is read as the new by whoever reads this Prometheus (the usage reports, this
+# site's and another's reading its share), from the cluster's own config.
+- name: Publish the GPU types renamed
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: gpu-types-renamed
+    textfile_keep_content: |
+      # HELP deepops_gpu_type_renamed 1 for a GPU type the site renamed: gpu_type the old name, to the new (slurm_gpu_types_renamed).
+      # TYPE deepops_gpu_type_renamed gauge
+      {% for old, new in slurm_gpu_types_renamed | dictsort %}
+      deepops_gpu_type_renamed{gpu_type={{ old | string | to_json }},to={{ new | string | to_json }}} 1
+      {% endfor %}
+
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
 - name: Check the I/O rule's basis and share

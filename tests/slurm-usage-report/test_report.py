@@ -1,5 +1,6 @@
 """Unit tests for the Slurm usage report, cluster_tools.usage_report (no cluster needed)."""
 
+import inspect
 import json
 import sys
 import tempfile
@@ -410,6 +411,7 @@ class RenderTests(unittest.TestCase):
                 ]
 
         rows = report.collect_hours(Prom(), 5, 1000, 1000 + 90 * 60)
+        asked = [(e, at) for e, at in asked if e != report.GPU_TYPES_RENAMED]
         self.assertEqual(rows, [{"user": "a", "gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
                                 {"user": "a", "gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
         self.assertTrue(all("[90m:1m]" in e and at == 1000 + 90 * 60 for e, at in asked), asked)
@@ -424,6 +426,23 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 90.0, "idle": 30.0}])
         self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
                                               {"gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
+
+    def test_a_name_since_retired_is_read_as_todays(self):
+        """A GPU type the cluster renamed (its Prometheus publishes them) and the QoS the
+        rules gave a GPU outside Slurm until 2026-12-21 count under today's names, one row."""
+
+        class Prom:
+            def query(self, expr, at=None):
+                if expr == report.GPU_TYPES_RENAMED:
+                    return [{"metric": {"gpu_type": "old_t", "to": "t"}, "value": [0, "1"]}]
+                return [
+                    {"metric": {"user": "a", "gpu_type": t, "qos": q}, "value": [0, "60" if "<=" not in expr else "0"]}
+                    for t, q in (("old_t", "high"), ("t", "high"), ("old_t", "(no job)"), ("t", report.OUTSIDE_SLURM))
+                ]  # fmt: skip
+
+        rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)
+        self.assertEqual([(r["gpu_type"], r["qos"], r["held"]) for r in rows],
+                         [("t", "high", 120.0), ("t", report.OUTSIDE_SLURM, 120.0)])  # fmt: skip
 
     def test_a_job_recorded_without_its_qos_takes_it_from_the_accounting(self):
         class Prom:
@@ -447,7 +466,13 @@ class RenderTests(unittest.TestCase):
         rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=qos_of)
         self.assertEqual(asked, [({("7", "a", "x"), ("8", "a", "x")}, 0, 3600)])
         self.assertEqual([(r["qos"], r["held"]) for r in rows], [("high", 70.0), ("", 30.0)])
-        self.assertEqual([r["qos"] for r in report.collect_hours(Prom(), 5, 0, 3600)], ["", "high"])
+        # None (another cluster's share) asks nothing; the default asks this cluster's
+        # accounting, so no caller (restyle drawing an earlier message) leaves it out.
+        self.assertEqual(
+            [r["qos"] for r in report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)], ["", "high"]
+        )
+        default = inspect.signature(report.collect_hours).parameters["qos_of"].default
+        self.assertIs(default, report.accounting_qos)
 
     def test_every_gpu_message_shows_hours_by_type_and_qos(self):
         """Every GPU status message shows the hours by GPU type and QoS, after its top

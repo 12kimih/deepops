@@ -37,6 +37,9 @@ prometheus_items:
   - "file:{{ node_exporter_prom_dir }}/slurm-nodes.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/slurm-nodes.prom"
   - "file:/etc/tmpfiles.d/deepops-textfile-slurm-nodes.conf"
+  - "file:{{ node_exporter_prom_dir }}/gpu-types-renamed.prom"
+  - "file:{{ node_exporter_prom_keep_dir }}/gpu-types-renamed.prom"
+  - "file:/etc/tmpfiles.d/deepops-textfile-gpu-types-renamed.conf"
   - "dir:{{ component_expected_dir }}"
 # The alert rule files this run installs.
 prometheus_rule_items: >-

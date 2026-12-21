@@ -352,6 +352,22 @@ OUTSIDE_SLURM = vocab.OUTSIDE_SLURM
 # What the rules labelled it until 2026-12-21, still in the series of the windows before
 # (Prometheus' retention): read as OUTSIDE_SLURM.
 RETIRED_OUTSIDE_SLURM = "(no job)"
+# The GPU types the cluster renamed, as its Prometheus publishes them from its config
+# (slurm_gpu_types_renamed, roles/prometheus): {old: new}.
+GPU_TYPES_RENAMED = "max by (gpu_type, to) (deepops_gpu_type_renamed)"
+
+
+def renames(prom):
+    """{label: {old: new}}: the label values the series of PROM hold under a name since
+    retired, each read as today's: the QoS of a GPU used outside Slurm (this code's), and
+    the GPU types the cluster renamed (its own config, so another site reading its share
+    reads them as it does)."""
+    types = {
+        r["metric"]["gpu_type"]: r["metric"]["to"]
+        for r in prom.query(GPU_TYPES_RENAMED)
+        if r["metric"].get("gpu_type") and r["metric"].get("to")
+    }
+    return {"qos": {RETIRED_OUTSIDE_SLURM: OUTSIDE_SLURM}, "gpu_type": types}
 
 
 # Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
@@ -391,24 +407,25 @@ HOURS_BY = ("user", "gpu_type", "qos")
 JOB_BY = ("job_id", "account")
 
 
-def collect_hours(prom, threshold, start, end, match="", qos_of=None):
+def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_qos):
     """[{user, gpu_type, qos, held, idle}] in GPU-hours from START to END (Unix times):
     each minute a job held a GPU, and each such minute its utilisation was at or under
     THRESHOLD percent, the most held first. Every GPU status message's hours are this one
     measure: the day message's (today so far), the day's summary's, the week's and the
-    month's; per_person() and kinds() sum them each way. MATCH: held_util's. QOS_OF
-    (accounting_qos, or None): the QoS of the jobs whose series carry none, those
-    recorded before the exporter labelled it."""
+    month's; per_person() and kinds() sum them each way. MATCH: held_util's. QOS_OF: the
+    QoS of the jobs whose series carry none, those recorded before the exporter labelled
+    it: this cluster's accounting by default, so every reader of the hours (the reports,
+    restyle drawing an earlier message again) has them; None for another cluster's share,
+    which another accounting database holds."""
     minutes = max(round((end - start) / 60), 1)
     held_expr = f"{held_util(match)}[{minutes}m:1m]"
     idle_expr = f"({held_util(match)} <= {threshold / 100:g})[{minutes}m:1m]"
     jobs = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
     by = ", ".join(HOURS_BY + JOB_BY)
+    retired = renames(prom)
     for field, expr in (("held", held_expr), ("idle", idle_expr)):
         for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=end):
-            labels = {**r["metric"]}
-            if labels.get("qos") == RETIRED_OUTSIDE_SLURM:
-                labels["qos"] = OUTSIDE_SLURM
+            labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
             key = tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)
             jobs[key][field] += float(r["value"][1])
     unknown = {(job, user, account) for user, _, qos, job, account in jobs if not qos and job}
@@ -451,7 +468,7 @@ def kinds(rows):
 def collect_week(prom, threshold, days=WEEK_DAYS, now=None):
     """collect_hours over the DAYS before NOW (default: now)."""
     end = time.time() if now is None else now
-    return collect_hours(prom, threshold, end - days * 86400, end, qos_of=accounting_qos)
+    return collect_hours(prom, threshold, end - days * 86400, end)
 
 
 def last_month(now=None):
@@ -1390,7 +1407,7 @@ def monthly(cfg, args):
         rows = site_hours(cfg, start, end, missing, PERIOD_TIMEOUT)
     else:
         prom = Prometheus(cfg["prometheus_url"], timeout=PERIOD_TIMEOUT)
-        rows = collect_hours(prom, cfg["idle_util_threshold"], start, end, qos_of=accounting_qos)
+        rows = collect_hours(prom, cfg["idle_util_threshold"], start, end)
     post_period(
         client(cfg, args), cfg, args, render_month(rows, cfg["idle_util_threshold"], start), rows, missing
     )
@@ -2143,7 +2160,6 @@ def site_hours(cfg, start, end, missing, timeout=None):
         collect_hours,
         missing,
         timeout,
-        accounting_qos,
     )
 
 
@@ -2247,7 +2263,6 @@ def day_hours(cfg, date, now=None, failures=None):
             Prometheus(cfg["prometheus_url"]),
             cfg["idle_util_threshold"],
             *day_window(date, now),
-            qos_of=accounting_qos,
         )
     except (RuntimeError, OSError, ValueError) as e:
         if failures is not None:

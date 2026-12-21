@@ -77,17 +77,17 @@ def own(sources):
     return [s for s in sources if not s.match]
 
 
-def hours(sources, threshold, start, end, collect, failures, timeout=None, qos_of=None):
+def hours(sources, threshold, start, end, collect, failures, timeout=None):
     """COLLECT (usage_report.collect_hours) of every source from START to END, each row
     with its source and its QoS renamed (Source.qos); a source that does not answer is
-    named in FAILURES and left out. QOS_OF (collect_hours') for the site's own clusters
-    alone: a share of another cluster is in another accounting database."""
+    named in FAILURES and left out. The QoS a series lacks is looked up (collect's own
+    qos_of) for the site's own clusters alone: a share of another cluster is in another
+    accounting database."""
     rows = []
     for s in sources:
         try:
-            got = collect(
-                client(s, timeout), threshold, start, end, match=s.match, qos_of=None if s.match else qos_of
-            )
+            share = {"qos_of": None} if s.match else {}
+            got = collect(client(s, timeout), threshold, start, end, match=s.match, **share)
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"{s.name}: {e}")
             continue

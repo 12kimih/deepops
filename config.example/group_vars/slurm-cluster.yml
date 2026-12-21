@@ -23,6 +23,9 @@
 #slurm_db_buffer_pool_percent: 5
 #slurm_db_buffer_pool_max_mib: 16384
 #slurm_db_server_settings: {}
+# The GPU types the site renamed, {old: new}: the hours recorded under an old name count
+# as the new in every usage report (an entry may go once no report reaches back to it).
+#slurm_gpu_types_renamed: {}
 
 # Slurm is installed from SchedMD's Debian packages, built on slurm-master[0] and
 # published to a signed apt repository on shared storage that host writes as root.

@@ -241,3 +241,11 @@ slurm_job_submit_policy:
 # a larger disk.
 slurm_db_keep_months: 24
 slurm_db_archive_dir: /var/spool/slurmdbd-archive
+
+# The GPU types the site renamed ({old: new}): Slurm names a GPU by its type in every
+# record it writes, and the monitoring keeps what it measured under the old name, which
+# no store rewrites (Prometheus' blocks, the accounting's jobs). Every reader of the
+# hours reads the old as the new (deepops_gpu_type_renamed, roles/prometheus; the usage
+# reports, of this cluster and of another site that reads its share). An entry may go
+# once no window reaches back to the rename (prometheus_retention_time).
+slurm_gpu_types_renamed: {}
