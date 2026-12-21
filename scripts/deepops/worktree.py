@@ -225,9 +225,9 @@ def dissociate(clone, path):
 
 
 def remove(args):
-    """PATH and its branch, once origin/main (fetched) holds its commits and it has no
-    change, staged, unstaged or untracked, that no commit holds; its compiled Python under
-    PYTHONPYCACHEPREFIX goes with it."""
+    """PATH and its branch, once origin/main (fetched) holds its commits or their changes
+    and it has no change, staged, unstaged or untracked, that no commit holds; its compiled
+    Python under PYTHONPYCACHEPREFIX goes with it."""
     path = place(args.path)
     clone = clone_root(path)
     if path == clone:
@@ -237,9 +237,13 @@ def remove(args):
         raise SystemExit(f"{path} has changes no commit holds:\n{left}")
     git(clone, "fetch", "--quiet", "origin", "main")
     head = git(path, "rev-parse", "HEAD")
-    if subprocess.run(["git", "-C", os.fspath(clone), "merge-base", "--is-ancestor", head, "origin/main"],
-                      capture_output=True).returncode != 0:  # fmt: skip
-        raise SystemExit(f"{path}: origin/main does not hold {head[:12]}; push it first")
+    # Each commit there or its change (git-cherry(1)): one cherry-picked onto another
+    # tree's push lands as another commit with the same patch.
+    missing = [
+        line[2:14] for line in git(clone, "cherry", "origin/main", head).splitlines() if line.startswith("+")
+    ]
+    if missing:
+        raise SystemExit(f"{path}: origin/main does not hold {', '.join(missing)}; push it first")
     branch = git(path, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     dissociate(clone, path)
     # --force: a worktree with an initialized submodule is refused without it, and the

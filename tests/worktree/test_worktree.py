@@ -276,6 +276,18 @@ class Remove(Base):
         done = self.tool("remove", str(self.clone), check=False)
         self.assertIn("own checkout", done.stderr)
 
+    def test_work_main_holds_as_another_commit_goes(self):
+        tree = self.add("wt-a")
+        (tree / "new.txt").write_text("x\n")
+        self.git(tree, "add", "new.txt")
+        self.git(tree, "commit", "-q", "-m", "local")
+        # Landed by another tree's push: cherry-picked, so another commit.
+        self.git(self.clone, "cherry-pick", "-x", self.git(tree, "rev-parse", "HEAD"))
+        self.git(self.clone, "push", "-q", "origin", "HEAD:main")
+        self.assertNotEqual(self.git(tree, "rev-parse", "HEAD"), self.git(self.clone, "rev-parse", "HEAD"))
+        self.tool("remove", str(tree))
+        self.assertFalse(tree.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
