@@ -412,8 +412,9 @@ class RenderTests(unittest.TestCase):
 
         rows = report.collect_hours(Prom(), 5, 1000, 1000 + 90 * 60)
         asked = [(e, at) for e, at in asked if e != report.GPU_TYPES_RENAMED]
-        self.assertEqual(rows, [{"user": "a", "gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
-                                {"user": "a", "gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
+        # count_over_time answers in minutes: the rows are hours.
+        self.assertEqual(rows, [{"user": "a", "gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
+                                {"user": "a", "gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
         self.assertTrue(all("[90m:1m]" in e and at == 1000 + 90 * 60 for e, at in asked), asked)
         self.assertIn("<= 0.05", asked[1][0])
         # Each held GPU carries its job's QoS from Slurm's own series, earlier windows too.
@@ -424,9 +425,31 @@ class RenderTests(unittest.TestCase):
             ),
             asked,
         )
-        self.assertEqual(report.per_person(rows), [{"user": "a", "held": 90.0, "idle": 30.0}])
-        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 60.0, "idle": 15.0},
-                                              {"gpu_type": "t", "qos": "low", "held": 30.0, "idle": 15.0}])  # fmt: skip
+        self.assertEqual(report.per_person(rows), [{"user": "a", "held": 1.5, "idle": 0.5}])
+        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
+                                              {"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
+
+    def test_the_hours_are_the_same_whatever_order_prometheus_answers_in(self):
+        """Whole minutes summed, hours once: a sum of hours (minutes / 60) differs in its
+        last bit by order, and a figure on a half (211.5) showed 211 or 212 by the run, so
+        restyle drew an earlier message again at every run."""
+        minutes = [37, 2, 4021, 4, 113, 1, 5, 7499, 11, 3]
+
+        def prom(order):
+            class Prom:
+                def query(self, expr, at=None):
+                    if expr in (report.GPU_TYPES_RENAMED, report.CARD_TYPES):
+                        return []
+                    return [{"metric": {"user": "a", "gpu_type": "t", "qos": "low", "job_id": str(i), "account": "x"},
+                             "value": [0, str(minutes[i])]} for i in order]  # fmt: skip
+
+            return Prom()
+
+        order = list(range(len(minutes)))
+        held = {
+            report.collect_hours(prom(o), 5, 0, 86400, qos_of=None)[0]["held"] for o in (order, order[::-1])
+        }
+        self.assertEqual(held, {sum(minutes) / 60})
 
     def test_a_name_since_retired_is_read_as_todays(self):
         """A GPU type the cluster renamed (its Prometheus publishes them) and the QoS the
@@ -443,7 +466,7 @@ class RenderTests(unittest.TestCase):
 
         rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)
         self.assertEqual([(r["gpu_type"], r["qos"], r["held"]) for r in rows],
-                         [("t", "high", 120.0), ("t", report.OUTSIDE_SLURM, 120.0)])  # fmt: skip
+                         [("t", "high", 2.0), ("t", report.OUTSIDE_SLURM, 2.0)])  # fmt: skip
 
     def test_a_card_recorded_without_its_type_has_the_one_it_has_now(self):
         """2026-12-20: hosts whose gres.conf AutoDetect gave host_evidence no type recorded
@@ -465,7 +488,7 @@ class RenderTests(unittest.TestCase):
                 ]  # fmt: skip
 
         rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)
-        self.assertEqual([(r["gpu_type"], r["held"]) for r in rows], [("", 60.0), ("t", 60.0)])
+        self.assertEqual([(r["gpu_type"], r["held"]) for r in rows], [("", 1.0), ("t", 1.0)])
 
     def test_a_job_recorded_without_its_qos_takes_it_from_the_accounting(self):
         whole = (0, 3600)
@@ -509,7 +532,9 @@ class RenderTests(unittest.TestCase):
         # Each run's minutes recorded without a QoS under that run's; those recorded with
         # one stand under their own, counted once.
         self.assertEqual(asked_windows, [1200, 1200, 3600, 3600])
-        self.assertEqual([(r["qos"], r["held"]) for r in rows], [("high", 105.0), ("", 30.0), ("low", 20.0)])
+        self.assertEqual(
+            [(r["qos"], r["held"] * 60) for r in rows], [("high", 105.0), ("", 30.0), ("low", 20.0)]
+        )
         # None (another cluster's share) asks nothing; the default asks this cluster's
         # accounting, so no caller (restyle drawing an earlier message) leaves it out.
         self.assertEqual(
@@ -1047,7 +1072,8 @@ class WeeklyTests(unittest.TestCase):
         def query(self, expr, at=None):
             idle = "<=" in expr
             values = {"alice": 40 if idle else 100, "bob": 90 if idle else 120, "carol": 0 if idle else 30}
-            return [{"metric": {"user": u}, "value": [0, str(v)]} for u, v in values.items()]
+            # count_over_time answers in minutes; the figures below are hours.
+            return [{"metric": {"user": u}, "value": [0, str(v * 60)]} for u, v in values.items()]
 
     def test_the_summary_lists_the_top_by_gpu_hours_mentioning_no_one(self):
         """The weekly summary mentions no one; it names the top people
@@ -1116,7 +1142,7 @@ class OutsideSlurm(unittest.TestCase):
             def query(self, expr, at=None):
                 old = {"user": "b", "gpu_type": "a40", "qos": report.RETIRED_OUTSIDE_SLURM}
                 new = {**old, "qos": report.OUTSIDE_SLURM}
-                return [{"metric": old, "value": [0, "2"]}, {"metric": new, "value": [0, "3"]}]
+                return [{"metric": old, "value": [0, "120"]}, {"metric": new, "value": [0, "180"]}]
 
         rows = report.collect_hours(Prom(), 5, 0, 3600)
         self.assertEqual([(r["qos"], r["held"]) for r in rows], [(report.OUTSIDE_SLURM, 5.0)])

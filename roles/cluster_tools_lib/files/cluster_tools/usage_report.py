@@ -435,16 +435,19 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
         return retired["gpu_type"].get(found, found)
 
     def measure(sel, s, e):
-        """{(*HOURS_BY, *JOB_BY): {held, idle}} of the series SEL matches from S to E."""
+        """{(*HOURS_BY, *JOB_BY): {held, idle}} of the series SEL matches from S to E, in
+        whole minutes: a sum of integers is the same in any order Prometheus answers in, where
+        one of hours (minutes / 60) differs in its last bit and a figure on a half rounds
+        either way, so a message drawn again would change."""
         minutes = max(round((e - s) / 60), 1)
-        out = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
+        out = defaultdict(lambda: {"held": 0, "idle": 0})
         by = ", ".join(HOURS_BY + JOB_BY + CARD_BY)
         for field, expr in (("held", f"{held_util(sel)}[{minutes}m:1m]"),
                             ("idle", f"({held_util(sel)} <= {threshold / 100:g})[{minutes}m:1m]")):  # fmt: skip
-            for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=e):
+            for r in prom.query(f"sum by ({by}) (count_over_time({expr}))", at=e):
                 labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
                 labels["gpu_type"] = labels.get("gpu_type") or card_type(labels)
-                out[tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)][field] += float(r["value"][1])
+                out[tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)][field] += round(float(r["value"][1]))
         return out
 
     jobs = measure(match, start, end)
@@ -462,19 +465,23 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
             if e <= s:
                 continue
             # Only its minutes recorded without a QoS: the others stand under their own.
-            for (u, gpu_type, labelled, _, _), hours in measure(sel, s, e).items():
+            for (u, gpu_type, labelled, _, _), minutes in measure(sel, s, e).items():
                 if labelled:
                     continue
                 row = jobs[(u, gpu_type, qos, job, account)]
-                row["held"] += hours["held"]
-                row["idle"] += hours["idle"]
-    rows = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
-    for (user, gpu_type, qos, job, account), hours in jobs.items():
+                row["held"] += minutes["held"]
+                row["idle"] += minutes["idle"]
+    rows = defaultdict(lambda: {"held": 0, "idle": 0})
+    for (user, gpu_type, qos, job, account), minutes in jobs.items():
         row = rows[(user, gpu_type, qos or found.get((job, user, account), ""))]
-        row["held"] += hours["held"]
-        row["idle"] += hours["idle"]
+        row["held"] += minutes["held"]
+        row["idle"] += minutes["idle"]
     return sorted(
-        ({**dict(zip(HOURS_BY, k)), **v} for k, v in rows.items() if k[0]),
+        (
+            {**dict(zip(HOURS_BY, k)), "held": v["held"] / 60, "idle": v["idle"] / 60}
+            for k, v in rows.items()
+            if k[0]
+        ),
         key=lambda r: (-r["held"], r["user"], r["gpu_type"], r["qos"]),
     )
 
