@@ -3,11 +3,16 @@
 Description=Compare the declared pinned downloads with what their URLs publish
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec={{ deepops_calendar_retry.window }}
+StartLimitBurst={{ deepops_calendar_retry.starts }}
 
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=5min
+# A failed run runs again (deepops_calendar_retry, roles/deepops_paths).
+Restart=on-failure
+RestartSec={{ deepops_calendar_retry.delay }}
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _pin_watch_command }} {{ pin_watch_dir }} {{ node_exporter_prom_dir }}/{{ _pin_watch_name }}.prom {{ node_exporter_prom_keep_dir }}/{{ _pin_watch_name }}.prom

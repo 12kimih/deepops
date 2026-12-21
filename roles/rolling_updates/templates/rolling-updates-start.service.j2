@@ -2,10 +2,15 @@
 [Unit]
 Description=Begin this month's rolling update of the compute nodes
 After=slurmctld.service
+StartLimitIntervalSec={{ deepops_calendar_retry.window }}
+StartLimitBurst={{ deepops_calendar_retry.starts }}
 
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=5min
+# A failed run runs again (deepops_calendar_retry, roles/deepops_paths).
+Restart=on-failure
+RestartSec={{ deepops_calendar_retry.delay }}
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _rolling_updates_command }} {{ _rolling_updates_config }} start

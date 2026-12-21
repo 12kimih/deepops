@@ -13,17 +13,19 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # cancels what a rule says (the idle GPUs', the I/O rule's, the GPU counts per node's),
 # which every cluster keeps (the filesystem rule's only while one of its modes is not
 # off: _slurm_usage_report_off_runs).
+# retry: it runs again after a failure (deepops_calendar_retry): a run that comes once a day
+# or less, whose period a failure would lose; the others' next run is minutes away.
 # notices: it makes people's notices, so it runs wherever those are made
 # (cluster_notices_made). posts: it reports to the status channel, so it runs wherever the
 # site has one. bills: it mails the usage bill, so it runs wherever the bill has recipients.
 _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}", run: hourly, args: [], schedule: "{{ slurm_usage_report_schedule }}",
      what: GPU usage report, acts: true, posts: true}
-  - {unit: "{{ _slurm_usage_report_name }}-weekly", run: weekly, args: [--weekly],
+  - {unit: "{{ _slurm_usage_report_name }}-weekly", run: weekly, retry: true, args: [--weekly],
      schedule: "{{ slurm_usage_report_weekly_schedule }}", what: weekly GPU usage summary, posts: true}
-  - {unit: "{{ _slurm_usage_report_name }}-monthly", run: monthly, args: [--monthly],
+  - {unit: "{{ _slurm_usage_report_name }}-monthly", run: monthly, retry: true, args: [--monthly],
      schedule: "{{ slurm_usage_report_monthly_schedule }}", what: monthly GPU usage summary, posts: true}
-  - {unit: "{{ _slurm_usage_report_name }}-disk", run: disk, args: [--disk],
+  - {unit: "{{ _slurm_usage_report_name }}-disk", run: disk, retry: true, args: [--disk],
      schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report, notices: true, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
      what: I/O rule, quiet: true, acts: true}
@@ -34,7 +36,7 @@ _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
      schedule: "{{ slurm_usage_report_alerts_schedule }}", what: rules and notices of the alerts that name a person,
      quiet: true, acts: true}
-  - {unit: "{{ _slurm_usage_report_name }}-bill", run: bill, args: [--bill], schedule: "{{ slurm_usage_report_bill_schedule }}",
+  - {unit: "{{ _slurm_usage_report_name }}-bill", run: bill, retry: true, args: [--bill], schedule: "{{ slurm_usage_report_bill_schedule }}",
      what: usage bill, bills: true}
 # Whether this cluster tells a person anything (cluster_person_notices, roles/
 # deploy_defaults: slack with a bot token): where it tells nobody, the report runs on the

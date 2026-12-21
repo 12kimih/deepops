@@ -3,6 +3,8 @@
 Description=The cluster's Slack apps, kept as their manifests
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec={{ deepops_calendar_retry.window }}
+StartLimitBurst={{ deepops_calendar_retry.starts }}
 
 [Service]
 Slice={{ deepops_services_slice }}
@@ -10,6 +12,9 @@ Type=oneshot
 ExecStart={{ slack_apps_command }} {{ slack_apps_config }}
 # A few calls to Slack per app; this bounds a hang the program cannot see.
 TimeoutStartSec=10min
+# A failed run runs again (deepops_calendar_retry, roles/deepops_paths).
+Restart=on-failure
+RestartSec={{ deepops_calendar_retry.delay }}
 # `systemctl stop` is a clean end; a run past the time limit still fails.
 SuccessExitStatus=SIGTERM
 ProtectSystem=full

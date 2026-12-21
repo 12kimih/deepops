@@ -3,18 +3,21 @@
 Description=Cluster {{ item.what }}
 Wants=network-online.target
 After=network-online.target
+{% if item.retry | default(false) %}
+StartLimitIntervalSec={{ deepops_calendar_retry.window }}
+StartLimitBurst={{ deepops_calendar_retry.starts }}
+{% endif %}
 
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
 # A oneshot has no start timeout by default; one hang would stop its timer for good.
 TimeoutStartSec=20min
-# A failed run (Slack or Prometheus slow to answer) runs again in minutes, not at the next
-# timer: a daily report was lost for the day. Every kind is safe to run again (its
-# messages kept by key, its state saved whatever fails). No start limit: one reached
-# would stop the timer starting the unit at all.
+{% if item.retry | default(false) %}
+# A failed run runs again (deepops_calendar_retry, roles/deepops_paths).
 Restart=on-failure
-RestartSec=5min
+RestartSec={{ deepops_calendar_retry.delay }}
+{% endif %}
 ExecStart={{ ([_slurm_usage_report_command, '--config', _slurm_usage_report_config] + item.args) | join(' ') }}
 StateDirectory={{ _slurm_usage_report_name }}
 ProtectSystem=full
