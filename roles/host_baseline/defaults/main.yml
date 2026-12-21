@@ -132,6 +132,11 @@ host_baseline_manual_packages_remove: true
 # too); the rest stays in rc, reported with the reason and kept in
 # deepops_state_dir/packages-left-removed.json.
 host_baseline_purge_removed: false
+# The calling role's own units (unit files it writes, no package's) that the scripts of
+# the packages it removes may stop (tasks_from: absent): it starts them again, or reboots
+# the host. Neither the plan nor the guard of running units holds them against the
+# removal (roles/nvidia_driver: the old driver's prerm stops nvidia-persistenced).
+host_baseline_absent_units: []
 # Packages a person has cleared after reading their maintainer scripts
 # (/var/lib/dpkg/info/NAME.prerm, NAME.postrm): removed and purged whatever the plan reads,
 # under the same guard of the host's running units.

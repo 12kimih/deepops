@@ -26,6 +26,11 @@ options:
     type: list
     elements: str
     default: []
+  units:
+    description: "Units of the calling role (its own unit files) the packages' scripts may stop: it starts them again or reboots."
+    type: list
+    elements: str
+    default: []
   kept:
     description: "{path: [components]}: files deepops components that stay write, which a purge must not delete."
     type: dict
@@ -229,7 +234,7 @@ def running(users):
     return sorted(found)
 
 
-def judged(module, names, removing, installed, reviewed, kept=None):
+def judged(module, names, removing, installed, reviewed, kept=None, callers=()):
     """package_purge.plan of NAMES with what it reads of the host."""
     scripts = {
         name: {kind: script(admindir(module), name, kind) for kind in ("prerm", "postrm")} for name in names
@@ -242,7 +247,7 @@ def judged(module, names, removing, installed, reviewed, kept=None):
         "running": running(read["users"]),
         "kept": kept or {},
     }
-    return package_purge.plan(names, removing, installed, scripts, facts, reviewed)
+    return package_purge.plan(names, removing, installed, scripts, facts, reviewed, callers)
 
 
 def main():
@@ -250,6 +255,7 @@ def main():
         argument_spec={
             "names": {"type": "list", "elements": "str"},
             "reviewed": {"type": "list", "elements": "str", "default": []},
+            "units": {"type": "list", "elements": "str", "default": []},
             "kept": {"type": "dict", "default": {}},
             "root": {"type": "str", "default": "/"},
             "admindir": {"type": "str"},
@@ -263,7 +269,15 @@ def main():
         wanted = set(asked)  # a name without its architecture names every one
         names = [n for n in removed + list(installed) if n in wanted or package_purge.base(n) in wanted]
     removing = [n for n in names if n in installed]
-    planned = judged(module, names, removing, installed, module.params["reviewed"], module.params["kept"])
+    planned = judged(
+        module,
+        names,
+        removing,
+        installed,
+        module.params["reviewed"],
+        module.params["kept"],
+        module.params["units"],
+    )
     module.exit_json(changed=False, removed=sorted(removed), removing=sorted(removing), **planned)
 
 

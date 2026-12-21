@@ -229,6 +229,22 @@ class Plan(unittest.TestCase):
         self.assertEqual(list(got["unjudged"]), ["tool"])
         self.assertEqual(got["purge"], ["tool"])
 
+    def test_the_callers_own_unit_its_scripts_stop_is_no_refusal(self):
+        """A driver switch: the old driver's prerm stops the persistence daemon, whose unit
+        file is the driver role's, no package's. Refused when nobody owns it; cleared when
+        the role that asks names it (it starts it again once the new driver runs)."""
+        prerm = "/bin/systemctl stop --no-block nvidia-persistenced || true\n"
+        units = {"nvidia-persistenced.service": {"active": True, "owners": []}}
+        scripts = {"nvidia-compute-utils-580-server": {"prerm": prerm}}
+        names = ["nvidia-compute-utils-580-server"]
+        installed = {names[0]: {}}
+        got = purge.plan(names, names, installed, scripts, facts(units))
+        self.assertIn("runs and is not its own", got["refused"][names[0]][0])
+        got = purge.plan(
+            names, names, installed, scripts, facts(units), callers=["nvidia-persistenced.service"]
+        )
+        self.assertEqual((got["refused"], got["purge"]), ({}, names))
+
 
 class Kept(unittest.TestCase):
     LISTING = "default.target\n● ├─mariadb.service\n  │ ├─system.slice\n  ○ nfs-server.service\n  ssh.socket\n  basic.target\n    fstrim.timer\n  -.mount\n  home.mount\n"

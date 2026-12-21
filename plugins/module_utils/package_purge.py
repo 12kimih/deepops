@@ -1005,8 +1005,8 @@ def verdict(name, action, own, staying, facts):
     if kind == "unit":
         for unit in targets:
             seen = facts.get("units", {}).get(unit)
-            if not seen:
-                continue  # not on the host
+            if not seen or unit in facts.get("callers", ()):
+                continue  # not on the host, or the caller's own (plan: CALLERS)
             owners = {base(o) for o in seen.get("owners", [])}
             if owners - own:
                 return f"`{text}` acts on {unit}, which {', '.join(sorted(owners - own))} ships", True
@@ -1051,7 +1051,7 @@ def judge(name, scripts, step, own, staying, facts):
     return reasons
 
 
-def plan(names, removing, installed, scripts, facts, reviewed=()):
+def plan(names, removing, installed, scripts, facts, reviewed=(), callers=()):
     """What a change may do. NAMES: the packages to purge (in rc now, or removed by this
     change). REMOVING: those of NAMES installed now, removed first. INSTALLED: {name: its
     relation fields} for every installed package, REMOVING's too. SCRIPTS: {name:
@@ -1061,7 +1061,10 @@ def plan(names, removing, installed, scripts, facts, reviewed=()):
     that a package lists, nearest first, "owners": [those packages]}]}}, "conffiles": {name: {path: [other
     packages listing it]}}, "running": [users running a process], "kept": {path: [deepops
     components that stay and write it]}}. REVIEWED: packages a
-    person cleared.
+    person cleared. CALLERS: the units of the role that asks for the change (its own unit
+    file, not a package's) which the packages' scripts may stop: that role starts them
+    again, or reboots the host (a driver switch: the old driver's prerm stops the
+    persistence daemon whose unit roles/nvidia_driver writes).
 
     {"purge": [names whose purge is proven their own], "held": {name: [reasons]} (left in
     rc), "refused": {name: [reasons]} (an installed package whose removal would act on
@@ -1076,6 +1079,7 @@ def plan(names, removing, installed, scripts, facts, reviewed=()):
     took = successors(names, staying)
     cleared = {base(n) for n in reviewed}
     own = removing | {base(n) for n in names}
+    facts = {**facts, "callers": set(callers)}
     out = {"purge": [], "held": {}, "refused": {}, "unjudged": {}}
     for name in sorted(names):
         if base(name) in removing and base(name) not in cleared:

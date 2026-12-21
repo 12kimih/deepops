@@ -377,6 +377,7 @@
           purge_plan:
             names: "{{ host_baseline_removal + host_baseline_removed_already }}"
             reviewed: "{{ host_baseline_purge_reviewed }}"
+            units: "{{ host_baseline_absent_units }}"
           register: host_baseline_judged
           check_mode: false  # read-only; --check needs the result
           when: ansible_facts.os_family == 'Debian'
@@ -421,6 +422,7 @@
               ansible.builtin.include_tasks: units_before.yml
               vars:
                 host_baseline_units_packages: "{{ host_baseline_removal + host_baseline_removed_already }}"
+                host_baseline_units_own: "{{ host_baseline_absent_units }}"
 
             - name: Take the snaps out before snapd
               ansible.builtin.include_tasks: snaps.yml

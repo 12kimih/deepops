@@ -20,6 +20,7 @@ description:
 options:
   state: {description: snapshot or verify., type: str, required: true, choices: [snapshot, verify]}
   packages: {description: "Packages the change removes or purges (snapshot): their units are the change's own.", type: list, elements: str, default: []}
+  units: {description: "Units of the role that makes the change (snapshot), its own to start again: the change's own too.", type: list, elements: str, default: []}
   before: {description: "C(units) of the snapshot (verify).", type: dict, default: {}}
   boot_id: {description: "C(boot_id) of the snapshot (verify); another one means the host rebooted.", type: str, default: ""}
   change: {description: "What was done in between, for the message: C(removing a, b), C(the upgrade) (verify).", type: str, default: the change}
@@ -69,7 +70,9 @@ def snapshot(module):
     # No systemd running the host (a container's build, a chroot): nothing is kept up.
     if not os.path.isdir("/run/systemd/system"):
         module.exit_json(changed=False, units={}, boot_id="")
-    taken = unit_guard.snapshot(reader(module), boot_id(), own_units(module, module.params["packages"]))
+    taken = unit_guard.snapshot(
+        reader(module), boot_id(), own_units(module, module.params["packages"]) + module.params["units"]
+    )
     module.exit_json(changed=False, **taken)
 
 
@@ -139,6 +142,7 @@ def main():
         argument_spec={
             "state": {"type": "str", "required": True, "choices": ["snapshot", "verify"]},
             "packages": {"type": "list", "elements": "str", "default": []},
+            "units": {"type": "list", "elements": "str", "default": []},
             "before": {"type": "dict", "default": {}},
             "boot_id": {"type": "str", "default": ""},
             "change": {"type": "str", "default": "the change"},

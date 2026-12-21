@@ -6,17 +6,21 @@
 #   - block:
 #       - ansible.builtin.include_role: {name: host_baseline, tasks_from: units_before}
 #         vars: {host_baseline_units_packages: [a, b]}   # what the change removes, if any
+#                                                          # host_baseline_units_own: the caller's
+#                                                          # own units it starts again
 #       - (the change)
 #     always:
 #       - ansible.builtin.include_role: {name: host_baseline, tasks_from: units_after}
 #         vars: {host_baseline_units_change: "removing a, b"}
 #
 # Every service, socket, timer, path and mount that runs is read, not only what the boot
-# starts, but not the units host_baseline_units_packages ship: those go with them. A
+# starts, but not the units host_baseline_units_packages ship (those go with them) nor
+# host_baseline_units_own (the caller's, which it starts again or reboots for). A
 # package's script, run long after its release, stopped a unit that was not its own and
 # nothing started it again (2026-12-05).
 - name: Read the units the host keeps up before the change
   unit_guard:
     state: snapshot
     packages: "{{ host_baseline_units_packages | default([]) }}"
+    units: "{{ host_baseline_units_own | default([]) }}"
   register: host_baseline_units

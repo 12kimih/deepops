@@ -50,3 +50,6 @@
         tasks_from: absent
       vars:
         host_baseline_absent_packages: "{{ nvidia_driver_purge_packages }}"
+        # The old driver's prerm stops the persistence daemon, whose unit is this role's
+        # (present.yml): the node reboots into the new driver, which starts it again.
+        host_baseline_absent_units: [nvidia-persistenced.service]
