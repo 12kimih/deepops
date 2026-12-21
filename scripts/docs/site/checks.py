@@ -75,6 +75,12 @@ def dates_outside_news(root, data):
             for page in blocks.dated_outside_news(root)]  # fmt: skip
 
 
+def unrenderable_blocks(root, data):
+    """Every generated block the data can give: one it cannot names what it lacks."""
+    return [f"{problem}; the data does not give it: drop the block, or give the cluster what it names"
+            for problem in blocks.unrenderable(data, root)]  # fmt: skip
+
+
 def stale_blocks(root, data):
     """Every generated block is what the data gives (blocks.fill)."""
     return [f"{page}: a generated block differs from data/site.json; the docs-site hook fills it"
@@ -638,14 +644,20 @@ def exports(root, data):
     """Every export of the pages reads them as a reader would: no generated-block marker
     reaches the agent rules, llms.txt, llms-full.txt, a notice or a channel's guide; and
     the cluster's bot can post every notice as written."""
-    made = {
-        "agents/AGENTS.md": agent_rules.export(root),
-        "llms.txt": llms.llms(root),
-        "llms-full.txt": llms.llms_full(root),
+    makers = {
+        "agents/AGENTS.md": lambda: agent_rules.export(root),
+        "llms.txt": lambda: llms.llms(root),
+        "llms-full.txt": lambda: llms.llms_full(root),
     }
     if (urls.site_root(root) / channels.SOURCES).is_dir():
-        made["channels.json"] = json.dumps(channels.document(data, root), ensure_ascii=False)
-    out = []
+        makers["channels.json"] = lambda: json.dumps(channels.document(data, root), ensure_ascii=False)
+    made, out = {}, []
+    # An export that cannot be made is a problem of its own, with every other check's.
+    for name, make in makers.items():
+        try:
+            made[name] = make()
+        except (OSError, ValueError, SystemExit) as err:
+            out.append(f"{name}: cannot be made: {err}")
     document, _ = notices.document(root)  # notice_format names a notice's error
     if document is not None:
         made["notices.json"] = json.dumps(document, ensure_ascii=False)
@@ -828,7 +840,7 @@ def particles(root, data):
 
 # Every check, in the order the hook runs them.
 CHECKS = (
-    dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
+    dates_outside_news, unrenderable_blocks, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
     typed_values, environment_by_hand, stand_ins, time_bound, privilege, evasion, dates_used, shared_paths, features_off, terms, layout,
     navigation, exports, particles, site_title, site_settings, typography, private_repository,
     heading_parentheses, agent_conduct, slurm_names,

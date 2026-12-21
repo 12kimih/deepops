@@ -419,7 +419,9 @@ def _about(n):
 def storage(data, mount, kind):
     """How fast the filesystem at MOUNT reads and writes (site.json storage): KIND seq in
     GiB/s, random in operations a second, both rounded as 'about'."""
-    s = data["storage"][mount]
+    s = (data.get("storage") or {}).get(mount)
+    if s is None:
+        raise SystemExit(f"storage:{mount}: the site measured no such filesystem (site.json storage)")
     if kind == "seq":
         return f"읽기 약 {s['read_bps'] / 2**30:.1f} GiB/s, 쓰기 약 {s['write_bps'] / 2**30:.1f} GiB/s"
     if kind == "random":
@@ -1618,18 +1620,25 @@ def agents_prompt(root=None):
     return f"{fence}markdown\n{text.rstrip(chr(10))}\n{fence}\n"
 
 
+def render(name, data, page="", root=None):
+    """The body of the generated block NAME on PAGE (relative to docs/) of the site at ROOT."""
+    if name == "agents:prompt":
+        return agents_prompt(root)
+    return section(name.split(":", 1)[1], page, root) if name.startswith("section:") else body(data, name)
+
+
+# What a block the data cannot give raises: the name of what it lacks (SystemExit, as
+# body says it), a value out of its range (ValueError), a key the data does not hold.
+UNRENDERABLE = (SystemExit, ValueError, KeyError)
+
+
 def fill(text, data, page="", root=None):
     """TEXT with its generated blocks filled from DATA; PAGE (relative to docs/) places the
     links a section block writes, among the pages of the site at ROOT."""
 
-    def render(name):
-        if name == "agents:prompt":
-            return agents_prompt(root)
-        return section(name.split(":", 1)[1], page, root) if name.startswith("section:") else body(data, name)
-
     def one(m):
         indent = m.group(1)
-        lines = render(m.group(3)).splitlines(keepends=True)
+        lines = render(m.group(3), data, page, root).splitlines(keepends=True)
         return (
             indent
             + m.group(2)
@@ -1638,7 +1647,7 @@ def fill(text, data, page="", root=None):
         )
 
     text = BLOCK.sub(one, text)
-    return INLINE.sub(lambda m: m.group(1) + render(m.group(2)).strip() + m.group(4), text)
+    return INLINE.sub(lambda m: m.group(1) + render(m.group(2), data, page, root).strip() + m.group(4), text)
 
 
 # A date says when a change takes effect: that belongs to a notice. A guide, the policy
@@ -1667,15 +1676,46 @@ def dated_outside_news(root=None):
             if not p.relative_to(root).as_posix().startswith(NEWS) and dated(p.read_text())]  # fmt: skip
 
 
+def _pages(root):
+    """The snippets, then the pages, of the site at ROOT: agents:prompt shows a snippet in a
+    page as it was just filled."""
+    docs = urls.docs_dir(root)
+    for page in sorted((root / "snippets").rglob("*.md")) + sorted(docs.rglob("*.md")):
+        yield page, page.relative_to(docs).as_posix() if docs in page.parents else ""
+
+
+def unrenderable(data, root=None):
+    """Every generated block of the site at ROOT that DATA cannot give, each as 'PATH: NAME:
+    why': all of them at once, a page's every block, so a site is fitted to its data in one
+    pass (a new cluster's site starts from another's pages)."""
+    root = urls.site_root(root)
+    out = []
+    for page, rel in _pages(root):
+        text = page.read_text()
+        names = dict.fromkeys(
+            [m.group(3) for m in BLOCK.finditer(text)] + [m.group(2) for m in INLINE.finditer(text)]
+        )
+        for name in names:
+            try:
+                render(name, data, rel, root)
+            except UNRENDERABLE as err:
+                why = err.args[0] if isinstance(err, KeyError) and err.args else err
+                out.append(f"{page.relative_to(root)}: {name}: {why}")
+    return out
+
+
 def stale_pages(data, root=None, write=False):
     """The pages and snippets of the site at ROOT whose generated blocks differ from DATA,
-    relative to ROOT; WRITE fills them."""
+    relative to ROOT; WRITE fills them. A page with a block the data cannot give is left
+    as it is (unrenderable names it)."""
     root = urls.site_root(root)
-    docs, stale = urls.docs_dir(root), []
-    # The snippets first: agents:prompt shows one in a page as it was just filled.
-    for page in sorted((root / "snippets").rglob("*.md")) + sorted(docs.rglob("*.md")):
+    stale = []
+    for page, rel in _pages(root):
         text = page.read_text()
-        new = fill(text, data, page.relative_to(docs).as_posix() if docs in page.parents else "", root)
+        try:
+            new = fill(text, data, rel, root)
+        except UNRENDERABLE:
+            continue
         if new != text:
             stale.append(page.relative_to(root))
             if write:

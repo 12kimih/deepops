@@ -112,6 +112,37 @@ class EachCheck(unittest.TestCase):
             self.assertEqual(checks.site_title(root, sitekit.data()), [], "the fixture's own name")
         self.assertNames(checks.site_title, "docs/index.md", "# Another title\n", "is not '# ", append=False)
 
+    def test_every_block_the_data_cannot_give_is_named_at_once(self):
+        """2026-12-22: a new site started from another's pages stopped at the first block
+        its data lacked (a KeyError, a traceback), one run a block. Every such block is a
+        problem with every other check's; the page is left as it is, not half filled."""
+        text = (
+            "\n<!-- BEGIN GENERATED: storage:/nowhere:seq -->x<!-- END GENERATED: storage:/nowhere:seq -->\n"
+        )
+        text += "\n<!-- BEGIN GENERATED: chat:nothing -->\n<!-- END GENERATED: chat:nothing -->\n"
+        found = self.problems(checks.unrenderable_blocks, "docs/guide/index.md", text)
+        self.assertEqual(len(found), 2, found)
+        self.assertIn(
+            "docs/guide/index.md: storage:/nowhere:seq: storage:/nowhere: the site measured no such",
+            " ".join(found),
+        )
+        self.assertIn("docs/guide/index.md: chat:nothing: unknown generated block", " ".join(found))
+        with sitekit.site() as root:
+            page = root / "docs/guide/index.md"
+            page.write_text(page.read_text() + text)
+            before = page.read_text()
+            self.assertNotIn(
+                Path("docs/guide/index.md"), blocks.stale_pages(sitekit.data(), root, write=True)
+            )
+            self.assertEqual(page.read_text(), before, "left as it is")
+            self.assertEqual(quiet(docs_site.check, root)[0], 1, "a problem, not a traceback")
+
+    def test_an_export_that_cannot_be_made_is_a_problem(self):
+        """2026-12-22: a channel guide's link to a page the site lacks raised out of the
+        exports check, every later check unrun."""
+        found = self.problems(checks.exports, "slack/status.md", "\n[x](news/none.md)\n")
+        self.assertTrue(any(p.startswith("channels.json: cannot be made: ") for p in found), found)
+
     def test_a_mark_the_writing_rules_refuse(self):
         self.assertNames(checks.typography, "docs/guide/index.md", "\n그리고… 끝.\n", "an ellipsis")
         self.assertNames(checks.typography, "docs/guide/index.md", "\nA — B\n", "an em dash")
