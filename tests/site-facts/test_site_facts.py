@@ -902,7 +902,7 @@ class RulesActive(unittest.TestCase):
             (config / "inventory").write_text("[slurm-master]\nh1\n[slurm-node:children]\nslurm-master\n"
                                               "[slurm-login:children]\nslurm-master\n")  # fmt: skip
             self.assertFalse(sf.has_login_nodes(config))
-            self.assertEqual(sf.login_limits(config, {}), {})
+            self.assertEqual(sf.login_limits(config, {}, set()), {})
 
     def test_a_rule_says_when_it_tells(self):
         """The docs state the alert's time from the same sources as the tools; whether a
@@ -1089,6 +1089,29 @@ class LoginLimits(unittest.TestCase):
             )
             every = sf.facts(config)
             self.assertEqual(sf.public(every)["login"], {**want, "private_dirs_window": True})
+
+    def test_a_component_is_where_some_host_runs_it(self):
+        """What a page says a cluster runs is the component table's: standalone servers,
+        their own Slurm clusters too, switch it for server-cluster, and a switch on for a
+        group with no host runs nothing."""
+        servers = "[server-cluster]\nh1\nh2\n[slurm-cluster:children]\nserver-cluster\n"
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as none:
+            config = site(tmp)
+            (config / "inventory").write_text(servers)
+            (config / "group_vars" / "server-cluster.yml").write_text(
+                "server_enable_login_private_dirs: true\nserver_enable_ingress_policy: true\n"
+            )
+            on = sf.facts(config)
+            config = site(none)
+            (config / "inventory").write_text(servers)
+            (config / "group_vars" / "slurm-cluster.yml").write_text(
+                "slurm_enable_login_private_dirs: true\n"
+            )
+            off = sf.facts(config)
+        self.assertEqual(on["login"].get("private_dirs"), ["/tmp", "/var/tmp"])
+        self.assertIs(on["policy"]["ports_closed"], True)
+        self.assertNotIn("private_dirs", off["login"])
+        self.assertIs(off["policy"]["ports_closed"], False)
 
     def test_what_one_person_may_hold_in_the_temporary_folders(self):
         """roles/local_tmp's limit, the login nodes' own over the cluster's; a 0 is none."""

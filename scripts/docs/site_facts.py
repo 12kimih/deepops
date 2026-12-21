@@ -34,9 +34,10 @@ Facts:
   storage   each measured filesystem's speeds (io_fairness_models, its model): read_bps
             and write_bps (sequential, bytes a second), read_iops and write_iops (random)
   services  what the cluster runs that the pages describe, so none says a service is coming
-            or missing: dashboard (slurm_enable_monitoring), how people sign in to it at the
-            web gateway (dashboard_login: account, slack; none while it has no address for
-            them), bot (slurm_enable_cluster_bot: the /<cluster> command),
+            or missing, each component where some host runs it (deepops_component_registry):
+            dashboard (grafana), how people sign in to it at the web gateway
+            (dashboard_login: account, slack; none while it has no address for them), bot
+            (cluster_bot: the /<cluster> command),
             job_notices (slurm_enable_job_notices where a person is told: --mail-type is a
             Slack DM to the job's owner), notify (how a person is told of a rule:
             cluster_notify_medium where cluster_person_notices holds, roles/deploy_defaults
@@ -49,13 +50,13 @@ Facts:
             grafana_dashboard_sets, read from each src/dashboards file, with its folder's
             title); never an address
   paths     the shared trees people use, each only while its feature is on: scratch
-            (scratch_space_root), software (sm_prefix, slurm_install_lmod), shared
+            (scratch_space_root), software (sm_prefix, where lmod runs), shared
             (shared_space_root) and its data folders (shared_space_data)
   login     each person's limits on a login node (cluster_tools_user_slice_limits, the
             slurm-login group's over the others): cpus (CPUQuota), memory_gib
             (MemoryMax), tasks (TasksMax); a limit not set is left out; and private_dirs,
             the directories each login has its own of (login_private_dirs_paths), only
-            while slurm_enable_login_private_dirs is on
+            where login_private_dirs runs
   slurm     KillWait from the slurm.conf template the site renders (Slurm's 30 where
             unset), and what preemption gives a job: the longest GraceTime of a preempted
             QoS as roles/slurm accounting sets it (KillWait where the QoS sets none), and
@@ -346,7 +347,6 @@ POLICY = {
     "shared_grace_days": "shared_space_data_grace_days",
     "submit_holds": "slurm_enable_submit_holds",  # past a membership's end, no submitting
     "submit_holds_disk": "submit_holds_disk",  # a person at a disk hard limit cannot submit
-    "ports_closed": "slurm_enable_ingress_policy",  # no port a person opens is reached from outside
 }
 
 
@@ -417,7 +417,9 @@ def _literal(value):
     return value
 
 
-GROUPS = ("all", "slurm-cluster")
+# The kinds of cluster, under all, in Ansible's order for groups of one depth (by name, the
+# later over the earlier): a host of both has slurm-cluster's value where both set one.
+GROUPS = ("all", "server-cluster", "slurm-cluster")
 
 
 # The settings derived for every role (roles/deploy_defaults/vars/main.yml) that the
@@ -1192,22 +1194,52 @@ def dashboards(settings_):
     return out
 
 
-def services(config, settings_):
+@functools.cache
+def _drawn_groups():
+    """The groups of a Slurm cluster as config.example's inventory draws one: slurm-cluster
+    and every group under it."""
+    from ansible.inventory.manager import InventoryManager
+    from ansible.parsing.dataloader import DataLoader
+
+    inventory = InventoryManager(loader=DataLoader(), sources=[str(ROOT / "config.example/inventory")])
+    top = inventory.groups["slurm-cluster"]
+    return frozenset({top.name, *(g.name for g in top.get_descendants())})
+
+
+def components_on(config, settings_):
+    """The components some host of CONFIG runs (deepops_component_registry): those with a
+    rule whose switch is on, over SETTINGS_ and the host's own settings, for a host of its
+    group. Without an inventory (config.example's, a test's config) the cluster is the
+    Slurm cluster config.example draws, each of its groups with the hosts CONFIG has
+    settings for."""
+    registry = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml").get("deepops_component_registry", {})
+    groups = inventory_groups(config)
+    if groups is None:
+        groups = dict.fromkeys(_drawn_groups(), ["", *_hosts(config)])
+    own = functools.cache(lambda host: {**settings_, **host_settings(config, host)} if host else settings_)
+
+    def on(rule):
+        switch = rule.get("switch", True)
+        hosts = groups.get(rule["group"]) or []
+        return any(
+            to_bool(switch if isinstance(switch, bool) else _render(switch, own(h)) or False) for h in hosts
+        )
+
+    return {name for name, component in registry.items() if any(map(on, component.get("rules") or []))}
+
+
+def services(config, settings_, on):
     """Whether the monitoring dashboard, the cluster bot, job notices and the shared space
-    run, and whether people use the cluster's Slack at all; how people sign in to the
-    dashboard (the cluster account's password, a Slack account), none while the web
-    gateway gives it no address; the dashboards Grafana shows."""
-    dashboard = bool(settings_.get("slurm_enable_monitoring"))
+    run (ON: components_on), and whether people use the cluster's Slack at all; how people
+    sign in to the dashboard (the cluster account's password, a Slack account), none while
+    the web gateway gives it no address; the dashboards Grafana shows."""
+    dashboard = "grafana" in on
     ways = {
         "account": to_bool(settings_.get("grafana_ldap_enabled", False)),
         "slack": bool(settings_.get("grafana_slack_client_id")),
     }
-    # The gateway is one host's, whose own settings may switch it on.
-    gateway = dashboard and any(
-        to_bool(s.get("slurm_enable_web_gateway", False))
-        for s in (settings_, *(host_settings(config, host) for host in _hosts(config)))
-    )
-    bot_on = bool(settings_.get("slurm_enable_cluster_bot"))
+    gateway = dashboard and "web_gateway" in on
+    bot_on = "cluster_bot" in on
     return {
         "dashboard": dashboard,
         "dashboard_login": [way for way, on in ways.items() if gateway and on],
@@ -1232,16 +1264,16 @@ def services(config, settings_):
     }
 
 
-def paths(settings_):
-    """The shared trees as the cluster has them: each only while what makes it is on, so
-    no page tells people of a path their cluster does not have."""
-    on = settings_.get
+def paths(settings_, on):
+    """The shared trees as the cluster has them: each only while what makes it is on (ON:
+    components_on), so no page tells people of a path their cluster does not have."""
+    get = settings_.get
 
     return {
-        "scratch": on("scratch_space_root") if on("slurm_enable_scratch_space") else None,
-        "software": on("sm_prefix") if on("slurm_install_lmod") else None,
-        "shared": on("shared_space_root") if on("slurm_enable_shared_space") else None,
-        "shared_data": on("shared_space_data") if on("slurm_enable_shared_space") else None,
+        "scratch": get("scratch_space_root") if get("slurm_enable_scratch_space") else None,
+        "software": get("sm_prefix") if "lmod" in on else None,
+        "shared": get("shared_space_root") if get("slurm_enable_shared_space") else None,
+        "shared_data": get("shared_space_data") if get("slurm_enable_shared_space") else None,
     }
 
 
@@ -1268,14 +1300,14 @@ def slice_limits(values, login):
     return {k: v for k, v in merged.items() if v is not None}
 
 
-def login_limits(config, settings_):
+def login_limits(config, settings_, on):
     """{cpus, memory_gib, tasks, by_role, private_dirs, private_dirs_window, tmp}: the user-.slice
     limits the login nodes give everyone (deepops' cluster_tools_user_slice_limits_defaults under the
     site's cluster_tools_user_slice_limits, slurm-login's group_vars over the others, a
     null dropping a key, as roles/cluster_tools takes them), those a role's holders get
     instead ({role: {cpus, ...}}, no names), the directories each login has its own of
-    (roles/login_private_dirs; private_dirs_window: from the maintenance window that turns
-    them on), and what one person may hold in /tmp and /var/tmp together
+    (roles/login_private_dirs where ON, components_on, has it; private_dirs_window: from the
+    maintenance window that turns them on), and what one person may hold in /tmp and /var/tmp together
     ({gib, files}, roles/local_tmp; a 0 is no limit)."""
     own = site_vars(config, "group_vars", "slurm-login")
 
@@ -1288,7 +1320,7 @@ def login_limits(config, settings_):
     by_role = {r: _slice_limits(lim) for r, lim in setting("cluster_tools_user_slice_role_limits").items()}
     if out and any(by_role.values()):
         out["by_role"] = {r: lim for r, lim in sorted(by_role.items()) if lim}
-    if settings_.get("slurm_enable_login_private_dirs"):
+    if "login_private_dirs" in on:
         out["private_dirs"] = settings_.get("login_private_dirs_paths")
         if settings_.get("login_private_dirs_activation") == "window":
             out["private_dirs_window"] = True
@@ -1467,7 +1499,8 @@ SCHEDULE_SWITCHES = {"scratch_purge": "slurm_enable_scratch_space"}
 def facts(config):
     s = settings(config)
     parts = partitions(config)
-    svc = services(config, s)
+    on = components_on(config, s)
+    svc = services(config, s, on)
     # The commands' help as this cluster's says it (cluster_tools.cli FEATURES).
     tools_cli.features(
         {
@@ -1487,6 +1520,7 @@ def facts(config):
         "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
             **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},
+            "ports_closed": "ingress_policy" in on,
             **submit_policy(s.get("slurm_job_submit_policy") or {}),
             "max_submit_jobs": max_submit_jobs(config),
             "accounting_known": bool(accounting_spec(config)),
@@ -1511,9 +1545,9 @@ def facts(config):
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")} if slack else {},
         "bot": bot(s, svc["shared_space"]) if svc["bot"] else {},
-        "login": login_limits(config, s),
+        "login": login_limits(config, s, on),
         "services": svc,
-        "paths": paths(s),
+        "paths": paths(s, on),
         "reports": {field: s.get(key) for field, key in REPORTS.items()} if slack else {},
         "report_titles": {field: cards.status_title(field) for field in REPORTS} if slack else {},
         "schedules": {
