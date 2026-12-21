@@ -261,6 +261,8 @@ tests:
     input_series:
       - series: 'node_filesystem_avail_bytes{host="n1", mountpoint="/", fstype="ext4"}'
         values: '1x10'
+      - series: 'node_filesystem_free_bytes{host="n1", mountpoint="/", fstype="ext4"}'
+        values: '1x10'
       - series: 'node_filesystem_size_bytes{host="n1", mountpoint="/", fstype="ext4"}'
         values: '100x10'
       - series: 'node_filesystem_readonly{host="n1", mountpoint="/", fstype="ext4"}'
@@ -720,6 +722,8 @@ tests:
     input_series:
       - series: 'node_filesystem_avail_bytes{host="n1",instance="n1:9100",mountpoint="/scratch",fstype="xfs",device="/dev/md0"}'
         values: '5x15'
+      - series: 'node_filesystem_free_bytes{host="n1",instance="n1:9100",mountpoint="/scratch",fstype="xfs",device="/dev/md0"}'
+        values: '5x15'
       - series: 'node_filesystem_size_bytes{host="n1",instance="n1:9100",mountpoint="/scratch",fstype="xfs",device="/dev/md0"}'
         values: '100x15'
       - series: 'node_filesystem_readonly{host="n1",instance="n1:9100",mountpoint="/scratch",fstype="xfs",device="/dev/md0"}'
@@ -735,10 +739,50 @@ tests:
               description: "Writes fail once it is full: ask its largest users to clean up, or find what grows with `du -xh --max-depth=2 /scratch 2>/dev/null | sort -h | tail` on n1."
               summary: "/scratch on n1 is over 90% full"
 
+  - name: HostDiskAlmostFull counts the space ordinary writers may fill, not the reserve
+    # 40 of 100 kept for root (reserved blocks: free 70, avail 30): 30 of the 60 others
+    # may fill is half left, no alert, though avail is 30% of the size; 5 left of 60 fires.
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '30x15'
+      - series: 'node_filesystem_free_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '70x15'
+      - series: 'node_filesystem_size_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '0x15'
+      - series: 'node_filesystem_avail_bytes{host="n2",instance="n2:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '5x15'
+      - series: 'node_filesystem_free_bytes{host="n2",instance="n2:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '45x15'
+      - series: 'node_filesystem_size_bytes{host="n2",instance="n2:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n2",instance="n2:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+        values: '0x15'
+    promql_expr_test:
+      - expr: host_mount:avail_usable:ratio{host="n1"}
+        eval_time: 1m
+        exp_samples:
+          - labels: 'host_mount:avail_usable:ratio{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda4"}'
+            value: 0.5
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostDiskAlmostFull
+        exp_alerts:
+          - exp_labels: {device: "/dev/sda4", fstype: "ext4", host: "n2", instance: "n2:9100", mountpoint: "/", severity: "warning"}
+            exp_annotations:
+              evidence: "Free: 8.333%. Bytes free: 5B. Used more in the last hour: -0B. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              description: "Writes fail once it is full: ask its largest users to clean up, or find what grows with `du -xh --max-depth=2 / 2>/dev/null | sort -h | tail` on n2."
+              summary: "/ on n2 is over 90% full"
+
   - name: HostDiskAlmostFull names the largest users of a counted disk
     interval: 1m
     input_series:
       - series: 'node_filesystem_avail_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
+        values: '5x15'
+      - series: 'node_filesystem_free_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
         values: '5x15'
       - series: 'node_filesystem_size_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
         values: '100x15'
@@ -766,6 +810,8 @@ tests:
     input_series:
       - series: 'node_filesystem_avail_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
         values: '20-0.1x100'
+      - series: 'node_filesystem_free_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
+        values: '20-0.1x100'
       - series: 'node_filesystem_size_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
         values: '100x100'
       - series: 'node_filesystem_readonly{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
@@ -786,6 +832,8 @@ tests:
     interval: 5m
     input_series:
       - series: 'node_filesystem_avail_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
+        values: '80x12 20x60'
+      - series: 'node_filesystem_free_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
         values: '80x12 20x60'
       - series: 'node_filesystem_size_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
         values: '100x72'
@@ -1872,11 +1920,15 @@ tests:
     input_series:
       - series: 'node_filesystem_avail_bytes{host="m", instance="m:9100", mountpoint="/home", fstype="ext4", device="/dev/sdb1"}'
         values: '15x40'
+      - series: 'node_filesystem_free_bytes{host="m", instance="m:9100", mountpoint="/home", fstype="ext4", device="/dev/sdb1"}'
+        values: '15x40'
       - series: 'node_filesystem_size_bytes{host="m", instance="m:9100", mountpoint="/home", fstype="ext4", device="/dev/sdb1"}'
         values: '100x40'
       - series: 'node_filesystem_readonly{host="m", instance="m:9100", mountpoint="/home", fstype="ext4", device="/dev/sdb1"}'
         values: '0x40'
       - series: 'node_filesystem_avail_bytes{host="m", instance="m:9100", mountpoint="/", fstype="ext4", device="/dev/sda4"}'
+        values: '15x40'
+      - series: 'node_filesystem_free_bytes{host="m", instance="m:9100", mountpoint="/", fstype="ext4", device="/dev/sda4"}'
         values: '15x40'
       - series: 'node_filesystem_size_bytes{host="m", instance="m:9100", mountpoint="/", fstype="ext4", device="/dev/sda4"}'
         values: '100x40'

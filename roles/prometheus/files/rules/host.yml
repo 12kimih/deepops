@@ -117,10 +117,18 @@ groups:
       # fired for it at once; SharedFilesystem* judge those, once per filesystem. A disk
       # whose users are counted (roles/disk_quota) names its largest ones in the evidence
       # of each of the three: who to ask, without a du of a full disk.
+      # The share left of the space ordinary writers may fill: a filesystem's reserved
+      # blocks (ext4's 5%, a system reserve, roles/cluster_tools disk_reserve.yml) are
+      # free to root alone, and node_exporter's avail leaves them out (statfs bavail;
+      # free is bfree), so over the whole size a disk with 128 GiB kept for the system
+      # read full long before it was. Every rule on how full a host's disk is reads this one.
+      - record: host_mount:avail_usable:ratio
+        expr: |
+          node_filesystem_avail_bytes
+            / (node_filesystem_size_bytes - (node_filesystem_free_bytes - node_filesystem_avail_bytes))
       - alert: HostDiskAlmostFull
         expr: |
-          node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}
-            / node_filesystem_size_bytes < 0.10
+          host_mount:avail_usable:ratio{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"} < 0.10
           and node_filesystem_readonly == 0
         for: 10m
         keep_firing_for: 15m
@@ -139,8 +147,7 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostDiskFull
         expr: |
-          node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}
-            / node_filesystem_size_bytes < 0.03
+          host_mount:avail_usable:ratio{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"} < 0.03
           and node_filesystem_readonly == 0
         for: 5m
         keep_firing_for: 15m
@@ -163,7 +170,7 @@ groups:
         expr: |
           predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}[6h], 24 * 3600) < 0
           and predict_linear(node_filesystem_avail_bytes[1h], 24 * 3600) < 0
-          and node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.25
+          and host_mount:avail_usable:ratio < 0.25
           and node_filesystem_readonly == 0
         for: 1h
         keep_firing_for: 15m
@@ -184,7 +191,7 @@ groups:
       # many exports it holds.
       - alert: NfsExportFilling
         expr: |
-          node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.20
+          host_mount:avail_usable:ratio < 0.20
           and node_filesystem_readonly == 0
           and on (instance, mountpoint) nfs_export_info
         for: 30m

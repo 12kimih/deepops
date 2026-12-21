@@ -682,8 +682,6 @@ Writes fail once it is full: ask its largest users to clean up, or find what gro
 
 Evidence: Free, Bytes free, Used more in the last hour, Largest users.
 
-Why: A host's own disks only: a network or parallel filesystem (fstype, the one list in plugins/module_utils/fstypes.py) is no host's, and every host mounting a GPFS home fired for it at once; SharedFilesystem* judge those, once per filesystem. A disk whose users are counted (roles/disk_quota) names its largest ones in the evidence of each of the three: who to ask, without a du of a full disk.
-
 ### HostDiskFull
 
 {mountpoint} on {host} is over 97% full (severity `critical`, after `5m`)
