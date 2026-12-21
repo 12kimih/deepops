@@ -1506,13 +1506,14 @@ def frame(theme, args):
         failed = isinstance(one, slurm.Error)
         body = theme.note([(str(one), "crit")]) + "\n" if failed else show(theme, one, args)
         parts.append(_cluster_part(theme, name, body) if len(shown) > 1 else body)
-    text = "\n".join(parts)
+    # A blank line more between clusters than between the parts of one.
+    text = ("\n\n" if len(shown) > 1 else "\n").join(parts)
     # No nodes: Slurm's answer held nothing to show (no scontrol access here).
     return text, UNKNOWN if not model["nodes"] else OK
 
 
 def _cluster_part(theme, name, body):
-    return theme.section(f"CLUSTER {name}", theme.cols).rstrip() + "\n\n" + body
+    return theme.banner(f"CLUSTER {name}", theme.cols) + "\n\n" + body
 
 
 def watch(theme, args):

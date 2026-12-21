@@ -803,8 +803,11 @@ class OtherClusters(unittest.TestCase):
         path.write_text(json.dumps(facts))
         return path
 
+    # A cluster's banner (render.Theme.banner): its name in a band of = across the width.
+    BANNER = r"(?m)^ *=+ CLUSTER (\S+) =+$"
+
     def heads(self, text):
-        return re.findall(r"(?m)^ *\S?CLUSTER (\S+)$", text)
+        return re.findall(self.BANNER, text)
 
     def test_all_shows_every_served_cluster_under_its_name(self):
         text = self.run_sq("-a", "--ascii", "--no-users")
@@ -843,7 +846,7 @@ class OtherClusters(unittest.TestCase):
         other = next(c for c in data["other_clusters"] if c["cluster"] == "other")
         self.assertIn("127.0.0.1:9", other["live_read"], "the other cluster's own Prometheus was asked")
         text = self.run_sq("-a", "--ascii", "--no-users", "--view", "gpus", site=site)
-        parts = re.split(r"(?m)^ *\S?CLUSTER \S+$", text)[1:]
+        parts = re.split(self.BANNER, text)[2::2]
         said = [p for p in parts if "no live figures" in p]
         self.assertEqual(len(said), 2, "this cluster and the other say it alike")
 

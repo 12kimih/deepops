@@ -387,6 +387,7 @@ class Theme:
         if ascii:
             self.g = dict(
                 sec="|",
+                band="=",
                 bar_f="#",
                 bar_e="-",
                 rule="-",
@@ -403,6 +404,7 @@ class Theme:
         else:
             self.g = dict(
                 sec="▎",
+                band="═",
                 bar_f="█",
                 bar_e="░",
                 rule="─",
@@ -474,6 +476,19 @@ class Theme:
         # the heading never runs past it.
         pieces = [p for i, item in enumerate(tally) for p in ([("   ", "")] if i else []) + [item]]
         return head + "\n" + self.note(pieces, indent=2 + width(self.g["sec"]), hang=0)
+
+    def banner(self, title, cols):
+        """A heading one level above section(), over whole parts (each cluster of sq -a):
+        a band of the accent colour across the width, the title in it (reverse video, as
+        clear on a 16-colour terminal as on a true-colour one); without colour, the title
+        in a rule of the band glyph."""
+        if self.color:
+            text = f" {title}"
+            return "  " + self.paint(
+                self.c["acc"] + self.bold + "\033[7m", text + " " * max(1, cols - 2 - width(text))
+            )
+        lead = self.g["band"] * 2
+        return f"  {lead} {title} " + self.g["band"] * max(2, cols - 2 - width(lead) - width(title) - 2)
 
     def rule(self, cols):
         return "  " + self.paint("rule", self.g["rule"] * max(0, cols - 2))

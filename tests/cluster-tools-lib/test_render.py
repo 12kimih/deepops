@@ -271,6 +271,18 @@ class FitTests(unittest.TestCase):
         self.assertTrue(all(len(x) <= 30 for x in lines), lines)
         self.assertIn("unused the longest first", " ".join(lines[1:]))
 
+    def test_a_banner_stands_above_a_section_across_the_width(self):
+        for ascii_ in (False, True):
+            t = render.Theme(color=False, ascii=ascii_, cols=40)
+            band = t.banner("CLUSTER bass", 40)
+            self.assertEqual(render.width(band), 40, band)
+            self.assertIn(" CLUSTER bass ", band)
+            self.assertNotEqual(band.strip()[0], t.section("CLUSTER bass", 40).strip()[0])
+        t = render.Theme(color=True, cols=40)
+        band = t.banner("CLUSTER bass", 40)
+        self.assertIn("\033[7m", band, "reverse video: a band, not a coloured word")
+        self.assertEqual(render.width(plain(band)), 40)
+
 
 if __name__ == "__main__":
     unittest.main()
