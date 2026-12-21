@@ -45,6 +45,15 @@ def primary(groups, *names):
     return next(iter(failover_order(machines(groups, *names), groups)), "")
 
 
+def monitoring_host(host, hosts, scope):
+    """The host whose monitoring stack (Prometheus) watches HOST: HOST itself where SCOPE
+    is host (each server its own) and it is one of HOSTS, those the prometheus component
+    is on in order; else the first of HOSTS (one stack for the cluster); '' without one."""
+    if scope == "host" and host in hosts:
+        return host
+    return next(iter(hosts), "")
+
+
 def failover_hosts(groups, *names):
     """The machines of the groups NAMES that take over one another's one-host service,
     in failover order: those the FAILOVER group lists, or without any, the primary alone."""

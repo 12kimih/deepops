@@ -6,7 +6,7 @@
 # not running): tasks/present.yml waits for a later one.
 - name: Read prometheus's last load before asking for another
   ansible.builtin.uri:
-    url: "http://localhost:{{ prometheus_port }}/metrics"
+    url: "{{ prometheus_url_format | format('localhost') }}/metrics"
     return_content: true
   register: prometheus_gauges_before
   failed_when: false

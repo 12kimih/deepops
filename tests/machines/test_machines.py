@@ -100,12 +100,19 @@ class FailoverOrder(unittest.TestCase):
         self.assertEqual(deepops_machines.failover_hosts(self.GROUPS, "slurm-master"), ["a"])
         self.assertEqual(deepops_machines.failover_hosts(self.GROUPS, "slurm-nfs"), [])
 
+    def test_a_host_is_watched_by_its_own_or_the_cluster_s_prometheus(self):
+        self.assertEqual(deepops_machines.monitoring_host("b", ["a", "b"], "host"), "b")
+        self.assertEqual(deepops_machines.monitoring_host("c", ["a", "b"], "host"), "a", "none of its own")
+        self.assertEqual(deepops_machines.monitoring_host("b", ["a", "b"], "cluster"), "a")
+        self.assertEqual(deepops_machines.monitoring_host("b", [], "cluster"), "")
+
     def test_the_filters_are_the_functions(self):
         filters = machines.FilterModule().filters()
         groups = {**self.GROUPS, deepops_machines.FAILOVER: ["d"]}
         self.assertEqual(filters["primary"](groups, "slurm-master"), "d")
         self.assertEqual(filters["failover_order"](["a", "d"], groups), ["d", "a"])
         self.assertEqual(filters["failover_hosts"](groups, "slurm-master"), ["d"])
+        self.assertEqual(filters["monitoring_host"]("d", ["a", "d"], "host"), "d")
 
     def test_no_one_host_is_a_group_s_first_by_inventory(self):
         """A host picked as a group's first goes through primary or failover_order."""

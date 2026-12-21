@@ -219,7 +219,7 @@
       state: "{{ alertmanager_service_state }}"
       enabled: "{{ alertmanager_service_enabled }}"
       notify: [Restart alertmanager]
-      health_url: "http://localhost:{{ alertmanager_port }}/-/ready"
+      health_url: "{{ alertmanager_url_format | format('localhost') }}/-/ready"
       health_auth: "{{ _alertmanager_auth }}"
 
 # A reload whose configuration Alertmanager refused leaves the previous one running and

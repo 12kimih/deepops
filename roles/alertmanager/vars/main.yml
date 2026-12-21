@@ -64,7 +64,7 @@ _alert_acknowledged_units: [alert-acknowledged.service, alert-acknowledged.timer
 # Each day as the one reading of a day gives it (plugins/filter/days.py): YAML may hand
 # a date or a string.
 _alert_acknowledged_cfg:
-  alertmanager_url: "http://localhost:{{ alertmanager_port }}"
+  alertmanager_url: "{{ alertmanager_url_format | format('localhost') }}"
   acknowledged: "{{ alertmanager_acknowledged | days_at('until') }}"
   max_days: "{{ alertmanager_acknowledged_max_days | int }}"
   textfile: "{{ _alert_acknowledged_textfile }}"

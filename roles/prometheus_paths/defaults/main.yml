@@ -14,14 +14,17 @@ prometheus_docker_volume_name: deepops_prometheus_metrics
 monitoring_scope: cluster
 # Where other hosts reach Prometheus' HTTP API (the cluster's commands): the first host
 # the prometheus component is on (deepops_components), or with monitoring_scope host a
-# host's own where it runs one; empty without one.
-prometheus_host: >-
-  {{ inventory_hostname if monitoring_scope == 'host' and inventory_hostname in prometheus_hosts
-     else prometheus_hosts | first | default('') }}
+# host's own where it runs one; empty without one. Another host's is the same filter on
+# its name and scope (cluster_tools_lib_derived_info clusters).
+prometheus_host: "{{ inventory_hostname | monitoring_host(prometheus_hosts, monitoring_scope) }}"
 # Every host the prometheus component is on, in inventory order.
 prometheus_hosts: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals, clusters=slurm_clusters) }}"
-prometheus_url: "{{ 'http://' ~ prometheus_host ~ ':' ~ prometheus_port if prometheus_host else '' }}"
+prometheus_url: "{{ prometheus_url_format | format(prometheus_host) if prometheus_host else '' }}"
+# The URL of the Prometheus on a host: prometheus_url_format | format(host).
+prometheus_url_format: "http://%s:{{ prometheus_port }}"
 alertmanager_port: 9093
+# The URL of the Alertmanager on a host: alertmanager_url_format | format(host).
+alertmanager_url_format: "http://%s:{{ alertmanager_port }}"
 # Basic authentication (the exporter toolkit's --web.config.file) on the monitoring
 # endpoints whose callers act: Alertmanager's API, through which anyone reaching it can
 # make, expire and inhibit alerts and silences (Prometheus's security page: "They can

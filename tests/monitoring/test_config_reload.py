@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
-from ansible_yaml import load, render, same_name  # noqa: E402
+from ansible_yaml import load, render, role_defaults, same_name  # noqa: E402
 
 GAUGES = "{0}_config_last_reload_successful {1}\n{0}_config_last_reload_success_timestamp_seconds {2}\n"
 
@@ -50,7 +50,9 @@ class Roles(unittest.TestCase):
             with self.subTest(role):
                 reload = self.check(role, path)
                 prefix = role.lower()
-                self.assertEqual(render(reload["url"], {port: 9}), "http://localhost:9/metrics")
+                paths = role_defaults("prometheus_paths")
+                formats = {f"{prefix}_url_format": render(paths[f"{prefix}_url_format"], {port: 9})}
+                self.assertEqual(render(reload["url"], formats), "http://localhost:9/metrics")
                 self.assertEqual(reload["prefix"], prefix)
                 self.assertEqual(reload["before"], f"{{{{ {prefix}_reload_asked }}}}")
                 handlers = load(f"roles/{prefix}/handlers/main.yml")

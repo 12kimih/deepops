@@ -104,8 +104,11 @@ inventory with a `slurm_cluster_name` per cluster (host_vars, or a group's vars)
 its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all share one
 `slurmdbd` (`slurm_dbd_host`, the first controller in the failover order) and one MUNGE key,
 so `sacct -M`, `squeue -M` and `sbatch -M` reach every cluster from any of them, and `sq -a`
-shows each after its own (the clusters a controller serves, `cluster_tools.slurm.served`;
-the live GPU figures of its own cluster alone, which its monitoring stack keeps). A server
+shows them all, the same from any of them: the clusters a controller serves
+(`cluster_tools.slurm.served`) in the failover order of their primaries (the site facts'
+`clusters`), each with the same parts and columns, its GPUs' live figures read from the
+Prometheus that watches it (`monitoring_host`: each server's own with `monitoring_scope`
+host). A server
 that is a whole cluster is in `slurm-master`, `slurm-node` and `slurm-login` at once.
 
 With three controllers or more in the `[failover]` group (`config.example/inventory`), each

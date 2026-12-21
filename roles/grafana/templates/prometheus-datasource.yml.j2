@@ -11,7 +11,7 @@ datasources:
     uid: prometheus
     type: prometheus
     access: proxy
-    url: http://localhost:{{ prometheus_port }}
+    url: {{ prometheus_url_format | format('localhost') }}
     isDefault: true
     editable: false
     jsonData:

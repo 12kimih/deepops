@@ -139,7 +139,9 @@ class SharedRoleDefaultTests(unittest.TestCase):
             for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
                 for var, arg in FALLBACK.findall(line):
                     literal = arg.split(",")[0].strip()
-                    if var in owners and literal not in EMPTY and role not in owners[var]:
+                    # var | default(var): another host's own (hostvars[h].var), else this
+                    # play's, the owner's value read, never restated.
+                    if var in owners and literal not in EMPTY | {var} and role not in owners[var]:
                         if not scan.excuse((name, var)):
                             offenders.append(f"{name}:{number}: {var} | default({arg})")
         self.assertEqual(offenders, [], "depend on the role that defines it instead of restating its value")

@@ -27,6 +27,23 @@ cluster_tools_lib_python: /usr/bin/python3
 cluster_tools_lib_derived_info:
   dashboard_url: "{{ grafana_root_url }}"
   prometheus_url: "{{ prometheus_url }}"  # usage reads Prometheus here
+  # The site's Slurm clusters in failover order (their primary controllers' places in
+  # the failover group: the one that holds the one-host services first), each with the
+  # Prometheus that watches it (monitoring_host on its primary): what shows every
+  # cluster (sq -a) lists them so, each with its GPUs' live figures.
+  clusters: >-
+    {%- set primaries = [] -%}
+    {%- for hosts in slurm_clusters -%}
+    {%-   set ctl = groups | machines('slurm-master') | select('in', hosts) | failover_order(groups) -%}
+    {%-   if ctl -%}{%- set _ = primaries.append(ctl | first) -%}{%- endif -%}
+    {%- endfor -%}
+    {%- set out = [] -%}
+    {%- for ctl in primaries | failover_order(groups) -%}
+    {%-   set watcher = ctl | monitoring_host(prometheus_hosts, hostvars[ctl].monitoring_scope | default(monitoring_scope)) -%}
+    {%-   set _ = out.append({'name': hostvars[ctl].slurm_cluster_name | default(slurm_cluster_name),
+                              'prometheus_url': prometheus_url_format | format(watcher) if watcher else ''}) -%}
+    {%- endfor -%}
+    {{ out }}
   gpu_allocation_interval: "{{ slurm_metrics_interval }}"  # and its shortest window
   status_top: "{{ cluster_status_top | int }}"  # the status messages' top lists (cluster_tools.cards.top)
   status_site: "{{ cluster_status_sources | length > 0 }}"  # they are a site's (cluster_status_sources)

@@ -44,7 +44,7 @@ slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
 # The people the disk report ranks (the roster's active logins); everyone else on a disk
 # (root, the services, people who left) is one line. [] ranks every user.
 slurm_usage_report_people: "{{ people | people_active | list | sort }}"
-slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
+slurm_usage_report_prometheus_url: "{{ prometheus_url_format | format('localhost') }}"
 # The report links the site facts' dashboard_url (cluster_tools_lib, from
 # grafana_root_url), read on the host through cluster_tools.site; empty drops the link.
 

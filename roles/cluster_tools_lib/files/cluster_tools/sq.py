@@ -1411,8 +1411,8 @@ def _accounting(kind, watching, ttl=QOS_TTL, cluster=""):
 def snapshot(args, cluster=""):
     """One consistent read: three controller calls; slurm.conf, read once a watch, for the
     CPUs pending jobs will get; the QoS for the USERS view, and the associations for its
-    teams. CLUSTER: another cluster of the accounting database (slurm.load's), shown
-    without the live GPU figures, which its own monitoring stack keeps."""
+    teams. CLUSTER: another cluster of the accounting database (slurm.load's), its live
+    GPU figures from the monitoring stack that watches it (prometheus_of)."""
     nodes, parts, jobs = (slurm.load(k, cluster=cluster) for k in ("nodes", "partitions", "jobs"))
     watching = bool(args.interval)
     wanted = args.users or args.json
@@ -1427,8 +1427,8 @@ def snapshot(args, cluster=""):
     sel = Filters(me if args.me else "", args.user, args.partition, args.nodelist, args.states, args.jobs,
                   args.account, args.qos, args.name)  # fmt: skip
     live, live_read = None, None
-    if not cluster and (args.json or (args.resources and args.view == "gpus")):
-        live, live_read = _live()
+    if args.json or (args.resources and args.view == "gpus"):
+        live, live_read = _live(prometheus_of(cluster))
     return build(
         nodes,
         parts,
@@ -1446,11 +1446,30 @@ def snapshot(args, cluster=""):
     )
 
 
-def _live():
-    """(what each GPU does now, True) from the monitoring stack (cluster_tools.gpu_live,
-    the site's prometheus_url); (None, why) where it does not answer, (None, None) where
-    the cluster has none: the GPU view goes without those columns, saying why."""
-    api = gpu_live.api_for(site.info().get("prometheus_url"))
+def prometheus_of(cluster=""):
+    """The URL of the Prometheus that watches CLUSTER (the site facts' clusters), this
+    cluster's (prometheus_url) for ''; '' where the site names none."""
+    if not cluster:
+        return site.info().get("prometheus_url") or ""
+    listed = (c for c in site.info().get("clusters") or () if c.get("name") == cluster)
+    return next((c.get("prometheus_url") or "" for c in listed), "")
+
+
+def in_order(local, served):
+    """The clusters -a shows: SERVED (the accounting database's) and LOCAL, this one, in
+    the site's order (the site facts' clusters: the failover order, the primary's first),
+    any the site does not list after them by name."""
+    names = {*served, local}
+    listed = [c.get("name") for c in site.info().get("clusters") or ()]
+    first = [n for n in dict.fromkeys(listed) if n in names]
+    return first + sorted(names - set(first))
+
+
+def _live(url):
+    """(what each GPU does now, True) from the monitoring stack at URL (cluster_tools.
+    gpu_live); (None, why) where it does not answer, (None, None) where the cluster has
+    none: the GPU view goes without those columns, saying why."""
+    api = gpu_live.api_for(url)
     if api is None:  # a cluster without monitoring: Slurm's columns alone, nothing to say
         return None, None
     try:
@@ -1459,15 +1478,16 @@ def _live():
         return None, str(e)
 
 
-def others(args, model):
-    """[(name, model or the error it was not read for)] of each other cluster -a shows:
-    those the accounting database serves besides MODEL's, a failing one not failing the
-    rest."""
+def every(args, model):
+    """[(name, model or the error it was not read for)] of each cluster -a shows, MODEL's
+    (this one's) among them, in_order: the accounting database's that a controller serves,
+    a failing one not failing the rest. Without -a, MODEL's alone."""
     if not args.all:
-        return []
+        return [(model["cluster"], model)]
     out = []
-    for name in _accounting("clusters", bool(args.interval), CONFIG_TTL) or ():
+    for name in in_order(model["cluster"], _accounting("clusters", bool(args.interval), CONFIG_TTL) or ()):
         if name == model["cluster"]:
+            out.append((name, model))
             continue
         try:
             out.append((name, snapshot(args, name)))
@@ -1477,17 +1497,16 @@ def others(args, model):
 
 
 def frame(theme, args):
-    """The text of one read; with other clusters (-a), each one's, this one's first,
-    under a heading that names it."""
+    """The text of one read; with other clusters (-a), each one's in the site's order
+    (in_order), under a heading that names it, each the same parts and columns."""
     model = snapshot(args)
-    text = show(theme, model, args)
-    rest = others(args, model)
-    if rest:
-        text = _cluster_part(theme, model["cluster"], text)
-    for name, other in rest:
-        failed = isinstance(other, slurm.Error)
-        body = theme.note([(str(other), "crit")]) + "\n" if failed else show(theme, other, args)
-        text += "\n" + _cluster_part(theme, name, body)
+    shown = every(args, model)
+    parts = []
+    for name, one in shown:
+        failed = isinstance(one, slurm.Error)
+        body = theme.note([(str(one), "crit")]) + "\n" if failed else show(theme, one, args)
+        parts.append(_cluster_part(theme, name, body) if len(shown) > 1 else body)
+    text = "\n".join(parts)
     # No nodes: Slurm's answer held nothing to show (no scontrol access here).
     return text, UNKNOWN if not model["nodes"] else OK
 
@@ -1531,7 +1550,8 @@ def main(argv=None):
             if args.all:
                 data["other_clusters"] = [
                     {"cluster": name, "error": str(m)} if isinstance(m, slurm.Error) else to_json(m, args)
-                    for name, m in others(args, model)
+                    for name, m in every(args, model)
+                    if m is not model
                 ]
             json.dump(data, sys.stdout, indent=1, default=str)
             sys.stdout.write("\n")

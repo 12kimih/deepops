@@ -793,19 +793,59 @@ class OtherClusters(unittest.TestCase):
     def tearDownClass(cls):
         cls.dir.cleanup()
 
-    def run_sq(self, *args):
-        r = run_tool("sq", *args, env={"FIXTURES": str(self.scene), "USER": "user1"})
+    def run_sq(self, *args, site=None):
+        r = run_tool("sq", *args, env={"FIXTURES": str(self.scene), "USER": "user1"}, site=site)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
+
+    def site(self, **facts):
+        path = Path(self.dir.name) / "cluster.json"
+        path.write_text(json.dumps(facts))
+        return path
+
+    def heads(self, text):
+        return re.findall(r"(?m)^ *\S?CLUSTER (\S+)$", text)
 
     def test_all_shows_every_served_cluster_under_its_name(self):
         text = self.run_sq("-a", "--ascii", "--no-users")
         here = json.loads((SCENE / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
-        heads = re.findall(r"(?m)^ *\S?CLUSTER (\S+)$", text)
-        self.assertEqual(heads, [here, "gone", "other"], "this cluster first, each under its name")
+        self.assertEqual(
+            self.heads(text), sorted([here, "gone", "other"]), "by name where the site lists none"
+        )
         self.assertNotIn("retired", text, "a name no controller serves is history only")
         self.assertIn("scontrol:", text.split("gone", 1)[1], "why the cluster that failed was not read")
         self.assertEqual(text.count("JOBS"), 2, "this cluster's jobs and the other's")
+
+    def test_the_site_orders_them_wherever_it_is_run(self):
+        """In the site's order (the failover order), this cluster where that puts it; one
+        the site does not list after them."""
+        here = json.loads((SCENE / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
+        site = self.site(
+            clusters=[{"name": "other", "prometheus_url": ""}, {"name": here, "prometheus_url": ""}]
+        )
+        self.assertEqual(
+            self.heads(self.run_sq("-a", "--ascii", "--no-users", site=site)), ["other", here, "gone"]
+        )
+
+    def test_each_cluster_is_shown_with_its_own_monitoring(self):
+        """Each cluster's GPUs with the live figures of the Prometheus that watches it, as
+        this one's: none answers here, so each says its own was not read."""
+        here = json.loads((SCENE / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
+        site = self.site(
+            prometheus_url="http://127.0.0.1:9/here",
+            clusters=[
+                {"name": here, "prometheus_url": "http://127.0.0.1:9/here"},
+                {"name": "other", "prometheus_url": "http://127.0.0.1:9/other"},
+            ],
+        )
+        data = json.loads(self.run_sq("--json", "-a", site=site))
+        self.assertIn("127.0.0.1:9", data["live_read"])
+        other = next(c for c in data["other_clusters"] if c["cluster"] == "other")
+        self.assertIn("127.0.0.1:9", other["live_read"], "the other cluster's own Prometheus was asked")
+        text = self.run_sq("-a", "--ascii", "--no-users", "--view", "gpus", site=site)
+        parts = re.split(r"(?m)^ *\S?CLUSTER \S+$", text)[1:]
+        said = [p for p in parts if "no live figures" in p]
+        self.assertEqual(len(said), 2, "this cluster and the other say it alike")
 
     def test_without_all_this_cluster_alone(self):
         self.assertNotIn("CLUSTER", self.run_sq("--ascii", "--no-users"))

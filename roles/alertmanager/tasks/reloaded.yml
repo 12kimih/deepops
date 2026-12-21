@@ -10,7 +10,7 @@
     container_service_reload:
       name: Alertmanager
       unit: "{{ alertmanager_svc_name }}"
-      url: "http://localhost:{{ alertmanager_port }}/metrics"
+      url: "{{ alertmanager_url_format | format('localhost') }}/metrics"
       auth: "{{ _alertmanager_auth }}"
       prefix: alertmanager
       before: "{{ alertmanager_reload_asked }}"

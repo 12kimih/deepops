@@ -65,6 +65,7 @@ class SiteTests(unittest.TestCase):
             {
                 "dashboard_url",
                 "prometheus_url",
+                "clusters",
                 "gpu_allocation_interval",
                 "status_top",
                 "status_site",
@@ -109,6 +110,39 @@ class SiteTests(unittest.TestCase):
         self.assertNotIn("someone", str(published))
         meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
         self.assertIn("slurm_paths", [d["role"] for d in meta["dependencies"]])
+
+    def test_the_clusters_are_published_in_failover_order_with_their_monitoring(self):
+        """sq -a lists every Slurm cluster in the failover order of their primaries, each
+        read with the Prometheus that watches it: each server's own (monitoring_scope
+        host), or the one of the whole cluster."""
+        import sys
+
+        sys.path.insert(0, str(ROOT / "tests/lib"))
+        from ansible_yaml import render, role_variables
+
+        values = {**role_variables("cluster_tools_lib"), **role_variables("prometheus_paths")}
+        hosts = ["s1", "s2", "s3"]
+        values.update(
+            groups={"all": hosts, "slurm-master": hosts, "failover": ["s2", "s3", "s1"], "ungrouped": []},
+            hostvars={h: {"slurm_cluster_name": h, "monitoring_scope": "host"} for h in hosts},
+            slurm_clusters=[[h] for h in hosts],
+            prometheus_hosts=hosts,
+            slurm_cluster_name="deepops",
+            monitoring_scope="cluster",
+        )
+        published = render("{{ cluster_tools_lib_derived_info.clusters }}", values)
+        self.assertEqual(
+            published,
+            [
+                {"name": h, "prometheus_url": f"http://{h}:{values['prometheus_port']}"}
+                for h in ("s2", "s3", "s1")
+            ],
+        )
+        values["hostvars"] = {h: {"slurm_cluster_name": h} for h in hosts}
+        published = render("{{ cluster_tools_lib_derived_info.clusters }}", values)
+        self.assertEqual({c["prometheus_url"] for c in published}, {f"http://s1:{values['prometheus_port']}"})
+        meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
+        self.assertIn("prometheus_paths", [d["role"] for d in meta["dependencies"]])
 
     def test_each_feature_the_help_names_is_published_only_where_it_runs(self):
         # The commands' help leaves out what the cluster does not run (cli.said), by
