@@ -1,7 +1,8 @@
 """roles/textfile_keep, tasks_from: refresh: a producer that ends without an error and
 leaves its textfile empty or missing fails the run (neighbour-metrics wrote an empty one
 every minute and its deploy said ok, 2026-12-07). Run on localhost, systemctl faked: a
-start runs the test's command."""
+start runs the test's command, and keeps a start limit of one start (systemd.unit(5):
+reset-failed flushes it)."""
 
 import json
 import subprocess
@@ -23,7 +24,11 @@ SYSTEMCTL = """#!/bin/sh
 case "$1 $2" in
     "show -P") [ "$3" = Type ] && echo oneshot ;;
     "show "*) printf '%s\\n' Id=x.service LoadState=loaded Type=oneshot RemainAfterExit=no ActiveState=inactive ;;
-    "start "*) sh "$FAKE/producer" ;;
+    "reset-failed "*) rm -f "$FAKE/starts" ;;
+    "start "*)
+        [ -e "$FAKE/starts" ] && { echo "Start request repeated too quickly." >&2; exit 1; }
+        : > "$FAKE/starts"
+        sh "$FAKE/producer" ;;
 esac
 exit 0
 """
@@ -36,6 +41,7 @@ PLAY = """
     - ansible.builtin.include_role:
         name: textfile_keep
         tasks_from: refresh
+      loop: "{{ range(runs) | list }}"
       vars:
         textfile_keep_producers: [{name: x.service, textfile: x.prom, empty: "{{ empty }}"}]
 """
@@ -43,14 +49,14 @@ PLAY = """
 
 @unittest.skipUnless(Path("/run/systemd/system").is_dir(), "needs systemd")
 class Refresh(unittest.TestCase):
-    def refresh(self, producer, *args, empty=False):
+    def refresh(self, producer, *args, empty=False, runs=1):
         base = local_scratch.directory("textfile-refresh")
         self.addCleanup(local_scratch.remove, base)
         (base / "systemctl").write_text(SYSTEMCTL)
         (base / "systemctl").chmod(0o755)
         (base / "producer").write_text(producer.format(out=base / "x.prom"))
         (base / "play.yml").write_text(PLAY)
-        extra = {"fake": str(base), "node_exporter_prom_dir": str(base), "empty": empty}
+        extra = {"fake": str(base), "node_exporter_prom_dir": str(base), "empty": empty, "runs": runs}
         done = subprocess.run(
             ["ansible-playbook", "-i", "localhost,", str(base / "play.yml"), "-e", json.dumps(extra), *args],
             cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
@@ -61,6 +67,11 @@ class Refresh(unittest.TestCase):
         rc, out = self.refresh("echo 'x 1' > {out}")
         self.assertEqual(rc, 0, out)
         self.assertIn("changed=0", out)
+
+    def test_a_start_limit_never_refuses_a_deploys_run(self):
+        # one deploy runs a producer once per role that feeds it (tls-expiry, 2026-12-21)
+        rc, out = self.refresh("echo 'x 1' > {out}", runs=2)
+        self.assertEqual(rc, 0, out)
 
     def test_an_empty_or_missing_textfile_fails_the_run(self):
         for producer, empty, what in ((": > {out}", False, "is empty"), (":", False, "is missing"),

@@ -60,6 +60,10 @@ def refresh(module, producers, directory, host):
         # what this deploy wrote may not have read it, so it is run once more
         busy = deepops_command.run(module, ["systemctl", "show", "-P", "ActiveState", p["name"]])[1].strip()
         for _ in range(2 if busy == "activating" else 1):
+            # A start limit counts every start, these too: one deploy runs a producer once
+            # per role that feeds it, past the limit a retrying unit has (deepops_calendar_retry).
+            # reset-failed flushes the count, as systemd.unit(5) says for a start by hand.
+            deepops_command.run(module, ["systemctl", "reset-failed", p["name"]])
             rc, out, err = deepops_command.run(module, ["systemctl", "start", p["name"]])
             if rc:
                 argv = ["journalctl", "-u", p["name"], "-n", str(JOURNAL_LINES), "--no-pager", "-o", "cat"]
