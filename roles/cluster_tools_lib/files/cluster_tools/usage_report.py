@@ -405,6 +405,11 @@ HOURS_BY = ("user", "gpu_type", "qos")
 # What tells one job's hours apart until they are summed by HOURS_BY: its id and account,
 # by which Slurm's accounting gives the QoS of a series recorded without one.
 JOB_BY = ("job_id", "account")
+# Which card the hours were on, by which a series recorded without the card's type (a
+# host whose gres.conf AutoDetect gave host_evidence none) has the one it has now: a
+# card's type is its hardware's.
+CARD_BY = ("host", "device")
+CARD_TYPES = 'max by (host, device, gpu_type) (host_evidence_gpu_type{gpu_type!=""})'
 
 
 def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_qos):
@@ -421,11 +426,18 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_qos):
     held_expr = f"{held_util(match)}[{minutes}m:1m]"
     idle_expr = f"({held_util(match)} <= {threshold / 100:g})[{minutes}m:1m]"
     jobs = defaultdict(lambda: {"held": 0.0, "idle": 0.0})
-    by = ", ".join(HOURS_BY + JOB_BY)
+    by = ", ".join(HOURS_BY + JOB_BY + CARD_BY)
     retired = renames(prom)
+    cards_now = {}
     for field, expr in (("held", held_expr), ("idle", idle_expr)):
         for r in prom.query(f"sum by ({by}) (count_over_time({expr})) / 60", at=end):
             labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
+            if not labels.get("gpu_type"):
+                if not cards_now:
+                    cards_now = {tuple(c["metric"].get(k, "") for k in CARD_BY): c["metric"]["gpu_type"]
+                                 for c in prom.query(CARD_TYPES) if c["metric"].get("gpu_type")} or {None: ""}  # fmt: skip
+                card = tuple(labels.get(k, "") for k in CARD_BY)
+                labels["gpu_type"] = retired["gpu_type"].get(cards_now.get(card, ""), cards_now.get(card, ""))
             key = tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)
             jobs[key][field] += float(r["value"][1])
     unknown = {(job, user, account) for user, _, qos, job, account in jobs if not qos and job}
@@ -1053,6 +1065,11 @@ CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify"
                   "cancel_after_hours": "2026-12-14", "notice_repeat_hours": "2026-12-14"}  # fmt: skip
 
 
+# Where the role writes the config (roles/cluster_tools): the reports', and restyle's to
+# draw an earlier message again as they would.
+CONFIG = "/etc/cluster-tools/slurm-usage-report.json"
+
+
 def load_config(path):
     """The config, checked whole before anything runs: a mistake in it is one line naming
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
@@ -1140,7 +1157,7 @@ def load_state(path):
 
 def report_once():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--config", default="/etc/cluster-tools/slurm-usage-report.json")
+    ap.add_argument("--config", default=CONFIG)
     ap.add_argument("--dry-run", action="store_true", help="print instead of posting")
     ap.add_argument(
         "--to",

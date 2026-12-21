@@ -419,7 +419,8 @@ class RenderTests(unittest.TestCase):
         # Each held GPU carries its job's QoS from Slurm's own series, earlier windows too.
         self.assertTrue(
             all(
-                "group_left (qos)" in e and "by (user, gpu_type, qos, job_id, account)" in e for e, _ in asked
+                "group_left (qos)" in e and "by (user, gpu_type, qos, job_id, account, host, device)" in e
+                for e, _ in asked
             ),
             asked,
         )
@@ -443,6 +444,28 @@ class RenderTests(unittest.TestCase):
         rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)
         self.assertEqual([(r["gpu_type"], r["qos"], r["held"]) for r in rows],
                          [("t", "high", 120.0), ("t", report.OUTSIDE_SLURM, 120.0)])  # fmt: skip
+
+    def test_a_card_recorded_without_its_type_has_the_one_it_has_now(self):
+        """2026-12-20: hosts whose gres.conf AutoDetect gave host_evidence no type recorded
+        the GPUs used outside Slurm with gpu_type="": each has its card's type now, renamed
+        as any; a card the evidence does not know keeps none."""
+
+        class Prom:
+            def query(self, expr, at=None):
+                if expr == report.GPU_TYPES_RENAMED:
+                    return [{"metric": {"gpu_type": "old_t", "to": "t"}, "value": [0, "1"]}]
+                if expr == report.CARD_TYPES:
+                    return [
+                        {"metric": {"host": "h", "device": "nvidia0", "gpu_type": "old_t"}, "value": [0, "1"]}
+                    ]
+                return [
+                    {"metric": {"user": "a", "gpu_type": "", "qos": report.OUTSIDE_SLURM, "host": "h", "device": d},
+                     "value": [0, "60" if "<=" not in expr else "0"]}
+                    for d in ("nvidia0", "nvidia1")
+                ]  # fmt: skip
+
+        rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=None)
+        self.assertEqual([(r["gpu_type"], r["held"]) for r in rows], [("", 60.0), ("t", 60.0)])
 
     def test_a_job_recorded_without_its_qos_takes_it_from_the_accounting(self):
         class Prom:

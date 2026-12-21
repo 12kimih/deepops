@@ -34,6 +34,7 @@ by poster, never tried; an admin deletes it in the Slack client (cluster_bot.tid
 """
 
 import argparse
+import functools
 import json
 import re
 import sys
@@ -93,8 +94,12 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # disk report no longer shows (disk_report.shown), read once a run (context()); THREAD,
 # the replies under the message itself, oldest first (restyle() gives each message its own).
 # HOURS, (start, end) -> collect_hours rows of that window (usage_report), or None
-# without Prometheus: the GPU status messages' top list is drawn from it.
-Context = namedtuple("Context", "hidden thread hours shared", defaults=((), (), None, ()))
+# without Prometheus: the GPU status messages' top list is drawn from it; a site's
+# (cluster_status_sources), every source's rows, each with its source. PARENT, a reply's
+# message; SOURCES, a site's source names, whose pages its GPU messages' threads hold.
+Context = namedtuple(
+    "Context", "hidden thread hours shared parent sources", defaults=((), (), None, (), None, ())
+)
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
 # today's for each (cluster_tools.emoji).
@@ -753,8 +758,27 @@ def _gpu_hours(m, ctx):
     if window is None or ctx.hours is None or dates.day(datetime.now()) in text:
         return m
     rows = ctx.hours(*window)
-    if rows is None:
+    return m if rows is None else _with_parts(m, rows)
+
+
+def _source_hours(m, ctx):
+    """A source's page in a site's GPU status message's thread (usage_report.source_page:
+    its name, its facts, its hours by person, type and QoS) shows today's parts of its
+    rows, over the window its message's header names, as _gpu_hours draws the message."""
+    head = next((b for b in (ctx.parent or {}).get("blocks") or [] if b.get("type") == "header"), None)
+    first = next(iter(m["blocks"]), None)
+    name = rich.markdown(first).strip().strip("*") if first and first.get("type") == "rich_text" else ""
+    window = _window(head["text"]["text"], ctx.parent.get("ts")) if head else None
+    if (name not in ctx.sources or window is None or ctx.hours is None
+            or dates.day(datetime.now()) in head["text"]["text"]):  # fmt: skip
         return m
+    rows = ctx.hours(*window)
+    return m if rows is None else _with_parts(m, [r for r in rows if r.get("source") == name])
+
+
+def _with_parts(m, rows):
+    """M with its hours parts (cards.TOP_TITLE, usage_report.KINDS_TITLE, an earlier list)
+    drawn again from ROWS after its facts, as today's code draws them."""
     out = []
     for block in m["blocks"]:
         if _part_name(block) in (cards.TOP_TITLE, usage_report.KINDS_TITLE, *EARLIER_HOURS):
@@ -1113,6 +1137,7 @@ RULES = (
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
     Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),
+    Rule("a source's GPU-hours from Prometheus", "2026-12-22", _source_hours, contextual=True),
     Rule("shared places by their path", "2026-12-03", _shared_by_path, contextual=True),
     # Last: whatever the rules above added or took, a divider only between two parts.
     Rule("dividers only between parts", "2026-12-09", _dividers),
@@ -1207,21 +1232,33 @@ def context(log, rules_path=None, now=None):
         log(f"the disk report's places are not known ({rules.reason(e)}): none is taken out")
         return Context()
     threshold = (cfg.get("gpu_idle") or {}).get("idle_util_threshold")
-    if site.info().get("status_site"):  # of every source, which the report alone reads
-        log("the GPU messages are a site's (cluster_status_sources): they keep their lists")
-        threshold = None
+    report, sources = None, ()
+    if site.info().get("status_site"):  # of every source, as the report reads them
+        try:
+            report = usage_report.load_config(usage_report.CONFIG)
+            sources = tuple(s.name for s in report["sources"])
+        except Exception as e:  # noqa: BLE001 - restyle the rest; say why the lists stay
+            log(f"the site's sources are not known ({rules.reason(e)}): the GPU messages keep their lists")
     elif prom is None or threshold is None:
         log("the GPU-hours are not known (no Prometheus or GPU rule): the GPU messages keep their lists")
 
+    @functools.lru_cache(maxsize=None)  # a message and its thread's pages: one window
     def hours(start, end):
         try:
-            return usage_report.collect_hours(prom, float(threshold), start, end)
+            if report is None:
+                return usage_report.collect_hours(prom, float(threshold), start, end)
+            missing = []
+            rows = usage_report.site_hours(report, start, end, missing, usage_report.PERIOD_TIMEOUT)
+            if not missing:
+                return rows
+            log(f"the GPU-hours of {dates.minute(start)} are not all known ({'; '.join(missing)})")
         except Exception as e:  # noqa: BLE001 - that message keeps its list; say why
             log(f"the GPU-hours of {dates.minute(start)} are not known ({rules.reason(e)})")
-            return None
+        return None
 
+    known = report is not None or (prom is not None and threshold is not None)
     return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])),
-                   hours=hours if prom is not None and threshold is not None else None,
+                   hours=hours if known else None, sources=sources,
                    shared=tuple(disk_report.where(*k) for k in (data or {}).get("shared", [])))  # fmt: skip
 
 
@@ -1272,7 +1309,7 @@ def restyle(
             log(f"{name}: the history is not readable ({e}): import the app manifest")
             continue
         seen, changed, others, copies, emptied = Counter(), Counter(), Counter(), [], []
-        threads = {}
+        threads, by_ts = {}, {m["ts"]: m for m, parent in messages if not parent}
         for m, parent in messages:
             if parent:
                 threads.setdefault(parent, []).append(m)
@@ -1283,7 +1320,8 @@ def restyle(
             if what == COPY:
                 copies.append(m)
                 continue
-            seen_ctx = ctx if parent else ctx._replace(thread=tuple(threads.get(m["ts"], ())))
+            seen_ctx = (ctx._replace(parent=by_ts.get(parent)) if parent
+                        else ctx._replace(thread=tuple(threads.get(m["ts"], ()))))  # fmt: skip
             new, applied = restyled(m, seen_ctx)
             if explain and not parent and what != OTHERS:
                 log(f"{name} {explained(m, seen_ctx, applied)}")

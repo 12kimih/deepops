@@ -552,6 +552,38 @@ class Rules(unittest.TestCase):
             "GPU 할당 시간 상위", rich.read(unchanged["blocks"]), "Prometheus silent: the list stays"
         )
 
+    def test_a_sources_page_in_a_site_thread_gets_its_own_hours(self):
+        """2026-12-22: a site's GPU messages (cluster_status_sources) keep a page a source
+        in their thread; each shows today's parts of its own rows over the window of the
+        message it replies to, so an earlier page's "-" QoS goes too. A page of a source
+        the site no longer has, a reply to no GPU message and today's are left."""
+        rows = [{"user": "alice", "gpu_type": "t", "qos": "high", "held": 16.0, "idle": 4.0, "source": "one"},
+                {"user": "bob", "gpu_type": "t", "qos": "low", "held": 2.0, "idle": 0.0, "source": "two"}]  # fmt: skip
+        asked = []
+
+        def hours(start, end):
+            asked.append((start, end))
+            return rows
+
+        sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
+        _, summary = usage_report.day_summary("2026-11-30", [sample])
+        parent = {"ts": "1796000000.000100", "blocks": summary}
+        ctx = restyle.Context(hours=hours, sources=("one", "two"), parent=parent)
+        _, today = usage_report.source_page("one", [rows[0]], None)
+        dash = [{**rows[0], "qos": ""}]
+        _, earlier = usage_report.source_page("one", dash, None)
+        m, applied = restyle.restyled({"text": "x", "blocks": earlier}, ctx)
+        self.assertIn("a source's GPU-hours from Prometheus", applied)
+        self.assertEqual(m["blocks"], today)
+        self.assertEqual(asked[-1], usage_report.day_window("2026-11-30"), "its message's day")
+        self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
+        for other in (ctx._replace(sources=("two",)), ctx._replace(parent=None),
+                      ctx._replace(parent={"ts": "1", "blocks": [cards.status("usage", f"{datetime.now():%Y-%m-%d} 06:00 기준")]})):  # fmt: skip
+            self.assertNotIn(
+                "a source's GPU-hours from Prometheus",
+                restyle.restyled({"text": "x", "blocks": earlier}, other)[1],
+            )
+
     def test_a_list_is_judged_by_what_it_says_not_its_title(self):
         """2026-12-03: an earlier rule renamed a day summary's list to "상위 사용자" while it
         still held the earlier figures, and the GPU-hours rule, seeing the title, left it.
@@ -617,19 +649,46 @@ class Rules(unittest.TestCase):
             self.assertEqual(restyle.context(said.append, rules_path=f"{d}/missing.json"), restyle.Context())
         self.assertTrue(said and "none is taken out" in said[0], said)
 
-    def test_a_sites_gpu_messages_keep_their_lists(self):
-        """A site's GPU-hours are of every source, read by its report alone
-        (cluster_status_sources): this cluster's Prometheus never draws them again."""
+    def test_a_sites_gpu_messages_are_drawn_from_every_source(self):
+        """A site's GPU-hours are of every source (cluster_status_sources), as its report
+        reads them (usage_report.site_hours, its config): restyle draws them the same way,
+        one query a window, and keeps the lists while a source does not answer or the
+        report's config is not readable."""
+        from types import SimpleNamespace
+
         from cluster_tools import site
 
-        said = []
+        said, asked, missing = [], [], []
+        rows = [{"user": "a", "gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.0, "source": "one"}]
+        report = {"sources": [SimpleNamespace(name="one"), SimpleNamespace(name="two")]}
+
+        def site_hours(cfg, start, end, failures, timeout=None):
+            asked.append((cfg, start, end))
+            failures += missing
+            return rows
+
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/u.json").write_text(
                 json.dumps({"prometheus_url": "", "gpu_idle": {"idle_util_threshold": 5}})
             )
+            with (
+                mock.patch.object(site, "info", lambda: {"status_site": True}),
+                mock.patch.object(usage_report, "load_config", lambda path: report),
+                mock.patch.object(usage_report, "site_hours", site_hours),
+            ):
+                ctx = restyle.context(said.append, rules_path=f"{d}/u.json")
+                self.assertEqual(ctx.sources, ("one", "two"))
+                self.assertEqual((ctx.hours(0, 60), ctx.hours(0, 60)), (rows, rows))
+                self.assertEqual(asked, [(report, 0, 60)], "one query a window")
+                missing.append("two: timed out")
+                self.assertIsNone(ctx.hours(0, 120), "a source silent: the lists stay")
             with mock.patch.object(site, "info", lambda: {"status_site": True}):
-                self.assertIsNone(restyle.context(said.append, rules_path=f"{d}/u.json").hours)
-        self.assertTrue(any("a site's" in s for s in said), said)
+                with mock.patch.object(
+                    usage_report, "load_config", mock.Mock(side_effect=OSError("no file"))
+                ):
+                    self.assertIsNone(restyle.context(said.append, rules_path=f"{d}/u.json").hours)
+        self.assertTrue(any("not all known" in s for s in said), said)
+        self.assertTrue(any("sources are not known" in s for s in said), said)
 
     def test_a_job_notice_title_loses_its_count(self):
         """No count in a title; how many jobs the bullets show
