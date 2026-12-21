@@ -310,7 +310,7 @@ upstreams:
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus, roles/slurm/vars/main.yml#_slurm_core_cpus]
         verdict: conforms
       - id: def-cpu-per-gpu
-        text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; the submit policy sets --cpus-per-task of a GPU job that names its tasks from each partition''s DefCpuPerGPU, and SLURM_CPUS_PER_TASK of its batch step, which srun reads as -c ("Same as -c, --cpus-per-task", srun.1 INPUT ENVIRONMENT VARIABLES).'
+        text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; Slurm applies it per partition as it tries the job (job_test.c _set_gpu_defaults), so a GPU job of one task a node is left to it where a core holds one CPU; the submit policy sets --cpus-per-task of a GPU job naming more tasks from each partition''s DefCpuPerGPU, and SLURM_CPUS_PER_TASK of its batch step, which srun reads as -c ("Same as -c, --cpus-per-task", srun.1 INPUT ENVIRONMENT VARIABLES).'
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/vars/main.yml#_slurm_gpu_defaults]
         verdict: conforms

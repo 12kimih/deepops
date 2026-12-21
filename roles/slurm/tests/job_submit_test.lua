@@ -1349,6 +1349,60 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     PLUGIN = saved
 end
 
+print("== Y'. one task a node: each partition's own defaults, from Slurm ==")
+-- Cores of one CPU each; one type on two partitions whose defaults differ (10 CPUs and
+-- 52480 MiB a GPU, 16 and 55168). Slurm gives a job with --cpus-per-task unset the
+-- DefCpuPerGPU and DefMemPerCPU of the partition it starts in (job_test.c
+-- _set_gpu_defaults); set at submit, every partition would give the least of them.
+do
+    local saved = PLUGIN
+    local function swap(pattern, line)
+        local n
+        PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
+        assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
+    end
+    swap("local CORE_CPUS%s*=%s*[^\n]*", "local CORE_CPUS = 1")
+    swap("local DEF_CPUS_PER_GPU%s*=%s*{.-\n}", 'local DEF_CPUS_PER_GPU = { ["x8"] = 10, ["x4"] = 16 }')
+    swap("local DEF_MEM_PER_GPU%s*=%s*{.-\n}", 'local DEF_MEM_PER_GPU = { ["x8"] = 52480, ["x4"] = 55168 }')
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
+    swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}", "local GPUS_PER_NODE_BY_PARTITION = { }")
+    with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8", "x4" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = true]])
+    local batch = "#!/bin/sh\n"
+    local function left(name, d)
+        d.script, d.environment = batch, d.environment or {}
+        check(name .. ": accepted", submit(d), slurm.SUCCESS)
+        check(name .. ": both partitions", d.partition, "x8,x4")
+        check(name .. ": CPUs left to the partition", d.cpus_per_task, nil)
+        check(name .. ": memory too", d.min_mem_per_cpu, nil)
+        check(name .. ": srun's left alone", d.environment.SLURM_CPUS_PER_TASK, nil)
+    end
+    left("Y'1 -n 1", {gres = "gpu:h100:1", num_tasks = 1})
+    left("Y'2 --ntasks-per-node=1", {gres = "gpu:h100:4", ntasks_per_node = 1})
+    left("Y'3 two nodes, -n 2", {gres = "gpu:h100:4", num_tasks = 2, min_nodes = 2})
+    left("Y'4 no tasks named", {gres = "gpu:h100:2"})
+    local function pinned(name, d, cpt, mem)
+        d.script, d.environment = batch, d.environment or {}
+        check(name .. ": accepted", submit(d), slurm.SUCCESS)
+        check(name .. ": each task its share of the least", d.cpus_per_task, cpt)
+        check(name .. ": its memory with it", d.min_mem_per_cpu, mem)
+        check(name .. ": srun reads it", d.environment.SLURM_CPUS_PER_TASK, string.format("%d", cpt))
+    end
+    pinned("Y'5 -n 4 on 4 GPUs", {gres = "gpu:h100:4", num_tasks = 4}, 10, 5248)
+    pinned("Y'6 --gpus-per-task=1 -n 2", {tres_per_task = "gres/gpu:h100=1", num_tasks = 2}, 10, 5248)
+    pinned("Y'7 -n 1 with a -c inherited", {gres = "gpu:h100:1", num_tasks = 1,
+                                            environment = {SLURM_CPUS_PER_TASK = "4"}}, 10, 5248)
+    pinned("Y'8 -c given and dropped", {gres = "gpu:h100:2", num_tasks = 1, cpus_per_task = 8,
+                                        tres_per_task = "cpu=8", bitflags = 32768,
+                                        environment = {SLURM_CPUS_PER_TASK = "8"}}, 20, 5248)
+    PLUGIN = saved
+end
+
 print("== Z. refused with the reason where Slurm would refuse without one ==")
 -- Live dry runs on a cluster of this shape (Slurm 26.05.6): a CPU partition, half- and
 -- whole-node H100 partitions and an H200 one on nodes of 2 x 56 cores, two threads each,
