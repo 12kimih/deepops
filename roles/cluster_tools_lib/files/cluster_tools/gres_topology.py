@@ -67,20 +67,18 @@ def gres_conf(slurm_dir, environ=os.environ):
     return os.path.join(os.path.dirname(slurm_conf(slurm_dir, environ)), "gres.conf")
 
 
-# A GPU in slurmd's own account of its GRES (slurmd -G, "Gres Name=gpu Type=a40 Count=1
-# Index=0 ... File=/dev/nvidia0 ..."): the type Slurm gives each device file, whatever
-# gres.conf leaves to AutoDetect (types, files). Type=(null): an untyped GPU.
-SLURMD_GPU = re.compile(r"\bGres Name=gpu Type=(\S+) .*?\bFile=(\S+)")
+def nvml_name(name):
+    """A GPU's name as Slurm's AutoDetect compares it: NVML's, lower case, each space an
+    underscore (gpu_common_underscorify_tolower)."""
+    return str(name).strip().lower().replace(" ", "_")
 
 
-def device_types(text):
-    """{device file: Slurm type} of the GPUs slurmd -G's output TEXT lists, "" for an
-    untyped one."""
-    return {
-        device: "" if kind == "(null)" else kind
-        for kind, named in SLURMD_GPU.findall(text or "")
-        for device in files(named)
-    }
+def autodetect_type(name, types):
+    """The one of TYPES (gres.conf Types) Slurm's AutoDetect gives the GPU NVML names NAME:
+    the longest that is, case aside, part of nvml_name(NAME) (gres_gpu.c
+    _normalize_sys_gres_types), "" where none is: Slurm ignores such a GPU."""
+    found = nvml_name(name)
+    return max((t for t in types if t and t.lower() in found), key=len, default="")
 
 
 def ranges(text):

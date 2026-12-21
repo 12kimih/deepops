@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
-from cluster_tools.gres_topology import node_records  # noqa: E402
+from cluster_tools.gres_topology import autodetect_type, node_records  # noqa: E402
 from cluster_tools.slurm import hostnames  # noqa: E402
 
 
@@ -39,19 +39,18 @@ def slurm_gres_unmatched(text, host, names, name="gpu"):
     """The Type of each of HOST's Name=<name> lines in gres.conf TEXT that is part of none
     of NAMES (the names the node's GPUs report to NVML, nvidia-smi --query-gpu=name), in
     order; [] where AutoDetect is off. Under AutoDetect Slurm keeps a found GPU for a
-    line only when the line's Type, case aside, is part of its name lowercased with each
-    space an underscore (gres_gpu.c _normalize_sys_gres_types,
-    gpu_common_underscorify_tolower); otherwise it ignores the GPUs it found, and a line
-    without File is dropped, so the node has fewer GPUs than slurm.conf gives it."""
+    line only when the line's Type is part of its name as Slurm compares it
+    (cluster_tools gres_topology.autodetect_type); otherwise it ignores the GPUs it found,
+    and a line without File is dropped, so the node has fewer GPUs than slurm.conf gives
+    it."""
     lines, autodetect = node_records(text, host)
     if autodetect == "off":
         return []
-    found = [str(n).strip().lower().replace(" ", "_") for n in names if str(n).strip()]
     out = []
     for line in lines:
         keys = {k.lower(): v for k, v in line.items()}
-        wanted = str(keys.get("type", "")).lower()
-        if keys.get("name") == name and wanted and not any(wanted in n for n in found):
+        wanted = str(keys.get("type", ""))
+        if keys.get("name") == name and wanted and not any(autodetect_type(n, [wanted]) for n in names):
             out.append(keys["type"])
     return out
 

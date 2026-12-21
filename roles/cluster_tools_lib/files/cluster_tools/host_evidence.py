@@ -21,10 +21,11 @@ read them. Node_exporter textfile series, every minute:
       (a subordinate UID's as its person's) and none is ended: the usage reports count
       that use (rules/slurm.yml user_device:outside_gpu_util_ratio:max).
   host_evidence_gpu_type{device,gpu_type}  1
-      Each card's type as Slurm names it: the type slurmd -G gives the card's device
-      minor (CONFIG's gres: the Slurm directory, the node's name and slurmd), AutoDetect's
-      included, "" where it gives none. device is the NVML index's, as above, matched to
-      the minor by the card's PCI bus.
+      Each card's type as Slurm names it, from the gres.conf Slurm reads here (CONFIG's
+      gres: the Slurm directory and the node's name): the Type of the node's line whose
+      File names the card's device minor, else the Type AutoDetect gives the card's NVML
+      name (gres_topology.autodetect_type), "" where neither does. device is the NVML
+      index's, as above, matched to the minor by the card's PCI bus.
   rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
       When such a process was ended (for an hour after).
   host_evidence_gpu_outside_jobs_allowed  1
@@ -321,13 +322,11 @@ def uid_of(status):
 PARTS = {}
 
 
-def answer(argv, what, env=None, merged=False):
-    """ARGV's output (with ENV; MERGED: its standard error too, where a program logs what it
-    is asked for), or None (said on stderr) when it fails or hangs; noted in PARTS as the
-    part WHAT."""
+def answer(argv, what):
+    """ARGV's output, or None (said on stderr) when it fails or hangs; noted in PARTS as
+    the part WHAT."""
     try:
-        streams = {"stdout": proc.PIPE, "stderr": proc.STDOUT} if merged else {"capture_output": True}
-        out = proc.run(argv, timeout=TIMEOUT, text=True, env=env, **streams).stdout
+        out = proc.run(argv, timeout=TIMEOUT, capture_output=True, text=True).stdout
     except (OSError, proc.CalledProcessError, proc.TimeoutExpired) as e:
         print(f"host-evidence: {what}: {e}", file=sys.stderr)
         out = None
@@ -366,25 +365,36 @@ def bus_id(text):
 
 
 def gpu_types(nvidia_smi, proc_root, gres):
-    """{"nvidia<NVML index>": Slurm type} of this host's cards: the type slurmd gives the
-    card's device minor (slurmd -G as GRES's node, {conf_dir, node, slurmd}, with the
-    slurm.conf Slurm reads here), "" where it gives none. Slurm's own naming, so a gres.conf
-    that leaves the types and files to AutoDetect names them too (a reading of gres.conf's
-    File lines left every card untyped there, 2026-12-21). {} where the driver lists no
-    card or GRES is not given."""
+    """{"nvidia<NVML index>": Slurm type} of this host's cards, as Slurm names them from
+    the gres.conf of GRES's node ({conf_dir, node}, the one Slurm reads here): the Type of
+    the line whose File names the card's device minor, else, under AutoDetect, the Type of
+    a line without File that Slurm gives the card's NVML name (gres_topology.autodetect_type),
+    "" where neither does. Slurm's own rule read, not slurmd -G run: that sets up Slurm's
+    cgroups for itself, and fails inside a service. {} where the driver lists no card or
+    GRES is not given."""
     if not gres or not has_cards(proc_root):
         return {}
-    env = {**os.environ, "SLURM_CONF": gres_topology.slurm_conf(gres["conf_dir"])}
-    said = answer([gres.get("slurmd") or "slurmd", "-G", "-N", gres["node"]], "slurmd", env=env, merged=True)
-    typed = gres_topology.device_types(said)
-    out = answer([nvidia_smi, "--query-gpu=index,pci.bus_id", "--format=csv,noheader"], "nvidia-smi")
+    text = read(gres_topology.gres_conf(gres["conf_dir"])) or ""
+    records, autodetect = gres_topology.node_records(text, gres["node"])
+    by_file, detected = {}, []
+    for line in records:
+        keys = {k.lower(): v for k, v in line.items()}
+        if keys.get("name") == "gpu" and keys.get("type"):
+            if keys.get("file"):
+                by_file.update(dict.fromkeys(gres_topology.files(keys["file"]), keys["type"]))
+            elif autodetect != "off":
+                detected.append(keys["type"])
+    out = answer([nvidia_smi, "--query-gpu=index,pci.bus_id,name", "--format=csv,noheader"], "nvidia-smi")
     types = {}
     for card in lines(out):
-        index, _, bus = (part.strip() for part in card.partition(","))
+        index, bus, name = (part.strip() for part in (card.split(",", 2) + ["", ""])[:3])
         info = read(os.path.join(proc_root, "driver/nvidia/gpus", bus_id(bus), "information")) or ""
         minor = re.search(r"(?m)^Device Minor:\s*(\d+)", info)
         if index.isdigit():
-            types[f"nvidia{index}"] = typed.get(f"/dev/nvidia{minor[1]}", "") if minor else ""
+            named = by_file.get(f"/dev/nvidia{minor[1]}") if minor else None
+            types[f"nvidia{index}"] = (
+                named if named is not None else gres_topology.autodetect_type(name, detected)
+            )
     return types
 
 

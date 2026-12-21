@@ -16,9 +16,8 @@ _host_evidence_cfg:
   gpu_outside_mode: >-
     {{ cluster_end_gpu_processes | enforcement_mode('cluster_end_gpu_processes')
        if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
-  # Where this host's GPUs are a Slurm node's: the Slurm directory slurmd -G reads (its
-  # cards' types, host_evidence_gpu_type), found as Slurm's commands find it, and its
-  # node name.
+  # Where this host's GPUs are a Slurm node's: the gres.conf its cards' types are read
+  # from (host_evidence_gpu_type), found as Slurm's commands find it, and its node name.
   gres: "{{ {'conf_dir': slurm_config_dir, 'node': inventory_hostname} if 'slurm-node' in group_names else {} }}"
   # Read where the host is jobs-only (jobs_only, roles/node_user_policy) alone.
   outside_mode: "{{ cluster_end_processes_outside_jobs | enforcement_mode('cluster_end_processes_outside_jobs') }}"

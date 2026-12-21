@@ -99,7 +99,7 @@ class Host:
 
 NVIDIA_SMI = """case "$*" in
   *--query-gpu=uuid,index*) printf 'GPU-aaa, 0\\nGPU-bbb, 1\\n' ;;
-  *--query-gpu=index,pci.bus_id*) printf '0, 00000000:3D:00.0\\n1, 00000000:41:00.0\\n' ;;
+  *--query-gpu=index,pci.bus_id,name*) printf '0, 00000000:3D:00.0, NVIDIA A40\\n1, 00000000:41:00.0, Tesla V100-SXM2-32GB\\n' ;;
   *--query-compute-apps=*) printf 'GPU-aaa, 100, 1024\\nGPU-aaa, 101, 512\\nGPU-bbb, 102, 2048\\nGPU-bbb, 103, [N/A]\\nGPU-bbb, 999, 7\\nGPU-zzz, 100, 1\\n' ;;
 esac
 """
@@ -137,40 +137,39 @@ class Gpu(unittest.TestCase):
         self.assertEqual(listed, {("nvidia0", ME, "python"): 1536 * MIB})
         self.assertEqual(off[he.prom.key("host_evidence_gpu_outside_jobs_allowed")], 1)
 
-    def test_each_card_has_the_type_slurmd_gives_its_minor(self):
+    def test_each_card_has_the_type_slurm_gives_it(self):
         """The driver numbered the files out of order (NVML index 0 is minor 1): the type
-        follows the minor slurmd -G gives it, matched by the card's PCI bus, with a gres.conf
-        that leaves types and files to AutoDetect (no File line to read, 2026-12-21)."""
+        of a card a File line names follows its minor, matched by the card's PCI bus; a card
+        AutoDetect finds has the longest Type that is part of its NVML name as Slurm
+        compares it (no File line to read, 2026-12-21); slurmd is never run."""
         h = Host(self)
         for place, uuid, minor in (("0000:3d:00.0", "GPU-aaa", 1), ("0000:41:00.0", "GPU-bbb", 0)):
             h.card(place, uuid, minor)
         conf = h.d / "slurm"
         conf.mkdir()
         (conf / "slurm.conf").write_text("ClusterName=c\n")
-        (conf / "gres.conf").write_text("AutoDetect=nvml\nNodeName=n1 Name=gpu Count=2\n")
-        asked = h.d / "asked"
-        # slurmd logs what -G finds on its standard error, as itself does.
-        slurmd = h.command(
-            "slurmd",
-            f"""echo "$* $SLURM_CONF" > {asked}
-case "$*" in *"-N n1"*)
-  echo '[t] Gres Name=gpu Type=a40 Count=1 Index=0 ID=7 File=/dev/nvidia0 Cores=0-3 Flags=HAS_FILE' >&2
-  echo '[t] Gres Name=gpu Type=v100 Count=1 Index=1 ID=7 File=/dev/nvidia1 Cores=0-3 Flags=HAS_FILE' >&2 ;;
-*) echo '[t] Gres Name=gpu Type=(null) Count=1 Index=0 ID=7 File=/dev/nvidia0 Flags=HAS_FILE' >&2 ;;
-esac
-""",
+        (conf / "gres.conf").write_text(
+            "AutoDetect=nvml\n"
+            "NodeName=n1 Name=gpu Type=v100 Count=1\n"
+            "NodeName=n1 Name=gpu Type=v100-sxm2 Count=1\n"
+            "NodeName=n1 Name=gpu Type=a40 File=/dev/nvidia1\n"
+            "NodeName=n2 Name=gpu Type=a40 Count=2\n"
+            "NodeName=n4 AutoDetect=off\nNodeName=n4 Name=gpu Type=a40 Count=2\n"
         )
-        gres = {"conf_dir": str(conf), "node": "n1", "slurmd": slurmd}
+        gres = {"conf_dir": str(conf), "node": "n1"}
         cfg = dict(h.cfg(nvidia_smi=h.command("nvidia-smi", NVIDIA_SMI)), gres=gres)
         with mock.patch.dict(os.environ, clear=False) as env:
             env.pop("SLURM_CONF", None)
             values = he.collect(cfg, now=5)
-            self.assertEqual(asked.read_text().split(), ["-G", "-N", "n1", str(conf / "slurm.conf")])
-            untyped = he.gpu_types(cfg["nvidia_smi"], cfg["proc_root"], {**gres, "node": "n3"})
-        types = {dict(labels)["device"]: dict(labels)["gpu_type"]
+            types = lambda node: he.gpu_types(cfg["nvidia_smi"], cfg["proc_root"], {**gres, "node": node})  # noqa: E731
+            self.assertEqual(
+                types("n2"), {"nvidia0": "a40", "nvidia1": ""}, "no Type is part of a V100's name"
+            )
+            self.assertEqual(types("n3"), {"nvidia0": "", "nvidia1": ""}, "a node gres.conf names nowhere")
+            self.assertEqual(types("n4"), {"nvidia0": "", "nvidia1": ""}, "no AutoDetect: File lines alone")
+        found = {dict(labels)["device"]: dict(labels)["gpu_type"]
                  for (name, labels), v in values.items() if name == "host_evidence_gpu_type"}  # fmt: skip
-        self.assertEqual(types, {"nvidia0": "v100", "nvidia1": "a40"})
-        self.assertEqual(untyped, {"nvidia0": "", "nvidia1": ""}, "an untyped GPU, or none named: no type")
+        self.assertEqual(found, {"nvidia0": "a40", "nvidia1": "v100-sxm2"})
         self.assertEqual(he.gpu_types(cfg["nvidia_smi"], cfg["proc_root"], {}), {}, "no Slurm node")
         self.assertEqual(he.bus_id("00000000:3D:00.0"), "0000:3d:00.0")
 
