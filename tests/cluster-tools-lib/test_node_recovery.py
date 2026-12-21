@@ -84,6 +84,15 @@ class Looking(unittest.TestCase):
             nr.look(nodes, kept_since("n1", "n2"), CFG, NOW, probe(), QUIET), {"n1": "due", "n2": "due"}
         )
 
+    def test_a_persons_reason_slurm_added_to_still_holds(self):
+        # slurmctld adds " : Not responding" to a reason already set and records itself
+        # as its setter: the node in its BIOS is still the person's.
+        nodes = [gone("n1", "DRAIN", reason="in BIOS setup : Not responding", by="slurm"),
+                 gone("n2", reason="node-recovery: power cycle: no answer : Not responding", by="slurm")]  # fmt: skip
+        self.assertEqual(
+            nr.look(nodes, kept_since("n1", "n2"), CFG, NOW, probe(), QUIET), {"n1": "person", "n2": "due"}
+        )
+
     def test_a_node_that_answers_is_never_cycled(self):
         self.assertEqual(
             nr.look([gone("n1")], kept_since("n1"), CFG, NOW, probe(alive=True), QUIET), {"n1": "answers"}

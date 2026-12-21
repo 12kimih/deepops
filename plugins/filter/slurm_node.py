@@ -22,7 +22,7 @@ questions those steps ask:
     reason          why it is drained or down, as Slurm records it
     slurmd_started  when the slurmd that last registered started (UNIX time), or None
     ours            (with a reason) the node is in service, or out with exactly that
-                    reason (slurmctld may append " : Not responding"): out for any
+                    reason (vocab.node_reason: slurmctld may add " : Not responding"): out for any
                     other reason, a person took it out and only they return it
 
 slurm_job_states: the job states that hold a node, for `squeue -t`:
@@ -65,7 +65,7 @@ def slurm_node(text, reason=None):
         "slurmd_started": slurm.num(node.get("slurmd_start_time")),
     }
     if reason is not None:
-        found["ours"] = not (drain or down) or said == reason or said.startswith(f"{reason} : ")
+        found["ours"] = not (drain or down) or vocab.node_reason(said) == reason
     return found
 
 

@@ -63,6 +63,7 @@ def out_kind(state, reason):
         return None
     if flags & PLANNED:
         return "planned"
+    reason = vocab.node_reason(reason)
     if reason.startswith("gpu-diag: "):
         return "diag"
     return "down" if down else "fault" if FAULT.match(reason) else "hand"

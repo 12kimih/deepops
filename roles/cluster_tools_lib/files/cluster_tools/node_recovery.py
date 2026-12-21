@@ -11,7 +11,9 @@ cheaper first:
   2. it is not one a plan or a person holds: no maintenance reservation, no reboot Slurm
      issued or was asked for, no power saving state, and no reason but Slurm's own (set
      by SlurmUser: "Not responding", "reboot timed out") or this tool's: a person or a
-     health check that drained or downed a node may be at its console or in its BIOS;
+     health check that drained or downed a node may be at its console or in its BIOS.
+     A reason slurmctld added a message to ("in BIOS : Not responding") is never Slurm's
+     own: it records itself as the setter of the whole (vocab.node_reason);
   3. its last cycle is cooldown_seconds ago or more (a node booting is left to boot);
   4. its operating system answers neither a ping nor a TCP connection to its SSH port,
      at the address Slurm reaches it by: a node that answers either is never cycled
@@ -145,12 +147,14 @@ def held(node, slurm_user):
     """What holds NODE from a cycle: "planned" (a reservation, a reboot, power saving),
     "person" (a reason someone other than Slurm and this tool set), "capped" (this tool
     left it for a person), or ""."""
-    reason = node.get("reason") or ""
+    said = node.get("reason") or ""
+    reason = vocab.node_reason(said)
     if vocab.node_flags(node.get("state")) & PLANNED:
         return "planned"
     if reason.startswith(CAPPED):
         return "capped"
-    if reason and not reason.startswith(REASON) and node.get("reason_set_by_user") != slurm_user:
+    slurms = node.get("reason_set_by_user") == slurm_user and not vocab.node_reason_joined(said)
+    if reason and not reason.startswith(REASON) and not slurms:
         return "person"
     return ""
 

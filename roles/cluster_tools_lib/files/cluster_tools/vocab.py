@@ -102,6 +102,23 @@ def node_drain(state):
     return bool({"DRAIN", "DRAINING", "DRAINED"} & set(_flags(state)))
 
 
+# How slurmctld adds a message to a node's reason already set (node_mgr.c set_node_reason,
+# "Not responding" from its pings): it also records SlurmUser as the reason's setter.
+REASON_JOIN = " : "
+
+
+def node_reason(reason):
+    """A node's REASON as first set, without the messages slurmctld added to it later:
+    whoever set that part decided the node is out."""
+    return (reason or "").split(REASON_JOIN, 1)[0]
+
+
+def node_reason_joined(reason):
+    """Whether slurmctld added a message to REASON: its recorded setter is then SlurmUser
+    whoever set the reason first."""
+    return REASON_JOIN in (reason or "")
+
+
 def node_state(state):
     """The full state, lower case and joined as scontrol prints it: mixed+drain."""
     return "+".join(f.lower() for f in _flags(state))
