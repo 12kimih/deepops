@@ -572,14 +572,20 @@ class ServicesAndPaths(unittest.TestCase):
             self.assertEqual(first, {"dashboard": True, "dashboard_login": [], "bot": False,
                               "job_notices": True, "notify": "slack", "shared_space": False, "slack": True, "folders_weighed": False},
                              "the defaults: monitoring with no address for people, job notices, told by Slack DM")  # fmt: skip
-            # Every dashboard the roles ship, each by the uid and title its file holds, in its folder.
+            # Every dashboard of Grafana and of the components the cluster runs, each by the
+            # uid and title its file holds, in its folder: none of a component it does not run.
             self.assertIn({"uid": "gpu-nodes", "title": "GPU node", "folder": "Nodes"}, boards)
+            sets = sf.settings(config)["grafana_dashboard_sets"]
+            on = sf.components_on(config, sf.settings(config))
+            self.assertNotIn("fs_usage", on)
             self.assertEqual(
                 len(boards),
-                sum(
-                    len(f) for s in sf.settings(config)["grafana_dashboard_sets"].values() for f in s.values()
-                ),
+                sum(len(f) for n, s in sets.items() if n == "grafana" or n in on for f in s.values()),
             )
+            self.assertNotIn("shared-filesystems", [b["uid"] for b in boards])
+            (config / "group_vars" / "slurm-cluster.yml").write_text("slurm_enable_fs_usage: true\n")
+            measured = [b["uid"] for b in sf.facts(config)["services"]["dashboards"]]
+            self.assertIn("shared-filesystems", measured, "a cluster measuring its network filesystems")
             (config / "group_vars" / "slurm-cluster.yml").write_text(
                 "slurm_enable_web_gateway: true\nslurm_enable_cluster_bot: true\nslurm_enable_job_notices: false\n"
                 "web_gateway_server_name: grafana.example.org\n"

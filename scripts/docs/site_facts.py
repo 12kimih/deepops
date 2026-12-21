@@ -1179,12 +1179,15 @@ def host_quotas(config):
     return out
 
 
-def dashboards(settings_):
-    """[{uid, title, folder}] of every dashboard deepops ships (grafana_dashboard_sets), in
-    its form on the cluster (grafana_dashboard_forms), by folder in
-    grafana_dashboard_folders' order, each folder's in the sets' order."""
+def dashboards(settings_, on):
+    """[{uid, title, folder}] of every dashboard the cluster has (grafana_dashboard_sets:
+    Grafana's own and those of each component in ON, the set's name), in its form on the
+    cluster (grafana_dashboard_forms), by folder in grafana_dashboard_folders' order, each
+    folder's in the sets' order."""
     folders = settings_.get("grafana_dashboard_folders") or {}
-    sets = (settings_.get("grafana_dashboard_sets") or {}).values()
+    own = settings_.get("grafana_dashboard_set_own", "grafana")
+    every = settings_.get("grafana_dashboard_sets") or {}
+    sets = [by_folder for name, by_folder in every.items() if name == own or name in on]
     forms = settings_.get("grafana_dashboard_forms") or {}
     out = []
     for folder, title in folders.items():
@@ -1260,7 +1263,7 @@ def services(config, settings_, on):
         # weighs people's folders (disk_quota_scan).
         "folders_weighed": bool(settings_.get("disk_quota_scan"))
         or any(host_settings(config, host).get("disk_quota_scan") for host in _hosts(config)),
-        "dashboards": dashboards(settings_) if dashboard else [],
+        "dashboards": dashboards(settings_, on) if dashboard else [],
     }
 
 

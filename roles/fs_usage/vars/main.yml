@@ -8,6 +8,13 @@ _fs_usage_units: [fs-usage.service]
 # Rocky Linux's bpftrace runs the program (AppStream). It is not an item of the record:
 # another tool may use it, and the role never removes a package it did not bring alone.
 _fs_usage_package: bpftrace
+# Its dashboards (grafana_dashboard_sets), installed where Grafana runs.
+fs_usage_dashboard_set: fs_usage
+_fs_usage_set: >-
+  {{ grafana_dashboard_sets
+     | grafana_dashboard_set(fs_usage_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir,
+                             grafana_dashboard_forms) }}
+_fs_usage_dashboards_here: "{{ deepops_components.grafana | default('absent') == 'present' }}"
 # What this component installs, for its record (roles/component_record).
 fs_usage_items: >-
   {{ ['unit:fs-usage.service']
@@ -15,7 +22,10 @@ fs_usage_items: >-
      + ['file:' ~ _fs_usage_command, 'file:' ~ _fs_usage_config, 'file:' ~ _fs_usage_program,
         'dir:' ~ (_fs_usage_program | dirname), 'file:' ~ _fs_usage_textfile,
         'file:' ~ _fs_usage_state_file, 'dir:' ~ (_fs_usage_state_file | dirname),
-        'file:' ~ cluster_tools_lib_config_records ~ '/fs_usage.json'] }}
+        'file:' ~ cluster_tools_lib_config_records ~ '/fs_usage.json']
+     + ((_fs_usage_set.files | map(attribute='dest') | map('regex_replace', '^', 'file:') | list
+         + _fs_usage_set.dirs | map('regex_replace', '^', 'dir:') | list)
+        if _fs_usage_dashboards_here | bool else []) }}
 _fs_usage_cfg:
   bpftrace: /usr/bin/bpftrace
   program: "{{ _fs_usage_program }}"

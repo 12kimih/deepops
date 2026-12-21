@@ -111,9 +111,9 @@ dashboard best practices):
 | Nodes | Node details | `node-exporter-hosts` | Every host in depth. Upstream "Node Exporter Full" (grafana.com dashboard 1860); panels for collectors or sensors a host lacks stay empty. | `grafana` |
 | Slurm | Slurm scheduler | `slurm-scheduler` | Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics). | `slurm_metrics` |
 | Slurm | GPU allocation | `slurm-gpu-allocation` | Who holds which GPU: Slurm allocation (roles/slurm_metrics) against usable capacity, joined with DCGM utilisation; each job's GPU use, with User and Job to pick your own. | `slurm_metrics` |
-| Storage | Shared filesystems | `shared-filesystems` | What each job, person, account and node asks of the network and parallel filesystems, by operation, how long the operations take, and who was the largest while the filesystem kept its clients waiting. | `grafana` |
 | Storage | NFS and disks | `storage-io` | Who drives the NFS exports and the disks behind them, by node, job, login and person. | `grafana` |
 | Storage | Storage by person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage storage and usage io print, over time. | `grafana` |
+| Storage | Shared filesystems | `shared-filesystems` | What each job, person, account and node asks of the network and parallel filesystems, by operation, how long the operations take, and who was the largest while the filesystem kept its clients waiting. | `fs_usage` |
 <!-- END GENERATED: dashboards -->
 
 The dashboards deepops builds are Python (`scripts/dashboards/`, shared building blocks in

@@ -90,6 +90,15 @@
                           or _fs_usage_config_file is changed) else 'started' }}
     daemon_reload: true
 
+- name: Install the dashboards where Grafana runs
+  ansible.builtin.include_role:
+    name: grafana
+    tasks_from: dashboards
+    public: true
+  vars:
+    grafana_dashboard_set: "{{ fs_usage_dashboard_set }}"
+  when: _fs_usage_dashboards_here | bool
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

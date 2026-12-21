@@ -140,11 +140,15 @@ grafana_dashboard_folders:
 # read it too.
 grafana_dashboard_sets:
   # roles/grafana; storage-io reads io_usage's and io_fairness' metrics, storage-person
-  # disk_quota's and io_usage's, through usage io's queries (cluster_tools.io_load);
-  # shared-filesystems fs_usage's and io_usage's (rules fs-usage.yml)
+  # disk_quota's and io_usage's, through usage io's queries (cluster_tools.io_load)
   grafana:
     nodes: [gpu-nodes.json, node-exporter-hosts.json]
-    storage: [shared-filesystems.json, storage-io.json, storage-person.json]
+    storage: [storage-io.json, storage-person.json]
+  # roles/fs_usage, where Grafana runs on a cluster that measures its network
+  # filesystems: shared-filesystems reads fs_usage's metrics (rules fs-usage.yml), so a
+  # cluster without the component has no empty dashboard
+  fs_usage:
+    storage: [shared-filesystems.json]
   # roles/slurm_metrics, on a cluster that runs Slurm; slurm-scheduler reads slurmctld's
   # own metrics (prometheus_slurmctld_metrics)
   slurm_metrics:
