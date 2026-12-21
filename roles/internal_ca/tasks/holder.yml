@@ -1,0 +1,38 @@
+---
+# The host of internal_ca_candidates that holds the CA internal_ca_name: the one whose CA
+# directory has its key, else the first. A CA stays where it was made when its
+# candidates' order changes (a failover order moved): a CA made anew elsewhere would sign
+# every certificate again, and hosts trusting the old one and the new one refuse each
+# other until the last has both. Sets internal_ca_holder.
+- name: Look for the CA on each host that may hold it
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: "{{ internal_ca_candidates }}"
+    peer_read_argv: [sh, -c, '[ ! -f "$1" ] || echo held', holder, "{{ internal_ca_dir }}/ca.key"]
+    peer_read_what: the CA {{ internal_ca_name }}
+
+- name: Note the hosts that hold the CA
+  ansible.builtin.set_fact:
+    _internal_ca_held: >-
+      {{ internal_ca_candidates | select('in', peer_read_output | dict2items | selectattr('value', 'search', 'held')
+         | map(attribute='key') | list) | list }}
+
+- name: Note the host that holds the CA, or the first for a new one
+  ansible.builtin.set_fact:
+    internal_ca_holder: "{{ (_internal_ca_held + internal_ca_candidates) | first | default('') }}"
+
+# One that holds it may be the one not read: never a second CA for want of an answer.
+- name: Refuse to choose without every host that may hold it read
+  ansible.builtin.assert:
+    that:
+      - _internal_ca_held | length > 0 or peer_read_unread | length == 0
+      - _internal_ca_held | length < 2
+    fail_msg: >-
+      {% if _internal_ca_held | length > 1 %}The CA {{ internal_ca_name }} is on
+      {{ _internal_ca_held | join(', ') }}: one CA is on one host. Keep the one whose
+      certificates the hosts use and remove the others' {{ internal_ca_dir }}.{% else %}The CA
+      {{ internal_ca_name }} is on none of the hosts read, and {{ peer_read_unread | join(', ') }}
+      could not be read: it may be there. Run again with them reachable; a new CA would sign
+      every certificate again.{% endif %}
+    quiet: true

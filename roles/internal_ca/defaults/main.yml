@@ -22,6 +22,13 @@
 #       internal_ca_host: "{{ ldap_server_host }}"
 #       internal_ca_trust_path: /etc/ldap/deepops-ca.crt
 #
+#   - ansible.builtin.include_role:       # which of several hosts holds the CA
+#       name: internal_ca
+#       tasks_from: holder
+#     vars:
+#       internal_ca_name: galera-db
+#       internal_ca_candidates: "{{ galera_hosts }}"   # -> internal_ca_holder
+#
 # The CA is made on first use and lasts internal_ca_days; a certificate is renewed when
 # it would expire within internal_ca_renew_days, or when its names or its CA changed.
 # internal_ca_cert_result and internal_ca_trust_result say whether the file changed
@@ -37,6 +44,8 @@
 # deploy restarts the service on the new file, which a timer could not do unplanned.
 internal_ca_name: ""
 internal_ca_host: ""
+# The hosts any of which may hold the CA (tasks_from holder): the one that does, else the first.
+internal_ca_candidates: []
 internal_ca_dir: "/etc/deepops/ca/{{ internal_ca_name }}"
 internal_ca_subject: "DeepOps {{ internal_ca_name }} CA"
 internal_ca_days: 7300

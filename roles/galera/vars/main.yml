@@ -9,8 +9,11 @@ _galera_packages:
   RedHat: [galera, mariadb-backup, socat]
 _galera_datadir: /var/lib/mysql
 _galera_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
-_galera_peers: "{{ galera_hosts | map('extract', hostvars, 'ansible_host') | list }}"
-_galera_ca_host: "{{ galera_hosts | first | default('') }}"
+# In name order: the set of peers, whatever order galera_hosts takes (a failover order
+# that moved changes no host's settings).
+_galera_peers: "{{ galera_hosts | sort | map('extract', hostvars, 'ansible_host') | list }}"
+# The CA stays on the host that holds it (internal_ca holder), the first only for a new one.
+_galera_ca_host: "{{ internal_ca_holder | default(galera_hosts | first | default('')) }}"
 _galera_ca_name: "galera-{{ galera_name }}"
 _galera_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-galera.conf
 # What the role installs, for the record of the role that includes it.

@@ -122,6 +122,28 @@ class Settings(unittest.TestCase):
         for option in ("socket.ssl_cert=", "socket.ssl_key=", "socket.ssl_ca=", "pc.recovery=TRUE"):
             self.assertIn(option, text)
 
+    def test_no_host_s_settings_follow_the_order_of_the_hosts(self):
+        """A failover order that moved (galera_hosts is slurm_db_hosts, in that order)
+        changes no host's settings nor the CA: a change would restart every server, and a
+        CA made anew elsewhere would sign every certificate again, the hosts trusting the
+        old and the new refusing each other (2026-12-21)."""
+        base = {
+            **role_variables("galera"),
+            "hostvars": {h: {"ansible_host": f"10.0.0.{h[1]}"} for h in HOSTS},
+        }
+        peers = [
+            render("{{ _galera_peers }}", {**base, "galera_hosts": order}) for order in (HOSTS, HOSTS[::-1])
+        ]
+        self.assertEqual(peers[0], peers[1])
+        self.assertEqual(peers[0], ["10.0.0.1", "10.0.0.2", "10.0.0.3"])
+        names = [t.get("name") for t in load(TASKS)]
+        holder = task("Find the host that holds the cluster's CA")
+        self.assertEqual(holder["include_role"], {"name": "internal_ca", "tasks_from": "holder"})
+        self.assertLess(names.index(holder["name"]), names.index("Issue the host's certificate"))
+        self.assertEqual(
+            render("{{ _galera_ca_host }}", {**base, "galera_hosts": HOSTS, "internal_ca_holder": "h3"}), "h3"
+        )
+
     def test_hosts_restart_one_at_a_time(self):
         self.assertEqual(task("Join the cluster or take its new settings one host at a time")["throttle"], 1)
 

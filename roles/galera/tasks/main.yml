@@ -24,6 +24,14 @@
     group: mysql
     mode: "0750"
 
+- name: Find the host that holds the cluster's CA
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: holder
+  vars:
+    internal_ca_name: "{{ _galera_ca_name }}"
+    internal_ca_candidates: "{{ galera_hosts }}"
+
 # Each host proves itself to the others (clientAuth) as it serves them (serverAuth).
 - name: Issue the host's certificate
   ansible.builtin.include_role:
