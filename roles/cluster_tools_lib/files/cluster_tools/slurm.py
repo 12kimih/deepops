@@ -389,18 +389,19 @@ def hostnames(nodelist):
 _NUMBERED = re.compile(r"(.*?)(\d+)(\D*)")
 
 
-def hostlist(names):
+def hostlist(names, key=str):
     """NAMES as one short host list, the inverse of hostnames(): ['gpu1', 'gpu2', 'gpu3',
     'gpu5', 'master'] -> 'gpu[1-3,5],master'. Names that differ only in their last number
     share a bracket, zero padding kept (n08, n09, n10 -> n[08-10]); the rest are listed as
-    they are. Sorted, each name once."""
+    they are. Sorted by KEY (a message's: site.host_key), a bracket by its first host, each
+    name once."""
     numbered, out = {}, []
     for name in set(names):
         m = _NUMBERED.fullmatch(name)
         if m:
             numbered.setdefault((m.group(1), m.group(3)), set()).add(m.group(2))
         else:
-            out.append(name)
+            out.append((key(name), name))
     for (prefix, suffix), digits in numbered.items():
         # The padded width, if any is padded; the numbers that fit it go in its bracket.
         width = max((len(d) for d in digits if d.startswith("0") and len(d) > 1), default=0)
@@ -417,11 +418,12 @@ def hostlist(names):
                 else:
                     ranges.append([n, n])
             if len(numbers) == 1:
-                out.append(f"{prefix}{numbers[0]:0{w}d}{suffix}")
+                shown = f"{prefix}{numbers[0]:0{w}d}{suffix}"
             else:
                 spec = ",".join(f"{a:0{w}d}" + (f"-{b:0{w}d}" if b > a else "") for a, b in ranges)
-                out.append(f"{prefix}[{spec}]{suffix}")
-    return ",".join(sorted(out))
+                shown = f"{prefix}[{spec}]{suffix}"
+            out.append((key(f"{prefix}{numbers[0]:0{w}d}{suffix}"), shown))
+    return ",".join(shown for _, shown in sorted(out))
 
 
 # --- Jobs ---------------------------------------------------------------------------

@@ -65,6 +65,7 @@ from cluster_tools import (
     disk_report,
     io_report,
     rules,
+    site_usage,
     usage_report,
 )  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.render import span, width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -96,9 +97,11 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # HOURS, (start, end) -> collect_hours rows of that window (usage_report), or None
 # without Prometheus: the GPU status messages' top list is drawn from it; a site's
 # (cluster_status_sources), every source's rows, each with its source. PARENT, a reply's
-# message; SOURCES, a site's source names, whose pages its GPU messages' threads hold.
+# message; SOURCES, a site's source names, whose pages its GPU messages' threads hold;
+# DISKS, a time -> (card, thread) of a site's storage message as of then
+# (site_usage.disk_message), or None without every source.
 Context = namedtuple(
-    "Context", "hidden thread hours shared parent sources", defaults=((), (), None, (), None, ())
+    "Context", "hidden thread hours shared parent sources disks", defaults=((), (), None, (), None, (), None)
 )
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
@@ -776,6 +779,27 @@ def _source_hours(m, ctx):
     return m if rows is None else _with_parts(m, [r for r in rows if r.get("source") == name])
 
 
+def _site_disks(m, ctx):
+    """A site's earlier storage message (cluster_status_sources), and the table in its
+    thread, as today's code draws them (site_usage.disk_message: each server's main mounts
+    with their largest users, the servers in the sources' order), from what Prometheus
+    held when it was posted."""
+    if ctx.disks is None:
+        return m
+    top = ctx.parent or m
+    head = next((b for b in top.get("blocks") or [] if b.get("type") == "header"), None)
+    if not head or DISK_TITLE not in head["text"]["text"] or not top.get("ts"):
+        return m
+    if ctx.parent and not any(_part_name(b) == site_usage.MOUNTS_TITLE for b in m["blocks"]):
+        return m
+    drawn = ctx.disks(float(top["ts"]))
+    if drawn is None:
+        return m
+    (_, card), thread = drawn
+    blocks = card if not ctx.parent else thread[0][1] if thread else m["blocks"]
+    return m if shows_alike(blocks, m["blocks"]) else {**m, "blocks": blocks}
+
+
 def _with_parts(m, rows):
     """M with its hours parts (cards.TOP_TITLE, usage_report.KINDS_TITLE, an earlier list)
     drawn again from ROWS after its facts, as today's code draws them."""
@@ -1138,6 +1162,7 @@ RULES = (
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
     Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),
     Rule("a source's GPU-hours from Prometheus", "2026-12-22", _source_hours, contextual=True),
+    Rule("a site's disks from Prometheus", "2026-12-22", _site_disks, contextual=True),
     Rule("shared places by their path", "2026-12-03", _shared_by_path, contextual=True),
     # Last: whatever the rules above added or took, a divider only between two parts.
     Rule("dividers only between parts", "2026-12-09", _dividers),
@@ -1256,9 +1281,23 @@ def context(log, rules_path=None, now=None):
             log(f"the GPU-hours of {dates.minute(start)} are not known ({rules.reason(e)})")
         return None
 
+    @functools.lru_cache(maxsize=None)  # a message and its thread's table: one time
+    def disks(at):
+        missing = []
+        try:
+            found = site_usage.collect_disks(report["sources"], report["disk_mounts"], missing, at)
+            people = site_usage.collect_people(report["sources"], set(report["people"]), missing, at)
+        except Exception as e:  # noqa: BLE001 - that message stays; say why
+            missing.append(rules.reason(e))
+            found = people = None
+        if missing or not found:
+            log(f"the disks of {dates.minute(at)} are not all known ({'; '.join(missing) or 'no figures'})")
+            return None
+        return site_usage.disk_message(at, found, people)
+
     known = report is not None or (prom is not None and threshold is not None)
     return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])),
-                   hours=hours if known else None, sources=sources,
+                   hours=hours if known else None, sources=sources, disks=disks if sources else None,
                    shared=tuple(disk_report.where(*k) for k in (data or {}).get("shared", [])))  # fmt: skip
 
 

@@ -266,12 +266,23 @@ def top():
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else TOP
 
 
+def top_detail():
+    """Whether a GPU message's top list says each person's hours by GPU type and QoS (the
+    site's cluster.json status_top_detail, roles/cluster_info_defaults
+    cluster_status_top_detail)."""
+    return site.info().get("status_top_detail") is True
+
+
 def ranked(rows, n=None):
-    """The first N (default top()) of ROWS [(name, figure)], already in order, as bullets
-    "- name: figure", the name as text (a record names people, never mentions them:
-    decision 12); "" for none. Every status message's top list is this one, under
-    TOP_TITLE."""
-    return "\n".join(f"- {escape(name)}: {figure}" for name, figure in list(rows)[: n or top()])
+    """The first N (default top()) of ROWS [(name, figure)] or [(name, figure, parts)],
+    already in order, as bullets "- name: figure", the name as text (a record names people,
+    never mentions them: decision 12), and each of its parts [(what, figure)] a level
+    under it; "" for none. Every status message's top list is this one, under TOP_TITLE."""
+    lines = []
+    for name, figure, *parts in list(rows)[: n or top()]:
+        lines.append(f"- {escape(name)}: {figure}")
+        lines += [f"  - {escape(what)}: {part}" for what, part in (parts[0] if parts else ())]
+    return "\n".join(lines)
 
 
 def note(text):

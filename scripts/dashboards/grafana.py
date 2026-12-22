@@ -236,8 +236,41 @@ def stat(
     )
 
 
+# The labels that name a host: what is listed by one is in the site's order, not by name.
+HOST_LABELS = ("host", "node", "hostname")
+
+
+def host_order(label):
+    """Each host's place in the site's order (roles/prometheus deepops_host_order, one from
+    every Prometheus), the host as LABEL: its value, and its label place."""
+    return f'max by ({label}, place) (label_replace(deepops_host_order, "{label}", "$1", "for_host", "(.+)"))'
+
+
+def by_place(expr, label):
+    """EXPR with each host's place as the label place, for a table to sort by; a host the
+    order does not name has none, and comes first."""
+    order = host_order(label)
+    return f"(({expr}) * on ({label}) group_left (place) ({order} > bool 0)) or (({expr}) unless on ({label}) {order})"
+
+
+def _sorted_by(field):
+    """The transformations that sort a table by FIELD: a host's by its place (by_place)."""
+    fields = ["place"] if field in HOST_LABELS else [field]
+    return [{"id": "sortBy", "options": {"sort": [{"field": f}]}} for f in fields]
+
+
+def host_variable(name, expr, label, *, label_text=None):
+    """A variable of the hosts EXPR's LABEL names, in the site's order."""
+    hosts, order = f"max by ({label}) ({expr}) * 0", host_order(label)
+    ordered = f"({hosts} + on ({label}) max by ({label}) ({order})) or ({hosts} + 1e6)"
+    return query_variable(name, f"query_result(sort({ordered}))", f'/{label}="([^"]+)"/', label=label_text)
+
+
 def bars(title, expr, by, *, unit="percentunit", w=12, h=8, description="", max=1, decimals=0, no_value=None):
-    """One vertical bar per value of label `by`, sorted by it (an instant table query)."""
+    """One vertical bar per value of label `by`, sorted by it, hosts in the site's order (an
+    instant table query)."""
+    if by in HOST_LABELS:
+        expr = by_place(expr, by)
     defaults = {
         "unit": unit,
         "min": 0,
@@ -267,7 +300,7 @@ def bars(title, expr, by, *, unit="percentunit", w=12, h=8, description="", max=
         description=description,
         defaults=defaults,
         options=options,
-        transformations=[{"id": "sortBy", "options": {"sort": [{"field": by}]}}],
+        transformations=_sorted_by(by),
     )
 
 
@@ -329,8 +362,11 @@ def table(
         },
         {"id": "filterFieldsByName", "options": {"include": {"names": columns}}},
     ]
-    if sort:
-        transformations.append({"id": "sortBy", "options": {"sort": [{"field": sort}]}})
+    if sort in HOST_LABELS:  # by a field the table does not show, so before it goes
+        expr = by_place(expr, sort)
+        transformations = [*_sorted_by(sort), *transformations]
+    elif sort:
+        transformations += _sorted_by(sort)
     return _panel(
         "table",
         title,

@@ -912,7 +912,14 @@ source's figures in the thread; a share counts its jobs alone; the
 daily storage message carries the used and total space of each kind of disk (SSD or HDD,
 by the disk's rotational flag) over every own server's filesystems whose mount point
 `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once, with a
-table of every server's every mount in the thread. A source that does not answer is
+table of every server's every mount in the thread. For the mounts a source names
+(`mounts`: its system disk, its main data disk) the message itself shows each server's
+largest users, and `cluster_status_top_detail: true` puts each person's GPU-hours by GPU
+type and QoS under their total in the GPU messages. The servers stand in the list's order
+everywhere: build it with `failover_order`. Where several hosts share one database
+([multi-cluster.md](../deepops/multi-cluster.md)) each runs the report and the one holding
+the one-host services posts (`slurm_usage_report_posts_with`), so the messages go on when
+it is gone. A source that does not answer is
 named in the message and stops no other. The status channel then shows only these site
 messages; restyle leaves their lists as the report drew them, and `--at` draws no earlier
 day again.

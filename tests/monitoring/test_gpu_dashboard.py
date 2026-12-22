@@ -100,11 +100,10 @@ class GpuDashboardTests(unittest.TestCase):
                     if name == "node_instance":
                         labels = f'instance="{node}",nodename="{nodename}"{node_labels}'
                         sample_value = 1
+                    elif name == "hostname":  # its value the host's place, which sorts the list
+                        labels, sample_value = f'hostname="{hostname}"', 2
                     else:
-                        labels = f'instance="{gpu}"{gpu_labels}'
-                        sample_value = 100
-                        if name == "hostname":
-                            labels += f',hostname="{hostname}"'
+                        labels, sample_value = f'instance="{gpu}"{gpu_labels}', 100
                     rendered = "{" + labels + "}"
                     match = re.search(variable["regex"].strip("/"), rendered)
                     self.assertIsNotNone(match, (name, rendered))
@@ -183,12 +182,15 @@ class GpuDashboardTests(unittest.TestCase):
                         "values": "1 1",
                     },
                     {"series": 'node_load1{instance="192.0.2.99:9100"}', "values": "9 9"},
+                    # The site's order, not the alphabet's (roles/prometheus).
+                    {"series": 'deepops_host_order{for_host="other-worker",place="001"}', "values": "1 1"},
+                    {"series": f'deepops_host_order{{for_host="{hostname}",place="002"}}', "values": "2 2"},
                 ]
                 # The hostname dropdown lists all GPU nodes, not just the selection.
                 expected[0]["exp_samples"].append(
                     {
-                        "labels": '{__name__="dashboard_hostname",hostname="other-worker",instance="192.0.2.99:9400",kubernetes_node="other-worker"}',
-                        "value": 900,
+                        "labels": '{__name__="dashboard_hostname",hostname="other-worker"}',
+                        "value": 1,
                     }
                 )
                 rules_path = Path(temp) / "rules.yml"

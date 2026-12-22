@@ -33,7 +33,7 @@
         "label": "server",
         "type": "query",
         "datasource": "$datasource",
-        "query": "query_result(label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node!=\"\"}, \"hostname\", \"$1\", \"kubernetes_node\", \"(.+)\") or label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node=\"\",host!=\"\"}, \"hostname\", \"$1\", \"host\", \"(.+)\"))",
+        "query": "query_result(sort((max by (hostname) (label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node!=\"\"}, \"hostname\", \"$1\", \"kubernetes_node\", \"(.+)\") or label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node=\"\",host!=\"\"}, \"hostname\", \"$1\", \"host\", \"(.+)\")) * 0 + on (hostname) max by (hostname) (max by (hostname, place) (label_replace(deepops_host_order, \"hostname\", \"$1\", \"for_host\", \"(.+)\")))) or (max by (hostname) (label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node!=\"\"}, \"hostname\", \"$1\", \"kubernetes_node\", \"(.+)\") or label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node=\"\",host!=\"\"}, \"hostname\", \"$1\", \"host\", \"(.+)\")) * 0 + 1e6)))",
         "regex": "/hostname=\"([^\"]+)\"/",
         "refresh": 1,
         "hide": 0,

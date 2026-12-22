@@ -135,7 +135,7 @@ class Disks(unittest.TestCase):
         self.assertEqual(len(disks), 6, "two own sources, three devices each; the share is not read")
         s1 = sorted((d["mount"], d["kind"], d["used"]) for d in disks if d["source"] == "s1")
         self.assertEqual(s1, [("/", "SSD", 5.0), ("/media/hdd", "HDD", 40.0), ("/media/ssd", "SSD", 60.0)])
-        card, thread = site_usage.disk_message(1_800_000_000, disks, "응답 없음: s3.")
+        card, thread = site_usage.disk_message(1_800_000_000, disks, {}, "응답 없음: s3.")
         facts = rich.read(card[1])
         self.assertIn("130B / 220B (59%)", facts, "SSD: both servers' / and /media/ssd")
         self.assertIn("80B / 100B (80%)", facts)
@@ -143,6 +143,66 @@ class Disks(unittest.TestCase):
         table = rich.read(thread[0][1]).splitlines()
         self.assertEqual(len([r for r in table if r.startswith("s1 ")]), 3, "a row a mount")
         self.assertEqual(len([r for r in table if r.startswith(("s1 ", "s2 "))]), 6)
+
+
+class MainMounts(unittest.TestCase):
+    """Each server's system disk and main data disk with their largest users, the servers
+    in the sources' order (the site's failover order), never by name."""
+
+    def test_each_servers_people_by_mount_in_the_sources_order(self):
+        def used(user, filesystem, n):
+            return series(n, user=user, filesystem=filesystem)
+
+        sources = site_usage.load(
+            [
+                {"name": n, "url": f"http://{n}:9090", "mounts": ["/", "/media/ssd"]}
+                for n in ("zeta", "alpha")
+            ],
+            "c.json",
+        )
+        answers = {"disk_quota_used_bytes": [used("ann", "/", 30), used("bob", "/", 70), used("root", "/", 99),
+                                             used("ann", "/media/ssd", 10), used("cat", "/media/hdd", 5)]}  # fmt: skip
+        proms = {"http://zeta:9090": Prom(answers), "http://alpha:9090": Prom({})}
+        with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
+            people = site_usage.collect_people(sources, {"ann", "bob", "cat"}, [])
+        self.assertEqual(people[("zeta", "/")], [("bob", 70.0), ("ann", 30.0)], "the roster's, not root")
+        self.assertEqual(people[("zeta", "/media/ssd")], [("ann", 10.0)])
+        disks = [{"source": s, "mount": m, "kind": "SSD", "size": 200, "used": 100}
+                 for s in ("zeta", "alpha") for m in ("/", "/media/ssd")]  # fmt: skip
+        (_, blocks), thread = site_usage.disk_message(1_800_000_000, disks, people)
+        said = rich.read(blocks)
+        self.assertLess(said.index("zeta"), said.index("alpha"), "the sources' order")
+        self.assertIn("100B / 200B (50%)", said)
+        rows = [line.split() for line in said.splitlines()]
+        self.assertIn(["bob", "70B", "ann", "10B"], rows, "the mounts side by side")
+        self.assertIn(["ann", "30B"], rows)
+        table = rich.read(thread[0][1])
+        self.assertLess(table.index("zeta"), table.index("alpha"))
+
+    def test_a_mount_is_a_path(self):
+        with self.assertRaises(ConfigError):
+            site_usage.load([{"name": "a", "url": "u", "mounts": ["ssd"]}], "c.json")
+
+
+class TopDetail(unittest.TestCase):
+    ROWS = [
+        {"user": "ann", "gpu_type": "a40", "qos": "low", "held": 30.0, "idle": 3.0},
+        {"user": "ann", "gpu_type": "a10", "qos": "high", "held": 70.0, "idle": 0.0},
+        {"user": "ann", "gpu_type": "a10", "qos": "low", "held": 0.01, "idle": 0.0},
+        {"user": "bob", "gpu_type": "a40", "qos": "low", "held": 5.0, "idle": 5.0},
+    ]
+
+    def said(self, on):
+        with mock.patch.object(report.cards.site, "info", lambda: {"status_top_detail": on}):
+            return rich.read(report.hours_part(self.ROWS))
+
+    def test_each_persons_hours_by_type_and_qos_under_their_total(self):
+        lines = [line.strip(" -•◦") for line in self.said(True).splitlines() if line.strip()]
+        self.assertEqual(lines[1:], ["ann: GPU 100시간 (유휴 3%)", "a10 high: 70시간 (유휴 0%)", "a40 low: 30시간 (유휴 10%)",
+                                     "bob: GPU 5.0시간 (유휴 100%)", "a40 low: 5.0시간 (유휴 100%)"])  # fmt: skip
+
+    def test_only_where_the_site_says_so(self):
+        self.assertNotIn("a10", self.said(False))
 
 
 class Periods(unittest.TestCase):
@@ -201,6 +261,42 @@ class Day(unittest.TestCase):
         self.assertTrue(kept[2][1].startswith(report.DAY_TITLE), "the last day's summary")
         self.assertIsNone(kept[3][3], "a new day's message")
         self.assertEqual(state["site_day"]["date"], report.dates.day(1_800_086_400))
+
+    def test_the_day_another_host_kept_is_finished_by_the_one_that_took_over(self):
+        now, target = 1_800_086_400, {"posts_with": "x.target", "channel": "C1"}
+        yesterday = report.dates.day(1_800_000_000)
+        with mock.patch.multiple(report, channel_id=lambda s, c: c, find=lambda *a, **k: ["1.0"]):
+            old = {"date": report.dates.day(now - 9 * 86400), "kept": {"ts": "0"}}
+            self.assertEqual(
+                report.unfinished_days(None, target, old, now),
+                [(old["date"], {"ts": "0"}), (yesterday, None)],
+            )
+            self.assertEqual(report.unfinished_days(None, target, {}, now), [(yesterday, None)])
+            mine = {"date": yesterday, "kept": {"ts": "2"}}
+            self.assertEqual(report.unfinished_days(None, target, mine, now), [(yesterday, {"ts": "2"})])
+        with mock.patch.multiple(report, channel_id=lambda s, c: c, find=lambda *a, **k: []):
+            self.assertEqual(report.unfinished_days(None, target, {}, now), [], "never posted anew")
+        self.assertEqual(report.unfinished_days(None, {"posts_with": "", "channel": "C1"}, {}, now), [])
+
+
+class WhoPosts(unittest.TestCase):
+    """2026-12-22: the site's messages were pinned to one server by its name in the config,
+    so they stopped with it while every other one-host service moved on."""
+
+    def stands_by(self, state, target="x.target", **args):
+        given = mock.Mock(dry_run=args.get("dry_run", False), to=args.get("to"))
+        with mock.patch.object(report.proc, "outcome", lambda *a, **k: (0, state, "")):
+            return report.stands_by({"posts_with": target}, given)
+
+    def test_the_host_the_one_host_services_run_on_posts(self):
+        self.assertFalse(self.stands_by("active"))
+        self.assertTrue(self.stands_by("inactive"))
+        self.assertFalse(self.stands_by("inactive", target=""), "one host has the report")
+        self.assertFalse(self.stands_by("inactive", to="C9"), "a preview posts where it runs")
+
+    def test_no_answer_is_no_reason_to_be_silent(self):
+        with self.assertRaises(RuntimeError):
+            self.stands_by("")
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ cluster_tools_lib_derived_info:
     {{ out }}
   gpu_allocation_interval: "{{ slurm_metrics_interval }}"  # and its shortest window
   status_top: "{{ cluster_status_top | int }}"  # the status messages' top lists (cluster_tools.cards.top)
+  status_top_detail: "{{ cluster_status_top_detail | bool }}"  # and each person's hours by GPU type and QoS there
   status_site: "{{ cluster_status_sources | length > 0 }}"  # they are a site's (cluster_status_sources)
   # Where the scratch space is on: the user-path validator's df and work directory, and
   # what the commands' help may name of it (cluster_tools.cli FEATURES).
@@ -64,7 +65,7 @@ cluster_tools_lib_derived_info:
   shared_root: "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}"
   # Where the job examples are: the user-path validator asks Slurm about each.
   job_examples_dir: "{{ job_examples_dir if slurm_enable_job_examples | bool else '' }}"
-  hosts: "{{ groups | machines }}"  # the inventory's order, every list of hosts alike (cluster_tools.site)
+  hosts: "{{ groups | machines | failover_order(groups) }}"  # every list of hosts in this order (cluster_tools.site)
   command_defaults: "{{ cluster_tools_command_defaults }}"  # cluster_tools.cli
   service_uids: "{{ system_account_uids }}"  # cluster_tools.accounts: services, never people
 # Where every cluster tool's configuration lives (<tool>.json), made by this role's

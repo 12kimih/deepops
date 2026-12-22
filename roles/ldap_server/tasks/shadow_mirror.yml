@@ -47,4 +47,4 @@
   change_command:
     argv: ["{{ ldap_server_mirror_command }}", "{{ ldap_server_mirror_config }}"]
   register: ldap_server_mirrored
-  changed_when: ldap_server_mirrored.stdout | default('') | length > 0  # it names whom it changed
+  changed_when: ansible_check_mode or ldap_server_mirrored.stdout | length > 0  # it names whom it changed

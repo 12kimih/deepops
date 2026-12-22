@@ -16,10 +16,16 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_bot import bans, remote, requests  # noqa: E402
-from cluster_tools import rich, slack  # noqa: E402
+from cluster_tools import rich, site, slack  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from fake_slack import FakeChannel  # noqa: E402
+
+
+def setUpModule():
+    # The hosts' order is this machine's cluster's (cluster_tools.site): none here.
+    unittest.enterModuleContext(mock.patch.object(site, "info", lambda path=None: {}))
+
 
 BAN = {"ip": "192.0.2.7", "jail": "sshd", "since": "2026-11-20 03:12:44"}
 

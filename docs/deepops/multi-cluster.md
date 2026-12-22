@@ -126,6 +126,8 @@ answering; every controller names both (`AccountingStorageHost`,
 cluster and the others copy it. Each host backs up its own copy (`roles/slurm_backup`).
 With fewer, the first holds the database alone.
 
+The site's status messages (`cluster_status_sources`) are posted by the host that holds it,
+and the directory runs on every failover host ([accounts.md](accounts.md#more-than-one-server)).
 The cluster's one-host services join one systemd target (`failover_target`), which
 runs on one of these hosts at a time: the one holding a lease kept in that database
 (`roles/failover_lease`, `cluster_tools.failover_lease`). Each host records every few seconds that it

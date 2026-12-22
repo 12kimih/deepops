@@ -16,6 +16,11 @@
 slurm_usage_report_state: present
 slurm_usage_report_token: "{{ slack_bot_token }}"
 slurm_usage_report_channel: "{{ slack_channel_targets.status }}"
+# A site's messages (cluster_status_sources) are one host's to post: the target of the
+# one-host services, active on the failover host that holds the lease (roles/
+# failover_lease). Each of those hosts runs the report and only that one posts, so the next
+# goes on when it is gone. Empty where one host has the report.
+slurm_usage_report_posts_with: "{{ failover_target if cluster_status_sources | length > 0 and slurm_db_hosts | length > 1 else '' }}"
 slurm_usage_report_schedule: hourly
 # The weekly summary (systemd OnCalendar): Monday morning, before the week's work.
 slurm_usage_report_weekly_schedule: "Mon *-*-* 09:00:00"

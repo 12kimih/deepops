@@ -67,8 +67,8 @@ def natural(name):
 
 
 def host_key(name, path=None):
-    """A sort key that lists hosts in the inventory's order (the site facts' hosts), so
-    every message and command shows them alike; a host it does not name comes after them,
+    """A sort key that lists hosts in the site's order (the site facts' hosts: the failover
+    order, then the inventory's), so every message and command shows them alike; a host it does not name comes after them,
     in natural order."""
     order = info(path).get("hosts") or []
     return (0, order.index(name), []) if name in order else (1, 0, natural(name))

@@ -2,6 +2,7 @@
 person asks), the ban list and the new bans in English (the administrators' channel)."""
 
 from cluster_tools import cards, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.site import host_key  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import escape, pages  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slurm import hostlist  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
@@ -28,6 +29,11 @@ def _line(b):
     return f"`{escape(b['ip'])}` on {escape(b['host'])} ({escape(b['jail'])}) since {escape(b['since'])}"
 
 
+def hosts_text(names):
+    """NAMES as one short host list, in the site's order."""
+    return hostlist(names, host_key)
+
+
 def _summary(bans):
     """The Markdown that sums BANS up: how many on each host, one bullet each, and the
     newest."""
@@ -38,7 +44,7 @@ def _summary(bans):
     return "\n".join(
         [
             "**By host**",
-            *(f"- {escape(h)}: {n}" for h, n in sorted(hosts.items())),
+            *(f"- {escape(h)}: {n}" for h, n in sorted(hosts.items(), key=lambda r: host_key(r[0]))),
             f"**Newest**: {_line(newest)}",
         ]
     )
@@ -92,7 +98,7 @@ def unread(errors):
     for host, e in errors.items():
         groups.setdefault((str(e), getattr(e, "fix", "")), []).append(host)
     return sorted(
-        ((hostlist(hosts), reason, fix) for (reason, fix), hosts in groups.items()), key=lambda g: g[0]
+        ((hosts_text(hosts), reason, fix) for (reason, fix), hosts in groups.items()), key=lambda g: g[0]
     )
 
 

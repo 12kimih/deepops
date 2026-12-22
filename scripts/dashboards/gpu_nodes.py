@@ -10,7 +10,7 @@ port each exporter listens on.
 import sys
 from pathlib import Path
 
-from grafana import at, dashboard, query, query_variable, row, stat, timeseries
+from grafana import at, dashboard, host_variable, query, query_variable, row, stat, timeseries
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins/module_utils"))
 import fstypes  # noqa: E402  (the one list of shared filesystem types)
@@ -309,12 +309,12 @@ def build():
         ),
         at(17, 21, timeseries("System Power", [query(power, "Total")], unit="watt", **side)),
     ]
-    hostname = query_variable(
+    hostname = host_variable(
         "hostname",
-        'query_result(label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node!=""}, "hostname", "$1", "kubernetes_node", "(.+)")'
-        ' or label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node="",host!=""}, "hostname", "$1", "host", "(.+)"))',
-        '/hostname="([^"]+)"/',
-        label="server",
+        'label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node!=""}, "hostname", "$1", "kubernetes_node", "(.+)")'
+        ' or label_replace(DCGM_FI_DEV_BOARD_POWER_WATTS{kubernetes_node="",host!=""}, "hostname", "$1", "host", "(.+)")',
+        "hostname",
+        label_text="server",
     )
     gpu_instance = query_variable(
         "gpu_instance",

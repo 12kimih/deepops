@@ -22,6 +22,7 @@ import sys
 import time
 
 from cluster_tools.bans import BLOCKLIST  # the cluster's library (PYTHONPATH)
+from cluster_tools.site import host_key  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import Error, append, keep  # the cluster's library (PYTHONPATH)
 
 from cluster_tools import state
@@ -56,7 +57,7 @@ class UnbanFeature(Feature):
         """Every host's bans now: ({host: [ban, ...]}, {host: the Failed it could not be
         read for})."""
         found, errors = {}, {}
-        for name, run in sorted(self.hosts.items()):
+        for name, run in sorted(self.hosts.items(), key=lambda r: host_key(r[0])):
             try:
                 found[name] = run("list")
             except Failed as e:
@@ -80,7 +81,7 @@ class UnbanFeature(Feature):
         since = min(b["since"] for bans in found.values() for b in bans)
         return (
             "admin",
-            f"{bans_blocks.hostlist(found)}, {since}부터 차단"
+            f"{bans_blocks.hosts_text(found)}, {since}부터 차단"
             + (
                 ", 관리자 지정 차단 목록"
                 if any(b["jail"] == BLOCKLIST for bans in found.values() for b in bans)
@@ -90,7 +91,7 @@ class UnbanFeature(Feature):
 
     def apply(self, req):
         lifted, errors = [], {}
-        for name, run in sorted(self.hosts.items()):
+        for name, run in sorted(self.hosts.items(), key=lambda r: host_key(r[0])):
             try:
                 if run("unban", req["ip"])["unbanned"]:
                     lifted.append(name)
@@ -98,7 +99,7 @@ class UnbanFeature(Feature):
                 errors[name] = e
         if errors:
             raise Failed(f"could not lift every ban of {req['ip']} ({bans_blocks.by_reason(errors)})")
-        where = f" ({bans_blocks.hostlist(lifted)})" if lifted else ""
+        where = f" ({bans_blocks.hosts_text(lifted)})" if lifted else ""
         return f"차단 해제 완료: {req['ip']}{where}.", {"hosts": lifted}
 
     def describe(self, req):

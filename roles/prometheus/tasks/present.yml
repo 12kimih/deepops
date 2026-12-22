@@ -138,6 +138,20 @@
       deepops_gpu_type_renamed{gpu_type={{ old | string | to_json }},to={{ new | string | to_json }}} 1
       {% endfor %}
 
+# The order every list of hosts has (cluster_tools.site host_key), for the dashboards
+# (scripts/dashboards/grafana.py by_place): Prometheus and Grafana sort by name alone.
+- name: Publish the hosts' order
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: host-order
+    textfile_keep_content: |
+      # HELP deepops_host_order A host's place in the site's order (the failover group's, then the inventory's); place says it with zeros in front, to sort by.
+      # TYPE deepops_host_order gauge
+      {% for name in groups | machines | failover_order(groups) %}
+      deepops_host_order{for_host="{{ name }}",place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
+      {% endfor %}
+
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
 - name: Check the I/O rule's basis and share

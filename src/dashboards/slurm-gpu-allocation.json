@@ -718,7 +718,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))",
+          "expr": "((label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -731,6 +731,16 @@
         }
       ],
       "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "place"
+              }
+            ]
+          }
+        },
         {
           "id": "organize",
           "options": {
@@ -756,16 +766,6 @@
                 "GPUs"
               ]
             }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "sort": [
-              {
-                "field": "node"
-              }
-            ]
           }
         }
       ],
@@ -1019,7 +1019,7 @@
       },
       "targets": [
         {
-          "expr": "(sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))",
+          "expr": "(((sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or (((sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1037,7 +1037,7 @@
           "options": {
             "sort": [
               {
-                "field": "node"
+                "field": "place"
               }
             ]
           }
@@ -1152,7 +1152,7 @@
       },
       "targets": [
         {
-          "expr": "host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)",
+          "expr": "((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1165,6 +1165,16 @@
         }
       ],
       "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "place"
+              }
+            ]
+          }
+        },
         {
           "id": "organize",
           "options": {
@@ -1200,16 +1210,6 @@
                 "Utilization"
               ]
             }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "sort": [
-              {
-                "field": "node"
-              }
-            ]
           }
         }
       ],
@@ -1414,7 +1414,7 @@
       },
       "targets": [
         {
-          "expr": "ALERTS{alertname=\"GpuBusyWithoutJob\"}",
+          "expr": "((ALERTS{alertname=\"GpuBusyWithoutJob\"}) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((ALERTS{alertname=\"GpuBusyWithoutJob\"}) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1427,6 +1427,16 @@
         }
       ],
       "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "place"
+              }
+            ]
+          }
+        },
         {
           "id": "organize",
           "options": {
@@ -1448,16 +1458,6 @@
                 "alertstate"
               ]
             }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "sort": [
-              {
-                "field": "host"
-              }
-            ]
           }
         }
       ],
