@@ -1507,9 +1507,7 @@
             "mean",
             "max",
             "lastNotNull"
-          ],
-          "sortBy": "Last *",
-          "sortDesc": true
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1518,7 +1516,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (host) (host:wall_power_watts)",
+          "expr": "label_replace(((sum by (host) (host:wall_power_watts)) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((sum by (host) (host:wall_power_watts)) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{host}}",
           "datasource": {
             "type": "prometheus",

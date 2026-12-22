@@ -11,6 +11,7 @@ units, colours and the query conventions live in one place:
 """
 
 import json
+import re
 
 DATASOURCE = {"type": "prometheus", "uid": "${datasource}"}
 WIDTH = 24
@@ -124,7 +125,11 @@ def timeseries(
     links=(),
 ):
     """Lines (or a stack) over time. `negative` names a series, or /regex/, drawn below the axis.
-    `links` are data links on every series (link(), host_links(), job_links())."""
+    `links` are data links on every series (link(), host_links(), job_links()). One line a
+    host is in the site's order; a table legend of anything else ranks, the largest first."""
+    hosts = [HOST_LINE.fullmatch(q["legendFormat"]) for q in queries]
+    if all(hosts):
+        queries = [dict(q, expr=in_place(q["expr"], m[1])) for q, m in zip(queries, hosts, strict=True)]
     custom = {
         "drawStyle": "line",
         "lineWidth": 1,
@@ -164,7 +169,7 @@ def timeseries(
         },
         "tooltip": {"mode": "multi", "sort": "desc"},
     }
-    if table:
+    if table and not all(hosts):
         options["legend"].update({"sortBy": "Last *", "sortDesc": True})
     return _panel(
         "timeseries",
@@ -238,6 +243,8 @@ def stat(
 
 # The labels that name a host: what is listed by one is in the site's order, not by name.
 HOST_LABELS = ("host", "node", "hostname")
+# A legend that is one host and no more.
+HOST_LINE = re.compile(r"\{\{\s*(" + "|".join(HOST_LABELS) + r")\s*\}\}")
 
 
 def host_order(label):
@@ -251,6 +258,12 @@ def by_place(expr, label):
     order does not name has none, and comes first."""
     order = host_order(label)
     return f"(({expr}) * on ({label}) group_left (place) ({order} > bool 0)) or (({expr}) unless on ({label}) {order})"
+
+
+def in_place(expr, label):
+    """EXPR over time, its hosts in the site's order: a range query answers its series by
+    their labels, so the place goes into one that comes before every other."""
+    return f'label_replace({by_place(expr, label)}, "_place", "$1", "place", "(.+)")'
 
 
 def _sorted_by(field):

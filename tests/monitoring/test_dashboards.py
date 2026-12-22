@@ -60,6 +60,9 @@ def all_panels(dash):
         yield from panels(row.get("panels", []))
 
 
+HOST_LEGEND = re.compile(r"\{\{\s*(host|node|hostname)\s*\}\}")
+
+
 class DashboardConventionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -153,6 +156,17 @@ class DashboardConventionTests(unittest.TestCase):
                 with self.subTest(path=str(path), panel=panel.get("title")):
                     self.assertNotEqual(panel.get("type"), "graph")
                     self.assertNotEqual(panel.get("nullPointMode"), "null as zero")
+
+    def test_hosts_drawn_one_line_each_are_in_the_sites_order(self):
+        for path, dash in self.dashboards:
+            for panel in all_panels(dash):
+                legends = [t.get("legendFormat") or "" for t in panel.get("targets", [])]
+                if panel.get("type") != "timeseries" or not all(HOST_LEGEND.fullmatch(x) for x in legends):
+                    continue
+                with self.subTest(path=str(path), panel=panel.get("title")):
+                    self.assertNotIn("sortBy", panel["options"]["legend"])
+                    for target in panel["targets"]:
+                        self.assertIn('"_place", "$1", "place"', target["expr"])
 
     def test_recording_rules_exist(self):
         for path, dash in self.dashboards:
