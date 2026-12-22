@@ -17,7 +17,17 @@ sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/c
                 str(ROOT / "tests/lib"), str(Path(__file__).parent)]  # fmt: skip
 import restyle_cases  # noqa: E402
 from cluster_bot import data_blocks, remove, restyle  # noqa: E402
-from cluster_tools import cards, emoji, maintenance_window, person_alerts, rich, slack, usage_report, vocab  # noqa: E402
+from cluster_tools import (  # noqa: E402
+    cards,
+    emoji,
+    maintenance_window,
+    person_alerts,
+    rich,
+    site_usage,
+    slack,
+    usage_report,
+    vocab,
+)
 from fake_slack import FakeChannel  # noqa: E402
 
 # A disk card part as cards.part wrote it before 2026-11-30: the mark before the name.
@@ -508,6 +518,22 @@ class Rules(unittest.TestCase):
         self.assertNotIn(
             "top users from the thread", restyle.restyled({"text": "x", "blocks": card})[1], "no thread"
         )
+
+    def test_a_sites_storage_message_and_its_page_are_redrawn_once(self):
+        """The page is one part, whose divider posting takes away: drawn again it is the same."""
+        disks = [
+            {"source": s, "mount": "/", "kind": "SSD", "size": 4e12, "used": used}
+            for s, used in (("one", 1e12), ("two", 2e12))
+        ]
+        drawn = site_usage.disk_message(1796000000, disks, {("one", "/"): [("alice", 5e11)]})
+        earlier = site_usage.disk_message(1796000000, disks[:1])
+        ctx = restyle.Context(disks=lambda at: drawn)
+        card = {"text": "x", "blocks": earlier[0][1], "ts": "1796000000.000100"}
+        page = {"text": "x", "blocks": rich.dividers(earlier[1][0][1]), "ts": "1796000001.000100"}
+        for message, ctx_ in ((card, ctx), (page, ctx._replace(parent=card))):
+            m, applied = restyle.restyled(message, ctx_)
+            self.assertIn("a site's disks from Prometheus", applied)
+            self.assertEqual(restyle.restyled(m, ctx_)[1], [], "a second run changes nothing")
 
     def test_every_earlier_gpu_message_gets_todays_gpu_hours_over_its_window(self):
         """The day message, a day's summary and a week each show "GPU 시간

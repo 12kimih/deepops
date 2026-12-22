@@ -796,7 +796,8 @@ def _site_disks(m, ctx):
     if drawn is None:
         return m
     (_, card), thread = drawn
-    blocks = card if not ctx.parent else thread[0][1] if thread else m["blocks"]
+    # As posting lays them out (_dividers), or a part's own divider reads as a change for ever.
+    blocks = rich.dividers(card if not ctx.parent else thread[0][1] if thread else m["blocks"])
     return m if shows_alike(blocks, m["blocks"]) else {**m, "blocks": blocks}
 
 
