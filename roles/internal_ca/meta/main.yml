@@ -6,4 +6,5 @@ galaxy_info:
   description: A private CA for the cluster's own services and the certificates it issues
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-dependencies: []
+dependencies:
+  - role: prometheus_paths  # tls_expiry_dir

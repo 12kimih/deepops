@@ -29,7 +29,6 @@ PEOPLE = {
     "bob": {"uid": 1002, "shell": "/bin/zsh", "name": "Bob Kim"},
     "carol": {"uid": 1003, "status": "left"},
 }
-SHADOW = {"alice": ["$y$j9T$salt$hash", "19000"], "bob": ["!$6$locked", "19000"]}
 
 
 def build(**kw):
@@ -47,7 +46,7 @@ class Tree(unittest.TestCase):
         self.assertEqual(alice["uidNumber"], ["1001"])
         self.assertEqual(alice["gidNumber"], ["1001"])
         self.assertEqual(alice["loginShell"], ["/bin/bash"])
-        self.assertNotIn("userPassword", alice, "without a shadow source the directory keeps passwords")
+        self.assertNotIn("userPassword", alice, "the tree says nothing of passwords")
         self.assertEqual(entry(got, f"cn=bob,ou=groups,{SUFFIX}")["attributes"]["gidNumber"], ["1002"])
 
     def test_someone_who_left_is_expired_not_removed(self):
@@ -64,31 +63,20 @@ class Tree(unittest.TestCase):
         self.assertEqual((alice["shadowExpire"], alice["loginShell"]), (["20849"], ["/bin/bash"]))
         self.assertEqual(bob["shadowExpire"], [], "no end clears an earlier expiry")
 
-    def test_shadow_hashes_are_secrets_and_locked_ones_none(self):
-        got = build(shadow=SHADOW)
-        self.assertEqual(
-            got["secrets"], {f"uid=alice,ou=people,{SUFFIX}": {"userPassword": ["{CRYPT}$y$j9T$salt$hash"]}}
-        )
-        self.assertEqual(entry(got, f"uid=bob,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
-        self.assertNotIn("$y$", str(got["entries"]), "no hash among the logged entries")
+    def test_a_mirrored_password_is_left_to_the_mirror(self):
+        """cluster_tools.shadow_mirror alone writes it: the tree neither sets nor clears it, and
+        no deploy asks an administrator to give one the source's passwd gives."""
+        for mirrored in (False, True):
+            alice = entry(build(mirrored=mirrored), f"uid=alice,ou=people,{SUFFIX}")
+            self.assertNotIn("userPassword", alice["attributes"])
+            self.assertIs(alice["password_due"], not mirrored)
 
     def test_an_account_whose_password_is_the_hosts_has_none_here(self):
-        for shadow in (None, SHADOW):
-            got = build(shadow=shadow, host_password=["alice"])
-            self.assertEqual(entry(got, f"uid=alice,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
-            self.assertNotIn(f"uid=alice,ou=people,{SUFFIX}", got["secrets"])
-
-    def test_the_mirror_follows_the_people_whose_hash_a_run_copies(self):
-        """directory_mirrored and directory_entries agree on whose password is the source's."""
-        everyone = {login: ["$y$j9T$salt$hash"] for login in PEOPLE}
-        for kept in ((), ("alice",)):
-            copied = build(shadow=everyone, host_password=kept)["secrets"]
-            want = {f"uid={n},ou=people,{SUFFIX}" for n in directory.directory_mirrored(PEOPLE, kept)}
-            self.assertEqual(set(copied), want, kept)
-
-    def test_someone_the_source_no_longer_holds_keeps_their_password(self):
-        got = build(shadow={"alice": SHADOW["alice"]})
-        self.assertNotIn("userPassword", entry(got, f"uid=bob,ou=people,{SUFFIX}")["attributes"])
+        got = build(mirrored=True, host_password=["alice"])
+        self.assertEqual(entry(got, f"uid=alice,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
+        self.assertEqual(
+            directory.directory_mirrored(PEOPLE, ["alice"]), ["bob"], "nor does the mirror give one"
+        )
 
     def test_gecos_only_when_ascii(self):
         # A name in Hangul: IA5 cannot hold it.

@@ -5,6 +5,40 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - name: two directory servers that differ for half an hour warn; a change on its way does not
+    interval: 5m
+    input_series:
+      - series: 'ldap_replication_in_step{host="s1", instance="s1:9100", peer="s2"}'
+        values: '1x10 0x30'
+      # one run saw a change on its way
+      - series: 'ldap_replication_in_step{host="s1", instance="s1:9100", peer="s3"}'
+        values: '1x10 0 1x30'
+      - series: 'ldap_replication_last_success_timestamp_seconds{host="s1", instance="s1:9100"}'
+        values: '0+300x41'
+      # its check stopped after ten minutes
+      - series: 'ldap_replication_last_success_timestamp_seconds{host="s3", instance="s3:9100"}'
+        values: '0 300 600x40'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: LdapReplicationBehind
+        exp_alerts: []
+      - eval_time: 95m
+        alertname: LdapReplicationBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, host: s1, instance: "s1:9100", peer: s2}
+            exp_annotations:
+              evidence: "In step with: s2 0, s3 1. Checked: 0s ago. Units: no data. Host up for: no data."
+              summary: "The directory on s1 and on s2 differ, or s2 does not answer"
+              description: "A password changed on one of them does not count on the other. If the peer is down this ends when it is back. Else read slapd's own words on both (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of the replicator that differs, port 389 closed between them. Deploying playbooks/generic/ldap-server.yml to every directory server sets all three again."
+      - eval_time: 95m
+        alertname: LdapReplicationCheckStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: s3, instance: "s3:9100"}
+            exp_annotations:
+              evidence: "Checked: 1h 25m 0s ago. Units: no data. Host up for: no data."
+              summary: "Whether the directory on s3 follows the others is not checked"
+              description: "`systemctl status ldap-replication.timer ldap-replication.service slapd` on s3."
+
   - name: host down fires and hides that host's exporter alerts
     interval: 1m
     input_series:

@@ -596,10 +596,10 @@ nfs_exports:
 #nfs_mount_options: rw,hard,vers=4.2,nconnect=16,rsize=1048576,wsize=1048576,proto=tcp,timeo=600,retrans=2,_netdev,nofail
 nfs_mounts:
   - mountpoint: /home
-    server: '{{ (groups | machines("slurm-master"))[0] }}'
+    server: '{{ groups | primary("slurm-master") }}'
     path: /home
   - mountpoint: /sw
-    server: '{{ (groups | machines("slurm-master"))[0] }}'
+    server: '{{ groups | primary("slurm-master") }}'
     path: /sw
 
 # Detach the NFS mounts at shutdown so a server rebooting alongside its clients cannot

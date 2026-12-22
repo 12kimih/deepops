@@ -77,10 +77,7 @@ class Module(unittest.TestCase):
         self.before = json.loads(self.state.read_text())
 
     def run_tree(self, tree, check=False):
-        args = {
-            k: tree[k]
-            for k in ("entries", "secrets", "passwords", "prune", "report", "refuse_prune", "remove")
-        }
+        args = {k: tree[k] for k in ("entries", "passwords", "prune", "report", "refuse_prune", "remove")}
         args["_ansible_check_mode"] = check
         path = self.dir / "args.json"
         path.write_text(json.dumps({"ANSIBLE_MODULE_ARGS": args}))

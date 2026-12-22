@@ -121,6 +121,8 @@ SLURM_METRICS = set(re.findall(r"^# TYPE (\S+) ", slurm_metrics.textfile({"jobs"
 SOURCES = {
     "slurm_metrics": "|".join(map(re.escape, sorted(SLURM_METRICS))),
     "slurm_backup": r"slurm_backup_\w+",
+    # Whether the directory servers hold the same, with more than one (roles/ldap_server).
+    "ldap_replication": r"ldap_replication_\w+",
     "slurmctld": r"slurm_\w+",
     "DCGM": r"DCGM_\w+",
     # node_exporter's mountstats, one series per NFS mount: none on a cluster that mounts

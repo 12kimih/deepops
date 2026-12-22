@@ -1,0 +1,49 @@
+---
+# Whether each server holds what the others do (cluster_tools.ldap_replication), every
+# five minutes, for LdapReplicationBehind (roles/prometheus rules/ldap-server.yml).
+- name: Install the replication check
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ ldap_server_watch_command }}"
+      module: cluster_tools.ldap_replication
+
+- name: Hand the check the replicator's password
+  ansible.builtin.copy:
+    content: "{{ ldap_reader_passwords.replicator }}"  # whole, as ldapsearch -y reads it
+    dest: "{{ ldap_server_watch_password }}"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+
+- name: Say whom the check asks
+  ansible.builtin.copy:
+    dest: "{{ ldap_server_watch_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ {'uri': ldap_server_uri, 'suffix': ldap_suffix, 'peers': ldap_server_peers,
+                  'bind_dn': _ldap_server_replicator, 'password_file': ldap_server_watch_password,
+                  'ca_file': ldap_ca_file, 'textfile': ldap_server_watch_textfile} | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.ldap_replication %s"
+
+- name: Install the check's units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [ldap-replication.service, ldap-replication.timer]
+  register: ldap_server_watch_units
+
+- name: Check every five minutes
+  systemd_unit:
+    name: ldap-replication.timer
+    enabled: true
+    state: "{{ 'restarted' if ldap_server_watch_units is changed else 'started' }}"
+    daemon_reload: "{{ ldap_server_watch_units is changed }}"

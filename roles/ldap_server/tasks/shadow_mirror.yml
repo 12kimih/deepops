@@ -1,6 +1,8 @@
 ---
-# A passwd on the account source reaches the directory when it is made, not at the next
-# deploy (cluster_tools.shadow_mirror, started by a path unit on /etc/shadow), so whoever
+# The one way a hash of the account source gets into the directory: cluster_tools.
+# shadow_mirror, on that host, at each deploy and by a path unit on /etc/shadow, so a
+# passwd counts when it is made. The hashes never leave the host but to the other
+# directory servers. Whoever
 # checks passwords against the directory (Grafana, the hosts that read it) takes the new
 # one and refuses the old.
 - name: Install the password mirror
@@ -40,3 +42,9 @@
     enabled: true
     state: "{{ 'restarted' if ldap_server_mirror_units is changed else 'started' }}"
     daemon_reload: "{{ ldap_server_mirror_units is changed }}"
+
+- name: Give the directory the passwords the source has now
+  change_command:
+    argv: ["{{ ldap_server_mirror_command }}", "{{ ldap_server_mirror_config }}"]
+  register: ldap_server_mirrored
+  changed_when: ldap_server_mirrored.stdout | default('') | length > 0  # it names whom it changed

@@ -1,7 +1,8 @@
 ---
 # internal_ca -- a private certificate authority for the cluster's own services, and the
-# certificates it issues. The CA key never leaves its host; certificates are signed
-# there from a request each host makes with its own key.
+# certificates it issues. The CA key is on one host, and moves only with the primary
+# (tasks_from holder); certificates are signed there from a request each host makes with
+# its own key.
 #
 #   - ansible.builtin.include_role:       # a server certificate for this host
 #       name: internal_ca
@@ -44,7 +45,8 @@
 # deploy restarts the service on the new file, which a timer could not do unplanned.
 internal_ca_name: ""
 internal_ca_host: ""
-# The hosts any of which may hold the CA (tasks_from holder): the one that does, else the first.
+# The hosts that may hold the CA, in failover order (tasks_from holder): the first does; one
+# made on another moves to it.
 internal_ca_candidates: []
 internal_ca_dir: "/etc/deepops/ca/{{ internal_ca_name }}"
 internal_ca_subject: "DeepOps {{ internal_ca_name }} CA"

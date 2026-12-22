@@ -91,7 +91,8 @@ _ldap_server_dirsrv_items:
 ldap_server_items: >-
   {{ (_ldap_server_items if ldap_server_openldap else _ldap_server_dirsrv_items)
      + ['file:' ~ ldap_server_password_command]
-     + (ldap_server_mirror_items if ldap_server_password_source == 'shadow' else [])
+     + (ldap_server_mirror_items if ldap_server_mirrors | bool else [])
+     + (ldap_server_watch_items if ldap_server_replicated | bool else [])
      + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])
      + (ldap_server_refused_passwords_packages | map('regex_replace', '^', 'package:') | list
         if ldap_server_refused_passwords | length > 0 and ldap_server_openldap else [])
@@ -101,8 +102,9 @@ ldap_server_items: >-
 # (passwordDictCheck), and Rocky Linux's cracklib has the tools.
 ldap_server_refused_passwords_packages: "{{ ['slapd-contrib', 'cracklib-runtime'] if ldap_server_openldap else ['cracklib'] }}"
 
-# The mirror of the account source's passwords (tasks/shadow_mirror.yml), while they come
-# from there.
+# The mirror of the account source's passwords (tasks/shadow_mirror.yml), on that host
+# while they come from there.
+ldap_server_mirrors: "{{ ldap_server_password_source == 'shadow' and inventory_hostname == ldap_server_password_host }}"
 ldap_server_mirror_command: /usr/local/sbin/directory-shadow-mirror
 ldap_server_mirror_config: /etc/directory-shadow-mirror.json
 ldap_server_mirror_items:
@@ -111,6 +113,20 @@ ldap_server_mirror_items:
   - file:/etc/systemd/system/directory-shadow-mirror.service
   - file:{{ ldap_server_mirror_command }}
   - file:{{ ldap_server_mirror_config }}
+
+# The check that the servers hold the same (tasks/replication_watch.yml), with more than one.
+ldap_server_watch_command: /usr/local/sbin/ldap-replication
+ldap_server_watch_config: /etc/ldap-replication.json
+ldap_server_watch_password: /etc/ldap-replication.password
+ldap_server_watch_textfile: "{{ node_exporter_prom_dir }}/ldap-replication.prom"
+ldap_server_watch_items:
+  - unit:ldap-replication.timer
+  - file:/etc/systemd/system/ldap-replication.timer
+  - file:/etc/systemd/system/ldap-replication.service
+  - file:{{ ldap_server_watch_command }}
+  - file:{{ ldap_server_watch_config }}
+  - file:{{ ldap_server_watch_password }}
+  - file:{{ ldap_server_watch_textfile }}
 
 # The off-host backup (cluster_tools.ldap_backup): its two timed commands and files.
 ldap_server_offhost_command: /usr/local/sbin/ldap-backup
@@ -172,6 +188,49 @@ ldap_server_config: "{{ ldap_server_slapd_config if ldap_server_openldap else ld
 # client checks. Its module is loaded before the ACL names its attribute (pwdHistory);
 # cn=config cannot delete a loaded module, so the load is a merge (an add). The overlay
 # needs the database's rootdn, which Ubuntu's install sets (olcRootDN, no password).
+#
+# With more than one server (ldap_server_hosts) each holds the whole tree and takes every
+# change, and reads the others' (syncrepl, olcMultiProvider; the admin guide's
+# N-Way Multi-Provider): a person's passwd on any server counts on all, with any of them
+# away, and a server built anew fills itself. slapd returns olcSyncrepl as written when
+# its keywords stand in its own order, so a run that changes nothing changes nothing.
+ldap_server_replicated: "{{ ldap_server_hosts | length > 1 }}"
+ldap_server_peers: "{{ ldap_server_hosts | reject('eq', inventory_hostname) | sort }}"
+# A number of its own, the same whatever servers join or leave (1 to 4095).
+ldap_server_id: "{{ ((inventory_hostname | hash('md5'))[:8] | int(base=16)) % 4095 + 1 }}"
+_ldap_server_replicator: "{{ 'replicator' | ldap_reader_dn(ldap_suffix) }}"
+_ldap_server_replicator_reads: "{{ 'by dn.exact=\"' ~ _ldap_server_replicator ~ '\" read ' if ldap_server_replicated | bool else '' }}"
+ldap_server_replication:
+  - dn: cn=module{0},cn=config
+    attributes:
+      olcModuleLoad: [syncprov]
+    merge: [olcModuleLoad]
+  - dn: cn=config
+    attributes:
+      olcServerID: ["{{ ldap_server_id }}"]
+  - dn: olcDatabase={1}mdb,cn=config
+    attributes:
+      olcLimits: ['{0}dn.exact="{{ _ldap_server_replicator }}" size=unlimited time=unlimited']
+  - dn: olcOverlay={1}syncprov,olcDatabase={1}mdb,cn=config
+    attributes:
+      objectClass: [olcOverlayConfig, olcSyncProvConfig]
+      olcOverlay: ["{1}syncprov"]
+      olcSpCheckpoint: ["100 10"]
+# Another server for each line; it holds the replicator's password, so it is a secret of
+# the module's (never in a log or a diff). Before olcMultiProvider, which slapd takes only
+# on a database that has one.
+ldap_server_syncrepl: >-
+  {%- set out = [] -%}
+  {%- for peer in ldap_server_peers -%}
+  {%- set _ = out.append(
+        '{' ~ loop.index0 ~ '}rid=' ~ '%03d' | format(loop.index) ~ ' provider=ldap://' ~ peer
+        ~ ' bindmethod=simple timeout=0 network-timeout=5 binddn="' ~ _ldap_server_replicator
+        ~ '" credentials="' ~ ldap_reader_passwords.replicator ~ '" keepalive=60:5:10 starttls=critical tls_cacert="'
+        ~ ldap_ca_file ~ '" tls_reqcert=demand filter="(objectclass=*)" searchbase="' ~ ldap_suffix
+        ~ '" scope=sub attrs="*,+" schemachecking=off type=refreshAndPersist retry="5 12 30 +"') -%}
+  {%- endfor -%}
+  {{ out }}
+
 ldap_server_slapd_config:
   - dn: cn=config
     attributes:
@@ -193,20 +252,20 @@ ldap_server_slapd_config:
         - >-
           {0}to attrs=userPassword
           by dn.exact="{{ ldap_server_root }}" manage
-          by self write by anonymous auth by * none
+          {{ _ldap_server_replicator_reads }}by self write by anonymous auth by * none
         - >-
           {1}to attrs=pwdHistory
           by dn.exact="{{ ldap_server_root }}" manage
-          by * none
+          {{ _ldap_server_replicator_reads }}by * none
         - >-
           {2}to dn.subtree="ou=services,{{ ldap_suffix }}"
           by dn.exact="{{ ldap_server_root }}" manage
-          by self read by * none
+          {{ _ldap_server_replicator_reads }}by self read by * none
         - >-
           {3}to *
           by dn.exact="{{ ldap_server_root }}" manage
           by users read by * none
-      olcDbIndex: "{{ ldap_server_indexes }}"
+      olcDbIndex: "{{ ldap_server_indexes + (['entryCSN,entryUUID eq'] if ldap_server_replicated | bool else []) }}"
       olcRootPW: []
   - dn: olcOverlay={0}ppolicy,olcDatabase={1}mdb,cn=config
     attributes:

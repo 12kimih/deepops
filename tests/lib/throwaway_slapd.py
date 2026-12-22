@@ -165,6 +165,9 @@ class Slapd:
             "ldap_server_uri": self.ldapi,
             "ldap_ca_file": str(self.ca),
             "ldap_server_tls_dir": str(self.cert.parent),
+            # The only server, unless the test names another (roles/directory_defaults).
+            "ldap_server_hosts": ["localhost"],
+            "ldap_server_host": "localhost",
             **variables,
         }))  # fmt: skip
         # The role names the server's files server.crt and server.key.

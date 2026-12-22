@@ -1,0 +1,15 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Compare this directory server with the others
+After=network-online.target {{ ldap_server_unit }}
+Wants=network-online.target
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+ExecStart={{ ldap_server_watch_command }} {{ ldap_server_watch_config }}
+TimeoutStartSec=4min
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
+SyslogLevel=notice
+LogLevelMax=notice

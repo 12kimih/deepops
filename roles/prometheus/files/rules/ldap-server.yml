@@ -1,0 +1,39 @@
+---
+# The directory's servers (roles/ldap_server, cluster_tools.ldap_replication): each holds
+# the whole directory and takes every change, so one that stops following the others keeps
+# answering, with the passwords of that moment.
+groups:
+  - name: ldap-server
+    rules:
+      - alert: LdapReplicationBehind
+        expr: ldap_replication_in_step == 0
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The directory on {{ $labels.host }} and on {{ $labels.peer }} differ, or {{ $labels.peer }} does not answer"
+          description: >-
+            A password changed on one of them does not count on the other. If the peer is down
+            this ends when it is back. Else read slapd's own words on both
+            (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of
+            the replicator that differs, port 389 closed between them. Deploying
+            playbooks/generic/ldap-server.yml to every directory server sets all three again.
+          # evidence: rows('In step with', 'ldap_replication_in_step{host=%q}', '{peer} {value:count}', by='host');
+          #   rows('Checked', 'time() - ldap_replication_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
+          #   units('slapd');
+          #   booted()
+          evidence: "In step with: {{ with printf `ldap_replication_in_step{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"peer\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Checked: {{ with printf `time() - ldap_replication_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slapd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      - alert: LdapReplicationCheckStale
+        expr: time() - ldap_replication_last_success_timestamp_seconds > 3600
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Whether the directory on {{ $labels.host }} follows the others is not checked"
+          description: >-
+            `systemctl status ldap-replication.timer ldap-replication.service slapd` on
+            {{ $labels.host }}.
+          # evidence: rows('Checked', 'time() - ldap_replication_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
+          #   units('ldap-replication|slapd');
+          #   booted()
+          evidence: "Checked: {{ with printf `time() - ldap_replication_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-replication|slapd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

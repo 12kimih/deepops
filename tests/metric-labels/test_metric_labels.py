@@ -187,6 +187,7 @@ REVIEWED = {
     (CT + "io_usage.py", "filesystem"): "a Storage Scale filesystem's device name, as mmpmon names it",
     (CT + "io_usage.py", "mountpoint"): "a measured mount of the configuration",
     (CT + "ldap_backup.py", "destination"): "a backup destination directory of the configuration",
+    (CT + "ldap_replication.py", "peer"): "a directory server's name, of the configuration",
     (CT + "slurm_backup.py", "destination"): "a backup destination directory of the configuration",
     (
         CT + "tmpfiles_age.py",

@@ -55,7 +55,7 @@ deepops_component_registry:
     user: false
     removal: explicit
     rules:
-      - {switch: "{{ ldap_suffix | length > 0 }}", group: ldap-server, first: true}
+      - {switch: "{{ ldap_suffix | length > 0 }}", group: ldap-server, first: failover}
   nis_server:
     user: false
     removal: explicit

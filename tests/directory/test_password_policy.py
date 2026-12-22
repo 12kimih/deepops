@@ -50,7 +50,7 @@ TASKS = f"""
       ldap_tree:
         entries: "{{{{ ldap_server_config }}}}"
     - name: Fill the directory
-      ansible.builtin.import_tasks: {ROOT}/roles/ldap_server/tasks/directory.yml
+      ansible.builtin.import_tasks: {ROOT}/roles/ldap_server/tasks/replication.yml
 """
 
 

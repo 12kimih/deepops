@@ -33,7 +33,7 @@
     # and the throughput criterion.
     nfs_tls_test_server: ""
     nfs_tls_test_client: ""
-    nfs_tls_test_ca_host: "{{ (groups | machines('slurm-master'))[0] }}"
+    nfs_tls_test_ca_host: "{{ groups | primary('slurm-master') }}"
     nfs_tls_test_mib: 8192
     _server: "{{ nfs_tls_test_server }}"
     _is_server: "{{ inventory_hostname == nfs_tls_test_server }}"

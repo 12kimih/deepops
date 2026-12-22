@@ -1,9 +1,10 @@
 ---
-# The host of internal_ca_candidates that holds the CA internal_ca_name: the one whose CA
-# directory has its key, else the first. A CA stays where it was made when its
-# candidates' order changes (a failover order moved): a CA made anew elsewhere would sign
-# every certificate again, and hosts trusting the old one and the new one refuse each
-# other until the last has both. Sets internal_ca_holder.
+# The host of internal_ca_candidates that holds the CA internal_ca_name: the first, the
+# primary of the service it signs for. A CA made elsewhere before (the candidates' order
+# changed: another primary) moves there with its key, the same CA: one made anew would
+# sign every certificate again, and hosts trusting the old one and the new one refuse
+# each other until the last has both. It stays where it is while the first is not in the
+# run. Sets internal_ca_holder.
 - name: Look for the CA on each host that may hold it
   ansible.builtin.include_role:
     name: peer_read
@@ -36,3 +37,54 @@
       could not be read: it may be there. Run again with them reachable; a new CA would sign
       every certificate again.{% endif %}
     quiet: true
+
+# Written whole before the old copy goes, so a run that stops in between leaves two, which
+# the check above names, never none. Each host does its own part.
+- name: Move the CA to the first host
+  vars:
+    _from: "{{ _internal_ca_held | first | default('') }}"
+    _to: "{{ internal_ca_candidates | first | default('') }}"
+  when:
+    - _internal_ca_held | length == 1
+    - _from != _to
+    - _from in ansible_play_hosts and _to in ansible_play_hosts
+  block:
+    - name: Read the CA where it is
+      ansible.builtin.slurp:
+        src: "{{ internal_ca_dir }}/{{ item }}"
+      loop: [ca.crt, ca.key]
+      register: internal_ca_moved
+      when: inventory_hostname == _from
+      no_log: true
+
+    - name: Make the CA's directory on the first host
+      ansible.builtin.file:
+        path: "{{ internal_ca_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: inventory_hostname == _to
+
+    - name: Write the CA on the first host
+      ansible.builtin.copy:
+        content: "{{ item.content | b64decode }}"
+        dest: "{{ internal_ca_dir }}/{{ item.item }}"
+        owner: root
+        group: root
+        mode: "{{ '0600' if item.item == 'ca.key' else '0644' }}"
+      loop: "{{ hostvars[_from].internal_ca_moved.results if inventory_hostname == _to else [] }}"
+      no_log: true
+
+    - name: Remove it, and the declaration of its expiry, where it was
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ internal_ca_dir }}"
+        - "{{ tls_expiry_dir }}/{{ internal_ca_name | replace('-', '_') }}_ca.json"
+      when: inventory_hostname == _from
+
+    - name: Note the host it moved to
+      ansible.builtin.set_fact:
+        internal_ca_holder: "{{ _from if ansible_check_mode else _to }}"

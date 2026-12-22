@@ -48,7 +48,7 @@ TASKS = f"""
       ldap_tree:
         entries: "{{{{ ldap_server_config }}}}"
     - name: Fill the directory
-      ansible.builtin.import_tasks: {ROOT}/roles/ldap_server/tasks/directory.yml
+      ansible.builtin.import_tasks: {ROOT}/roles/ldap_server/tasks/replication.yml
 """
 
 
@@ -137,7 +137,7 @@ class SignIn(unittest.TestCase):
         cls.url = f"http://127.0.0.1:{port}"
         me = f"http://127.0.0.1:{slack.server_port}"
         v = {**role_variables("grafana"), "ansible_managed": "test", "ldap_suffix": SUFFIX,
-             "ldap_server_names": ["127.0.0.1"], "ldap_reader_passwords": {"grafana": PASSWORDS["grafana"]},
+             "ldap_server_hosts": ["127.0.0.1"], "ldap_server_names": ["127.0.0.1"], "inventory_hostname": "client", "ldap_reader_passwords": {"grafana": PASSWORDS["grafana"]},
              "grafana_ldap_port": cls.slapd.port, "grafana_cfg_pass": PASSWORDS["admin"], "grafana_port": port, "slack_team_id": TEAM,
              "grafana_root_url": f"{cls.url}/", "grafana_slack_client_id": "client", "grafana_slack_client_secret": "secret",
              "people": PEOPLE,

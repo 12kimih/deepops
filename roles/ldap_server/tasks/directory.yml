@@ -1,19 +1,10 @@
 ---
-# The tree from the roster (plugins/filter/directory.py). The hashes are read from this
-# host's own files, go straight into the directory, and are never shown.
-- name: Read the account source's password hashes
-  ansible.builtin.getent:
-    database: shadow
-    service: files
-  no_log: true
-  when: ldap_server_password_source == 'shadow'
-  tags: [people]
-
+# The tree from the roster (plugins/filter/directory.py), without passwords: they are the
+# directory's own, or the account source's (tasks/shadow_mirror.yml).
 - name: Make the directory match the roster
   ldap_tree:
     uri: "{{ ldap_server_uri }}"
     entries: "{{ ldap_server_tree.entries }}"
-    secrets: "{{ ldap_server_tree.secrets }}"
     passwords: "{{ ldap_server_tree.passwords }}"
     prune: "{{ ldap_server_tree.prune }}"
     report: "{{ ldap_server_tree.report }}"
@@ -24,19 +15,14 @@
       {{ people | directory_entries(ldap_suffix,
            groups=directory_groups_all, netgroups=directory_netgroups, readers=ldap_reader_passwords,
            home_root=people_home_root, shell=people_default_shell,
-           shadow=(ansible_facts.getent_shadow if ldap_server_password_source == 'shadow' else none),
+           mirrored=ldap_server_password_source == 'shadow',
            exclusive=directory_groups_exclusive, ends=people_login_ends,
            policy=ldap_server_password_policy, checker=ldap_server_password_checker,
            allow_empty=directory_allow_empty,
            host_password=(people_break_glass if break_glass_password | length > 0 else []),
            server=ldap_server_kind) }}
   register: ldap_server_sync
-  tags: [people]
-
-# Between two runs too: off, its files go with the record (ldap_server_items).
-- name: Mirror a password changed on the account source at once
-  ansible.builtin.import_tasks: shadow_mirror.yml
-  when: ldap_server_password_source == 'shadow'
+  when: inventory_hostname == ldap_server_writer
   tags: [people]
 
 # A person is deleted from the directory only once purged (remove above): one the roster
@@ -49,6 +35,7 @@
       The directory has accounts the roster does not list: {{ ldap_server_sync.undeclared | join(', ') }}.
       Add each to people.yml (status: left if they are gone); none was changed.
     quiet: true
+  when: ldap_server_sync is not skipped
   tags: [people]
 
 # Their account, home and limits are ready, and no one can know a password for them but
@@ -59,6 +46,6 @@
       No password in the directory yet: {{ _logins | join(', ') }}. Give each a first one, shown
       once, on this host: sudo {{ ldap_server_password_command | basename }} {{ _logins | first }}
   vars:
-    _logins: "{{ ldap_server_sync.no_password | map('regex_replace', '^uid=([^,]+),.*', '\\1') | list }}"
+    _logins: "{{ ldap_server_sync.no_password | default([]) | map('regex_replace', '^uid=([^,]+),.*', '\\1') | list }}"
   when: _logins | length > 0
   tags: [people]

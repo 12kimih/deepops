@@ -94,25 +94,36 @@ directory_netgroups: []
 directory_remove_caches: [nscd, unscd]
 
 # --- LDAP (with ldap_suffix set) ---------------------------------------------------
-# The server: the first host of the [ldap-server] group. Clients reach it by the first
-# of ldap_server_names, all of which its certificate names (add its FQDN or address if
-# clients use those).
-ldap_server_host: "{{ (groups | machines('ldap-server') + [''])[0] }}"
-ldap_server_names: ["{{ ldap_server_host }}"]
-ldap_uri: "ldap://{{ ldap_server_names | first }}"
+# The servers: the hosts of the [ldap-server] group that the failover group lists, in its
+# order, each holding the whole directory and taking every change (OpenLDAP's
+# multi-provider replication, roles/ldap_server), or without that group its first host
+# alone. ldap_server_host is the first, which a deploy fills from the roster.
+ldap_server_hosts: "{{ groups | failover_hosts('ldap-server') }}"
+ldap_server_host: "{{ ldap_server_hosts | first | default('') }}"
+# The names a server's certificate has: its own (add its FQDN or address if clients use
+# those). Clients reach a server that is the only one by the first of them.
+ldap_server_names: ["{{ inventory_hostname if inventory_hostname in ldap_server_hosts else ldap_server_host }}"]
+# The servers a client asks, in turn: itself first where it is one, so its people log in
+# and change passwords there with every other server away; then the failover order.
+ldap_servers: >-
+  {{ ([inventory_hostname] + ldap_server_hosts) | select('in', ldap_server_hosts) | unique
+     if ldap_server_hosts | length > 1 else [ldap_server_names | first] }}
+ldap_uri: "{{ ldap_servers | map('regex_replace', '^', 'ldap://') | join(', ') }}"
 # The cluster's own CA for the directory (roles/internal_ca), trusted at this path on
 # every host that talks to it. It lives on the server; nothing to buy or renew by hand.
 ldap_ca_name: ldap
 ldap_ca_file: /etc/ldap/deepops-ca.crt
 
 # Read-only accounts that search the directory: nothing is readable without one
-# (anonymous binds see nothing). sssd is every host's; grafana finds who signs in there.
+# (anonymous binds see nothing). sssd is every host's; grafana finds who signs in there;
+# replicator, with more than one server, is how each reads the others' changes, the one
+# account that reads the passwords' hashes.
 # Each one's password is a file in the site config, made when missing (roles/
 # site_secrets, vaulted; playbooks/generic/directory-secrets.yml, which every playbook
 # that reads one imports) and set in the directory from there, so none is ever typed or
 # chosen. A lost file is made again and the directory and
 # the clients follow on the next run.
-ldap_readers: [sssd, grafana]
+ldap_readers: "{{ ['sssd', 'grafana'] + (['replicator'] if ldap_server_hosts | length > 1 else []) }}"
 ldap_secrets_dir: "{{ inventory_dir }}/files/ldap"
 # reader -> password, as the roles read them.
 ldap_reader_passwords: >-

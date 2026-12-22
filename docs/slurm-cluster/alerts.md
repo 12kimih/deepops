@@ -1092,6 +1092,24 @@ Evidence: Units, Host up for.
 
 Why: No timestamp at all where the unit is installed: the alert above has nothing to compare, so the unit's presence stands in.
 
+## ldap-server.yml
+
+### LdapReplicationBehind
+
+The directory on {host} and on {peer} differ, or {peer} does not answer (severity `warning`, after `30m`)
+
+A password changed on one of them does not count on the other. If the peer is down this ends when it is back. Else read slapd's own words on both (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of the replicator that differs, port 389 closed between them. Deploying playbooks/generic/ldap-server.yml to every directory server sets all three again.
+
+Evidence: In step with, Checked, Units, Host up for.
+
+### LdapReplicationCheckStale
+
+Whether the directory on {host} follows the others is not checked (severity `warning`, after `10m`)
+
+`systemctl status ldap-replication.timer ldap-replication.service slapd` on {host}.
+
+Evidence: Checked, Units, Host up for.
+
 ## maintenance-window.yml
 
 ### MaintenanceWindowUnreserved

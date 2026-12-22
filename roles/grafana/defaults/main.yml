@@ -27,7 +27,7 @@ grafana_ldap_enabled: "{{ ldap_suffix | length > 0 }}"
 # The directory, deepops' own (roles/ldap_server) unless the site names another. Always
 # with TLS: StartTLS, or from the first byte on port 636. grafana_ldap_bind_dn is an account
 # that may search it (vault its password); grafana_ldap_search_filter finds the login typed (%s).
-grafana_ldap_host: "{{ ldap_server_names | first }}"
+grafana_ldap_host: "{{ ldap_servers | join(' ') }}"  # asked in turn (space separated)
 grafana_ldap_port: 389
 grafana_ldap_search_base: "ou=people,{{ ldap_suffix }}"
 grafana_ldap_search_filter: "(&(objectClass=posixAccount)(uid=%s))"

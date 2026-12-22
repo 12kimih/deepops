@@ -24,11 +24,14 @@ ldap_server_organization: DeepOps
 # Where people's passwords come from:
 #   ldap    the directory keeps them; users change them with passwd (SSSD sends the
 #           change to the directory, which hashes it as sha512-crypt).
-#   shadow  mirrored from this host's /etc/shadow (the account source while NIS is still
+#   shadow  mirrored from /etc/shadow of ldap_server_password_host (the account source while NIS is still
 #           serving), each run and whenever the file changes, so users keep their
 #           passwords through the move and a passwd here counts everywhere at once.
 #           Switch to ldap once every node reads LDAP.
 ldap_server_password_source: ldap
+# The server whose /etc/shadow that is, one of ldap_server_hosts: the account source,
+# which may be another than the primary (ldap_server_host).
+ldap_server_password_host: "{{ ldap_server_host }}"
 
 # The password policy of people's accounts: pwdPolicy attributes and their values
 # (slapo-ppolicy(5), OpenLDAP 2.6), which the server enforces on every bind and every

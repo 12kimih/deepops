@@ -398,7 +398,7 @@
 # Playbook: nfs-client.yml
 #nfs_mounts:  # example
 #  - mountpoint: /mnt/shared
-#    server: '{{ (groups | machines("slurm-master"))[0] }}'
+#    server: '{{ groups | primary("slurm-master") }}'
 #    path: /export/shared
 
 # Ubuntu's own archive from mirrors in order of preference (roles/package_repos,
@@ -715,16 +715,18 @@ docker_iptables_enabled: true
 #nis_domain: example.com  # example
 #nis_server: 10.0.0.1  # example
 #
-# LDAP: the tree's suffix; set, the [ldap-server] host serves it
+# LDAP: the tree's suffix; set, the [ldap-server] host serves it, or with several of them
+# in [failover] each does
 # (group_vars/ldap-server.yml).
 #ldap_suffix: dc=example,dc=internal  # example
-# The names the server's certificate carries; clients use the first. Default: its
+# The names a server's certificate carries; clients use the first. Default: its
 # inventory name.
-#ldap_server_names: ["{{ ldap_server_host }}"]
-# Read-only accounts that search the directory: sssd, and grafana for who signs in there.
+#ldap_server_names: ["{{ inventory_hostname if inventory_hostname in ldap_server_hosts else ldap_server_host }}"]
+# Read-only accounts that search the directory: sssd, and grafana for who signs in there;
+# replicator, between several servers.
 # Their passwords are files under ldap_secrets_dir, made (vaulted) when
 # missing.
-#ldap_readers: [sssd, grafana]
+#ldap_readers: "{{ ['sssd', 'grafana'] + (['replicator'] if ldap_server_hosts | length > 1 else []) }}"
 #ldap_secrets_dir: "{{ inventory_dir }}/files/ldap"
 #
 # Groups every directory publishes under one GID on every node. Anything that has to

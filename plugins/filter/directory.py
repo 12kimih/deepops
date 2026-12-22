@@ -2,12 +2,12 @@
 
     {{ people | directory_entries(suffix, groups=directory_groups,
                                   netgroups=directory_netgroups, readers=ldap_reader_passwords,
-                                  shadow=getent_shadow, ends=people_login_ends,
+                                  mirrored=False, ends=people_login_ends,
                                   policy=ldap_server_password_policy,
                                   checker=ldap_server_password_checker) }}
 
-gives {entries, secrets, passwords, prune, report, remove} for library/ldap_tree.py (secrets
-and passwords are the values never to log). The tree is RFC 2307,
+gives {entries, passwords, prune, report, remove} for library/ldap_tree.py (passwords are
+the values never to log). The tree is RFC 2307,
 what NIS served, one to one:
 
     ou=people     uid=<login>: inetOrgPerson, posixAccount, shadowAccount; the roster
@@ -48,12 +48,9 @@ in place: each such entry carries `fixed`, and ldap_tree refuses, before any cha
 declaration that would renumber one (the files on shared storage keep the old number,
 which would become whoever's takes it next). roles/local_accounts refuses the same.
 
-Passwords: with SHADOW (getent_shadow of the account source, while its NIS maps or local
-accounts are the source of truth) each active person the source holds gets that hash as
-{CRYPT} (none if it is locked there), and a passwd there between two deploys follows at
-once (cluster_tools.shadow_mirror, the logins directory_mirrored gives); without it the directory owns
-passwords (users change them with passwd).
-Left people's are always removed.
+Passwords are the directory's own (users change them with passwd), or while MIRRORED the
+account source's, which cluster_tools.shadow_mirror alone puts there (for the logins
+directory_mirrored gives): no hash passes here. Left people's are always removed.
 
 SERVER names the server the tree is for: "openldap" (slapd with the ppolicy overlay, the
 above) or "389ds" (389 Directory Server, the RHEL family's). The tree is the same; what
@@ -79,8 +76,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
-from cluster_tools.shadow_mirror import ldap_password  # noqa: E402
 
 UID_MIN = 1000
 OUS = ("people", "groups", "netgroups", "services", "policies")
@@ -280,7 +275,7 @@ def directory_entries(
     home_root="/home",
     shell="/bin/bash",
     nologin="/usr/sbin/nologin",
-    shadow=None,
+    mirrored=False,
     exclusive=True,
     ends=None,
     policy=None,
@@ -299,7 +294,7 @@ def directory_entries(
     people = people or {}
     active = _active(people)
     own_password = directory_mirrored(people, host_password)
-    problems, secrets = [], {}
+    problems = []
     entries = [
         {"dn": f"ou={ou},{suffix}", "attributes": {"objectClass": ["organizationalUnit"], "ou": [ou]}}
         for ou in OUS
@@ -385,25 +380,17 @@ def directory_entries(
                 attrs["nsAccountLock"] = ["true"] if day != "" and int(day) <= today else []
             else:
                 attrs["pwdEndTime"] = [_end_time(day)] if day != "" else []
-            # Mirrored only where the source has the account: one it no longer holds (its
-            # local copy retired, playbooks/utilities/retire-local-accounts.yml) keeps
-            # the password the directory has; a locked one is locked here too.
             # HOST_PASSWORD's accounts have theirs in each host's files alone.
             if login not in own_password:
                 attrs["userPassword"] = []
-            elif shadow is not None and login in shadow:
-                password = ldap_password((shadow[login] or [""])[0])
-                if password:
-                    secrets[dn] = {"userPassword": [password]}
-                else:
-                    attrs["userPassword"] = []
         else:
             # Expiry stops every login SSSD checks (ldap_account_expire_policy shadow), SSH
             # keys too; no password, and the end time, stop every bind (Grafana's).
             attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "userPassword": []}
             attrs |= {"nsAccountLock": ["true"]} if dirsrv else {"pwdEndTime": [_end_time(1)]}
         # Whom the module names while the directory holds no password of theirs (ldap_tree).
-        due = login in own_password
+        # A mirrored one's comes from the account source, whose passwd gives it.
+        due = login in own_password and not mirrored
         entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED, "password_due": due})
         entries.append(
             {
@@ -493,7 +480,6 @@ def directory_entries(
         raise AnsibleFilterError("the directory cannot be built:\n  " + "\n  ".join(problems))
     return {
         "entries": entries,
-        "secrets": secrets,
         "passwords": passwords,
         "prune": [f"ou={ou},{suffix}" for ou in OUS if ou != "people"],
         "report": [f"ou=people,{suffix}"],

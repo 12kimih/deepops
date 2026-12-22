@@ -114,6 +114,21 @@ class FailoverOrder(unittest.TestCase):
         self.assertEqual(filters["failover_hosts"](groups, "slurm-master"), ["d"])
         self.assertEqual(filters["monitoring_host"]("d", ["a", "d"], "host"), "d")
 
+    # Its first by either spelling: `| first`, or [0] after the list or what is added to it.
+    PICK = re.compile(r"machines\([^)]*\)[^}]*(?:\|\s*first\b|\)\s*\[0\])")
+
+    def test_the_rule_on_picks_sees_each_form(self):
+        """2026-12-22: the directory's server, written with [0], stood on the inventory's
+        first server after every other one-host service had moved to the primary."""
+        for line, seen in {
+            "{{ groups | machines('slurm-master') | first }}": True,
+            "{{ (groups | machines('ldap-server') + [''])[0] }}": True,
+            "{{ (groups | machines('slurm-master', 'all'))[0] }}": True,
+            "{{ groups | primary('slurm-master') }}": False,
+            "{{ groups | machines('slurm-master') | select('in', x) }}": False,
+        }.items():
+            self.assertEqual(bool(self.PICK.search(line)), seen, line)
+
     def test_no_one_host_is_a_group_s_first_by_inventory(self):
         """A host picked as a group's first goes through primary or failover_order."""
         found = []
@@ -122,7 +137,7 @@ class FailoverOrder(unittest.TestCase):
             if "/molecule/" in rel or rel.startswith("roles/galaxy/") or path.suffix not in (".yml", ".j2"):
                 continue
             for number, line in enumerate(path.read_text().splitlines(), 1):
-                if re.search(r"machines\([^)]*\)[^}]*\|\s*first\b", line) and "failover_order" not in line:
+                if self.PICK.search(line) and not re.search(r"failover_order|kube_|k8s", line):
                     found.append(f"{rel}:{number}: {line.strip()[:120]}")
         self.assertEqual(found, [], "take it with groups | primary(...)")
 

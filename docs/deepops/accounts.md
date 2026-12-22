@@ -6,7 +6,7 @@ every node reads:
 
 | | NIS | LDAP |
 |---|---|---|
-| Server | `roles/nis_server` on the `[nis-master]` host | `roles/ldap_server` (OpenLDAP on Ubuntu, 389 Directory Server on Rocky Linux) on the `[ldap-server]` host |
+| Server | `roles/nis_server` on the `[nis-master]` host | `roles/ldap_server` (OpenLDAP on Ubuntu, 389 Directory Server on Rocky Linux) on the `[ldap-server]` host, or on several ([More than one server](#more-than-one-server)) |
 | Accounts | the server's local files, made by `roles/people` | entries made from the roster on every run |
 | Client | `roles/nis_client` (ypbind) | `roles/sssd_client` (SSSD) |
 | Passwords | the server's `/etc/shadow` | the directory (`passwd` on any node changes it) |
@@ -290,7 +290,7 @@ Access rules:
 
 Root manages the server over the local socket (`ldapi:///`, SASL EXTERNAL).
 
-The CA (`roles/internal_ca`) lives on the server and lasts `internal_ca_days`. It signs the
+The CA (`roles/internal_ca`) lives on the first server and lasts `internal_ca_days`. It signs the
 server's certificate for `ldap_server_names` and renews it `internal_ca_renew_days` before it expires.
 Every client trusts the CA at `ldap_ca_file`. The CA is never bought and never renewed
 by hand. A renewal happens in a deploy, so the server's certificate and the CA publish
@@ -298,6 +298,25 @@ their expiry (`ldap_tls_cert_not_after_seconds`, `ldap_ca_tls_cert_not_after_sec
 `roles/tls_expiry`), and the deadline alerts start 30 days ahead: deploy
 `playbooks/generic/authentication.yml` then, which renews it and restarts slapd. An
 expired certificate takes every SSSD client offline (`ldap_tls_reqcert = demand`).
+
+### More than one server
+
+With hosts in `[ldap-server]` that the `[failover]` group lists too, each of them holds
+the whole directory and takes every change, and reads the others' (OpenLDAP's
+multi-provider replication; 389 Directory Server runs as one). A host that is a server
+asks itself first, any other the failover order, so logins and `passwd` go on with any of
+them away, and one that comes back catches up by itself. The deploy fills the tree on one
+server; a server that joins, or is built anew, copies it from those that hold it. Deploy
+every server together the first time (`-l <all of them>`): one alone that holds no tree is
+refused, since the tree it made would be a second one.
+
+`ldap_server_password_host` names the server whose `/etc/shadow` is the source while
+`ldap_server_password_source` is `shadow`, when that is not the first.
+
+Each server compares itself with the others every five minutes (`ldap-replication.timer`),
+and `LdapReplicationBehind` says which two differ. By hand, on a server:
+`ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -s base -b <suffix> contextCSN` prints the same
+lines on each.
 
 ### Password policy
 
@@ -644,7 +663,8 @@ someone taken off it is removed from Grafana at the next deploy.
   It sets a random one and shows it once; they change it with `passwd` on any node. The
   same command helps someone who lost theirs.
 - **Check a node:** `sssctl domain-status cluster` and `sssctl user-checks <login>`.
-- **Restore** into an empty server:
+- **Restore** into an empty server (with [more than one](#more-than-one-server), only when
+  all are lost: one alone fills itself at the next deploy):
   1. Stop slapd.
   2. `slapadd -n 0 -F /etc/ldap/slapd.d` from the newest `slapd-0-*.ldif.gz`, or
      `slapd-0.ldif.gz` of the newest `ldap/daily/<date>/` set at a destination (check

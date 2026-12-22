@@ -73,7 +73,7 @@ SWITCH_NOT_KEY = {
 # today.
 MODULE_NOT_ROLE = {
     "alertmanager": ("alert_acknowledged", "alert_notices"), "cluster_bot_access": "bot_serve", "container_storage_gc": "container_gc", "egress_policy": "egress_metrics",
-    "fail2ban": "bans", "ingress_policy": "neighbour_metrics", "ldap_server": ("ldap_backup", "shadow_mirror"), "login_private_dirs": "private_dirs", "nvidia_dcgm": "dcgm_diag", "os_updates": "package_copies", "prometheus-ipmi-exporter": "bmc_reachability", "shared_space": "shared_data", "slurm_metrics": "metrics", "slurm_usage_report": "usage_report",
+    "fail2ban": "bans", "ingress_policy": "neighbour_metrics", "ldap_server": ("ldap_backup", "ldap_replication", "shadow_mirror"), "login_private_dirs": "private_dirs", "nvidia_dcgm": "dcgm_diag", "os_updates": "package_copies", "prometheus-ipmi-exporter": "bmc_reachability", "shared_space": "shared_data", "slurm_metrics": "metrics", "slurm_usage_report": "usage_report",
 }  # fmt: skip
 
 # Alert rule files that are a component's but not named as it: file -> component.

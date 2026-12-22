@@ -29,13 +29,21 @@
     component_record_action: begin
     component_record_items: "{{ sssd_client_items }}"
 
+- name: Find the host that holds the cluster CA
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: holder
+  vars:
+    internal_ca_name: "{{ ldap_ca_name }}"
+    internal_ca_candidates: "{{ ldap_server_hosts }}"
+
 - name: Trust the cluster CA
   ansible.builtin.include_role:
     name: internal_ca
     tasks_from: trust
   vars:
     internal_ca_name: "{{ ldap_ca_name }}"
-    internal_ca_host: "{{ ldap_server_host }}"
+    internal_ca_host: "{{ internal_ca_holder }}"
     internal_ca_trust_path: "{{ ldap_ca_file }}"
 
 - name: Install SSSD
@@ -216,7 +224,7 @@
   change_command:
     argv: [sss_cache, -E]
   when:
-    - (hostvars[ldap_server_host].ldap_server_sync | default({})) is changed
+    - ldap_server_hosts | map('extract', hostvars, 'ldap_server_sync') | select('defined') | select('changed') | list | length > 0
     - not deepops_image_build | bool
   tags: [people]
 

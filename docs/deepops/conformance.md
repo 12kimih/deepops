@@ -275,7 +275,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | pending |  |
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | kerberos_client | MIT Kerberos client (krb5-user) | `` | 5 requirements | `role-state` (identity KRB-1, parked other)<br>`pam-profile` (cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b), parked user)<br>`selinux-package` (identity KRB-2 c, parked other)<br>`boolean-syntax` (cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d), parked user) |
-| ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
+| ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 16 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 18 requirements |  |
 | lmod | Lmod | `9.5.1` | 21 requirements |  |
 | local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements |  |

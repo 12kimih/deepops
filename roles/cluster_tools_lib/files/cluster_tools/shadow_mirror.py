@@ -3,12 +3,12 @@
     directory-shadow-mirror CONFIG.json
 
 While people's passwords come from the directory server's own /etc/shadow
-(ldap_server_password_source: shadow), a deploy copies each hash into the directory. A
-passwd between two deploys reached only that file, so whoever asks the directory
-(Grafana, the hosts that read it) refused the new password and took the old one until
-the next. A path unit runs this whenever the file changes: each login of the config (the
-people whose password is the source's) that the file and the directory both hold gets
-the file's hash, none where it is locked there; the others keep what the directory has.
+(ldap_server_password_source: shadow), this alone copies each hash into the directory: a
+deploy runs it, and a path unit whenever the file changes, so whoever asks the directory
+(Grafana, the hosts that read it) takes the new password at once. Each login of the config
+(the people whose password is the source's) that the file and the directory both hold gets
+the file's hash, none where it is locked there; the others (one whose local copy was
+retired, playbooks/utilities/retire-local-accounts.yml) keep what the directory has.
 
 Hashes go to ldapmodify on its standard input and are never printed or an argument.
 Runs as root on the directory server (ldapi, SASL EXTERNAL). Python 3.9 or newer,
@@ -28,8 +28,7 @@ TIMEOUT = 60  # seconds for one LDAP command over the local socket
 
 def ldap_password(hash_):
     """The userPassword of a shadow(5) password field: its crypt(3) hash as {CRYPT}, None
-    for one no bind can verify (locked !, disabled *, empty). Used by plugins/filter/
-    directory.py too, so a deploy and this give the same."""
+    for one no bind can verify (locked !, disabled *, empty)."""
     return f"{{CRYPT}}{hash_}" if isinstance(hash_, str) and hash_.startswith("$") else None
 
 

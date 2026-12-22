@@ -9,10 +9,13 @@
       - ldap_suffix is match('^dc=[a-z0-9-]+(,dc=[a-z0-9-]+)*$')
       - ldap_server_password_source in ['ldap', 'shadow']
       - ldap_server_names | length > 0
+      - ldap_server_hosts | length < 2 or ldap_server_kind == 'openldap'
+      - ldap_server_password_source != 'shadow' or ldap_server_password_host in ldap_server_hosts
     fail_msg: >-
       ldap_server runs on Debian and Ubuntu (OpenLDAP) and on the RHEL family (389
       Directory Server), with ldap_suffix of dc= parts (dc=example,dc=internal),
-      ldap_server_password_source ldap or shadow, and ldap_server_names.
+      ldap_server_password_source ldap or shadow, and ldap_server_names; more than one server
+      only of OpenLDAP; and ldap_server_password_host one of them (ldap_server_hosts).
     quiet: true
 
 - name: Look for a restart an earlier run left undone
@@ -45,10 +48,20 @@
     group: root
     mode: "0750"
 
-- name: Fill the directory
-  ansible.builtin.include_tasks: directory.yml
+- name: Fill the directory, the same on every server
+  ansible.builtin.include_tasks: replication.yml
   when: ldap_server_suffix.rc == 0
   tags: [always]  # each included task answers to its own tags (people)
+
+# Between two runs too: off, its files go with the record (ldap_server_items).
+- name: Mirror a password changed on the account source at once
+  ansible.builtin.import_tasks: shadow_mirror.yml
+  when: ldap_server_mirrors | bool
+  tags: [people]
+
+- name: Watch that the servers hold the same
+  ansible.builtin.import_tasks: replication_watch.yml
+  when: ldap_server_replicated | bool
 
 - name: Install the backup script
   ansible.builtin.template:

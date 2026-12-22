@@ -1,0 +1,82 @@
+---
+# Each server's copy of the tree and its replication (vars/main.yml,
+# ldap_server_replication). The tree is written on one server, ldap_server_writer: the
+# first, in failover order, that holds it already, so a server that joins empty (a new
+# primary too) is filled by those that have it, never by a second tree of its own.
+- name: Look whether this server holds the tree
+  ansible.builtin.command:
+    argv: [ldapsearch, -Q, -LLL, -Y, EXTERNAL, -H, "{{ ldap_server_uri }}", -s, base, -b, "ou=people,{{ ldap_suffix }}", "1.1"]
+  register: ldap_server_holds
+  changed_when: false
+  failed_when: ldap_server_holds.rc not in [0, 32]  # 32: no such object
+  check_mode: false  # read-only
+  tags: [people]
+
+- name: Pick the server the tree is written on
+  ansible.builtin.set_fact:
+    ldap_server_writer: >-
+      {{ (_holding + (ldap_server_hosts if ldap_server_hosts | difference(ansible_play_hosts) | length == 0 else []))
+         | first | default('') }}
+  vars:
+    _holding: >-
+      {{ ldap_server_hosts | select('in', ansible_play_hosts) | map('extract', hostvars)
+         | selectattr('ldap_server_holds.rc', 'defined') | selectattr('ldap_server_holds.rc', 'eq', 0)
+         | map(attribute='inventory_hostname') | list }}
+  tags: [people]
+
+- name: Require a server that holds the tree, or every one of them for the first
+  ansible.builtin.assert:
+    that: ldap_server_writer | length > 0
+    fail_msg: >-
+      No server of this run holds the directory, and {{ ldap_server_hosts | difference(ansible_play_hosts) | join(', ') }}
+      may: run it with them (-l {{ ldap_server_hosts | join(',') }}); a tree made here would be a second one.
+    quiet: true
+  tags: [people]
+
+- name: Fill the directory
+  ansible.builtin.include_tasks: directory.yml
+  tags: [always]  # each included task answers to its own tags (people)
+
+- name: Replicate the tree between the servers
+  when: ldap_server_replicated | bool
+  block:
+    # A new certificate counts once slapd starts on it, and the servers check each other's.
+    - name: Restart on a new certificate before the servers meet
+      ansible.builtin.meta: flush_handlers
+
+    # What a server gives the others stands everywhere before any of them asks for it.
+    - name: Give the other servers this one's changes
+      ldap_tree:
+        uri: "{{ ldap_server_uri }}"
+        entries: "{{ ldap_server_replication }}"
+
+    # One server at a time: slapd holds its own work while it takes a cn=config change, and
+    # two servers that ask each other meanwhile waited for one another for good. In one
+    # change, as slapd takes olcMultiProvider only on a database that reads another.
+    - name: Read the other servers' changes, and take changes on every server
+      ldap_tree:
+        uri: "{{ ldap_server_uri }}"
+        entries: [{dn: "olcDatabase={1}mdb,cn=config", attributes: {}}]
+        secrets: "{{ {'olcDatabase={1}mdb,cn=config': {'olcSyncrepl': ldap_server_syncrepl, 'olcMultiProvider': ['TRUE']}} }}"
+      throttle: 1
+
+    # A joining server copies the whole tree first. Whoever is not purged has an entry.
+    - name: Wait until this server holds everyone the roster names
+      ansible.builtin.command:
+        argv: [ldapsearch, -Q, -LLL, -Y, EXTERNAL, -H, "{{ ldap_server_uri }}", -s, one, -b, "ou=people,{{ ldap_suffix }}", "(uid=*)", "1.1"]
+      register: ldap_server_copied
+      until: ldap_server_copied.stdout_lines | select('match', 'dn:') | length >= _everyone
+      vars:
+        _everyone: "{{ people.values() | map(attribute='status', default='active') | reject('eq', 'purged') | list | length }}"
+      retries: 24
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode
+
+- name: Stop replicating on a server that is the only one
+  when: ldap_server_openldap and not ldap_server_replicated | bool
+  ldap_tree:
+    uri: "{{ ldap_server_uri }}"
+    entries:
+      - {dn: "olcDatabase={1}mdb,cn=config", attributes: {olcMultiProvider: []}}
+      - {dn: "olcDatabase={1}mdb,cn=config", attributes: {olcSyncrepl: []}}

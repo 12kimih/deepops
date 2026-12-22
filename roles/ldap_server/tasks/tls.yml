@@ -9,13 +9,21 @@
     group: root
     mode: "0755"
 
+- name: Find the host that holds the cluster CA
+  ansible.builtin.include_role:
+    name: internal_ca
+    tasks_from: holder
+  vars:
+    internal_ca_name: "{{ ldap_ca_name }}"
+    internal_ca_candidates: "{{ ldap_server_hosts }}"
+
 - name: Issue the server's certificate
   ansible.builtin.include_role:
     name: internal_ca
     tasks_from: cert
   vars:
     internal_ca_name: "{{ ldap_ca_name }}"
-    internal_ca_host: "{{ ldap_server_host }}"
+    internal_ca_host: "{{ internal_ca_holder }}"
     internal_ca_cert_names: "{{ ldap_server_names }}"
     internal_ca_cert_path: "{{ ldap_server_tls_dir }}/server.crt"
     internal_ca_key_path: "{{ ldap_server_tls_dir }}/server.key"
@@ -27,5 +35,5 @@
     tasks_from: trust
   vars:
     internal_ca_name: "{{ ldap_ca_name }}"
-    internal_ca_host: "{{ ldap_server_host }}"
+    internal_ca_host: "{{ internal_ca_holder }}"
     internal_ca_trust_path: "{{ ldap_ca_file }}"
