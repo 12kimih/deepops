@@ -20,6 +20,7 @@ upstreams:
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/README.md", title: "fail2ban 1.1.1 README (Installation)", read: 2026-12-14}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.1", read: 2026-12-14}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog", title: "fail2ban ChangeLog, 1.1.1 (action.d/nftables.conf without grep -P)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/pull/4225", title: "gh-4225: Fix systemd socket activation being broken (after 1.1.1)", read: 2026-12-22}
       - {url: "https://github.com/fail2ban/fail2ban/issues/4137", title: "gh-4137: nftables action: grep -P causes SELinux denial for execmem (fixed by commit 8506e4a)", read: 2026-12-10}
       - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.0 (action.d/*.local)", read: 2026-12-10}
     requirements:
@@ -32,6 +33,11 @@ upstreams:
         text: 'Over Ubuntu''s package of the same name, dpkg keeps the conffiles only Ubuntu''s shipped (jail.d/defaults-debian.conf, paths-arch.conf, paths-opensuse.conf) and marks them obsolete; 1.1.1''s paths-debian.conf holds what defaults-debian.conf set (banaction nftables, banaction_allports nftables[type=allports], sshd_backend systemd), so the jails resolve the same with and without it (fail2ban-client -d, 2026-12-14). The role removes the obsolete ones that are as shipped.'
         source: "observed: dpkg-query Conffiles after installing 1.1.1-1~upstream2 over 1.0.2-3ubuntu0.1, Ubuntu 24.04"
         code: ["roles/fail2ban/tasks/present.yml#Remove the files only an earlier fail2ban package shipped", roles/stale_files/library/stale_files.py#obsolete_conffiles]
+        verdict: conforms
+      - id: socket-activation
+        text: 'The 1.1.1 package brings fail2ban.socket, enabled by its installation. A fail2ban started from it shuts the inherited socket down when it stops, so systemd fails the unit and the next start inherits the dead socket: "Too many errors - critical count reached", exit 255, after which the service is not started again (RestartPreventExitStatus=0 255). Fixed after 1.1.1 (gh-4225, in no release yet). The service is enabled by itself and needs no activation, so the role masks the socket unit and fail2ban opens its own.'
+        source: https://github.com/fail2ban/fail2ban/pull/4225
+        code: ["roles/fail2ban/tasks/present.yml#Keep fail2ban's socket unit off", roles/fail2ban/vars/main.yml#fail2ban_socket_unit]
         verdict: conforms
       - id: local-files
         text: Customize in jail.local or jail.d/*.local, never in jail.conf (jail.conf's header).

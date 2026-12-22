@@ -4,6 +4,8 @@ fail2ban_dropin: /etc/fail2ban/jail.d/deepops.local
 # in the /etc/fail2ban/action.d directory and override the required settings"): its two
 # PCRE greps replaced as fail2ban 1.1.1 does (files/nftables.local).
 fail2ban_nftables_local: /etc/fail2ban/action.d/nftables.local
+# The package's socket activation, kept off (tasks/present.yml); EPEL's 1.1.0 has none.
+fail2ban_socket_unit: fail2ban.socket
 # What differs between the platforms (roles/platforms), by platform:
 #   deb       fail2ban's own package (fail2ban_deb_url), which fail2ban makes for the
 #             Debian family alone

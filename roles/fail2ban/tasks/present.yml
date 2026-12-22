@@ -245,11 +245,32 @@
   changed_when: false
   when: not ansible_check_mode  # under --check it may not be installed yet
 
+# fail2ban opens its own socket. Started by the package's fail2ban.socket, 1.1.1 shuts the
+# socket it was handed down when it stops, and its next start gets that one back and gives
+# up ("Too many errors - critical count reached"): a restart left no ban at all.
+- name: Read whether fail2ban's socket unit holds its socket
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ fail2ban_socket_unit }}"]
+  register: fail2ban_socket_active
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: not deepops_image_build | bool
+
+- name: Keep fail2ban's socket unit off
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: masked
+  vars:
+    host_baseline_masked_owner: fail2ban
+    host_baseline_masked_units: ["{{ fail2ban_socket_unit }}"]
+
+# The socket went with its unit: only a new start opens fail2ban's own.
 - name: Run fail2ban
   systemd_unit:
     name: fail2ban
     enabled: true
-    state: started
+    state: "{{ 'restarted' if fail2ban_socket_active.stdout | default('') == 'active' else 'started' }}"
 
 - name: Remove a ban list no longer declared
   ansible.builtin.file:
