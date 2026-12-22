@@ -425,7 +425,8 @@ for each name with the same number. Each step has a way back. Run each command f
    root: `people_manage_accounts: true` there (no client makes a home at login;
    `scripts/deepops/config_lint.py homes` finds it missing). In
    `group_vars/ldap-server.yml`, set `ldap_server_password_source: shadow`, so every
-   run copies each person's hash from that host's `/etc/shadow` into the directory as
+   run, and every `passwd` on that host at once (`directory-shadow-mirror.path`), copies
+   each person's hash from its `/etc/shadow` into the directory as
    `{CRYPT}<hash>` and users keep their passwords (a SHA-512 crypt hash, `$6$`, binds
    on slapd and on 389 Directory Server alike; a locked one, `!` or `*`, gives no
    password). Another LDAP server on that host (one installed by hand) must be gone
@@ -491,7 +492,7 @@ for each name with the same number. Each step has a way back. Run each command f
    account stays on the account source (the path in when the directory is down,
    `cluster_sudoers_local_people`) changes it with `passwd` there (`pam_unix` comes first
    and ends the password stack on success, before `pam_sss`): while the source stays
-   `shadow`, the next run copies it to the directory. With
+   `shadow`, it is copied to the directory at once. With
    `ldap_server_password_source: ldap` the directory owns every password, and such an
    administrator has two: change the directory's with
    `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<source> -D uid=<login>,ou=people,<suffix> -W -A -S`.

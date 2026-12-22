@@ -82,7 +82,8 @@ _ldap_server_dirsrv_items:
   - dir:/etc/deepops/ca/{{ ldap_ca_name }}
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}.json
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}_ca.json
-# With the off-host backups while ldap_server_backup_destinations lists any (the kept
+# With the password mirror while the source's passwords are the directory's, the off-host
+# backups while ldap_server_backup_destinations lists any (the kept
 # metrics with their boot restore, roles/textfile_keep), and the check module's packages
 # while ldap_server_refused_passwords is set (Rocky Linux's cracklib is the base system's,
 # libpwquality's, and never this role's to remove); its files are listed always
@@ -90,6 +91,7 @@ _ldap_server_dirsrv_items:
 ldap_server_items: >-
   {{ (_ldap_server_items if ldap_server_openldap else _ldap_server_dirsrv_items)
      + ['file:' ~ ldap_server_password_command]
+     + (ldap_server_mirror_items if ldap_server_password_source == 'shadow' else [])
      + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])
      + (ldap_server_refused_passwords_packages | map('regex_replace', '^', 'package:') | list
         if ldap_server_refused_passwords | length > 0 and ldap_server_openldap else [])
@@ -98,6 +100,17 @@ ldap_server_items: >-
 # slapd-contrib's ppm with cracklib-runtime; 389 checks the dictionary itself
 # (passwordDictCheck), and Rocky Linux's cracklib has the tools.
 ldap_server_refused_passwords_packages: "{{ ['slapd-contrib', 'cracklib-runtime'] if ldap_server_openldap else ['cracklib'] }}"
+
+# The mirror of the account source's passwords (tasks/shadow_mirror.yml), while they come
+# from there.
+ldap_server_mirror_command: /usr/local/sbin/directory-shadow-mirror
+ldap_server_mirror_config: /etc/directory-shadow-mirror.json
+ldap_server_mirror_items:
+  - unit:directory-shadow-mirror.path
+  - file:/etc/systemd/system/directory-shadow-mirror.path
+  - file:/etc/systemd/system/directory-shadow-mirror.service
+  - file:{{ ldap_server_mirror_command }}
+  - file:{{ ldap_server_mirror_config }}
 
 # The off-host backup (cluster_tools.ldap_backup): its two timed commands and files.
 ldap_server_offhost_command: /usr/local/sbin/ldap-backup

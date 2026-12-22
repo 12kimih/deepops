@@ -78,6 +78,14 @@ class Tree(unittest.TestCase):
             self.assertEqual(entry(got, f"uid=alice,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
             self.assertNotIn(f"uid=alice,ou=people,{SUFFIX}", got["secrets"])
 
+    def test_the_mirror_follows_the_people_whose_hash_a_run_copies(self):
+        """directory_mirrored and directory_entries agree on whose password is the source's."""
+        everyone = {login: ["$y$j9T$salt$hash"] for login in PEOPLE}
+        for kept in ((), ("alice",)):
+            copied = build(shadow=everyone, host_password=kept)["secrets"]
+            want = {f"uid={n},ou=people,{SUFFIX}" for n in directory.directory_mirrored(PEOPLE, kept)}
+            self.assertEqual(set(copied), want, kept)
+
     def test_someone_the_source_no_longer_holds_keeps_their_password(self):
         got = build(shadow={"alice": SHADOW["alice"]})
         self.assertNotIn("userPassword", entry(got, f"uid=bob,ou=people,{SUFFIX}")["attributes"])

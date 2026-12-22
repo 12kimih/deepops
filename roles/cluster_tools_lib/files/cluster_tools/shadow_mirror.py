@@ -1,0 +1,124 @@
+"""shadow_mirror: a password changed on the account source is the directory's at once.
+
+    directory-shadow-mirror CONFIG.json
+
+While people's passwords come from the directory server's own /etc/shadow
+(ldap_server_password_source: shadow), a deploy copies each hash into the directory. A
+passwd between two deploys reached only that file, so whoever asks the directory
+(Grafana, the hosts that read it) refused the new password and took the old one until
+the next. A path unit runs this whenever the file changes: each login of the config (the
+people whose password is the source's) that the file and the directory both hold gets
+the file's hash, none where it is locked there; the others keep what the directory has.
+
+Hashes go to ldapmodify on its standard input and are never printed or an argument.
+Runs as root on the directory server (ldapi, SASL EXTERNAL). Python 3.9 or newer,
+standard library only.
+"""
+
+import base64
+import sys
+from pathlib import Path
+
+from . import config, proc
+
+CONFIG_KEYS = {"uri": str, "suffix": str, "logins": list}
+SHADOW = Path("/etc/shadow")
+TIMEOUT = 60  # seconds for one LDAP command over the local socket
+
+
+def ldap_password(hash_):
+    """The userPassword of a shadow(5) password field: its crypt(3) hash as {CRYPT}, None
+    for one no bind can verify (locked !, disabled *, empty). Used by plugins/filter/
+    directory.py too, so a deploy and this give the same."""
+    return f"{{CRYPT}}{hash_}" if isinstance(hash_, str) and hash_.startswith("$") else None
+
+
+def load_config(path):
+    cfg = config.require(path, CONFIG_KEYS)
+    problems = [f"{name} is not set" for name in ("uri", "suffix") if not cfg[name]]
+    problems += [f"not a login: {n!r}" for n in cfg["logins"]
+                 if not isinstance(n, str) or not n or set(n) & set(" ,=+\"\\<>;#\n:")]  # fmt: skip
+    if problems:
+        raise config.ConfigError(f"{path}: {'; '.join(problems)}")
+    return cfg
+
+
+def shadow_passwords(text):
+    """{login: userPassword or None} of shadow(5)'s TEXT."""
+    rows = (line.split(":") for line in text.splitlines() if ":" in line)
+    return {row[0]: ldap_password(row[1]) for row in rows}
+
+
+def directory_passwords(ldif):
+    """{login: [userPassword, ...]} of the people in LDIF (unwrapped, uid and userPassword)."""
+    out, login, values = {}, None, []
+    for line in [*ldif.splitlines(), ""]:
+        name, _, value = line.partition(":")
+        if value.startswith(":"):
+            value = base64.b64decode(value[1:]).decode(errors="replace")
+        if not line:
+            if login:
+                out[login] = values
+            login, values = None, []
+        elif name.lower() == "uid":
+            login = value.strip()
+        elif name.lower() == "userpassword":
+            values.append(value.strip())
+    return out
+
+
+def changes(logins, source, have):
+    """[(login, its userPassword or None)] of LOGINS whose password in the directory (HAVE)
+    is not the SOURCE's; one either of them lacks is left as it is."""
+    return [
+        (login, source[login])
+        for login in sorted(logins)
+        if login in source and login in have and have[login] != ([source[login]] if source[login] else [])
+    ]
+
+
+def ldif(todo, suffix):
+    """The ldapmodify input of TODO (changes()); a replace with no value removes it."""
+    out = []
+    for login, password in todo:
+        out += [f"dn: uid={login},ou=people,{suffix}", "changetype: modify", "replace: userPassword"]
+        if password:
+            out.append(f"userPassword:: {base64.b64encode(password.encode()).decode()}")
+        out += ["-", ""]
+    return "\n".join(out)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        cfg = load_config(argv[0])
+    except config.ConfigError as e:
+        print(f"directory-shadow-mirror: {e}", file=sys.stderr)
+        return 2
+    common = ["-Q", "-Y", "EXTERNAL", "-H", cfg["uri"]]
+    try:
+        found = proc.run(
+            ["ldapsearch", "-LLL", "-o", "ldif-wrap=no", *common, "-s", "one",
+             "-b", f"ou=people,{cfg['suffix']}", "(uid=*)", "uid", "userPassword"],
+            timeout=TIMEOUT, capture_output=True, text=True,
+        ).stdout  # fmt: skip
+        todo = changes(cfg["logins"], shadow_passwords(SHADOW.read_text()), directory_passwords(found))
+        if todo:
+            proc.run(["ldapmodify", *common], timeout=TIMEOUT, capture_output=True, text=True,
+                     input=ldif(todo, cfg["suffix"]))  # fmt: skip
+    except (proc.CalledProcessError, proc.TimeoutExpired, OSError) as e:
+        # Its command line holds no hash; its input and output might.
+        why = f"exit {e.returncode}" if isinstance(e, proc.CalledProcessError) else type(e).__name__
+        command = e.cmd[0] if hasattr(e, "cmd") else SHADOW
+        print(f"directory-shadow-mirror: {command}: {why}", file=sys.stderr)
+        return 1
+    for login, password in todo:
+        print(f"{login}: {'the password set' if password else 'no password'} in the directory")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -50,8 +50,9 @@ which would become whoever's takes it next). roles/local_accounts refuses the sa
 
 Passwords: with SHADOW (getent_shadow of the account source, while its NIS maps or local
 accounts are the source of truth) each active person the source holds gets that hash as
-{CRYPT} (none if it is locked there); without it the directory owns passwords (users
-change them with passwd).
+{CRYPT} (none if it is locked there), and a passwd there between two deploys follows at
+once (cluster_tools.shadow_mirror, the logins directory_mirrored gives); without it the directory owns
+passwords (users change them with passwd).
 Left people's are always removed.
 
 SERVER names the server the tree is for: "openldap" (slapd with the ppolicy overlay, the
@@ -77,6 +78,9 @@ differs is what each server's schema and password policy take:
 import importlib.util
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
+from cluster_tools.shadow_mirror import ldap_password  # noqa: E402
 
 UID_MIN = 1000
 OUS = ("people", "groups", "netgroups", "services", "policies")
@@ -239,11 +243,6 @@ def _dn(rdn, branch, suffix):
     return f"{rdn},{branch},{suffix}"
 
 
-def _usable(hash_):
-    """A crypt(3) hash a bind can verify: not locked (!), not disabled (*), not empty."""
-    return isinstance(hash_, str) and hash_.startswith("$")
-
-
 def _end_time(day):
     """pwdEndTime (GeneralizedTime, UTC) for a shadow day: 00:00 UTC of that day, when
     shadow(5) and SSSD count the account expired; "" for no end."""
@@ -257,6 +256,19 @@ def _end_time(day):
 def ldap_policy_dn(name, suffix):
     """The DN of a password policy (people, services)."""
     return _dn(f"cn={name}", "ou=policies", suffix)
+
+
+def _active(people):
+    """{login: entry} of the PEOPLE who have not left."""
+    return {n: p or {} for n, p in (people or {}).items() if (p or {}).get("status", "active") == "active"}
+
+
+def directory_mirrored(people, host_password=()):
+    """The logins of PEOPLE with a password in the directory: the active ones but
+    HOST_PASSWORD's, whose password is in each host's files alone. While the account
+    source's /etc/shadow is where passwords come from, theirs is what follows it
+    (cluster_tools.shadow_mirror)."""
+    return sorted(set(_active(people)) - set(host_password))
 
 
 def directory_entries(
@@ -285,7 +297,8 @@ def directory_entries(
     dirsrv = server == "389ds"
     today = _today() if today is None else int(today)
     people = people or {}
-    active = {n: p or {} for n, p in people.items() if (p or {}).get("status", "active") == "active"}
+    active = _active(people)
+    own_password = directory_mirrored(people, host_password)
     problems, secrets = [], {}
     entries = [
         {"dn": f"ou={ou},{suffix}", "attributes": {"objectClass": ["organizationalUnit"], "ou": [ou]}}
@@ -376,12 +389,12 @@ def directory_entries(
             # local copy retired, playbooks/utilities/retire-local-accounts.yml) keeps
             # the password the directory has; a locked one is locked here too.
             # HOST_PASSWORD's accounts have theirs in each host's files alone.
-            if login in host_password:
+            if login not in own_password:
                 attrs["userPassword"] = []
             elif shadow is not None and login in shadow:
-                hash_ = (shadow[login] or [""])[0]
-                if _usable(hash_):
-                    secrets[dn] = {"userPassword": [f"{{CRYPT}}{hash_}"]}
+                password = ldap_password((shadow[login] or [""])[0])
+                if password:
+                    secrets[dn] = {"userPassword": [password]}
                 else:
                     attrs["userPassword"] = []
         else:
@@ -390,7 +403,7 @@ def directory_entries(
             attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "userPassword": []}
             attrs |= {"nsAccountLock": ["true"]} if dirsrv else {"pwdEndTime": [_end_time(1)]}
         # Whom the module names while the directory holds no password of theirs (ldap_tree).
-        due = login in active and login not in host_password
+        due = login in own_password
         entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED, "password_due": due})
         entries.append(
             {
@@ -630,6 +643,7 @@ class FilterModule:
     def filters(self):
         return {
             "directory_entries": directory_entries,
+            "directory_mirrored": directory_mirrored,
             "directory_local_leftovers": directory_local_leftovers,
             "directory_lost_memberships": directory_lost_memberships,
             "ldap_reader_dn": ldap_reader_dn,

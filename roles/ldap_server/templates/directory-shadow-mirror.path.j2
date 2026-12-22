@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+# systemd.path(5): a file replaced by a rename, as passwd does, counts too.
+[Unit]
+Description=Watch the passwords the directory takes from this host
+
+[Path]
+PathChanged=/etc/shadow
+
+[Install]
+WantedBy=paths.target

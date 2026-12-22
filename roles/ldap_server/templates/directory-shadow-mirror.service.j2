@@ -1,0 +1,12 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Give the directory the passwords /etc/shadow has
+After={{ ldap_server_unit }}
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+ExecStart={{ ldap_server_mirror_command }} {{ ldap_server_mirror_config }}
+TimeoutStartSec=5min
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM

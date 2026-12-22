@@ -33,6 +33,12 @@
   register: ldap_server_sync
   tags: [people]
 
+# Between two runs too: off, its files go with the record (ldap_server_items).
+- name: Mirror a password changed on the account source at once
+  ansible.builtin.import_tasks: shadow_mirror.yml
+  when: ldap_server_password_source == 'shadow'
+  tags: [people]
+
 # A person is deleted from the directory only once purged (remove above): one the roster
 # does not know stays until the roster gains it (status: left), so the UID stays
 # reserved and the account locked.

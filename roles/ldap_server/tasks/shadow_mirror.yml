@@ -1,0 +1,42 @@
+---
+# A passwd on the account source reaches the directory when it is made, not at the next
+# deploy (cluster_tools.shadow_mirror, started by a path unit on /etc/shadow), so whoever
+# checks passwords against the directory (Grafana, the hosts that read it) takes the new
+# one and refuses the old.
+- name: Install the password mirror
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+    apply: {tags: [people]}
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ ldap_server_mirror_command }}"
+      module: cluster_tools.shadow_mirror
+
+- name: Name whose password is mirrored
+  ansible.builtin.copy:
+    dest: "{{ ldap_server_mirror_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ {'uri': ldap_server_uri, 'suffix': ldap_suffix,
+                  'logins': people | directory_mirrored(people_break_glass if break_glass_password | length > 0 else [])}
+                 | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.shadow_mirror %s"
+
+- name: Install the units that run it when a password changes
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [directory-shadow-mirror.service, directory-shadow-mirror.path]
+  register: ldap_server_mirror_units
+
+- name: Watch the account source's passwords
+  systemd_unit:
+    name: directory-shadow-mirror.path
+    enabled: true
+    state: "{{ 'restarted' if ldap_server_mirror_units is changed else 'started' }}"
+    daemon_reload: "{{ ldap_server_mirror_units is changed }}"
