@@ -656,6 +656,8 @@ def running_rule(data):
     (Slurm's own: the figures are on the page of the QoS, and in `qos`)."""
     if not rule(data, "running-limits")["active"]:
         return ""
+    if data["policy"].get("running_limits") is False:
+        return "한 사람이 동시에 실행하는 잡 수와 자원에는 한도가 없습니다.\n"
     return (
         f"한 사람이 동시에 실행하는 잡 수와 자원에는 QoS마다 한도가 있습니다. 한도는 {command(data, 'qos')}로 확인하세요. "
         "한도에 도달하면 다음 잡은 실행 중인 잡이 끝날 때까지 **대기**합니다.\n"

@@ -22,8 +22,10 @@ Facts:
             cleanup only where the shared space is on); the pattern of a
             QoS stays private; max_submit_jobs, the cap on a job's queued and running jobs
             every account of slurm_accounting_file sets alike (None when they differ or
-            none sets one); accounting_known, whether deepops writes the accounting at
-            all (slurm_accounting_file): where it does not, the caps are Slurm's alone
+            none sets one); running_limits, whether a QoS or an account caps what one
+            person's jobs hold at once (None without the file); accounting_known, whether
+            deepops writes the accounting at all (slurm_accounting_file): where it does
+            not, the caps are Slurm's alone
   messages  how the submit holds' refusals begin (cluster_tools.submit_holds): hold_ended
             (past the membership's end), hold_disk (at a disk hard limit)
   terms     the Korean glossary (scripts/deepops/terms_ko.yml, scripts/deepops/terms.py):
@@ -217,6 +219,7 @@ PUBLIC = {
         "submit_holds_disk",
         "ports_closed",
         "max_submit_jobs",
+        "running_limits",
         "accounting_known",
         "gpus_per_node",
         "gpus_by_partition",
@@ -1482,6 +1485,13 @@ def max_submit_jobs(config):
     return caps.pop() if len(caps) == 1 else None
 
 
+def running_limits(config):
+    """Whether the site's accounting file caps what runs at once (limits_running, the
+    module's own reading); None where deepops does not write the accounting."""
+    spec = accounting_spec(config)
+    return accounting.limits_running(spec) if spec else None
+
+
 def storage(settings_):
     """{mount: {read_bps, write_bps, read_iops, write_iops}} of each measured filesystem
     (io_fairness_models): what the user pages say about how fast each one is."""
@@ -1526,6 +1536,7 @@ def facts(config):
             "ports_closed": "ingress_policy" in on,
             **submit_policy(s.get("slurm_job_submit_policy") or {}),
             "max_submit_jobs": max_submit_jobs(config),
+            "running_limits": running_limits(config),
             "accounting_known": bool(accounting_spec(config)),
         },
         "messages": {

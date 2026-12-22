@@ -482,6 +482,17 @@ class Blocks(unittest.TestCase):
         self.assertEqual(blocks.sessions_rule(dict(off, qos=tiers)), "")
         self.assertIn("팀 QoS", blocks.sessions_rule(dict(off, qos=[*tiers, {"name": "t", "own": True}])))
 
+    def test_the_running_limits_are_said_only_where_something_limits(self):
+        """2026-12-22: a cluster without one told its people each QoS had its limits."""
+
+        def said(**policy):
+            commands = {**DATA["commands"], "qos": DATA["commands"]["tool"]}
+            return blocks.running_rule(dict(DATA, commands=commands, policy=dict(DATA["policy"], **policy)))
+
+        self.assertIn("한도가 없습니다", said(running_limits=False))
+        for known in ({}, {"running_limits": True}, {"running_limits": None}):
+            self.assertIn("QoS마다 한도가 있습니다", said(**known), known)
+
     def test_the_limits_appear_when_the_cluster_sets_them(self):
         none = dict(DATA, quota={})
         self.assertIn("스토리지 한도는 없습니다", blocks.quota_section(none))

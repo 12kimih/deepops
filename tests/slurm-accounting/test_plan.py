@@ -742,6 +742,27 @@ class EveryField(unittest.TestCase):
         self.assertEqual(acct.QOS_FIELDS.split(",")[1:], [f.name for f in spec_utils.fields(spec_utils.QOS)])
 
 
+class RunningLimits(unittest.TestCase):
+    def limits(self, **spec):
+        base = {"qos": {"low": {}}, "accounts": {"root": {}, "lab": {"members": ["alice"]}}}
+        return spec_utils.limits_running({**base, **spec})
+
+    def test_none_where_only_one_job_the_queue_or_root_is_capped(self):
+        self.assertFalse(self.limits())
+        self.assertFalse(self.limits(qos={"low": {"max_wall": "1-0", "max_submit_jobs_per_user": 9}}))
+        self.assertFalse(self.limits(accounts={"root": {"max_jobs": 5}, "lab": {"max_submit_jobs": 500}}))
+
+    def test_one_of_a_qos_an_account_a_member_or_the_defaults(self):
+        for spec in (
+            {"qos": {"low": {"max_tres_per_user": {"gres/gpu": 8}}}},
+            {"qos": {"low": {"grp_tres": {"gres/gpu": 8}}}},
+            {"accounts": {"lab": {"max_jobs": 5}}},
+            {"accounts": {"lab": {"members": [{"user": "alice", "max_jobs": 5}]}}},
+            {"defaults": {"member": {"max_jobs": 5}}},
+        ):
+            self.assertTrue(self.limits(**spec), spec)
+
+
 class DefaultAccount(unittest.TestCase):
     def test_it_is_set_in_this_cluster_alone(self):
         """2026-12-08: a new person's was set in every cluster the database holds; one of

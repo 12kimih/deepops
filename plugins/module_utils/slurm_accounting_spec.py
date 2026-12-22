@@ -14,6 +14,7 @@ people roster's member options are checked with it), standard library only.
     member_problems(options, where)           what is wrong with one member's options
     inherited(account, key, accounts, current) an account's value as Slurm resolves it
     submit_caps(spec)                         each association's cap on queued jobs
+    limits_running(spec)                      whether anything caps what runs at once
     user_name_problems(spec, preserve_case)   user names slurmdbd would merge or lower
 """
 
@@ -669,6 +670,25 @@ def submit_caps(spec):
                 own if own is not None else inherited(account, "max_submit_jobs", accounts, {})
             )
     return out
+
+
+# The limits on what runs at once, of one person or shared with others (the rest cap one
+# job, the queue or a sum over time): sacctmgr(1), the same words for a QoS and an account.
+RUNNING_LIMITS = (
+    "grp_jobs", "grp_tres", "max_jobs", "max_jobs_per_account", "max_jobs_per_user",
+    "max_tres_per_account", "max_tres_per_user",
+)  # fmt: skip
+
+
+def limits_running(spec):
+    """Whether a QoS, or an account or member but root's, caps the jobs or the resources
+    held at once (RUNNING_LIMITS): without one a next job waits for free nodes alone."""
+    accounts = desired_accounts(spec)
+    rows = list(desired_qos(spec).values()) + [a for name, a in accounts.items() if name != ROOT]
+    for user in desired_users(spec, accounts, {}).values():
+        rows += [a for name, a in user["associations"].items() if name != ROOT]
+    rows.append(defaults(spec, "member"))
+    return any(row.get(key) not in (None, {}) for row in rows for key in RUNNING_LIMITS)
 
 
 def user_name_problems(spec, preserve_case):

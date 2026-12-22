@@ -21,6 +21,10 @@ class LlmsTests(unittest.TestCase):
             url = urls.page_url("https://docs.example.org/", "index.md", page)
             self.assertIn(f"]({url})", text, page)
 
+    def test_the_summary_ends_at_the_sentence_not_at_a_word_in_da(self):
+        text = "# 제목\n\n[기초](a.md)보다 **자세히**\n정리했습니다. 둘째 문장입니다.\n"
+        self.assertEqual(llms.summary(text), ("제목", "기초보다 자세히 정리했습니다."))
+
     def test_the_full_text_is_self_contained(self):
         with sitekit.site() as root:
             text = llms.llms_full(root)

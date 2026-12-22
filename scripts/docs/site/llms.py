@@ -42,7 +42,7 @@ def summary(text):
     for block in re.split(r"\n\s*\n", text):
         line = " ".join(block.split())
         if line and not re.match(r"^(#|>|!!!|\||```|-|\d+\.|<|--8<--)", line):
-            sentence = re.split(r"(?<=[.!?다요])\s", line, maxsplit=1)[0]
+            sentence = re.split(r"(?<=[.!?])\s", line, maxsplit=1)[0]
             return title, re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", sentence).replace("**", "")
     return title, ""
 
