@@ -50,7 +50,7 @@ class Load(unittest.TestCase):
 
     def test_a_share_is_read_by_its_match(self):
         share = report.held_util('account=~"t1[0-9]*"')
-        self.assertEqual(share.count('account=~"t1[0-9]*"'), 4, "every series it reads")
+        self.assertEqual(share.count('account=~"t1[0-9]*"'), 5, "every series it reads")
         self.assertNotIn("account=", report.held_util())
 
 

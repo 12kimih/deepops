@@ -372,7 +372,10 @@ def renames(prom):
 
 # The QoS of the jobs whose allocation series carry none, written into Prometheus from
 # Slurm's accounting (scripts/slurm/job_qos_history.py): {job_id, user, account, qos}, its
-# value when that run of the job started, so the latest run is the one running.
+# value when that run of the job started, so the latest run is the one running. Read only
+# while the allocation series is there: a scraped series ends with its job (a staleness
+# marker), a backfilled one is still answered for the lookback after its last sample, and
+# those minutes would count as held.
 JOB_QOS_HISTORY = "slurm_job_qos_start_timestamp_seconds"
 
 
@@ -388,7 +391,8 @@ def held_util(match=""):
     with_qos = ", ".join(filter(None, (match, 'qos!=""')))
     qos = (
         f"(max by (job_id, qos) (slurm_gpu_allocated{{{with_qos}}})"
-        f" or on (job_id) max by (job_id, qos) (topk by (job_id) (1, {JOB_QOS_HISTORY}{sel}) > bool 0)"
+        f" or on (job_id) (max by (job_id, qos) (topk by (job_id) (1, {JOB_QOS_HISTORY}{sel}) > bool 0)"
+        f" and on (job_id) slurm_gpu_allocated{sel})"
         f" or on (job_id) max by (job_id, qos) (slurm_gpu_allocated{sel}))"
     )
     jobs = f"(job_device:dcgm_gpu_util_ratio:max{sel} * on (job_id) group_left (qos) {qos})"

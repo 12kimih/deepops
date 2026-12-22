@@ -60,6 +60,14 @@ class History(unittest.TestCase):
         self.assertEqual(lines[-1], "# EOF")
         self.assertIn(f'(1, {name}{{account="t"}})', usage_report.held_util('account="t"'))
 
+    def test_the_history_counts_only_while_the_job_held_its_gpus(self):
+        """2026-12-22: a backfilled series outlived each job by the lookback, and ten
+        messages' hours grew by one."""
+        self.assertIn(
+            '> bool 0) and on (job_id) slurm_gpu_allocated{account="t"})',
+            usage_report.held_util('account="t"'),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
