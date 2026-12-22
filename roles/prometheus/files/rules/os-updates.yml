@@ -298,7 +298,10 @@ groups:
       # scripts/deepops/component_source.py; a --tags, --check or partly failed run keeps
       # the old one); the checkouts' digest is deepops:component_source:info. A host with
       # no digest yet is not compared here (reason never is its line), and a component the
-      # site holds back (deepops_deploy_holds) is nobody's to deploy yet.
+      # site holds back (deepops_deploy_holds) is nobody's to deploy yet. Nor is one the
+      # deploy leaves alone on the host (state unmanaged: its switch, or the condition its
+      # play applies it under, is off there): a run changes nothing of it (2026-12-22:
+      # kerberos_client, configured nowhere, was behind on five hosts).
       - record: deepops:component_pending:info
         expr: |
           max by (host, component) (
@@ -307,6 +310,7 @@ groups:
           )
           and on (host, component) deepops:component_source:info
           unless on (component) deepops_component_held_info
+          unless on (host, component) deepops:component_state:info{state="unmanaged"}
         labels: {reason: older}
       # A host that answers, should have components, and exports no component record at
       # all (roles/os_updates' os-updates-metrics never deployed there): nothing on it can

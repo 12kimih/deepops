@@ -216,6 +216,24 @@ class Desired(unittest.TestCase):
             self.assertNotIn("mofed", states[host], "no deploy imports its playbook")
             self.assertNotIn("default_target", registry)
 
+    def test_a_role_its_play_applies_under_a_false_condition_is_left_alone(self):
+        """2026-12-22: kerberos_client, applied only with a realm and configured nowhere,
+        was present on every host, so each change of its code put five hosts behind."""
+        off = self.states()
+        self.assertEqual({off[h]["kerberos_client"] for h in off}, {"unmanaged"})
+        on = self.states(all={"kerberos_client_realm_name": "EXAMPLE.ORG"})
+        self.assertEqual({on[h]["kerberos_client"] for h in on}, {"present"})
+
+    def test_the_gate_reads_each_entry_and_each_condition(self):
+        values = component_expected.Values({"a": True, "b": False})
+        gate = component_expected.gate
+        self.assertIsNone(gate({"roles": ["x"]}, "y", values), "the play names it nowhere")
+        self.assertTrue(gate({"roles": ["x"]}, "x", values), "named without a condition")
+        self.assertTrue(gate({"roles": [{"role": "x", "when": "a"}]}, "x", values))
+        self.assertFalse(gate({"roles": [{"role": "x", "when": ["a", "b"]}]}, "x", values))
+        self.assertTrue(gate({"roles": [{"role": "x", "when": "b"}, {"role": "x"}]}, "x", values))
+        self.assertTrue(gate({"roles": [{"role": "x", "when": "fact_only"}]}, "x", values), "unknown holds")
+
 
 class Textfile(unittest.TestCase):
     def test_series_per_host_and_component_escaped_and_unchecked_named(self):

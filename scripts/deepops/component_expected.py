@@ -341,13 +341,36 @@ def desired(tree, config, owner_map, hosts=None):
     return out
 
 
+def gate(play, role, values):
+    """Whether PLAY applies ROLE on the host VALUES are for, by the play's own word: None
+    when its roles name ROLE nowhere (it applies it some other way), else True when some
+    entry naming it holds there (each of its `when` conditions; one only the host or the
+    run knows counts as holding), False when none does."""
+    entries = [
+        r for r in play.get("roles") or []
+        if (isinstance(r, dict) and (r.get("role") or r.get("name")) == role) or r == role
+    ]  # fmt: skip
+    if not entries:
+        return None
+    for entry in entries:
+        conditions = entry.get("when", []) if isinstance(entry, dict) else []
+        conditions = conditions if isinstance(conditions, list) else [conditions]
+        got = [value("{{ (%s) | bool }}" % c if isinstance(c, str) else c, values) for c in conditions]
+        if all(isinstance(g, Unchecked) or g is True for g in got):
+            return True
+    return False
+
+
 def deployed(tree, config, owner_map, playbooks, registry):
-    """{host: {component: "present"}} for each component outside REGISTRY (a managed role
-    no switch decides, such as the boot target or the journal's size): present on each host
-    its playbook (PLAYBOOKS, {host: {component: playbook}}) has a play for, where the whole
-    deploy of the host's kind imports it, or the one it ends with (roster.yml's own last
-    play; repo_files.KINDS). Without it a host that never
-    had such a component deployed whole was never said (2026-12-13: locale on none)."""
+    """{host: {component: present or unmanaged}} for each component outside REGISTRY (a
+    managed role no switch decides, such as the boot target or the journal's size): present
+    on each host its playbook (PLAYBOOKS, {host: {component: playbook}}) has a play for,
+    where the whole deploy of the host's kind imports it, or the one it ends with
+    (roster.yml's own last play; repo_files.KINDS). Without it a host that never
+    had such a component deployed whole was never said (2026-12-13: locale on none).
+    Unmanaged where each play for the host applies it under a condition (gate()) that is
+    false there: the play leaves it alone, so a change of its code is nothing to deploy
+    there (2026-12-22: kerberos_client, off on every host, was behind on five)."""
     reach = {group: set(repo_files.imports(tree.text, deploy)) for deploy, group in repo_files.KINDS.items()}
     out = {}
     for host, row in playbooks.items():
@@ -360,10 +383,14 @@ def deployed(tree, config, owner_map, playbooks, registry):
                 playbook = repo_files.imports(tree.text, playbook)[-1]
             if component in registry or not any(playbook in reach[group] for group in kinds):
                 continue
-            plays = component_source._load(tree.text(playbook)) or []
-            if any(isinstance(p, dict) and "hosts" in p and host in play_hosts(config, str(p["hosts"]), values)
-                   for p in plays):  # fmt: skip
-                out.setdefault(host, {})[component] = "present"
+            plays = [
+                p for p in component_source._load(tree.text(playbook)) or []
+                if isinstance(p, dict) and "hosts" in p and host in play_hosts(config, str(p["hosts"]), values)
+            ]  # fmt: skip
+            if plays:
+                gates = [gate(p, component, values) for p in plays]
+                applied = any(g is not False for g in gates)
+                out.setdefault(host, {})[component] = "present" if applied else "unmanaged"
     return out
 
 

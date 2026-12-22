@@ -549,6 +549,13 @@ tests:
         values: '1x80'
       - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
         values: '1x80'
+      # left alone on the host (its play's condition is off there): a run changes nothing, quiet
+      - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="kerberos_client", source="3333"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="kerberos_client", source="4444", playbook="playbooks/generic/authentication.yml"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="kerberos_client", state="unmanaged"}'
+        values: '1x80'
     alert_rule_test:
       - eval_time: 23h
         alertname: ComponentNotDeployed
