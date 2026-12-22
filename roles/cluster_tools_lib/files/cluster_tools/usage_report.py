@@ -370,17 +370,28 @@ def renames(prom):
     return {"qos": {RETIRED_OUTSIDE_SLURM: OUTSIDE_SLURM}, "gpu_type": types}
 
 
+# The QoS of the jobs whose allocation series carry none, written into Prometheus from
+# Slurm's accounting (scripts/slurm/job_qos_history.py): {job_id, user, account, qos}, its
+# value when that run of the job started, so the latest run is the one running.
+JOB_QOS_HISTORY = "slurm_job_qos_start_timestamp_seconds"
+
+
 # Each GPU a job holds with its utilisation, labelled with the job's QoS from Slurm's own
 # allocation series: the recording rule carries it only since 2026-12-17, and an earlier
 # window (a restyled message) is read the same way; then each GPU a person uses outside
 # Slurm (OUTSIDE_SLURM). MATCH (label matchers) takes a share of the jobs' alone: a team's
-# accounts on another cluster (cluster_tools.site_usage).
+# accounts on another cluster (cluster_tools.site_usage). A window from before the exporter
+# labelled the QoS has it where the cluster wrote it afterwards (JOB_QOS_HISTORY), so a
+# reader without that cluster's accounting has it too.
 def held_util(match=""):
     sel = f"{{{match}}}" if match else ""
-    jobs = (
-        f"(job_device:dcgm_gpu_util_ratio:max{sel}"
-        f" * on (job_id) group_left (qos) max by (job_id, qos) (slurm_gpu_allocated{sel}))"
+    with_qos = ", ".join(filter(None, (match, 'qos!=""')))
+    qos = (
+        f"(max by (job_id, qos) (slurm_gpu_allocated{{{with_qos}}})"
+        f" or on (job_id) max by (job_id, qos) (topk by (job_id) (1, {JOB_QOS_HISTORY}{sel}) > bool 0)"
+        f" or on (job_id) max by (job_id, qos) (slurm_gpu_allocated{sel}))"
     )
+    jobs = f"(job_device:dcgm_gpu_util_ratio:max{sel} * on (job_id) group_left (qos) {qos})"
     return jobs if match else f"({jobs} or user_device:outside_gpu_util_ratio:max)"
 
 

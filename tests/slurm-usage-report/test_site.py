@@ -49,8 +49,9 @@ class Load(unittest.TestCase):
                 site_usage.load(bad, "c.json")
 
     def test_a_share_is_read_by_its_match(self):
-        self.assertEqual(report.held_util('account=~"t1[0-9]*"').count('{account=~"t1[0-9]*"}'), 2)
-        self.assertNotIn("{", report.held_util())
+        share = report.held_util('account=~"t1[0-9]*"')
+        self.assertEqual(share.count('account=~"t1[0-9]*"'), 4, "every series it reads")
+        self.assertNotIn("account=", report.held_util())
 
 
 class Hours(unittest.TestCase):

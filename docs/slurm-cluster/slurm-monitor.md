@@ -302,6 +302,28 @@ makes (`files/monitoring/prometheus-reader-token`; copy its value, vaulted, to t
 reading site's config). Any other address, method or token is refused, and the token is
 kept in a file only root reads (`/etc/nginx/deepops-web-gateway-reader.conf`).
 
+### The QoS of past jobs
+
+The GPU-hours of a window before the exporter labelled a job's QoS get it from Slurm's
+accounting. A site that reads this Prometheus from outside has no such accounting and
+shows those hours under no QoS (`-`), until they are written into Prometheus once, as
+`slurm_job_qos_start_timestamp_seconds{job_id,user,account,qos}` (its value when that run
+of the job started), which the reports read after the exporter's own label. On the
+Prometheus host, for the days whose series have none (at least three hours ago):
+
+```bash
+uv run scripts/slurm/job_qos_history.py --start <YYYY-MM-DD> --end <YYYY-MM-DD> > /var/tmp/qos.om
+mkdir -m 777 /var/tmp/qos-blocks
+sudo docker run --rm --network none -v /var/tmp/qos-blocks:/out -v /var/tmp/qos.om:/qos.om:ro \
+  --entrypoint promtool <the Prometheus image> \
+  tsdb create-blocks-from openmetrics --max-block-duration=1d /qos.om /out
+sudo cp -a /var/tmp/qos-blocks/. <the volume deepops_prometheus_metrics>/
+```
+
+Prometheus takes the blocks up within a few minutes and merges them with those of the
+same days, so they cannot be taken out again: read the text before. The days then show
+the QoS in every report, and `cluster-bot restyle` draws the messages posted before again.
+
 After a monitoring deploy, `scripts/validation/validate_monitoring.py --json` (from a
 checkout on any host that reaches Prometheus; read-only) must report `"ok": true`. It
 checks that every target is up, that every rule the repository ships is loaded and every
