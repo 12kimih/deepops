@@ -33,7 +33,7 @@ groups:
         expr: >-
           sum by (host, kind, name, problem) (
             increase(cluster_bot_requests_unanswered_total[1h]) > 0
-            or (cluster_bot_requests_unanswered_total > 0 unless cluster_bot_requests_unanswered_total offset 1h)
+            or (cluster_bot_requests_unanswered_total > 0 unless last_over_time(cluster_bot_requests_unanswered_total[1h] offset 1h))
           ) > 0
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -50,8 +50,8 @@ groups:
             events are the bot's again{{ if eq $labels.problem "renamed" }} (the bot answers
             the old name meanwhile; the docs give the new one){{ else }}, or it was a form or
             button of a message from before a deploy{{ end }}.{{ end }}
-          # evidence: rows('In 1h', 'sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless cluster_bot_requests_unanswered_total{host=%q} offset 1h))', '{problem} {kind} {name} {value:count}', by=('host', 'host', 'host'), none='none')
-          evidence: "In 1h: {{ with printf `sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless cluster_bot_requests_unanswered_total{host=%q} offset 1h))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"problem\" (sortByLabel \"kind\" (sortByLabel \"name\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.problem }} {{ $s.Labels.kind }} {{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
+          # evidence: rows('In 1h', 'sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless last_over_time(cluster_bot_requests_unanswered_total{host=%q}[1h] offset 1h)))', '{problem} {kind} {name} {value:count}', by=('host', 'host', 'host'), none='none')
+          evidence: "In 1h: {{ with printf `sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless last_over_time(cluster_bot_requests_unanswered_total{host=%q}[1h] offset 1h)))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"problem\" (sortByLabel \"kind\" (sortByLabel \"name\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.problem }} {{ $s.Labels.kind }} {{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # Slack not answering, or the daily check not running: the alert above is blind.
       - alert: ClusterBotScopesUnchecked
         # Not on a host standing by for the one-host services: it keeps its last run

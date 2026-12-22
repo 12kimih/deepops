@@ -13,7 +13,7 @@ groups:
         expr: >-
           increase(slack_dm_messages_total{result="failed"}[1h]) > 0
           or (slack_dm_messages_total{result="failed"} > 0
-              unless slack_dm_messages_total{result="failed"} offset 1h)
+              unless last_over_time(slack_dm_messages_total{result="failed"}[1h] offset 1h))
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
@@ -28,7 +28,7 @@ groups:
         expr: >-
           increase(slack_dm_messages_total{result="log_failed"}[1h]) > 0
           or (slack_dm_messages_total{result="log_failed"} > 0
-              unless slack_dm_messages_total{result="log_failed"} offset 1h)
+              unless last_over_time(slack_dm_messages_total{result="log_failed"}[1h] offset 1h))
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
@@ -49,7 +49,7 @@ groups:
         expr: >-
           sum by (host, sender) (
             increase(slack_dm_unlinked_total[1h]) > 0
-            or (slack_dm_unlinked_total > 0 unless slack_dm_unlinked_total offset 1h)
+            or (slack_dm_unlinked_total > 0 unless last_over_time(slack_dm_unlinked_total[1h] offset 1h))
           ) > 0
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -59,8 +59,8 @@ groups:
             They were due a notice and were not told; a measure the notice announces
             (a cancel, a removal) still comes at its time. Link each one (`slack` in
             people.yml, then the people deploy), or tell them yourself.
-          # evidence: rows('Not linked, DMs in 1h', 'sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless slack_dm_unlinked_total{host=%q, sender=%q} offset 1h))', '{login} {kind} {value:count}', by=('host', 'sender', 'host', 'sender', 'host', 'sender'), none='none')
-          evidence: "Not linked, DMs in 1h: {{ with printf `sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless slack_dm_unlinked_total{host=%q, sender=%q} offset 1h))` $labels.host $labels.sender $labels.host $labels.sender $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"login\" (sortByLabel \"kind\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.login }} {{ $s.Labels.kind }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
+          # evidence: rows('Not linked, DMs in 1h', 'sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless last_over_time(slack_dm_unlinked_total{host=%q, sender=%q}[1h] offset 1h)))', '{login} {kind} {value:count}', by=('host', 'sender', 'host', 'sender', 'host', 'sender'), none='none')
+          evidence: "Not linked, DMs in 1h: {{ with printf `sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless last_over_time(slack_dm_unlinked_total{host=%q, sender=%q}[1h] offset 1h)))` $labels.host $labels.sender $labels.host $labels.sender $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"login\" (sortByLabel \"kind\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.login }} {{ $s.Labels.kind }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # Every channel post is counted (cluster_tools.slack.Slack.post: channel role, class,
       # place); the bot's top-level posts in a channel past POST_BUDGET (20) within the hour,
       # every sender together, mean a tool flooding it: past that the library already

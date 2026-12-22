@@ -3272,6 +3272,25 @@ tests:
               summary: "The cluster bot on ctl failed a Slack command (/cluster)"
               description: "The person got no answer. `journalctl -u cluster-bot` on ctl has the traceback."
 
+  # A scrape missed exactly an hour ago (a deploy restarted the exporter) read as a counter
+  # an hour young, and an old count was said again (2026-12-22).
+  - name: a missed scrape makes no old count a new one
+    interval: 1m
+    input_series:
+      - series: 'cluster_bot_requests_unanswered_total{host="ctl", instance="ctl:9100", kind="action", name="gone", problem="unhandled"}'
+        values: '1x59 stale 1x70'
+      - series: 'slack_dm_unlinked_total{host="ctl", instance="ctl:9100", sender="slurm-usage-report", kind="idle", login="lee"}'
+        values: '4x59 stale 4x70'
+      - series: 'slack_dm_messages_total{host="ctl", instance="ctl:9100", sender="cluster-bot", kind="welcome", result="failed"}'
+        values: '2x59 stale 2x70'
+      - series: 'slack_dm_messages_total{host="ctl", instance="ctl:9100", sender="job-notice", kind="job", result="log_failed"}'
+        values: '2x59 stale 2x70'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: ClusterBotRequestUnanswered, exp_alerts: []}
+      - {eval_time: 2h, alertname: SlackDmUnlinked, exp_alerts: []}
+      - {eval_time: 2h, alertname: SlackDmFailing, exp_alerts: []}
+      - {eval_time: 2h, alertname: SlackDmLogFailing, exp_alerts: []}
+
   - name: a node's NFS writes slow on a watched mount warn; reads fast and an unwatched mount do not
     interval: 1m
     input_series:
