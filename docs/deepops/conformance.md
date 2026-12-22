@@ -254,7 +254,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, rocky-9` | 12 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
-| fail2ban | fail2ban | `1.1.1` | 11 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
+| fail2ban | fail2ban | `1.1.1` | 12 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9` | 6 requirements |  |
 | galera | MariaDB Galera Cluster | `ubuntu-24.04` | 6 requirements |  |
