@@ -9,7 +9,8 @@ What decides a component, read from the tree, never listed apart:
     (meta dependencies, static include_role and import_role), to any depth;
   - the playbooks that apply the component's role, and the playbooks they import;
   - the in-tree plugins those files name (filters, actions, module_utils) and the
-    repository files they name by path (scripts/deepops/component_expected.py), with the
+    repository files they name by path (scripts/deepops/component_expected.py; every file
+    of a directory they install from by names they work out, src/dashboards), with the
     Python modules those import beside them;
   - per host, the config values of the settings those roles own or their code names
     (whichever role owns it, or none: a setting only the config sets), of the settings
@@ -85,6 +86,8 @@ BY_NAME = ("scripts/", "plugins/action/", "plugins/lookup/", "plugins/vars/", "p
 # A repository path named in a file: a script a task runs, an awk file it ships.
 REPO_GLOB = re.compile(r"\broles/[\w-]+/files/[\w./-]*\*[\w.*-]*")
 REPO_PATH = re.compile(r"\b((?:scripts|plugins)/[\w./-]+\.\w+)")
+# A repository directory whose files a role installs by names it works out (the dashboards).
+REPO_DIRECTORY = re.compile(r"/\.\./\.\./([\w-][\w./-]*)/\{\{")
 DIGEST_LENGTH = 16
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
@@ -548,6 +551,8 @@ class Closure:
         if rel.endswith((".yml", ".yaml", ".j2")):
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", "{#")))
             more |= {p for p in REPO_PATH.findall(code) if not p.startswith("plugins/callback/")}
+            for directory in REPO_DIRECTORY.findall(code):
+                more |= {p for p in self.blobs if p.startswith(f"{directory}/")}
             # Another role's files taken by a glob (roles/x/files/y/*.py: a program that is
             # in this role's release).
             for glob in REPO_GLOB.findall(code):

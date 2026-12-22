@@ -127,6 +127,21 @@ class Sources(unittest.TestCase):
                     parts = "".join(map(self.closure.text, self.closure.reached(role).get(shared_role, ())))
                     self.assertEqual(sorted(f for f in package if f.rpartition("/")[2] not in parts), [])
 
+    def test_files_a_role_installs_from_outside_itself_count(self):
+        """2026-12-22: a changed dashboard put no component behind, so no deploy brought it."""
+        installs = {
+            rel: set(cs.REPO_DIRECTORY.findall(self.tree.text(rel)))
+            for rel in self.tree.files("roles")
+            if "/tasks/" in rel and "molecule" not in rel
+        }
+        self.assertIn({"src/dashboards"}, installs.values())
+        for rel, directories in installs.items():
+            for directory in directories:
+                with self.subTest(file=rel, directory=directory):
+                    inside = {p for p in self.closure.blobs if p.startswith(f"{directory}/")}
+                    self.assertTrue(inside)
+                    self.assertLessEqual(inside, self.closure.named([rel]))
+
     def test_everything_recorded_has_its_playbook(self):
         """A digest the alert and sync.py compare names the playbook that brings its hosts
         level: a role that records present (bmc did) with no entry had none."""
