@@ -9,7 +9,7 @@ _journald_dir: /var/log/journal
 _journald_dir_group: systemd-journal
 _journald_dir_mode: "2755"
 # SystemKeepFree in whole megabytes: journald_system_keep_free_share of the filesystem
-# _journald_dir is on (ansible_facts.mount_points, tasks/main.yml reads them); "" with
+# _journald_dir is on, at most journald_system_max_use (ansible_facts.mount_points, tasks/main.yml reads them); "" with
 # share 0, or where that filesystem's size did not come (a mount that did not answer).
 # Whether the journal stays on disk here. Not where its directory is in memory, as on a
 # node a Warewulf image boots (its root the kernel's rootfs; in the image, roles/facts
@@ -22,7 +22,7 @@ _journald_persistent: >-
      not in deepops_memory_filesystems }}
 _journald_keep_free: >-
   {%- set fs = ansible_facts.mount_points[_journald_dir | mount_point(ansible_facts.mount_points)] -%}
-  {{- ((fs.size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')
+  {{- (([fs.size_total * (journald_system_keep_free_share | float), journald_system_max_use | size_bytes] | min / 1048576) | int ~ 'M')
       if fs.size_total is defined and journald_system_keep_free_share | float > 0 else '' -}}
 _journald_command: /usr/local/libexec/journal-retention
 _journald_textfile: "{{ node_exporter_prom_dir }}/journal-retention.prom"

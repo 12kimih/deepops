@@ -143,6 +143,12 @@ class DropIn(unittest.TestCase):
             ),
         )
 
+    def test_it_keeps_free_no_more_than_the_journal_may_take(self):
+        """2026-12-22: 15% of a 1.6T root was 249G, so people filling it to 95% left the
+        journal a week."""
+        large = [{"mount": "/", "fstype": "ext4", "size_total": 1600 * 2**30}]
+        self.assertIn("SystemKeepFree=32768M", dropin(large))
+
     def test_without_the_size_or_a_share_journald_keeps_its_own(self):
         """A filesystem that did not answer in time has no size (roles/facts mounts)."""
         self.assertNotIn("SystemKeepFree", dropin([{"mount": "/", "fstype": "xfs"}]))

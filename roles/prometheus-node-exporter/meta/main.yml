@@ -4,6 +4,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: prometheus-node-exporter}
   - role: prometheus_paths
+  - role: deepops_paths  # sm_prefix, sm_storage
   - role: deploy_defaults  # the component map: where Prometheus runs
 
 galaxy_info:

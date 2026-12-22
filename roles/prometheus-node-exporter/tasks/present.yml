@@ -84,7 +84,8 @@
            + node_exporter_extra_collectors | map('regex_replace', '^', '--collector.') | list
            + node_exporter_disabled_collectors | map('regex_replace', '^', '--no-collector.') | list
            + (['--collector.systemd.unit-include=' ~ node_exporter_systemd_unit_include] if _systemd else [])
-           + ['--collector.filesystem.fs-types-exclude=^(' ~ node_exporter_fs_types_exclude | join('|') ~ ')$'] }}
+           + ['--collector.filesystem.fs-types-exclude=^(' ~ node_exporter_fs_types_exclude | join('|') ~ ')$',
+              '--collector.filesystem.mount-points-exclude=^/(' ~ node_exporter_mounts_exclude | join('|') ~ ')($|/)'] }}
       state: "{{ node_exporter_service_state }}"
       enabled: "{{ node_exporter_service_enabled }}"
       notify: [Restart node-exporter]

@@ -15,7 +15,10 @@ journald_system_max_use: 32G
 # The share of the journal's filesystem journald leaves free (SystemKeepFree, written per
 # host from its filesystem's size). journald's own default is 15%, but "each value is
 # capped to 4G" (journald.conf(5)): left to it, on any filesystem over 27G the journal
-# could grow to the cap above until 4G were left. 0 leaves journald's default.
+# could grow to the cap above until 4G were left. At most the cap itself: a share of a
+# large disk is more than the journal could ever take, and once people filled the disk
+# past it journald kept only days (2026-12-22, a 1.6T root 95% full, 997M of journal
+# left). 0 leaves journald's default.
 journald_system_keep_free_share: 0.15
 # High enough that per-user files never evict system ones.
 journald_system_max_files: 10000

@@ -57,6 +57,20 @@ node_exporter_fs_types_exclude_default:
   - sysfs
   - tracefs
 node_exporter_fs_types_exclude: "{{ node_exporter_fs_types_exclude_default + ('served' | fstype_patterns) }}"
+# Mount points it leaves out (regex alternatives, each a whole path): node_exporter's own
+# list (v1.13.1), then the software tree where it is a directory of a data disk mounted a
+# second time (sm_storage, roles/lmod): the same filesystem twice, so one full disk fired
+# two alerts (2026-12-22).
+node_exporter_mounts_exclude_default:
+  - dev
+  - proc
+  - run/credentials/.+
+  - sys
+  - var/lib/docker/.+
+  - var/lib/containers/storage/.+
+node_exporter_mounts_exclude: >-
+  {{ node_exporter_mounts_exclude_default
+     + ([sm_prefix | regex_replace('^/', '') | regex_escape] if sm_storage | length > 0 else []) }}
 node_exporter_svc_name: "docker.node-exporter.service"
 node_exporter_service_state: started
 node_exporter_service_enabled: true

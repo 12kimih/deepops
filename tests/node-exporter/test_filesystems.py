@@ -80,6 +80,26 @@ class Filesystems(unittest.TestCase):
         upstream = default.group(1).split("|")
         self.assertEqual(TYPES[: len(upstream)], upstream)
         self.assertEqual(DEFAULTS["node_exporter_fs_types_exclude_default"], upstream)
+        mounts = re.search(
+            r'--collector\.filesystem\.mount-points-exclude="\^/\((.*?)\)\(\$\|/\)"',
+            done.stdout + done.stderr,
+        )
+        self.assertIsNotNone(mounts, "no default printed")
+        self.assertEqual(DEFAULTS["node_exporter_mounts_exclude_default"], mounts.group(1).split("|"))
+
+    def test_a_software_tree_on_a_data_disk_is_that_disk_once(self):
+        """2026-12-22: its bind mount showed the same filesystem twice, and a full disk
+        fired two alerts."""
+
+        def left_out(mount, storage):
+            names = {**DEFAULTS, "sm_prefix": "/sw", "sm_storage": storage}
+            mounts = "|".join(render(DEFAULTS["node_exporter_mounts_exclude"], names))
+            return re.match(f"^/({mounts})($|/)", mount) is not None
+
+        self.assertTrue(left_out("/sw", "/media/data/sw"))
+        self.assertFalse(left_out("/sw", ""), "a filesystem of its own")
+        for mount in ("/", "/swap", "/media/data"):
+            self.assertFalse(left_out(mount, "/media/data/sw"), mount)
 
 
 if __name__ == "__main__":
