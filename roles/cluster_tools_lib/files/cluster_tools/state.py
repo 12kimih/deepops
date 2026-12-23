@@ -41,6 +41,8 @@ import time
 from contextlib import contextmanager, suppress
 
 from . import mariadb
+from .config import ConfigError
+from .exits import NoAnswer
 
 _LOCKS = {}
 _GUARD = threading.Lock()
@@ -49,8 +51,9 @@ _IN_DB = set()
 TABLE = "documents"
 
 
-class StateError(Exception):
-    """The database did not answer as it should."""
+class StateError(NoAnswer):
+    """The database did not answer as it should (it is still starting, or down): the same
+    call later may work, so never a config error (config.ConfigError)."""
 
 
 def configure(db):
@@ -63,10 +66,10 @@ def configure(db):
         return
     paths = list(db.get("documents") or ())
     if not re.fullmatch(r"[A-Za-z0-9_]+", db.get("database", "")):
-        raise StateError(f"state database {db.get('database')!r} is no plain name")
+        raise ConfigError(f"state database {db.get('database')!r} is no plain name")
     names = [_name(p) for p in paths]
     if len(set(names)) != len(names):
-        raise StateError(f"two state documents share a file name: {sorted(paths)}")
+        raise ConfigError(f"two state documents share a file name: {sorted(paths)}")
     _DB.update(db)
     have = {row[0] for row in _sql(f"SELECT name FROM {TABLE}")}
     for path in paths:

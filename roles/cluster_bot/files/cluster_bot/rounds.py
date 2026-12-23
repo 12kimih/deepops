@@ -95,7 +95,7 @@ def load(path):
     # names one (cluster_tools.state).
     try:
         state.configure(cfg.get("state"))
-    except state.StateError as e:
+    except config.ConfigError as e:
         raise config.ConfigError(f"{path}: state: {e}") from None
     try:
         with open(cfg["bot_token_file"]) as f:
@@ -224,6 +224,9 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"cluster-bot {argv[1]}: {e}", file=sys.stderr)
         return 2
+    except state.StateError as e:  # its timer runs it again
+        print(f"cluster-bot {argv[1]}: {e}", file=sys.stderr)
+        return e.status
     previous = signal.signal(signal.SIGTERM, _stop)
     try:
         return run(argv[1], cfg, messenger(cfg))

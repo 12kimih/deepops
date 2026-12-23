@@ -13,12 +13,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import state  # noqa: E402
+from cluster_tools.config import ConfigError  # noqa: E402
 
 FAKE = r"""#!/usr/bin/env python3
 import json, os, re, sys
 table = os.environ["FAKE_TABLE"]
 rows = json.load(open(table)) if os.path.exists(table) else {}
-sql = sys.argv[sys.argv.index("-e") + 1]
+sql = sys.stdin.read().strip().removesuffix(";")
 with open(table + ".log", "a") as log:
     log.write(sql + "\n")
 unhex = lambda h: bytes.fromhex(h).decode()
@@ -92,6 +93,15 @@ class StateDatabase(unittest.TestCase):
         state.write(seen, {"a": 1})
         self.assertEqual(self.rows()["bans-seen.json"], {"a": 1})
 
+    def test_a_document_longer_than_an_argument_may_be(self):
+        """Linux takes no argument over 128 KiB: the ban list as hex passed it, and every
+        ban round failed from then on."""
+        seen = self.dir / "bans-seen.json"
+        state.configure(self.db(seen))
+        doc = {f"192.0.2.{i % 256}/{i}": "a" * 60 for i in range(4000)}
+        state.write(seen, doc)
+        self.assertEqual(state.read(seen, {}), doc)
+
     def test_a_failed_change_writes_nothing_unless_partial(self):
         seen = self.dir / "bans-seen.json"
         state.configure(self.db(seen))
@@ -120,9 +130,9 @@ class StateDatabase(unittest.TestCase):
         self.assertNotIn("prefs.json", self.rows() if self.table.exists() else {})
 
     def test_names_must_be_one_each_and_the_database_plain(self):
-        with self.assertRaises(state.StateError):
+        with self.assertRaises(ConfigError):
             state.configure(self.db(self.dir / "a" / "x.json", self.dir / "b" / "x.json"))
-        with self.assertRaises(state.StateError):
+        with self.assertRaises(ConfigError):
             state.configure({**self.db(), "database": "bot; DROP"})
 
     def test_without_a_database_the_files(self):

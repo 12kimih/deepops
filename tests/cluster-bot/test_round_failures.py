@@ -337,6 +337,19 @@ class Start(unittest.TestCase):
             self.assertEqual(code, app.EX_CONFIG)
             self.assertIn("app_token_file", err)
 
+    def test_a_database_still_starting_is_waited_for(self):
+        """After a power cut the bot started before MariaDB had recovered: read as a config
+        error, it was left down until a person started it."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self.config(d, state={"database": "bot", "socket": f"{d}/none.sock", "documents": []})
+            down = app.state.mariadb.Error("database bot: Can't connect to local server")
+            with mock.patch.object(app.state.mariadb, "run", side_effect=down):
+                code, err, socket = self.main(path, lambda *a, **k: {"ok": True})
+                self.addCleanup(app.state.configure, None)
+            self.assertNotIn(code, (0, app.EX_CONFIG))
+            self.assertIn("cannot start yet", err)
+            socket.assert_not_called()
+
     def test_a_token_slack_refuses_exits_ex_config_no_answer_raises(self):
         with tempfile.TemporaryDirectory() as d:
             path = self.config(d)

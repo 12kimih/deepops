@@ -125,7 +125,7 @@ def load(path):
     # names one (cluster_tools.state).
     try:
         state.configure(cfg.get("state"))
-    except state.StateError as e:
+    except config.ConfigError as e:
         raise config.ConfigError(f"{path}: state: {e}") from None
     for name in ("bot", "app"):
         try:
@@ -706,6 +706,9 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"cluster-bot: cannot start: {e}", file=sys.stderr)
         return EX_CONFIG
+    except state.StateError as e:  # the database is still starting: the unit starts it again
+        print(f"cluster-bot: cannot start yet: {e}", file=sys.stderr)
+        return e.status
     dms = messenger(cfg)
     refused = refused_token(dms)
     if refused:
