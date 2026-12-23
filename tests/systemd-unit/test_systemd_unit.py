@@ -254,6 +254,19 @@ class Settle(unittest.TestCase):
         self.assertEqual(verb({"status": {"ActiveState": "activating", "SubState": "start"}}), "start")
         self.assertEqual(verb({}), "start")
 
+    def test_a_unit_with_nothing_to_disable_is_no_change(self):
+        """A target that only a program starts has no [Install]: "static" is not enabled."""
+        said = {"changed": True, "status": {"UnitFileState": "static"}}
+        off = {"name": "x.target", "enabled": False, "daemon_reload": True}
+        self.assertTrue(systemd_unit.disabled_nothing(off, said))
+        for args, result in (
+            (off, {"changed": True, "status": {"UnitFileState": "enabled"}}),
+            ({**off, "state": "stopped"}, said),
+            ({**off, "enabled": True}, said),
+            (off, {**said, "failed": True}),
+        ):
+            self.assertFalse(systemd_unit.disabled_nothing(args, result))
+
     def test_only_a_started_service_is_watched(self):
         watched = self.su.watched
         self.assertTrue(watched({"name": "bot", "state": "restarted"}, {"changed": True}))

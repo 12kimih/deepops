@@ -15,6 +15,10 @@ WantedBy=docker.service stayed down after Docker restarted (2026-11-22). systemc
 enable creates only the links that are missing and says so ("Created symlink"), which is
 what reports the change; a name it refuses (an alias) is left as systemd_service set it.
 
+A unit with nothing to disable (no [Install]: "static", as is-enabled says, with exit 0)
+is not disabled: systemd_service took it for enabled, and disabled it as a change on every
+run (2026-12-24).
+
 A task that enables a unit or reloads systemd then has systemd check the boot's
 ordering (systemd-analyze verify default.target) and fails on a cycle, naming it. At
 boot systemd breaks a cycle by deleting a start job: on two GPU nodes slurmd never
@@ -159,6 +163,19 @@ def watched(args, result):
     )
 
 
+def disabled_nothing(args, result):
+    """Whether the change reported is only the disabling of a unit that has no links of its
+    own (systemd_service's status, read before it acted)."""
+    return (
+        args.get("enabled") is False
+        and args.get("state") is None
+        and args.get("masked") is None
+        and bool(result.get("changed"))
+        and not result.get("failed")
+        and (result.get("status") or {}).get("UnitFileState") in NOT_LINKED
+    )
+
+
 def joins_a_start(args, result):
     """Whether state=started found the unit already starting (systemd_service's status,
     read before it acted) and so started nothing: the start must still be waited for."""
@@ -216,6 +233,8 @@ class ActionModule(ActionBase):
                 module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
             )
         )
+        if disabled_nothing(args, result):
+            result["changed"] = False
         if joins_a_start(args, result) and not self._task.check_mode:
             # systemctl start joins the start job running and returns when it ends: a
             # oneshot's run, with its exit status.
