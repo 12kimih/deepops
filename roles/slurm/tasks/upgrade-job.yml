@@ -26,6 +26,20 @@
         - scripts/validation/slurm_job.py
         - roles/cluster_tools_lib/files/cluster_tools
 
+    # The package's modules that live beside Ansible's own (roles/cluster_tools_lib): from
+    # the source tree it finds them there, in a copy only beside itself.
+    - name: Read which modules the cluster tools share with Ansible
+      ansible.builtin.include_vars:
+        file: "{{ role_path }}/../cluster_tools_lib/vars/main.yml"
+        name: _slurm_validator_lib
+
+    - name: Copy the modules the cluster tools share with Ansible
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ _slurm_validator_dir.path }}/roles/cluster_tools_lib/files/cluster_tools/"
+        mode: preserve
+      loop: "{{ _slurm_validator_lib._cluster_tools_lib_shared_modules }}"
+
     - name: Run the validator's job
       # The job waits at most 300 s (the validator's bound) after the node reads.
       timeout: 900
@@ -49,7 +63,8 @@
         fail_msg: >-
           After the upgrade the validator's job did not pass (rc {{ _slurm_validator.rc }}):
           {{ (_verdict.failures | default([])) | join('; ') or (_slurm_validator.stderr | default('') | trim) or 'no output' }}
-        success_msg: "A job ran and saw {{ _verdict.gpus_visible_in_job }} GPU(s)."
+        # Worked out whether the check passes or not: a verdict without the key hid the failure.
+        success_msg: "A job ran and saw {{ _verdict.gpus_visible_in_job | default('no') }} GPU(s)."
         quiet: true
   always:
     - name: Remove the validator's copy
