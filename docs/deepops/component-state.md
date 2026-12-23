@@ -289,13 +289,15 @@ The record is one step, the last post_task of every play that applies an entry
 (`component_record` `tasks_from: sources`, with `component_record_sources_also` naming
 the roles the play's tasks include whole). It flushes the handlers first, so it runs
 after the play's roles, tasks and handlers, and records for each host still in the play
-the digest of every entry the play applied: a host that failed a task or a handler, or
+the digest of every entry the play applied. The play's own `roles:` count
+(`plugins/action/play_roles.py`), never `ansible_play_role_names`: ansible-core adds
+every role a task includes to that, one included in part too. A host that failed a task or a handler, or
 was unreachable, left the play and records nothing; `--limit` records the hosts it ran;
 `--tags`, `--skip-tags` and `--check` record nothing, keeping what was recorded before. A
 component's digest is written only while its record says present (an absent one is
 never brought back); the other kinds' go beside the components (`managed`). A shared
 role's digest is recorded by every play whose roles pull it in whole
-(`ansible_play_role_names` never names a dependency), so any tool's play records the
+(a play's own roles name no dependency), so any tool's play records the
 package it installed. `sync.py` and `component_expected.py changes` name for it as few of
 those playbooks as reach every host one of them does, its own entry's first. No role
 records its own digest. `tests/component-state/test_sources.py` fails a play that

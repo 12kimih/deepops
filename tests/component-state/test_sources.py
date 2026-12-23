@@ -5,6 +5,8 @@ never listed, because only components recorded a digest."""
 
 import io
 import json
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,10 +14,12 @@ from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+sys.path[:0] = [str(ROOT / "scripts" / "deepops"), str(ROOT / "tests" / "lib")]
 import component_source as cs  # noqa: E402
 import repo_files  # noqa: E402
+import repo_scan  # noqa: E402
 import settings  # noqa: E402
+import unrecorded  # noqa: E402
 
 KINDS = ("policy", "oneshot", "permanent", "shared", "operation")
 # Roles that are the record itself: component_record has its own digest, deploy_record is
@@ -101,7 +105,7 @@ class Sources(unittest.TestCase):
                         )
 
     def test_a_play_records_the_shared_roles_its_roles_pull_in(self):
-        """ansible_play_role_names never names a dependency: a shared role's digest is added
+        """A play's own roles name no dependency: a shared role's digest is added
         by what the play's roles pull in whole, so any tool's play records the package."""
         shared = cs.shared_roles(self.tree)
         self.assertIn("cluster_tools_lib", shared)
@@ -175,7 +179,7 @@ class Sources(unittest.TestCase):
     def test_every_play_that_applies_one_records_at_its_end(self):
         """The record is the play's last post_task, so it runs after its roles, tasks and
         (flushed first) handlers; it names the roles the tasks include whole, which
-        ansible_play_role_names does not."""
+        the play's own roles are not."""
         for rel, play in self.plays:
             roles, tasks = whole(play)
             also = [r for r in tasks if r in self.recorded]
@@ -190,6 +194,54 @@ class Sources(unittest.TestCase):
                 )  # fmt: skip
                 said = (last.get("vars") or {}).get("component_record_sources_also", [])
                 self.assertEqual(sorted(said), sorted(also), "component_record_sources_also")
+
+
+class PlayRoles(unittest.TestCase):
+    """2026-12-23: slurm.yml, whose role uses a part of host_baseline, recorded all of it as
+    deployed, and the fix waiting for host_baseline.yml was never brought."""
+
+    def test_a_role_included_in_part_is_not_the_plays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            files = {
+                "roles/a/tasks/main.yml": "- include_role: {name: b, tasks_from: part}\n",
+                "roles/a/meta/main.yml": "dependencies: [{role: d}]\n",
+                "roles/b/tasks/part.yml": "- debug: {msg: part}\n",
+                "roles/d/tasks/main.yml": "- debug: {msg: dependency}\n",
+                "play.yml": "- hosts: h1,h2\n  gather_facts: false\n  roles: [a, a]\n  tasks:\n"
+                "    - import_role: {name: b, tasks_from: part}\n"
+                "    - include_role: {name: d}\n      when: inventory_hostname == 'h2'\n"
+                "  post_tasks:\n    - play_roles:\n      register: own\n"
+                "    - copy: {dest: '%s/{{ inventory_hostname }}', content: '{{ own.names | to_json }}'}\n"
+                "      delegate_to: localhost\n" % tmp,
+            }
+            for rel, text in files.items():
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text(text)
+            done = subprocess.run(
+                ["ansible-playbook", "-i", "h1,h2,", "-c", "local", str(tmp / "play.yml")],
+                cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+                env={**unrecorded.env(), "ANSIBLE_ROLES_PATH": str(tmp / "roles")},
+            )  # fmt: skip
+            self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+            for host in ("h1", "h2"):
+                self.assertEqual(json.loads((tmp / host).read_text()), ["a"], host)
+
+    def test_nothing_takes_ansibles_list_for_the_plays_own(self):
+        """live.yml asks what the play uses of the package, a part included with it."""
+        found = {
+            str(p.relative_to(ROOT))
+            for top in ("roles", "playbooks", "plugins")
+            for p in repo_scan.tracked(top)
+            if p.suffix in (".yml", ".py", ".j2")
+            and re.search(
+                r"^(?!\s*#).*\b(?:ansible_play_role_names|role_names)\b", p.read_text(errors="replace"), re.M
+            )
+        }
+        self.assertEqual(
+            found - {"plugins/action/play_roles.py", "plugins/module_utils/deepops_play.py"},
+            {"roles/cluster_tools_lib/tasks/live.yml"},
+        )
 
 
 class Cache(unittest.TestCase):

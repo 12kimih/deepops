@@ -7,8 +7,8 @@
 # (cluster_tools_lib, docker, nvidia_container_toolkit), left here as it was. Each says so
 # itself and takes it back when it applies; the packages it named stay recorded.
 #
-# Whole: the play's roles (ansible_play_role_names, not their dependencies and never a
-# part included with tasks_from), and component_record_sources_also, the roles its
+# Whole: the play's roles (plugins/action/play_roles.py: neither their dependencies nor a
+# role a task included, whole or in part), and component_record_sources_also, the roles its
 # tasks include whole (the test reads them from the tree). Only a run that ran all of it
 # records: under --tags, --skip-tags or --check the digests recorded before are kept. A
 # host that failed (a task or a handler) or went unreachable left the play and records
@@ -16,6 +16,11 @@
 # (cached for the trees as they are); a failure there keeps the old digests too.
 - name: Run the handlers before recording what this play deployed
   ansible.builtin.meta: flush_handlers
+
+- name: Read which roles this play applies
+  play_roles:
+  register: component_record_play_roles
+  run_once: true
 
 - name: Work out what this play deployed on each host
   ansible.builtin.command:
@@ -30,7 +35,7 @@
       - --images
       - "{{ dict(_images | zip(_images | map('extract', hostvars, 'deepops_image_hosts'))) | to_json }}"
       - --roles
-      - "{{ (ansible_play_role_names + component_record_sources_also) | unique | join(',') }}"
+      - "{{ (component_record_play_roles.names + component_record_sources_also) | unique | join(',') }}"
   register: component_record_sources
   changed_when: false
   failed_when: false
@@ -90,7 +95,7 @@
     record_source: "{{ _digests.get('component_record', '') }}"
     named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
     whole: >-
-      {{ (ansible_play_role_names + component_record_sources_also) | unique
+      {{ (component_record_play_roles.names + component_record_sources_also) | unique
          | difference(component_record_left | default([])) if component_record_whole_run else [] }}
     wrote: "{{ component_record_play_wrote | default(false) }}"
     readers: "{{ deepops_component_record_readers | map('textfile_keep_producer') | list if _exported | bool else [] }}"

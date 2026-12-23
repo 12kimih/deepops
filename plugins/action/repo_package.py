@@ -122,6 +122,7 @@ from ansible.plugins.action import ActionBase
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 import dnf_transaction  # noqa: E402
 from apt_simulation import held_changes  # noqa: E402
+from deepops_play import own_roles  # noqa: E402
 from deepops_run import run_id  # noqa: E402
 from deepops_task_vars import task_var  # noqa: E402
 
@@ -703,7 +704,7 @@ class ActionModule(ActionBase):
         root = Path(__file__).resolve().parents[2]
         who = owners(
             self._task._role,
-            set(task_var(self._templar, task_vars, "ansible_play_role_names", None) or []),
+            set(own_roles(self._task)),
             str(self._task.get_path()).rsplit(":", 1)[0],
             root,
         )
@@ -721,7 +722,7 @@ class ActionModule(ActionBase):
         """The held packages this task's roles may change (held_owned)."""
         who = owners(
             self._task._role,
-            set(task_var(self._templar, task_vars, "ansible_play_role_names", None) or []),
+            set(own_roles(self._task)),
             str(self._task.get_path()).rsplit(":", 1)[0],
             Path(__file__).resolve().parents[2],
         )

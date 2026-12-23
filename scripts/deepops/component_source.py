@@ -91,6 +91,10 @@ REPO_PATH = re.compile(r"\b((?:scripts|plugins)/[\w./-]+\.\w+)")
 # A repository directory whose files a role installs by names it works out (the dashboards).
 REPO_DIRECTORY = re.compile(r"/\.\./\.\./([\w-][\w./-]*)/\{\{")
 DIGEST_LENGTH = 16
+# Part of every digest: raised when the digests hosts recorded may be wrong, so that each
+# component is deployed once more. 2: a play recorded a role it had used a part of as
+# deployed whole (2026-12-23).
+RECORDS = 2
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
 # What a deploy only asks before it changes a host: it stops the deploy or lets it go on and
@@ -989,7 +993,7 @@ class Sources:
                 paths = paths | config_files(settings.templates(value))
                 exprs += settings.evaluated(value)
                 todo.extend(n for n in settings.names_read(value) if n in resolved and n not in values)
-        h = hashlib.sha256()
+        h = hashlib.sha256(f"{RECORDS}\n".encode())
         h.update("\n".join(lines).encode())
         h.update(b"\nconfig\n")
         h.update(json.dumps(values, sort_keys=True, default=repr).encode())
@@ -1104,7 +1108,7 @@ def applied(digests, roles, names=None):
     """Of DIGESTS ({host: {name: digest}}), what a play that applied ROLES whole records:
     {hosts: {host: {name: digest}}, managed: [names that are no component]}, with
     component_record's own digest kept for every host, and the digest of every shared role
-    those roles pull in whole (ansible_play_role_names never names a dependency). NAMES:
+    those roles pull in whole (a play's own roles name no dependency). NAMES:
     applied_names(ROLES), when already worked out."""
     tree = settings.Tree(ROOT)
     names = applied_names(roles) if names is None else names

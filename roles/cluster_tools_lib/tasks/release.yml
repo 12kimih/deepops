@@ -52,12 +52,18 @@
     creates: "{{ _cluster_tools_lib_release_dir }}/cluster_tools"
   check_mode: false
 
+- name: Read which roles this play applies
+  play_roles:
+  register: cluster_tools_lib_play_roles
+  run_once: true
+  when: deepops_site_run is not defined
+
 # Before the switch: the roles of this play write and validate their own configs; a
 # site deploy checks once at its end instead, when every role has run.
 - name: Check the recorded tool configs against the release
   ansible.builtin.include_tasks: configs.yml
   vars:
-    cluster_tools_lib_configs_skip: "{{ ansible_play_role_names }}"
+    cluster_tools_lib_configs_skip: "{{ cluster_tools_lib_play_roles.names }}"
   when: deepops_site_run is not defined
 
 # The programs in the release (the Slack bot) start from it with the interpreter and
