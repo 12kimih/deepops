@@ -1265,6 +1265,52 @@ tests:
               summary: "Network errors on ens3f0np0 of n1"
               description: "`ip -s link show ens3f0np0` and `ethtool -S ens3f0np0` on n1 show which counters grow; a cable, transceiver or switch port is the usual cause."
 
+  - name: HostInfinibandLinkErrors fires on errors that grow and on a counter at its end
+    interval: 1m
+    input_series:
+      # full: both 16-bit counters at their end since before the first scrape; grows: some
+      # more a minute; clean: a few old ones; down: full, its port not active
+      - series: 'node_infiniband_symbol_error_total{host="full",instance="full:9100",device="mlx5_0",port="1"}'
+        values: '65535x90'
+      - series: 'node_infiniband_port_errors_received_total{host="full",instance="full:9100",device="mlx5_0",port="1"}'
+        values: '65535x90'
+      - series: 'node_infiniband_state_id{host="full",instance="full:9100",device="mlx5_0",port="1"}'
+        values: '4x90'
+      - series: 'node_infiniband_symbol_error_total{host="grows",instance="grows:9100",device="mlx5_0",port="1"}'
+        values: '0+5x90'
+      - series: 'node_infiniband_port_errors_received_total{host="grows",instance="grows:9100",device="mlx5_0",port="1"}'
+        values: '0x90'
+      - series: 'node_infiniband_state_id{host="grows",instance="grows:9100",device="mlx5_0",port="1"}'
+        values: '4x90'
+      - series: 'node_infiniband_symbol_error_total{host="clean",instance="clean:9100",device="mlx5_0",port="1"}'
+        values: '40x90'
+      - series: 'node_infiniband_port_errors_received_total{host="clean",instance="clean:9100",device="mlx5_0",port="1"}'
+        values: '3x90'
+      - series: 'node_infiniband_state_id{host="clean",instance="clean:9100",device="mlx5_0",port="1"}'
+        values: '4x90'
+      - series: 'node_infiniband_symbol_error_total{host="down",instance="down:9100",device="mlx5_0",port="1"}'
+        values: '65535x90'
+      - series: 'node_infiniband_port_errors_received_total{host="down",instance="down:9100",device="mlx5_0",port="1"}'
+        values: '0x90'
+      - series: 'node_infiniband_state_id{host="down",instance="down:9100",device="mlx5_0",port="1"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: HostInfinibandLinkErrors
+        exp_alerts:
+          - exp_labels: {device: "mlx5_0", port: "1", host: "full", instance: "full:9100", severity: "warning"}
+            exp_annotations:
+              evidence: "Symbol errors (65535 is the most counted): 65535. Receive errors: 65535. Times the link dropped: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=full&"
+              summary: "The InfiniBand link mlx5_0 port 1 of full corrupts data on the wire"
+              description: "Its cable, transceiver or switch port is the usual cause. Lost packets are sent again, so what crosses it (storage too) is slow, and the link may drop. `perfquery -x -C mlx5_0 -P 1` on full, twice, shows whether the errors still grow. After the repair `perfquery -R -C mlx5_0 -P 1` clears the counters, which ends this."
+          - exp_labels: {device: "mlx5_0", port: "1", host: "grows", instance: "grows:9100", severity: "warning"}
+            exp_annotations:
+              evidence: "Symbol errors (65535 is the most counted): 400. Receive errors: 0. Times the link dropped: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=grows&"
+              summary: "The InfiniBand link mlx5_0 port 1 of grows corrupts data on the wire"
+              description: "Its cable, transceiver or switch port is the usual cause. Lost packets are sent again, so what crosses it (storage too) is slow, and the link may drop. `perfquery -x -C mlx5_0 -P 1` on grows, twice, shows whether the errors still grow. After the repair `perfquery -R -C mlx5_0 -P 1` clears the counters, which ends this."
+
   - name: PrometheusRuleEvaluationFailing fires
     interval: 1m
     input_series:

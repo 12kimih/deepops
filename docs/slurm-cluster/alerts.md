@@ -930,6 +930,16 @@ Network errors on {device} of {host} (severity `warning`, after `15m`)
 
 Evidence: Receive errors a second, Transmit errors a second, Link changes in 1h.
 
+### HostInfinibandLinkErrors
+
+The InfiniBand link {device} port {port} of {host} corrupts data on the wire (severity `warning`, after `15m`)
+
+Its cable, transceiver or switch port is the usual cause. Lost packets are sent again, so what crosses it (storage too) is slow, and the link may drop. `perfquery -x -C {device} -P {port}` on {host}, twice, shows whether the errors still grow. After the repair `perfquery -R -C {device} -P {port}` clears the counters, which ends this.
+
+Evidence: Symbol errors (65535 is the most counted), Receive errors, Times the link dropped.
+
+Why: The port counters node_exporter reads (sysfs: symbol_error, port_rcv_errors) are the InfiniBand PMA's 16-bit ones, which stop at 65535 until cleared or the host boots: a failing link filled both within hours and then counted nothing, so its increase read as a healthy one's (2026-12-23, 87 billion by the 64-bit counters). A counter at its end is therefore itself the fault.
+
 ## ingress-policy.yml
 
 ### IngressUnknownNeighbour

@@ -693,3 +693,34 @@ groups:
           #   rows('Link changes in 1h', 'changes(node_network_carrier_changes_total{host=%q, device=%q}[1h])', '{value}', by=('host', 'device'))
           evidence: "Receive errors a second: {{ with printf `rate(node_network_receive_errs_total{host=%q, device=%q}[5m])` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Transmit errors a second: {{ with printf `rate(node_network_transmit_errs_total{host=%q, device=%q}[5m])` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Link changes in 1h: {{ with printf `changes(node_network_carrier_changes_total{host=%q, device=%q}[1h])` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The port counters node_exporter reads (sysfs: symbol_error, port_rcv_errors) are the
+      # InfiniBand PMA's 16-bit ones, which stop at 65535 until cleared or the host boots: a
+      # failing link filled both within hours and then counted nothing, so its increase read
+      # as a healthy one's (2026-12-23, 87 billion by the 64-bit counters). A counter at its
+      # end is therefore itself the fault.
+      - alert: HostInfinibandLinkErrors
+        expr: |
+          max by (host, instance, device, port) (
+            increase(node_infiniband_symbol_error_total[1h]) > 100
+            or increase(node_infiniband_port_errors_received_total[1h]) > 100
+            or node_infiniband_symbol_error_total >= 65535
+            or node_infiniband_port_errors_received_total >= 65535
+          )
+          and on (host, device, port) node_infiniband_state_id == 4
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The InfiniBand link {{ $labels.device }} port {{ $labels.port }} of {{ $labels.host }} corrupts data on the wire"
+          description: >-
+            Its cable, transceiver or switch port is the usual cause. Lost packets are sent
+            again, so what crosses it (storage too) is slow, and the link may drop.
+            `perfquery -x -C {{ $labels.device }} -P {{ $labels.port }}` on {{
+            $labels.host }}, twice, shows whether the errors still grow. After the repair
+            `perfquery -R -C {{ $labels.device }} -P {{ $labels.port }}` clears the
+            counters, which ends this.
+          # evidence: rows('Symbol errors (65535 is the most counted)', 'node_infiniband_symbol_error_total{host=%q, device=%q, port=%q}', '{value:count}', by=('host', 'device', 'port'));
+          #   rows('Receive errors', 'node_infiniband_port_errors_received_total{host=%q, device=%q, port=%q}', '{value:count}', by=('host', 'device', 'port'));
+          #   rows('Times the link dropped', 'node_infiniband_link_downed_total{host=%q, device=%q, port=%q}', '{value:count}', by=('host', 'device', 'port'))
+          evidence: "Symbol errors (65535 is the most counted): {{ with printf `node_infiniband_symbol_error_total{host=%q, device=%q, port=%q}` $labels.host $labels.device $labels.port | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Receive errors: {{ with printf `node_infiniband_port_errors_received_total{host=%q, device=%q, port=%q}` $labels.host $labels.device $labels.port | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Times the link dropped: {{ with printf `node_infiniband_link_downed_total{host=%q, device=%q, port=%q}` $labels.host $labels.device $labels.port | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
