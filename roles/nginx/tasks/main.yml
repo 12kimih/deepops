@@ -83,6 +83,12 @@
   loop: "{{ nginx_default_sites }}"
   notify: Reload nginx
 
+- name: Start nginx again for as long as it fails
+  ansible.builtin.include_role:
+    name: service_retry
+  vars:
+    service_retry_unit: nginx.service
+
 - name: Run nginx
   systemd_unit:
     name: nginx

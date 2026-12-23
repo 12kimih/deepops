@@ -1,0 +1,14 @@
+---
+- name: Start again for as long as it fails {{ service_retry_unit }}
+  systemd_dropin:
+    path: "/etc/systemd/system/{{ service_retry_unit }}.d/20-deepops-retry.conf"
+    content: "{{ _text if service_retry_state == 'present' else omit }}"
+    state: "{{ service_retry_state }}"
+  vars:
+    _text: |
+      # Ansible managed (roles/service_retry)
+      [Unit]
+      {{ deepops_service_retry_unit }}
+
+      [Service]
+      {{ deepops_service_retry_service }}

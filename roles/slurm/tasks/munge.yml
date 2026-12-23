@@ -80,6 +80,12 @@
     state: absent
   when: deepops_image_build | bool
 
+- name: Start munge again for as long as it fails
+  ansible.builtin.include_role:
+    name: service_retry
+  vars:
+    service_retry_unit: munge.service
+
 - name: Start munge
   systemd_unit:
     name: munge

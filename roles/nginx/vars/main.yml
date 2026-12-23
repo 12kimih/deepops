@@ -31,5 +31,6 @@ nginx_packages: >-
      | map('regex_replace', '$', ('=' if ansible_facts.os_family == 'Debian' else '-') ~ nginx_branch ~ '.*') | list }}
 # What this role writes, for its claim (roles/component_record).
 nginx_items: >-
-  {{ ['edit:' ~ nginx_conf, 'dir:' ~ nginx_modules_dir, 'dir:' ~ nginx_stream_dir]
+  {{ ['file:/etc/systemd/system/nginx.service.d/20-deepops-retry.conf', 'edit:' ~ nginx_conf,
+      'dir:' ~ nginx_modules_dir, 'dir:' ~ nginx_stream_dir]
      + (nginx_modules | map('regex_replace', '^(.*)$', 'file:' ~ nginx_modules_dir ~ '/\1.conf') | list) }}

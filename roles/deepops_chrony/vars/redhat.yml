@@ -1,5 +1,4 @@
 ---
-chrony_service_name: chronyd
 chrony_config_driftfile: /var/lib/chrony/drift
 # Rocky Linux's chrony.conf names no confdir and, besides DHCP's (chrony_dhcp_sourcedir),
 # no sourcedir.

@@ -280,6 +280,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── scratch_space_defaults
 │   ├── serial_console
 │   ├── service_ports_defaults
+│   ├── service_retry
 │   ├── shared_data_watch
 │   ├── shared_space
 │   ├── shared_space_defaults

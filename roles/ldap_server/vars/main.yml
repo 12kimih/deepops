@@ -90,7 +90,7 @@ _ldap_server_dirsrv_items:
 # (tasks/refused_passwords.yml removes them when it is not set).
 ldap_server_items: >-
   {{ (_ldap_server_items if ldap_server_openldap else _ldap_server_dirsrv_items)
-     + ['file:' ~ ldap_server_password_command]
+     + ['file:' ~ ldap_server_password_command, 'file:/etc/systemd/system/' ~ ldap_server_unit ~ '.d/20-deepops-retry.conf']
      + (ldap_server_mirror_items if ldap_server_mirrors | bool else [])
      + (ldap_server_watch_items if ldap_server_replicated | bool else [])
      + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])

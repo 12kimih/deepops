@@ -180,7 +180,7 @@ upstreams:
       - id: restart-on-change
         text: '"After making any configuration changes: sudo systemctl restart chronyd"; only sourcedir files are taken without a restart ("reload sources ... re-read all *.sources files").'
         source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
-        code: ["roles/deepops_chrony/handlers/main.yml#Restart chrony", roles/deepops_chrony/vars/redhat.yml#chrony_service_name]
+        code: ["roles/deepops_chrony/handlers/main.yml#Restart chrony", roles/deepops_chrony/vars/main.yml#chrony_service_name]
         verdict: conforms
       - id: one-time-daemon
         text: chronyd.service has "Conflicts=ntpd.service systemd-timesyncd.service" and no package conflict keeps them out (EPEL ships ntpsec and systemd-timesyncd for both releases); the role stops and masks the ones installed.
@@ -202,7 +202,7 @@ upstreams:
         kind: service
         text: The unit is chronyd.service, enabled by the distribution's preset (90-default.preset "enable chronyd.service"); Type=forking on 9, Type=notify with -n on 10.
         source: "observed: /usr/lib/systemd/system/chronyd.service and /usr/lib/systemd/system-preset/90-default.preset, Rocky Linux 9.9 and 10.3 (2026-12-10)"
-        code: [roles/deepops_chrony/vars/redhat.yml#chrony_service_name]
+        code: [roles/deepops_chrony/vars/main.yml#chrony_service_name]
       - id: writable-paths
         kind: path
         text: On Rocky Linux 10 chronyd.service has ProtectSystem=strict with ReadWritePaths=/run /var/lib/chrony -/var/log, so the drift file, the NTS dump directory and the log directory must lie under them; on 9 the unit has ProtectSystem=full and no ReadWritePaths.

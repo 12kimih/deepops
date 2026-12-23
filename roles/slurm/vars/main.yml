@@ -292,8 +292,7 @@ slurm_items: >-
      + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf'] if is_dbd_host else [])
      + (['file:' ~ _slurm_dbd_target_dropin, 'file:' ~ _slurm_dbd_lease_dropin] if is_dbd_host and slurm_dbd_on_lease | bool else [])
      + (['file:' ~ _slurm_dbd_proxy_conf, 'package:nginx'] if slurm_dbd_on_lease | bool else [])
-     + (_slurm_daemons | dict2items | selectattr('value') | map(attribute='key') | map('extract', _slurm_retry_dropins)
-        | map('regex_replace', '^', 'file:') | list)
+     + (_slurm_retried | map('regex_replace', '^(.*)$', 'file:/etc/systemd/system/\1.service.d/20-deepops-retry.conf') | list)
      + (['file:' ~ _slurm_db_dropin] if is_db_host else []) }}
 # slurmdbd where it follows the lease: the target starts it (the target's drop-in) and
 # stops it (its own); and the proxy every Slurm host reaches it by.
@@ -306,18 +305,16 @@ _slurm_dbd_proxy_conf: /etc/nginx/stream.d/slurmdbd.conf
 _slurm_dbd_here: >-
   {{ is_dbd_host | bool and (not slurm_dbd_on_lease | bool
      or (is_dbd_primary | bool if slurm_upgrade | bool else slurm_dbd_target.stdout | default('') == 'active')) }}
-# The Slurm daemons, each with whether this host runs it, and each one's drop-in that
-# starts it again while it fails (tasks/service-files.yml).
+# The Slurm daemons, each with whether this host runs it.
 _slurm_daemons:
   slurmctld: "{{ is_controller | bool }}"
   slurmdbd: "{{ is_dbd_host | bool }}"
   slurmd: "{{ is_compute | bool }}"
   sackd: "{{ not (is_compute | bool or is_controller | bool) }}"
-_slurm_retry_dropins:
-  slurmctld: /etc/systemd/system/slurmctld.service.d/20-deepops-retry.conf
-  slurmdbd: /etc/systemd/system/slurmdbd.service.d/20-deepops-retry.conf
-  slurmd: /etc/systemd/system/slurmd.service.d/20-deepops-retry.conf
-  sackd: /etc/systemd/system/sackd.service.d/20-deepops-retry.conf
+# The units started again while they fail (roles/service_retry), for the claim.
+_slurm_retried: >-
+  {{ (_slurm_daemons | dict2items | selectattr('value') | map(attribute='key') | list) + ['munge']
+     + (['mariadb'] if is_db_host else []) }}
 # The accounting database's server settings (defaults/main.yml slurm_db_buffer_pool_percent):
 # sizes in bytes, the form the server lists them in, so a value is compared as it is.
 _slurm_db_memory_mb: "{{ ansible_facts.memtotal_mb | int }}"

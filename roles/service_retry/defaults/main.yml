@@ -1,0 +1,20 @@
+---
+# service_retry -- a service whose package starts it once is started again for as long as
+# it fails (roles/deepops_paths, deepops_service_retry).
+#
+# A package's unit mostly has no Restart=: after a power cut of the whole room a server is
+# up before its switch, and a daemon that found no address, no peer or no name then stayed
+# down until a person came. The role that runs one includes this before it starts it, and
+# claims service_retry's drop-in as its own file (roles/component_record):
+#
+#   - ansible.builtin.include_role:
+#       name: service_retry
+#     vars:
+#       service_retry_unit: nginx.service
+#
+# Only systemd reads the drop-in: the service needs no restart for it. A unit deepops
+# writes itself has the lines in it (deepops_service_retry_unit and _service), and one its
+# own upstream restarts (Restart=always) needs none.
+service_retry_unit: ""
+# absent: this host does not run it.
+service_retry_state: present

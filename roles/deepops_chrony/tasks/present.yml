@@ -67,6 +67,12 @@
     label: "{{ item.item }}"
   when: item.status.LoadState | default('not-found') != 'not-found'
 
+- name: Start chrony again for as long as it fails
+  ansible.builtin.include_role:
+    name: service_retry
+  vars:
+    service_retry_unit: "{{ chrony_service_name }}.service"
+
 - name: Start and enable chrony service
   systemd_unit:
     name: "{{ chrony_service_name }}"
