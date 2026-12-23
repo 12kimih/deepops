@@ -264,11 +264,11 @@ Why: A person's temporary larger limit past its until (people.yml disk_quota_exc
 
 The quota accounting of {user} on {host}:{filesystem} differs from what is on disk (severity `warning`)
 
-The weekly walk found more than a GiB (or ten thousand files), and more than 1%, more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, "Accounting drift").
+The weekly walk found more than a GiB (or ten thousand files), and more than 1% of their limit (of their usage, without one), more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, "Accounting drift").
 
 Evidence: Walk minus kernel, Files, Kernel now.
 
-Why: The weekly walk's count of a limited person against the kernel's accounting before and after it (cluster_tools.disk_quota scan): a gap past what changes during the walk explain is counts gone wrong, which a quotacheck on a live filesystem can leave for good, and which hard limits and submit holds act on.
+Why: The weekly walk's count of a limited person against the kernel's accounting before and after it (cluster_tools.disk_quota scan): a gap past what changes during the walk explain is counts gone wrong, which a quotacheck on a live filesystem can leave for good, and which hard limits and submit holds act on. Measured against the limit: a constant gap far below it moves nobody nearer to being stopped.
 
 ## egress-policy.yml
 

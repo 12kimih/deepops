@@ -1781,6 +1781,15 @@ tests:
         values: '50000x3'
       - series: 'disk_quota_used_inodes{host="m", instance="m:9100", filesystem="/home", user="lee"}'
         values: '100000000x3'
+      # 3% of what the person holds, a thousandth of their limit: nothing to act on.
+      - series: 'disk_quota_accounting_drift_inodes{host="m", instance="m:9100", filesystem="/home", user="park"}'
+        values: '-34000x3'
+      - series: 'disk_quota_used_inodes{host="m", instance="m:9100", filesystem="/home", user="park"}'
+        values: '1000000x3'
+      - series: 'disk_quota_limit_inodes{host="m", instance="m:9100", filesystem="/home", user="park", kind="hard"}'
+        values: '50000000x3'
+      - series: 'disk_quota_limit_inodes{host="m", instance="m:9100", filesystem="/home", user="park", kind="warn"}'
+        values: '45000000x3'
     alert_rule_test:
       - eval_time: 1h
         alertname: DiskQuotaAccountingDrift
@@ -1790,7 +1799,7 @@ tests:
               evidence: "Walk minus kernel: -2GiB. Files: 0. Kernel now: 100GiB."
               dashboard: "d/storage-person?var-user=kim&"
               summary: "The quota accounting of kim on m:/home differs from what is on disk"
-              description: "The weekly walk found more than a GiB (or ten thousand files), and more than 1%, more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, \"Accounting drift\")."
+              description: "The weekly walk found more than a GiB (or ten thousand files), and more than 1% of their limit (of their usage, without one), more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, \"Accounting drift\")."
 
   - name: a storcli part the collector cannot read warns; a patrol read and a check together warn after 6 hours
     interval: 1h

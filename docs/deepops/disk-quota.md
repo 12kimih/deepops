@@ -229,8 +229,8 @@ lands in). Exported as `disk_quota_scan_used_bytes`, `disk_quota_scan_used_inode
 (`filesystem`, `user`), with `disk_quota_scan_complete{filesystem}` 0 when the walk
 stopped at `disk_quota_scan_max_entries` (then nothing is compared).
 `DiskQuotaAccountingDrift` (warning, the administrators') fires past a GiB and 1% of
-the person's usage, or ten thousand files and 1%: a count that hard limits and submit
-holds act on is wrong. With journaled quota files the fix is a recount with quotas off
+the person's limit (of their usage, without one), or ten thousand files and 1%: a count
+that hard limits and submit holds act on is wrong. With journaled quota files the fix is a recount with quotas off
 (above), in a quiet hour; with the quota feature the filesystem keeps its own count.
 What else can make a small drift: files of the person's outside the scanned bases, and a
 file written and removed again during the walk.
