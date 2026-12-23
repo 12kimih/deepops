@@ -230,6 +230,7 @@
         tasks_from: "{{ 'convert' if slurm_state_conversion | bool else 'main' }}"
       vars:
         slurm_upgrade: true
+        slurm_dbd_converting: true
 
     # convert.yml checks the converted controller itself.
     - name: Check the controller

@@ -189,7 +189,8 @@ class FailoverDatabase(unittest.TestCase):
                     self.assertTrue(render("{{ is_dbd_host | bool }}", v))
                     self.assertEqual(render("{{ _slurm_dbd_here | bool }}", v), state == "active")
                     self.assertEqual(
-                        render("{{ _slurm_dbd_here | bool }}", {**v, "slurm_upgrade": True}), host == "s2"
+                        render("{{ _slurm_dbd_here | bool }}", {**v, "slurm_dbd_converting": True}),
+                        host == "s2",
                     )
                     self.assertEqual(render(v["_slurm_dbd_conf_computed"]["DbdHost"], v), host)
                     self.assertEqual(
@@ -245,7 +246,7 @@ class FailoverDatabase(unittest.TestCase):
             self.assertEqual(condition(list(whens), failover_values("slurm", host)), runs, host)
         _task, whens = named("roles/slurm/tasks/controller.yml", "Start slurmdbd")
         for host, runs in (("s2", True), ("s1", False)):
-            v = failover_values("slurm", host, slurm_upgrade=True, slurm_accounting_file="",
+            v = failover_values("slurm", host, slurm_dbd_converting=True, slurm_accounting_file="",
                                 slurm_db_preview_pending=False, ansible_facts={"os_family": "Debian"})  # fmt: skip
             self.assertEqual(condition(list(whens), v), runs, host)
 
@@ -270,7 +271,19 @@ class UpgradeLease(unittest.TestCase):
         task, _ = named(
             "roles/slurm/tasks/controller.yml", "Pick the host of the cluster's one-host services"
         )
-        self.assertIn("slurm_upgrade", task["vars"]["failover_lease_paused"])
+        # The step on the nodes, a controller among them, ran the role after the lease was
+        # resumed and stopped it again: the pause is the controllers' step's alone.
+        paused = task["vars"]["failover_lease_paused"]
+        converting = []
+        for play in plays:
+            for step, _ in walk(play.get("tasks")):
+                given = step.get("vars") or {}
+                if given.get("slurm_upgrade") is True:
+                    v = values("slurm", "ctl01", slurm_upgrade=True)
+                    v.update({k: x for k, x in given.items() if k == "slurm_dbd_converting"})
+                    if render(paused, v):
+                        converting.append(play["hosts"])
+        self.assertEqual(converting, ["slurm-upgrade-first:slurm-upgrade-after"])
 
 
 class UpgradeBackup(unittest.TestCase):

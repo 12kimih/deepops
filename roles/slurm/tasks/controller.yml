@@ -92,7 +92,7 @@
     public: true
   vars:
     failover_lease_hosts: "{{ slurm_db_hosts if slurm_db_galera | bool else [] }}"
-    failover_lease_paused: "{{ slurm_upgrade | bool }}"
+    failover_lease_paused: "{{ slurm_dbd_converting | bool }}"
   when: is_db_host and not slurm_db_preview_pending | bool
 
 # The settings Slurm's accounting guide asks of the database, applied without a restart.

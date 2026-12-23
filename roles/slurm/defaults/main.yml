@@ -195,6 +195,11 @@ slurm_pmix_runtime_package:
 # Set only by playbooks/slurm-cluster/slurm-upgrade.yml: lets the role change the
 # installed Slurm version (or replace the source build), in the order the playbook runs it.
 slurm_upgrade: false
+# Set only by that playbook's controllers' step, where no host may take the one-host
+# services: the lease on them is stopped, and the first host alone runs slurmdbd, which
+# converts the database. Its later steps run the role too, on a controller that is a node,
+# with the lease in force again.
+slurm_dbd_converting: false
 # Seconds without an answer after which slurmctld marks a node DOWN and ends its jobs
 # (SlurmdTimeout), and a backup controller takes over (SlurmctldTimeout), while an
 # upgrade runs: upgrades.html asks for values "long enough to perform the upgrade",

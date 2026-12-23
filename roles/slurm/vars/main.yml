@@ -311,11 +311,11 @@ _slurm_dbd_target_dropin: "/etc/systemd/system/{{ failover_target }}.d/slurmdbd.
 _slurm_dbd_lease_dropin: /etc/systemd/system/slurmdbd.service.d/20-deepops-one-host.conf
 _slurm_dbd_proxy_conf: /etc/nginx/stream.d/slurmdbd.conf
 # Whether slurmdbd runs on this host now: where it follows the lease, on its holder
-# (slurm_dbd_target, read before it is asked); in an upgrade the lease is stopped
-# (slurm-upgrade.yml) and the first host converts the database.
+# (slurm_dbd_target, read before it is asked); while an upgrade converts the database
+# (slurm_dbd_converting) the lease is stopped, and the first host runs it.
 _slurm_dbd_here: >-
   {{ is_dbd_host | bool and (not slurm_dbd_on_lease | bool
-     or (is_dbd_primary | bool if slurm_upgrade | bool else slurm_dbd_target.stdout | default('') == 'active')) }}
+     or (is_dbd_primary | bool if slurm_dbd_converting | bool else slurm_dbd_target.stdout | default('') == 'active')) }}
 # The Slurm daemons, each with whether this host runs it.
 _slurm_daemons:
   slurmctld: "{{ is_controller | bool }}"

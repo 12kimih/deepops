@@ -548,6 +548,7 @@ upstreams:
     own_settings:
       slurm_force_rebuild: Rebuilds deepops' own package build when the repository already holds the version; no Slurm capability.
       slurm_upgrade: Set only by deepops' upgrade playbook to let the role change the installed version in its order; no Slurm capability.
+      slurm_dbd_converting: Set only by the controllers' step of deepops' upgrade playbook, where its failover lease is stopped; no Slurm capability.
       slurm_accounting_prune: Whether deepops' accounting convergence deletes QoS, accounts and associations its file does not list; no Slurm capability.
       slurm_enable_prolog_epilog: Installs deepops' own prolog, epilog and task prolog scripts; Slurm runs none by default.
       slurm_munge_key_rotate: Lets deepops replace a host's MUNGE key that differs from the site's (a planned rotation); no Slurm capability.
