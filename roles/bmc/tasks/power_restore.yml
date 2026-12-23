@@ -1,0 +1,36 @@
+---
+- name: Require a power restore policy the BMC knows
+  ansible.builtin.assert:
+    that: bmc_power_restore_policy in ['always-on', 'previous', 'always-off']
+    fail_msg: "bmc_power_restore_policy is always-on, previous or always-off, not {{ bmc_power_restore_policy }}."
+    quiet: true
+  tags:
+    - bmc
+
+- name: Read the BMC's power restore policy
+  ansible.builtin.command:
+    argv: [ipmitool, -I, open, chassis, status]
+  register: bmc_chassis
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  tags:
+    - bmc
+
+- name: Set what the BMC does when mains power returns
+  change_command:
+    argv: [ipmitool, -I, open, chassis, policy, "{{ bmc_power_restore_policy }}"]
+  when: not bmc_chassis.stdout is search('(?m)^Power Restore Policy\\s*:\\s*' ~ bmc_power_restore_policy ~ '\\s*$')
+  register: bmc_power_restore_set
+  tags:
+    - bmc
+
+# A BMC may accept a policy its BIOS setting then overrides: what it holds is what counts.
+- name: Read the policy back
+  ansible.builtin.command:
+    argv: [ipmitool, -I, open, chassis, status]
+  register: bmc_chassis_after
+  changed_when: false
+  failed_when: not bmc_chassis_after.stdout is search('(?m)^Power Restore Policy\\s*:\\s*' ~ bmc_power_restore_policy ~ '\\s*$')
+  when: bmc_power_restore_set is changed and not ansible_check_mode
+  tags:
+    - bmc

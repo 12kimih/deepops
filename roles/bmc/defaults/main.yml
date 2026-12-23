@@ -52,6 +52,12 @@ bmc_cipher_index: auto
 bmc_cipher_readback: true
 
 
+# What the BMC does when mains power returns after a cut (IPMI Set Power Restore Policy):
+# previous (on again if the host was on, still off if someone had switched it off),
+# always-on or always-off (vendors ship this: the host waits for its power button).
+# null leaves it alone.
+bmc_power_restore_policy: null
+
 # A host whose hardware comes back whole only from a cold start (devices that drop off
 # the bus on a warm reboot): every clean reboot ends in a chassis power cycle its own BMC
 # does, asked in-band by a systemd-shutdown hook (files/bmc-cold-reboot), so Slurm's

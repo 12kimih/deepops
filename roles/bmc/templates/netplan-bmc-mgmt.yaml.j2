@@ -6,4 +6,5 @@ network:
   ethernets:
     {{ bmc_mgmt_interface }}:
       dhcp4: false
+      optional: true  # boot does not wait for the BMC network's switch
       addresses: [{{ bmc_mgmt_address }}]

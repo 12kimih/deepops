@@ -849,6 +849,9 @@ maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 # thing a scanner tries. A site secret file made when missing (random, vaulted); an
 # explicit vaulted bmc_snmp_community wins over it; neither leaves it alone.
 #bmc_snmp_community_file: "{{ inventory_dir }}/files/bmc/snmp-community"  # example
+# When mains power returns after a cut: previous (on again if the host was on), always-on
+# or always-off (what vendors ship: the host waits for its power button); null leaves it.
+#bmc_power_restore_policy: previous  # example
 # Hardening (docs/deepops/bmc.md): IPMI 1.5 authentication types ([] turns IPMI 1.5
 # sessions off) and RMCP+ cipher suites left open; null leaves them alone.
 #bmc_auth_types: []  # example

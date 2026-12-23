@@ -43,6 +43,11 @@ upstreams:
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
         code: [plugins/filter/bmc.py, roles/bmc/defaults/main.yml#bmc_cipher_suites, roles/bmc/defaults/main.yml#bmc_cipher_index, "roles/bmc/tasks/ciphers.yml#Close every other cipher suite", "roles/bmc/tasks/cipher_check.yml#Refuse a BMC that opens a session without encryption"]
         verdict: conforms
+      - id: chassis-policy
+        text: 'chassis policy <always-on|previous|always-off> sets what the chassis does when mains power returns ("Set chassis power policy in the event of power failure": previous "Return to previous state when power is restored"), and chassis status prints it as Power Restore Policy.'
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_chassis.c
+        code: ["roles/bmc/tasks/power_restore.yml#Set what the BMC does when mains power returns", roles/bmc/defaults/main.yml#bmc_power_restore_policy]
+        verdict: conforms
       - id: user-password
         text: user test <id> <16|20> [<password>] and user set password <id> [<password> [<16|20>]].
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
