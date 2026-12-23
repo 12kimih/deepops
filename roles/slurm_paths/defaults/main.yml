@@ -255,3 +255,8 @@ slurm_db_archive_dir: /var/spool/slurmdbd-archive
 # reports, of this cluster and of another site that reads its share). An entry may go
 # once no window reaches back to the rename (prometheus_retention_time).
 slurm_gpu_types_renamed: {}
+
+# slurm-upgrade.yml: whether a compute node is drained before its slurmd changes. Not
+# between this role's own packages, whose change its running jobs live through; a build of
+# another packaging (roles/slurm/tasks/version.yml finds it) takes its plugins with it.
+slurm_upgrade_drain: "{{ slurm_source_build | bool or slurm_foreign_packages | length > 0 }}"

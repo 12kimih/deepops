@@ -138,11 +138,15 @@ maintenance_verify_units: >-
 maintenance_verify_gpus: >-
   {{ inventory_hostname in groups['slurm-node'] | default([])
      and maintenance_gpus_baseline | default(0) | int > 0 }}
+# Whether the node runs no job now: drained by this run, or just booted.
+maintenance_verify_idle: true
 # The DCGM diagnostic run level (dcgmi diag -r): 0 off, 1 quick (seconds), 2 medium
 # (about two minutes), 3 long stress (about half an hour), 4 extended. It loads every
 # GPU, so it runs only here, on a node this run drained. Level 1 by default wherever
 # DCGM is installed (install_dcgm); playbooks/utilities/gpu-diag.yml runs a long one.
-maintenance_verify_dcgm_level: "{{ 1 if maintenance_verify_gpus | bool and install_dcgm | bool else 0 }}"
+# Off on a node whose jobs run on through the work (maintenance_verify_idle: false).
+maintenance_verify_dcgm_level: >-
+  {{ 1 if maintenance_verify_idle | bool and maintenance_verify_gpus | bool and install_dcgm | bool else 0 }}
 # The longest each level may run: dcgm_diag_timeout (roles/slurm_paths).
 # NHC where the deploy puts it (playbooks/slurm-cluster/nhc.yml: the compute nodes), not
 # wherever an nhc binary happens to be: a stale hand install elsewhere is not a health check.

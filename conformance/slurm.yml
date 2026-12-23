@@ -273,9 +273,14 @@ upstreams:
       - id: upgrade-timeouts
         text: '"Increase configured SlurmdTimeout and SlurmctldTimeout values" for the upgrade, and restore them after.'
         source: https://slurm.schedmd.com/upgrades.html
-        code: [playbooks/slurm-cluster/slurm-upgrade.yml, plugins/filter/slurm_conf.py#DEFAULTS]
+        code: [roles/slurm/tasks/packages.yml#Stop slurmd while its version changes, plugins/filter/slurm_conf.py#DEFAULTS]
         verdict: deviates
-        reason: The upgrade drains each compute node before its slurmd is touched, so no running job can be killed by a node marked DOWN; the risk the guide names is limited to the controller's downtime, during which slurmctld marks no node.
+        reason: The guide asks for a timeout "long enough to perform the upgrade", and slurmd is down for the install of its packages alone (packages.yml), well under a minute of SlurmdTimeout's five; it starts again even when the install failed. While the controllers are down no slurmctld marks a node.
+      - id: upgrade-slurmd
+        text: 'Compute nodes: "Shutdown the slurmd daemons", "Upgrade the slurmd daemons and their systemd unit files", "Restart the slurmd daemons"; "Upgrades will not interrupt running jobs as long as SlurmdTimeout is not reached".'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/tasks/packages.yml#Start slurmd again, playbooks/slurm-cluster/slurm-upgrade.yml#_drain, roles/slurm_paths/defaults/main.yml#slurm_upgrade_drain, roles/maintenance/defaults/main.yml#maintenance_verify_idle]
+        verdict: conforms
       - id: dbd-first-start
         text: The first slurmdbd start after an upgrade (a database conversion) must not be killed by a systemd timeout.
         source: https://slurm.schedmd.com/upgrades.html

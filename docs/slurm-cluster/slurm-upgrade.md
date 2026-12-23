@@ -153,7 +153,8 @@ Then:
 ```bash
 ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml
 #   -e maintenance_serial=2            compute nodes per batch (default 1)
-#   -e maintenance_drain_timeout=N     seconds to wait for a node's jobs (default 86400)
+#   -e slurm_upgrade_drain=true        drain each node first and wait for its jobs
+#   -e maintenance_drain_timeout=N     seconds to wait for them (default 86400)
 ```
 
 A plain deploy (`slurm.yml`, `slurm-cluster.yml`) refuses to change an installed
@@ -195,10 +196,14 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    DRAIN) it refuses with "Required partition not available". Both come after
    `job_submit.lua` has run, so the check accepts each while its cause holds, and
    reports the node and partition states.
-4. Compute nodes, `maintenance_serial` at a time (roles/maintenance): drain and wait
-   for the node's jobs, install (pyxis with it) and restart `slurmd`, check
-   `slurmd`, the GPUs, DCGM and NHC, resume the node. A failing node stops the run
-   and stays drained.
+4. Compute nodes, `maintenance_serial` at a time (roles/maintenance), under their
+   running jobs, as upgrades.html allows while `slurmd` is back within `SlurmdTimeout`:
+   stop `slurmd`, install (pyxis with it), start it at once, and check `slurmd`, the
+   GPUs and NHC. A running job keeps the `slurmstepd` it began with. A node whose Slurm
+   is another build's (the source build, a distribution's packages) is drained first and
+   resumed after, with the DCGM diagnostics between, since that build's removal takes
+   its plugins from under the jobs; `-e slurm_upgrade_drain=true` does so on every node.
+   A failing node stops the run, and stays drained if it was.
 5. Login and other hosts: install (pyxis with it), restart `sackd`.
 6. Every `slurmd` must report the new version.
 7. A job must start and finish, as upgrades.html asks ("a job's ability to

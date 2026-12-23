@@ -81,26 +81,52 @@
 # restart them in Slurm's order: slurmdbd, slurmctld, slurmd. pyxis is in the same
 # transaction: it depends on exactly this Slurm, so the plugin and the Slurm that loads
 # it always change together.
-- name: Install the Slurm packages
-  repo_package:
-    name: >-
-      {{ _packages | map('regex_replace', '$', _slurm_pkg.version) | list + [slurm_pmix_runtime_package[_family]]
-         + ([slurm_pyxis_package ~ _slurm_pkg.pyxis_version] if slurm_pyxis_wanted | bool else []) }}
-    state: present
-    update_cache: true
-    allow_downgrade: false
+#
+# Where the version changes, slurmd is down while its files do (upgrades.html, slurmd:
+# "Shutdown the slurmd daemons", upgrade, "Restart"): left running, it would start each
+# new job with the slurmstepd of the other release until the handler came. The jobs
+# running go on, each under the slurmstepd it began with (KillMode=process), as long as
+# slurmd is back within SlurmdTimeout, so it starts again at once, whether the install
+# worked or not. A controller's own waits for the handlers: it takes its configuration
+# from slurmctld, down here, and no slurmctld counts its absence meanwhile.
+- name: Change the Slurm packages
   vars:
-    _family: "{{ ansible_facts.os_family }}"
-    _packages: >-
-      {{ slurm_packages_common[_family]
-         + (slurm_packages_controller[_family] if is_controller else [])
-         + (slurm_packages_compute[_family] if is_compute else [])
-         + (slurm_packages_client[_family] if not (is_controller or is_compute) else []) }}
-  notify:
-    - Restart slurmdbd
-    - Restart slurmctld
-    - Restart slurmd
-    - Restart sackd
+    _slurmd_changes: >-
+      {{ is_compute and slurm_upgrade | bool and slurm_installed_version not in ['', slurm_version] }}
+  block:
+    - name: Stop slurmd while its version changes
+      systemd_unit:
+        name: slurmd
+        state: stopped
+      when: _slurmd_changes | bool
+
+    - name: Install the Slurm packages
+      repo_package:
+        name: >-
+          {{ _packages | map('regex_replace', '$', _slurm_pkg.version) | list + [slurm_pmix_runtime_package[_family]]
+             + ([slurm_pyxis_package ~ _slurm_pkg.pyxis_version] if slurm_pyxis_wanted | bool else []) }}
+        state: present
+        update_cache: true
+        allow_downgrade: false
+      vars:
+        _family: "{{ ansible_facts.os_family }}"
+        _packages: >-
+          {{ slurm_packages_common[_family]
+             + (slurm_packages_controller[_family] if is_controller else [])
+             + (slurm_packages_compute[_family] if is_compute else [])
+             + (slurm_packages_client[_family] if not (is_controller or is_compute) else []) }}
+      notify:
+        - Restart slurmdbd
+        - Restart slurmctld
+        - Restart slurmd
+        - Restart sackd
+  always:
+    - name: Start slurmd again
+      systemd_unit:
+        name: slurmd
+        state: started
+        daemon_reload: true
+      when: _slurmd_changes | bool and not is_controller
 
 # Switched off, pyxis goes (plugstack.yml drops its entry in the same run).
 - name: Remove pyxis

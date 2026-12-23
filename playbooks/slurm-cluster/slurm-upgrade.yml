@@ -10,8 +10,9 @@
 #      slurmdbd, together, and a backup now on the DbdHost (roles/slurm_backup); then one
 #      at a time: install, start slurmdbd (it converts the database first) then
 #      slurmctld; check scontrol, sacct and job_submit
-#   4. compute nodes, maintenance_serial at a time: drain and wait for their jobs,
-#      install (pyxis comes with Slurm) and restart slurmd, check the node, resume it
+#   4. compute nodes, maintenance_serial at a time, under their running jobs: stop
+#      slurmd, install (pyxis comes with Slurm), start it, check the node; a node whose
+#      Slurm another build installed is drained first and resumed after
 #   5. the other hosts (login): install, sackd
 #   6. every slurmd reports the new version
 #   7. one GPU job runs and ends (scripts/validation/validate_slurm.py, as root)
@@ -26,7 +27,8 @@
 #
 #   ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml
 #   -e maintenance_serial=2        compute nodes per batch (default 1)
-#   -e maintenance_drain_timeout=N seconds to wait for a node's jobs (default 86400)
+#   -e slurm_upgrade_drain=true    drain each node first and wait for its jobs
+#   -e maintenance_drain_timeout=N seconds to wait for them (default 86400)
 - name: Create the missing site secrets
   import_playbook: site-secrets.yml
 
@@ -253,19 +255,28 @@
         tasks_from: resume
       when: is_dbd_host and slurm_dbd_on_lease | bool
 
+# Slurm supports a change of slurmd under running jobs (upgrades.html, slurmd: "Upgrades
+# will not interrupt running jobs as long as SlurmdTimeout is not reached"; packages.yml
+# keeps it down for the install alone), and a drain would leave a node's free GPUs idle
+# for as long as its longest job runs. Between this role's own packages, that is: a
+# build of another packaging (the source build, a distribution's) keeps its plugins in
+# directories its removal takes away from under the jobs, so its node is drained.
 - hosts: slurm-node
   become: true
   serial: "{{ maintenance_serial | default(1) }}"
   max_fail_percentage: 0
   roles:
     - role: deploy_defaults
+    - role: slurm_paths
+  vars:
+    _drain: "{{ inventory_hostname not in groups['slurm-master'] and slurm_upgrade_drain | bool }}"
   tasks:
     # A conversion leaves the nodes to the next upgrade (convert.yml).
     - name: Leave the nodes to the next upgrade after a conversion
       ansible.builtin.meta: end_host
       when: slurm_state_conversion | bool
 
-    - name: Drain the node and upgrade its slurmd
+    - name: Upgrade the node's slurmd, drained first where its jobs would not survive it
       ansible.builtin.include_role:
         name: maintenance
         public: true
@@ -273,7 +284,7 @@
       vars:
         maintenance_reason: "maintenance: slurm upgrade"
         maintenance_role: slurm
-        maintenance_steps: "{{ ['role'] if inventory_hostname in groups['slurm-master'] else ['drain', 'role'] }}"
+        maintenance_steps: "{{ ['drain', 'role'] if _drain | bool else ['role'] }}"
         slurm_upgrade: true
 
     - name: Check the node and return it to Slurm
@@ -284,6 +295,7 @@
       vars:
         maintenance_reason: "maintenance: slurm upgrade"
         maintenance_steps: [verify, resume]
+        maintenance_verify_idle: "{{ _drain }}"
 
 # Login and other client hosts last, as Slurm's upgrade order has it.
 - hosts: slurm-cluster:!slurm-master:!slurm-node
