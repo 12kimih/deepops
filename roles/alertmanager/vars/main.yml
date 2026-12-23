@@ -61,7 +61,8 @@ _alertmanager_web_config: >-
   {{ ({monitoring_web_user: alertmanager_web_password} if alertmanager_web_password | length > 0 else {})
      | exporter_web_config(tls=_alertmanager_tls_server if alertmanager_clustered else {}) }}
 _alertmanager_cluster_tls_config: "{{ alertmanager_config_dir }}/cluster-tls.yml"
-# The gossip's: each proves itself to the other both ways (Alertmanager's HTTPS and authentication document, Gossip Traffic).
+# The gossip's: each proves itself to the other both ways (Alertmanager's HTTPS and
+# authentication document, Gossip Traffic).
 _alertmanager_cluster_tls:
   tls_server_config: >-
     {{ _alertmanager_tls_server | combine({'client_ca_file': _alertmanager_tls_files.ca,
@@ -69,7 +70,7 @@ _alertmanager_cluster_tls:
   tls_client_config: "{{ _alertmanager_tls_server | combine({'ca_file': _alertmanager_tls_files.ca}) }}"
 # What the API's callers on this host check it with ("" for a lone one, which has no TLS).
 _alertmanager_ca: "{{ _alertmanager_tls_files.ca if alertmanager_clustered else '' }}"
-_alertmanager_peers: "{{ alertmanager_hosts | difference([inventory_hostname]) | map('extract', alertmanager_addresses) | select | list }}"
+_alertmanager_peers: "{{ alertmanager_hosts | reject('equalto', inventory_hostname) | map('extract', alertmanager_addresses) | select | list }}"
 # The peers named by their hosts, whose order is the order they send in: the first one
 # that can. All peers are given, those that are off too: they join as they come back
 # (cluster.reconnect-interval), and one gone for longer than cluster.reconnect-timeout

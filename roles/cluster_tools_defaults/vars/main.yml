@@ -3,4 +3,4 @@
 # no Slurm to answer the Slurm ones (cluster_tools_builtin_slurm).
 cluster_tools_commands_here: >-
   {{ cluster_tools_commands if inventory_hostname in groups['slurm-cluster'] | default([])
-  else cluster_tools_commands | difference(cluster_tools_builtin_slurm) }}
+  else cluster_tools_commands | reject('in', cluster_tools_builtin_slurm) | list }}

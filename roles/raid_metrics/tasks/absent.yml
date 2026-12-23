@@ -11,7 +11,7 @@
 # The switch is per host, so a host whose controller nobody declared had its arrays
 # unwatched and nothing said so: every deploy says it while it lasts.
 - name: Look for a RAID controller nothing watches
-  ansible.builtin.find:
+  find_present:
     paths: /sys/bus/pci/drivers/megaraid_sas
     patterns: "*:*:*.*"
     file_type: any

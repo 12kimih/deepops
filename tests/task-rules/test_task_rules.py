@@ -236,6 +236,11 @@
    every host then read the server for each (2026-12-15). A host is reached as the
    inventory says, or as add_host makes a new one (the image's chroot); a play's vars
    may set it for the play's own hosts.
+49. A loop that writes text (`{% for %}`) never walks what difference, intersect, union or
+   symmetric_difference gives without sorting it: ansible-core makes them of sets, whose
+   order changes from run to run, so the file changes at every deploy and restarts what
+   reads it (the Alertmanagers' peers, 2026-12-24). `reject('in', ...)` or
+   `select('in', ...)` keeps the list's own order.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -1407,6 +1412,17 @@ class TaskRules(unittest.TestCase):
                         offenders.append(f"{rel(path)}: {task.get('name')}")
         self.assertEqual(offenders, [], "drop backup: true; the repository is the file's history")
         scan.check(self)
+
+    def test_a_loop_that_writes_keeps_one_order(self):
+        walks = re.compile(r"\{%-?\s*for\s[^%]*?\sin\s([^%]*?)(?:\sif\s[^%]*)?-?%\}")
+        sets = re.compile(r"\|\s*(?:difference|intersect|union|symmetric_difference)\(")
+        offenders = []
+        for path in ansible_files() + tracked("roles/*/templates/*"):
+            for over in walks.findall(path.read_text(errors="replace")):
+                found = list(sets.finditer(over))
+                if found and not re.search(r"\|\s*sort\b", over[found[-1].end() :]):
+                    offenders.append(f"{rel(path)}: {over.strip()}")
+        self.assertEqual(offenders, [], "sort it, or use reject('in', ...) or select('in', ...)")
 
     def test_containers_see_host_paths_only_through_binds(self):
         run_volume = re.compile(r"\b(docker|podman)\b[^\n]*\brun\b[^\n]*\s(-v|--volume)(\s|=)")

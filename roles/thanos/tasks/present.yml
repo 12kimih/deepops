@@ -89,7 +89,7 @@
       deepops_thanos_endpoints {{ thanos_hosts | length }}
       # HELP deepops_thanos_peer Each other host whose sidecar this host's Thanos Query reads.
       # TYPE deepops_thanos_peer gauge
-      {% for peer in thanos_hosts | difference([inventory_hostname]) %}
+      {% for peer in thanos_hosts | reject('equalto', inventory_hostname) %}
       deepops_thanos_peer{peer="{{ peer }}"} 1
       {% endfor %}
 
