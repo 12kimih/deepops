@@ -1,6 +1,8 @@
 ---
-# The end of an upgrade, on each cluster's primary controller: every slurmd of the
-# cluster reports slurm_version.
+# The end of an upgrade, on each cluster's primary controller: every slurmd this run
+# upgraded (slurm-upgrade.yml groups them) reports slurm_version. A node left out of the
+# run (--limit: one that is off, say) keeps its release, which slurmctld serves within
+# Slurm's window, until its own run: it is named, not failed.
 - name: Read every slurmd's version
   ansible.builtin.command:
     argv: ["{{ slurm_install_prefix }}/bin/sinfo", -h, -N, -o, "%N %v"]
@@ -8,10 +10,24 @@
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
-- name: Check every slurmd runs slurm_version
-  ansible.builtin.assert:
-    that: _old | length == 0
-    fail_msg: "These nodes do not run Slurm {{ slurm_version }} yet: {{ _old | join(', ') }}"
-    quiet: true
+- name: Sort the nodes not on slurm_version by whether this run upgraded them
   vars:
-    _old: "{{ slurm_upgrade_versions.stdout_lines | reject('search', ' ' ~ slurm_version ~ '$') | unique | list }}"
+    _old: >-
+      {{ slurm_upgrade_versions.stdout_lines | reject('search', ' ' ~ slurm_version ~ '$')
+         | map('split') | map('first') | unique | list }}
+  ansible.builtin.set_fact:
+    slurm_upgrade_failed: "{{ _old | intersect(groups | machines('slurm-upgrade-nodes')) | sort }}"
+    slurm_upgrade_left: "{{ _old | difference(groups | machines('slurm-upgrade-nodes')) | sort }}"
+
+- name: Name the nodes left to upgrade
+  ansible.builtin.debug:
+    msg: >-
+      Not in this run, and not on Slurm {{ slurm_version }} yet: {{ slurm_upgrade_left | join(', ') }}.
+      Upgrade each with this playbook, the controllers in its --limit too.
+  when: slurm_upgrade_left | length > 0
+
+- name: Check every slurmd this run upgraded runs slurm_version
+  ansible.builtin.assert:
+    that: slurm_upgrade_failed | length == 0
+    fail_msg: "These nodes do not run Slurm {{ slurm_version }} yet: {{ slurm_upgrade_failed | join(', ') }}"
+    quiet: true

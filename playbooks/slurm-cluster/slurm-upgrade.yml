@@ -14,7 +14,7 @@
 #      slurmd, install (pyxis comes with Slurm), start it, check the node; a node whose
 #      Slurm another build installed is drained first and resumed after
 #   5. the other hosts (login): install, sackd
-#   6. every slurmd reports the new version
+#   6. every slurmd of the run reports the new version; the nodes left out are named
 #   7. one GPU job runs and ends (scripts/validation/validate_slurm.py, as root)
 #
 # A release older than the one roles/slurm writes its configuration for (an intermediate
@@ -284,6 +284,11 @@
       ansible.builtin.meta: end_host
       when: slurm_state_conversion | bool
 
+    - name: Note the node as one of this run's
+      ansible.builtin.group_by:
+        key: slurm-upgrade-nodes
+      changed_when: false
+
     - name: Upgrade the node's slurmd, drained first where its jobs would not survive it
       ansible.builtin.include_role:
         name: maintenance
@@ -330,7 +335,7 @@
         component_record_sources_also: [slurm]
 
 
-# The check that every slurmd of each cluster now runs slurm_version.
+# The check that every slurmd this run upgraded now runs slurm_version.
 - hosts: slurm-primary
   become: true
   roles:
@@ -340,7 +345,7 @@
       ansible.builtin.meta: end_host
       when: slurm_state_conversion | bool
 
-    - name: Check every slurmd runs slurm_version
+    - name: Check every slurmd this run upgraded
       ansible.builtin.include_role:
         name: slurm
         public: true

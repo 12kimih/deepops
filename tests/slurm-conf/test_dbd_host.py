@@ -410,6 +410,24 @@ class UpgradeNodes(unittest.TestCase):
             with self.subTest(compute=compute, controller=controller, upgrade=upgrade, installed=installed):
                 self.assertEqual((condition(stop["when"], v), condition(start["when"], v)), expected)
 
+    def test_a_node_left_out_of_the_run_is_named_and_not_failed(self):
+        task, _ = named(
+            "roles/slurm/tasks/upgrade-nodes.yml",
+            "Sort the nodes not on slurm_version by whether this run upgraded them",
+        )
+        groups = {**GROUPS, "slurm-upgrade-nodes": ["n1", "n2"]}
+        lines = ["n1 26.11.1", "n1 26.11.1", "n2 26.05.6", "n3 26.05.6", "n10 26.11.1"]
+        v = {
+            **values(
+                "slurm", "ctl01", slurm_version="26.11.1", slurm_upgrade_versions={"stdout_lines": lines}
+            ),
+            "groups": groups,
+        }
+        v["_old"] = render(task["vars"]["_old"], v)
+        facts = task["ansible.builtin.set_fact"] if "ansible.builtin.set_fact" in task else task["set_fact"]
+        self.assertEqual(render(facts["slurm_upgrade_failed"], v), ["n2"])
+        self.assertEqual(render(facts["slurm_upgrade_left"], v), ["n3"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -205,7 +205,9 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    its plugins from under the jobs; `-e slurm_upgrade_drain=true` does so on every node.
    A failing node stops the run, and stays drained if it was.
 5. Login and other hosts: install (pyxis with it), restart `sackd`.
-6. Every `slurmd` must report the new version.
+6. Every `slurmd` of the run must report the new version. A node left out with `-l` (one
+   that is off) is named: it keeps its release, which the newer `slurmctld` serves, until
+   this playbook runs on it, with the controllers in the `-l` too.
 7. A job must start and finish, as upgrades.html asks ("a job's ability to
    successfully start and finish"): on the first controller, as root,
    `scripts/validation/validate_slurm.py --json --allow-unavailable-nodes` runs one
