@@ -64,6 +64,23 @@
   tags:
     - people
 
+- name: Make each active person's directory beside their home
+  ansible.builtin.include_tasks:
+    file: person_dirs.yml
+    apply:
+      tags:
+        - people
+  loop: "{{ people_data_dirs | dict2items }}"
+  loop_control:
+    loop_var: people_data_dir
+    label: "{{ people_data_dir.key }}"
+  vars:
+    people_dirs_root: "{{ people_data_dir.key }}"
+    people_dirs_mode: "{{ people_data_dir.value }}"
+    people_dirs_hold: false
+  tags:
+    - people
+
 # A purged person's account goes with their own group (the group named like the login
 # on their GID): what is left of them is their numbers in the roster. Their processes end
 # first, as userdel refuses an account still in use. Their files, mail spool, crontab

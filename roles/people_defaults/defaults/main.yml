@@ -51,6 +51,12 @@ people_home_mode: "0750"
 # people chose their homes' modes before it, each kept as it is.
 people_home_mode_hold: true
 
+# The other shared directories where each active person has one of their own, beside their
+# home: {directory: the mode a new one gets}, as {"/data": "0750"}. Made where missing,
+# empty, where the homes are made; one already there keeps its mode. (roles/scratch_space
+# makes the ones of a scratch space, which it also cleans.)
+people_data_dirs: {}
+
 # Leaving (plugins/filter/people.py): past a person's `ends` their login lasts this many
 # days more, to take their files away (no jobs, no roles); then it stops, on the same day
 # in the directory and the local accounts (people_login_expires). A number of its own:
@@ -61,7 +67,7 @@ people_leave_grace_days: 14
 people_leave_keep_days: "{{ cluster_user_stale_days }}"
 # What playbooks/utilities/people-purge.yml removes of such a person, {login} filled
 # in: each a directory below an absolute one, removed on the host where it is local.
-people_purge_paths: ["{{ people_home_root }}/{login}"]
+people_purge_paths: "{{ ([people_home_root] + (people_data_dirs | list)) | map('regex_replace', '$', '/{login}') | list }}"
 # On a parallel filesystem (GPFS, Lustre, BeeGFS) no host of the cluster has them locally:
 # this one host removes them there, for every other.
 people_purge_parallel_host: "{{ groups | primary('slurm-master') }}"

@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from ansible_yaml import condition, load, role_defaults  # noqa: E402
+from ansible_yaml import condition, load, render, role_defaults  # noqa: E402
 
 
 def task(path, name):
@@ -48,6 +48,21 @@ class HomeModes(unittest.TestCase):
         self.assertEqual(homes["vars"]["people_dirs_hold"], "{{ people_home_mode_hold }}")
         scratch = task("roles/scratch_space/tasks/present.yml", "Make each active person's directory")
         self.assertIs(scratch["vars"]["people_dirs_hold"], True)
+
+    def test_a_new_person_gets_their_directory_beside_their_home(self):
+        """The runbook promised /data/<login> with the account; nothing made it, and two
+        people added after the move had none (2026-12-23)."""
+        made = task("roles/people/tasks/main.yml", "Make each active person's directory beside")
+        self.assertEqual(made["loop"], "{{ people_data_dirs | dict2items }}")
+        self.assertIs(made["vars"]["people_dirs_hold"], False, "one already there keeps its mode")
+        self.assertNotIn("people_dirs_skel", made["vars"])
+        defaults = role_defaults("people_defaults")
+        self.assertEqual(defaults["people_data_dirs"], {})
+        for dirs, want in (({}, ["/home/{login}"]), ({"/data": "0750"}, ["/home/{login}", "/data/{login}"])):
+            got = render(
+                defaults["people_purge_paths"], {"people_home_root": "/home", "people_data_dirs": dirs}
+            )
+            self.assertEqual(got, want, "what is made for a person is what a purge removes")
 
 
 if __name__ == "__main__":

@@ -442,6 +442,9 @@
 #people_roster: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/people.yml') | from_yaml | people_check }}"  # example
 #people: "{{ people_roster.people }}"  # example
 #people_attributes: "{{ people_roster.attributes }}"  # example
+# Each person's own directory on other shared filesystems beside their home, made with the
+# account: {directory: a new one's mode}, as {"/data": "0750"}.
+#people_data_dirs: {}
 # Each person's subordinate UID/GID range (/etc/subuid, /etc/subgid), computed from their
 # roster UID so every host agrees: start = base + (uid - 1000) * count. The base must
 # exceed every roster UID.

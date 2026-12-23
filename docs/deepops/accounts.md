@@ -65,6 +65,9 @@ is part of what each reader of the role records (sshd's last-resort accounts, th
 administrators' exemptions), so a grant or a revocation adds the playbooks of those
 alone. On a cluster with nothing else behind, an edit is those playbooks and nothing more.
 
+- **A directory beside the home** on another shared filesystem is made with the account where
+  `people_data_dirs` names it (`{"/data": "0750"}`: `/data/<login>`), and goes with the
+  person's files at a purge.
 - **A QoS beyond the account's** is the person's own association's QoS list: the
   account's QoS with that one added (`accounts: {gpu: {qos: [high, low, pi]}}`, with
   `pi` the PI's QoS, declared in the accounting file). Without `--account` it goes in the
