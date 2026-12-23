@@ -292,6 +292,8 @@ Faults of the application itself (XID 13, 31, 43, 45, 94) leave the node in serv
 It also drains a node whose row remapping is pending (applied at the next GPU reset) or has failed (no spare rows left, NVIDIA's RMA criterion; `nhc_gpu_check_remapped_rows`).
 The drain reason names the XID and the GPU's PCI address. Reboot the node once its jobs end: NHC returns it to service by itself when the new boot is clean. A failed row remapping stays drained until the GPU is replaced.
 
+It drains a node that went down without a shutdown three times within 24 hours (`nhc_unclean_boots`): one that crashes, or that its watchdog resets (`roles/crash_restart`), over and over would take new jobs each time it is back. It returns by itself once fewer are that recent; look at why it went down first (`journalctl -b -1 -e`, `ipmitool sel elist`).
+
 To turn NHC off, set `slurm_install_nhc: false`: `slurm_health_check_program` follows it.
 
 ## Monitoring Slurm

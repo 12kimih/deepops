@@ -75,6 +75,11 @@ nhc_min_free: "5%"
 # the check reads instead. [] turns the check off; a node drained by it returns by itself
 # once a reboot clears the fault. tests/nhc/test_gpu_checks.py holds it to the catalog.
 nhc_gpu_drain_xids: [46, 62, 64, 79, 95, 110, 119, 120, 140, 143, 155, 156, 158, 160, 166, 167, 169, 175, 179, 180, 181, 184]
+# Drain a node that went down without a shutdown this many times within this many hours
+# (check_unclean_boots): one that crashes, or that its watchdog resets, over and over
+# takes new jobs each time it is back. Three, so that the mains failing twice in a day
+# drains no node; boots: 0 turns the check off.
+nhc_unclean_boots: {boots: 3, hours: 24}
 # Drain a GPU node whose row remapping is pending (needs a GPU reset) or has failed
 # (out of spare rows, NVIDIA's RMA criterion).
 nhc_gpu_check_remapped_rows: true

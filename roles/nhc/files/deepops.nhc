@@ -272,3 +272,24 @@ check_pcie_acs() {
     fi
     return 0
 }
+
+# A node that keeps going down without shutting down (a panic, a hang its watchdog
+# ended: roles/crash_restart starts it again) comes back each time and takes new jobs,
+# which die at the next one. $1 such boots within $2 hours drain it; it returns by
+# itself once fewer are that recent. By the login records, newest first: a boot whose
+# record before it is another boot, with no shutdown between. No records: nothing to
+# judge.
+check_unclean_boots() {
+    local count since
+    since="$(date -d "-$2 hours" +%s)"
+    count="$(LC_ALL=C last -x --time-format iso reboot shutdown 2>/dev/null \
+        | awk '$1 == "reboot" { if (boot) print boot; boot = $5 } $1 == "shutdown" { boot = "" }' \
+        | while read -r boot; do
+            boot="$(date -d "$boot" +%s 2>/dev/null)" && [ "$boot" -ge "$since" ] && echo "$boot"
+        done | wc -l)"
+    if [ "$count" -ge "$1" ]; then
+        die 1 "went down $count times without a shutdown in $2 hours"
+        return 1
+    fi
+    return 0
+}

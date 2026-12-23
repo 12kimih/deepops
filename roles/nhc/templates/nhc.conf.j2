@@ -52,6 +52,11 @@
  {{ host.name }} || check_pcie_acs {{ pcie_acs_program }}
 
 {% endif %}
+{% if nhc_unclean_boots.boots | int > 0 %}
+# A node that keeps crashing takes no more jobs (nhc_unclean_boots)
+ {{ host.name }} || check_unclean_boots {{ nhc_unclean_boots.boots }} {{ nhc_unclean_boots.hours }}
+
+{% endif %}
 # Check that the expected services are up. systemd is asked rather than ps: a
 # socket-activated sshd has no process until the first login, and a hung systemd
 # fails the check instead of leaving a node that can no longer manage services.
