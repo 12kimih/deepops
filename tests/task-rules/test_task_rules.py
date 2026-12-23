@@ -241,6 +241,9 @@
    order changes from run to run, so the file changes at every deploy and restarts what
    reads it (the Alertmanagers' peers, 2026-12-24). `reject('in', ...)` or
    `select('in', ...)` keeps the list's own order.
+50. A list put together with `+` is parenthesised before a filter that takes the whole of
+   it: `[a] + (b) | join(' ')` joins b alone, and a list plus a text fails the task (every
+   deploy that made a heartbeat check, 2026-12-24).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -1423,6 +1426,16 @@ class TaskRules(unittest.TestCase):
                 if found and not re.search(r"\|\s*sort\b", over[found[-1].end() :]):
                     offenders.append(f"{rel(path)}: {over.strip()}")
         self.assertEqual(offenders, [], "sort it, or use reject('in', ...) or select('in', ...)")
+
+    def test_a_sum_of_lists_is_joined_whole(self):
+        joined = re.compile(r"\]\s*\+\s*(?:\([^()]*\)|\[[^\][]*\]|[\w.]+)\s*\|\s*join\(")
+        self.assertRegex("{{ [a] + ([] if b else [c]) | join(' ') }}", joined)
+        self.assertNotRegex("{{ ([a] + ([] if b else [c])) | join(' ') }}", joined)
+        offenders = []
+        for path in ansible_files() + tracked("roles/*/templates/*"):
+            text = path.read_text(errors="replace")
+            offenders += [f"{rel(path)}: {found.group()}" for found in joined.finditer(text)]
+        self.assertEqual(offenders, [], "parenthesise the sum before the filter")
 
     def test_containers_see_host_paths_only_through_binds(self):
         run_volume = re.compile(r"\b(docker|podman)\b[^\n]*\brun\b[^\n]*\s(-v|--volume)(\s|=)")
