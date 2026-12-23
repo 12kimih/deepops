@@ -194,6 +194,8 @@ class SharedMounts(unittest.TestCase):
         self.assertIn("check_shared_mount /home\n", text)
         self.assertIn("check_shared_mount /scratch\n", text)
         self.assertNotIn("check_fs_mount_rw -f", text)
+        # df reads every mount: one whose server is gone is named before a df hangs on it.
+        self.assertLess(text.index("check_shared_mount /scratch"), text.index("check_fs_free"))
 
 
 class Sysconfig(unittest.TestCase):

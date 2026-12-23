@@ -207,14 +207,23 @@ check_nv_remapped_rows() {
 # hotplug reset): peer-to-peer traffic goes through the CPU. $1 is its program.
 # A shared filesystem (nhc_check_mounts): mounted read-write, its directory reachable
 # (the file test walks in first, so an automount is triggered rather than reported
-# missing on a freshly booted node). A mount point no longer in fstab was removed on
+# missing on a freshly booted node). First its server is asked, bounded: a hard mount
+# whose server is gone blocks whatever touches it, so NHC ended by its own watchdog and
+# named the check it was in ("check_fs_free / 5%": df reads every mount), never the mount.
+# The wait for NFS ends on SIGKILL alone. A mount point no longer in fstab was removed on
 # purpose (roles/nfs_client) before NHC was redeployed: not a failure, or removing a
 # mount would drain every node until then.
 NHC_FSTAB=${NHC_FSTAB:-/etc/fstab}
+NHC_MOUNT_ANSWER_SECONDS=${NHC_MOUNT_ANSWER_SECONDS:-10}
 check_shared_mount() {
     local mountpoint="$1"
     awk -v m="$mountpoint" '$1 !~ /^#/ && $2 == m { found = 1 } END { exit !found }' "$NHC_FSTAB" 2>/dev/null \
         || return 0
+    timeout -s KILL "$NHC_MOUNT_ANSWER_SECONDS" stat -f "$mountpoint" >/dev/null 2>&1
+    if [ $? -eq 137 ]; then
+        die 1 "${FUNCNAME[0]}: $mountpoint: its file server does not answer"
+        return 1
+    fi
     check_file_test -d "$mountpoint/." && check_fs_mount_rw -f "$mountpoint"
 }
 
