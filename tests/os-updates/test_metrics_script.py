@@ -197,6 +197,27 @@ class UnattendedTests(unittest.TestCase):
             prom = (textfile / "os-updates.prom").read_text()
             self.assertIn("os_updates_unattended_pending_since_seconds 0\n", prom, "nothing pending ends it")
 
+    def test_what_only_moves_with_a_held_package_is_not_waited_for(self):
+        """2026-12-23: dbus is held and depends on libdbus-1-3 at its exact version, so apt
+        kept that back too, and the alert waited for what could not come."""
+        held = "printf '%s\\n' 'Unattended-Upgrade::Package-Blacklist:: \"^dbus.*$\";'\n"
+        plan = "".join(f"echo 'Inst {p} [1] (2 Ubuntu:24.04/noble-security [amd64])'\n"
+                       for p in ("dbus", "libdbus-1-3", "libdbus-dev", "jq", "libexpat1"))  # fmt: skip
+        installed = (
+            "printf '%s\\n' 'ii |dbus|libc6 (>= 2.34), libdbus-1-3 (= 1), libexpat1 (>= 2.1), '"
+            " 'ii |libdbus-dev|libdbus-1-3 (= 1), ' 'rc |old|jq (= 1), ' 'ii |jq|libjq1 (= 1), '\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            env = environment(
+                Path(d, "bin"),
+                Path(d, "state"),
+                **{"apt-get": plan, "apt-config": held, "dpkg-query": installed},
+            )
+            subprocess.run(["sh", str(SCRIPT), str(Path(d, "out"))], env=env, check=True, capture_output=True)
+            prom = Path(d, "out", "os-updates.prom").read_text()
+        self.assertIn('os_updates_pending_packages{kind="security"} 5', prom)
+        self.assertIn('os_updates_pending_packages{kind="unattended"} 2', prom, "jq and libexpat1")
+
 
 class PackageInfoTests(unittest.TestCase):
     def test_every_installed_package_is_one_series_and_removed_ones_are_not(self):
