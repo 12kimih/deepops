@@ -1,13 +1,15 @@
 ---
 # slurmctld runs on what this run wrote: from here on slurmd restarts as it is notified,
 # and one whose restart waited for slurmctld (handlers, slurm_ctld_first) restarts now.
+# After an upgrade it runs from here whether or not this run noted a restart: a run that
+# stopped earlier can have left it down, and the jobs on it end at SlurmdTimeout.
 - name: Let slurmd restart from here on
   ansible.builtin.set_fact:
     slurm_ctld_first: false
 
-- name: Restart slurmd
+- name: Run slurmd
   systemd_unit:
     name: slurmd
-    state: restarted
+    state: "{{ 'restarted' if slurm_slurmd_restart_pending | bool else 'started' }}"
     daemon_reload: true
-  when: slurm_slurmd_restart_pending | bool
+  when: slurm_slurmd_restart_pending | bool or (is_compute and slurm_upgrade | bool)

@@ -15,12 +15,13 @@
 #      Slurm another build installed is drained first and resumed after
 #   5. the other hosts (login): install, sackd
 #   6. every slurmd of the run reports the new version; the nodes left out are named
-#   7. one GPU job runs and ends (scripts/validation/validate_slurm.py, as root)
+#   7. the controllers: the usual SlurmdTimeout and SlurmctldTimeout again
+#   8. one GPU job runs and ends (scripts/validation/validate_slurm.py, as root)
 #
 # A release older than the one roles/slurm writes its configuration for (an intermediate
 # one, which a cluster too far behind crosses: upgrades.html) only converts the state:
 # steps 0-3 on the controllers, on their configuration as it is (roles/slurm/tasks/
-# convert.yml), and none of 4-7; the next run, to the role's release, does them.
+# convert.yml), and none of 4-8; the next run, to the role's release, does them.
 #
 # A failed node stops the run with that node still drained. Nothing can go back once a
 # daemon has started: the way back is the backup (docs/slurm-cluster/slurm-upgrade.md).
@@ -101,12 +102,11 @@
         public: true
         tasks_from: packages-build
 
-# slurmdbd, then slurmctld; slurmd keeps running jobs meanwhile. upgrades.html asks to
-# raise SlurmdTimeout and SlurmctldTimeout for the upgrade, so that nodes are not marked
-# DOWN with their jobs while the daemons are away: not done here, as no node can be
-# marked while slurmctld is stopped, slurmctld's first ping after its start marks none
-# (ping_nodes.c: no dead time yet), and a compute node's slurmd is down for the install
-# of its packages alone (below).
+# slurmdbd, then slurmctld; slurmd keeps running jobs meanwhile. The slurm.conf the new
+# slurmctld starts on carries raised SlurmdTimeout and SlurmctldTimeout, as upgrades.html
+# asks (slurm_upgrade_timeout): slurmctld keeps when each node last answered across its
+# own stop, and its second ping, SlurmdTimeout/3 after its start, would mark DOWN, and
+# end the jobs of, a node unheard for SlurmdTimeout (ping_nodes.c).
 # The backup is taken with both daemons stopped (upgrades.html: "It is preferred to
 # create a backup of the database after shutting down the slurmdbd daemon", and the
 # StateSaveLocation after slurmctld is down), so nothing is accounted between the
@@ -352,10 +352,44 @@
         tasks_from: upgrade-nodes
       when: not ansible_check_mode
 
+# upgrades.html: SlurmdTimeout and SlurmctldTimeout back to their usual values once every
+# daemon runs. A run that stopped before leaves the raised ones to the next run of this
+# playbook or of the role.
+- hosts: slurm-master
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - role: deploy_defaults
+  tasks:
+    - name: Put the usual timeouts back
+      ansible.builtin.include_role:
+        name: slurm
+        public: true
+      when:
+        - not slurm_state_conversion | bool
+        - >-
+          groups | machines('slurm-cluster') | map('extract', hostvars, 'slurm_upgrade_behind')
+          | map('default', false) | select | list | length > 0
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [slurm]
+
+- hosts: slurm-primary
+  become: true
+  roles:
+    - role: deploy_defaults
+  tasks:
     # upgrades.html: validate "a job's ability to successfully start and finish".
     - name: Run a job through the upgraded cluster
       ansible.builtin.include_role:
         name: slurm
         public: true
         tasks_from: upgrade-job
-      when: not ansible_check_mode
+      when:
+        - not slurm_state_conversion | bool
+        - not ansible_check_mode

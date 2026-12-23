@@ -195,6 +195,12 @@ slurm_pmix_runtime_package:
 # Set only by playbooks/slurm-cluster/slurm-upgrade.yml: lets the role change the
 # installed Slurm version (or replace the source build), in the order the playbook runs it.
 slurm_upgrade: false
+# Seconds without an answer after which slurmctld marks a node DOWN and ends its jobs
+# (SlurmdTimeout), and a backup controller takes over (SlurmctldTimeout), while an
+# upgrade runs: upgrades.html asks for values "long enough to perform the upgrade",
+# which counts the database conversion (slurm_dbd_wait_timeout), as slurmctld is away
+# with the nodes unheard meanwhile. The playbook's last step puts the usual ones back.
+slurm_upgrade_timeout: "{{ slurm_dbd_wait_timeout | int + 3600 }}"
 # Where slurmd and sackd fetch the configuration (configless): the controllers, in
 # order (SlurmctldHost order in slurm.conf).
 slurm_conf_servers: >-

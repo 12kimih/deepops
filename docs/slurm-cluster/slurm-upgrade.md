@@ -186,6 +186,9 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    what is stopped, as any deploy does. Then, one controller at a time, it installs,
    starts `slurmdbd` on the DbdHost (the first start of a new major release converts the
    database first; the role waits up to `slurm_dbd_wait_timeout`) and then `slurmctld`
+   on a slurm.conf with `SlurmdTimeout` and `SlurmctldTimeout` raised to
+   `slurm_upgrade_timeout`, as upgrades.html asks, so that no node unheard while the
+   controllers were away is marked DOWN with its jobs
    (a backup `slurmdbd`, `DbdBackupHost`, starts only after every controller, on the
    converted database);
    checks `scontrol version` and `ping`, `sinfo`, `sacct`, the accounting cluster and,
@@ -208,7 +211,10 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 6. Every `slurmd` of the run must report the new version. A node left out with `-l` (one
    that is off) is named: it keeps its release, which the newer `slurmctld` serves, until
    this playbook runs on it, with the controllers in the `-l` too.
-7. A job must start and finish, as upgrades.html asks ("a job's ability to
+7. The controllers get their usual `SlurmdTimeout` and `SlurmctldTimeout` back. A run
+   that stopped before this step leaves the raised ones, under which a node that dies is
+   marked DOWN that much later, until this playbook or a plain deploy of Slurm runs again.
+8. A job must start and finish, as upgrades.html asks ("a job's ability to
    successfully start and finish"): on the first controller, as root,
    `scripts/validation/validate_slurm.py --json --allow-unavailable-nodes` runs one
    single-GPU job with `srun` (waiting at most 300 s for it, then cancelling it) and
@@ -227,7 +233,7 @@ one only converts the state Slurm keeps (`roles/slurm/tasks/convert.yml`): steps
 intermediate packages, starts `slurmdbd` (which converts the accounting database) and
 `slurmctld` (which converts StateSaveLocation) on the configuration it already has,
 and passes the controller checks. No node, login host or job is touched (steps 4 to
-7): their `slurmd` is still inside the intermediate release's window, and the second
+8): their `slurmd` is still inside the intermediate release's window, and the second
 run upgrades them with the role's configuration. A plain deploy refuses a release
 older than the role's.
 

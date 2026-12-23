@@ -188,6 +188,17 @@ _slurm_gpu_defaults: >-
                                    slurm_nodes_local | default({}), complete=false)
      | slurm_partition_gpu_defaults(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                                     [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')) }}
+# slurm.conf's settings, the later over the earlier: deepops', the site's and, while an
+# upgrade changes a host, the timeouts it runs under (upgrades.html): of any cluster in
+# the run, whose controllers all stop together (playbooks/slurm-cluster/slurm-upgrade.yml).
+_slurm_conf_layers: "{{ [slurm_conf_defaults, slurm_conf] + ([_slurm_upgrade_conf] if _slurm_upgrading | bool else []) }}"
+_slurm_upgrade_conf:
+  SlurmdTimeout: "{{ slurm_upgrade_timeout }}"
+  SlurmctldTimeout: "{{ slurm_upgrade_timeout }}"
+_slurm_upgrading: >-
+  {{ slurm_upgrade | bool
+     and groups | machines('slurm-cluster') | map('extract', hostvars, 'slurm_upgrade_behind')
+         | map('default', false) | select | list | length > 0 }}
 _slurm_conf_computed:
   ClusterName: "{{ slurm_cluster_name }}"
   SlurmctldHost: "{{ _slurm_controllers }}"

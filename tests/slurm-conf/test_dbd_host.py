@@ -410,6 +410,36 @@ class UpgradeNodes(unittest.TestCase):
             with self.subTest(compute=compute, controller=controller, upgrade=upgrade, installed=installed):
                 self.assertEqual((condition(stop["when"], v), condition(start["when"], v)), expected)
 
+    def timeouts(self, **facts):
+        facts = {"slurm_upgrade": False, "slurm_cluster_hosts": ["ctl01", "node01", "node02"], **facts}
+        v = values("slurm", "ctl01", **facts)
+        v["groups"] = {
+            "slurm-master": ["ctl01"],
+            "slurm-node": ["node01", "node02"],
+            "slurm-cluster": ["ctl01", "node01", "node02"],
+        }
+        v["hostvars"] = {
+            "ctl01": {},
+            "node01": {"slurm_upgrade_behind": facts.get("behind", True)},
+            "node02": {},
+        }
+        layers = render(v["_slurm_conf_layers"], v)
+        conf = {k: val for layer in layers for k, val in layer.items()}
+        return conf.get("SlurmdTimeout"), conf.get("SlurmctldTimeout")
+
+    def test_an_upgrade_runs_under_raised_timeouts(self):
+        """A slurmctld started after a long stop marked its node DOWN, and ended the jobs
+        there, 100 s later, while its slurmd was still starting."""
+        site = {"slurm_conf": {"SlurmdTimeout": 120}}
+        usual = (120, None)
+        self.assertEqual(self.timeouts(**site), usual)
+        self.assertEqual([int(t) for t in self.timeouts(**site, slurm_upgrade=True)], [7200, 7200])
+        self.assertEqual(self.timeouts(**site, slurm_upgrade=True, behind=False), usual)
+        names = [t["name"] for p in load(self.UPGRADE) for t in p.get("tasks", [])]
+        self.assertLess(
+            names.index("Check every slurmd this run upgraded"), names.index("Put the usual timeouts back")
+        )
+
     def test_a_node_left_out_of_the_run_is_named_and_not_failed(self):
         task, _ = named(
             "roles/slurm/tasks/upgrade-nodes.yml",
@@ -451,6 +481,17 @@ class SlurmdAfterSlurmctld(unittest.TestCase):
             self.assertIs(render(notes["slurm_ctld_first"], {"is_controller": controller}), controller)
 
     def test_the_noted_restart_follows_slurmctld(self):
+        run = load("roles/slurm/tasks/slurmd_after_ctld.yml")[1]
+        for pending, upgrade, compute, expected in (
+            (True, True, True, (True, "restarted")),
+            (False, True, True, (True, "started")),  # an earlier run left it down
+            (False, False, True, (False, "started")),
+            (False, True, False, (False, "started")),
+        ):
+            v = {"slurm_slurmd_restart_pending": pending, "slurm_upgrade": upgrade, "is_compute": compute}
+            self.assertEqual(
+                (condition(run["when"], v), render(run["systemd_unit"]["state"], v)), expected, v
+            )
         for path, starts in (
             ("controller", "Run slurmctld on its configuration"),
             ("convert", "Convert the controller's state"),

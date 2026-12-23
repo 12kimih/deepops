@@ -244,6 +244,16 @@ class Settle(unittest.TestCase):
         self.assertFalse(joins({"name": "x", "state": "restarted"}, starting), "a restart runs it again")
         self.assertFalse(joins({"name": "x", "state": "started"}, {**starting, "failed": True}))
 
+    def test_a_unit_between_two_attempts_is_started_now(self):
+        # systemctl start waits out RestartSec= (service.c: "the service should be manually
+        # restarted, not started"), up to minutes where the delay grows
+        verb = self.su.join_verb
+        self.assertEqual(
+            verb({"status": {"ActiveState": "activating", "SubState": "auto-restart"}}), "restart"
+        )
+        self.assertEqual(verb({"status": {"ActiveState": "activating", "SubState": "start"}}), "start")
+        self.assertEqual(verb({}), "start")
+
     def test_only_a_started_service_is_watched(self):
         watched = self.su.watched
         self.assertTrue(watched({"name": "bot", "state": "restarted"}, {"changed": True}))

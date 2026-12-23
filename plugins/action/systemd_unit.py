@@ -171,6 +171,14 @@ def joins_a_start(args, result):
     )
 
 
+def join_verb(result):
+    """The systemctl verb that runs the unit now: start waits for a start already running,
+    but on a unit waiting between two attempts of its Restart= it waits that out too
+    (RestartSec=, minutes with RestartMaxDelaySec=); restart begins the attempt at once."""
+    waiting = str((result.get("status") or {}).get("SubState") or "").startswith("auto-restart")
+    return "restart" if waiting else "start"
+
+
 def start_failed(args, result):
     """Whether the task asked to start or restart a unit and that failed."""
     return (
@@ -211,11 +219,14 @@ class ActionModule(ActionBase):
         if joins_a_start(args, result) and not self._task.check_mode:
             # systemctl start joins the start job running and returns when it ends: a
             # oneshot's run, with its exit status.
+            verb = join_verb(result)
             joined = self._execute_module(
                 module_name="ansible.legacy.command",
-                module_args={"argv": ["systemctl", "start", args["name"]]},
+                module_args={"argv": ["systemctl", verb, args["name"]]},
                 task_vars=task_vars,
             )
+            if verb == "restart":
+                result["changed"] = True
             if joined.get("rc"):
                 result["failed"] = True
                 result["msg"] = (joined.get("stderr") or joined.get("stdout") or "").strip()

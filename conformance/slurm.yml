@@ -273,9 +273,8 @@ upstreams:
       - id: upgrade-timeouts
         text: '"Increase configured SlurmdTimeout and SlurmctldTimeout values" for the upgrade, and restore them after.'
         source: https://slurm.schedmd.com/upgrades.html
-        code: [roles/slurm/tasks/packages.yml#Stop slurmd while its version changes, plugins/filter/slurm_conf.py#DEFAULTS]
-        verdict: deviates
-        reason: The guide asks for a timeout "long enough to perform the upgrade", and slurmd is down for the install of its packages alone (packages.yml), well under a minute of SlurmdTimeout's five; it starts again even when the install failed. While the controllers are down no slurmctld marks a node.
+        code: [roles/slurm/defaults/main.yml#slurm_upgrade_timeout, roles/slurm/vars/main.yml#_slurm_upgrade_conf, playbooks/slurm-cluster/slurm-upgrade.yml#Put the usual timeouts back]
+        verdict: conforms
       - id: upgrade-slurmd
         text: 'Compute nodes: "Shutdown the slurmd daemons", "Upgrade the slurmd daemons and their systemd unit files", "Restart the slurmd daemons"; "Upgrades will not interrupt running jobs as long as SlurmdTimeout is not reached".'
         source: https://slurm.schedmd.com/upgrades.html
