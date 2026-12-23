@@ -117,7 +117,7 @@
     - >-
       not _alertmanager_heartbeat_old
       or _alertmanager_heartbeat_old | dict2items | selectattr('key', 'in', _alertmanager_heartbeat_check) | items2dict != _alertmanager_heartbeat_check
-      or (_alertmanager_heartbeat_integrations and _alertmanager_heartbeat_told != _alertmanager_heartbeat_integrations)
+      or (_alertmanager_heartbeat_integrations | length > 0 and _alertmanager_heartbeat_told != _alertmanager_heartbeat_integrations)
 
 # A host's own check from before its Alertmanager joined the cluster's: nothing pings it any
 # more, so it would ring for good.

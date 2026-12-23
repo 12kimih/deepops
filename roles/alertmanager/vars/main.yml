@@ -140,7 +140,7 @@ _alertmanager_heartbeat_slug_of_host: "{{ (cluster_info.name ~ '-' ~ inventory_h
 _alertmanager_heartbeat_by_api: "{{ alertmanager_heartbeat_url | length == 0 and alertmanager_heartbeat_api_key | length > 0 }}"
 _alertmanager_heartbeat_check:
   slug: "{{ alertmanager_heartbeat_slug }}"
-  name: "{{ [cluster_info.name] + ([] if alertmanager_clustered else [inventory_hostname]) | join(' ') }} Alertmanager"
+  name: "{{ ([cluster_info.name] + ([] if alertmanager_clustered else [inventory_hostname])) | join(' ') }} Alertmanager"
   tags: deepops alertmanager
   desc: >-
     Alertmanager's Watchdog: pinged about once a minute while alerts reach Slack. Its
