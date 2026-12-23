@@ -594,9 +594,14 @@ def _in_english(m, ctx):
     return _texts_changed(m, lambda text: status_english.words(_CODE.sub(_cells_english, text)))
 
 
+# What an attachment says (Alertmanager writes its alerts in one).
+ATTACHMENT_TEXTS = frozenset({"title", "pretext", "text", "fallback"})
+
+
 def _texts_changed(m, change):
     """M with CHANGE(text) applied where a message says something: each rich text block's
-    Markdown, a header's, a note's and a field's text, and the fallback."""
+    Markdown, a header's, a note's and a field's text, the fallback, and an alert's
+    attachments (ATTACHMENT_TEXTS)."""
     out = []
     for block in m["blocks"]:
         kind = block.get("type")
@@ -620,7 +625,9 @@ def _texts_changed(m, change):
             out.append(new)
         else:
             out.append(block)
-    return {**m, "text": change(m["text"]), "blocks": out}
+    said = [{k: change(v) if k in ATTACHMENT_TEXTS and isinstance(v, str) else v for k, v in a.items()}
+            for a in m.get("attachments") or []]  # fmt: skip
+    return {**m, "text": change(m["text"]), "blocks": out, "attachments": said}
 
 
 def _todays_words(m):

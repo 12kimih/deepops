@@ -959,8 +959,13 @@ class EnglishWithoutFigures(unittest.TestCase):
     def test_a_bmcs_dates_in_an_alert(self):
         old = "BMC event log: 01 2026년 12월 10일 15시 18분 44초 KST Unknown #0xff, Asserted"
         m, applied = restyled(old, rich.blocks(old))
-        self.assertEqual(m["text"], "BMC event log: 01 2026-12-10 15:18:44 KST Unknown #0xff, Asserted")
+        new = "BMC event log: 01 2026-12-10 15:18:44 KST Unknown #0xff, Asserted"
+        self.assertEqual(m["text"], new)
         self.assertTrue(applied)
+        alert = {"id": 1, "color": "daa038", "text": old, "title_link": "https://example.org/"}
+        m, applied = restyle.restyled({"text": "", "blocks": [], "attachments": [alert]})
+        self.assertEqual((m["attachments"], bool(applied)), ([{**alert, "text": new}], True))
+        self.assertEqual(restyle.restyled(m)[1], [])
 
     def test_the_use_outside_slurm_by_each_of_its_names(self):
         said = self.english(
