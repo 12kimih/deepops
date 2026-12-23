@@ -149,9 +149,11 @@ groups:
       # A BMC that stops answering on the BMC network (its cable out, its switch port
       # down, the BMC hung) is otherwise found only when someone needs it. Each host
       # with a leg on that network pings every BMC (cluster_tools.bmc_reachability), so
-      # the alert names the host that saw it.
+      # the alert names the host that saw it. Of a host that is down HostDown says it.
       - alert: BmcLanUnreachable
-        expr: bmc_reachability_up == 0
+        expr: |
+          bmc_reachability_up == 0
+          unless on (target) label_replace(max by (host) (up) == 0, "target", "$1", "host", "(.+)")
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}

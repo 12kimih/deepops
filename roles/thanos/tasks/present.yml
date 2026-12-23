@@ -76,7 +76,8 @@
     mode: "0644"
 
 # How many sidecars the Query reads, which ThanosViewIncomplete compares the connected
-# ones with (roles/prometheus rules/thanos.yml).
+# ones with, and whose: a host whose sidecar is not connected may be off (PeerDown;
+# roles/prometheus rules/monitoring.yml, rules/targets.yml).
 - name: Publish the sidecars the Query reads
   ansible.builtin.include_role:
     name: textfile_keep
@@ -86,6 +87,11 @@
       # HELP deepops_thanos_endpoints The sidecars this host's Thanos Query reads (thanos_hosts).
       # TYPE deepops_thanos_endpoints gauge
       deepops_thanos_endpoints {{ thanos_hosts | length }}
+      # HELP deepops_thanos_peer Each other host whose sidecar this host's Thanos Query reads.
+      # TYPE deepops_thanos_peer gauge
+      {% for peer in thanos_hosts | difference([inventory_hostname]) %}
+      deepops_thanos_peer{peer="{{ peer }}"} 1
+      {% endfor %}
 
 # A unit already there takes a new certificate by a restart (below); a new one reads it
 # as it starts.

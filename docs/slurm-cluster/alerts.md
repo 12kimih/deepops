@@ -1108,7 +1108,7 @@ Why: No timestamp at all where the unit is installed: the alert above has nothin
 
 The directory on {host} and on {peer} differ, or {peer} does not answer (severity `warning`, after `30m`)
 
-A password changed on one of them does not count on the other. If the peer is down this ends when it is back. Else read slapd's own words on both (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of the replicator that differs, port 389 closed between them. Deploying playbooks/generic/ldap-server.yml to every directory server sets all three again.
+A password changed on one of them does not count on the other. Read slapd's own words on both (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of the replicator that differs, port 389 closed between them. Deploying playbooks/generic/ldap-server.yml to every directory server sets all three again.
 
 Evidence: In step with, Checked, Units, Host up for.
 
@@ -1232,7 +1232,7 @@ The Thanos Query on {host} reaches fewer of the cluster's sidecars than it reads
 
 Evidence: Connected, Units.
 
-Why: A host's Grafana shows the cluster's Prometheus servers through its Thanos Query (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out of every panel there. Its Query down is ExporterDown's; a Query up with none connected has no connection series at all, and counts as 0.
+Why: A host's Grafana shows the cluster's Prometheus servers through its Thanos Query (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out of every panel there. Its Query down is ExporterDown's; a Query up with none connected has no connection series at all, and counts as 0. A host that is off is PeerDown's.
 
 ### AlertmanagerNotificationsFailing
 
@@ -1319,6 +1319,8 @@ node-recovery cannot power-cycle {node}: its BMC did not answer or refused (seve
 `journalctl -u node-recovery` on {host} has ipmitool's words. Check the BMC's address and password (bmc_ipaddr, bmc_password) and BmcLanUnreachable; `ipmitool mc reset cold` on a hung BMC.
 
 Evidence: Not responding since, Slurm state.
+
+Why: A BMC that answers but refuses (its password). One that does not answer at all is HostDown's or BmcLanUnreachable's, where the BMCs are watched.
 
 ### NodeRecoveryStale
 
@@ -1718,7 +1720,7 @@ Out-of-band power control and the console of {target} are cut off. Check its BMC
 
 Evidence: Not answering.
 
-Why: A BMC that stops answering on the BMC network (its cable out, its switch port down, the BMC hung) is otherwise found only when someone needs it. Each host with a leg on that network pings every BMC (cluster_tools.bmc_reachability), so the alert names the host that saw it.
+Why: A BMC that stops answering on the BMC network (its cable out, its switch port down, the BMC hung) is otherwise found only when someone needs it. Each host with a leg on that network pings every BMC (cluster_tools.bmc_reachability), so the alert names the host that saw it. Of a host that is down HostDown says it.
 
 ### BmcReachabilityStale
 
@@ -1964,7 +1966,7 @@ It sends no notice and removes nothing. Where the open watch runs, a host of it 
 
 Evidence: Entries, Open watch last heard.
 
-Why: The cleanup's clock is unknown: a host's open watch not heard from (the clock "watch", roles/shared_data_watch), or, where none runs, a filesystem that records no reads (noatime). The cleanup judges nothing: the bot sends no notice, removes nothing (cluster_tools.shared_data use_clock).
+Why: The cleanup's clock is unknown: a host's open watch not heard from (the clock "watch", roles/shared_data_watch), or, where none runs, a filesystem that records no reads (noatime). The cleanup judges nothing: the bot sends no notice, removes nothing (cluster_tools.shared_data use_clock). While a host is down its watch cannot be heard: HostDown says it.
 
 ### SharedDataWatchSilent
 
@@ -2272,11 +2274,21 @@ Evidence: Last success, Units, Host up for.
 
 {host} is unreachable (severity `critical`, after `3m`)
 
-No exporter on {host} has answered for 3 minutes. The host is down, hung or off the network.
+No exporter on {host} has answered for 3 minutes: the host is down, hung or off the network. A BMC runs whenever mains reaches its server, on or off: one that does not answer either means no power there (breaker, PDU, cord), or its network cut.
 
-Evidence: Last answered, Slurm state, Jobs holding its GPUs, Hosts down now.
+Evidence: Last answered, Slurm state, Jobs holding its GPUs, Its BMC answers (1) or not (0), Hosts down now.
 
 Why: A host is down only when none of its targets answer. node-exporter alone failing is an exporter problem (e.g. a collector hung on systemd), not an outage, and must not raise a critical alert that also inhibits every other alert of the host.
+
+### PeerDown
+
+{peer} is unreachable (severity `critical`, after `5m`)
+
+Neither the monitoring nor the directory of {peer} answers {host}: the host is off, hung or off the network. Its own alerts cannot be sent meanwhile. After a power cut it starts by itself only where its BMC is set to (bmc_power_restore_policy); else switch it on.
+
+Evidence: Unreachable now.
+
+Why: Said once, by the host the one-host services run on (roles/failover_lease).
 
 ### ExporterDown
 

@@ -45,12 +45,15 @@ groups:
       # A host's Grafana shows the cluster's Prometheus servers through its Thanos Query
       # (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out
       # of every panel there. Its Query down is ExporterDown's; a Query up with none
-      # connected has no connection series at all, and counts as 0.
+      # connected has no connection series at all, and counts as 0. A host that is off is
+      # PeerDown's.
       - alert: ThanosViewIncomplete
         expr: >-
           max by (host) (deepops_thanos_endpoints)
           - on (host) (sum by (host) (thanos_store_nodes_grpc_connections{store_type="sidecar"})
                        or on (host) max by (host) (0 * (up{module="thanos-query"} == 1)))
+          - on (host) (count by (host) (deepops:peer_down)
+                       or on (host) max by (host) (0 * deepops_thanos_endpoints))
           > 0
         for: 15m
         keep_firing_for: 15m

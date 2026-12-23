@@ -71,8 +71,12 @@ groups:
           #   slurm_node('node')
           evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A BMC that answers but refuses (its password). One that does not answer at all is
+      # HostDown's or BmcLanUnreachable's, where the BMCs are watched.
       - alert: NodeRecoveryBmcFailed
-        expr: node_recovery_status{status="bmc_error"} == 1
+        expr: |
+          node_recovery_status{status="bmc_error"} == 1
+          unless on (node) label_replace(max by (target) (bmc_reachability_up) == 0, "node", "$1", "target", "(.+)")
         for: 5m
         keep_firing_for: 15m
         labels: {severity: warning}

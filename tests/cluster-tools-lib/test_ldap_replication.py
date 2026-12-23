@@ -47,6 +47,8 @@ class Check(unittest.TestCase):
     def test_a_peer_that_does_not_answer_is_not_in_step(self):
         _, text, _ = self.run_with({"": answer(A), "s2": answer(A), "s3": None})
         self.assertIn('ldap_replication_in_step{peer="s3"} 0', text)
+        self.assertIn('ldap_replication_peer_answers{peer="s2"} 1', text)
+        self.assertIn('ldap_replication_peer_answers{peer="s3"} 0', text, "off, or its slapd is")
 
     def test_without_its_own_place_it_says_nothing(self):
         rc, text, _ = self.run_with({"": None, "s2": answer(A), "s3": answer(A)})

@@ -6,15 +6,17 @@ groups:
   - name: ldap-server
     rules:
       - alert: LdapReplicationBehind
-        expr: ldap_replication_in_step == 0
+        expr: |
+          ldap_replication_in_step == 0
+          unless on (host, peer) deepops:peer_down
         for: 30m
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The directory on {{ $labels.host }} and on {{ $labels.peer }} differ, or {{ $labels.peer }} does not answer"
           description: >-
-            A password changed on one of them does not count on the other. If the peer is down
-            this ends when it is back. Else read slapd's own words on both
+            A password changed on one of them does not count on the other. Read slapd's own
+            words on both
             (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of
             the replicator that differs, port 389 closed between them. Deploying
             playbooks/generic/ldap-server.yml to every directory server sets all three again.

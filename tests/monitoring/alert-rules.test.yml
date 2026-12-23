@@ -29,7 +29,7 @@ tests:
             exp_annotations:
               evidence: "In step with: s2 0, s3 1. Checked: 0s ago. Units: no data. Host up for: no data."
               summary: "The directory on s1 and on s2 differ, or s2 does not answer"
-              description: "A password changed on one of them does not count on the other. If the peer is down this ends when it is back. Else read slapd's own words on both (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of the replicator that differs, port 389 closed between them. Deploying playbooks/generic/ldap-server.yml to every directory server sets all three again."
+              description: "A password changed on one of them does not count on the other. Read slapd's own words on both (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of the replicator that differs, port 389 closed between them. Deploying playbooks/generic/ldap-server.yml to every directory server sets all three again."
       - eval_time: 95m
         alertname: LdapReplicationCheckStale
         exp_alerts:
@@ -55,10 +55,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: n1}
             exp_annotations:
-              evidence: "Last answered: not within a day. Slurm state: no data. Jobs holding its GPUs: none. Hosts down now: n1."
+              evidence: "Last answered: not within a day. Slurm state: no data. Jobs holding its GPUs: none. Its BMC answers (1) or not (0): not watched. Hosts down now: n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 is unreachable"
-              description: "No exporter on n1 has answered for 3 minutes. The host is down, hung or off the network."
+              description: "No exporter on n1 has answered for 3 minutes: the host is down, hung or off the network. A BMC runs whenever mains reaches its server, on or off: one that does not answer either means no power there (breaker, PDU, cord), or its network cut."
       - eval_time: 15m
         alertname: ExporterDown
         exp_alerts: []
@@ -90,10 +90,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: n1}
             exp_annotations:
-              evidence: "Last answered: 7m 0s ago. Slurm state: down. Jobs holding its GPUs: alice job 7 (2 GPUs). Hosts down now: n1."
+              evidence: "Last answered: 7m 0s ago. Slurm state: down. Jobs holding its GPUs: alice job 7 (2 GPUs). Its BMC answers (1) or not (0): not watched. Hosts down now: n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 is unreachable"
-              description: "No exporter on n1 has answered for 3 minutes. The host is down, hung or off the network."
+              description: "No exporter on n1 has answered for 3 minutes: the host is down, hung or off the network. A BMC runs whenever mains reaches its server, on or off: one that does not answer either means no power there (breaker, PDU, cord), or its network cut."
       - eval_time: 16m
         alertname: SshRateMetricsStale
         exp_alerts:
@@ -1340,6 +1340,119 @@ tests:
               evidence: "Errors a minute: http://localhost:9093/api/v2/alerts 1.0. Queued: no data. Alertmanager target up: no data. Units: no data."
               summary: "Prometheus cannot deliver alerts to Alertmanager"
               description: "No alert reaches anyone: check Alertmanager on the monitoring host (`systemctl status docker.alertmanager.service`) and Prometheus' log (`journalctl -u docker.prometheus.service`)."
+
+  - name: a server off is one alert, on the host the one-host services run on, and no other's
+    interval: 1m
+    input_series:
+      # a (the primary) and b watch each other and c. c is off: its sidecar left both and
+      # its directory answers neither. d's sidecar alone is down: ThanosViewIncomplete's.
+      - series: 'deepops_thanos_peer{host="a", instance="a:9100", peer="b"}'
+        values: '1x60'
+      - series: 'deepops_thanos_peer{host="a", instance="a:9100", peer="c"}'
+        values: '1x60'
+      - series: 'deepops_thanos_peer{host="a", instance="a:9100", peer="d"}'
+        values: '1x60'
+      - series: 'deepops_thanos_peer{host="b", instance="b:9100", peer="c"}'
+        values: '1x60'
+      - series: 'deepops_thanos_endpoints{host="a", instance="a:9100"}'
+        values: '4x60'
+      - series: 'deepops_thanos_endpoints{host="b", instance="b:9100"}'
+        values: '2x60'
+      - series: 'up{host="a", instance="localhost:10904", module="thanos-query"}'
+        values: '1x60'
+      - series: 'up{host="b", instance="localhost:10904", module="thanos-query"}'
+        values: '1x60'
+      - series: 'thanos_store_nodes_grpc_connections{host="a", store_type="sidecar", external_labels="{cluster=\"x\", prometheus=\"a\"}"}'
+        values: '1x60'
+      - series: 'thanos_store_nodes_grpc_connections{host="a", store_type="sidecar", external_labels="{cluster=\"x\", prometheus=\"b\"}"}'
+        values: '1x60'
+      - series: 'thanos_store_nodes_grpc_connections{host="b", store_type="sidecar", external_labels="{cluster=\"x\", prometheus=\"b\"}"}'
+        values: '1x60'
+      - series: 'ldap_replication_peer_answers{host="a", instance="a:9100", peer="b"}'
+        values: '1x60'
+      - series: 'ldap_replication_peer_answers{host="a", instance="a:9100", peer="c"}'
+        values: '0x60'
+      - series: 'ldap_replication_peer_answers{host="a", instance="a:9100", peer="d"}'
+        values: '1x60'
+      - series: 'ldap_replication_peer_answers{host="b", instance="b:9100", peer="c"}'
+        values: '0x60'
+      - series: 'ldap_replication_in_step{host="a", instance="a:9100", peer="c"}'
+        values: '0x60'
+      - series: 'ldap_replication_in_step{host="b", instance="b:9100", peer="c"}'
+        values: '0x60'
+      - series: 'deepops_failover_primary{host="a", instance="a:9100"}'
+        values: '1x60'
+      - series: 'deepops_failover_primary{host="b", instance="b:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PeerDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PeerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, host: a, instance: "a:9100", peer: c}
+            exp_annotations:
+              evidence: "Unreachable now: c."
+              dashboard: "d/node-exporter-hosts?var-nodename=c&"
+              summary: "c is unreachable"
+              description: "Neither the monitoring nor the directory of c answers a: the host is off, hung or off the network. Its own alerts cannot be sent meanwhile. After a power cut it starts by itself only where its BMC is set to (bmc_power_restore_policy); else switch it on."
+      - eval_time: 50m
+        alertname: LdapReplicationBehind
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: ThanosViewIncomplete
+        exp_alerts:
+          - exp_labels: {host: "a", severity: "warning"}
+            exp_annotations:
+              evidence: "Connected: {cluster=\"x\", prometheus=\"a\"}, {cluster=\"x\", prometheus=\"b\"}. Units: no data."
+              summary: "1 Prometheus servers missing from the Grafana on a"
+              description: "The Thanos Query on a reaches fewer of the cluster's sidecars than it reads, so its dashboards leave those hosts out. Check each missing host's sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host reaches its gRPC port: the Query's log names the endpoint and the error (`journalctl -u docker.thanos-query.service`)."
+
+  - name: a node off with its BMC is HostDown's alone; a BMC that refuses, or one off beside a node that runs, is not
+    interval: 1m
+    input_series:
+      - series: 'up{module="node-exporter", host="n1", instance="n1:9100"}'
+        values: '0x20'
+      - series: 'up{module="node-exporter", host="n2", instance="n2:9100"}'
+        values: '0x20'
+      - series: 'up{module="node-exporter", host="n3", instance="n3:9100"}'
+        values: '1x20'
+      - series: 'bmc_reachability_up{host="m", instance="m:9100", target="n1", address="192.0.2.11"}'
+        values: '0x20'
+      - series: 'bmc_reachability_up{host="m", instance="m:9100", target="n2", address="192.0.2.12"}'
+        values: '1x20'
+      - series: 'bmc_reachability_up{host="m", instance="m:9100", target="n3", address="192.0.2.13"}'
+        values: '0x20'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n1", status="bmc_error"}'
+        values: '1x20'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n2", status="bmc_error"}'
+        values: '1x20'
+      # the shared data's clock waits for the watch of a host that is down
+      - series: 'shared_data_clock_known{host="m", instance="m:9100"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BmcLanUnreachable
+        exp_alerts:
+          - exp_labels: {address: "192.0.2.13", host: "m", instance: "m:9100", severity: "warning", target: "n3"}
+            exp_annotations:
+              evidence: "Not answering: n1, n3."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "The BMC of n3 (192.0.2.13) does not answer on m's BMC network"
+              description: "Out-of-band power control and the console of n3 are cut off. Check its BMC cable and switch port; `ipmitool lan print 1` on n3 shows the address the BMC holds, `ipmitool mc reset cold` there restarts a hung one."
+      - eval_time: 15m
+        alertname: NodeRecoveryBmcFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", node: n2, status: bmc_error}
+            exp_annotations:
+              evidence: "Not responding since: no data. Slurm state: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              summary: "node-recovery cannot power-cycle n2: its BMC did not answer or refused"
+              description: "`journalctl -u node-recovery` on m has ipmitool's words. Check the BMC's address and password (bmc_ipaddr, bmc_password) and BmcLanUnreachable; `ipmitool mc reset cold` on a hung BMC."
+      - eval_time: 15m
+        alertname: SharedDataCleanupClockUnknown
+        exp_alerts: []
 
   - name: ThanosViewIncomplete counts the sidecars missing, none connected as 0, a Query down as no view
     interval: 1m

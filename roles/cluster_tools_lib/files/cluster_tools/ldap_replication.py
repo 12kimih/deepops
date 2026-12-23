@@ -10,6 +10,7 @@ here and from each peer over StartTLS as the replicator, and writes for node_exp
 
     ldap_replication_in_step{peer}   1 when the two hold the same changes, 0 when not or
                                      when the peer does not answer
+    ldap_replication_peer_answers{peer}   1 when the peer answered, 0 when not
     ldap_replication_last_success_timestamp_seconds   when this last ran whole
 
 A change on its way makes one run differ, so the alert waits. Changes nothing. Runs as
@@ -76,6 +77,7 @@ def main(argv=None):
     for peer in cfg["peers"]:
         theirs = asked(cfg, peer)
         values[key("ldap_replication_in_step", peer=peer)] = int(bool(mine) and theirs == mine)
+        values[key("ldap_replication_peer_answers", peer=peer)] = int(theirs is not None)
     values[key("ldap_replication_last_success_timestamp_seconds")] = int(time.time())
     write_textfile(cfg["textfile"], render(values))
     return 0

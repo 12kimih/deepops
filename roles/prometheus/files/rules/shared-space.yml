@@ -22,8 +22,9 @@ groups:
       # "watch", roles/shared_data_watch), or, where none runs, a filesystem that records
       # no reads (noatime). The cleanup judges nothing: the bot sends no notice, removes
       # nothing (cluster_tools.shared_data use_clock).
+      # While a host is down its watch cannot be heard: HostDown says it.
       - alert: SharedDataCleanupClockUnknown
-        expr: shared_data_clock_known == 0
+        expr: shared_data_clock_known == 0 unless on () (max by (host) (up) == 0)
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:

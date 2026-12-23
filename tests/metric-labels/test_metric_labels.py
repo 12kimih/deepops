@@ -57,6 +57,7 @@ PLAIN = {
     "filesystem": "a configured filesystem's mount point (/home): the filesystem, never a path in it",
     "firmware": "a firmware version",
     "for_host": "an inventory host",
+    "peer": "another inventory host the same service runs on",
     "gpu": "a GPU index",
     "gpu_type": "a GPU type of the Slurm configuration",
     "held": "whether a quota is held",

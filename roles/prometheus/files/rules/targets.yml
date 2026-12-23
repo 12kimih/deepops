@@ -12,13 +12,46 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.host }} is unreachable"
-          description: "No exporter on {{ $labels.host }} has answered for 3 minutes. The host is down, hung or off the network."
+          description: >-
+            No exporter on {{ $labels.host }} has answered for 3 minutes: the host is down, hung
+            or off the network. A BMC runs whenever mains reaches its server, on or off: one that
+            does not answer either means no power there (breaker, PDU, cord), or its network cut.
           # evidence: rows('Last answered', 'time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))', '{value:duration} ago', by='host', none='not within a day');
           #   slurm_node();
           #   node_jobs();
+          #   rows('Its BMC answers (1) or not (0)', 'max by (target) (bmc_reachability_up{target=%q})', '{value}', by='host', none='not watched');
           #   rows('Hosts down now', 'max by (host) (up) == 0', '{host}', none='none')
-          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Hosts down now: {{ with query `max by (host) (up) == 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}none{{ end }}."
+          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Its BMC answers (1) or not (0): {{ with printf `max by (target) (bmc_reachability_up{target=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}not watched{{ end }}. Hosts down now: {{ with query `max by (host) (up) == 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # Where each host runs its own Prometheus (standalone servers), none scrapes another,
+      # and one that is off could tell nobody. What each already asks of the others says it:
+      # neither its Thanos sidecar is connected (roles/thanos) nor its directory answers
+      # (cluster_tools.ldap_replication), so one service of it down is that service's alert.
+      - record: deepops:peer_down
+        expr: |
+          deepops_thanos_peer == 1
+          and on (host) up{module="thanos-query"} == 1
+          unless on (host, peer) label_replace(
+            thanos_store_nodes_grpc_connections{store_type="sidecar"} > 0,
+            "peer", "$1", "external_labels", ".*prometheus=\"([^\"]+)\".*")
+          unless on (host, peer) ldap_replication_peer_answers == 1
+      # Said once, by the host the one-host services run on (roles/failover_lease).
+      - alert: PeerDown
+        expr: deepops:peer_down unless on (host) deepops_failover_primary == 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.peer }} is unreachable"
+          description: >-
+            Neither the monitoring nor the directory of {{ $labels.peer }} answers {{
+            $labels.host }}: the host is off, hung or off the network. Its own alerts cannot
+            be sent meanwhile. After a power cut it starts by itself only where its BMC is set
+            to (bmc_power_restore_policy); else switch it on.
+          # dashboard: hosts('peer')
+          # evidence: rows('Unreachable now', 'deepops:peer_down{host=%q}', '{peer}', by='host')
+          evidence: "Unreachable now: {{ with printf `deepops:peer_down{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"peer\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.peer }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: ExporterDown
         expr: up == 0 unless on (host) (max by (host) (up) == 0)
         for: 10m
