@@ -90,6 +90,12 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurmdbd.conf.5
         code: [roles/slurm/tasks/controller.yml#Configure slurmdbd.conf]
         verdict: conforms
+      - id: slurmdbd-failover
+        text: '"A backup instance of slurmdbd can also be configured by specifying AccountingStorageBackupHost in slurm.conf, as well as DbdBackupHost in slurmdbd.conf", one backup and no more; slurmdbd runs only on a host its slurmdbd.conf names ("This host not configured to run SlurmDBD", src/slurmdbd/slurmdbd.c), and stores the address a controller connects from as its ControlHost (src/slurmdbd/proc_req.c, DBD_REGISTER_CTLD).'
+        source: https://slurm.schedmd.com/accounting.html
+        code: [roles/slurm_paths/defaults/main.yml#slurm_dbd_on_lease, roles/slurm/tasks/dbd-proxy.yml, roles/slurm/vars/main.yml#_slurm_dbd_here]
+        verdict: deviates
+        reason: With three failover hosts or more any of them must be able to take slurmdbd over, in order, and Slurm knows one backup. One slurmdbd runs at a time, on the holder of the lease the other one-host services follow, each host named DbdHost in its own file; every host reaches it through its own loopback proxy, so a controller's address stays its own.
       - id: user-name-case
         text: 'sacctmgr user: "Usernames are case-insensitive (forced to lowercase) unless the PreserveCaseUser option has been set in the SlurmDBD configuration file"; slurmdbd.conf Parameters PreserveCaseUser: "When defining users, preserve case on the username. Otherwise, the name is forced to lowercase."'
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man1/sacctmgr.1

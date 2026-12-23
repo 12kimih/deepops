@@ -205,6 +205,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nft_table
 │   ├── nginx-docker-registry-cache-client
 │   ├── nginx-docker-registry-cache
+│   ├── nginx
 │   ├── nginx_docker_cache_defaults
 │   ├── nhc
 │   ├── nis_client

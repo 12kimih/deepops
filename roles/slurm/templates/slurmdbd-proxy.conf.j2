@@ -1,0 +1,19 @@
+{{ ansible_managed | comment }}
+# roles/slurm: this host's way to the cluster's slurmdbd (slurm.conf AccountingStorageHost),
+# which runs on one of these hosts at a time, in this order (the lease of roles/failover_lease).
+upstream slurmdbd {
+{% for host in slurm_db_hosts %}
+    # A host is asked each time, never set aside: which one listens changes with the lease.
+    server {{ hostvars[host].ansible_host | default(host) }}:{{ slurm_slurmdbd_port }} max_fails=0{{ '' if loop.first else ' backup' }};
+{% endfor %}
+}
+
+server {
+    listen 127.0.0.1:{{ slurm_slurmdbd_proxy_port }};
+    proxy_pass slurmdbd;
+    # A host that is off answers nothing: the next is asked after this.
+    proxy_connect_timeout 2s;
+    # slurmctld keeps one connection open, silent between jobs.
+    proxy_timeout 1d;
+    proxy_socket_keepalive on;
+}

@@ -72,6 +72,7 @@ component is placed:
 | 6817/tcp | `slurm_slurmctld_port` | `slurm_paths` |
 | 6818/tcp | `slurm_slurmd_port` | `slurm_paths` |
 | 6819/tcp | `slurm_slurmdbd_port` | `slurm_paths` |
+| 6820/tcp | `slurm_slurmdbd_proxy_port` | `slurm_paths` |
 | 8080/tcp | `slurm_exporter_port` | `prometheus-slurm-exporter` |
 | 9090/tcp | `prometheus_port` | `prometheus_paths` |
 | 9093/tcp | `alertmanager_port` | `prometheus_paths` |

@@ -1,6 +1,6 @@
 {{ ansible_managed | comment }}
 # roles/failover_lease: the cluster's one-host services are part of it (PartOf, WantedBy),
-# so they run on one host at a time: {{ 'the one that holds the lease, which ' ~ _failover_lease_unit ~ '.service starts and stops it' if _failover_lease_on | bool else 'this one, the only host that takes them' }}.
+# so they run on one host at a time: {{ 'the one that holds the lease, which ' ~ failover_lease_unit ~ ' starts and stops it' if _failover_lease_on | bool else 'this one, the only host that takes them' }}.
 [Unit]
 Description=The cluster's one-host services (deepops)
 {% if not _failover_lease_on | bool %}

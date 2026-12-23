@@ -1,0 +1,6 @@
+---
+- name: Run the lease again
+  systemd_unit:
+    name: "{{ failover_lease_unit }}"
+    state: started
+    enabled: true

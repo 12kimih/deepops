@@ -1,0 +1,29 @@
+---
+# This host's own way to the slurmdbd that runs, where it follows the lease
+# (slurm_dbd_on_lease): nginx on loopback passes a connection to the first failover host
+# whose slurmdbd listens. slurmctld connects again by itself when a connection ends, and
+# slurmdbd takes the connection's address for the controller's (proc_req.c,
+# DBD_REGISTER_CTLD), which stays this host's: the proxy is on it.
+- name: Install nginx for the way to slurmdbd
+  ansible.builtin.include_role:
+    name: nginx
+  vars:
+    nginx_ports: ["{{ slurm_slurmdbd_proxy_port }}"]
+  when: slurm_dbd_on_lease | bool
+
+- name: Write the way to slurmdbd
+  ansible.builtin.template:
+    src: slurmdbd-proxy.conf.j2
+    dest: "{{ _slurm_dbd_proxy_conf }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+  when: slurm_dbd_on_lease | bool
+
+# nginx keeps what it loaded until something else reloads it: a loopback port nobody asks.
+- name: Remove the way to slurmdbd where one host runs it
+  ansible.builtin.file:
+    path: "{{ _slurm_dbd_proxy_conf }}"
+    state: absent
+  when: not slurm_dbd_on_lease | bool

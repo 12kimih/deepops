@@ -15,6 +15,32 @@
       TimeoutStartSec=infinity
   when: is_dbd_host
 
+# Where slurmdbd follows the lease (slurm_dbd_on_lease): on its holder alone, started and
+# stopped with the cluster's other one-host services.
+- name: Start slurmdbd with the one-host services
+  systemd_dropin:
+    path: "{{ _slurm_dbd_target_dropin }}"
+    content: "{{ _text if _follows else omit }}"
+    state: "{{ 'present' if _follows else 'absent' }}"
+  vars:
+    _follows: "{{ is_dbd_host | bool and slurm_dbd_on_lease | bool }}"
+    _text: |
+      # Ansible managed (roles/slurm)
+      [Unit]
+      Wants=slurmdbd.service
+
+- name: Stop slurmdbd with the one-host services
+  systemd_dropin:
+    path: "{{ _slurm_dbd_lease_dropin }}"
+    content: "{{ _text if _follows else omit }}"
+    state: "{{ 'present' if _follows else 'absent' }}"
+  vars:
+    _follows: "{{ is_dbd_host | bool and slurm_dbd_on_lease | bool }}"
+    _text: |
+      # Ansible managed (roles/slurm)
+      [Unit]
+      PartOf={{ failover_target }}
+
 # The packages' units start each daemon once and leave it down when that fails. After a
 # power cut each of them starts before what it needs: slurmctld fails with no address yet
 # (the switch comes up after the servers), and slurmd and sackd with no controller to

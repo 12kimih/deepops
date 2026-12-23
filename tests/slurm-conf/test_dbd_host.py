@@ -169,8 +169,7 @@ def failover_values(role, host, **extra):
 
 class FailoverDatabase(unittest.TestCase):
     """Three hosts or more in the failover order: each holds the accounting database, one
-    Galera cluster (roles/galera); slurmdbd runs on the first and its backup on the second,
-    the clusters' controllers naming both."""
+    Galera cluster (roles/galera), and slurmdbd runs on the one that holds their lease."""
 
     def test_every_failover_host_holds_the_database(self):
         for host in ("s1", "s2", "s3"):
@@ -180,19 +179,48 @@ class FailoverDatabase(unittest.TestCase):
                 self.assertTrue(render("{{ slurm_db_galera | bool }}", v))
         self.assertEqual(render("{{ slurm_db_hosts }}", failover_values("slurm", "s1")), ["s2", "s1", "s3"])
 
-    def test_the_first_two_run_slurmdbd(self):
-        for host, dbd, primary in (("s2", True, True), ("s1", True, False), ("s3", False, False)):
-            v = failover_values("slurm", host)
-            with self.subTest(host=host):
-                self.assertEqual(render("{{ is_dbd_host | bool }}", v), dbd)
-                self.assertEqual(render("{{ is_dbd_primary | bool }}", v), primary)
+    def test_slurmdbd_runs_on_the_holder_of_the_lease(self):
+        """Any of them can: each names itself, and runs it only while it holds the lease; the
+        first of the order converts the database in an upgrade, when the lease is stopped."""
         for host in ("s1", "s2", "s3"):
-            v = failover_values("slurm", host)
-            with self.subTest(conf=host):
-                self.assertEqual(render(v["_slurm_dbd_conf_computed"]["DbdHost"], v), "s2")
-                self.assertEqual(render(v["_slurm_dbd_conf_computed"]["DbdBackupHost"], v), "s1")
-                self.assertEqual(render(v["_slurm_conf_computed"]["AccountingStorageHost"], v), "s2")
-                self.assertEqual(render(v["_slurm_conf_computed"]["AccountingStorageBackupHost"], v), "s1")
+            for state in ("active", "inactive"):
+                v = failover_values("slurm", host, slurm_dbd_target={"stdout": state}, slurm_upgrade=False)
+                with self.subTest(host=host, target=state):
+                    self.assertTrue(render("{{ is_dbd_host | bool }}", v))
+                    self.assertEqual(render("{{ _slurm_dbd_here | bool }}", v), state == "active")
+                    self.assertEqual(
+                        render("{{ _slurm_dbd_here | bool }}", {**v, "slurm_upgrade": True}), host == "s2"
+                    )
+                    self.assertEqual(render(v["_slurm_dbd_conf_computed"]["DbdHost"], v), host)
+                    self.assertEqual(
+                        render(v["_slurm_conf_computed"]["AccountingStorageHost"], v), "localhost"
+                    )
+                    self.assertNotIn("AccountingStorageBackupHost", v["_slurm_conf_computed"])
+        one = values("slurm", "ctl01", slurm_upgrade=False)
+        self.assertTrue(render("{{ _slurm_dbd_here | bool }}", one), "one host: always there, no lease read")
+
+    def test_the_lease_alone_starts_and_stops_slurmdbd(self):
+        path = "roles/slurm/tasks/service-files.yml"
+        for name, line in (("Start slurmdbd with the one-host services", "Wants=slurmdbd.service"),
+                           ("Stop slurmdbd with the one-host services", "PartOf={{ failover_target }}")):  # fmt: skip
+            task, _ = named(path, name)
+            self.assertIn(line, task["vars"]["_text"])
+            for v, follows in ((failover_values("slurm", "s3"), True), (values("slurm", "ctl01"), False)):
+                self.assertEqual(render(task["vars"]["_follows"], v), follows, name)
+        for path in ("roles/slurm/tasks/controller.yml", "roles/slurm/tasks/convert.yml"):
+            task, _ = named(path, "Start slurmdbd")
+            enabled = task["systemd_unit"]["enabled"]
+            self.assertFalse(render(enabled, failover_values("slurm", "s2")), "the boot starts it nowhere")
+            self.assertTrue(render(enabled, values("slurm", "ctl01")))
+
+    def test_every_host_asks_them_in_the_failover_order(self):
+        text = (ROOT / "roles/slurm/templates/slurmdbd-proxy.conf.j2").read_text()
+        v = {**failover_values("slurm", "s3"), "ansible_managed": "managed"}
+        servers = [
+            line.split()[1:] for line in render(text, v).splitlines() if line.strip().startswith("server ")
+        ]
+        self.assertEqual([s[0] for s in servers if s[0] != "{"], ["s2:6819", "s1:6819", "s3:6819"])
+        self.assertEqual(["backup;" in s for s in servers if s[0] != "{"], [False, True, True])
 
     def test_the_galera_ports_are_reserved_where_it_runs(self):
         groups = {**FAILOVER, "slurm-cluster": ["s1", "s2", "s3"]}
@@ -209,16 +237,7 @@ class FailoverDatabase(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertEqual(render("{{ is_db_host | bool }}", v), db)
                 self.assertFalse(render("{{ slurm_db_galera | bool }}", v))
-                self.assertEqual(render("{{ slurm_dbd_backup_host }}", v), "")
-
-    def test_the_backup_starts_after_the_dbd_host_listens(self):
-        path = ROOT / "roles/slurm/tasks/controller.yml"
-        block = next(t for t in load(path) if same_name(t.get("name"), "Run slurmdbd on its configuration"))
-        steps = [t.get("name") for t in block["block"]]
-        self.assertLess(steps.index("Wait for the DbdHost's slurmdbd"), steps.index("Start slurmdbd"))
-        for host, waits in (("s2", False), ("s1", True)):
-            _task, whens = named(path, "Wait for the DbdHost's slurmdbd")
-            self.assertEqual(condition(list(whens), failover_values("slurm", host)), waits, host)
+                self.assertFalse(render("{{ slurm_dbd_on_lease | bool }}", v))
 
     def test_an_upgrade_converts_on_the_dbd_host_alone(self):
         _task, whens = named("roles/slurm/tasks/convert.yml", "Start slurmdbd")
@@ -229,6 +248,29 @@ class FailoverDatabase(unittest.TestCase):
             v = failover_values("slurm", host, slurm_upgrade=True, slurm_accounting_file="",
                                 slurm_db_preview_pending=False, ansible_facts={"os_family": "Debian"})  # fmt: skip
             self.assertEqual(condition(list(whens), v), runs, host)
+
+
+class UpgradeLease(unittest.TestCase):
+    """An upgrade stops the lease on every host before the first converts the database, and
+    runs it again, that host's first, once every controller is upgraded."""
+
+    def test_the_lease_waits_for_the_conversion(self):
+        plays = load("playbooks/slurm-cluster/slurm-upgrade.yml")
+        order = []
+        for play in plays:
+            for task, _ in walk(play.get("tasks")):
+                role = task.get("include_role") or {}
+                if role.get("name") == "failover_lease":
+                    order.append(role["tasks_from"])
+                elif role.get("name") == "slurm" and play["hosts"].startswith("slurm-upgrade-first"):
+                    order.append(role["tasks_from"])
+        self.assertEqual(order[0], "pause")
+        self.assertEqual(order[-1], "resume")
+        self.assertEqual(len(order), 4, order)
+        task, _ = named(
+            "roles/slurm/tasks/controller.yml", "Pick the host of the cluster's one-host services"
+        )
+        self.assertIn("slurm_upgrade", task["vars"]["failover_lease_paused"])
 
 
 class UpgradeBackup(unittest.TestCase):

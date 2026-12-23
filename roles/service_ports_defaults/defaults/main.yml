@@ -25,6 +25,8 @@ service_ports_managed: >-
   {{ sshd_listen_ports
      + ([slurm_slurmctld_port, slurm_slurmd_port, slurm_slurmdbd_port]
         if inventory_hostname in groups['slurm-cluster'] | default([]) else [])
+     + ([slurm_slurmdbd_proxy_port]
+        if inventory_hostname in groups['slurm-cluster'] | default([]) and slurm_dbd_on_lease | bool else [])
      + ([galera_port, galera_ist_port, galera_sst_port]
         if inventory_hostname in groups['slurm-cluster'] | default([]) and slurm_db_galera | bool else []) }}
 # This host's reserved ports, as sorted numbers (0, a service turned off, is none).

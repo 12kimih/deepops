@@ -107,7 +107,7 @@ Hosts that each run their own Slurm, under one roster and one accounting, are on
 inventory with a `slurm_cluster_name` per cluster (host_vars, or a group's vars): Slurm's
 [multi-cluster operation](https://slurm.schedmd.com/multi_cluster.html). Each cluster has
 its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all share one
-`slurmdbd` (`slurm_dbd_host`, the first controller in the failover order) and one MUNGE key,
+`slurmdbd` (the next section says on which host) and one MUNGE key,
 so `sacct -M`, `squeue -M` and `sbatch -M` reach every cluster from any of them, and `sq -a`
 shows them all, the same from any of them: the clusters a controller serves
 (`cluster_tools.slurm.served`) in the failover order of their primaries (the site facts'
@@ -117,14 +117,16 @@ host). A server
 that is a whole cluster is in `slurm-master`, `slurm-node` and `slurm-login` at once.
 
 With three controllers or more in the `[failover]` group (`config.example/inventory`), each
-of them holds the accounting database, one MariaDB Galera cluster (`roles/galera`):
-every write is certified on all of them before it commits, so any can take over with
-nothing lost, and the database stays up while a majority does. The first runs `slurmdbd`
-(`DbdHost`), the second its backup (`DbdBackupHost`), which takes over when the first stops
-answering; every controller names both (`AccountingStorageHost`,
-`AccountingStorageBackupHost`). The first time, the host that holds the database starts the
-cluster and the others copy it. Each host backs up its own copy (`roles/slurm_backup`).
-With fewer, the first holds the database alone.
+of them holds the accounting database, one MariaDB Galera cluster (`roles/galera`): every
+write is certified on all of them before it commits, so any can take over with nothing lost,
+and the database stays up while a majority does. `slurmdbd` is one of the one-host services
+below: it runs on the holder of their lease, so every one of these hosts can take it over,
+in the failover order (Slurm's own `DbdBackupHost` allows one backup). Every Slurm host
+reaches it through its own nginx on loopback (`AccountingStorageHost=localhost`,
+`slurm_slurmdbd_proxy_port`), which asks the hosts in that order; meanwhile `slurmctld`
+keeps its records and sends them once one answers. The first time, the host that holds the
+database starts the cluster and the others copy it. Each host backs up its own copy
+(`roles/slurm_backup`). With fewer, the first holds the database alone.
 
 The site's status messages (`cluster_status_sources`) are posted by the host that holds it,
 and the directory runs on every failover host ([accounts.md](accounts.md#more-than-one-server)).

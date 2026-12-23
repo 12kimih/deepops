@@ -116,7 +116,7 @@
   delay: 10
   changed_when: false
   check_mode: false  # read-only
-  when: "'slurmdbd.service' in maintenance_booted_note.units"
+  when: maintenance_booted_note.units | intersect(['slurmdbd.service', failover_lease_unit]) | length > 0
 
 # The root DSE over the local socket, as root (SASL EXTERNAL): no suffix or bind needed.
 - name: Check the directory server answers

@@ -49,6 +49,10 @@
   when: is_controller
   tags: always
 
+- name: Reach slurmdbd wherever it runs
+  ansible.builtin.include_tasks: dbd-proxy.yml
+  when: not is_controller
+
 - name: Setup slurm on compute nodes
   ansible.builtin.include_tasks: compute.yml
   when: is_compute

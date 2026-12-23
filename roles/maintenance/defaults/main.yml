@@ -117,7 +117,9 @@ maintenance_ready_busy_units:
 # unless maintenance_stateful_unbacked_ok.
 maintenance_stateful_packages:
   "mariadb-*":
-    units: [slurmdbd.service, mariadb.service]
+    # The lease before its database: the one-host services, slurmdbd among them, pass to the
+    # next failover host.
+    units: ["{{ failover_lease_unit if slurm_dbd_on_lease | bool else 'slurmdbd.service' }}", mariadb.service]
     backups: [slurm-backup@backup.service]
   "slapd*":
     units: [slapd.service]
@@ -129,7 +131,7 @@ maintenance_stateful_unbacked_ok: false
 maintenance_verify_units: >-
   {{ (['slurmd'] if inventory_hostname in groups['slurm-node'] | default([]) else [])
      + (['munge', 'slurmctld'] if inventory_hostname in groups['slurm-master'] | default([]) else [])
-     + (['mariadb'] if is_db_host | bool else []) + (['slurmdbd'] if is_dbd_host | bool else [])
+     + (['mariadb'] if is_db_host | bool else []) + ([failover_lease_unit if slurm_dbd_on_lease | bool else 'slurmdbd'] if is_dbd_host | bool else [])
      + (['nfs-server'] if inventory_hostname in groups['slurm-nfs'] | default([]) else []) }}
 # A compute node without GPUs (maintenance_gpus_baseline: the gpus fact when the run started)
 # is checked without them.

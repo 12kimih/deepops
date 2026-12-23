@@ -3,7 +3,7 @@
 _record_archive_has:
   metrics: "{{ inventory_hostname in prometheus_hosts }}"
   logs: "{{ inventory_hostname in deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals, clusters=slurm_clusters) }}"
-  accounting: "{{ slurm_db_keep_months | int > 0 and inventory_hostname == slurm_dbd_host }}"
+  accounting: "{{ slurm_db_keep_months | int > 0 and is_dbd_host | bool }}"
 # The program's configuration, as cluster_tools.record_archive reads it.
 record_archive_settings:
   dir: "{{ record_archive_dir }}"

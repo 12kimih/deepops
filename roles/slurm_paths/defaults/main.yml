@@ -31,6 +31,9 @@ slurm_slurmctld_port: 6817
 slurm_slurmd_port: 6818
 # slurmdbd's port (slurmdbd.conf DbdPort, slurm.conf AccountingStoragePort).
 slurm_slurmdbd_port: 6819
+# Where each Slurm host's proxy to the slurmdbd that runs listens, on loopback, while it
+# follows the lease (slurm_dbd_on_lease; slurm.conf AccountingStoragePort then).
+slurm_slurmdbd_proxy_port: 6820
 # The database server's socket on this host, by which root and the programs that keep
 # their state there (cluster_tools.state) reach it as their own accounts (unix_socket).
 slurm_db_socket: "{{ '/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
@@ -135,26 +138,29 @@ is_login_node: "{{ inventory_hostname in (groups['slurm-login'] | default([])) a
 slurm_db_hosts: >-
   {{ (groups | failover_hosts('slurm-master')) if (groups | failover_hosts('slurm-master')) | length >= 3
      else (groups | failover_hosts('slurm-master'))[:1] }}
-# slurmdbd runs on the first of them (slurmdbd.conf DbdHost, slurm.conf
-# AccountingStorageHost) and waits on the second to take over (DbdBackupHost,
-# AccountingStorageBackupHost: Slurm's accounting guide, Storage Backup Host, asks both of
-# the same database, which Galera makes theirs). A second controller (slurm_enable_ha)
-# runs slurmctld only. What belongs to the database (MariaDB, its settings, its backup)
-# follows is_db_host, what belongs to slurmdbd is_dbd_host, never is_controller.
+# slurmdbd on them. One host: there. Three or more: on whichever holds the lease of the
+# cluster's one-host services (roles/failover_lease), so every one of them can take over,
+# in the failover order; Slurm itself knows one backup only (DbdBackupHost). Each names
+# itself its DbdHost, and every Slurm host reaches the one that runs through a proxy of its
+# own (roles/slurm tasks/dbd-proxy.yml). What belongs to the database (MariaDB, its
+# settings, its backup) and to slurmdbd follows is_db_host and is_dbd_host, never
+# is_controller: a second controller (slurm_enable_ha) runs slurmctld only.
+slurm_dbd_on_lease: "{{ slurm_db_hosts | length >= 3 }}"
+# The first of them: what is done once in the database (its account, an upgrade's
+# conversion) is done there.
 slurm_dbd_host: "{{ slurm_db_hosts | first | default('') }}"
-slurm_dbd_backup_host: "{{ slurm_db_hosts[1] | default('') }}"
 # The accounting database: slurmdbd.conf's StorageLoc, the database user's grant
 # (roles/slurm) and what roles/slurm_backup dumps and restores.
 slurm_accounting_database: slurm_acct_db
 is_db_host: "{{ inventory_hostname in slurm_db_hosts }}"
-is_dbd_host: "{{ inventory_hostname in [slurm_dbd_host, slurm_dbd_backup_host] }}"
+is_dbd_host: "{{ is_db_host }}"
 is_dbd_primary: "{{ inventory_hostname == slurm_dbd_host }}"
 # Seconds to wait for slurmdbd to listen after a start: the first start of a new major
 # release converts the accounting database first, which can take tens of minutes.
 slurm_dbd_wait_timeout: 3600
 # Whether this host's copy of the accounting database is one of a Galera cluster
 # (roles/galera): slurm_db_hosts are three or more, a quorum that outlives one of them.
-slurm_db_galera: "{{ is_db_host | bool and slurm_db_hosts | length >= 3 }}"
+slurm_db_galera: "{{ is_db_host | bool and slurm_dbd_on_lease | bool }}"
 # The host that writes its cluster's part of accounting (the cluster, its associations).
 is_cluster_primary: "{{ inventory_hostname == slurm_cluster_primary }}"
 

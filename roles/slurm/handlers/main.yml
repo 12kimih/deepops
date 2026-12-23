@@ -14,7 +14,7 @@
     name: slurmdbd
     state: restarted
     daemon_reload: true
-  when: is_dbd_host
+  when: _slurm_dbd_here | bool
 
 - name: Restart slurmctld
   ansible.builtin.set_fact:

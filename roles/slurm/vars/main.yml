@@ -222,9 +222,11 @@ _slurm_conf_computed:
   HealthCheckNodeState: "{{ 'ANY,CYCLE' if slurm_health_check_program else '' }}"
   # Job notices (--mail-type) go to Slack, not mail (roles/job_notice).
   MailProg: "{{ job_notice_command if deepops_components.job_notice | default('absent') == 'present' else '' }}"
-  AccountingStorageHost: "{{ slurm_dbd_host }}"
-  AccountingStorageBackupHost: "{{ slurm_dbd_backup_host }}"
-  AccountingStoragePort: "{{ slurm_slurmdbd_port | slurm_unless_default('slurm.conf', 'AccountingStoragePort') }}"
+  # Each host's own proxy to the slurmdbd that runs, where it follows the lease.
+  AccountingStorageHost: "{{ 'localhost' if slurm_dbd_on_lease | bool else slurm_dbd_host }}"
+  AccountingStoragePort: >-
+    {{ (slurm_slurmdbd_proxy_port if slurm_dbd_on_lease | bool else slurm_slurmdbd_port)
+       | slurm_unless_default('slurm.conf', 'AccountingStoragePort') }}
   GresTypes: "{{ 'gpu' if slurm_manage_gpus else '' }}"
   # GPUs in all, and each type the nodes' gres.conf lines name (slurm_gres); and each
   # license slurm.conf declares (Licenses=name:count,...), which a QoS or association can
@@ -240,8 +242,9 @@ _slurm_cgroup_conf_computed: {}
 _slurm_gres_conf_computed: {}
 _slurm_mpi_conf_computed: {}
 _slurm_dbd_conf_computed:
-  DbdHost: "{{ slurm_dbd_host }}"
-  DbdBackupHost: "{{ slurm_dbd_backup_host }}"
+  # slurmdbd runs only on a host named here (slurmdbd.c): each its own, where the lease
+  # says which one runs.
+  DbdHost: "{{ inventory_hostname if slurm_dbd_on_lease | bool and is_dbd_host | bool else slurm_dbd_host }}"
   DbdPort: "{{ slurm_slurmdbd_port | slurm_unless_default('slurmdbd.conf', 'DbdPort') }}"
   LogFile: "{{ slurm_log_files.slurmdbd }}"
   SlurmUser: "{{ slurm_username }}"
@@ -287,9 +290,22 @@ slurm_items: >-
      + (['edit:/etc/yum.repos.d/epel.repo'] if ansible_facts.os_family == 'RedHat' else [])
      + (['file:' ~ _slurm_logind_dropin] if (is_compute or is_login_node) and slurm_fix_shm | bool else [])
      + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf'] if is_dbd_host else [])
+     + (['file:' ~ _slurm_dbd_target_dropin, 'file:' ~ _slurm_dbd_lease_dropin] if is_dbd_host and slurm_dbd_on_lease | bool else [])
+     + (['file:' ~ _slurm_dbd_proxy_conf, 'package:nginx'] if slurm_dbd_on_lease | bool else [])
      + (_slurm_daemons | dict2items | selectattr('value') | map(attribute='key') | map('extract', _slurm_retry_dropins)
         | map('regex_replace', '^', 'file:') | list)
      + (['file:' ~ _slurm_db_dropin] if is_db_host else []) }}
+# slurmdbd where it follows the lease: the target starts it (the target's drop-in) and
+# stops it (its own); and the proxy every Slurm host reaches it by.
+_slurm_dbd_target_dropin: "/etc/systemd/system/{{ failover_target }}.d/slurmdbd.conf"
+_slurm_dbd_lease_dropin: /etc/systemd/system/slurmdbd.service.d/20-deepops-one-host.conf
+_slurm_dbd_proxy_conf: /etc/nginx/stream.d/slurmdbd.conf
+# Whether slurmdbd runs on this host now: where it follows the lease, on its holder
+# (slurm_dbd_target, read before it is asked); in an upgrade the lease is stopped
+# (slurm-upgrade.yml) and the first host converts the database.
+_slurm_dbd_here: >-
+  {{ is_dbd_host | bool and (not slurm_dbd_on_lease | bool
+     or (is_dbd_primary | bool if slurm_upgrade | bool else slurm_dbd_target.stdout | default('') == 'active')) }}
 # The Slurm daemons, each with whether this host runs it, and each one's drop-in that
 # starts it again while it fails (tasks/service-files.yml).
 _slurm_daemons:

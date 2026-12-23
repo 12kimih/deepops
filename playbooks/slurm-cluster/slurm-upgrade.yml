@@ -133,6 +133,13 @@
             state: stopped
           failed_when: false  # a host without the unit yet; the check below decides
 
+        # First, or another host would take the one-host services over, slurmdbd with them.
+        - name: Stop the lease on the one-host services for the upgrade
+          ansible.builtin.include_role:
+            name: failover_lease
+            tasks_from: pause
+          when: is_dbd_host and slurm_dbd_on_lease | bool
+
         - name: Stop slurmdbd for the upgrade
           systemd_unit:
             name: slurmdbd
@@ -168,8 +175,10 @@
           rescue:
             - name: Start slurmdbd again after the failed backup
               systemd_unit:
-                name: slurmdbd
+                name: "{{ failover_lease_unit if slurm_dbd_on_lease | bool else 'slurmdbd' }}"
                 state: started
+              delegate_to: "{{ item }}"
+              loop: "{{ slurm_db_hosts }}"
 
             - name: Start every slurmctld again after the failed backup
               systemd_unit:
@@ -184,7 +193,18 @@
                   The backup before the upgrade failed ({{ ansible_failed_result.msg | default('') }}):
                   nothing was upgraded, slurmdbd and slurmctld run again. journalctl -u slurm-backup@backup.
 
+# The host that converts the accounting database first (slurm_dbd_host): every controller
+# after it finds the slurmdbd it needs.
 - hosts: slurm-master
+  gather_facts: false
+  roles:
+    - role: slurm_paths
+  tasks:
+    - name: Put the host of the conversion before the other controllers
+      ansible.builtin.group_by:
+        key: "{{ 'slurm-upgrade-first' if is_dbd_primary | bool else 'slurm-upgrade-after' }}"
+
+- hosts: slurm-upgrade-first:slurm-upgrade-after
   become: true
   serial: 1
   any_errors_fatal: true
@@ -213,6 +233,21 @@
         tasks_from: sources
       vars:
         component_record_sources_also: [slurm]
+
+# The one-host services again, the converting host's first: it is the first in the failover
+# order, and its slurmdbd, which runs already, is one of them.
+- hosts: slurm-upgrade-first:slurm-upgrade-after
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - role: slurm_paths
+  tasks:
+    - name: Run the lease on the one-host services again
+      ansible.builtin.include_role:
+        name: failover_lease
+        tasks_from: resume
+      when: is_dbd_host and slurm_dbd_on_lease | bool
 
 - hosts: slurm-node
   become: true
@@ -295,25 +330,3 @@
         public: true
         tasks_from: upgrade-job
       when: not ansible_check_mode
-
-# The backup slurmdbd (DbdBackupHost) starts once the DbdHost runs the new release on the
-# converted database, never before it (roles/slurm convert.yml, controller.yml).
-- hosts: slurm-master
-  become: true
-  roles:
-    - role: slurm_paths
-  tasks:
-    - name: Start the backup slurmdbd after the DbdHost
-      when: is_dbd_host and not is_dbd_primary
-      block:
-        - name: Wait for the DbdHost's slurmdbd
-          ansible.builtin.wait_for:
-            host: "{{ hostvars[slurm_dbd_host].ansible_host | default(slurm_dbd_host) }}"
-            port: "{{ slurm_slurmdbd_port }}"
-            timeout: "{{ slurm_dbd_wait_timeout }}"
-
-        - name: Start the backup slurmdbd
-          systemd_unit:
-            name: slurmdbd
-            state: started
-            enabled: true

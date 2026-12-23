@@ -1,0 +1,7 @@
+---
+# Stops the lease on this host, and with it the one-host services it runs, until
+# tasks/resume.yml: the caller pauses every host of it, or the next one takes over.
+- name: Stop the lease and the one-host services with it
+  systemd_unit:
+    name: "{{ failover_lease_unit }}"
+    state: stopped

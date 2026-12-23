@@ -62,7 +62,7 @@
     - name: Install the lease's service
       ansible.builtin.template:
         src: failover-lease.service.j2
-        dest: "/etc/systemd/system/{{ _failover_lease_unit }}.service"
+        dest: "/etc/systemd/system/{{ failover_lease_unit }}"
         owner: root
         group: root
         mode: "0644"
@@ -77,10 +77,11 @@
 
     - name: Run the lease
       systemd_unit:
-        name: "{{ _failover_lease_unit }}.service"
+        name: "{{ failover_lease_unit }}"
         enabled: true
         state: >-
-          {{ 'restarted' if failover_lease_settings is changed or failover_lease_service is changed
+          {{ 'stopped' if failover_lease_paused | bool
+             else 'restarted' if failover_lease_settings is changed or failover_lease_service is changed
              else 'started' }}
         daemon_reload: true
 
@@ -89,12 +90,12 @@
   block:
     - name: Look for a lease an earlier run set up
       ansible.builtin.stat:
-        path: "/etc/systemd/system/{{ _failover_lease_unit }}.service"
+        path: "/etc/systemd/system/{{ failover_lease_unit }}"
       register: failover_lease_was
 
     - name: Stop the lease
       systemd_unit:
-        name: "{{ _failover_lease_unit }}.service"
+        name: "{{ failover_lease_unit }}"
         enabled: false
         state: stopped
       when: failover_lease_was.stat.exists
@@ -104,7 +105,7 @@
         path: "{{ item }}"
         state: absent
       loop:
-        - "/etc/systemd/system/{{ _failover_lease_unit }}.service"
+        - "/etc/systemd/system/{{ failover_lease_unit }}"
         - "{{ _failover_lease_config }}"
         - "{{ _failover_lease_command }}"
         - "{{ _failover_lease_textfile }}"

@@ -394,6 +394,8 @@ cluster_cleanup_top: 20
 # The systemd target the cluster's one-host services are part of: it runs on one failover
 # host at a time, the one holding the lease where several take them (roles/failover_lease).
 failover_target: deepops-primary.target
+# The service that holds the lease and starts and stops that target (roles/failover_lease).
+failover_lease_unit: failover-lease.service
 
 # Components whose removal is explicit only (the registry entries marked removal:
 # explicit, roles/deploy_defaults/vars/main.yml). Turning their switch off, or a host leaving their group, leaves them as they

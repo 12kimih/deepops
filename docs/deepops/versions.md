@@ -47,6 +47,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | netapp-trident | `trident_version` | `26.10.2` |  |
 | netapp-trident | `trident_helm_chart_version` | `100.2610.2` |  |
 | nfs-client-provisioner | `k8s_nfs_client_chart_version` | `4.0.18` |  |
+| nginx | `nginx_branch` | `1.30` |  |
 | nginx-docker-registry-cache | `nginx_docker_cache_image` | `rpardini/docker-registry-proxy:0.8.0@sha256:fe958e7a4b7e` |  |
 | nhc | `nhc_version` | `1.5.1` |  |
 | nvidia-dcgm-exporter | `dcgm_exporter_container` | `nvcr.io/nvidia/k8s/dcgm-exporter:4.7.0-4.9.0-distroless@sha256:2490e1dfb5ba` |  |
@@ -86,7 +87,6 @@ distribution only by the policy in [conformance.md](conformance.md).
 | thanos | `thanos_container` | `quay.io/thanos/thanos:v0.42.5@sha256:0a546b98a8dd` |  |
 | tigervnc | `tigervnc_version` | `1.16.2` |  |
 | warewulf | `warewulf_version` | `4.7.2` |  |
-| web_gateway | `web_gateway_nginx_branch` | `1.30` |  |
 | examples/model-cache | `huggingface_hub` | `2.1.1` | |
 | examples/vllm | `vllm` | `0.32.0` | |
 <!-- END GENERATED: versions -->

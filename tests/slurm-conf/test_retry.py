@@ -31,9 +31,8 @@ class Retry(unittest.TestCase):
                 self.assertLessEqual(on, set(slurm["_slurm_retry_dropins"]))
 
     def test_the_dropin_never_gives_up(self):
-        task = next(
-            t for t in load("roles/slurm/tasks/service-files.yml") if "_text" in (t.get("vars") or {})
-        )
+        name = "Start a Slurm daemon again for as long as it fails"
+        task = next(t for t in load("roles/slurm/tasks/service-files.yml") if t["name"] == name)
         lines = render(task["vars"]["_text"], role_defaults("deepops_paths")).splitlines()
         self.assertLess(lines.index("StartLimitIntervalSec=0"), lines.index("[Service]"))
         self.assertGreater(lines.index("Restart=on-failure"), lines.index("[Service]"))
