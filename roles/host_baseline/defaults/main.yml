@@ -261,17 +261,19 @@ host_baseline_server_sets:
 # a SAN, a VMware guest's tools on bare metal and pollinate's seeding from Ubuntu's
 # servers at boot, sysstat's collection, which node_exporter records
 # (2026-11-23), iSCSI, the socket that installs LXD on first use and the boot-time chooser
-# of a desktop's graphics card (2026-12-08), and a desktop's power profile daemon: D-Bus
-# starts it when a graphical session asks for it, and its unit conflicts with tuned's, so
-# an administrator's session stopped a server's tuned (2026-12-23); roles/power_policy
-# holds a server's power settings. A set named as a kept one is kept with it.
+# of a desktop's graphics card (2026-12-08), and the power profile daemon: D-Bus starts it
+# when a graphical session asks for it, and its unit conflicts with tuned's, so an
+# administrator's session stopped a server's tuned (2026-12-23). A set named as a kept one
+# is kept with it; the power daemon is a set of its own, as a server that keeps a desktop
+# is where it does this: roles/power_policy holds the power settings there too.
 host_baseline_server_units:
   san: [multipathd.service, multipathd.socket, iscsid.socket, iscsid.service, open-iscsi.service]
   virtual_machine: [open-vm-tools.service, vgauth.service]
   pollinate: [pollinate.service]
   statistics: [sysstat.service, sysstat-collect.timer, sysstat-summary.timer]
   lxd: [lxd-installer.socket]
-  desktop: [gpu-manager.service, power-profiles-daemon.service]
+  desktop: [gpu-manager.service]
+  power: [power-profiles-daemon.service]
 # The sets a host keeps, protected like host_baseline_protected_packages: a removal that
 # would take one along is refused. Kept beside them without a word here: vnc and desktop
 # where roles/tigervnc serves desktops,

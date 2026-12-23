@@ -653,6 +653,29 @@ class SnapsBeforeSnapd(unittest.TestCase):
         self.assertEqual(got, ["/var/snap/firefox/common/host-hunspell", "/var/snap", "/snap/firefox/9171"])
 
 
+class MaskedUnits(unittest.TestCase):
+    def test_a_server_that_keeps_a_desktop_still_has_no_power_daemon(self):
+        """The hub's desktop is not deepops' to remove, so its set stays; the power daemon a
+        session there starts stops tuned all the same (2026-12-23)."""
+        defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
+
+        def masked(kept):
+            return render(
+                defaults["host_baseline_masked_units"],
+                {
+                    "host_baseline_server_units": defaults["host_baseline_server_units"],
+                    "host_baseline_site_masked_units": ["x.service"],
+                    "_host_baseline_server_sets_kept": kept,
+                },
+            )
+
+        kept = masked(["vnc", "desktop"])
+        self.assertIn("power-profiles-daemon.service", kept)
+        self.assertIn("x.service", kept)
+        self.assertNotIn("gpu-manager.service", kept)
+        self.assertIn("gpu-manager.service", masked([]))
+
+
 class AbsentStaysOut(unittest.TestCase):
     """The site's absent list is pinned out after the removal, every architecture."""
 
