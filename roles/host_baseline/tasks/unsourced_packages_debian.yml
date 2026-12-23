@@ -15,6 +15,9 @@
   environment:
     LC_ALL: C
   register: host_baseline_policy
+  until: host_baseline_policy is succeeded  # apt may be rebuilding its cache
+  retries: 3
+  delay: 10
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 

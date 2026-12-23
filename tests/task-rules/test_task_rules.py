@@ -244,6 +244,9 @@
 50. A list put together with `+` is parenthesised before a filter that takes the whole of
    it: `[a] + (b) | join(' ')` joins b alone, and a list plus a text fails the task (every
    deploy that made a heartbeat check, 2026-12-24).
+51. A command that only reads apt's cache (apt-cache, apt-get -s) tries again when it
+   fails (until): it takes no lock, so one that runs while the host's daily update
+   writes the cache ends with "Cache is out of sync" (a deploy failed on it, 2026-12-24).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -2051,6 +2054,25 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(gated, [], "an install is not skipped for what the host has (rule 35)")
         scan.check(self)
 
+    def test_a_read_of_apts_cache_tries_again(self):
+        scan, offenders, held = Scan(minimum=MINIMUM_FILES), [], 0
+        for path in map(scan.seen, ansible_files()):
+            if "/molecule/" in rel(path):
+                continue
+            for task in tasks(path):
+                name, args = module(task)
+                if name in ("command", "shell") and APT_READ.search(str(args)):
+                    held += "until" in task
+                    if "until" not in task and str(task.get("failed_when")).lower() != "false":
+                        offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertEqual(offenders, [], "give it until, retries and delay (rule 51)")
+        self.assertGreater(held, 10)
+        scan.check(self)
+        for reads in ({"argv": ["apt-get", "-s", "-q", "autoremove"]}, "apt-cache pkgnames g++-",
+                      {"argv": "{{ ['apt-get', '--simulate'] + x }}"}):  # fmt: skip
+            self.assertTrue(APT_READ.search(str(reads)), reads)
+        self.assertFalse(APT_READ.search(str({"argv": ["apt-get", "-q", "update"]})))
+
     def test_an_install_is_told_from_the_rest(self):
         for yes in (
             {"name": "a"},
@@ -2226,6 +2248,10 @@ def reopened_output(text):
             outputs = re.findall(r"(?m)^\s*(Standard(?:Output|Error)\s*=\s*(?:truncate|file):.*)$", section)
             found += outputs if len(commands) != 1 else []
     return found
+
+
+# A command that reads apt's cache alone, as a text, a list or a template of one.
+APT_READ = re.compile(r"\bapt-cache\b|\bapt-get[\s',\"]+(?:-s|--simulate)\b|_host_baseline_simulation")
 
 
 def set_inside(task):

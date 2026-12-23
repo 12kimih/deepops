@@ -21,6 +21,9 @@
   environment:
     LC_ALL: C
   register: maintenance_upgrade_plan
+  until: maintenance_upgrade_plan is succeeded  # apt may be rebuilding its cache
+  retries: 3
+  delay: 10
   changed_when: false
   check_mode: false  # read-only
 

@@ -27,6 +27,9 @@
 - name: List the versioned g++ packages the distribution carries
   ansible.builtin.command: apt-cache pkgnames g++-
   register: _cuda_gxx_names
+  until: _cuda_gxx_names is succeeded  # apt may be rebuilding its cache
+  retries: 3
+  delay: 10
   changed_when: false
   check_mode: false  # read-only
   when: ansible_facts.os_family == "Debian"
@@ -36,6 +39,9 @@
     {{ 'apt-cache show --no-all-versions' if ansible_facts.os_family == 'Debian'
        else 'dnf repoquery --quiet --latest-limit 1 --queryformat %{version}' }} {{ cuda_toolkit_gxx_package }}
   register: _cuda_gxx_default
+  until: _cuda_gxx_default is succeeded  # apt may be rebuilding its cache
+  retries: 3
+  delay: 10
   changed_when: false
   check_mode: false  # read-only
 

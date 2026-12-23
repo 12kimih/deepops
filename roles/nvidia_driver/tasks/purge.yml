@@ -18,6 +18,9 @@
       ansible.builtin.command:
         argv: "{{ ['apt-get', '-s', 'purge'] + nvidia_driver_purge_packages }}"
       register: nvidia_driver_purge_plan
+      until: nvidia_driver_purge_plan is succeeded  # apt may be rebuilding its cache
+      retries: 3
+      delay: 10
       changed_when: false
       check_mode: false
       when: ansible_facts.os_family == 'Debian'

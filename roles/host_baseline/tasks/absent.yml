@@ -136,6 +136,9 @@
               environment:
                 LC_ALL: C
               register: host_baseline_plan_freed
+              until: host_baseline_plan_freed is succeeded  # apt may be rebuilding its cache
+              retries: 3
+              delay: 10
               changed_when: false
               check_mode: false  # read-only; --check needs the result
 
@@ -145,6 +148,9 @@
               environment:
                 LC_ALL: C
               register: host_baseline_unneeded_bare
+              until: host_baseline_unneeded_bare is succeeded  # apt may be rebuilding its cache
+              retries: 3
+              delay: 10
               changed_when: false
               check_mode: false  # read-only; --check needs the result
 
@@ -171,6 +177,9 @@
               environment:
                 LC_ALL: C
               register: host_baseline_plan_bare
+              until: host_baseline_plan_bare is succeeded  # apt may be rebuilding its cache
+              retries: 3
+              delay: 10
               changed_when: false
               check_mode: false  # read-only; --check needs the result
 
@@ -195,6 +204,9 @@
                   {{ ['apt-cache', 'depends', '--installed', '--no-suggests', '--no-conflicts', '--no-breaks',
                       '--no-replaces', '--no-enhances'] + host_baseline_metapackages }}
               register: host_baseline_meta_depends
+              until: host_baseline_meta_depends is succeeded  # apt may be rebuilding its cache
+              retries: 3
+              delay: 10
               changed_when: false
               check_mode: false  # read-only; --check needs the result
               when: host_baseline_metapackages | length > 0
@@ -231,6 +243,9 @@
               ansible.builtin.command:
                 argv: "{{ _host_baseline_simulation + ['autoremove'] }}"
               register: host_baseline_unneeded_before
+              until: host_baseline_unneeded_before is succeeded  # apt may be rebuilding its cache
+              retries: 3
+              delay: 10
               changed_when: false
               check_mode: false  # read-only; --check needs the result
 
@@ -238,6 +253,9 @@
               ansible.builtin.command:
                 argv: "{{ _host_baseline_simulation + ['remove', '--autoremove'] + host_baseline_installed }}"
               register: host_baseline_plan
+              until: host_baseline_plan is succeeded  # apt may be rebuilding its cache
+              retries: 3
+              delay: 10
               changed_when: false
               check_mode: false  # read-only; --check needs the result
 

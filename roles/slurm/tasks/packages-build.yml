@@ -49,6 +49,9 @@
       ansible.builtin.command:
         argv: [apt-get, --simulate, autoremove]
       register: slurm_deb_orphans_before
+      until: slurm_deb_orphans_before is succeeded  # apt may be rebuilding its cache
+      retries: 3
+      delay: 10
       changed_when: false
       check_mode: false  # read-only; --check needs the result
 
@@ -63,6 +66,9 @@
       ansible.builtin.command:
         argv: [apt-get, --simulate, autoremove]
       register: slurm_deb_orphans_after
+      until: slurm_deb_orphans_after is succeeded  # apt may be rebuilding its cache
+      retries: 3
+      delay: 10
       changed_when: false
       check_mode: false  # read-only; --check needs the result
 
