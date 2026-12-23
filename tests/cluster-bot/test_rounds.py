@@ -91,6 +91,14 @@ class Rounds(unittest.TestCase):
     def ips(self, host):
         return sorted(b["ip"] for b in self.hosts[host].banned)
 
+    def test_a_round_that_never_succeeds_is_watched_from_its_first_run(self):
+        """Without a figure of its own the staleness alert had nothing to compare."""
+        rounds.begun(self.metrics, "guides", now=100)
+        self.assertEqual(self.last_success("guides"), 100)
+        rounds.succeeded(self.metrics, "guides", now=200)
+        rounds.begun(self.metrics, "guides", now=300)
+        self.assertEqual(self.last_success("guides"), 200, "a success stands")
+
     def test_bans_are_shared_while_slack_does_not_answer(self):
         code, err = self.run_round("bans", Down(slack.Error("Slack chat.postMessage failed: timed out")))
         self.assertEqual(self.ips("node1"), [BAN["ip"]], "shared without Slack")
@@ -243,7 +251,7 @@ class TheBot(unittest.TestCase):
         )
 
     def test_each_of_its_rounds_records_a_success_and_never_a_failure(self):
-        done, ran = [], []
+        done, begun, ran = [], [], []
 
         def round_():
             ran.append(1)
@@ -254,11 +262,12 @@ class TheBot(unittest.TestCase):
 
         with mock.patch.object(app.threading, "Thread") as thread, mock.patch.object(app.time, "sleep"), \
                 mock.patch("sys.stderr", io.StringIO()):  # fmt: skip
-            app.every(60, "alert notices", round_, done.append)
+            app.every(60, "alert notices", round_, done.append, begun.append)
             loop = thread.call_args.kwargs["target"]
             with self.assertRaises(SystemExit):
                 loop()
         self.assertEqual(done, ["alert-notices"], "the failed round wrote none")
+        self.assertEqual(begun, ["alert-notices"], "watched from its start")
 
 
 class Units(unittest.TestCase):

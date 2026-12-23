@@ -87,7 +87,7 @@ class ProjectNotices(unittest.TestCase):
         """A failure at start no longer stops the bot before Socket Mode (a restart loop that
         re-sent every DM): the notices are a round of their own."""
         source = Path(app.__file__).read_text()
-        self.assertIn('every(REMIND_EVERY, "project notices", project_round, done)', source)
+        self.assertIn('every(REMIND_EVERY, "project notices", project_round, done, start)', source)
 
 
 class AccountNotices(unittest.TestCase):

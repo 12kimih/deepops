@@ -21,7 +21,9 @@ describes and the config names:
 - the bookmarks the bot made (their IDs kept): added, edited or removed to match; a
   bookmark a person added is never touched.
 A site that cannot be read changes nothing; one channel's failure is logged and the
-others still converge.
+others still converge. The round fails when a channel did, and when the site describes no
+guide for one the config names: a cluster whose docs had none kept its channels bare and
+every round a success. Its staleness alert then says so (cluster_bot.rounds).
 """
 
 import hashlib
@@ -76,6 +78,15 @@ def _failed(error, *codes):
 GONE = ("canvas_not_found", "canvas_deleted", "file_not_found", "file_deleted")
 
 
+def _canvas_of(info):
+    """The ID of the canvas a channel shows as its tab, or None: conversations.info names it
+    among the channel's tabs, and under "canvas" where Slack still fills that."""
+    held = info.get("properties") or {}
+    tabs = [t for t in held.get("tabs") or [] if t.get("type") == "canvas"]
+    return next((i for t in tabs if (i := (t.get("data") or {}).get("file_id"))),
+                (held.get("canvas") or {}).get("file_id"))  # fmt: skip
+
+
 def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone=None):
     """The channel's canvas, made now or, when the channel has one the bot did not record,
     taken over: {id, hash, day}. GONE: the ID Slack said is gone, never taken over."""
@@ -88,7 +99,7 @@ def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone
     except Exception as e:
         if not _failed(e, "channel_canvas_already_exists"):
             raise
-    canvas_id = ((info.get("properties") or {}).get("canvas") or {}).get("file_id")
+    canvas_id = _canvas_of(info)
     if not canvas_id or canvas_id == gone:
         raise RuntimeError(
             f"{role}: the channel has a canvas the bot did not record, and "
@@ -186,7 +197,7 @@ def _bookmarks(slack, cid, wanted, path, role, urls):
 def round_(fetch, slack, names, state_path, today, log, urls=None, pinned=None):
     """PINNED: the site's {ROLE: channel ID} (slack_channel_ids), which a rename in Slack
     never breaks; a channel without one is found by its name."""
-    guides = (fetch() or {}).get("channels") or {}
+    guides, failed = (fetch() or {}).get("channels") or {}, []
     ids = channel_ids(slack)
     ids.update({names[r].lstrip("#"): cid for r, cid in (pinned or {}).items() if names.get(r)})
     for role, spec in sorted(guides.items()):
@@ -209,3 +220,8 @@ def round_(fetch, slack, names, state_path, today, log, urls=None, pinned=None):
             _bookmarks(slack, cid, spec.get("bookmarks") or [], state_path, role, urls or {})
         except Exception as e:  # noqa: BLE001 - one channel's failure leaves the others
             log(f"{role}: {e}")
+            failed.append(role)
+    if bare := sorted(role for role, name in names.items() if name and role not in guides):
+        log(f"the docs site describes no guide for {', '.join(bare)} (its slack/ pages)")
+    if failed or bare:
+        raise RuntimeError(f"channels without their guide: {', '.join(sorted({*failed, *bare}))}")

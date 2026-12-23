@@ -209,6 +209,13 @@ def succeeded(textfile, name, now=None):
     count_in_textfile(textfile, put={key(METRIC, round=name): int(time.time() if now is None else now)})
 
 
+def begun(textfile, name, now=None):
+    """Round NAME starts being watched now, where TEXTFILE knows no success of it yet: one
+    that never succeeded had no figure, so no alert said it had stopped. For the bot's own
+    rounds: a round of a timer fails its unit, which is told."""
+    count_in_textfile(textfile, first={key(METRIC, round=name): int(time.time() if now is None else now)})
+
+
 def run(name, cfg, dms, now=None):
     """Round NAME once; its last success (cfg rounds metrics) when it did all it had to.
     The exit status."""

@@ -121,8 +121,33 @@ class Guides(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def round_(self, slack, names=NAMES, today="2026-01-01", urls=None, bare="help"):
+        """One round; the docs of these tests describe the one channel, so it ends saying the
+        other has no guide."""
+        with self.assertRaisesRegex(RuntimeError, f"without their guide: {bare}"):
+            channels.round_(lambda: self.doc, slack, names, self.state, today, self.log.append, urls)
+        self.log = [line for line in self.log if "describes no guide" not in line]
+
     def run_round(self, slack, today="2026-01-01"):
-        channels.round_(lambda: self.doc, slack, NAMES, self.state, today, self.log.append)
+        self.round_(slack, today=today)
+
+    def test_a_round_succeeds_only_when_every_named_channel_has_its_guide(self):
+        """2026-12-24: a cluster whose docs site had no slack/ page kept its channels bare,
+        every round a success, and nobody heard."""
+        self.doc["channels"]["help"] = guide()
+        log = []
+        channels.round_(lambda: self.doc, FakeSlack(), NAMES, self.state, "2026-01-01", log.append)
+        for doc in (None, {}, {"channels": {}}):
+            with self.assertRaisesRegex(RuntimeError, "announce, help"):
+                channels.round_(lambda d=doc: d, FakeSlack(), NAMES, self.state, "2026-01-01", log.append)
+        self.assertIn("the docs site describes no guide for announce, help", log[-1])
+
+    def test_the_canvas_is_read_from_the_channels_tabs(self):
+        """conversations.info names a channel's canvas among its tabs (2026-12)."""
+        tabs = [{"type": "files"}, {"type": "canvas", "data": {"file_id": "F1"}}]
+        self.assertEqual(channels._canvas_of({"properties": {"tabs": tabs}}), "F1")
+        self.assertEqual(channels._canvas_of({"properties": {"canvas": {"file_id": "F2"}}}), "F2")
+        self.assertIsNone(channels._canvas_of({"properties": {"tabs": [{"type": "files"}]}}))
 
     def test_a_service_address_is_filled_from_the_config_or_its_line_left_out(self):
         """The public channels.json holds [[url:dashboard]], never the address."""
@@ -132,7 +157,7 @@ class Guides(unittest.TestCase):
                        {"title": "Other", "url": "[[url:none]]", "emoji": ":globe_with_meridians:"}])}}  # fmt: skip
         slack = FakeSlack()
         urls = channels.service_urls({"dashboard_url": "https://grafana.example/"})
-        channels.round_(lambda: self.doc, slack, NAMES, self.state, "2026-01-01", self.log.append, urls)
+        self.round_(slack, urls=urls)
         news = slack.chan["C1"]
         self.assertEqual(
             slack.canvases[news["canvas"]], "# News\n\n- [Grafana](https://grafana.example/): charts\n"
@@ -248,7 +273,7 @@ class Guides(unittest.TestCase):
         slack = FakeSlack()
         self.doc["channels"]["help"] = guide()
         names = dict(NAMES, announce="#gone")
-        channels.round_(lambda: self.doc, slack, names, self.state, "2026-01-01", self.log.append)
+        self.round_(slack, names, bare="announce")
         self.assertIn("announce: #gone: no such channel the bot can see (invite it)", self.log)
         self.assertTrue(slack.chan["C2"]["canvas"])
 

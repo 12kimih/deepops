@@ -79,7 +79,7 @@ from .projects import ProjectFeature, notify_deployed
 from .remote import Remote
 from . import remove
 from .requests import Engine
-from .rounds import succeeded
+from .rounds import begun, succeeded
 from .sender import messenger, tells
 
 REMIND_EVERY = 3600
@@ -663,25 +663,29 @@ def event_sources(cfg):
     }
 
 
-def every(seconds, name, round_, done=None):
+def every(seconds, name, round_, done=None, start=None):
     """ROUND_() now and then every SECONDS, on a thread of its own; a failed round is
     printed and the next one runs. DONE(NAME) after each round that raised nothing: its
-    last success (cluster_bot.rounds succeeded), whose staleness alert says a round that
+    last success (cluster_bot.rounds succeeded), START(NAME) before the first (begun), whose staleness alert says a round that
     keeps failing, which the journal alone kept to itself."""
     label = name.replace(" ", "-")
 
+    def record(how):
+        if how is not None:
+            try:
+                how(label)
+            except OSError as e:
+                print(f"cluster-bot: {name}: its record not written: {e}", file=sys.stderr)
+
     def loop():
+        record(start)
         while True:
             try:
                 round_()
             except Exception as e:  # noqa: BLE001 - one failed round must not stop the next
                 print(f"cluster-bot: {name}: {e}", file=sys.stderr)
             else:
-                if done is not None:
-                    try:
-                        done(label)
-                    except OSError as e:
-                        print(f"cluster-bot: {name}: its success not recorded: {e}", file=sys.stderr)
+                record(done)
             time.sleep(seconds)
 
     threading.Thread(target=loop, name=name, daemon=True).start()
@@ -752,6 +756,7 @@ def main(argv=None):
     # config from before them.
     metrics = (cfg.get("rounds") or {}).get("metrics")
     done = (lambda name: succeeded(metrics, name)) if metrics else None
+    start = (lambda name: begun(metrics, name)) if metrics else None
 
     # Nobody is told (tells): the rounds that only tell a person do nothing and still
     # succeed, so their last success says the bot runs (cluster_bot.rounds METRIC).
@@ -764,7 +769,7 @@ def main(argv=None):
             reminders.remind(sources, dms, slack_of, sent, time.time())
             reminders.tell_done(events, dms, slack_of, sent.setdefault("done", {}), time.time())
 
-    every(REMIND_EVERY, "reminders", remind_round, done)
+    every(REMIND_EVERY, "reminders", remind_round, done, start)
 
     if join is not None:  # the account notice: once the roster's account exists here
 
@@ -774,9 +779,9 @@ def main(argv=None):
             onboarding.welcome_round(cfg["members"], cfg["welcomed"], _account_exists, dms,
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
-        every(REMIND_EVERY, "account notices", welcome_round, done)
+        every(REMIND_EVERY, "account notices", welcome_round, done, start)
         # The teams the join form offers, read ahead of any /<cluster> join.
-        every(TEAMS_EVERY, "join teams", join.read_teams, done)
+        every(TEAMS_EVERY, "join teams", join.read_teams, done, start)
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 
         def project_round():
@@ -785,7 +790,7 @@ def main(argv=None):
             p = cfg["projects"]
             notify_deployed(p["deployed"], p["seen"], p["root"], slack_of, dms, projects_blocks.notice)
 
-        every(REMIND_EVERY, "project notices", project_round, done)
+        every(REMIND_EVERY, "project notices", project_round, done, start)
     docs = cfg.get("notices") or {}
     if docs.get("url") and docs.get("channel"):
 
@@ -802,7 +807,7 @@ def main(argv=None):
                 mention=docs.get("mention", ""),
             )
 
-        every(NOTICES_EVERY, "docs notices", notices_round, done)
+        every(NOTICES_EVERY, "docs notices", notices_round, done, start)
     kept = cfg.get("guides") or {}
     if kept.get("url"):
 
@@ -818,7 +823,7 @@ def main(argv=None):
                 kept.get("ids"),
             )
 
-        every(GUIDES_EVERY, "channel guides", guides_round, done)
+        every(GUIDES_EVERY, "channel guides", guides_round, done, start)
     SocketModeHandler(app, cfg["app_token"]).start()
 
 

@@ -71,7 +71,8 @@ groups:
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot-scopes)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # Each of the bot's rounds records its last success only when it did all it had
       # to (cluster_bot.rounds): the bans passed to every banning host, the shared data's
-      # removals due, and the Socket Mode bot's own rounds (reminders, notices). A round
+      # removals due, and the Socket Mode bot's own rounds (reminders, notices, channel
+      # guides). A round
       # that keeps failing said so only in the journal before; one whose bot or timer
       # stopped too.
       - alert: ClusterBotRoundStale
@@ -85,7 +86,8 @@ groups:
           description: >-
             What it does is not done: for bans, a ban made on one host is not made on the
             others; for shared-data, no unused entry is removed and no ended download is
-            told. `journalctl -u cluster-bot-{{ $labels.round }}` (bans, shared-data) or
+            told; for channel guides, a channel has no canvas, purpose or topic of its own
+            (its docs site has no slack/ page for it, or Slack refused). `journalctl -u cluster-bot-{{ $labels.round }}` (bans, shared-data) or
             `journalctl -u cluster-bot` (the bot's own rounds) on the host says why: a host
             that cannot be reached or refuses (the bot's key), a removal the home server
             refused.
