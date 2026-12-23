@@ -10,6 +10,8 @@ writing there what this checkout deploys (the expected component state), orders 
 as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
 So is one that ran on not every host it was for (no play of it is for the others).
+Where each host runs its own Prometheus, one that is off is said and left out, and the
+rest are deployed; run it again once it is back.
 Where Prometheus is not deployed yet (a new cluster), every component the deploy wants
 present on the hosts it would watch is behind: the first run is the whole deploy. So is
 everything on a host that answers but exports no component record (roles/os_updates not
@@ -292,11 +294,12 @@ class Monitoring:
         )
         return Prometheus(host, int(got["prometheus_port"]), expected, record, scope)
 
-    def tasks(self, module, args):
+    def tasks(self, module, args, without=False):
         """Each host's result of one ad-hoc MODULE task, with its own ARGS ({host: {key:
         value}}, the same keys for each), in one Ansible run: {host: result}. The values
         reach the module through extra variables, which Ansible templates: one holding a
-        template is refused."""
+        template is refused. A host that cannot be reached ends the run, or with WITHOUT is
+        left out of the result while another answers."""
         hosts = list(args)
         keys = sorted({k for a in args.values() for k in a})
         for host, a in args.items():
@@ -321,10 +324,10 @@ class Monitoring:
         except (ValueError, KeyError, IndexError):
             got = {}
         missing = [h for h in hosts if h not in got or got[h].get("unreachable")]
-        if missing:
+        if missing and not (without and len(missing) < len(hosts)):
             said = (out.stderr.strip().splitlines() or ["no output"])[-1]
             sys.exit(f"could not reach {', '.join(missing)} through ansible (exit {out.returncode}): {said}")
-        return {h: got[h] for h in hosts}
+        return {h: got[h] for h in hosts if h not in missing}
 
     def api(self, prometheuses, path, **params):
         """{host: the data of Prometheus' HTTP API answer to PATH with PARAMS} for each of
@@ -347,9 +350,14 @@ class Monitoring:
     def deployed(self):
         """{host: whether its component record (deepops_component_record, readable by
         everyone) names the prometheus component} for each Prometheus: until its first
-        deploy there is no monitoring to ask (a new cluster's first deploy.py, 2026-12-14)."""
+        deploy there is no monitoring to ask (a new cluster's first deploy.py, 2026-12-14).
+        One whose host cannot be reached (off) leaves self.prometheuses while another
+        answers: nothing is known of what it watches, and the rest are deployed without it."""
         out = {}
-        got = self.tasks("ansible.builtin.slurp", {p.host: {"src": p.record} for p in self.prometheuses})
+        got = self.tasks(
+            "ansible.builtin.slurp", {p.host: {"src": p.record} for p in self.prometheuses}, True
+        )
+        self.prometheuses = [p for p in self.prometheuses if p.host in got]
         for p in self.prometheuses:
             result = got[p.host]
             if result.get("failed"):
@@ -497,7 +505,10 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
     would say nothing of them."""
     behind, held, unreported, images = [], [], [], []
     m = Monitoring(config_dir, **kw)
+    asked = [p.host for p in m.prometheuses]
     deployed = m.deployed()
+    if off := [h for h in asked if h not in deployed]:
+        say(f"{', '.join(off)} cannot be reached: nothing is deployed there now. Run this again once back")
     live = [p for p in m.prometheuses if deployed[p.host]]
     found = []
     for p in m.prometheuses:

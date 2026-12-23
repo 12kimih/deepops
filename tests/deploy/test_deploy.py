@@ -243,6 +243,34 @@ class Monitor(unittest.TestCase):
         self.assertIn("could not reach s2", str(said.exception))
         self.assertIn("UNREACHABLE", str(said.exception))
 
+    def test_a_server_that_is_off_is_said_and_the_rest_deployed(self):
+        """Two of five standalone servers lost their power, and nothing could be deployed
+        to the other three: one unreachable Prometheus ended the whole command."""
+        text = base64.b64encode(json.dumps({"components": {"prometheus": {"state": "present"}}}).encode())
+        m, runs = self.monitoring(
+            lambda module, host, args: None if host == "s2" else {"content": text.decode()}, scope="host"
+        )
+        self.assertEqual(m.deployed(), {"s3": True})
+        self.assertEqual([p.host for p in m.prometheuses], ["s3"], "no later question goes to it")
+        config, state = self.servers(scope="host")
+
+        def deployed(self):
+            self.prometheuses = [p for p in self.prometheuses if p.host != "s2"]
+            return {"s3": True}
+
+        with mock.patch.object(deploy.Monitoring, "deployed", deployed), \
+                mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
+                mock.patch.object(deploy.Monitoring, "ask", lambda self, p, expr: []):  # fmt: skip
+            said = []
+            deploy.monitoring(config, say=said.append, state=state)
+        self.assertEqual(
+            said, ["s2 cannot be reached: nothing is deployed there now. Run this again once back"]
+        )
+        m, _ = self.monitoring(lambda module, host, args: None, scope="host")
+        with self.assertRaises(SystemExit) as every:
+            m.deployed()
+        self.assertIn("could not reach s2, s3", str(every.exception))
+
     def test_prometheus_is_deployed_where_the_record_names_it(self):
         """A new cluster's first deploy.py had no monitoring to ask and stopped
         (2026-12-14): the host's component record says whether it has one yet."""
