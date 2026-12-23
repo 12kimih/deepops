@@ -12,9 +12,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from repo_scan import ROOT, tracked  # noqa: E402
 
-# "owner" then a date, on one line or wrapped onto the next behind a comment marker.
+# "owner" then a date or "decision", or the owner asking for a thing, on one line or wrapped onto the next behind a comment marker.
 SEP = r"(?:[ \t]*\n[ \t]*(?:#+|//|\*|--|;)?[ \t]*|[ \t]+)"
-OWNER_DATE = re.compile(rf"\bowner,?{SEP}(?:on{SEP})?20\d\d-\d\d-\d\d", re.I)
+OWNER_DATE = re.compile(
+    rf"\bowner,?{SEP}(?:on{SEP})?20\d\d-\d\d-\d\d|\bowner{SEP}decision\b|\bthe{SEP}owner{SEP}(?:asked|decided){SEP}(?:for|on|that)\b",
+    re.I,
+)
 # This file names the pattern it refuses.
 SELF = Path(__file__).resolve()
 
@@ -34,6 +37,8 @@ class NoSiteHistory(unittest.TestCase):
             "# a rule (the ladder,\n# owner 2026-12-14), more",
             "Owner 2026-12-01: the weekly summary",
             "(owner, 2026-11-29)",
+            "only by DM (owner decision 12)",
+            "(the owner asked for\n    # it, after the pages' word)",
         ):
             self.assertTrue(findings(text), text)
         self.assertFalse(findings("the file's owner, 0644 and root"))

@@ -77,8 +77,7 @@ parent. A person is told only by DM: no channel post mentions one (the help chan
 lines on a request name the person as text), and only an administrators' action (a held
 request, missing scopes, a shared entry that could not be removed, and the usage
 report's weekly idlers) mentions their group, each posted
-once per its key within its repeat, read from the channel (owner decision 12,
-2026-11-28). Each post counts in `slack_posts_total` by channel role, class and place.
+once per its key within its repeat, read from the channel. Each post counts in `slack_posts_total` by channel role, class and place.
 Past 20 top-level posts of the bot in one channel within the hour (`POST_BUDGET`, read
 from Slack, every sender together), the rest of the hour go in the thread of one message
 saying so, and `SlackChannelPostsHigh` names the channel; what the administrators need

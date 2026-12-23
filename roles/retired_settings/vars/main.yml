@@ -50,8 +50,8 @@ retired_settings:
   scratch_space_purge_burst_window: nothing; the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
   slurm_usage_report_io_top_jobs: nothing; a person is judged by their own share of the disk time (slurm_usage_report_io_share), their jobs on every node and their logins summed, not as one of a node's top jobs
   slurm_usage_report_io_advice: nothing; the I/O rule's DM states facts only, with no advice line
-  slurm_usage_report_notify: nothing (owner decision 12, 2026-11-28); the owners of jobs leaving their GPUs idle always get a DM, and the status channel names them as text, never a mention
-  slurm_usage_report_disk_notify: nothing (owner decision 12, 2026-11-28); a person at a disk hard limit always gets a DM, and the disk card names everyone past a level as text, never a mention
+  slurm_usage_report_notify: nothing; the owners of jobs leaving their GPUs idle always get a DM, and the status channel names them as text, never a mention
+  slurm_usage_report_disk_notify: nothing; a person at a disk hard limit always gets a DM, and the disk card names everyone past a level as text, never a mention
   slurm_usage_report_disk_fill_mentions: nothing; a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
   slurm_usage_report_disk_fill_top: nothing; a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
   slurm_usage_report_cancel_warn_hours: nothing; a rule acts when its condition holds and tells the person after (the idle GPU cancel in the run that finds a job idle slurm_usage_report_idle_hours)

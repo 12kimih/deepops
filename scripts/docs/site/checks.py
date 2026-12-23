@@ -495,8 +495,8 @@ def terms(root, data):
     (scripts/deepops/terms_ko.yml, exported to data/site.json terms): no tracked file uses
     a refused variant, the pages write the name of a job leaving its GPUs idle through its
     block, and titles
-    are nouns (the owner asked for the glossary on 2026-11-27, after the pages' word for a
-    job leaving its GPUs idle read as a CPU-only job)."""
+    are nouns (the pages' own word for a job leaving its GPUs idle once read as a CPU-only
+    job)."""
     if not glossary(data)[0]:
         return ["data/site.json carries no glossary (terms): regenerate it with scripts/docs/site_facts.py"]
     idle = blocks.term(data, "idle_job")

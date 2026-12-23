@@ -1,8 +1,8 @@
 """The Korean glossary (scripts/deepops/terms_ko.yml): one word for each thing people
 read, in every text the repositories keep (Slack messages, DMs, the bot, reports,
 comments, docs, tests): this repository's here, the site config's in its own commit hook
-(terms.py --site), each at its own commit. The owner asked for it on 2026-11-27, after "GPU를
-쓰지 않는 잡" read as a CPU-only job and "기다리는 잡" sat beside "대기 중인 잡". The user
+(terms.py --site), each at its own commit. Without it "GPU를 쓰지 않는 잡" read as a
+CPU-only job and "기다리는 잡" sat beside "대기 중인 잡". The user
 docs apply the same list from site.json (scripts/docs/site_facts.py terms)."""
 
 import importlib.util

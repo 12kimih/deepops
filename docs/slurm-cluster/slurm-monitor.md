@@ -768,7 +768,7 @@ its units and script go once the bill's own timer runs.
 `playbooks/slurm-cluster/slurm-usage-report.yml` installs a systemd timer on the
 monitoring host that reports GPU usage to the status channel every hour
 (`slurm_usage_report_schedule`). The status channel is a public record that names people
-as text and never mentions anyone; a person is told only by DM (owner decision 12). A
+as text and never mentions anyone; a person is told only by DM. A
 record and a DM alike state facts only and end with no line naming a command or a page
 (the "내 현황: `usage ...`" line was the same
 in each and read by no one): where a person stands is the bot's Home tab and `usage`,

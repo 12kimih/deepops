@@ -153,7 +153,7 @@ none.
   never the job's containers: those go with the job's `/tmp`. `use_enroot_load=1` takes only registry images
   and squashfs files: a `podman://` image is imported to a squashfs file first
   (`enroot import`, see [rootless Podman](../container/podman.md)). The PMIx settings
-  for slurmd (`roles/slurm/tasks/compute.yml`) are the guide's, by owner decision.
+  for slurmd (`roles/slurm/tasks/compute.yml`) are the guide's.
 - **NVIDIA Container Toolkit** (`roles/nvidia_container_toolkit`, `nvidia_container_toolkit_version`): enroot's
   `98-nvidia.sh` hook uses `nvidia-container-cli`; podman uses the CDI specification
   the package's `nvidia-cdi-refresh` units keep, which the role keeps enabled and
