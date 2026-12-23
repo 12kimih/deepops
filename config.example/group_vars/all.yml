@@ -852,6 +852,9 @@ maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 # When mains power returns after a cut: previous (on again if the host was on), always-on
 # or always-off (what vendors ship: the host waits for its power button); null leaves it.
 #bmc_power_restore_policy: previous  # example
+# A Supermicro board's chassis fans (standard, full, optimal, heavy_io), usually per host
+# where GPUs throttle on heat; null leaves them alone.
+#bmc_fan_mode: full  # example
 # Hardening (docs/deepops/bmc.md): IPMI 1.5 authentication types ([] turns IPMI 1.5
 # sessions off) and RMCP+ cipher suites left open; null leaves them alone.
 #bmc_auth_types: []  # example

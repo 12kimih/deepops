@@ -58,6 +58,12 @@ bmc_cipher_readback: true
 # null leaves it alone.
 bmc_power_restore_policy: null
 
+# How a Supermicro board drives its chassis fans: standard, full, optimal or heavy_io.
+# optimal, the quiet one many ship with, follows the CPU and board sensors; a chassis
+# whose GPUs throttle on heat while its fans have speed left wants full or heavy_io.
+# Usually per host (host_vars); null leaves it alone.
+bmc_fan_mode: null
+
 # A host whose hardware comes back whole only from a cold start (devices that drop off
 # the bus on a warm reboot): every clean reboot ends in a chassis power cycle its own BMC
 # does, asked in-band by a systemd-shutdown hook (files/bmc-cold-reboot), so Slurm's

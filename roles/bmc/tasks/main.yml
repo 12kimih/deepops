@@ -143,6 +143,10 @@
       ansible.builtin.include_tasks: power_restore.yml
       when: bmc_power_restore_policy is not none
 
+    - name: Set the fan mode
+      ansible.builtin.include_tasks: fan_mode.yml
+      when: bmc_fan_mode is not none
+
     - name: Set the BMC password
       ansible.builtin.include_tasks: password.yml
       when: bmc_password | length > 0

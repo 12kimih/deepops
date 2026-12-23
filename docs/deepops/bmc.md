@@ -42,6 +42,7 @@ when they are not.
 | `bmc_snmp_community_file` | site | a site secret file holding the SNMP community, made when missing (random, vaulted, 18 characters) |
 | `bmc_snmp_community` | site | an explicit community instead (vault it); both empty leave it alone |
 | `bmc_power_restore_policy` | site or **host** | what the BMC does when mains power returns: `previous` (on again if the host was on), `always-on` or `always-off` (what vendors ship: the host waits for its power button); `null` (default) leaves it alone |
+| `bmc_fan_mode` | **host** | how a Supermicro board drives its chassis fans: `standard`, `full`, `optimal` or `heavy_io`; for a chassis whose GPUs throttle on heat while the fans have speed left; `null` (default) leaves it alone |
 | `bmc_auth_types` | site | IPMI 1.5 authentication types left enabled at every level: `[]` turns IPMI 1.5 sessions off, `[md5]` keeps MD5 only; `null` (default) leaves them alone |
 | `bmc_cipher_suites` | site | RMCP+ suites left open (up to ADMIN), e.g. `[3, 17]`; every other one is closed; `null` (default) leaves them alone |
 | `bmc_cipher_index` | site or **host** | how the firmware reads the privilege list: `auto` (default, found by trying), `entry` or `number` |

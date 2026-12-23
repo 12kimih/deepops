@@ -1,0 +1,30 @@
+---
+# Supermicro's own command (netfn 0x30, command 0x45: 0x00 reads, 0x01 <mode> sets); a
+# board of another vendor answers it with an error or something else: refused there.
+- name: Require a Supermicro board and a fan mode it has
+  ansible.builtin.assert:
+    that:
+      - bmc_fan_mode in bmc_fan_modes
+      - ansible_facts.board_vendor | default('') is search('(?i)supermicro')
+    fail_msg: >-
+      bmc_fan_mode ({{ bmc_fan_mode }}) is one of {{ bmc_fan_modes | join(', ') }}, on a
+      Supermicro board; this one is {{ ansible_facts.board_vendor | default('unknown') }}'s.
+    quiet: true
+  tags:
+    - bmc
+
+- name: Read the fan mode
+  ansible.builtin.command:
+    argv: [ipmitool, -I, open, raw, "0x30", "0x45", "0x00"]
+  register: bmc_fan_mode_now
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  tags:
+    - bmc
+
+- name: Set the fan mode
+  change_command:
+    argv: [ipmitool, -I, open, raw, "0x30", "0x45", "0x01", "0x{{ '%02x' | format(bmc_fan_modes[bmc_fan_mode]) }}"]
+  when: bmc_fan_mode_now.stdout | trim != '%02x' | format(bmc_fan_modes[bmc_fan_mode])
+  tags:
+    - bmc

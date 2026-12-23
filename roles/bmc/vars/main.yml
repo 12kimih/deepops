@@ -9,3 +9,5 @@ _bmc_shutdown_dir_shipped:
   Debian: false
   RedHat: true
 bmc_shutdown_dir_shipped: "{{ _bmc_shutdown_dir_shipped[ansible_facts.os_family] }}"
+# The fan modes of a Supermicro board and the byte each one is (tasks/fan_mode.yml).
+bmc_fan_modes: {standard: 0, full: 1, optimal: 2, heavy_io: 4}

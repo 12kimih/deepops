@@ -48,6 +48,13 @@ upstreams:
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_chassis.c
         code: ["roles/bmc/tasks/power_restore.yml#Set what the BMC does when mains power returns", roles/bmc/defaults/main.yml#bmc_power_restore_policy]
         verdict: conforms
+      - id: fan-mode
+        text: Supermicro boards take their fan mode through their own command, netfn 0x30 command 0x45 (0x00 reads, 0x01 <mode> sets; 0 standard, 1 full, 2 optimal, 4 heavy I/O). No document of Supermicro's that names it was found; read on X11 and X12 boards, reading answers one of these modes.
+        source: https://gist.github.com/noslin005/a87a8c8dba37a4f0fc3bcaf724b4a640
+        code: ["roles/bmc/tasks/fan_mode.yml#Set the fan mode", roles/bmc/defaults/main.yml#bmc_fan_mode]
+        verdict: open
+        finding: Supermicro publishes no reference of its raw fan mode command
+        until: 2027-03-31
       - id: user-password
         text: user test <id> <16|20> [<password>] and user set password <id> [<password> [<16|20>]].
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
