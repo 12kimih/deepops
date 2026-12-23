@@ -1,0 +1,25 @@
+---
+# A container's kernel, its watchdog too, is the host's: the role writes the manager's
+# setting and touches neither.
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the system manager's settings as it merges them
+      ansible.builtin.command: systemd-analyze cat-config systemd/system.conf
+      register: manager
+      changed_when: false
+
+    - name: The watchdog is kept
+      ansible.builtin.assert:
+        that: manager.stdout is search('(?m)^RuntimeWatchdogSec=5min$')
+
+    - name: Look for what is the host's kernel's
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/etc/sysctl.d/zz-deepops-crash_restart.conf, /etc/systemd/system/crash-restart-watchdog.service]
+      register: kernel_files
+
+    - name: Neither a kernel setting nor a driver is the container's to set
+      ansible.builtin.assert:
+        that: kernel_files.results | selectattr('stat.exists') | list | length == 0

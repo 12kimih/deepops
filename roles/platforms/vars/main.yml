@@ -47,6 +47,7 @@ deepops_platforms:
       - cluster_tools_lib
       - container_storage_gc
       - coredump
+      - crash_restart
       - cuda_host_compiler
       - deepops_chrony
       - deepops_hosts

@@ -217,6 +217,7 @@ class RoleFiles(unittest.TestCase):
             [
                 "apparmor_userns",
                 "coredump",
+                "crash_restart",
                 "docker",
                 "enroot",
                 "ingress_policy",

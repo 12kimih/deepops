@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: crash_restart
+dependencies:
+  - role: platforms
+    vars: {platforms_role: crash_restart}
+  - role: deepops_paths  # deepops_containerized, deepops_image_build, deepops_sysctl_prefix

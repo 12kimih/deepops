@@ -1,0 +1,16 @@
+---
+# crash_restart -- a host whose operating system died starts again by itself. Without it
+# a kernel panic "will loop forever" and a frozen system stays so until someone cycles
+# its power (every host of three clusters stood so, 2026-12-23). A Slurm node has
+# roles/node_recovery beside it, through its BMC from the controller; the controller
+# itself, the login nodes and a standalone server had nothing.
+
+# Seconds after a kernel panic before the kernel reboots (kernel.panic): time for the
+# last lines to reach the console. 0: it halts there for a person. Where kdump holds a
+# crash kernel, that one starts at the panic, saves the dump and reboots.
+crash_restart_panic_seconds: 10
+# How long the system manager may go unheard before the hardware watchdog resets the host
+# (systemd's RuntimeWatchdogSec, a time span; it writes to the watchdog at least twice as
+# often). Long enough that a host slow under load or a short storage stall is never taken
+# for a dead one. "off": no watchdog.
+crash_restart_watchdog: 5min

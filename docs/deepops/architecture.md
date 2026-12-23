@@ -123,6 +123,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── container_storage_gc
 │   ├── container_storage_gc_defaults
 │   ├── coredump
+│   ├── crash_restart
 │   ├── cuda_host_compiler
 │   ├── cuda_toolkit_defaults
 │   ├── deepops_chrony

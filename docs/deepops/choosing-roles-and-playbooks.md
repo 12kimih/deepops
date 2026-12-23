@@ -88,6 +88,8 @@ Different layers; the monitoring stack uses the exporter.
   the locale by `playbooks/generic/locale.yml`; `playbooks/generic/default-target.yml`
   sets the boot target (`default_target`, multi-user.target). All three run in both
   cluster deploys.
+- `crash_restart` (`playbooks/generic/crash-restart.yml`) -- a host whose kernel panics or
+  whose system freezes starts again by itself ([how](crash-restart.md)); in every deploy.
 
 ## Where each component runs
 

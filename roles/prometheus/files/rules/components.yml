@@ -48,6 +48,9 @@ groups:
         labels: {component: coredump, playbook: playbooks/generic/coredump.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: crash_restart, playbook: playbooks/generic/crash-restart.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: cuda, playbook: playbooks/nvidia-software/nvidia-cuda.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

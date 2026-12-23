@@ -1,0 +1,51 @@
+---
+# A host that starts again after its kernel panicked or its system froze
+# (roles/crash_restart): the kernel's own panic timeout, and systemd's use of a hardware
+# watchdog. Read on 2026-12-23: systemd-system.conf(5) as Rocky Linux 9.7 installs it
+# (252) and the kernel's documentation.
+upstreams:
+  - name: Linux and systemd (restart after a crash)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-10, rocky-9, ubuntu-24.04]
+    roles: [crash_restart]
+    release_notes: https://github.com/systemd/systemd/blob/main/NEWS
+    documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-system.conf.html, title: "systemd-system.conf(5), systemd 252", read: 2026-12-23}
+      - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/kernel.rst, title: Linux v6.8 sysctl/kernel.rst, read: 2026-12-23}
+      - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/driver-api/ipmi.rst, title: "Linux v6.8 The Linux IPMI Driver, Watchdog", read: 2026-12-23}
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v252/src/core/main.c, title: "systemd 252 src/core/main.c, MANAGER_RELOAD", read: 2026-12-23}
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v255/src/shared/module-util.c, title: systemd 255 src/shared/module-util.c, read: 2026-12-23}
+    requirements:
+      - id: panic-timeout
+        text: 'kernel.panic: "if zero, the kernel will loop forever"; "if positive, the kernel will reboot after the corresponding number of seconds".'
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/kernel.rst
+        code: [roles/crash_restart/tasks/main.yml#Reboot after a kernel panic, roles/crash_restart/defaults/main.yml#crash_restart_panic_seconds]
+        verdict: conforms
+      - id: runtime-watchdog
+        text: 'RuntimeWatchdogSec= non-zero: "the watchdog hardware (/dev/watchdog0 ...) will be programmed to automatically reboot the system if it is not contacted within the specified timeout interval. The system manager will ensure to contact it at least once in half the specified timeout interval"; "By default RuntimeWatchdogSec= defaults to 0 (off)"; "no effect if a hardware watchdog is not available".'
+        source: https://www.freedesktop.org/software/systemd/man/252/systemd-system.conf.html
+        code: [roles/crash_restart/tasks/main.yml#Have the system manager keep the watchdog, roles/crash_restart/defaults/main.yml#crash_restart_watchdog]
+        verdict: conforms
+      - id: ipmi-watchdog
+        text: 'ipmi_watchdog "implements the Linux-standard watchdog timer interface"; its action "defaults to reset", and unless start_now is 1 the timer runs only once the device is opened.'
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/driver-api/ipmi.rst
+        code: [roles/crash_restart/tasks/main.yml#Install the unit that loads the BMC's watchdog where there is no other]
+        verdict: conforms
+    assumptions:
+      - id: reload-sets-it
+        kind: other
+        text: "A daemon-reload reads system.conf again and sets the runtime watchdog by it (MANAGER_RELOAD: parse_configuration, set_manager_settings); no re-exec or reboot is needed."
+        source: https://raw.githubusercontent.com/systemd/systemd/v252/src/core/main.c
+        code: [roles/crash_restart/tasks/main.yml#Start keeping it]
+      - id: blacklist
+        kind: other
+        text: systemd-modules-load refuses a module modprobe.d blacklists (KMOD_PROBE_APPLY_BLACKLIST), as Ubuntu does the watchdog drivers; modprobe by the module's own name loads it.
+        source: https://raw.githubusercontent.com/systemd/systemd/v255/src/shared/module-util.c
+        code: [roles/crash_restart/templates/crash-restart-watchdog.service.j2]
+      - id: firmware-locks-it
+        kind: other
+        text: A chipset watchdog may be locked by firmware, its module then loaded without a device.
+        source: "observed: iTCO_wdt unable to reset NO_REBOOT flag, device disabled by hardware/BIOS (an 8-GPU H200 server, kernel 5.14.0-611.55.1, 2026-12-23)"
+        code: [roles/crash_restart/tasks/main.yml#Look for a watchdog and a BMC]
+    commands: []

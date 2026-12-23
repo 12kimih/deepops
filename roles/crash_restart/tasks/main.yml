@@ -1,0 +1,132 @@
+---
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - crash_restart_panic_seconds | int >= 0
+      - crash_restart_panic_seconds | string is match('^[0-9]+$')
+      - crash_restart_watchdog | string is match('^(off|[0-9]+(s|min|h))$')
+    fail_msg: >-
+      crash_restart_panic_seconds is a number of seconds, 0 for no restart (not
+      {{ crash_restart_panic_seconds }}); crash_restart_watchdog a systemd time span with its
+      unit, as 5min, or "off" (quoted: a bare off is false in YAML; not
+      {{ crash_restart_watchdog }}).
+    quiet: true
+  tags: [crash_restart]
+
+- name: Reboot after a kernel panic
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl
+    apply:
+      tags: [crash_restart]
+  vars:
+    host_baseline_sysctls:
+      kernel.panic: "{{ crash_restart_panic_seconds }}"
+    host_baseline_sysctl_file: "{{ crash_restart_sysctl_file }}"
+  tags: [crash_restart]
+
+# The chipset's watchdog is there on most servers (iTCO_wdt, loaded by its hardware's
+# name); firmware may lock it ("unable to reset NO_REBOOT flag, device disabled by
+# hardware/BIOS"), and Ubuntu's blacklist keeps every watchdog driver from loading so. A BMC
+# has one of its own, which ipmi_watchdog drives: a unit of ours loads it by name at each
+# boot, since systemd-modules-load refuses a blacklisted module and modprobe by name does
+# not (modprobe.d(5): a blacklist is of the aliases). Never in an image or a container:
+# the devices there are the build server's or the host's.
+- name: Find a watchdog where the host has one
+  when:
+    - crash_restart_watchdog != 'off'
+    - not deepops_containerized | bool
+    - not deepops_image_build | bool
+  tags: [crash_restart]
+  block:
+    - name: Look for a watchdog and a BMC
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/dev/watchdog0, /dev/ipmi0]
+      register: crash_restart_devices
+
+    - name: Install the unit that loads the BMC's watchdog where there is no other
+      ansible.builtin.template:
+        src: crash-restart-watchdog.service.j2
+        dest: "{{ crash_restart_unit_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - not crash_restart_devices.results[0].stat.exists
+        - crash_restart_devices.results[1].stat.exists
+
+    - name: Load it now and at every boot
+      systemd_unit:
+        name: crash-restart-watchdog.service
+        enabled: true
+        state: started
+        daemon_reload: true
+      when:
+        - not crash_restart_devices.results[0].stat.exists
+        - crash_restart_devices.results[1].stat.exists
+
+- name: Create the system manager's drop-in directory
+  ansible.builtin.file:
+    path: "{{ crash_restart_manager_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [crash_restart]
+
+- name: Have the system manager keep the watchdog
+  ansible.builtin.copy:
+    dest: "{{ crash_restart_manager_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by roles/crash_restart (systemd-system.conf(5)).
+      [Manager]
+      RuntimeWatchdogSec={{ crash_restart_watchdog }}
+  register: crash_restart_manager
+  tags: [crash_restart]
+
+# A reload reads system.conf again and sets the watchdog by it (systemd 252 to 257,
+# src/core/main.c, MANAGER_RELOAD: parse_configuration, set_manager_settings).
+- name: Start keeping it
+  systemd_unit:
+    daemon_reload: true
+  when:
+    - crash_restart_manager is changed
+    - not deepops_containerized | bool
+    - not deepops_image_build | bool
+  tags: [crash_restart]
+
+- name: Look for the watchdog the system manager keeps
+  ansible.builtin.stat:
+    path: /dev/watchdog0
+  register: crash_restart_watchdog_now
+  when:
+    - crash_restart_watchdog != 'off'
+    - not deepops_containerized | bool
+    - not deepops_image_build | bool
+  tags: [crash_restart]
+
+- name: Say the host has no watchdog
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} has no hardware watchdog (no /dev/watchdog0): a frozen system
+      stays so until its power is cycled. Firmware may have it switched off.
+  when:
+    - crash_restart_watchdog_now is not skipped
+    - not crash_restart_watchdog_now.stat.exists
+    - not ansible_check_mode
+  tags: [crash_restart]
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: crash_restart
+    component_record_items: "{{ crash_restart_items }}"
+  tags: [always]

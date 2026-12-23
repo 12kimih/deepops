@@ -1,0 +1,14 @@
+---
+# A host whose kernel panics or whose system freezes starts again by itself
+# (roles/crash_restart, docs/deepops/crash-restart.md). Takes effect at once, no reboot.
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  roles:
+    - crash_restart
+  tags:
+    - crash_restart
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

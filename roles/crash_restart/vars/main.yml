@@ -1,0 +1,9 @@
+---
+crash_restart_sysctl_file: "{{ deepops_sysctl_prefix }}crash_restart.conf"
+crash_restart_manager_file: /etc/systemd/system.conf.d/50-deepops-crash-restart.conf
+# The unit that loads the BMC's watchdog, where the host needs it.
+crash_restart_unit_file: /etc/systemd/system/crash-restart-watchdog.service
+crash_restart_items:
+  - "file:{{ crash_restart_sysctl_file }}"
+  - "file:{{ crash_restart_manager_file }}"
+  - "file:{{ crash_restart_unit_file }}"

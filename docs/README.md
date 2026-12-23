@@ -40,6 +40,7 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [Home links](deepops/home-links.md) | People's caches and installs on a server's data disk, as links |
 | [Boot failures](deepops/boot-failures.md) | What keeps a node from starting |
 | [Remote management](deepops/bmc.md) | BMC, IPMI, power and console |
+| [Restart after a crash](deepops/crash-restart.md) | What brings a host back after a power cut, a panic or a freeze |
 | [RAID controllers](deepops/raid.md) | Their health and cache policy |
 
 ## People and access
