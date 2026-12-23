@@ -1612,7 +1612,7 @@ Evidence: Last run.
 
 {host} will not hold {setting} at full performance (severity `warning`, after `30m`)
 
-`power-policy check /etc/power-policy.json` on {host} lists what each holds. A gpu/ setting: gpu/persistence is nvidia-persistenced's (`systemctl status nvidia-persistenced`), the others are what nvidia-smi refused (`journalctl -u power-policy` says which call). A sysfs setting the kernel refuses is the firmware's (ASPM, a BIOS power profile): set its performance profile in the BIOS or BMC.
+`power-policy check /etc/power-policy.json` on {host} lists what each holds. A gpu/ setting: gpu/persistence is nvidia-persistenced's (`systemctl status nvidia-persistenced`), the others are what nvidia-smi refused (`journalctl -u power-policy` says which call). A sysfs setting the kernel refuses is the firmware's (a BIOS power profile): set its performance profile in the BIOS or BMC. pcie/aspm is refused only by a kernel locked down (Secure Boot): set PCIe ASPM Support off in the BIOS.
 
 Evidence: Refused on the host, Found off in the last run, Host up for.
 
@@ -1686,7 +1686,7 @@ Why: A full log keeps its old entries and drops the new: the next fault leaves n
 
 Chassis intrusion reported by the BMC of {host} (severity `warning`, after `5m`)
 
-The cover was opened, or an old intrusion event was never cleared. Check the node, then clear the event in the BMC.
+The cover was opened. The sensor holds that after the cover is back, by design: check the cover, then reset the sensor in the BMC (Supermicro: `ipmitool raw 0x30 0x03` on the host). One that stays on after a reset reads an open switch: the cover does not press it, or its header has neither switch nor jumper.
 
 Evidence: Event log entries, Host up for.
 

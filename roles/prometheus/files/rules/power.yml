@@ -105,7 +105,11 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Chassis intrusion reported by the BMC of {{ $labels.host }}"
-          description: "The cover was opened, or an old intrusion event was never cleared. Check the node, then clear the event in the BMC."
+          description: >-
+            The cover was opened. The sensor holds that after the cover is back, by design:
+            check the cover, then reset the sensor in the BMC (Supermicro: `ipmitool raw
+            0x30 0x03` on the host). One that stays on after a reset reads an open switch:
+            the cover does not press it, or its header has neither switch nor jumper.
           # evidence: rows('Event log entries', 'ipmi_sel_logs_count{host=%q}', '{value}', by='host');
           #   booted()
           evidence: "Event log entries: {{ with printf `ipmi_sel_logs_count{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

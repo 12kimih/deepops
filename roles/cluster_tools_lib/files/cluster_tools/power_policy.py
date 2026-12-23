@@ -20,9 +20,9 @@ is seen once the GPU works.
 Every PCIe link (pcie/aspm) is read where it is decided, its Link Control register in
 the device's configuration space: ASPM (L0s, L1) enabled there is off. Where the kernel
 controls ASPM (the link's sysfs *_aspm and *_pcipm files exist) apply turns it off
-there; where the firmware keeps that control (ACPI gives the kernel none: the files are
-absent and the kernel's policy file refuses writes, ARA 285) it is refused, for the BIOS
-power settings to change. A choice file that lists every
+there; where ACPI keeps that control from the kernel (the files are absent and the
+kernel's policy file refuses writes, ARA 285) in the register itself, as setpci does: no
+visit to the BIOS. A choice file that lists every
 option with the chosen one in brackets ("[default] performance") holds the bracketed
 one. Run at boot before slurmd and again on a timer, apply puts back what anything else
 changed (a job, a package, a firmware event), and says so.
@@ -41,6 +41,7 @@ sys_root), value}]; optional gpu: {nvidia_smi (the command), power_cap_file}, no
 settings without it. Python 3.9 or newer, standard library only.
 """
 
+import errno
 import glob
 import os
 import re
@@ -258,54 +259,74 @@ LINK_CONTROL = 0x10  # its Link Control register's offset
 ASPM_BITS = 0x3  # Link Control bits 1:0, ASPM L0s and L1 enabled
 
 
-def link_control(config_bytes):
-    """The Link Control register of a device's configuration space, or None (no PCI
-    Express capability, or only the first 64 bytes readable, as for a non-root user)."""
+def link_control_at(config_bytes):
+    """Where a device's Link Control register is in its configuration space, or None (no
+    PCI Express capability, or only the first 64 bytes readable, as for a non-root user)."""
     if len(config_bytes) < 0x40 or not config_bytes[0x06] & 0x10:  # no capability list
         return None
     pointer, seen = config_bytes[0x34] & 0xFC, set()
     while pointer and pointer not in seen and pointer + LINK_CONTROL + 2 <= len(config_bytes):
         seen.add(pointer)
         if config_bytes[pointer] == PCI_EXPRESS:
-            return int.from_bytes(config_bytes[pointer + LINK_CONTROL : pointer + LINK_CONTROL + 2], "little")
+            return pointer + LINK_CONTROL
         pointer = config_bytes[pointer + 1] & 0xFC
     return None
 
 
+def link_control(device):
+    """(offset, value) of DEVICE's (its sysfs directory) Link Control register, or None."""
+    try:
+        with open(os.path.join(device, "config"), "rb") as f:
+            space = f.read()
+    except OSError:
+        return None
+    at = link_control_at(space)
+    return None if at is None else (at, int.from_bytes(space[at : at + 2], "little"))
+
+
+def aspm_off(device):
+    """ASPM off on DEVICE's end of its link; OSError when it does not hold. Through the
+    kernel where it controls ASPM (the link's knobs); where ACPI kept that control from it
+    (FADT: it must not turn ASPM on, and has no knob to turn it off), in the register
+    itself, as setpci does: the bits the firmware left on are cleared, the rest kept."""
+    knobs = sorted(
+        glob.glob(os.path.join(device, "link/*_aspm")) + glob.glob(os.path.join(device, "link/*_pcipm"))
+    )
+    for knob in knobs:
+        with open(knob, "w") as f:
+            f.write("0")
+    if knobs:
+        return
+    at, control = link_control(device)
+    with open(os.path.join(device, "config"), "r+b", buffering=0) as f:
+        f.seek(at)
+        f.write((control & ~ASPM_BITS).to_bytes(2, "little"))
+    if link_control(device)[1] & ASPM_BITS:
+        raise OSError(errno.EIO, "the device keeps it")
+
+
 def run_links(sys_root, fix, out=sys.stdout):
-    """The PCIe row of a run: ("pcie/aspm", links, off, refused)."""
+    """The PCIe row of a run: ("pcie/aspm", links, off, refused). The far end of a link is
+    set before the port above it: L1 goes off downstream first (drivers/pci/pcie/aspm.c)."""
     links = off = refused = 0
-    for device in sorted(glob.glob(os.path.join(sys_root, "bus/pci/devices/*"))):
-        try:
-            with open(os.path.join(device, "config"), "rb") as f:
-                control = link_control(f.read())
-        except OSError:
-            control = None
-        if control is None:
+    devices = glob.glob(os.path.join(sys_root, "bus/pci/devices/*"))
+    for device in sorted(devices, key=lambda d: (-os.path.realpath(d).count("/"), d)):
+        register = link_control(device)
+        if register is None:
             continue
         links += 1
-        if not control & ASPM_BITS:
+        if not register[1] & ASPM_BITS:
             continue
         off += 1
         name = os.path.basename(device)
-        knobs = sorted(
-            glob.glob(os.path.join(device, "link/*_aspm")) + glob.glob(os.path.join(device, "link/*_pcipm"))
-        )
         if not fix:
             print(f"PCIe {name} pcie/aspm: enabled, wants disabled", file=out)
             continue
-        if not knobs:
-            print(f"power-policy: PCIe {name} pcie/aspm: enabled, the firmware keeps ASPM (BIOS power settings)",
-                  file=sys.stderr)  # fmt: skip
-            refused += 1
-            continue
         try:
-            for knob in knobs:
-                with open(knob, "w") as f:
-                    f.write("0")
+            aspm_off(device)
             print(f"PCIe {name} pcie/aspm: enabled -> disabled", file=out)
-        except OSError as e:
-            print(f"power-policy: PCIe {name} pcie/aspm: the kernel refuses ({e.strerror})", file=sys.stderr)
+        except OSError as e:  # a kernel locked down (Secure Boot) refuses the register
+            print(f"power-policy: PCIe {name} pcie/aspm: refused ({e.strerror})", file=sys.stderr)
             refused += 1
     return [("pcie/aspm", links, off, refused)]
 

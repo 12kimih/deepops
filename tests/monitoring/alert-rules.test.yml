@@ -251,7 +251,7 @@ tests:
               evidence: "Event log entries: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Chassis intrusion reported by the BMC of n1"
-              description: "The cover was opened, or an old intrusion event was never cleared. Check the node, then clear the event in the BMC."
+              description: "The cover was opened. The sensor holds that after the cover is back, by design: check the cover, then reset the sensor in the BMC (Supermicro: `ipmitool raw 0x30 0x03` on the host). One that stays on after a reset reads an open switch: the cover does not press it, or its header has neither switch nor jumper."
 
   - name: a GPU disappearing keeps alerting, also when a host's GPUs all vanish, not when its exporter is down
     interval: 1m
@@ -2798,7 +2798,9 @@ tests:
                 setting: gpu/persistence is nvidia-persistenced's (`systemctl status
                 nvidia-persistenced`), the others are what nvidia-smi refused (`journalctl -u
                 power-policy` says which call). A sysfs setting the kernel refuses is the firmware's
-                (ASPM, a BIOS power profile): set its performance profile in the BIOS or BMC.
+                (a BIOS power profile): set its performance profile in the BIOS or BMC. pcie/aspm is
+                refused only by a kernel locked down (Secure Boot): set PCIe ASPM Support off in the
+                BIOS.
       - eval_time: 55m
         alertname: PowerPolicyKeepsBeingReset
         exp_alerts: []

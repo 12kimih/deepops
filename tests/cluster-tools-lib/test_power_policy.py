@@ -154,23 +154,52 @@ class Links(unittest.TestCase):
         return d
 
     def test_the_register_is_found_through_the_capability_list(self):
-        self.assertEqual(policy.link_control(config_space(0x2)) & policy.ASPM_BITS, 0x2)
-        self.assertIsNone(policy.link_control(config_space(0x2)[:64]), "first 64 bytes only: unknown")
-        self.assertIsNone(policy.link_control(bytes(256)), "no capability list")
+        self.assertEqual(policy.link_control_at(config_space(0x2)), 0x50)
+        self.assertIsNone(policy.link_control_at(config_space(0x2)[:64]), "first 64 bytes only: unknown")
+        self.assertIsNone(policy.link_control_at(bytes(256)), "no capability list")
 
-    def test_kernel_controlled_links_are_set_off_and_firmware_ones_refused(self):
+    def test_a_link_goes_off_through_the_kernel_or_in_its_register(self):
         kernel = self.device("0000:01:00.0", 0x2, knobs=("l1_aspm", "l0s_aspm", "l1_1_pcipm"))
-        self.device("0000:02:00.0", 0x3)  # the firmware keeps ASPM: no knobs
+        firmware = self.device("0000:02:00.0", 0x43)  # ACPI keeps ASPM from the kernel: no knobs
         self.device("0000:03:00.0", 0x0)
         self.device("0000:04:00.0", 0x3, short=True)  # unreadable: not counted
         out = io.StringIO()
-        with mock.patch("sys.stderr", io.StringIO()) as err:
-            rows = policy.run_links(str(self.sys), fix=True, out=out)
-        self.assertEqual(rows, [("pcie/aspm", 3, 2, 1)])
+        self.assertEqual(policy.run_links(str(self.sys), fix=True, out=out), [("pcie/aspm", 3, 2, 0)])
         self.assertEqual({k.name: k.read_text() for k in (kernel / "link").iterdir()},
                          {"l1_aspm": "0", "l0s_aspm": "0", "l1_1_pcipm": "0"})  # fmt: skip
-        self.assertIn("0000:01:00.0 pcie/aspm: enabled -> disabled", out.getvalue())
-        self.assertIn("0000:02:00.0 pcie/aspm: enabled, the firmware keeps ASPM", err.getvalue())
+        self.assertEqual((kernel / "config").read_bytes(), config_space(0x2), "the kernel's to write")
+        self.assertEqual((firmware / "config").read_bytes(), config_space(0x40), "the other bits stay")
+        for name in ("0000:01:00.0", "0000:02:00.0"):
+            self.assertIn(f"{name} pcie/aspm: enabled -> disabled", out.getvalue())
+
+    def test_the_far_end_goes_off_before_its_port(self):
+        port = self.sys / "devices/pci0000:00/0000:00:1d.0"
+        end = port / "0000:04:00.0"
+        end.mkdir(parents=True)
+        (self.sys / "bus/pci/devices").mkdir(parents=True)
+        for d in (port, end):
+            (d / "config").write_bytes(config_space(0x2))
+            (self.sys / "bus/pci/devices" / d.name).symlink_to(d)
+        out = io.StringIO()
+        policy.run_links(str(self.sys), fix=True, out=out)
+        self.assertEqual([line.split()[1] for line in out.getvalue().splitlines()], [end.name, port.name])
+
+    def test_a_register_the_kernel_locks_is_refused(self):
+        d = self.device("0000:01:00.0", 0x3)
+        (d / "config").chmod(0o444)
+        locked = PermissionError(1, "Operation not permitted")
+        real_open = open
+
+        def refuse(path, mode="r", *args, **kw):
+            if mode == "r+b":
+                raise locked
+            return real_open(path, mode, *args, **kw)
+
+        with mock.patch("builtins.open", refuse), mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(
+                policy.run_links(str(self.sys), fix=True, out=io.StringIO()), [("pcie/aspm", 1, 1, 1)]
+            )
+        self.assertIn("refused (Operation not permitted)", err.getvalue())
 
     def test_check_lists_enabled_links_and_sets_nothing(self):
         d = self.device("0000:01:00.0", 0x2, knobs=("l1_aspm",))
