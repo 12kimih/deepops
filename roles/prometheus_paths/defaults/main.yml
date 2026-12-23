@@ -18,6 +18,9 @@ prometheus_url: "{{ prometheus_url_format | format(prometheus_host) if prometheu
 # The URL of the Prometheus on a host: prometheus_url_format | format(host).
 prometheus_url_format: "http://%s:{{ prometheus_port }}"
 alertmanager_port: 9093
+# The Alertmanagers of a cluster whose hosts each run one (more than one alertmanager_hosts)
+# speak to each other here, over mutual TLS (roles/alertmanager).
+alertmanager_cluster_port: 9094
 # Thanos (roles/thanos), with monitoring_scope host: a sidecar serves each host's
 # Prometheus to the cluster's other hosts on the gRPC port (mutual TLS), the other ports
 # answer on loopback alone; a Query on each host reads every host's sidecar for its
@@ -30,8 +33,18 @@ thanos_query_http_port: 10904
 thanos_query_url_format: "http://%s:{{ thanos_query_http_port }}"
 # Every host the thanos component is on, in inventory order: the sidecars each Query reads.
 thanos_hosts: "{{ deepops_component_registry | component_hosts(groups, 'thanos', deepops_component_removals, clusters=slurm_clusters) }}"
+# Every host the alertmanager component is on, in inventory order. More than one are one
+# Alertmanager cluster (its High Availability document): each Prometheus sends its alerts
+# to all of them, and they share what was sent and silenced, so an alert is said once
+# whichever host says it. Their API then answers the cluster's hosts, over TLS from the
+# cluster's own CA (roles/internal_ca); a lone one answers on loopback alone.
+alertmanager_hosts: "{{ deepops_component_registry | component_hosts(groups, 'alertmanager', deepops_component_removals, clusters=slurm_clusters) }}"
+alertmanager_clustered: "{{ alertmanager_hosts | length > 1 }}"
+# Where each is reached, in the same order: its address on the cluster's networks.
+alertmanager_addresses: "{{ hostvars | cluster_addresses(alertmanager_hosts, cluster_networks) }}"
+alertmanager_ca_name: alertmanager
 # The URL of the Alertmanager on a host: alertmanager_url_format | format(host).
-alertmanager_url_format: "http://%s:{{ alertmanager_port }}"
+alertmanager_url_format: "{{ 'https' if alertmanager_clustered else 'http' }}://%s:{{ alertmanager_port }}"
 # Basic authentication (the exporter toolkit's --web.config.file) on the monitoring
 # endpoints whose callers act: Alertmanager's API, through which anyone reaching it can
 # make, expire and inhibit alerts and silences (Prometheus's security page: "They can

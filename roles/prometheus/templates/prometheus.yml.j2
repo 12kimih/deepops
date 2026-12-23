@@ -23,8 +23,16 @@ alerting:
     - action: labeldrop
       regex: prometheus
   alertmanagers:
+    # Every Alertmanager of the cluster, never one for the others ("Do not load balance
+    # traffic between Prometheus and its Alertmanagers"): each must hold every alert to say
+    # it in the first one's place.
     - static_configs:
-        - targets: ['localhost:{{ alertmanager_port }}']
+        - targets: {{ _prometheus_alertmanagers | to_json }}
+{% if alertmanager_clustered %}
+      scheme: https
+      tls_config:
+        ca_file: /etc/prometheus/{{ _prometheus_alertmanager_ca }}
+{% endif %}
 {% if alertmanager_web_password %}
       basic_auth:
         username: {{ monitoring_web_user }}
@@ -49,6 +57,11 @@ scrape_configs:
         labels: {host: '{{ inventory_hostname }}', module: thanos-query}
 {% endif %}
   - job_name: alertmanager
+{% if alertmanager_clustered %}
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus/{{ _prometheus_alertmanager_ca }}
+{% endif %}
 {% if alertmanager_web_password %}
     basic_auth:
       username: {{ monitoring_web_user }}

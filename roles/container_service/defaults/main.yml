@@ -48,6 +48,7 @@
 #                (tasks/port.yml)
 #   health_timeout   seconds it may take (a large Prometheus TSDB replays its WAL first)
 #   health_auth  {user, password} for a health_url behind basic authentication; {} none
+#   health_ca    the file of the CA a health_url over TLS is checked with; "" the system's
 #   exec_condition   commands, each a list of words, that must succeed for the unit to
 #                start; one that fails skips it, not a failure (systemd's ExecCondition=):
 #                a container for hardware the host lacks (deepops_nvidia_gpu_condition)
@@ -74,5 +75,6 @@ container_service_keys:
   health_url: ""
   health_timeout: 120
   health_auth: {}
+  health_ca: ""
   exec_condition: []
   backup: {}

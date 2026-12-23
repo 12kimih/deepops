@@ -2,6 +2,7 @@
 Prometheus, Alertmanager and the exporters.
 
     {"prometheus": password} | exporter_web_config   -> the file's YAML text
+    {} | exporter_web_config(tls={"cert_file": .., "key_file": ..})   ... served over TLS
 
 "Passwords are hashed with bcrypt" (the toolkit's web-configuration.md). Each hash's
 salt is drawn from the password and the user name (HMAC-SHA256), so the same password
@@ -38,9 +39,14 @@ def bcrypt_hash(password, user):
     return bcrypt.hashpw(secret, _salt(user, password)).decode()
 
 
-def exporter_web_config(users):
+def exporter_web_config(users, tls=None):
     # Plain strings: Ansible hands its own string types, which YAML cannot represent.
-    return yaml.safe_dump({"basic_auth_users": {str(u): bcrypt_hash(p, u) for u, p in sorted(users.items())}})
+    out = {}
+    if users:
+        out["basic_auth_users"] = {str(u): bcrypt_hash(p, u) for u, p in sorted(users.items())}
+    if tls:
+        out["tls_server_config"] = {str(k): str(v) for k, v in tls.items()}
+    return yaml.safe_dump(out)
 
 
 class FilterModule:

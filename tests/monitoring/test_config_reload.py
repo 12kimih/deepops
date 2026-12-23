@@ -51,7 +51,11 @@ class Roles(unittest.TestCase):
                 reload = self.check(role, path)
                 prefix = role.lower()
                 paths = role_defaults("prometheus_paths")
-                formats = {f"{prefix}_url_format": render(paths[f"{prefix}_url_format"], {port: 9})}
+                formats = {
+                    f"{prefix}_url_format": render(
+                        paths[f"{prefix}_url_format"], {port: 9, "alertmanager_clustered": False}
+                    )
+                }
                 self.assertEqual(render(reload["url"], formats), "http://localhost:9/metrics")
                 self.assertEqual(reload["prefix"], prefix)
                 self.assertEqual(reload["before"], f"{{{{ {prefix}_reload_asked }}}}")

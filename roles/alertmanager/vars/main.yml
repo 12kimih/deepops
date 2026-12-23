@@ -20,6 +20,13 @@ alertmanager_items:
   - "file:/etc/systemd/system/{{ alertmanager_svc_name }}"
   - "file:{{ alertmanager_config_dir }}/alertmanager.yml"
   - "file:{{ alertmanager_config_dir }}/web.yml"
+  - "file:{{ _alertmanager_cluster_tls_config }}"
+  - "file:{{ _alertmanager_tls_files.cert }}"
+  - "file:{{ _alertmanager_tls_files.key }}"
+  - "file:{{ _alertmanager_tls_files.ca }}"
+  - "dir:{{ _alertmanager_tls_dir }}"
+  - "file:{{ tls_expiry_dir }}/{{ alertmanager_ca_name }}.json"
+  - "file:{{ tls_expiry_dir }}/{{ alertmanager_ca_name }}_ca.json"
   - "file:{{ _alertmanager_auth_file }}"
   - "file:{{ alertmanager_config_dir }}/templates/slack.tmpl"
   - "file:{{ alertmanager_config_dir }}/templates/site.tmpl"
@@ -40,6 +47,42 @@ alertmanager_deadline_repeat_hours: 1440
 # reaches it. A few hundred entries of some hundred bytes, and the silences that
 # expired within it.
 alertmanager_data_retention_hours: "{{ 2 * ([slack_alert_repeat_hours | int, alertmanager_deadline_repeat_hours | int] | max) }}"
+# One of several Alertmanagers (alertmanager_clustered): its certificate, by the address the
+# others and each Prometheus reach it at and by localhost for its own host's callers. The
+# configuration directory is mounted at the same path in the container.
+_alertmanager_tls_dir: "{{ alertmanager_config_dir }}/tls"
+_alertmanager_tls_files:
+  cert: "{{ _alertmanager_tls_dir }}/server.crt"
+  key: "{{ _alertmanager_tls_dir }}/server.key"
+  ca: "{{ _alertmanager_tls_dir }}/ca.crt"
+_alertmanager_tls_server: {cert_file: "{{ _alertmanager_tls_files.cert }}", key_file: "{{ _alertmanager_tls_files.key }}"}
+# The API's own configuration (--web.config.file): its password, and TLS for one of several.
+_alertmanager_web_config: >-
+  {{ ({monitoring_web_user: alertmanager_web_password} if alertmanager_web_password | length > 0 else {})
+     | exporter_web_config(tls=_alertmanager_tls_server if alertmanager_clustered else {}) }}
+_alertmanager_cluster_tls_config: "{{ alertmanager_config_dir }}/cluster-tls.yml"
+# The gossip's: each proves itself to the other both ways (Alertmanager's HTTPS and authentication document, Gossip Traffic).
+_alertmanager_cluster_tls:
+  tls_server_config: >-
+    {{ _alertmanager_tls_server | combine({'client_ca_file': _alertmanager_tls_files.ca,
+                                           'client_auth_type': 'RequireAndVerifyClientCert'}) }}
+  tls_client_config: "{{ _alertmanager_tls_server | combine({'ca_file': _alertmanager_tls_files.ca}) }}"
+# What the API's callers on this host check it with ("" for a lone one, which has no TLS).
+_alertmanager_ca: "{{ _alertmanager_tls_files.ca if alertmanager_clustered else '' }}"
+_alertmanager_peers: "{{ alertmanager_hosts | difference([inventory_hostname]) | map('extract', alertmanager_addresses) | select | list }}"
+# The peers named by their hosts, whose order is the order they send in: the first one
+# that can. All peers are given, those that are off too: they join as they come back
+# (cluster.reconnect-interval), and one gone for longer than cluster.reconnect-timeout
+# (6h) joins by its own list when it starts.
+_alertmanager_cluster_args: >-
+  {{ ['--cluster.listen-address=0.0.0.0:' ~ alertmanager_cluster_port,
+      '--cluster.advertise-address=' ~ alertmanager_addresses[inventory_hostname] ~ ':' ~ alertmanager_cluster_port,
+      '--cluster.peer-name=' ~ ('%02d' | format(alertmanager_hosts.index(inventory_hostname))) ~ '-' ~ inventory_hostname,
+      '--cluster.label=' ~ cluster_info.name,
+      '--cluster.tls-config=' ~ _alertmanager_cluster_tls_config]
+     + _alertmanager_peers | map('regex_replace', '^', '--cluster.peer=')
+       | map('regex_replace', '$', ':' ~ alertmanager_cluster_port) | list
+     if alertmanager_clustered else ['--cluster.listen-address='] }}
 # Validates a candidate of the configuration or of a template, as Alertmanager will read
 # it: amtool check-config over a copy of the configuration directory with the candidate
 # in its destination's place, so the templates the configuration names are parsed too
@@ -70,6 +113,8 @@ _alert_acknowledged_cfg:
   textfile: "{{ _alert_acknowledged_textfile }}"
   # "" while the API asks for no password.
   auth_file: "{{ _alertmanager_auth_file if alertmanager_web_password | length > 0 else '' }}"
+  # "" while the API is not over TLS.
+  ca_file: "{{ _alertmanager_ca }}"
 # The API's credential (alertmanager_web_password, roles/prometheus_paths) for deepops'
 # own calls on this host: the role's checks, and cluster_tools.alert_acknowledged through
 # a file only root reads (its configuration is world-readable).
@@ -89,10 +134,12 @@ _alert_notices_cfg:
 
 # The heartbeat check made through the Healthchecks API (tasks/present.yml): only where
 # no ping URL is given and a key is; the check as the deploy sets it, and as found.
+_alertmanager_heartbeat_slug_of_cluster: "{{ cluster_info.name | lower | regex_replace('[^a-z0-9_-]+', '-') }}-alertmanager"
+_alertmanager_heartbeat_slug_of_host: "{{ (cluster_info.name ~ '-' ~ inventory_hostname) | lower | regex_replace('[^a-z0-9_-]+', '-') }}"
 _alertmanager_heartbeat_by_api: "{{ alertmanager_heartbeat_url | length == 0 and alertmanager_heartbeat_api_key | length > 0 }}"
 _alertmanager_heartbeat_check:
   slug: "{{ alertmanager_heartbeat_slug }}"
-  name: "{{ cluster_info.name }} {{ inventory_hostname }} Alertmanager"
+  name: "{{ [cluster_info.name] + ([] if alertmanager_clustered else [inventory_hostname]) | join(' ') }} Alertmanager"
   tags: deepops alertmanager
   desc: >-
     Alertmanager's Watchdog: pinged about once a minute while alerts reach Slack. Its

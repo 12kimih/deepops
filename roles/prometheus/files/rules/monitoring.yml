@@ -27,7 +27,8 @@ groups:
           #   rows('Groups failing', 'increase(prometheus_rule_evaluation_failures_total[10m]) > 0', '{rule_group} {value:count}')
           evidence: "Failures in 10m: {{ printf \"%.0f\" $value }}. Groups failing: {{ with query `increase(prometheus_rule_evaluation_failures_total[10m]) > 0` }}{{ range $i, $s := sortByLabel \"rule_group\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule_group }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       - alert: PrometheusNotificationsFailing
-        expr: rate(prometheus_notifications_errors_total[5m]) > 0
+        # The one it reaches best of several: while one takes the alerts, they are said.
+        expr: min without (alertmanager) (rate(prometheus_notifications_errors_total[5m])) > 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: critical}
@@ -69,6 +70,29 @@ groups:
           # evidence: rows('Connected', 'thanos_store_nodes_grpc_connections{host=%q, store_type="sidecar"}', '{external_labels}', by='host');
           #   units('docker[.]thanos-(sidecar|query)')
           evidence: "Connected: {{ with printf `thanos_store_nodes_grpc_connections{host=%q, store_type=\"sidecar\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"external_labels\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.external_labels }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]thanos-(sidecar|query))[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # The Alertmanagers of a cluster whose hosts each run one share what was said
+      # (roles/alertmanager): one that sees fewer than its Prometheus sends to, less the
+      # hosts that are off (PeerDown's), says its alerts a second time.
+      - alert: AlertmanagerClusterIncomplete
+        expr: >-
+          max by (host) (prometheus_notifications_alertmanagers_discovered)
+          - on (host) max by (host) (alertmanager_cluster_members)
+          - on (host) (count by (host) (deepops:peer_down)
+                       or on (host) max by (host) (0 * alertmanager_cluster_members))
+          > 0
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} Alertmanagers missing from the cluster on {{ $labels.host }}"
+          description: >-
+            The Alertmanager on {{ $labels.host }} does not hear from every other one, so an
+            alert may be posted once by each side. Its log names the peer and the error
+            (`journalctl -u docker.alertmanager.service`): the peer's gossip port
+            (alertmanager_cluster_port) unreachable, or a certificate of another CA.
+          # evidence: rows('Members seen', 'alertmanager_cluster_members{host=%q}', '{value}', by='host');
+          #   units('docker[.]alertmanager')
+          evidence: "Members seen: {{ with printf `alertmanager_cluster_members{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]alertmanager)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: AlertmanagerNotificationsFailing
         expr: rate(alertmanager_notifications_failed_total[5m]) > 0
         for: 10m

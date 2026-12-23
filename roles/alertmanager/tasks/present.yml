@@ -110,6 +110,7 @@
     timeout: 30
   register: _alertmanager_heartbeat_made
   changed_when: true
+  throttle: 1  # the hosts of a cluster set one check
   no_log: true
   when:
     - _alertmanager_heartbeat_by_api
@@ -117,6 +118,33 @@
       not _alertmanager_heartbeat_old
       or _alertmanager_heartbeat_old | dict2items | selectattr('key', 'in', _alertmanager_heartbeat_check) | items2dict != _alertmanager_heartbeat_check
       or (_alertmanager_heartbeat_integrations and _alertmanager_heartbeat_told != _alertmanager_heartbeat_integrations)
+
+# A host's own check from before its Alertmanager joined the cluster's: nothing pings it any
+# more, so it would ring for good.
+- name: Look for the check of this host alone
+  ansible.builtin.uri:
+    url: "{{ alertmanager_heartbeat_api }}/checks/?slug={{ _alertmanager_heartbeat_slug_of_host | urlencode }}"
+    headers: {X-Api-Key: "{{ alertmanager_heartbeat_api_key }}"}
+    timeout: 30
+  register: _alertmanager_heartbeat_single
+  check_mode: false  # a read
+  no_log: true
+  when: _alertmanager_heartbeat_by_api and alertmanager_clustered
+
+- name: Remove the check of this host alone
+  ansible.builtin.uri:
+    url: "{{ alertmanager_heartbeat_api }}/checks/{{ item.uuid }}"
+    method: DELETE
+    headers: {X-Api-Key: "{{ alertmanager_heartbeat_api_key }}"}
+    timeout: 30
+  loop: >-
+    {{ (_alertmanager_heartbeat_single.json | default({})).checks | default([])
+       | selectattr('tags', 'defined') | selectattr('tags', 'equalto', _alertmanager_heartbeat_check.tags) | list }}
+  loop_control:
+    label: "{{ item.slug }}"
+  changed_when: true
+  no_log: true
+  when: alertmanager_heartbeat_slug != _alertmanager_heartbeat_slug_of_host
 
 - name: Ping the check this deploy made or found
   ansible.builtin.set_fact:
@@ -187,21 +215,24 @@
       alertmanager_web_password_file to "" to leave the API open.
     quiet: true
 
+- name: Take part in the cluster of Alertmanagers
+  ansible.builtin.include_tasks: cluster.yml
+
 - name: Require basic authentication on the API
   ansible.builtin.copy:
-    content: "{{ {monitoring_web_user: alertmanager_web_password} | exporter_web_config }}"
+    content: "{{ _alertmanager_web_config }}"
     dest: "{{ alertmanager_config_dir }}/web.yml"
     owner: root
     group: "65534"
     mode: "0640"
   no_log: true
-  when: alertmanager_web_password | length > 0
+  when: alertmanager_web_password | length > 0 or alertmanager_clustered
 
 - name: Leave the API open
   ansible.builtin.file:
     path: "{{ alertmanager_config_dir }}/web.yml"
     state: absent
-  when: alertmanager_web_password | length == 0
+  when: alertmanager_web_password | length == 0 and not alertmanager_clustered
 
 # For deepops' own callers on this host (cluster_tools.alert_acknowledged, run as root).
 - name: Keep the credential for deepops' own calls
@@ -238,13 +269,15 @@
       args: >-
         {{ ['--config.file=/etc/alertmanager/alertmanager.yml', '--storage.path=/alertmanager',
             '--data.retention=' ~ (alertmanager_data_retention_hours | int) ~ 'h',
-            '--web.listen-address=' ~ alertmanager_listen_address ~ ':' ~ alertmanager_port, '--cluster.listen-address=']
-           + (['--web.config.file=/etc/alertmanager/web.yml'] if alertmanager_web_password | length > 0 else []) }}
+            '--web.listen-address=' ~ alertmanager_listen_address ~ ':' ~ alertmanager_port]
+           + _alertmanager_cluster_args
+           + (['--web.config.file=/etc/alertmanager/web.yml'] if alertmanager_web_password | length > 0 or alertmanager_clustered else []) }}
       state: "{{ alertmanager_service_state }}"
       enabled: "{{ alertmanager_service_enabled }}"
       notify: [Restart alertmanager]
       health_url: "{{ alertmanager_url_format | format('localhost') }}/-/ready"
       health_auth: "{{ _alertmanager_auth }}"
+      health_ca: "{{ _alertmanager_ca }}"
 
 # A reload whose configuration Alertmanager refused leaves the previous one running and
 # says so in its own gauges: the run stops on it.
@@ -312,6 +345,9 @@
   change_command:
     argv: ["{{ _alert_acknowledged_command }}", "{{ _alert_acknowledged_config }}", apply]
   register: alert_acknowledged_apply
+  # Alertmanagers of one cluster share their silences: one host after another, the later
+  # ones find those the first made.
+  throttle: 1
   changed_when: ansible_check_mode or (alert_acknowledged_apply.stdout | length > 0)
   when: alert_acknowledged_plan.stdout | default('') | length > 0
 

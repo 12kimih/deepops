@@ -35,13 +35,15 @@ alertmanager_slack_title_cluster: false
 # deploy says so.
 alertmanager_heartbeat_url: ""
 # Or let the deploy make that check: a Healthchecks project's read-write API key (its
-# Project Settings, API Access), vaulted. Each Alertmanager gets a check of its own, the
+# Project Settings, API Access), vaulted. A lone Alertmanager gets a check of its own, a
+# cluster of them (alertmanager_hosts) one for all, since any of them pings it while one
+# still works, and one down alone is PeerDown's or AlertmanagerClusterIncomplete's: the
 # slug below, set at each deploy to the period and grace below and to the integration
 # below; alertmanager_heartbeat_url, when set, wins. One key may serve every cluster: the
 # slugs differ by the cluster's name.
 alertmanager_heartbeat_api_key: ""
 alertmanager_heartbeat_api: https://healthchecks.io/api/v3  # or a self-hosted Healthchecks'
-alertmanager_heartbeat_slug: "{{ (cluster_info.name ~ '-' ~ inventory_hostname) | lower | regex_replace('[^a-z0-9_-]+', '-') }}"
+alertmanager_heartbeat_slug: "{{ _alertmanager_heartbeat_slug_of_cluster if alertmanager_clustered else _alertmanager_heartbeat_slug_of_host }}"
 # The integration of that project (its name there) that says the check is down: one for
 # each cluster, a Slack one on the cluster's own alert channel. The API makes none, so a
 # deploy says when the project has none of this name, and leaves the check as it is (a new
@@ -73,9 +75,11 @@ alertmanager_acknowledged_max_days: 60
 # How often the acknowledgements and the silences made by hand are counted.
 alertmanager_acknowledged_interval: 5min
 alertmanager_svc_name: "docker.alertmanager.service"
-# The address the API listens on: its callers are on this host (Prometheus, which reaches
-# it at localhost, and cluster_tools.alert_acknowledged); "" every address.
-alertmanager_listen_address: 127.0.0.1
+# The address the API listens on: a lone Alertmanager's callers are on this host
+# (Prometheus, which reaches it at localhost, and cluster_tools.alert_acknowledged); one of
+# several answers every Prometheus of the cluster, over TLS ("": every address, which
+# roles/ingress_policy opens to the cluster's hosts alone).
+alertmanager_listen_address: "{{ '' if alertmanager_clustered else '127.0.0.1' }}"
 alertmanager_docker_volume_name: "deepops_alertmanager_metrics"
 alertmanager_service_state: started
 alertmanager_service_enabled: true

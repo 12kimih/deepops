@@ -7,7 +7,7 @@
 # component it has (any state but absent).
 service_ports:
   prometheus: ["{{ prometheus_port }}"]
-  alertmanager: ["{{ alertmanager_port }}"]
+  alertmanager: ["{{ alertmanager_port }}", "{{ alertmanager_cluster_port }}"]
   grafana: ["{{ grafana_port }}"]
   thanos: ["{{ thanos_sidecar_grpc_port }}", "{{ thanos_sidecar_http_port }}", "{{ thanos_query_grpc_port }}", "{{ thanos_query_http_port }}"]
   web_gateway: ["{{ web_gateway_port }}"]

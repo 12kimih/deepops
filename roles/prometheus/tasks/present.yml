@@ -375,6 +375,28 @@
   loop_control:
     label: "{{ item.key }}"
 
+# Several Alertmanagers answer over TLS from a CA of their own (roles/alertmanager), made
+# here when this role is the first to need it.
+- name: Trust the Alertmanagers' CA
+  when: alertmanager_clustered
+  block:
+    - name: Find the host that holds the Alertmanagers' CA
+      ansible.builtin.include_role:
+        name: internal_ca
+        tasks_from: holder
+      vars:
+        internal_ca_name: "{{ alertmanager_ca_name }}"
+        internal_ca_candidates: "{{ alertmanager_hosts }}"
+
+    - name: Install the Alertmanagers' CA
+      ansible.builtin.include_role:
+        name: internal_ca
+        tasks_from: trust
+      vars:
+        internal_ca_name: "{{ alertmanager_ca_name }}"
+        internal_ca_host: "{{ internal_ca_holder }}"
+        internal_ca_trust_path: "{{ prometheus_config_dir }}/{{ _prometheus_alertmanager_ca }}"
+
 - name: Install config file
   ansible.builtin.template:
     src: "{{ prometheus_config_src }}"

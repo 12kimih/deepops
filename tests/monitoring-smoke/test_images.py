@@ -8,7 +8,8 @@ the new Grafana cannot load fails this suite, not a deploy.
   prometheus    promtool checks the rendered prometheus.yml; Prometheus boots on it
                 with the alert rules and loads every rule group without error.
   alertmanager  amtool checks the rendered alertmanager.yml (Slack and heartbeat on);
-                Alertmanager boots on it.
+                Alertmanager boots on it. Two of one cluster, started as the role starts
+                them, hold each other over mutual TLS and post an alert both were sent once.
   grafana       Grafana boots on the rendered grafana.ini and provisioning, listening on
                 its unix socket only (behind the proxy), signs in the header's user
                 there and provisions every dashboard deepops ships, in the managed folder.
@@ -21,11 +22,14 @@ Slow (a few image pulls and boots): it runs in the full check, not the commit ho
 Skips when docker is not available.
 """
 
+import http.server
 import json
 import os
 import sys
 import shutil
+import ssl
 import subprocess
+import threading
 import time
 import unittest
 import urllib.error
@@ -41,7 +45,7 @@ import containers  # noqa: E402
 import unrecorded  # noqa: E402
 import local_scratch  # noqa: E402
 import throwaway_slapd  # noqa: E402
-from ansible_yaml import role_variables  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
 
 ANSIBLE = Path(sys.executable).with_name("ansible-playbook")
 TEST_PASSWORD = "smoke-test-only"
@@ -262,6 +266,117 @@ class MonitoringImages(unittest.TestCase):
             mounts=[f"type=bind,src={config},dst=/etc/alertmanager,readonly"],
         ) as am:  # fmt: skip
             wait_http(am.url + "/-/ready")
+
+    def test_the_alertmanagers_of_a_cluster_post_an_alert_once(self):
+        """Two of alertmanager_hosts on loopback addresses, with the arguments and the TLS
+        files roles/alertmanager gives them, each sent the same alert as every Prometheus
+        sends it: one post, the second Alertmanager having read the first's record."""
+        image = default("alertmanager", "alertmanager_container")
+        posts, received = [], threading.Event()
+
+        class Receiver(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                posts.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.end_headers()
+                received.set()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        hosts = {"a": "127.0.0.1", "b": "127.0.0.2"}
+        port, gossip = throwaway_slapd.free_port(), throwaway_slapd.free_port()
+        base = self.tmp / "am-cluster"
+        base.mkdir()
+
+        def openssl(*args):
+            subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=base)
+
+        ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+        openssl(
+            "req",
+            "-x509",
+            *ec,
+            "-keyout",
+            "ca.key",
+            "-out",
+            "ca.crt",
+            "-subj",
+            "/CN=test CA",
+            "-days",
+            "2",
+            "-addext",
+            "keyUsage=critical,keyCertSign",
+        )
+        ids = []
+        self.addCleanup(lambda: [docker("stop", "-t", "2", i, check=False) for i in ids])
+        for host, address in hosts.items():
+            values = {
+                **role_variables("prometheus_paths"), **role_variables("alertmanager"), **SITE,
+                "inventory_hostname": host, "alertmanager_hosts": list(hosts), "alertmanager_clustered": True,
+                "alertmanager_addresses": hosts, "alertmanager_port": port, "alertmanager_cluster_port": gossip,
+            }  # fmt: skip
+            etc = base / host
+            (etc / "tls").mkdir(parents=True)
+            names = f"subjectAltName=DNS:{host},DNS:localhost,IP:127.0.0.1,IP:{address}"
+            openssl(
+                "req", *ec, "-keyout", f"{host}/tls/server.key", "-out", f"{host}.csr", "-subj", f"/CN={host}"
+            )
+            (base / f"{host}.ext").write_text(
+                names + "\nextendedKeyUsage=serverAuth,clientAuth\nauthorityKeyIdentifier=keyid\n"
+            )
+            openssl("x509", "-req", "-in", f"{host}.csr", "-CA", "ca.crt", "-CAkey", "ca.key", "-days", "2",
+                    "-CAcreateserial", "-extfile", f"{host}.ext", "-out", f"{host}/tls/server.crt")  # fmt: skip
+            shutil.copy(base / "ca.crt", etc / "tls")
+            (etc / "cluster-tls.yml").write_text(
+                yaml.safe_dump(render("{{ _alertmanager_cluster_tls }}", values))
+            )
+            tls = render("{{ _alertmanager_tls_server }}", values)
+            (etc / "web.yml").write_text(yaml.safe_dump({"tls_server_config": tls}))
+            (etc / "alertmanager.yml").write_text(yaml.safe_dump({
+                "route": {"receiver": "hook", "group_by": ["alertname"], "group_wait": "2s", "group_interval": "10s"},
+                "receivers": [{"name": "hook", "webhook_configs": [
+                    {"url": f"http://127.0.0.1:{server.server_port}/", "send_resolved": False}]}],
+            }))  # fmt: skip
+            args = [
+                a.replace("0.0.0.0:", f"{address}:")
+                for a in render("{{ _alertmanager_cluster_args }}", values)
+            ]
+            ids.append(docker(
+                "run", "--rm", "-d", "--network=host", "-u", f"{os.getuid()}:{os.getgid()}",
+                "--mount", f"type=bind,src={etc},dst=/etc/alertmanager,readonly", image,
+                "--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/tmp/data",
+                "--web.config.file=/etc/alertmanager/web.yml", f"--web.listen-address={address}:{port}",
+                "--cluster.settle-timeout=10s", *args,
+            ).stdout.strip())  # fmt: skip
+        context = ssl.create_default_context(cafile=base / "ca.crt")
+
+        def call(address, path, body=None):
+            request = urllib.request.Request(f"https://{address}:{port}{path}", data=body and json.dumps(body).encode(),
+                                             headers={"Content-Type": "application/json"})  # fmt: skip
+            with urllib.request.urlopen(request, timeout=5, context=context) as resp:
+                return resp.read()
+
+        def peers(address):
+            try:
+                return len(json.loads(call(address, "/api/v2/status"))["cluster"].get("peers") or [])
+            except (OSError, KeyError):
+                return 0
+
+        deadline = time.time() + 60
+        while [peers(a) for a in hosts.values()] != [2, 2]:
+            logs = "\n".join(docker("logs", i, check=False).stderr[-2000:] for i in ids)
+            self.assertLess(time.time(), deadline, f"they never held each other: {logs}")
+            time.sleep(1)
+        for address in hosts.values():
+            call(address, "/api/v2/alerts", [{"labels": {"alertname": "PeerDown", "peer": "c"}}])
+        self.assertTrue(received.wait(60), "no post")
+        time.sleep(25)  # the second waits 15 s (cluster.peer-timeout) before it would post
+        self.assertEqual(len(posts), 1, posts)
 
     def test_a_slack_message_says_every_alert_it_carries_and_when(self):
         """roles/alertmanager/files/slack.tmpl rendered by this amtool on alert data: one

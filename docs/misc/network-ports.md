@@ -76,6 +76,7 @@ component is placed:
 | 8080/tcp | `slurm_exporter_port` | `prometheus-slurm-exporter` |
 | 9090/tcp | `prometheus_port` | `prometheus_paths` |
 | 9093/tcp | `alertmanager_port` | `prometheus_paths` |
+| 9094/tcp | `alertmanager_cluster_port` | `prometheus_paths` |
 | 9100/tcp | `node_exporter_port` | `prometheus_paths` |
 | 9290/tcp | `ipmi_exporter_port` | `prometheus_paths` |
 | 9400/tcp | `dcgm_exporter_port` | `prometheus_paths` |

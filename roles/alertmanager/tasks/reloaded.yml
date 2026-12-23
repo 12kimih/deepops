@@ -12,5 +12,6 @@
       unit: "{{ alertmanager_svc_name }}"
       url: "{{ alertmanager_url_format | format('localhost') }}/metrics"
       auth: "{{ _alertmanager_auth }}"
+      ca: "{{ _alertmanager_ca }}"
       prefix: alertmanager
       before: "{{ alertmanager_reload_asked }}"

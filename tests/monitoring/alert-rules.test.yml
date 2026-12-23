@@ -1326,25 +1326,29 @@ tests:
               summary: "Prometheus rule group /etc/prometheus/rules/gpu.yml;gpu fails to evaluate"
               description: "The alerts of that group are blind meanwhile: `journalctl -u docker.prometheus.service` on the monitoring host names the rule and its error."
 
-  - name: PrometheusNotificationsFailing fires
+  - name: PrometheusNotificationsFailing fires, and not for one Alertmanager of a cluster that is off
     interval: 1m
     input_series:
+      - series: 'prometheus_notifications_errors_total{host="n",alertmanager="https://192.0.2.1:9093/api/v2/alerts"}'
+        values: '0x30'
+      - series: 'prometheus_notifications_errors_total{host="n",alertmanager="https://192.0.2.2:9093/api/v2/alerts"}'
+        values: '0+1x30'
       - series: 'prometheus_notifications_errors_total{host="m",instance="localhost:9090",job="prometheus",alertmanager="http://localhost:9093/api/v2/alerts"}'
         values: '0+1x30'
     alert_rule_test:
       - eval_time: 20m
         alertname: PrometheusNotificationsFailing
         exp_alerts:
-          - exp_labels: {alertmanager: "http://localhost:9093/api/v2/alerts", host: "m", instance: "localhost:9090", job: "prometheus", severity: "critical"}
+          - exp_labels: {host: "m", instance: "localhost:9090", job: "prometheus", severity: "critical"}
             exp_annotations:
-              evidence: "Errors a minute: http://localhost:9093/api/v2/alerts 1.0. Queued: no data. Alertmanager target up: no data. Units: no data."
+              evidence: "Errors a minute: http://localhost:9093/api/v2/alerts 1.0, https://192.0.2.1:9093/api/v2/alerts 0.0, https://192.0.2.2:9093/api/v2/alerts 1.0. Queued: no data. Alertmanager target up: no data. Units: no data."
               summary: "Prometheus cannot deliver alerts to Alertmanager"
               description: "No alert reaches anyone: check Alertmanager on the monitoring host (`systemctl status docker.alertmanager.service`) and Prometheus' log (`journalctl -u docker.prometheus.service`)."
 
-  - name: a server off is one alert, on the host the one-host services run on, and no other's
+  - name: a server off is one alert, the same from every host that sees it, and no other's
     interval: 1m
     input_series:
-      # a (the primary) and b watch each other and c. c is off: its sidecar left both and
+      # a and b watch each other and c. c is off: its sidecar left both and
       # its directory answers neither. d's sidecar alone is down: ThanosViewIncomplete's.
       - series: 'deepops_thanos_peer{host="a", instance="a:9100", peer="b"}'
         values: '1x60'
@@ -1380,23 +1384,36 @@ tests:
         values: '0x60'
       - series: 'ldap_replication_in_step{host="b", instance="b:9100", peer="c"}'
         values: '0x60'
-      - series: 'deepops_failover_primary{host="a", instance="a:9100"}'
-        values: '1x60'
-      - series: 'deepops_failover_primary{host="b", instance="b:9100"}'
-        values: '0x60'
+      # The Alertmanagers of a and b: a's misses d's beside c's, b's none but c's.
+      - series: 'prometheus_notifications_alertmanagers_discovered{host="a", instance="localhost:9090"}'
+        values: '4x60'
+      - series: 'prometheus_notifications_alertmanagers_discovered{host="b", instance="localhost:9090"}'
+        values: '4x60'
+      - series: 'alertmanager_cluster_members{host="a", instance="localhost:9093"}'
+        values: '2x60'
+      - series: 'alertmanager_cluster_members{host="b", instance="localhost:9093"}'
+        values: '3x60'
     alert_rule_test:
+      - eval_time: 50m
+        alertname: AlertmanagerClusterIncomplete
+        exp_alerts:
+          - exp_labels: {host: "a", severity: "warning"}
+            exp_annotations:
+              evidence: "Members seen: 2. Units: no data."
+              summary: "1 Alertmanagers missing from the cluster on a"
+              description: "The Alertmanager on a does not hear from every other one, so an alert may be posted once by each side. Its log names the peer and the error (`journalctl -u docker.alertmanager.service`): the peer's gossip port (alertmanager_cluster_port) unreachable, or a certificate of another CA."
       - eval_time: 4m
         alertname: PeerDown
         exp_alerts: []
       - eval_time: 6m
         alertname: PeerDown
         exp_alerts:
-          - exp_labels: {severity: critical, host: a, instance: "a:9100", peer: c}
+          - exp_labels: {severity: critical, peer: c}
             exp_annotations:
               evidence: "Unreachable now: c."
               dashboard: "d/node-exporter-hosts?var-nodename=c&"
               summary: "c is unreachable"
-              description: "Neither the monitoring nor the directory of c answers a: the host is off, hung or off the network. Its own alerts cannot be sent meanwhile. After a power cut it starts by itself only where its BMC is set to (bmc_power_restore_policy); else switch it on."
+              description: "Neither the monitoring nor the directory of c answers the cluster's other hosts: the host is off, hung or off the network. Its own alerts cannot be sent meanwhile. After a power cut it starts by itself only where its BMC is set to (bmc_power_restore_policy); else switch it on."
       - eval_time: 50m
         alertname: LdapReplicationBehind
         exp_alerts: []

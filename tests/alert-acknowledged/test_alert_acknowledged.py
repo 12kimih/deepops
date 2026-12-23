@@ -39,7 +39,7 @@ class FakeAM:
         self.store = [dict(s) for s in silences]
         self.calls = []
 
-    def __call__(self, url, auth=None):
+    def __call__(self, url, auth=None, ca=None):
         self.auth = auth
         return self
 

@@ -2,6 +2,7 @@
 dependencies:
   - role: deploy_defaults  # deepops_component_registry, deepops_component_removals
   - role: deepops_paths  # deepops_state_dir
+  - role: network_defaults  # cluster_networks: alertmanager_addresses
   - role: web_gateway_defaults  # web_gateway_url (grafana_root_url)
 
 galaxy_info:

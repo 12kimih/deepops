@@ -76,6 +76,52 @@ class Sidecar(unittest.TestCase):
         self.assertEqual(mounts, [{"src": "/etc/thanos", "dst": "/etc/thanos", "readonly": True}])
 
 
+class Alertmanagers(unittest.TestCase):
+    """The hosts' Alertmanagers are one cluster, so an alert each host's Prometheus raises is
+    posted once and repeats at the one interval (each posted it on its own, 2026-12-24)."""
+
+    def variables(self, host="h1", hosts=("h1", "h2", "h3"), **more):
+        addresses = {h: f"192.0.2.{i}" for i, h in enumerate(hosts, 1)}
+        return {
+            **variables(), **role_variables("alertmanager"), **role_variables("prometheus"),
+            "inventory_hostname": host, "cluster_info": {"name": "c"}, "alertmanager_hosts": list(hosts),
+            "alertmanager_clustered": len(hosts) > 1, "alertmanager_addresses": addresses, **more,
+        }  # fmt: skip
+
+    def test_each_names_every_other_and_sends_in_the_inventorys_order(self):
+        args = render("{{ _alertmanager_cluster_args }}", self.variables("h2"))
+        self.assertIn("--cluster.peer-name=01-h2", args)
+        self.assertIn("--cluster.advertise-address=192.0.2.2:9094", args)
+        self.assertEqual(
+            [a for a in args if a.startswith("--cluster.peer=")],
+            ["--cluster.peer=192.0.2.1:9094", "--cluster.peer=192.0.2.3:9094"],
+        )
+
+    def test_a_lone_one_has_no_gossip_and_answers_on_loopback_alone(self):
+        v = self.variables(hosts=("h1",))
+        self.assertEqual(render("{{ _alertmanager_cluster_args }}", v), ["--cluster.listen-address="])
+        self.assertEqual(render("{{ alertmanager_listen_address }}", v), "127.0.0.1")
+        self.assertEqual(render("{{ _prometheus_alertmanagers }}", v), ["localhost:9093"])
+        self.assertEqual(render("{{ _alertmanager_ca }}", v), "")
+
+    def test_every_prometheus_sends_to_all_of_them_over_tls(self):
+        v = self.variables(prometheus_slurmctld_targets=[], deepops_components={"thanos": "present"})
+        got = yaml.safe_load(render((ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text(), v))
+        (one,) = got["alerting"]["alertmanagers"]
+        self.assertEqual(
+            one["static_configs"][0]["targets"], ["192.0.2.1:9093", "192.0.2.2:9093", "192.0.2.3:9093"]
+        )
+        self.assertEqual(one["scheme"], "https")
+        self.assertEqual(one["tls_config"], {"ca_file": "/etc/prometheus/tls/alertmanager-ca.crt"})
+        (own,) = [j for j in got["scrape_configs"] if j["job_name"] == "alertmanager"]
+        self.assertEqual((own["scheme"], own["static_configs"][0]["targets"]), ("https", ["localhost:9093"]))
+
+    def test_they_share_one_heartbeat_check(self):
+        slugs = {render("{{ alertmanager_heartbeat_slug }}", self.variables(h)) for h in ("h1", "h2")}
+        self.assertEqual(slugs, {"c-alertmanager"})
+        self.assertEqual(render("{{ alertmanager_heartbeat_slug }}", self.variables(hosts=("h1",))), "c-h1")
+
+
 class Grafana(unittest.TestCase):
     PATH = "roles/grafana/templates/prometheus-datasource.yml.j2"
 
@@ -102,7 +148,8 @@ class Prometheus(unittest.TestCase):
 
     def jobs(self, thanos):
         v = {**role_variables("prometheus"), "deepops_components": {"thanos": thanos},
-             "prometheus_slurmctld_targets": [], "cluster_info": {"name": "c1"}}  # fmt: skip
+             "prometheus_slurmctld_targets": [], "cluster_info": {"name": "c1"},
+             "alertmanager_clustered": False}  # fmt: skip
         return {j["job_name"]: j for j in template(self.PATH, **v)["scrape_configs"]}
 
     def test_it_scrapes_both_containers_where_thanos_runs(self):

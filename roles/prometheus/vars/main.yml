@@ -13,6 +13,8 @@ prometheus_items:
   - "dir:{{ prometheus_config_dir }}/rules-rendered"
   - "file:{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}/alertmanager"
   - "file:{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}/ipmi-exporter"
+  - "file:{{ prometheus_config_dir }}/{{ _prometheus_alertmanager_ca }}"
+  - "dir:{{ prometheus_config_dir }}/{{ _prometheus_alertmanager_ca | dirname }}"
   - "dir:{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}"
   - "dir:{{ prometheus_config_dir }}"
   - "file:{{ component_expected_dir }}/{{ component_expected_file }}"
@@ -77,6 +79,12 @@ _prometheus_kept: >-
 # exporter's that asks for one), under its configuration directory: readable by root and
 # the container's user (nobody) only.
 _prometheus_secrets_subdir: secrets
+# The Alertmanagers it sends to (alertmanager_hosts, roles/prometheus_paths), and the CA it
+# checks several by, under its configuration directory.
+_prometheus_alertmanagers: >-
+  {{ (alertmanager_hosts | map('extract', alertmanager_addresses) | select | list if alertmanager_clustered else ['localhost'])
+     | map('regex_replace', '$', ':' ~ alertmanager_port) | list }}
+_prometheus_alertmanager_ca: tls/alertmanager-ca.crt
 _prometheus_secrets: >-
   {{ dict([['alertmanager', alertmanager_web_password]]
      + prometheus_exporters | map(attribute='module') | zip(prometheus_exporters | map(attribute='password', default='')) | list) }}

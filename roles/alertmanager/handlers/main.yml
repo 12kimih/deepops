@@ -16,6 +16,7 @@
     url_username: "{{ _alertmanager_auth.user | default(omit) }}"
     url_password: "{{ _alertmanager_auth.password | default(omit) }}"
     force_basic_auth: "{{ _alertmanager_auth | length > 0 }}"
+    ca_path: "{{ _alertmanager_ca or omit }}"
     return_content: true
   register: alertmanager_gauges_before
   failed_when: false

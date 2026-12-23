@@ -385,7 +385,11 @@ class Retention(unittest.TestCase):
             for t in load("roles/alertmanager/tasks/present.yml")
             if same_name(t.get("name"), "Run Alertmanager")
         )
-        values = {**role_variables("alertmanager"), "alertmanager_web_password": ""}
+        values = {
+            **role_variables("alertmanager"),
+            "alertmanager_web_password": "",
+            "alertmanager_clustered": False,
+        }
         args = render(run["vars"]["container_service"]["args"], values)
         self.assertIn(
             f"--data.retention={render(values['alertmanager_data_retention_hours'], values)}h", args

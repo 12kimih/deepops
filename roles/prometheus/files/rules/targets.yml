@@ -35,22 +35,23 @@ groups:
             thanos_store_nodes_grpc_connections{store_type="sidecar"} > 0,
             "peer", "$1", "external_labels", ".*prometheus=\"([^\"]+)\".*")
           unless on (host, peer) ldap_replication_peer_answers == 1
-      # Said once, by the host the one-host services run on (roles/failover_lease).
+      # Without the label of the host that sees it: every host still up says the same alert,
+      # which their Alertmanagers, one cluster (roles/alertmanager), post once.
       - alert: PeerDown
-        expr: deepops:peer_down unless on (host) deepops_failover_primary == 0
+        expr: max by (peer) (deepops:peer_down)
         for: 5m
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.peer }} is unreachable"
           description: >-
-            Neither the monitoring nor the directory of {{ $labels.peer }} answers {{
-            $labels.host }}: the host is off, hung or off the network. Its own alerts cannot
+            Neither the monitoring nor the directory of {{ $labels.peer }} answers the
+            cluster's other hosts: the host is off, hung or off the network. Its own alerts cannot
             be sent meanwhile. After a power cut it starts by itself only where its BMC is set
             to (bmc_power_restore_policy); else switch it on.
           # dashboard: hosts('peer')
-          # evidence: rows('Unreachable now', 'deepops:peer_down{host=%q}', '{peer}', by='host')
-          evidence: "Unreachable now: {{ with printf `deepops:peer_down{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"peer\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }}{{ end }}{{ else }}no data{{ end }}."
+          # evidence: rows('Unreachable now', 'max by (peer) (deepops:peer_down)', '{peer}')
+          evidence: "Unreachable now: {{ with query `max by (peer) (deepops:peer_down)` }}{{ range $i, $s := sortByLabel \"peer\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.peer }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: ExporterDown
         expr: up == 0 unless on (host) (max by (host) (up) == 0)

@@ -1252,6 +1252,16 @@ Evidence: Connected, Units.
 
 Why: A host's Grafana shows the cluster's Prometheus servers through its Thanos Query (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out of every panel there. Its Query down is ExporterDown's; a Query up with none connected has no connection series at all, and counts as 0. A host that is off is PeerDown's.
 
+### AlertmanagerClusterIncomplete
+
+{value} Alertmanagers missing from the cluster on {host} (severity `warning`, after `15m`)
+
+The Alertmanager on {host} does not hear from every other one, so an alert may be posted once by each side. Its log names the peer and the error (`journalctl -u docker.alertmanager.service`): the peer's gossip port (alertmanager_cluster_port) unreachable, or a certificate of another CA.
+
+Evidence: Members seen, Units.
+
+Why: The Alertmanagers of a cluster whose hosts each run one share what was said (roles/alertmanager): one that sees fewer than its Prometheus sends to, less the hosts that are off (PeerDown's), says its alerts a second time.
+
 ### AlertmanagerNotificationsFailing
 
 Alertmanager fails to send to {integration} (severity `critical`, after `10m`)
@@ -2302,11 +2312,11 @@ Why: A host is down only when none of its targets answer. node-exporter alone fa
 
 {peer} is unreachable (severity `critical`, after `5m`)
 
-Neither the monitoring nor the directory of {peer} answers {host}: the host is off, hung or off the network. Its own alerts cannot be sent meanwhile. After a power cut it starts by itself only where its BMC is set to (bmc_power_restore_policy); else switch it on.
+Neither the monitoring nor the directory of {peer} answers the cluster's other hosts: the host is off, hung or off the network. Its own alerts cannot be sent meanwhile. After a power cut it starts by itself only where its BMC is set to (bmc_power_restore_policy); else switch it on.
 
 Evidence: Unreachable now.
 
-Why: Said once, by the host the one-host services run on (roles/failover_lease).
+Why: Without the label of the host that sees it: every host still up says the same alert, which their Alertmanagers, one cluster (roles/alertmanager), post once.
 
 ### ExporterDown
 

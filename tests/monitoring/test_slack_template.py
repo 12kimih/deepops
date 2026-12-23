@@ -133,7 +133,7 @@ class Cluster(unittest.TestCase):
 
     def test_prometheus_sends_the_cluster_with_every_alert(self):
         template = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
-        values = {**role_variables("prometheus_paths"), **role_variables("prometheus"), "ansible_managed": "",
+        values = {**role_variables("prometheus_paths"), **role_variables("prometheus"), "alertmanager_clustered": False, "ansible_managed": "",
                   "inventory_hostname": "m", "prometheus_slurmctld_targets": []}  # fmt: skip
         cfg = yaml.safe_load(render(template, {**values, "cluster_info": {"name": "c1: east $HOME"}}))
         self.assertEqual(
@@ -152,7 +152,7 @@ class Cluster(unittest.TestCase):
         """Each server's own label (prometheus, which Thanos tells their series apart by)
         never reaches Alertmanager: relabelling after the external labels drops it."""
         template = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
-        values = {**role_variables("prometheus_paths"), **role_variables("prometheus"), "ansible_managed": "",
+        values = {**role_variables("prometheus_paths"), **role_variables("prometheus"), "alertmanager_clustered": False, "ansible_managed": "",
                   "inventory_hostname": "m", "prometheus_slurmctld_targets": [], "cluster_info": {"name": "c1"}}  # fmt: skip
         cfg = yaml.safe_load(render(template, values))
         self.assertEqual(

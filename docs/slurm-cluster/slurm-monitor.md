@@ -346,7 +346,8 @@ They run the same pinned containers as on Ubuntu. What differs is the host's:
 
 - **No EPEL.** The containers' units make their named volumes themselves at the first
   start, so nothing needs the Docker SDK for Python, which Rocky Linux builds only in
-  EPEL. Alertmanager listens on 127.0.0.1 only, where Prometheus reaches it.
+  EPEL. Alertmanager listens on 127.0.0.1 only, where Prometheus reaches it (one of several, a
+  cluster, on every address, over TLS).
 - **SELinux stays enforcing.** Docker's own SELinux support (`selinux-enabled` in
   `daemon.json`) is off, as Docker leaves it and `roles/docker` keeps it: the containers
   run unconfined (`spc_t`) and use `/etc/prometheus`, `/etc/grafana`, `/var/lib/grafana`
@@ -476,8 +477,9 @@ The `Watchdog` alert proves the whole path works. Point
 URL with a 2 minute period and 5 minutes of grace): Alertmanager pings it about every minute,
 and the external service alerts when the pings stop, which covers a dead monitoring host.
 Or give `alertmanager_heartbeat_api_key`, a Healthchecks project's read-write API key
-(Project Settings, API Access), and the deploy makes that check itself, one per
-Alertmanager (slug `<cluster name>-<host>`), with that period and grace
+(Project Settings, API Access), and the deploy makes that check itself, one for a
+lone Alertmanager (slug `<cluster name>-<host>`) and one for all of a cluster of them
+(`<cluster name>-alertmanager`; the hosts' own checks from before are removed), with that period and grace
 (`alertmanager_heartbeat_period`, `alertmanager_heartbeat_grace`); a later deploy sets it
 again only where it differs. One key can serve every cluster: the check tells the one
 integration of the project named `alertmanager_heartbeat_integration` (the cluster's name
@@ -679,8 +681,11 @@ channel by its ID (`slack_channel_ids.admin`: `C...`, in its details in Slack), 
 rename never breaks; a `#name` is looked up by name, and `config_lint.py` and a deploy
 warn of one.
 
-The config is checked with `amtool` before it is written. Visit
-http://\<slurm-metric ip\>:9093 to view alerts and silences.
+The config is checked with `amtool` before it is written. The API answers on the monitoring
+host alone (`alertmanager_listen_address`), with the password of
+`alertmanager_web_password_file`. Where every host runs its own monitoring
+(`monitoring_scope: host`) the Alertmanagers are one cluster: see
+[Multiple clusters](../deepops/multi-cluster.md#kinds-of-clusters).
 
 ## Weekly GPU diagnostics
 

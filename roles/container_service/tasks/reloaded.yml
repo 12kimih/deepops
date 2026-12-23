@@ -10,6 +10,7 @@
 #   unit     its unit, whose journal says why
 #   url      its /metrics
 #   auth     {user, password} for basic auth, {} for none
+#   ca       the file of the CA a url over TLS is checked with (optional)
 #   prefix   its gauges' prefix (prometheus, alertmanager)
 #   before   the last good load's time before the ask (0 for none)
 - name: Read the configuration gauges of {{ container_service_reload.name }}
@@ -18,6 +19,7 @@
     url_username: "{{ container_service_reload.auth.user | default(omit) }}"
     url_password: "{{ container_service_reload.auth.password | default(omit) }}"
     force_basic_auth: "{{ container_service_reload.auth | length > 0 }}"
+    ca_path: "{{ container_service_reload.ca | default('') or omit }}"
     return_content: true
   register: container_service_gauges
   until: >-

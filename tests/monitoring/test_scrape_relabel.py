@@ -20,8 +20,12 @@ from ansible_yaml import render, role_defaults  # noqa: E402
 TEMPLATE = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
 
 
+# A host with the cluster's one Alertmanager (alertmanager_hosts, roles/prometheus_paths).
+LONE = {"alertmanager_clustered": False, "_prometheus_alertmanagers": ["localhost:9093"]}
+
+
 def scrape_job():
-    values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), "ansible_managed": "",
+    values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), **LONE, "ansible_managed": "",
               "inventory_hostname": "m", "prometheus_slurmctld_targets": []}  # fmt: skip
     cfg = yaml.safe_load(render(TEMPLATE, values))
     return next(job for job in cfg["scrape_configs"] if job["job_name"] == "cluster")
@@ -87,7 +91,7 @@ class Mountstats(unittest.TestCase):
 class Slurmctld(unittest.TestCase):
     def test_each_set_is_scraped_at_the_interval_metrics_html_advises(self):
         # metrics.html "Performance Impact": each request takes slurmctld's locks; 60-120 s.
-        values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), "ansible_managed": "",
+        values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), **LONE, "ansible_managed": "",
                   "inventory_hostname": "m", "prometheus_slurmctld_targets": ["ctl:6817"]}  # fmt: skip
         cfg = yaml.safe_load(render(TEMPLATE, values))
         jobs = [j for j in cfg["scrape_configs"] if j["job_name"].startswith("slurmctld-")]
@@ -103,7 +107,7 @@ class Passwords(unittest.TestCase):
     in a job of its own, never sent to another exporter, and Alertmanager its own."""
 
     def config(self, am="", ipmi=""):
-        values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), "ansible_managed": "",
+        values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), **LONE, "ansible_managed": "",
                   "inventory_hostname": "m", "prometheus_slurmctld_targets": [], "_prometheus_secrets_subdir": "secrets",
                   "alertmanager_web_password": am, "ipmi_exporter_web_password": ipmi}  # fmt: skip
         return yaml.safe_load(render(TEMPLATE, values))

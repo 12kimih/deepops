@@ -18,8 +18,16 @@ upstreams:
       - {url: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, title: "Release notes v0.35.1 (read through the GitHub releases API)", read: 2026-12-06}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/metrics.go, title: "notify/metrics.go (the notification counters and their labels)", read: 2026-12-10}
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/slack/slack.go, title: "notify/slack/slack.go (the channel a post and an update name)", read: 2026-12-10}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/high_availability.md, title: "High Availability (gossip, positions, the notification log, fail open)", read: 2026-12-24}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/https.md, title: "HTTPS and authentication (HTTP traffic, gossip traffic)", read: 2026-12-24}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.1/nflog/nflog.go, title: "nflog/nflog.go (the log entry, a receiver's data in it, replicated)", read: 2026-12-24}
       - {url: https://healthchecks.io/docs/api/, title: "Healthchecks Management API v3 (List existing checks, Create a check: slug, timeout, grace, channels, unique)", read: 2026-12-20}
     requirements:
+      - id: cluster
+        text: 'Several instances share silences and the notification log by gossip; each "receives alerts independently from Prometheus servers", waits its position (peers sorted by name) times --cluster.peer-timeout, and leaves out what the log says another sent; in a partition it "prefers to send duplicate notifications rather than miss critical alerts". The Slack message a group edits (threadTs, channelId) is in the log entry, so whichever instance sends next edits the same message. --cluster.tls-config makes the gossip mutual TLS (experimental) and is read as Alertmanager starts; --cluster.advertise-address takes an IP address and a port.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/high_availability.md
+        code: [roles/alertmanager/vars/main.yml#_alertmanager_cluster_args, roles/alertmanager/tasks/cluster.yml#Install the gossip's TLS configuration, roles/prometheus/vars/main.yml#_prometheus_alertmanagers]
+        verdict: conforms
       - id: idle-timeout-fix
         text: 'v0.35.1: "Raise the HTTP server idle timeout from 90s to 6m so it outlasts the 5m client idle timeout used by Prometheus, avoiding failed alert POSTs on connections closed by the server." Not observed yet (no notification errors in 7 days).'
         source: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1

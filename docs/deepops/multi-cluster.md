@@ -89,9 +89,11 @@ and component playbooks for every kind.
 Standalone servers are hosts kept alike that run no scheduler: people log in to each and
 work there. The hosts of `server-metric` run Prometheus, Alertmanager and Grafana: one of
 them watches every server, or with `monitoring_scope: host` each watches only itself,
-with its own Grafana address and its own heartbeat (a check each Alertmanager makes
-through `alertmanager_heartbeat_api_key`, or `alertmanager_heartbeat_url` in its
-host_vars), so one server's outage hides no other's. Every server's Grafana still shows
+with its own Grafana address, so one server's outage hides no other's. Their Alertmanagers
+are one cluster (`alertmanager_hosts`; gossip and API over TLS from the servers' own CA):
+every Prometheus sends to all of them and they share what was sent and silenced, so an
+alert is posted once, repeats at the one reminder interval whichever server posts it, and
+is still posted while any of them is up. The heartbeat is one check for them all. Every server's Grafana still shows
 them all: a Thanos sidecar beside each Prometheus serves its series to the others, and a
 Thanos Query on each server reads every sidecar for its Grafana (`roles/thanos`, gRPC
 over mutual TLS from the servers' own CA; each series carries its server in the
@@ -280,8 +282,8 @@ through an app of its own.
 - **A webhook posts to its own channel.** With `alertmanager_slack_api_url` the
   incoming webhook's channel, chosen when it was created, is where the alerts land,
   whatever Alertmanager names: create it on `slack_alert_channel`.
-- **A heartbeat per Alertmanager.** Each has its own external check: it stops when that
-  monitoring host is down or Slack refuses its notices. With one Healthchecks API key
-  (`alertmanager_heartbeat_api_key`) every cluster's deploy makes its own checks, named
-  by the cluster and the host, each telling the project's integration named after its
+- **A heartbeat per cluster.** A lone Alertmanager, or the cluster of them, has its own
+  external check: it stops when no monitoring host is left or Slack refuses the notices. With one Healthchecks API key
+  (`alertmanager_heartbeat_api_key`) every cluster's deploy makes its own check, named
+  by the cluster (and the host of a lone Alertmanager), telling the project's integration named after its
   cluster (`alertmanager_heartbeat_integration`); `alertmanager_heartbeat_url` gives one by hand instead.

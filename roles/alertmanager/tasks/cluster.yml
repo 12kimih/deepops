@@ -1,0 +1,76 @@
+---
+# One of several Alertmanagers (alertmanager_hosts, roles/prometheus_paths): its
+# certificate and the gossip's TLS configuration. A lone one has neither.
+- name: Keep no cluster files for a lone Alertmanager
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _alertmanager_tls_files.values() | list + [_alertmanager_cluster_tls_config] }}"
+  when: not alertmanager_clustered
+
+- name: Prove this Alertmanager to the others and to the cluster's Prometheus servers
+  when: alertmanager_clustered
+  block:
+    - name: Check each Alertmanager has an address the others reach
+      ansible.builtin.assert:
+        that: alertmanager_addresses.values() | select | length == alertmanager_hosts | length
+        fail_msg: >-
+          No address in cluster_networks is known of
+          {{ alertmanager_addresses | dict2items | rejectattr('value') | map(attribute='key') | join(', ') }}:
+          set its cluster_address (roles/network_defaults).
+        quiet: true
+
+    - name: Create the TLS directory
+      ansible.builtin.file:
+        path: "{{ _alertmanager_tls_dir }}"
+        state: directory
+        owner: root
+        group: "65534"
+        mode: "0750"
+
+    - name: Find the host that holds the Alertmanagers' CA
+      ansible.builtin.include_role:
+        name: internal_ca
+        tasks_from: holder
+      vars:
+        internal_ca_name: "{{ alertmanager_ca_name }}"
+        internal_ca_candidates: "{{ alertmanager_hosts }}"
+
+    - name: Issue the host's certificate
+      ansible.builtin.include_role:
+        name: internal_ca
+        tasks_from: cert
+      vars:
+        internal_ca_name: "{{ alertmanager_ca_name }}"
+        internal_ca_host: "{{ internal_ca_holder }}"
+        internal_ca_cert_names: "{{ [inventory_hostname, alertmanager_addresses[inventory_hostname], 'localhost', '127.0.0.1'] | unique }}"
+        internal_ca_cert_extended_key_usage: [serverAuth, clientAuth]
+        internal_ca_cert_path: "{{ _alertmanager_tls_files.cert }}"
+        internal_ca_key_path: "{{ _alertmanager_tls_files.key }}"
+        internal_ca_key_group: "65534"
+
+    # The API reads its files at every connection, the gossip's once, as it starts.
+    - name: Restart it on a new certificate
+      ansible.builtin.debug:
+        msg: The certificate changed.
+      changed_when: internal_ca_cert_result is changed
+      when: internal_ca_cert_result is changed
+      notify: Restart alertmanager
+
+    - name: Trust the Alertmanagers' CA
+      ansible.builtin.include_role:
+        name: internal_ca
+        tasks_from: trust
+      vars:
+        internal_ca_name: "{{ alertmanager_ca_name }}"
+        internal_ca_host: "{{ internal_ca_holder }}"
+        internal_ca_trust_path: "{{ _alertmanager_tls_files.ca }}"
+
+    - name: Install the gossip's TLS configuration
+      ansible.builtin.copy:
+        content: "{{ _alertmanager_cluster_tls | to_nice_yaml }}"
+        dest: "{{ _alertmanager_cluster_tls_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart alertmanager

@@ -19,7 +19,8 @@ CONFIG holds alertmanager_url, acknowledged (a list of {alert, matchers ({label:
 value}, optional), until ("YYYY-MM-DD"), reason}), max_days (how far ahead an until may
 be), textfile (where metrics writes) and, where Alertmanager asks for basic
 authentication, auth_file: a file only root reads, holding USER:PASSWORD (never in the
-config, which everyone may read); "" for none. "-" reads the config from standard input (a
+config, which everyone may read); "" for none; ca_file: the CA an https alertmanager_url
+is checked with, "" for the system's. "-" reads the config from standard input (a
 preview's, before the file is written). metrics writes:
 
   deepops_alert_acknowledged_info{alertname,matchers,until,reason}  1 per entry in effect
@@ -36,6 +37,7 @@ import base64
 import datetime
 import http.client
 import json
+import ssl
 import sys
 import time
 import urllib.error
@@ -48,7 +50,7 @@ from .files import write_atomic
 
 USAGE = "usage: alert-acknowledged CONFIG.json apply [--check] | CONFIG.json metrics"
 CONFIG_KEYS = {"alertmanager_url": str, "acknowledged": list, "max_days": int, "textfile": str}
-CONFIG_OPTIONAL = {"auth_file": str}
+CONFIG_OPTIONAL = {"auth_file": str, "ca_file": str}
 ENTRY_KEYS = {"alert", "matchers", "until", "reason"}
 CREATOR = "deepops"
 TIMEOUT = 30
@@ -208,8 +210,12 @@ def label(entry):
 class Alertmanager:
     """Alertmanager's v2 silences API, each call bounded by TIMEOUT seconds."""
 
-    def __init__(self, url, timeout=TIMEOUT, auth=None):
+    def __init__(self, url, timeout=TIMEOUT, auth=None, ca=None):
         self.url, self.timeout = url.rstrip("/"), timeout
+        try:
+            self.tls = ssl.create_default_context(cafile=ca) if ca else None
+        except (OSError, ssl.SSLError) as e:
+            raise Error(f"{ca}: no CA to check {self.url} with: {e}") from None
         self.auth = "Basic " + base64.b64encode(auth.encode()).decode() if auth else None
 
     def _call(self, method, path, body=None):
@@ -220,7 +226,7 @@ class Alertmanager:
         if self.auth:
             req.add_header("Authorization", self.auth)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=self.timeout, context=self.tls) as resp:  # noqa: S310
                 text = resp.read()
         except urllib.error.HTTPError as e:
             with e:
@@ -309,7 +315,7 @@ def main(argv=None, api=Alertmanager):
 
     def body():
         cfg = load_config(args[0])
-        am = api(cfg["alertmanager_url"], auth=read_auth(cfg.get("auth_file")))
+        am = api(cfg["alertmanager_url"], auth=read_auth(cfg.get("auth_file")), ca=cfg.get("ca_file"))
         now = time.time()
         silences = am.silences()
         if args[1] == "metrics":
