@@ -1,6 +1,6 @@
 {{ ansible_managed | comment }}
 # The BMC's watchdog, on a host whose chipset offers none (roles/crash_restart). The system
-# manager opens /dev/watchdog0 once it is there.
+# manager opens the driver's /dev/watchdog once it is there.
 [Unit]
 Description=Load the driver of the BMC's watchdog
 ConditionPathExists=/dev/ipmi0

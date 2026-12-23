@@ -24,9 +24,12 @@ setting is written and that unit is not, as the image does not know which of its
 nodes needs it: a deploy to the running node installs it.
 
 ```bash
-systemctl show -p RuntimeWatchdogUSec   # how long it waits; 0 is off
-cat /sys/class/watchdog/watchdog0/state # active while systemd keeps it
+systemctl show -p RuntimeWatchdogUSec -p WatchdogLastPingTimestamp   # how long it waits (0 is off), and the last write
+sudo ipmitool mc watchdog get                                        # the BMC's own word, where it is the BMC's
 ```
+
+The BMC's driver makes `/dev/watchdog` alone, never `/dev/watchdog0` or an entry under
+`/sys/class/watchdog`: ask systemd, not those.
 
 ## Settings
 

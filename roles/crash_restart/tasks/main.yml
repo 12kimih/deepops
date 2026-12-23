@@ -25,8 +25,8 @@
     host_baseline_sysctl_file: "{{ crash_restart_sysctl_file }}"
   tags: [crash_restart]
 
-# The chipset's watchdog is there on most servers (iTCO_wdt, loaded by its hardware's
-# name); firmware may lock it ("unable to reset NO_REBOOT flag, device disabled by
+# The chipset's watchdog is there on most servers (/dev/watchdog0: iTCO_wdt, loaded by its
+# hardware's name); firmware may lock it ("unable to reset NO_REBOOT flag, device disabled by
 # hardware/BIOS"), and Ubuntu's blacklist keeps every watchdog driver from loading so. A BMC
 # has one of its own, which ipmi_watchdog drives: a unit of ours loads it by name at each
 # boot, since systemd-modules-load refuses a blacklisted module and modprobe by name does
@@ -99,24 +99,27 @@
     - not deepops_image_build | bool
   tags: [crash_restart]
 
-- name: Look for the watchdog the system manager keeps
-  ansible.builtin.stat:
-    path: /dev/watchdog0
-  register: crash_restart_watchdog_now
+# Asked of the manager, not read off a device's name: the kernel's watchdog core makes
+# /dev/watchdog0, the BMC's driver /dev/watchdog alone, and either may be there unkept.
+- name: Ask the system manager when it last wrote to the watchdog
+  ansible.builtin.command: systemctl show -P WatchdogLastPingTimestamp
+  register: crash_restart_kept
+  changed_when: false
+  check_mode: false  # a read
   when:
     - crash_restart_watchdog != 'off'
     - not deepops_containerized | bool
     - not deepops_image_build | bool
   tags: [crash_restart]
 
-- name: Say the host has no watchdog
+- name: Say the host keeps no watchdog
   ansible.builtin.debug:
     msg: >-
-      {{ inventory_hostname }} has no hardware watchdog (no /dev/watchdog0): a frozen system
-      stays so until its power is cycled. Firmware may have it switched off.
+      {{ inventory_hostname }} keeps no hardware watchdog (systemd never wrote to one): a frozen
+      system stays so until its power is cycled. Firmware may have it switched off.
   when:
-    - crash_restart_watchdog_now is not skipped
-    - not crash_restart_watchdog_now.stat.exists
+    - crash_restart_kept is not skipped
+    - crash_restart_kept.stdout | trim | length == 0
     - not ansible_check_mode
   tags: [crash_restart]
 

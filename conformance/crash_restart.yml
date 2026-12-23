@@ -43,6 +43,11 @@ upstreams:
         text: systemd-modules-load refuses a module modprobe.d blacklists (KMOD_PROBE_APPLY_BLACKLIST), as Ubuntu does the watchdog drivers; modprobe by the module's own name loads it.
         source: https://raw.githubusercontent.com/systemd/systemd/v255/src/shared/module-util.c
         code: [roles/crash_restart/templates/crash-restart-watchdog.service.j2]
+      - id: bmc-device-name
+        kind: other
+        text: ipmi_watchdog registers the misc device /dev/watchdog itself, not through the kernel's watchdog core, so neither /dev/watchdog0 nor /sys/class/watchdog shows it; systemd opens it all the same (WatchdogLastPingTimestamp).
+        source: "observed: Using hardware watchdog 'IPMI', version 1, device /dev/watchdog (systemd 255, kernel 6.8, 2026-12-23), the BMC's timer then Started/Running"
+        code: [roles/crash_restart/tasks/main.yml#Ask the system manager when it last wrote to the watchdog]
       - id: firmware-locks-it
         kind: other
         text: A chipset watchdog may be locked by firmware, its module then loaded without a device.
