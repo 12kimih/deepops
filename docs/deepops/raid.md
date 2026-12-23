@@ -44,7 +44,8 @@ left out, never guessed.
 | `RaidVirtualDriveDegraded` | critical | a virtual drive is not Optl (degraded, rebuilding, offline) |
 | `RaidDriveFailed` | critical | a drive is Offln, UBad, UBUnsp or Failed |
 | `RaidDriveErrors` | warning | new media errors in a day, a predicted failure, or a SMART alert |
-| `RaidCacheUnprotected` | warning | no CacheVault and no BBU, on a controller not declared to have none: every virtual drive writes through |
+| `RaidCacheUnprotected` | warning | no CacheVault and no BBU, on a controller not declared to have none: WB drives write through |
+| `RaidWriteBackUnprotected` | warning | a virtual drive writes back (AWB) with no CacheVault and no BBU, whatever is declared |
 | `RaidCacheProtectionUndeclared` | warning | a CacheVault or BBU on a controller declared to have none |
 | `RaidPatrolReadOverdue`, `RaidConsistencyCheckOverdue` | warning | none completed within the declared days |
 | `RaidBackgroundChecksTogether` | warning | a patrol read and a consistency check have run together for 6 hours |

@@ -123,8 +123,8 @@ groups:
         annotations:
           summary: "RAID controller {{ $labels.controller }} on {{ $labels.host }} has no CacheVault or BBU"
           description: >-
-            Its write cache cannot survive a power loss, so every virtual drive writes
-            through to the disks, slowly. Install the controller's CacheVault module
+            Its write cache cannot survive a power loss, so a virtual drive writes through
+            to the disks, slowly, unless it is set to always write back. Install the controller's CacheVault module
             (`storcli64 /c{{ $labels.controller }}/cv show all` then answers): the drives
             set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it
             is charged. Never always write-back (AWB) without it. A controller that
@@ -136,6 +136,31 @@ groups:
           #   raid_drives();
           #   rows('Controller', 'raid_controller_info{host=%q, controller=%q}', '{model} firmware {firmware}', by=('host', 'controller'))
           evidence: "CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. BBU present: {{ with printf `raid_bbu_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Declared: {{ with printf `raid_cache_protection_declared{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}not said{{ end }}. Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}. Controller: {{ with printf `raid_controller_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"model\" (sortByLabel \"firmware\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.model }} firmware {{ $s.Labels.firmware }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # What a declaration never excuses: a virtual drive that writes back (AWB, or a
+      # controller told to keep WB with a bad battery) with nothing to keep the cache. A
+      # power cut loses writes the filesystem was told are on disk.
+      - alert: RaidWriteBackUnprotected
+        expr: |
+          (raid_vd_write_through == 0)
+          and on (instance, controller) (raid_cache_protected == 0)
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAID virtual drive {{ $labels.vd }} on {{ $labels.host }} writes back with no CacheVault or BBU"
+          description: >-
+            A power loss drops the writes its controller's cache holds, up to all of the
+            cache, after the filesystem was told they are on disk: files and the
+            filesystem itself can be damaged. Set the drive to write-back that needs
+            protection, WB (`storcli64 /c{{ $labels.controller }}/v{{ $labels.vd }} set wrcache=wb`):
+            it writes through, more slowly, until a CacheVault or BBU is installed and
+            charged. With one installed the speed comes back by itself.
+          # evidence: rows('Virtual drive', 'raid_vd_info{host=%q, controller=%q, vd=%q}', '{device} {type} set {configured_write}, writes {write}', by=('host', 'controller', 'vd'));
+          #   rows('Cache', 'raid_controller_cache_bytes{host=%q, controller=%q}', '{value:bytes}', by=('host', 'controller'));
+          #   rows('CacheVault present', 'raid_cachevault_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'));
+          #   rows('BBU present', 'raid_bbu_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'))
+          evidence: "Virtual drive: {{ with printf `raid_vd_info{host=%q, controller=%q, vd=%q}` $labels.host $labels.controller $labels.vd | query }}{{ range $i, $s := sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.device }} {{ $s.Labels.type }} set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Cache: {{ with printf `raid_controller_cache_bytes{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. BBU present: {{ with printf `raid_bbu_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The other way round: declared to have none, and a module is there. The
       # declaration follows the hardware, or the day the module fails nothing says so.

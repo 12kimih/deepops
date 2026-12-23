@@ -4640,6 +4640,17 @@ tests:
         values: '0x180'
       - series: 'raid_cache_protection_declared{host="n", instance="n:9100", controller="0"}'
         values: '1x180'
+      # A third writes back all the same, and is told whatever is declared of it.
+      - series: 'raid_cache_protected{host="w", instance="w:9100", controller="0"}'
+        values: '0x180'
+      - series: 'raid_cache_protection_declared{host="w", instance="w:9100", controller="0"}'
+        values: '0x180'
+      - series: 'raid_vd_write_through{host="w", instance="w:9100", controller="0", vd="0"}'
+        values: '0x180'
+      - series: 'raid_vd_info{host="w", instance="w:9100", controller="0", vd="0", dg="0", type="RAID6", state="Optl", read="ahead", write="AWB", io="cached", configured_write="WriteBack", device="/dev/sda"}'
+        values: '1x180'
+      - series: 'raid_vd_write_through{host="n", instance="n:9100", controller="0", vd="0"}'
+        values: '1x180'
     alert_rule_test:
       - eval_time: 61m
         alertname: RaidCacheUnprotected
@@ -4649,7 +4660,16 @@ tests:
               evidence: "CacheVault present: no data. BBU present: no data. Declared: 1. Virtual drives: no data. Drives not online: none. Rebuilding: none. Controller: no data."
               dashboard: "d/storage-io?"
               summary: "RAID controller 0 on n has no CacheVault or BBU"
-              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends."
+              description: "Its write cache cannot survive a power loss, so a virtual drive writes through to the disks, slowly, unless it is set to always write back. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends."
+      - eval_time: 61m
+        alertname: RaidWriteBackUnprotected
+        exp_alerts:
+          - exp_labels: {severity: warning, host: w, instance: "w:9100", controller: "0", vd: "0"}
+            exp_annotations:
+              evidence: "Virtual drive: /dev/sda RAID6 set WriteBack, writes AWB. Cache: no data. CacheVault present: no data. BBU present: no data."
+              dashboard: "d/storage-io?"
+              summary: "RAID virtual drive 0 on w writes back with no CacheVault or BBU"
+              description: "A power loss drops the writes its controller's cache holds, up to all of the cache, after the filesystem was told they are on disk: files and the filesystem itself can be damaged. Set the drive to write-back that needs protection, WB (`storcli64 /c0/v0 set wrcache=wb`): it writes through, more slowly, until a CacheVault or BBU is installed and charged. With one installed the speed comes back by itself."
       - eval_time: 61m
         alertname: RaidCacheProtectionUndeclared
         exp_alerts: []
@@ -4698,7 +4718,7 @@ tests:
               evidence: "CacheVault present: no data. BBU present: no data. Declared: not said. Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none. Controller: no data."
               dashboard: "d/storage-io?"
               summary: "RAID controller 0 on m has no CacheVault or BBU"
-              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends."
+              description: "Its write cache cannot survive a power loss, so a virtual drive writes through to the disks, slowly, unless it is set to always write back. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends."
       - eval_time: 61m
         alertname: RaidVirtualDriveWriteThrough
         exp_alerts: []

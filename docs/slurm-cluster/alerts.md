@@ -1816,11 +1816,21 @@ Why: Errors a drive counted lately, or one it predicts: a drive to replace befor
 
 RAID controller {controller} on {host} has no CacheVault or BBU (severity `warning`, after `1h`)
 
-Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c{controller}/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends.
+Its write cache cannot survive a power loss, so a virtual drive writes through to the disks, slowly, unless it is set to always write back. Install the controller's CacheVault module (`storcli64 /c{controller}/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends.
 
 Evidence: CacheVault present, BBU present, Declared, Virtual drives, Drives not online, Rebuilding, Controller.
 
 Why: Without a CacheVault (or BBU) the controller writes every block through to the drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS server on it stalls its clients (2026-12-03). The site declares what the controller has (raid_cache_protection, roles/raid_defaults; the collector says it as raid_cache_protection_declared), and what is measured is told only when it differs: a controller declared to have none, for good, alerts no one for it. A collector that says no declaration (an older one) is taken to expect protection.
+
+### RaidWriteBackUnprotected
+
+RAID virtual drive {vd} on {host} writes back with no CacheVault or BBU (severity `warning`, after `1h`)
+
+A power loss drops the writes its controller's cache holds, up to all of the cache, after the filesystem was told they are on disk: files and the filesystem itself can be damaged. Set the drive to write-back that needs protection, WB (`storcli64 /c{controller}/v{vd} set wrcache=wb`): it writes through, more slowly, until a CacheVault or BBU is installed and charged. With one installed the speed comes back by itself.
+
+Evidence: Virtual drive, Cache, CacheVault present, BBU present.
+
+Why: What a declaration never excuses: a virtual drive that writes back (AWB, or a controller told to keep WB with a bad battery) with nothing to keep the cache. A power cut loses writes the filesystem was told are on disk.
 
 ### RaidCacheProtectionUndeclared
 
