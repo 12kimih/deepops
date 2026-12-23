@@ -85,7 +85,9 @@ from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, r
     IDLE_JOB,
 )
 
-from . import bans_blocks, remove, scopes
+from . import bans_blocks, remove, scopes, status_english
+
+KOREAN = status_english.TITLES  # the lists' names the rules of before 2026-12-24 write
 
 # A rule's APPLY takes the message, or with CONTEXTUAL the message and the Context too.
 Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
@@ -97,9 +99,12 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # (cluster_status_sources), every source's rows, each with its source. PARENT, a reply's
 # message; SOURCES, a site's source names, whose pages its GPU messages' threads hold;
 # DISKS, a time -> (card, thread) of a site's storage message as of then
-# (site_usage.disk_message), or None without every source.
+# (site_usage.disk_message), or None without every source. STATUS, whether the message
+# stands in the status channel, whose language is not the other places people read.
 Context = namedtuple(
-    "Context", "hidden thread hours shared parent sources disks", defaults=((), (), None, (), None, (), None)
+    "Context",
+    "hidden thread hours shared parent sources disks status",
+    defaults=((), (), None, (), None, (), None, False),
 )
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
@@ -118,14 +123,14 @@ _HEAD = re.compile(r"^\*\*[^*\n]+\*\*(?: \([^\n]*\))?$")
 
 
 def _status_titles():
-    """[(pattern, replacement)] taking each status message's earlier title to today's
-    (cards.status_titles; one form, "<자원> 사용 현황"): where a title
+    """[(pattern, replacement)] taking each status message's earlier title to the last
+    Korean one (status_english.STATUS, one form, "<자원> 사용 현황"): where a title
     stands, first in a header, a fallback or a thread page's text, after the report's
     mark (an emoji's name, or the character as the code wrote it before 2026-11-27) or
     bold, and never inside today's (an earlier title may begin today's)."""
     out = []
     for report in cards.STATUS_MESSAGES:
-        now, *earlier = cards.status_titles(report)
+        now, *earlier = cards.status_titles(report)[1:]
         for old in earlier:
             rest = now[len(old) :] if now.startswith(old) else ""
             out.append(
@@ -150,7 +155,7 @@ WORDING = (
     (r"경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다\. ?", ""),
     (r"여유 공간이 부족한 곳은 가장 많이 쓰시는 분들께 DM으로 부탁드립니다\. ?", ""),
     (r"\*\*여유 공간 부족\*\* \((\d+)% 사용, 가장 많이 쓰는 분\)", r"**여유 공간 부족 (\1% 사용, 사용량 상위)**"),
-    (r"가장 많이 쓰는 분", cards.TOP_TITLE),
+    (r"가장 많이 쓰는 분", KOREAN["top_users"]),
     (r"한도\(([^()]*)\)에 닿았습니다", r"한도(\1) 도달"),
     (r"한도\(([^()]*)\)를 넘었습니다", r"한도(\1) 초과"),
     (r"경고 수준\(([^()]*)\)을 넘었습니다", r"경고 수준(\1) 초과"),
@@ -186,8 +191,8 @@ WORDING = (
     # 2026-12-03 (owner): GPU-hours as hours under a label naming the measure, no floor.
     (r" 상위 \d+명, 1 GPU시간 이상만 표시\.", ""),
     # 2026-12-03, later (owner): every status message's top list has one title, naming
-    # the people listed; the message's own title says what is measured (cards.TOP_TITLE).
-    (r"\*\*(?:사용량 상위|GPU 시간 상위)\*\*", f"**{cards.TOP_TITLE}**"),
+    # the people listed; the message's own title says what is measured (KOREAN["top_users"]).
+    (r"\*\*(?:사용량 상위|GPU 시간 상위)\*\*", f"**{KOREAN['top_users']}**"),
     (r"(\d[\d,.]*) GPU시간", r"\1시간"),
     (r"GPU 유휴 시간 (\d[\d,.]*시간 \()", r"GPU 유휴 \1"),
     # The GPU day message of 2026-11-28 and 29 (cluster_tools.usage_report: status_card,
@@ -196,7 +201,7 @@ WORDING = (
      r"|기록은 이 메시지의 스레드에 있습니다|자세한 기록은 스레드에서 볼 수 있습니다)\.", r"\1 기준, 매시간 갱신. 시간별 기록: 스레드."),
     (r"내 잡의 GPU 사용은 (`[^`]+`)로 봅니다\.", r"내 현황: \1"),
     (r", I/O 과다 ", ", 공유 스토리지 부하 "),
-    (r"사람별 실행 중인 GPU 잡", cards.TITLES["running_jobs"]),
+    (r"사람별 실행 중인 GPU 잡", KOREAN["running_jobs"]),
     (r"GPU 유휴 시간 \((?:사람별|사용자별)\)", f"{IDLE_JOB}의 GPU시간 (사용자별)"),
     (r"(\d+)번의 시간별 기록에서 셌습니다 \(GPU 유휴 시간은 1시간 단위\)\. 시간별 기록은 이 메시지의 스레드에 있습니다\.",
      r"집계: 스레드의 시간별 기록 \1건 (1건 = 1시간)."),
@@ -212,7 +217,7 @@ WORDING = (
     (r"(?m)^(?:- )?((?::[a-z_]+: )?)\*\*([^*\n]+)\*\* \(([^\s()]+:[^\s()]+)\): ", r"- \1\2 (\3): "),
     (r"(?m)^- (?!:)([^\n]+, 한도\([^()]*\) (?:초과|도달))$", rf"- {emoji.STATE['act']} \1"),
     (r"(?m)^- (?!:)([^\n]+, 경고 수준\([^()]*\) 초과(?: \(한도 [^()]*\))?)$", rf"- {emoji.STATE['warn']} \1"),
-    (r"명부에 없는 계정", cards.TITLES["other_accounts"]),
+    (r"명부에 없는 계정", KOREAN["other_accounts"]),
     # The I/O DM of the byte measure (cluster_tools.io_report.dm_text until 2026-12-01: a
     # node over the disk's throughput, its first jobs by bytes), in the wording of the
     # disk-time DM, its facts kept: the mount and its figures first, each job a bullet.
@@ -228,22 +233,22 @@ WORDING = (
     # parentheses (cluster_tools.cards.TITLES); the accounts the roster does not name are
     # 시스템 및 기타 계정 (the total moves to the table's note: _others_total).
     (r"(\*\*[^*\n]* 사용자별 사용량) \((?:\d+명|계정 \d+개)\)\*\*", r"\1**"),
-    (r"경고 수준 초과 사용량", cards.TITLES["past_users"]),
-    (r"(?m)^(\*{1,2})자동 취소(\*{1,2})$", rf"\1{cards.TITLES['cancelled']}\2"),
-    (r"중단 노드 \(drain, down\)", cards.TITLES["down_nodes"]),
-    (r"대기 중인 잡 \(최대\)", cards.TITLES["peak_pending_jobs"]),
-    (r"사용자별 GPU 잡 \(실행 중\)", cards.TITLES["running_jobs"]),
-    (r"(?m)^\*\*프로젝트\*\*$", f"**{cards.TITLES['per_project']}**"),
-    (r"명부 외 계정", cards.TITLES["other_accounts"]),
+    (r"경고 수준 초과 사용량", KOREAN["past_users"]),
+    (r"(?m)^(\*{1,2})자동 취소(\*{1,2})$", rf"\1{KOREAN['cancelled']}\2"),
+    (r"중단 노드 \(drain, down\)", KOREAN["down_nodes"]),
+    (r"대기 중인 잡 \(최대\)", KOREAN["peak_pending_jobs"]),
+    (r"사용자별 GPU 잡 \(실행 중\)", KOREAN["running_jobs"]),
+    (r"(?m)^\*\*프로젝트\*\*$", f"**{KOREAN['per_project']}**"),
+    (r"명부 외 계정", KOREAN["other_accounts"]),
     (r"(\*\*)?잡 알림(\*\*)? \d+건", r"\1잡 알림\2"),
     # 2026-12-03, later (owner, every proposal of the wording review): one Korean word for
     # each Slurm word, one duration form, a figure's name before it, no title said again.
     (r"평균 사용률", "평균 GPU 사용률"),
     (r"(\d+) / (\d+)장", r"\1/\2장"),
-    (r"자동 취소 (\d+)개", rf"{cards.TITLES['cancelled']} \1개"),
+    (r"자동 취소 (\d+)개", rf"{KOREAN['cancelled']} \1개"),
     # 2026-12-05: the list holds the login node's processes the I/O rule ended too, so its
     # title names both; the records of before said the jobs alone.
-    (r"자동 취소 잡(?!과 프로세스)", cards.TITLES["cancelled"]),
+    (r"자동 취소 잡(?!과 프로세스)", KOREAN["cancelled"]),
     (r"공유 스토리지 부하 (`?[^`\s()]+`?) \(([^()]*)\)", lambda m: f"{m[1]} " + ", ".join(
         f"{IO_SHARE} {x}" if re.fullmatch(r"\S+ \d+%", x) else x for x in m[2].split(", "))),
     (r"설정자", "설정한 사람"),
@@ -554,6 +559,20 @@ def _reword(text):
     return _words(_CODE.sub(_retable, text))
 
 
+def _cells_english(match):
+    """A code block (MATCH) that is a table, its header and cells in English, drawn again."""
+    cells = _columns([_shown(line.rstrip()) for line in match[1].split("\n")])
+    now = [tuple(map(status_english.words, row)) for row in cells or ()]
+    return match[0] if not cells or now == [tuple(row) for row in cells] else table(now[0], now[1:])
+
+
+def _in_english(m, ctx):
+    """A message of the status channel (CTX.status) in its one language since 2026-12-24."""
+    if not ctx.status:
+        return m
+    return _texts_changed(m, lambda text: status_english.words(_CODE.sub(_cells_english, text)))
+
+
 def _texts_changed(m, change):
     """M with CHANGE(text) applied where a message says something: each rich text block's
     Markdown, a header's, a note's and a field's text, and the fallback."""
@@ -673,12 +692,12 @@ def _dropped(m, names=DROPPED):
 
 
 # The small print under a table of a disk report's thread place by place (disk_report.render).
-_PLACE_NOTES = re.compile(rf"{re.escape(OTHERS_TITLE)}: .+|미사용 기간 \d+일 초과 폴더.+", re.S)
+_PLACE_NOTES = re.compile(rf"{re.escape(OTHERS_TITLE)}: .+|Folders unused for over \d+ days.+", re.S)
 
 
 def _of_place(name, places):
-    """NAME (a part's) is one of PLACES, or a table of one ("master:/ 사용자별 사용량 (3명)")."""
-    return any(name == p or name.startswith(f"{p} ") for p in places)
+    """NAME (a part's) is one of PLACES, or a table of one ("Usage by user: node1:/")."""
+    return any(name == p or name.endswith(f": {p}") for p in places)
 
 
 def _unshown_places(m, ctx):
@@ -741,7 +760,7 @@ def _disk_tops(m, ctx):
         name = _part_name(block)
         groups = rich.markdown(block).split("\n\n") if name else []
         # The thread's table titled as today's, or with its count as before 2026-12-03.
-        title = f"{name} {disk_report.PEOPLE_TITLE}"
+        title = cards.titled("per_user", name)
         rows = (
             next((r for t, r in tables.items() if t == title or t.startswith(f"{title} (")), None)
             if name
@@ -758,7 +777,7 @@ def _disk_tops(m, ctx):
 
 # The GPU status messages' headers: a day's summary, the day message as it stood, the
 # week (posted at its period's end, which its header names to the minute from 2026-11-29).
-_DAY_HEAD = re.compile(rf".*{DAY_TITLE}  (\d{{4}}-\d\d-\d\d)(?: (\d\d:\d\d) 기준)?")
+_DAY_HEAD = re.compile(rf".*{DAY_TITLE}  (\d{{4}}-\d\d-\d\d)(?: (\d\d:\d\d))?")
 _WEEK_HEAD = re.compile(
     rf".*{usage_report.WEEK_TITLE}  (?:\d{{4}}-)?\d\d-\d\d(?: \d\d:\d\d)? ~ ((?:\d{{4}}-)?\d\d-\d\d)(?: (\d\d:\d\d))?"
 )
@@ -824,8 +843,8 @@ def _source_hours(m, ctx):
 
 def _site_disks(m, ctx):
     """A site's earlier storage message (cluster_status_sources), and the table in its
-    thread, as today's code draws them (site_usage.disk_message: each server's main mounts
-    with their largest users, the servers in the sources' order), from what Prometheus
+    thread, as today's code draws them (site_usage.disk_message: each server's every mount
+    with its largest users, the servers in the sources' order), from what Prometheus
     held when it was posted."""
     if ctx.disks is None:
         return m
@@ -833,15 +852,25 @@ def _site_disks(m, ctx):
     head = next((b for b in top.get("blocks") or [] if b.get("type") == "header"), None)
     if not head or DISK_TITLE not in head["text"]["text"] or not top.get("ts"):
         return m
-    if ctx.parent and not any(_part_name(b) == site_usage.MOUNTS_TITLE for b in m["blocks"]):
-        return m
     drawn = ctx.disks(float(top["ts"]))
     if drawn is None:
         return m
-    (_, card), thread = drawn
+    (text, blocks), thread = drawn
+    if ctx.parent:
+        # A page a server; one page held every server's until 2026-12-24.
+        names = {_part_name(b) for b in m["blocks"]}
+        whole = status_english.MOUNTS_TITLE in names
+        mine = [(t, b) for t, b in thread if whole or names & {_part_name(x) for x in b}]
+        if not mine:
+            return m
+        text, blocks = mine[0][0], [x for _, b in mine for x in b]
     # As posting lays them out (_dividers), or a part's own divider reads as a change for ever.
-    blocks = rich.dividers(card if not ctx.parent else thread[0][1] if thread else m["blocks"])
-    return m if shows_alike(blocks, m["blocks"]) else {**m, "blocks": blocks}
+    blocks = rich.dividers(blocks)
+    return m if shows_alike(blocks, m["blocks"]) else {**m, "text": text, "blocks": blocks}
+
+
+def _said(note):
+    return " ".join(e.get("text") or "" for e in note.get("elements") or [])
 
 
 def _with_parts(m, rows):
@@ -853,6 +882,8 @@ def _with_parts(m, rows):
             if out and out[-1].get("type") == "divider":
                 out.pop()
             continue
+        if block.get("type") == "context" and _said(block) == usage_report.OUTSIDE_NOTE:
+            continue
         out.append(block)
     at = next((i for i, b in enumerate(out) if b.get("type") == "section" and b.get("fields")), None)
     if at is None:
@@ -863,7 +894,9 @@ def _with_parts(m, rows):
 
 # A disk thread's table of the accounts the roster does not name, as titled before
 # 2026-12-03: its count and total in the title (disk_report.render).
-_OTHERS_COUNTED = re.compile(r"\*\*([^*\n]* " + re.escape(OTHERS_TITLE) + r") \(\d+개, 합계 ([^()\n]+)\)\*\*")
+_OTHERS_COUNTED = re.compile(
+    r"\*\*([^*\n]* " + re.escape(KOREAN["other_accounts"]) + r") \(\d+개, 합계 ([^()\n]+)\)\*\*"
+)
 
 
 def _others_total(m):
@@ -881,7 +914,7 @@ def _others_total(m):
         if total and block.get("type") == "context":
             out.append({**block, "elements": [
                 {**e, "text": f"{e['text']}. 합계 {total}"}
-                if (e.get("text") or "").startswith(f"{OTHERS_TITLE}:") and "합계" not in e["text"] else e
+                if (e.get("text") or "").startswith(f"{KOREAN['other_accounts']}:") and "합계" not in e["text"] else e
                 for e in block.get("elements") or []]})  # fmt: skip
             total = None
             continue
@@ -899,7 +932,11 @@ def _time_in_header(m):
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
     note = next((e for b in m["blocks"] if b.get("type") == "context" for e in b.get("elements") or []
                  if _STAND.fullmatch(e.get("text") or "")), None)  # fmt: skip
-    if not head or not note or not re.fullmatch(rf".*{DAY_TITLE}  \d{{4}}-\d\d-\d\d", head["text"]["text"]):
+    if (
+        not head
+        or not note
+        or not re.fullmatch(rf".*{status_english.STATUS['usage']}  \d{{4}}-\d\d-\d\d", head["text"]["text"])
+    ):
         return m
     at, rest = _STAND.fullmatch(note["text"]).groups()
 
@@ -1057,7 +1094,7 @@ def _fold_until(m):
 # message was posted in (its ts), or its header's date; a month and day past that moment
 # are the year before.
 _NO_YEAR_PERIOD = re.compile(
-    rf"({re.escape(usage_report.WEEK_TITLE)} {{1,2}})(\d\d-\d\d)((?: \d\d:\d\d)?) ~ (\d\d-\d\d)((?: \d\d:\d\d)?)"
+    rf"({re.escape(status_english.STATUS['weekly'])} {{1,2}})(\d\d-\d\d)((?: \d\d:\d\d)?) ~ (\d\d-\d\d)((?: \d\d:\d\d)?)"
 )
 _NO_YEAR_REPORT = re.compile(r"\(마지막 보고 (\d\d-\d\d) (\d\d:\d\d)\)")
 _DATED = re.compile(r"\d{4}-\d\d-\d\d")
@@ -1202,6 +1239,7 @@ RULES = (
     Rule("sections divided", "2026-11-30", _sections),
     Rule("no step line", "2026-12-04", _step_dropped),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
+    Rule("the status channel in English", "2026-12-24", _in_english, contextual=True),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
     Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),
@@ -1213,6 +1251,15 @@ RULES = (
 )
 
 
+def _said_now(message, ctx):
+    """MESSAGE in today's words alone (the rules that need no figures of the cluster's)."""
+    m = {**message, "text": message.get("text") or "", "blocks": message.get("blocks") or [],
+         "attachments": message.get("attachments") or []}  # fmt: skip
+    for change in (_todays_words, _time_in_header):
+        m = change(m)
+    return _in_english(m, ctx)
+
+
 def restyled(message, ctx=Context()):
     """(message {"text", "blocks", "attachments", "metadata", "ts"}, [rule names]) of
     MESSAGE under RULES, CTX what the cluster stands at (context()); no names when none
@@ -1220,6 +1267,9 @@ def restyled(message, ctx=Context()):
     m = {"text": message.get("text") or "", "blocks": message.get("blocks") or [],
          "attachments": message.get("attachments") or [], "metadata": message.get("metadata"),
          "ts": message.get("ts")}  # fmt: skip
+    if ctx.status:  # what the message is judged by, in the words the rules below know
+        ctx = ctx._replace(parent=ctx.parent and _said_now(ctx.parent, ctx),
+                           thread=tuple(_said_now(r, ctx) for r in ctx.thread))  # fmt: skip
     applied = []
     for rule in RULES:
         new = rule.apply(m, ctx) if rule.contextual else rule.apply(m)
@@ -1330,7 +1380,7 @@ def context(log, rules_path=None, now=None):
         missing = []
         try:
             found = site_usage.collect_disks(report["sources"], report["disk_mounts"], missing, at)
-            people = site_usage.collect_people(report["sources"], set(report["people"]), missing, at)
+            people = site_usage.collect_people(report["sources"], found, set(report["people"]), missing, at)
         except Exception as e:  # noqa: BLE001 - that message stays; say why
             missing.append(rules.reason(e))
             found = people = None
@@ -1376,6 +1426,7 @@ def restyle(
     writes) is deleted as a copy is, logged first. The number of messages changed or
     deleted (to change, to delete)."""
     ids, done, n = own(slack), set(), 0
+    status = channel_id(slack, channels["status"]) if channels.get("status") else None
     verb = (lambda now, later: later) if dry_run else (lambda now, later: now)
     for role, name in sorted(channels.items()):
         if not name:
@@ -1396,6 +1447,7 @@ def restyle(
         for m, parent in messages:
             if parent:
                 threads.setdefault(parent, []).append(m)
+        here = ctx._replace(status=cid == status)
         for m, parent in messages:
             what = kind(m, parent, ids)
             seen[what] += 1
@@ -1403,8 +1455,8 @@ def restyle(
             if what == COPY:
                 copies.append(m)
                 continue
-            seen_ctx = (ctx._replace(parent=by_ts.get(parent)) if parent
-                        else ctx._replace(thread=tuple(threads.get(m["ts"], ()))))  # fmt: skip
+            seen_ctx = (here._replace(parent=by_ts.get(parent)) if parent
+                        else here._replace(thread=tuple(threads.get(m["ts"], ()))))  # fmt: skip
             new, applied = restyled(m, seen_ctx)
             if explain and not parent and what != OTHERS:
                 log(f"{name} {explained(m, seen_ctx, applied)}")

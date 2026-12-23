@@ -8,14 +8,12 @@ a team), the whole site in the message and each source in its thread.
     held = gpus_now(sources)                         -> {source: {held, configured, util,
                                                         outside}}
     disks = collect_disks(sources, mounts)           -> [{source, mount, kind, size, used}]
-    people = collect_people(sources, names)          -> {(source, mount): [(user, used)]}
+    people = collect_people(sources, disks, names)   -> {(source, mount): [(user, used)]}
 
 A source is a Prometheus by its URL, with a bearer token where it asks for one (another
 cluster's, behind its web gateway), a label match that takes that cluster's share (a
-team's accounts), a QoS rename into this site's (high_t1 -> high), and the mounts whose
-largest users the storage message names (its system disk, its main data disk). Every
-message shows the sources in the order the config lists them, the site's failover order.
-A source with a
+team's accounts) and a QoS rename into this site's (high_t1 -> high). Every message shows
+the sources in the order the config lists them, the site's failover order. A source with a
 match is a share of a cluster that is not this site's: its GPU-hours count, its GPUs
 and disks do not. A source that does not answer is said in the message, and the rest is
 shown. Reads Prometheus and changes nothing. Python 3.9 or newer, standard library only.
@@ -28,14 +26,15 @@ from . import cards, dates
 from .config import ConfigError
 from .prometheus import Prometheus
 from .render import size
+from .slack import bar
 
-Source = namedtuple("Source", "name url token match qos mounts")
-SOURCE_KEYS = {"name": str, "url": str, "token": str, "match": str, "qos": dict, "mounts": list}
+Source = namedtuple("Source", "name url token match qos")
+SOURCE_KEYS = {"name": str, "url": str, "token": str, "match": str, "qos": dict}
 # A label match as PromQL writes one inside braces: account=~"t1|t1[0-9]+", user!="root".
 MATCH = re.compile(r'^\s*(?:[a-zA-Z_]\w*\s*(?:=|!=|=~|!~)\s*"(?:[^"\\]|\\.)*"\s*(?:,\s*|$))*$')
 # What a mount that holds data is on, by the disk's own flag (node_disk_info rotational).
 KINDS = {"0": "SSD", "1": "HDD"}
-OTHER_KIND = "기타"
+OTHER_KIND = "other"
 # The partition a filesystem is on, to its disk: nvme0n1p1 -> nvme0n1, sda1 -> sda.
 PARTITION = re.compile(
     r"^(?:.*/)?((?:nvme\d+n\d+|mmcblk\d+|md\d+|nbd\d+|loop\d+)(?=p\d+$)|(?:[shv]d|xvd)[a-z]+(?=\d+$)|[^/]+$)"
@@ -62,11 +61,7 @@ def load(entries, path):
         qos = e.get("qos", {})
         if not all(isinstance(v, str) for v in qos.values()):
             raise ConfigError(f"{path}: sources[{i}] ({e['name']}): qos maps a QoS to this site's name")
-        mounts = e.get("mounts", [])
-        if not all(isinstance(m, str) and m.startswith("/") for m in mounts):
-            raise ConfigError(f"{path}: sources[{i}] ({e['name']}): mounts are the mounts' paths")
-        out.append(Source(e["name"], e["url"], e.get("token", ""), e.get("match", "").strip(), qos,
-                          tuple(mounts)))  # fmt: skip
+        out.append(Source(e["name"], e["url"], e.get("token", ""), e.get("match", "").strip(), qos))
     if len({s.name for s in out}) != len(out):
         raise ConfigError(f"{path}: sources: each name once")
     return out
@@ -172,20 +167,22 @@ def collect_disks(sources, mounts, failures, at=None):
     return rows
 
 
-def collect_people(sources, names, failures, at=None):
-    """{(source, mount): [(user, bytes used)]} of the mounts each own source names, from its
-    quota accounting (roles/disk_quota), the largest first: the people NAMES (the roster;
-    every user without one). A mount nobody is counted on has none. AT as collect_disks'."""
+def collect_people(sources, disks, names, failures, at=None):
+    """{(source, mount): [(user, bytes used)]} of every mount of DISKS (collect_disks'), from
+    its server's quota accounting (roles/disk_quota), the largest first: the people NAMES
+    (the roster; every user without one). A mount nobody is counted on has none. AT as
+    collect_disks'."""
     out = {}
     for s in own(sources):
-        if not s.mounts:
+        mounts = [d["mount"] for d in disks if d["source"] == s.name]
+        if not mounts:
             continue
         try:
             rows = client(s).query("max by (filesystem, user) (disk_quota_used_bytes)", at=at)
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"{s.name}: {e}")
             continue
-        for mount in s.mounts:
+        for mount in mounts:
             mine = [(r["metric"].get("user", ""), float(r["value"][1])) for r in rows
                     if r["metric"].get("filesystem") == mount]  # fmt: skip
             out[(s.name, mount)] = sorted(
@@ -194,77 +191,78 @@ def collect_people(sources, names, failures, at=None):
     return out
 
 
+# How many of each mount's largest users a server's table names beside its largest over
+# all its mounts: the one filling a small disk is seen there too.
+OF_EACH_MOUNT = 3
+DISK_COLUMNS = ("mount", "kind", "used", "size", "full")
+
+
+def mounts_table(disks):
+    """One server's DISKS (collect_disks' rows): each mount, its disk's kind, its use."""
+    return cards.grid(
+        DISK_COLUMNS,
+        [(d["mount"], d["kind"], size(d["used"]), size(d["size"]), bar(100 * d["used"] / d["size"] if d["size"] else None))
+         for d in disks],
+    )  # fmt: skip
+
+
+def people_table(mounts, tops, top=None):
+    """One server's people by what they hold on each of MOUNTS and in all, the largest
+    first: a row a person, a column a mount, so one table says who fills which disk. TOPS:
+    {mount: collect_people's rows}. TOP: that many people, and OF_EACH_MOUNT of every
+    mount's own (None: everyone). "" for nobody."""
+    held = {}
+    for mount in mounts:
+        for user, used in tops.get(mount, ()):
+            held.setdefault(user, {})[mount] = used
+    ranked = sorted(held, key=lambda u: (-sum(held[u].values()), u))
+    if top is not None:
+        first = {u for m in mounts for u, _ in tops.get(m, ())[:OF_EACH_MOUNT]} | set(ranked[:top])
+        ranked = [u for u in ranked if u in first]
+    body = [
+        (u, size(sum(held[u].values())), *(size(held[u][m]) if m in held[u] else "-" for m in mounts))
+        for u in ranked
+    ]
+    return cards.grid(("user", "total", *map(cards.Name, mounts)), body) if body else ""
+
+
+def servers(disks, people):
+    """[(server, its DISKS' rows, {mount: its people})] in DISKS' order, the sources'."""
+    out = []
+    for name in dict.fromkeys(d["source"] for d in disks):
+        mine = [d for d in disks if d["source"] == name]
+        out.append((name, mine, {d["mount"]: people.get((name, d["mount"]), []) for d in mine}))
+    return out
+
+
+def fullest(disks):
+    """The mount of DISKS filled the most, as the notification says it: "/media/ssd 91%"."""
+    d = max(disks, key=lambda d: d["used"] / d["size"] if d["size"] else 0)
+    return f"{d['mount']} {share(d['used'], d['size'])}"
+
+
 def share(used, total):
     return f"{used / total:.0%}" if total else "-"
 
 
-def kind_facts(disks):
-    """The facts of the disks' totals by kind (SSD, HDD, then any other), each its use of
-    its size."""
-    facts = []
-    for k in [*KINDS.values(), OTHER_KIND]:
-        mine = [d for d in disks if d["kind"] == k]
-        if mine:
-            used, total = sum(d["used"] for d in mine), sum(d["size"] for d in mine)
-            facts.append((k, f"{size(used)} / {size(total)} ({share(used, total)})", ""))
-    return facts
-
-
-DISK_COLUMNS = ("server", "mount", "kind", "used", "size", "share")
-# The thread's table of every server's every mount.
-MOUNTS_TITLE = cards.TITLES["per_mount"]
-
-
-def _usage(d):
-    return f"{size(d['used'])} / {size(d['size'])} ({share(d['used'], d['size'])})"
-
-
-def source_parts(disks, people):
-    """A part for each source PEOPLE (collect_people) names mounts of, in its order: how
-    full each of those mounts is, then its largest users (cards.top()), the mounts side by
-    side in one table, so a server reads at a glance."""
-    out = []
-    for name in dict.fromkeys(source for source, _ in people):
-        mounts = [m for source, m in people if source == name]
-        full = {d["mount"]: d for d in disks if d["source"] == name}
-        lines = [f"- `{m}` ({full[m]['kind']}): {_usage(full[m])}" for m in mounts if m in full]
-        tops = [people[(name, m)][: cards.top()] for m in mounts]
-        rows = max(map(len, tops), default=0)
-        body = [
-            [cell for t in tops for cell in ((t[i][0], size(t[i][1])) if i < len(t) else ("", ""))]
-            for i in range(rows)
-        ]
-        columns = [key for m in mounts for key in (cards.Name(m), "used")]
-        pieces = ["\n".join(lines)] if lines else []
-        if body:
-            pieces.append(cards.sub(cards.TOP_TITLE, cards.grid(columns, body)))
-        if pieces:
-            out += cards.part(name, *pieces)
-    return out
-
-
+@cards.in_status
 def disk_message(now, disks, people=None, note=""):
-    """(card, thread) of the site's storage status: the card the totals of every own
-    source's disks by kind (SSD, HDD), then each server's main mounts with their largest
-    users (source_parts of PEOPLE), NOTE (the sources that did not answer) under them;
-    the thread each server's every mount, the servers in the sources' order."""
+    """(card, thread) of the site's storage status: the card a part for each server, in the
+    sources' order: its every mount, how full, then its largest users with what each holds
+    on each mount (people_table of PEOPLE, collect_people's); NOTE (the sources that did
+    not answer) under them. The thread names each server's every person."""
     stamp = dates.day(now)
-    facts = kind_facts(disks)
+    each = servers(disks, people or {})
     text = f"{cards.status_title('disk')} {stamp}: " + (
-        ", ".join(f"{k} {v}" for k, v, _ in facts) or "스토리지 수치 없음"
+        ", ".join(f"{name} {fullest(mine)}" for name, mine, _ in each) or "no figures"
     )
-    blocks = [cards.status("disk", stamp)]
-    if facts:
-        blocks.append(cards.facts(facts))
-    blocks += source_parts(disks, people or {})
-    blocks.append(cards.note(" ".join(n for n in ("서버별, 마운트별 사용량: 스레드.", note) if n)))
-    body = [
-        (d["source"], d["mount"], d["kind"], size(d["used"]), size(d["size"]), share(d["used"], d["size"]))
-        for d in disks  # collect_disks' order: the sources', each one's mounts by name
-    ]
-    thread = (
-        [(f"{MOUNTS_TITLE} {stamp}", cards.part(MOUNTS_TITLE, cards.grid(DISK_COLUMNS, body)))]
-        if body
-        else []
-    )
+    blocks, thread = [cards.status("disk", stamp)], []
+    for name, mine, tops in each:
+        mounts = [d["mount"] for d in mine]
+        first, everyone = people_table(mounts, tops, cards.top()), people_table(mounts, tops)
+        blocks += cards.part(name, mounts_table(mine), cards.sub(cards.TOP_TITLE, first) if first else "")
+        if everyone:
+            thread.append((f"{name} {stamp}", cards.part(cards.titled("per_user", name), everyone)))
+    more = f"{cards.TITLES['per_user']} in the thread." if thread else ""
+    blocks.append(cards.note(" ".join(n for n in (more, note) if n) or stamp))
     return (text, blocks), thread

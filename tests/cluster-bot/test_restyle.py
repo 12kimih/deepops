@@ -37,14 +37,19 @@ OLD = ":small_red_triangle: **master:/home**\n`bar` 21T\n- :small_red_triangle: 
 FIXTURES = Path(__file__).parent / "fixtures/restyle"
 
 
+# The cases the status channel holds: the others are the administrators' and the help channel's.
+STATUS_CASES = {"status", "hour", "hour-line", "hour-quiet", "hour-empty", "details", "day", "day-empty",
+                "weekly", "weekly-empty", "disk"}  # fmt: skip
+
+
 # What an earlier message never said, so its restyle cannot say it (fixture name pattern:
 # why, the substitutions [(pattern, replacement)] that leave it out of today's message
 # (on its JSON), whether the fallbacks compare, and the parts or groups (by name) left out
 # of today's message). Every pattern a fixture matches applies.
 # The rule on idle GPUs until 2026-12-17: a job was one when all its GPUs were idle. A
 # record of that time keeps the rule it was judged by, and no count of the idle ones.
-ALL_IDLE = [(r"할당된 GPU 중 하나라도 사용률이 ([^\n\"]*?) \(이상 감지 GPU 제외\)", r"할당된 모든 GPU의 사용률이 \1"),
-            (r"(\d+장) 중 \d+장 유휴", r"\1")]  # fmt: skip
+ALL_IDLE = [(r"any allocated GPU at ([^\n\"]*?) \(faulty GPUs aside\)", r"every allocated GPU at \1"),
+            (r"\d+ of (\d+) GPUs idle", r"\1 GPUs"), (r"\b1 GPUs", "1 GPU")]  # fmt: skip
 
 
 LACKING = {
@@ -54,7 +59,8 @@ LACKING = {
     "details-*.json": (
         "the hour's line: the state's page had none, the line was a page of its own (hour-line); "
         "its fallback named the page; the rule on idle GPUs of its time", ALL_IDLE, False),
-    "hour-*.json": ("the rule on idle GPUs of its time", ALL_IDLE, True),
+    **{f"hour-{day}-*.json": ("the rule on idle GPUs of its time", ALL_IDLE, True)
+       for day in ("2026-11-*", "2026-12-0*", "2026-12-16")},
     "decided-2026-11-28-c520866b.json": (
         "who asked: the decided line took the request's place", [(r" \(asked by bob\)|\\nAsked by bob", "")], True),
 }  # fmt: skip
@@ -100,8 +106,13 @@ def comparable(messages, subs=(), texts=True, expected=True):
     return out
 
 
-def restyled(text, blocks, attachments=()):
-    return restyle.restyled({"text": text, "blocks": blocks, "attachments": list(attachments)})
+def restyled(text, blocks, attachments=(), ctx=restyle.Context()):
+    return restyle.restyled({"text": text, "blocks": blocks, "attachments": list(attachments)}, ctx)
+
+
+def in_status(**known):
+    """The Context of a message in the status channel, of what restyle KNOWN there."""
+    return restyle.Context(status=True, **known)
 
 
 def old_title(name, when):
@@ -119,7 +130,7 @@ def old_part(label, *pieces):
 
 def setUpModule():
     """No QoS read from the host's Slurm: each stands under its own name."""
-    patch = mock.patch.object(usage_report, "qos_tiers", return_value={})
+    patch = mock.patch.object(usage_report, "qos_high", return_value={})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -155,13 +166,14 @@ class Rules(unittest.TestCase):
         blocks = [old_title("디스크 사용량", "2026-11-30"), *rich.blocks(old_part),
                   rich.context("master:/home, gpu8:/scratch의 한도는 2026-12-09부터 적용됩니다."),
                   *rich.blocks("내 사용량은 `usage disk`로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다.")]  # fmt: skip
-        m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
+        m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks, ctx=in_status())
         self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided",
-                                   "no step line", "parts dropped"])  # fmt: skip
+                                   "no step line", "parts dropped",
+                                   "the status channel in English"])  # fmt: skip
         self.assertEqual(m["blocks"][1]["type"], "rich_text", "the first filesystem right under the title")
         shown = rich.read(m["blocks"])
-        for now in ("user1: 21.6T (한도 10T 초과)", "user2: 9.86T (경고 수준 9T 초과, 한도 10T)",
-                    "+1.82T\n\n경고 수준 초과 사용자", "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch)\n"):  # fmt: skip
+        for now in ("user1: 21.6T (over the limit 10T)", "user2: 9.86T (over the warning level 9T, limit 10T)",
+                    f"+1.82T in a day\n\n{cards.TITLES['past_users']}", "Limits start 2026-12-09 (master:/home, gpu8:/scratch)\n"):  # fmt: skip
             self.assertIn(now, shown)
         # A public record names no one's next step; the DM keeps it.
         self.assertNotIn("내 현황", shown)
@@ -169,7 +181,9 @@ class Rules(unittest.TestCase):
         # The fuller filesystem's group goes from the earlier cards too.
         self.assertNotIn("여유 공간 부족", shown)
         self.assertNotIn("가장 많이 쓰는 분", shown)
-        self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
+        self.assertEqual(
+            restyled(m["text"], m["blocks"], ctx=in_status())[1], [], "today's look: nothing more"
+        )
 
     def test_a_shared_place_loses_its_host_where_the_nodes_mount_it(self):
         """ "/home" is the same on every node; an earlier card or DM that
@@ -178,13 +192,13 @@ class Rules(unittest.TestCase):
         blocks = [old_title("디스크 사용량", "2026-11-30"),
                   *rich.blocks("**m1:/home**\n- bob: 12T (한도 10T 초과)\n**m1:/**\n- bob: 3G")]  # fmt: skip
         old = {"text": "디스크 사용량 2026-11-30: m1:/home 90%, m1:/ 10%", "blocks": blocks}
-        m, names = restyle.restyled(old, restyle.Context(shared=("m1:/home",)))
+        m, names = restyle.restyled(old, in_status(shared=("m1:/home",)))
         self.assertIn("shared places by their path", names)
-        self.assertEqual(m["text"], "스토리지 사용 현황 2026-11-30: /home 90%, m1:/ 10%")
+        self.assertEqual(m["text"], "Storage usage 2026-11-30: /home 90%, m1:/ 10%")
         shown = rich.read(m["blocks"])
         self.assertIn("\n/home\n", shown)
         self.assertIn("\nm1:/\n", shown)
-        self.assertEqual(restyle.restyled(m, restyle.Context(shared=("m1:/home",)))[1], [], "once")
+        self.assertEqual(restyle.restyled(m, in_status(shared=("m1:/home",)))[1], [], "once")
 
     def test_an_old_days_summary_takes_the_day_messages_title(self):
         """ "일간" read as an old message; the summary keeps the title."""
@@ -192,10 +206,16 @@ class Rules(unittest.TestCase):
             old_title("일간 GPU 사용", "2026-11-29"),
             rich.context("스레드의 시간별 기록 24건에서 셌습니다 (1건 = 1시간)."),
         ]
-        m, applied = restyled("일간 GPU 사용 2026-11-29: GPU 최대 59/59장", blocks)
-        self.assertTrue(m["text"].startswith("GPU 사용 현황 2026-11-29"))
-        self.assertIn("GPU 사용 현황  2026-11-29", rich.read(m["blocks"]))
-        self.assertIn("집계: 시간별 기록 24건, 1시간 단위.", rich.read(m["blocks"]))
+        m, applied = restyled(
+            "일간 GPU 사용 2026-11-29: GPU 최대 59/59장, 평균 59장 할당, 평균 GPU 사용률 80%",
+            blocks,
+            ctx=in_status(),
+        )
+        self.assertEqual(
+            m["text"], "GPU usage 2026-11-29: GPUs allocated peak 59/59, mean 59, average utilization 80%"
+        )
+        self.assertIn("GPU usage  2026-11-29", rich.read(m["blocks"]))
+        self.assertIn("From 24 hourly records.", rich.read(m["blocks"]))
 
     def test_an_earlier_table_header_is_drawn_again_aligned(self):
         """ "주인" and "안 쓴 기간" as nouns; the table is drawn again so
@@ -264,7 +284,8 @@ class Rules(unittest.TestCase):
                     for m in old.get("messages") or [old]
                 ]
                 thread = tuple(m for m in msgs if m.get("thread"))
-                ctx_ = empty if restyle_cases.case_of(path) == "weekly-empty" else ctx
+                case = restyle_cases.case_of(path)
+                ctx_ = (empty if case == "weekly-empty" else ctx)._replace(status=case in STATUS_CASES)
                 got = [
                     restyle.restyled(m, ctx_ if m.get("thread") else ctx_._replace(thread=thread))[0]
                     for m in msgs
@@ -328,7 +349,7 @@ class Rules(unittest.TestCase):
     def test_the_list_of_what_a_rule_ended_takes_its_title_of_both_kinds(self):
         """2026-12-05: the list holds a login node's processes too (the I/O rule), so its
         title names both; an earlier record takes it, once."""
-        title = cards.TITLES["cancelled"]
+        title = restyle.KOREAN["cancelled"]
         for old, new in (
             ("**14:00** GPU 10/16장 할당 (63%), 평균 GPU 사용률 40%, 대기 중인 잡 3개, 자동 취소 잡 1개 (alice)",
              f"**14:00** GPU 10/16장 할당 (63%), 평균 GPU 사용률 40%, 대기 중인 잡 3개, {title} 1개 (alice)"),
@@ -444,13 +465,13 @@ class Rules(unittest.TestCase):
         from the thread's pages, its figure from the card's fallback, and nothing else."""
         from cluster_tools import disk_report
 
-        ctx = restyle.Context(hidden=("m1:/",))
+        ctx = in_status(hidden=("m1:/",))
         blocks = rich.dividers(
             [
                 cards.status("disk", "2026-12-01"),
-                *cards.part("m1:/", "`bar` 10G 남음"),
-                *cards.part("m1:/home", "`bar` 1T 남음"),
-                cards.note("한도 적용 시작: 2026-12-09"),
+                *cards.part("m1:/", "`bar` 10G free of 20G"),
+                *cards.part("m1:/home", "`bar` 1T free of 2T"),
+                cards.note("Limits start 2026-12-09"),
             ]
         )  # fmt: skip (as posted)
         m, applied = restyle.restyled(
@@ -460,24 +481,23 @@ class Rules(unittest.TestCase):
         self.assertEqual(applied, ["places not shown", "dividers only between parts"])
         self.assertEqual(m["text"], f"{disk_report.TITLE} 2026-12-01: m1:/home 90%")
         self.assertEqual(
-            m["blocks"], rich.dividers([blocks[0], *cards.part("m1:/home", "`bar` 1T 남음"), blocks[-1]])
+            m["blocks"],
+            rich.dividers([blocks[0], *cards.part("m1:/home", "`bar` 1T free of 2T"), blocks[-1]]),
         )
         page = [*old_part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
-                *old_part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
-                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 종료된 계정"),
+                *old_part(f"m1:/ {restyle.KOREAN['other_accounts']} (1개, 합계 1G)", "```\nroot\n```"),
+                cards.note(f"{restyle.KOREAN['other_accounts']}: root, 서비스 계정, 종료된 계정"),
                 *cards.part(cards.titled("per_user", "m1:/home"), "```\nb\n```"),
-                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 종료된 계정")]  # fmt: skip
-        m, _ = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page}, ctx)
+                cards.note(f"{disk_report.OTHERS_TITLE}: root, services, ended accounts")]  # fmt: skip
+        m, _ = restyle.restyled({"text": f"{disk_report.TITLE} details", "blocks": page}, ctx)
         self.assertEqual(
             m["blocks"], page[-2:], "the other place's table and its note stay, no divider first"
         )
-        m, applied = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page[:5]}, ctx)
+        m, applied = restyle.restyled({"text": f"{disk_report.TITLE} details", "blocks": page[:5]}, ctx)
         self.assertEqual(m["blocks"], [], "a page of the place alone: nothing left")
         card = {"text": f"{disk_report.TITLE} 2026-12-01: m1:/ 12%", "blocks": blocks}
-        self.assertEqual(restyle.restyled(card)[1], [], "no place known: nothing taken out")
-        self.assertEqual(
-            restyle.restyled({**card, "text": "GPU 사용 현황"}, ctx)[1], [], "a disk report only"
-        )
+        self.assertEqual(restyle.restyled(card, in_status())[1], [], "no place known: nothing taken out")
+        self.assertEqual(restyle.restyled({**card, "text": "GPU usage"}, ctx)[1], [], "a disk report only")
 
     def test_a_line_naming_a_command_goes_from_every_earlier_message(self):
         """No message ends with "내 현황: `usage ...`"; an earlier DM's
@@ -516,27 +536,29 @@ class Rules(unittest.TestCase):
         from cluster_tools import disk_report
 
         card = [cards.status("disk", "2026-12-01"),
-                *cards.part("m1:/home", "`bar` 1T 남음", cards.sub(disk_report.PAST_TITLE, "- bob: 12T, 한도(10T) 초과")),
-                *cards.part("m2:/scratch", "`bar` 9T 남음")]  # fmt: skip
+                *cards.part("m1:/home", "`bar` 1T free of 2T", cards.sub(disk_report.PAST_TITLE, "- bob: 12T, 한도(10T) 초과")),
+                *cards.part("m2:/scratch", "`bar` 9T free of 9T")]  # fmt: skip
         table = slack.table(("사용자", "사용량", "하루", "경고", "한도"),
                             [(f"u_{i}", f"{20 - i}T", "0", "9T", "10T") for i in range(cards.TOP + 2)])  # fmt: skip
         page = {"text": f"{disk_report.TITLE} 자세히",
-                "blocks": old_part(f"m1:/home {disk_report.PEOPLE_TITLE} ({cards.TOP + 2}명)", table)}  # fmt: skip
-        ctx = restyle.Context(thread=(page,))
+                "blocks": old_part(f"m1:/home {restyle.KOREAN['per_user']} ({cards.TOP + 2}명)", table)}  # fmt: skip
+        ctx = in_status(thread=(page,))
         m, applied = restyle.restyled(
             {"text": f"{disk_report.TITLE} 2026-12-01: m1:/home 90%", "blocks": card}, ctx
         )
         self.assertIn("top users from the thread", applied)
         home = rich.read(m["blocks"]).split("m2:/scratch")[0]
         want = disk_report.top_group((f"u_{i}", f"{20 - i}T") for i in range(cards.TOP))
-        self.assertIn(f"1T 남음\n\n{rich.read(rich.blocks(want))}\n\n{disk_report.PAST_TITLE}", home)
+        self.assertIn(f"1T free of 2T\n\n{rich.read(rich.blocks(want))}\n\n{disk_report.PAST_TITLE}", home)
         self.assertNotIn(f"u_{cards.TOP}", home, "the first cards.TOP")
         self.assertNotIn(cards.TOP_TITLE, rich.read(m["blocks"]).split("m2:/scratch")[1], "no table, nothing")
         self.assertNotIn(
             "top users from the thread", restyle.restyled(m, ctx)[1], "a second run adds nothing"
         )
         self.assertNotIn(
-            "top users from the thread", restyle.restyled({"text": "x", "blocks": card})[1], "no thread"
+            "top users from the thread",
+            restyle.restyled({"text": "x", "blocks": card}, in_status())[1],
+            "no thread",
         )
 
     def test_a_sites_storage_message_and_its_page_are_redrawn_once(self):
@@ -546,8 +568,8 @@ class Rules(unittest.TestCase):
             for s, used in (("one", 1e12), ("two", 2e12))
         ]
         drawn = site_usage.disk_message(1796000000, disks, {("one", "/"): [("alice", 5e11)]})
-        earlier = site_usage.disk_message(1796000000, disks[:1])
-        ctx = restyle.Context(disks=lambda at: drawn)
+        earlier = site_usage.disk_message(1796000000, disks[:1], {("one", "/"): [("bob", 1e11)]})
+        ctx = in_status(disks=lambda at: drawn)
         card = {"text": "x", "blocks": earlier[0][1], "ts": "1796000000.000100"}
         page = {"text": "x", "blocks": rich.dividers(earlier[1][0][1]), "ts": "1796000001.000100"}
         for message, ctx_ in ((card, ctx), (page, ctx._replace(parent=card))):
@@ -569,7 +591,7 @@ class Rules(unittest.TestCase):
             asked.append((start, end))
             return rows
 
-        ctx = restyle.Context(hours=hours)
+        ctx = in_status(hours=hours)
         sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
         _, summary = usage_report.day_summary("2026-11-30", [sample])
         old_list = cards.part("GPU 할당 시간 상위", "- alice: 16 GPU시간")
@@ -579,7 +601,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(m["blocks"], usage_report.day_summary("2026-11-30", [sample], hours=rows)[1])
         self.assertEqual(asked[-1], usage_report.day_window("2026-11-30"), "the summary's day")
         self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
-        live = [cards.status("usage", "2026-11-30 10:00 기준"), *summary[1:]]
+        live = [cards.status("usage", "2026-11-30 10:00"), *summary[1:]]
         restyle.restyled({"text": "x", "blocks": live}, ctx)
         self.assertEqual(asked[-1], (usage_report.day_window("2026-11-30")[0],
                                      datetime(2026, 11, 30, 10, 0).timestamp()), "the day so far")  # fmt: skip
@@ -587,13 +609,11 @@ class Rules(unittest.TestCase):
         week_old = [b for b in week if restyle._part_name(b) != cards.TOP_TITLE]
         restyle.restyled({"text": "x", "blocks": week_old, "ts": "1796000000.000100"}, ctx)
         self.assertEqual(asked[-1], (1796000000.0001 - 7 * 86400, 1796000000.0001), "the week to its post")
-        no_prometheus = restyle.restyled({"text": "x", "blocks": earlier})[0]
+        no_prometheus = restyle.restyled({"text": "x", "blocks": earlier}, in_status())[0]
         self.assertIn(
             "GPU 할당 시간 상위", rich.read(no_prometheus["blocks"]), "no Prometheus: the list stays"
         )
-        unchanged = restyle.restyled(
-            {"text": "x", "blocks": earlier}, restyle.Context(hours=lambda s, e: None)
-        )[0]
+        unchanged = restyle.restyled({"text": "x", "blocks": earlier}, in_status(hours=lambda s, e: None))[0]
         self.assertIn(
             "GPU 할당 시간 상위", rich.read(unchanged["blocks"]), "Prometheus silent: the list stays"
         )
@@ -614,7 +634,7 @@ class Rules(unittest.TestCase):
         sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
         _, summary = usage_report.day_summary("2026-11-30", [sample])
         parent = {"ts": "1796000000.000100", "blocks": summary}
-        ctx = restyle.Context(hours=hours, sources=("one", "two"), parent=parent)
+        ctx = in_status(hours=hours, sources=("one", "two"), parent=parent)
         _, today = usage_report.source_page("one", [rows[0]], None)
         dash = [{**rows[0], "qos": ""}]
         _, earlier = usage_report.source_page("one", dash, None)
@@ -638,16 +658,16 @@ class Rules(unittest.TestCase):
         from datetime import datetime
 
         rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
-        ctx = restyle.Context(hours=lambda start, end: rows)
+        ctx = in_status(hours=lambda start, end: rows)
         sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
         _, summary = usage_report.day_summary("2026-11-30", [sample])
-        renamed = [*summary[:2], *cards.part(cards.TOP_TITLE, "- alice: 3시간"), *summary[2:]]
+        renamed = [*summary[:2], *cards.part(cards.TOP_TITLE, "- alice: 3h"), *summary[2:]]
         m, applied = restyle.restyled({"text": "x", "blocks": renamed}, ctx)
         self.assertIn("GPU-hours from Prometheus", applied)
         self.assertEqual(m["blocks"], usage_report.day_summary("2026-11-30", [sample], hours=rows)[1])
         self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
         today = f"{datetime.now():%Y-%m-%d}"
-        live = [cards.status("usage", f"{today} 06:00 기준"), *renamed[1:]]
+        live = [cards.status("usage", f"{today} 06:00"), *renamed[1:]]
         self.assertEqual(restyle.restyled({"text": "x", "blocks": live}, ctx)[1], [], "today's: its own run")
 
     def test_a_list_drawn_again_matches_slacks_stored_copy(self):
@@ -672,7 +692,7 @@ class Rules(unittest.TestCase):
             return out
 
         rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
-        ctx = restyle.Context(hours=lambda start, end: rows)
+        ctx = in_status(hours=lambda start, end: rows)
         sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
         _, summary = usage_report.day_summary("2026-11-30", [sample])
         m, applied = restyle.restyled({"text": "x", "blocks": summary}, ctx)
@@ -684,7 +704,7 @@ class Rules(unittest.TestCase):
         }
         card = {"text": "디스크 사용량 x", "blocks": [old_title("디스크 사용량", "2026-12-01"),
                                                   *cards.part("m1:/home", "`bar` 1T 남음")]}  # fmt: skip
-        dctx = restyle.Context(thread=(page,))
+        dctx = in_status(thread=(page,))
         d, applied = restyle.restyled(card, dctx)
         self.assertIn("top users from the thread", applied)
         self.assertEqual(restyle.restyled({**d, "blocks": stored(d["blocks"])}, dctx)[1], [])
@@ -768,8 +788,8 @@ class StatusTitles(unittest.TestCase):
 
     def test_each_title_is_a_resource_and_the_status_word(self):
         self.assertEqual({r: cards.status_title(r) for r in cards.STATUS_MESSAGES},
-                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "monthly": "월간 GPU 사용 현황",
-                          "disk": "스토리지 사용 현황"})  # fmt: skip
+                         {"usage": "GPU usage", "weekly": "Weekly GPU usage", "monthly": "Monthly GPU usage",
+                          "disk": "Storage usage"})  # fmt: skip
         for report in cards.STATUS_MESSAGES:
             self.assertTrue(cards.status_title(report).endswith(f" {cards.STATUS}"), report)
         self.assertLessEqual(set(cards.earlier_titles.STATUS), set(cards.STATUS_MESSAGES))
@@ -805,12 +825,12 @@ class StatusTitles(unittest.TestCase):
         """No module but cards writes a status title (today's or an earlier one, as a
         string of its own or before a space) or the report's mark in a header: a title
         written by hand elsewhere fails here; an amount ("스토리지 사용량: ...") is no title."""
-        words = [cards.STATUS, *(t for r in cards.STATUS_MESSAGES for t in cards.status_titles(r))]
+        words = [*(t for r in cards.STATUS_MESSAGES for t in cards.status_titles(r))]
         written = re.compile("[\"'](?:" + "|".join(map(re.escape, words)) + ")[\"' ]")
         from repo_scan import tracked
 
         for path in tracked("roles/*/files/*.py"):
-            if path.name in ("cards.py", "earlier_titles.py"):
+            if path.name in ("cards.py", "earlier_titles.py", "status_english.py"):
                 continue
             text = path.read_text()
             with self.subTest(path.relative_to(ROOT).as_posix()):
@@ -821,20 +841,22 @@ class StatusTitles(unittest.TestCase):
         """The header (the report's mark first, or the character the code wrote before
         2026-11-27), the fallback and a thread page; never inside today's, and a word
         that only starts alike (an amount) stays."""
-        for old, new, report in (("주간 GPU 사용", "주간 GPU 사용 현황", "weekly"),
-                                 ("디스크 사용량", "스토리지 사용 현황", "disk"),
-                                 ("디스크 사용 현황", "스토리지 사용 현황", "disk"),
-                                 ("일간 GPU 사용", "GPU 사용 현황", "usage")):  # fmt: skip
+        for old, new, report in (("주간 GPU 사용", "Weekly GPU usage", "weekly"),
+                                 ("디스크 사용량", "Storage usage", "disk"),
+                                 ("디스크 사용 현황", "Storage usage", "disk"),
+                                 ("일간 GPU 사용", "GPU usage", "usage")):  # fmt: skip
             for head in (f"{emoji.REPORT} {old}  01-01", f"\U0001f4ca {old}  01-01", f"{old} 01-01"):
                 msg = {"text": f"{old} 01-01: x", "blocks": [rich.header(head), *rich.blocks("본문")]}
-                m, applied = restyle.restyled(msg)
+                m, applied = restyle.restyled(msg, in_status())
                 with self.subTest(head=head):
                     self.assertIn("today's words", applied)
                     self.assertEqual(m["text"], f"{new} 01-01: x")
                     self.assertEqual(m["blocks"][0]["text"]["text"], head.replace(old, new))
-                    self.assertEqual(restyle.restyled(m)[1], [], "once")
-            page, _ = restyle.restyled({"text": f"{old} 자세히 (1/2)", "blocks": rich.blocks("x")})
-            self.assertEqual(page["text"], f"{new} 자세히 (1/2)")
+                    self.assertEqual(restyle.restyled(m, in_status())[1], [], "once")
+            page, _ = restyle.restyled(
+                {"text": f"{old} 자세히 (1/2)", "blocks": rich.blocks("x")}, in_status()
+            )
+            self.assertEqual(page["text"], f"{new} details (1/2)")
             self.assertIn(new, cards.status_titles(report))
         for kept in (
             "스토리지 사용량: 파일을 만든 사람 기준.",
@@ -852,11 +874,10 @@ class StatusTitles(unittest.TestCase):
         """The GPU-hours rule's window, the disk card's places and top users read the title
         after today's words renamed it: an earlier weekly gets its week, an earlier disk
         card its thread's people."""
-        from cluster_tools import disk_report
 
         rows = [{"user": "alice", "gpu_type": "t1", "qos": "low", "held": 16.0, "idle": 4.0}]
         asked = []
-        ctx = restyle.Context(hours=lambda start, end: asked.append((start, end)) or rows)
+        ctx = in_status(hours=lambda start, end: asked.append((start, end)) or rows)
         _, week = usage_report.render_week(rows, 5, now=1796000000)
         self.assertEqual([b["type"] for b in week],
                          ["header", "section", "divider", "rich_text", "divider", "rich_text", "context"])  # fmt: skip
@@ -870,11 +891,11 @@ class StatusTitles(unittest.TestCase):
         table = slack.table(("사용자", "사용량"), [("bob", "2T")])
         page = {
             "text": "디스크 사용량 자세히",
-            "blocks": cards.part(f"m1:/home {disk_report.PEOPLE_TITLE}", table),
+            "blocks": old_part("m1:/home 사용자별 사용량", table),
         }
         card = {"text": "디스크 사용량 2026-12-01: m1:/home 90%",
                 "blocks": [old_title("디스크 사용량", "2026-12-01"), *cards.part("m1:/home", "`bar` 1T 남음")]}  # fmt: skip
-        m, applied = restyle.restyled(card, restyle.Context(thread=(page,), hidden=("m9:/",)))
+        m, applied = restyle.restyled(card, in_status(thread=(page,), hidden=("m9:/",)))
         self.assertIn("top users from the thread", applied)
         self.assertEqual(m["blocks"][0], cards.status("disk", "2026-12-01"))
 
@@ -1106,7 +1127,7 @@ class Run(unittest.TestCase):
                 ("사용자", "사용량", "하루", "경고", "한도"), [(u, "1T", "0", "-", "-") for u in users]
             )
             self.ch.add(f"{disk_report.TITLE} 자세히", "#status", thread_ts=ts,
-                        blocks=old_part(f"m1:/home {disk_report.PEOPLE_TITLE} (1명)", table),
+                        blocks=old_part(f"m1:/home {restyle.KOREAN['per_user']} (1명)", table),
                         metadata=slack.marked(f"disk-day {date}", 1))  # fmt: skip
             return ts
 

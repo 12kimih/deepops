@@ -37,7 +37,7 @@ class Cards(unittest.TestCase):
 
     def test_groups_within_a_part_have_a_blank_line_between(self):
         _, block = cards.part("master:/home", "게이지", cards.sub(cards.TITLES["past_users"], "- a"), "")
-        self.assertEqual(rich.read([block]), "master:/home\n게이지\n\n경고 수준 초과 사용자\n- a")
+        self.assertEqual(rich.read([block]), "master:/home\n게이지\n\nUsers over the warning level\n- a")
 
     def test_a_title_is_a_qualifier_and_its_subject_alone(self):
         """One title rule, "[qualifier] [subject]": no count, no unit,
@@ -50,7 +50,7 @@ class Cards(unittest.TestCase):
                     call()
         for title in cards.TITLES.values():
             self.assertEqual(cards.check_label(title), title)
-        self.assertEqual(cards.titled("per_user", "master:/home"), "master:/home 사용자별 사용량")
+        self.assertEqual(cards.titled("per_user", "master:/home"), "Usage by user: master:/home")
         self.assertEqual(len(set(cards.TITLES.values())), len(cards.TITLES), "each title once")
 
     def test_facts_stay_within_a_section(self):

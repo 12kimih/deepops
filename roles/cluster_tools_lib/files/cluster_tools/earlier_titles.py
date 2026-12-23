@@ -6,7 +6,9 @@ alone, quoted (scripts/deepops/terms.py). Python 3.9 or newer, standard library 
 """
 
 STATUS = {
-    "usage": ("일간 GPU 사용",),  # a day's summary until 2026-11-30
-    "weekly": ("주간 GPU 사용",),  # until 2026-12-06
-    "disk": ("디스크 사용 현황", "디스크 사용량"),  # until 2026-12-08 and 2026-12-06
+    # The first of each until 2026-12-24, when the status channel's one language changed.
+    "usage": ("GPU 사용 현황", "일간 GPU 사용"),  # a day's summary until 2026-11-30
+    "weekly": ("주간 GPU 사용 현황", "주간 GPU 사용"),  # until 2026-12-06
+    "monthly": ("월간 GPU 사용 현황",),
+    "disk": ("스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"),  # until 2026-12-08, 2026-12-06
 }

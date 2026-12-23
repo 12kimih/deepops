@@ -1,0 +1,233 @@
+{
+ "text": "14:00, GPU 4/12장 할당 (33%), 평균 GPU 사용률 10%, 대기 중인 잡 5개, GPU 유휴 잡 2개 (bob, carol), 자동 취소 잡과 프로세스 1개 (carol), n1 bob",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", GPU 4/12장 할당 (33%), 평균 GPU 사용률 10%, 대기 중인 잡 5개, GPU 유휴 잡 2개 (bob, carol), 자동 취소 잡과 프로세스 1개 (carol), "
+      },
+      {
+       "type": "text",
+       "text": "n1",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " bob"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU 유휴 잡",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": "\n"
+      },
+      {
+       "type": "text",
+       "text": "기준: 할당된 GPU 중 하나라도 사용률이 4시간 넘게 5% 이하 (이상 감지 GPU 제외)",
+       "style": {
+        "italic": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob  잡 1개"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 1,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "101",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ": typea 2장 중 2장 유휴, n1, 5시간째 실행 중"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol  잡 1개"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 1,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "300",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ": typea 1장 중 1장 유휴, n1, 6시간째 실행 중"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "중단 노드",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "노드  상태               시작 시각         설정한 사람  사유\nn3    할당 중지 (drain)  1970-01-07 12:00  root         maintenance"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "대기 중인 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자  잡  GPU  최장 대기  사유\ndave    5   6    3시간      우선순위 (4), 자원 부족 (1)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자별 실행 중인 GPU 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자  GPU          잡  유휴  사용률\nbob     2장 (16.7%)  1   2장   ░░░░░░░░░░   0%\nalice   1장 (8.3%)   1   -     ████░░░░░░  40%\ncarol   1장 (8.3%)   1   1장   ░░░░░░░░░░   0%"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -315,10 +315,10 @@ class Collect(unittest.TestCase):
 
     def test_the_hours_line_says_each_disk_with_what_was_said_of_it(self):
         data = {"jobs": [], "idle": [], "total_gpus": 8, "now": NOW, "pending": {}}
-        line = report.hour_line(data, hot=[("/home", ["I/O 점유율 alice 71%", "I/O 점유율 carol 24%"])])
-        self.assertIn("`/home` I/O 점유율 alice 71%, I/O 점유율 carol 24%", line)
-        self.assertIn("`/home` 디스크 사용률 95%",
-                      report.hour_line(data, hot=[("/home", ["디스크 사용률 95%"])]))  # fmt: skip
+        line = report.hour_line(data, hot=[("/home", ["I/O share alice 71%", "I/O share carol 24%"])])
+        self.assertIn("`/home` I/O share alice 71%, I/O share carol 24%", line)
+        self.assertIn("`/home` disk busy 95%",
+                      report.hour_line(data, hot=[("/home", ["disk busy 95%"])]))  # fmt: skip
 
 
 class Run(unittest.TestCase):
@@ -375,7 +375,7 @@ class Run(unittest.TestCase):
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
                 self.assertEqual(
                     report.io_recent(self.CFG, NOW - 3600),
-                    [("/home", ["I/O 점유율 alice 71%", "I/O 점유율 carol 24%"])],
+                    [("/home", ["I/O share alice 71%", "I/O share carol 24%"])],
                 )
                 self.assertEqual(report.io_recent(self.CFG, NOW + 1), [], "only what was heavy since")
             later, _, saved = self.run_io(Prom(), d, now=NOW + 3600)
@@ -387,7 +387,7 @@ class Run(unittest.TestCase):
             posted, _, saved = self.run_io(Prom(held={}), d)
             self.assertEqual(posted, [])
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
-                self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("/home", ["디스크 사용률 95%"])])
+                self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("/home", ["disk busy 95%"])])
 
     def test_no_record_while_every_client_is_fast(self):
         """Today's 40 % share alone told a person every hour of a day the
@@ -708,7 +708,7 @@ class IoCancel(unittest.TestCase):
             self.assertIn("취소:\n- `srv` 프로세스 `rsync` (PID 51234): 21%", posted[0][1])
             self.assertTrue(posted[0][1].endswith("남은 내 I/O 점유율: 2%"))
             self.assertEqual(
-                saved["cancelled"]["srv 51234:9"]["label"], "프로세스 rsync", "recorded like a job"
+                saved["cancelled"]["srv 51234:9"]["label"], "process rsync", "recorded like a job"
             )
 
     def test_a_process_still_there_after_sigkill_is_not_said_gone_and_fails_the_run(self):

@@ -478,9 +478,12 @@ and the external service alerts when the pings stop, which covers a dead monitor
 Or give `alertmanager_heartbeat_api_key`, a Healthchecks project's read-write API key
 (Project Settings, API Access), and the deploy makes that check itself, one per
 Alertmanager (slug `<cluster name>-<host>`), with that period and grace
-(`alertmanager_heartbeat_period`, `alertmanager_heartbeat_grace`) and every integration
-the project has when it is made; a later deploy sets it again only where it differs.
-One key can serve every cluster.
+(`alertmanager_heartbeat_period`, `alertmanager_heartbeat_grace`); a later deploy sets it
+again only where it differs. One key can serve every cluster: the check tells the one
+integration of the project named `alertmanager_heartbeat_integration` (the cluster's name
+unless set), so add a Slack integration for each cluster's alert channel under that name
+(the API makes none; a deploy warns while it is missing, and a new check then tells every
+integration, the other clusters' channels too).
 Watchdog also stops for 15 minutes after Slack refused a notice (an expired token or
 webhook, the bot taken out of the channel; Alertmanager's
 `alertmanager_notifications_failed_total{integration="slack"}`): Slack cannot carry the
@@ -775,8 +778,9 @@ in each and read by no one): where a person stands is the bot's Home tab and `us
 whose rows name each rule by a link to its page in the user docs (`rules.lines`; a DM's
 header takes plain text only, so the link is there). `cluster-bot restyle` takes the
 line from the earlier messages. Each
-day has one message ("GPU 사용 현황": every status message is titled `<자원> 사용 현황`,
-a week's `주간 <자원> 사용 현황`, by `cluster_tools.cards.status_title`; kept by
+day has one message ("GPU usage": every status message is titled `<resource> usage`,
+a week's `Weekly <resource> usage`, by `cluster_tools.cards.status_title`; the status and
+administrators' channels are in English, `cluster_tools.slack.LANGUAGE`; kept by
 `cluster_tools.slack.keep`, pinned while its day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
 hour with the state now: GPUs allocated, average utilisation, the day's GPU-hours so far
 by person, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
@@ -793,16 +797,17 @@ Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
 week's 7 x 24 hours; where GPUs are used outside jobs, also each minute a person used one
-outside Slurm, as the QoS `outside_slurm` (`cluster_tools.vocab`), with the jobs' totals and the hours outside Slurm
-said apart), one part, "상위 사용자" (`usage_report.hours_part`: the first
-`cards.TOP` people, "260시간 (유휴 12%)" each, as text), and one figure, hours under a
+outside Slurm, as the QoS `unmanaged` (`cluster_tools.vocab`), with the jobs' totals and the hours outside Slurm
+said apart), one part, "Top users" (`usage_report.hours_part`: the first
+`cards.top()` people, a row for each GPU type and a column for each QoS tier, the types newest
+first and the tiers high to low, `vocab.gpu_order` and `vocab.qos_order`, in every table), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
-too. Every status message's top list has the one title "상위 사용자"
+too. Every status message's top list has the one title "Top users"
 (`cards.TOP_TITLE`): the list names people, and the message's own title says what is
 measured. Every section's and list's title follows one rule:
-"[qualifier] [subject]", naming what the list holds (상위 사용자, 경고 수준 초과 사용자,
-GPU 유휴 잡, 자동 취소 잡과 프로세스, 중단 노드, 시스템 및 기타 계정), with no count, unit or
+"[qualifier] [subject]", naming what the list holds (Top users, Users over the
+warning level, Idle GPU jobs, Unavailable nodes, System and other accounts), with no count, unit or
 parentheses; how many is what the list shows. They are written once, in `cards.TITLES`,
 and `cards.part`, `cards.sub` and `cards.facts` refuse a title that breaks the rule. Every
 message's header (a status message, an administrators' log, a DM, the bot's Home tab) is
@@ -882,10 +887,10 @@ the rule's window and, while the cancel is on, the time it goes if that lasts; t
 criteria in the settings' figures. The words are the tool's, as every other rule's: a
 site sets the thresholds.
 
-Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
-사용 현황", its period in the header, "2026-11-30 09:00 ~ 2026-12-07 09:00"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then "상위 사용자" (a row for each GPU type a person held, a column for each
-QoS) and "GPU 종류별 QoS별 사용량" (each GPU type's hours by the jobs' QoS, with the share left
+Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("Weekly GPU
+usage", its period in the header, "2026-11-30 09:00 ~ 2026-12-07 09:00"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
+for the minute), then "Top users" (a row for each GPU type a person held, a column for each
+QoS) and "GPU hours by type and QoS" (each GPU type's hours by the jobs' QoS, with the share left
 idle and its three largest users) as every GPU status message shows them, as plain
 names: it mentions no one and ranks no one by idle hours. The top list names
 `cluster_status_top` people (10; the disk report's too). It touches no job; seeing the
@@ -899,7 +904,7 @@ keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` wit
 `--dry-run` or `--to` previews it.
 
 On the first of every month (`slurm_usage_report_monthly_schedule`) it posts the month
-before ("월간 GPU 사용 현황 2026-11") the same way, from Prometheus (its retention must
+before ("Monthly GPU usage 2026-11") the same way, from Prometheus (its retention must
 hold the month); `--monthly` keeps no state, and `--dry-run` or `--to` previews it.
 
 A site of several clusters or standalone servers, each with its own Prometheus, reports
@@ -910,12 +915,11 @@ QoS names to this site's). The hourly, weekly and monthly GPU messages then carr
 GPU-hours of every source summed (the top list, and the hours by GPU type and QoS), the
 GPUs held now of the site's own sources (and used outside Slurm, where any is), and each
 source's figures in the thread; a share counts its jobs alone; the
-daily storage message carries the used and total space of each kind of disk (SSD or HDD,
-by the disk's rotational flag) over every own server's filesystems whose mount point
-`cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once, with a
-table of every server's every mount in the thread. For the mounts a source names
-(`mounts`: its system disk, its main data disk) the message itself shows each server's
-largest users. The servers stand in the list's order
+daily storage message has a part for each own server: its every filesystem whose mount
+point `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once,
+with its disk's kind (SSD or HDD, by the disk's rotational flag) and how full it is, then
+the server's largest users with what each holds on every mount (each mount's own first
+three are always among them); the thread lists each server's every person. The servers stand in the list's order
 everywhere: build it with `failover_order`. Where several hosts share one database
 ([multi-cluster.md](../deepops/multi-cluster.md)) each runs the report and the one holding
 the one-host services posts (`slurm_usage_report_posts_with`), so the messages go on when
@@ -924,8 +928,8 @@ named in the message and stops no other. The status channel then shows only thes
 messages; restyle leaves their lists as the report drew them, and `--at` draws no earlier
 day again.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("스토리지
-사용 현황"), one message a day kept as `disk-day <date>` (a second run that day draws it
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Storage
+usage"), one message a day kept as `disk-day <date>` (a second run that day draws it
 again in place),
 each day's its own message and kept (the tidy never deletes one), today's pinned in
 place of the day before's, from

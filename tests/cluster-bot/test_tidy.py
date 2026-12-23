@@ -438,7 +438,7 @@ class Clearances(unittest.TestCase):
             self.assertEqual(self.planned(self.posted(s, kept, "2026-11-26 09:00")), [], "a kept one stays")
 
     def test_an_old_disk_report_restyled_to_todays_title_still_goes(self):
-        """The disk status message is "디스크 사용 현황"; the restyle
+        """The disk status message is "Storage usage"; the restyle
         renames an old look's title too, and the clearance still knows it by either
         (cards.status_titles), through its day and no later."""
         from cluster_bot import restyle
@@ -446,7 +446,7 @@ class Clearances(unittest.TestCase):
 
         for path in sorted(FIXTURES.parent.joinpath("tidy").glob("disk-*.json")):
             card = json.loads(path.read_text())["messages"][0]
-            renamed, _ = restyle.restyled(card)
+            renamed, _ = restyle.restyled(card, restyle.Context(status=True))
             if not card["text"].startswith("디스크 사용량"):
                 continue  # the English look keeps its title
             with self.subTest(path.name):

@@ -424,7 +424,7 @@ def _team_quotas(assoc_data, classes, jobs_data):
         for q in own - grants.get(parent.get(account, ""), set()):
             team_of.setdefault(q, account)
     used = quota.gpu_used(jobs_data)
-    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=natural)
+    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=vocab.gpu_order)
     rows = [
         {"team": team_of.get(q, ""), "qos": q,
          "gpu": {k: {"used": used.get((q, k), 0), "limit": classes[q]["limits"].get(k)} for k in columns}}
@@ -434,12 +434,12 @@ def _team_quotas(assoc_data, classes, jobs_data):
 
 
 def _gpu_split(held, classes):
-    """{user: {"high": {type: n}, "low": {type: n}}}: the GPUs each holds by type, under a
-    high QoS and a low one ("" for GPUs held without a type)."""
+    """{user: {tier: {type: n}}}: the GPUs each holds by type, under each tier of QoS
+    (vocab.QOS_TIERS; "" for GPUs held without a type)."""
     rows = {}
     for j in held:
-        u = rows.setdefault(j["user"], {"high": {}, "low": {}})
-        side = u["high"] if (classes.get(j["qos"]) or {}).get("high") else u["low"]
+        u = rows.setdefault(j["user"], {tier: {} for tier in vocab.QOS_TIERS})
+        side = u[vocab.qos_tier(j["qos"] or "", bool((classes.get(j["qos"]) or {}).get("high")))]
         for kind, n in (j["alloc_types"] or {"": j["alloc"]["gres"]}).items():
             if n:
                 side[kind] = side.get(kind, 0) + n
@@ -564,8 +564,8 @@ def build(
     for u in user_rows:
         u["nodes"] = len(u["nodes"])
         u["teams"] = teams.get(u["user"], [])
-        u["gpus"] = split.get(u["user"]) or {"high": {}, "low": {}}
-    gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=natural)
+        u["gpus"] = split.get(u["user"]) or {tier: {} for tier in vocab.QOS_TIERS}
+    gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=vocab.gpu_order)
 
     why, details = {}, {}
     for j in chosen:
@@ -917,15 +917,15 @@ def _gpu_kinds(model):
     """The GPU types USERS gives a column each: the cluster's, then "" for GPUs held
     without a type, when some are."""
     kinds = list(model["gpu_types"]) if model["has_gres"] else []
-    if kinds and any("" in u["gpus"]["high"] or "" in u["gpus"]["low"] for u in model["users"]):
+    if kinds and any("" in side for u in model["users"] for side in u["gpus"].values()):
         kinds.append("")
     return kinds
 
 
 def show_users(t, model, teams=True):
     """Per user: who (user, team), their jobs by state, then what they hold in Slurm's
-    TRES order (nodes, CPUs, memory, GPUs, and each GPU type held under a high QoS and a
-    low one as high/low), the share bar last."""
+    TRES order (nodes, CPUs, memory, GPUs, and each GPU type by the tier of the QoS it is
+    held under), the share bar last."""
     users, gl = model["users"], model["gres"].upper()
     if not users:
         return t.section("USERS", 40, [("nobody", "faint")]) + "\n"
@@ -945,8 +945,10 @@ def show_users(t, model, teams=True):
         return u["gpus"][side].get(k, 0)
 
     # The one column order: (header, align, width cap, cell of a user, cell of the total).
-    # Each GPU type is a group of two columns under its name: HIGH, held under a high QoS
-    # (the team's quota), and LOW, under a low one (preemptible); "-" for none.
+    # Each GPU type is a group of columns under its name: HIGH, held under a high QoS (the
+    # team's quota), LOW, under a low one (preemptible), and between them MEDIUM while
+    # someone holds a GPU under one; "-" for none.
+    sides = [s for s in vocab.QOS_TIERS if s != "medium" or any(u["gpus"][s] for u in users)]
     cols = [("USER", "l", 16, None, lambda: ("total", s))]
     if teams and model["qos_read"] and kinds:
         cols.append(("TEAM", "l", 16, lambda u: (",".join(u["teams"]) or "-", "sub" if u["teams"] else "faint"),
@@ -975,8 +977,8 @@ def show_users(t, model, teams=True):
                      lambda: (str(sum(u["gres"] for u in users)), s)))  # fmt: skip
     groups = []
     for k in kinds:
-        groups.append((_type_label(k), len(cols), len(cols) + 1))
-        for side in ("high", "low"):
+        groups.append((_type_label(k), len(cols), len(cols) + len(sides) - 1))
+        for side in sides:
             cols.append((side.upper(), "r", 0, lambda u, k=k, side=side: count(held(u, k, side)),
                          lambda k=k, side=side: (str(sum(held(u, k, side) for u in users)), s)))  # fmt: skip
 

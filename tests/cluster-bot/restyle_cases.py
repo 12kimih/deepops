@@ -352,6 +352,8 @@ def fold_late(pkg):
 def idle_late(pkg):
     """The lines of a job leaving its GPUs idle in the hour record of 23:00, its cancel the next day."""
     lines = pkg.usage_report.idle_measured({"state": {"since": LATE - 6 * HOUR}, "util_peak": 1.0}, CFG, LATE)
+    if not any("자동 취소 예정" in x for x in lines):
+        raise LookupError("the notice before the idle cancel ended 2026-12-14")
     return [{**m, "ts": f"{LATE}.000000"} for m in line(pkg, "\n".join(lines))]
 
 

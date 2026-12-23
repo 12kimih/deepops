@@ -1,7 +1,8 @@
 """What every Slack message the cluster sends holds to:
 
 - Its language is its place's (cluster_tools.slack.LANGUAGE): the administrators' channel
-  all English, the places people read Korean. A text copied into a log stays as sent.
+  and the status channel all English, the other places people read Korean. A text copied
+  into a log stays as sent.
 - An emoji only where cluster_tools.emoji puts one: no large circles, no pointer before
   every step, no icon before a log's title.
 """
@@ -84,8 +85,8 @@ def admin_messages():
     yield "data not removed", data_blocks.failed_removal_admin("/home/shared/datasets/x", "SSH failed")
 
 
-def korean_messages():
-    """(name, message) of what people read: the status channel's reports and the bot."""
+def status_messages():
+    """(name, message) of the status channel's reports."""
     yield "weekly", report.render_week([{"user": "alice", "held": 120, "idle": 90}], 5)
     cfg = {"idle_util_threshold": 5, "idle_hours": 2, "cancel_after_hours": 6}
     data = {"jobs": [], "idle": [], "total_gpus": 8, "now": 0, "reasons": [], "pending": {}}
@@ -93,6 +94,10 @@ def korean_messages():
     yield "hourly line", report.hour_line(data, hot=[("n1", ["alice"])])
     yield "hourly record", report.hour_record(data, cfg, hot=[("n1", ["alice"])])
     yield "day summary", report.day_summary("2026-11-28", [report.day_sample(data)])
+
+
+def korean_messages():
+    """(name, message) of what the bot says to people."""
     for name, message in bot_messages.messages():
         if not name.startswith(ADMIN_SHOWN):
             yield name, message
@@ -100,11 +105,11 @@ def korean_messages():
 
 class Language(unittest.TestCase):
     def test_the_places_languages_are_named_once(self):
-        self.assertEqual(slack.LANGUAGE["admin"], "en")
-        self.assertEqual({slack.LANGUAGE[r] for r in ("status", "help", "announce", "dm")}, {"ko"})
+        self.assertEqual({slack.LANGUAGE[r] for r in ("admin", "status")}, {"en"})
+        self.assertEqual({slack.LANGUAGE[r] for r in ("help", "announce", "dm")}, {"ko"})
 
-    def test_the_administrators_channel_is_english(self):
-        for name, message in admin_messages():
+    def test_the_administrators_and_the_status_channel_are_english(self):
+        for name, message in (*admin_messages(), *status_messages()):
             with self.subTest(name):
                 text = shown(message)
                 self.assertEqual(HANGUL.findall(text), [], f"{name}: {text[:300]}")
@@ -141,7 +146,7 @@ class Emoji(unittest.TestCase):
         self.assertEqual(used, set(emoji.ALERT.values()))
 
     def test_every_message_shows_only_the_policys_emoji(self):
-        messages = [*admin_messages(), *korean_messages()]
+        messages = [*admin_messages(), *status_messages(), *korean_messages()]
         for name, message in messages:
             with self.subTest(name):
                 used = {f":{m}:" for m in EMOJI.findall(shown(message))}
@@ -156,7 +161,7 @@ class Emoji(unittest.TestCase):
             self.assertNotRegex(e, r"point_")
 
     def test_a_report_title_has_the_report_mark(self):
-        self.assertEqual(cards.status("usage", "now")["text"]["text"], ":bar_chart: GPU 사용 현황  now")
+        self.assertEqual(cards.status("usage", "now")["text"]["text"], ":bar_chart: GPU usage  now")
         self.assertEqual(cards.title("x")["text"]["text"], "x")
 
     def test_a_notice_is_its_title_and_its_facts(self):

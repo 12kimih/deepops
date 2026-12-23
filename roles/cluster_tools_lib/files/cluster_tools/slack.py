@@ -190,11 +190,11 @@ GROUP = re.compile(r"<!(?:subteam\^|here\b|channel\b|everyone\b)")
 # The bot's top-level posts in one channel within an hour past which the rest are folded
 # into one message's thread (post()); the budget alert fires at the same count.
 POST_BUDGET = 20
-# The language the cluster writes in each channel role (slack_channels) and in a DM:
-# the administrators' channel all English, so it reads as one; every
-# place people read, Korean. A text copied into a log (a DM, a deleted message) stays as
+# The language the cluster writes in each channel role (slack_channels) and in a DM: the
+# administrators' and the status channel, whose messages are figures and tables, all
+# English; where the cluster speaks to people (help, notices, DMs), Korean. A text copied into a log (a DM, a deleted message) stays as
 # it was sent. The tests hold every message to its place's language.
-LANGUAGE = {"admin": "en", "status": "ko", "help": "ko", "announce": "ko", "dm": "ko"}
+LANGUAGE = {"admin": "en", "status": "en", "help": "ko", "announce": "ko", "dm": "ko"}
 # The label of a message's earlier version in its thread (revise()), per language.
 EARLIER_TEXT = {"en": "Earlier version, until {when}", "ko": "{when}까지의 이전 내용"}
 FOLD_TEXT = {

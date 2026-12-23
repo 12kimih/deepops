@@ -22,8 +22,10 @@ read the same way ("structured, eye-catching, easy to read").
     facts(pairs)               -> a section of up to ten (label, value, state) side by side
 
 A title, a label and a fact's label follow one rule: "[qualifier]
-[subject]", a noun phrase naming what the list holds (사용자, 프로젝트, 잡, 노드, 계정,
-폴더), with no count, no unit and nothing in parentheses; how many is what the list shows.
+[subject]", a noun phrase naming what the list holds (users, projects, jobs, nodes,
+folders), with no count, no unit and nothing in parentheses; how many is what the list
+shows. The status channel is written in one language (cluster_tools.slack.LANGUAGE): its
+titles, facts, tables and notes, on every cluster.
 part(), sub() and facts() refuse a label that breaks it (check_label).
     grid(columns, rows)        -> a status message's table: its columns by their keys
                                   (COLUMNS, the one table of their headers), figures right
@@ -39,8 +41,8 @@ Python 3.9 or newer, standard library only.
 import re
 from collections import Counter
 
-from . import earlier_titles, emoji, rich, rules, site
-from .slack import table
+from . import earlier_titles, emoji, i18n, rich, rules, site
+from .slack import LANGUAGE, table
 
 MAX_FACTS = 10  # fields of one section (Slack)
 # The people a status message's top list names (top()), in each of the status
@@ -49,47 +51,43 @@ MAX_FACTS = 10  # fields of one section (Slack)
 TOP = 10
 # That list's one title, in every status message: the list names
 # people (dashboards' and sreport's "Top users"); the message's own title says what is
-# measured (disk, GPU) and each figure carries its unit (9.5T, 260시간).
-TOP_TITLE = "상위 사용자"
+# measured (disk, GPU) and each figure carries its unit (9.5T, 260h).
+TOP_TITLE = "Top users"
 # Every section's and list's title in the cluster's messages, the one place each is
 # written (one rule, "[qualifier] [subject]", no count or unit).
 TITLES = {
     "top": TOP_TITLE,
-    "past_users": "경고 수준 초과 사용자",
-    "past_projects": "경고 수준 초과 프로젝트",
-    "per_user": "사용자별 사용량",
-    "per_project": "프로젝트별 사용량",
+    "past_users": "Users over the warning level",
+    "past_projects": "Projects over the warning level",
+    "per_user": "Usage by user",
+    "per_project": "Usage by project",
     # Accounts the roster does not name: root, services, people who left.
-    "other_accounts": "시스템 및 기타 계정",
-    "cleanup": "정리 후보 폴더",
-    "idle_jobs": rules.IDLE_JOB,
+    "other_accounts": "System and other accounts",
+    "cleanup": "Cleanup candidates",
+    "idle_jobs": "Idle GPU jobs",
     # What a rule ended by itself: a job (GPU idle, the shared disk's I/O) or a login
     # node's process (the I/O rule): one list, so its title names both (2026-12-05: a
     # process ended for its I/O stood under a title of jobs alone).
-    "cancelled": "자동 취소 잡과 프로세스",
-    "down_nodes": "중단 노드",
-    "pending_jobs": "대기 중인 잡",
-    "peak_pending_jobs": "최대 대기 중인 잡",
-    "running_jobs": "사용자별 실행 중인 GPU 잡",
+    "cancelled": "Auto-cancelled jobs and processes",
+    "down_nodes": "Unavailable nodes",
+    "pending_jobs": "Pending jobs",
+    "peak_pending_jobs": "Peak pending jobs",
+    "running_jobs": "Running GPU jobs by user",
     # GPU-hours by the GPU's type and the job's QoS (usage_report.kinds_part).
-    "by_kind": "GPU 종류별 QoS별 사용량",
-    # A site's every server's every mount (site_usage.disk_message).
-    "per_mount": "서버별 마운트별 사용량",
+    "by_kind": "GPU hours by type and QoS",
 }
-# A status message's title (one form for all of them): what it is the
-# status of, then STATUS; a week's has WEEKLY first. 현황 names the message, a state at
-# a time; 사용량 is an amount and stays in its tables and columns (사용자별 사용량), 사용률
-# a percentage.
-STATUS = "사용 현황"
-WEEKLY = "주간"
-MONTHLY = "월간"
+# A status message's title (one form for all of them): its period's word, what it is the
+# status of, then STATUS ("Weekly GPU usage").
+STATUS = "usage"
+WEEKLY = "Weekly"
+MONTHLY = "Monthly"
 # Each status message by the report that posts it (the status channel's reports, as the
 # docs' site.json names them): (what it is the status of, its period's word or "").
 STATUS_MESSAGES = {
     "usage": ("GPU", ""),
     "weekly": ("GPU", WEEKLY),
     "monthly": ("GPU", MONTHLY),
-    "disk": ("스토리지", ""),
+    "disk": ("Storage", ""),
 }
 # The administrators' day logs (cluster_tools.slack.DailyLog: one message a day, each entry
 # in its thread), by the key their day's message is marked with (one
@@ -132,9 +130,7 @@ class Name(str):
 
 
 # Every column of the status messages' tables, the one place each is headed: its header,
-# and whether it holds figures. English, as the names beside them are (a QoS, a GPU type,
-# a Slurm state) and as Slurm's own tables head theirs: the sentences around a table are
-# Korean, a table is one language on every cluster.
+# and whether it holds figures.
 COLUMNS = {
     "user": ("User", False),
     "account": ("Account", False),
@@ -156,7 +152,7 @@ COLUMNS = {
     "util": ("Util", False),
     "used": ("Used", True),
     "size": ("Size", True),
-    "share": ("Use%", True),
+    "full": ("Use%", False),  # a bar and its figure
     "day": ("1 day", True),
     "warn": ("Warn", True),
     "limit": ("Limit", True),
@@ -185,7 +181,7 @@ def grid(columns, rows):
 # What a title may not carry: a count with its unit, a number standing alone (an English
 # title's count, "New bans: 3"; a number within a name, "gpu8:/scratch", is the name's),
 # or anything in parentheses.
-_COUNTED = re.compile(r"\d[\d,.]*\s*(?:명|개|대|장|건|시간|일|%)|(?<![\w./:-])\d[\d,.]*(?![\w./:-])|[()]")
+_COUNTED = re.compile(r"\d[\d,.]*\s*(?:명|개|대|장|건|시간|일|%|h\b)|(?<![\w./:-])\d[\d,.]*(?![\w./:-])|[()]")
 
 
 def check_label(label):
@@ -198,8 +194,8 @@ def check_label(label):
 
 
 def titled(key, place=""):
-    """TITLES[KEY], led by PLACE ("master:/home") when the list is one place's."""
-    return f"{place} {TITLES[key]}" if place else TITLES[key]
+    """TITLES[KEY], then PLACE when the list is one place's: "Usage by user: node1:/home"."""
+    return f"{TITLES[key]}: {place}" if place else TITLES[key]
 
 
 def mark(state):
@@ -226,7 +222,7 @@ def announcement(title):
 
 def status_title(report):
     """The title of REPORT's status message (a key of STATUS_MESSAGES): its period's word,
-    what it is the status of, then STATUS ("주간 GPU 사용 현황")."""
+    what it is the status of, then STATUS ("Weekly GPU usage")."""
     resource, period = STATUS_MESSAGES[report]
     return " ".join(w for w in (period, resource, STATUS) if w)
 
@@ -235,6 +231,12 @@ def status_titles(report):
     """(today's title, *each earlier one) of REPORT's status message: what finds a message
     by its title finds it under either (cluster_bot.restyle rewrites the earlier ones)."""
     return (status_title(report), *earlier_titles.STATUS.get(report, ()))
+
+
+def in_status(draw):
+    """DRAW, a renderer of the status channel's messages, saying every word it shares with
+    other places (cluster_tools.i18n: a duration, a level) in that channel's language."""
+    return i18n.language(LANGUAGE["status"])(draw)
 
 
 def status(report, when=""):

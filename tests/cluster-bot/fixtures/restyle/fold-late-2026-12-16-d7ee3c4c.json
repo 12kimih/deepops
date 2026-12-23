@@ -1,0 +1,27 @@
+{
+ "text": "최근 1시간 메시지 20개 초과, 1970-01-09 00:00까지 이 스레드에 게시",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "최근 1시간 메시지 20개 초과, 1970-01-09 00:00까지 이 스레드에 게시"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "metadata": {
+  "event_type": "cluster_kept",
+  "event_payload": {
+   "key": "fold 1970-01-08 23",
+   "part": 0
+  }
+ },
+ "ts": "657000.000000"
+}

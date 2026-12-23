@@ -190,12 +190,15 @@ class SchedulableTests(unittest.TestCase):
 class OutsideSlurmName(unittest.TestCase):
     """GPU use outside Slurm, counted beside the jobs' QoS, has one name: the status
     messages said "Slurm 잡 밖", sq "OUTSIDE SLURM" and "outside", Prometheus "(no job)"
-    (2026-12-21). Every tool takes vocab.OUTSIDE_SLURM; no other spelling of that name
+    (2026-12-21), and outside_slurm was the one name beside high, medium and low that was no
+    single word (2026-12-24). Every tool takes vocab.OUTSIDE_SLURM; no other spelling of that name
     is written."""
 
-    REFUSED = re.compile(r"OUTSIDE SLURM|\} used outside Slurm|\"\(no job\)\"|Slurm 잡 밖 GPU(?! 프로세스)")
-    # The retired label, read as the name in the windows recorded before.
-    RETIRED = 'RETIRED_OUTSIDE_SLURM = "(no job)"'
+    REFUSED = re.compile(
+        r"OUTSIDE SLURM|\} used outside Slurm|\"\(no job\)\"|Slurm 잡 밖 GPU(?! 프로세스)|outside_slurm"
+    )
+    # The retired labels, read as the name in the windows recorded before.
+    RETIRED = 'RETIRED_OUTSIDE_SLURM = ("(no job)", "outside_slurm")'
 
     def test_the_name_is_a_qos_name(self):
         self.assertRegex(vocab.OUTSIDE_SLURM, r"^[a-z][a-z0-9_]*$")
@@ -203,12 +206,41 @@ class OutsideSlurmName(unittest.TestCase):
     def test_no_other_spelling_is_written(self):
         found = []
         for path in repo_scan.tracked("roles", "docs", "scripts", "config.example"):
-            if path.suffix not in (".py", ".yml", ".j2", ".md"):
-                continue
+            if path.suffix not in (".py", ".yml", ".j2", ".md") or path.name == "status_english.py":
+                continue  # status_english reads the earlier messages' own words
             for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
                 if self.REFUSED.search(line) and self.RETIRED not in line:
                     found.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()[:100]}")
         self.assertEqual(found, [], f"write vocab.OUTSIDE_SLURM ({vocab.OUTSIDE_SLURM})")
+
+
+class Order(unittest.TestCase):
+    """GPU types and QoS stand in one order in every table: each person's row had them by
+    hours, so a column read down named a different card on every line (2026-12-24)."""
+
+    def test_types_are_newest_first_the_consumer_cards_last(self):
+        types = ["titan_v", "2080_ti", "v100", "rtx_8000", "", "zz_new", "a10", "h200", "pro_6000", "h100"]
+        self.assertEqual(
+            sorted(types, key=vocab.gpu_order),
+            ["pro_6000", "h200", "h100", "a10", "rtx_8000", "v100", "2080_ti", "titan_v", "zz_new", ""],
+        )
+
+    def test_a_model_is_found_in_a_longer_name_and_never_within_another(self):
+        self.assertEqual(vocab.gpu_order("nvidia_a100-sxm4-80gb")[:3], vocab.gpu_order("a100")[:3])
+        self.assertNotEqual(vocab.gpu_order("a100")[:3], vocab.gpu_order("a10")[:3])
+
+    def test_qos_stand_by_their_tier_the_use_outside_slurm_after_them(self):
+        names = [vocab.OUTSIDE_SLURM, "", "low", "gone", "high_b", "medium", "high_a", "urgent"]
+        self.assertEqual(
+            sorted(names, key=vocab.qos_order),
+            ["urgent", "high_a", "high_b", "medium", "low", "gone", vocab.OUTSIDE_SLURM, ""],
+        )
+
+    def test_a_qos_is_of_the_tier_its_name_says_else_of_its_priority(self):
+        self.assertEqual([vocab.qos_tier(q) for q in ("high_t1", "medium", "low")], ["high", "medium", "low"])
+        self.assertEqual(
+            [vocab.qos_tier("urgent", h) for h in (True, False, None)], ["high", "low", "urgent"]
+        )
 
 
 if __name__ == "__main__":

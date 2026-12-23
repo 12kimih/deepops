@@ -1,0 +1,50 @@
+{
+ "messages": [
+  {
+   "text": "Data removal preview 1970-01-08: 2 shared entries the cleanup would remove, each in the thread",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Data removal preview  1970-01-08",
+      "emoji": true
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "2 shared entries the cleanup would remove, each in the thread"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "Would remove /data/x (report: nothing removed): no file read in 90 days, nor within 14 days of the notice",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Would remove /data/x (report: nothing removed): no file read in 90 days, nor within 14 days of the notice"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

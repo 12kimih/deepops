@@ -43,7 +43,6 @@ from collections import namedtuple
 from pathlib import Path
 
 from cluster_tools import cards, dates, emoji, rich, state  # the cluster's library (PYTHONPATH)
-from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     key_of,
     Error,
@@ -107,9 +106,10 @@ def _integration_notice(m, ctx):
 # A report's mark before its title: emoji.REPORT, or the character itself as the code
 # wrote it before 2026-11-27 ("\U0001f4ca").
 _REPORT_MARK = re.compile(rf"^(?:{re.escape(emoji.REPORT)}|\U0001f4ca) ")
-# The hourly GPU report's title before the day's one message (decision 12): today's word,
-# and the English of before 2026-11-25; the stamp follows two spaces (cards.title).
-HOURLY_TITLES = re.compile(rf"(?:{re.escape(DAY_TITLE)}|GPU usage)  ")
+# The hourly GPU report's title before the day's one message (decision 12), as it was
+# or as cluster_bot.restyle renamed it since (cards.status_titles; its English of before
+# 2026-11-25 is today's); the stamp follows two spaces (cards.title).
+HOURLY_TITLES = re.compile("(?:" + "|".join(map(re.escape, cards.status_titles("usage"))) + ")  ")
 
 
 def _report_title(m):
@@ -119,8 +119,7 @@ def _report_title(m):
 
 def _hourly_gpu_report(m, ctx):
     """A GPU report of the hourly posts before the day's one message (decision 12,
-    2026-11-28): titled as the day message, or in English before 2026-11-25, but not the
-    kept one (no key)."""
+    2026-11-28): titled as the day message, but not the kept one (no key)."""
     return bool(HOURLY_TITLES.match(_report_title(m))) and key_of(m) is None
 
 

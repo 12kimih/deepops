@@ -1,0 +1,27 @@
+{
+ "text": "Delete log 1970-01-08: 1 delete, each in the thread",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": "Delete log  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "1 delete, each in the thread"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

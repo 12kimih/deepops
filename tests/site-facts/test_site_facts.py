@@ -94,8 +94,8 @@ class RetiredCommands(unittest.TestCase):
         data = sf.public(sf.facts(None))
         self.assertEqual(set(data["report_titles"]), set(data["reports"]))
         self.assertEqual(data["report_titles"],
-                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "monthly": "월간 GPU 사용 현황",
-                          "disk": "스토리지 사용 현황"})  # fmt: skip
+                         {"usage": "GPU usage", "weekly": "Weekly GPU usage", "monthly": "Monthly GPU usage",
+                          "disk": "Storage usage"})  # fmt: skip
 
 
 class KeptPrivate(unittest.TestCase):
@@ -1208,7 +1208,7 @@ class PublicAllowList(unittest.TestCase):
             "chat": {"channels": {"admin": "#x"}, "admin_group": "@ops", "admin_group_id": "S0"},
             "bot": {"command": "/c", "subcommands": [], "token": "x"},
             "reports": {"usage": "hourly", "weekly": "Mon", "disk": "daily", "host": "h"},
-            "report_titles": {"usage": "GPU 사용 현황", "host": "h"},
+            "report_titles": {"usage": "GPU usage", "host": "h"},
             "schedules": {"scratch_purge": "*-*-* 03:30:00", "host": "h"},
             "quotas": {"hosts": {"n": {}}},
             "anything_new": {"a": 1},
@@ -1233,7 +1233,7 @@ class PublicAllowList(unittest.TestCase):
         self.assertEqual(out["chat"], {"channels": {"admin": "#x"}, "admin_group": "@ops"})
         self.assertEqual(set(out["bot"]), {"command", "subcommands"})
         self.assertEqual(set(out["reports"]), {"usage", "weekly", "disk"})
-        self.assertEqual(out["report_titles"], {"usage": "GPU 사용 현황"})
+        self.assertEqual(out["report_titles"], {"usage": "GPU usage"})
         self.assertEqual(out["schedules"], {"scratch_purge": "*-*-* 03:30:00"})
         self.assertEqual(set(out["commands"]["sq"]) - {"summary_ko"}, {"summary", "usage", "options"})
 

@@ -1,0 +1,27 @@
+{
+ "text": "DM log 1970-01-08: 2 DMs sent, each in the thread",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": "DM log  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "2 DMs sent, each in the thread"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

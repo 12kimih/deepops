@@ -101,7 +101,6 @@ from . import (
     disk_report,
     enforcement,
     fs_rule,
-    i18n,
     io_report,
     ladder,
     login_procs,
@@ -168,6 +167,9 @@ from .vocab import (
 IDLE_JOB = rules.IDLE_JOB
 # A drained or down node: in sentences what it means, in a title its noun.
 DOWN_TITLE = cards.TITLES["down_nodes"]
+# The jobs IDLE_JOB names, as the status channel titles them.
+IDLE_TITLE = cards.TITLES["idle_jobs"]
+UNKNOWN = "unknown"  # a figure its source did not give
 # The hourly report's one message a day in the status channel (decision 12, 2026-11-28):
 # its title while the day runs, and once the first run after midnight makes it the day's
 # summary (cards.status_title, the one place a status message's title is built); the key
@@ -353,9 +355,14 @@ def util_at_most(threshold):
 # The QoS the rules give a GPU used outside Slurm where that is how the host is used
 # (rules/slurm.yml user_device:outside_gpu_util_ratio:max), the name a message shows.
 OUTSIDE_SLURM = vocab.OUTSIDE_SLURM
-# What the rules labelled it until 2026-12-21, still in the series of the windows before
-# (Prometheus' retention): read as OUTSIDE_SLURM.
-RETIRED_OUTSIDE_SLURM = "(no job)"
+OUTSIDE_TITLE = OUTSIDE_SLURM.capitalize()
+OUTSIDE_HOURS = f"{OUTSIDE_TITLE} GPU hours"
+OUTSIDE_GPUS = f"{OUTSIDE_TITLE} GPUs"
+# What the small print under a table with such hours says of them.
+OUTSIDE_NOTE = f"{OUTSIDE_TITLE}: GPUs used outside Slurm."
+# What the rules labelled it until 2026-12-21 and until 2026-12-24, still in the series of
+# the windows before (Prometheus' retention): each read as OUTSIDE_SLURM.
+RETIRED_OUTSIDE_SLURM = ("(no job)", "outside_slurm")
 # The GPU types the cluster renamed, as its Prometheus publishes them from its config
 # (slurm_gpu_types_renamed, roles/prometheus): {old: new}.
 GPU_TYPES_RENAMED = "max by (gpu_type, to) (deepops_gpu_type_renamed)"
@@ -371,7 +378,7 @@ def renames(prom):
         for r in prom.query(GPU_TYPES_RENAMED)
         if r["metric"].get("gpu_type") and r["metric"].get("to")
     }
-    return {"qos": {RETIRED_OUTSIDE_SLURM: OUTSIDE_SLURM}, "gpu_type": types}
+    return {"qos": dict.fromkeys(RETIRED_OUTSIDE_SLURM, OUTSIDE_SLURM), "gpu_type": types}
 
 
 # The QoS of the jobs whose allocation series carry none, written into Prometheus from
@@ -414,9 +421,7 @@ def outside_fact(rows):
     held, idle = sum(r["held"] for r in out), sum(r["idle"] for r in out)
     if round(held, 1) <= 0:
         return []
-    return [
-        (f"{OUTSIDE_SLURM} GPU 시간", f"{hours_text(held)} ({idle_share({'held': held, 'idle': idle})})", "")
-    ]
+    return [(OUTSIDE_HOURS, f"{hours_text(held)} ({idle_share({'held': held, 'idle': idle})} idle)", "")]
 
 
 # What the hours are kept by: the person, the GPU's type and the job's QoS.
@@ -525,8 +530,11 @@ def per_person(rows):
 
 def kinds(rows):
     """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, held, idle}],
-    by type, then the most held first."""
-    return sorted(summed(rows, ("gpu_type", "qos")), key=lambda r: (r["gpu_type"], -r["held"], r["qos"]))
+    in the one order types and QoS are shown in (vocab.gpu_order, qos_order)."""
+    return sorted(
+        summed(rows, ("gpu_type", "qos")),
+        key=lambda r: (vocab.gpu_order(r["gpu_type"]), vocab.qos_order(r["qos"])),
+    )
 
 
 def collect_week(prom, threshold, days=WEEK_DAYS, now=None):
@@ -555,10 +563,10 @@ def day_window(date, now=None):
 
 def hours_text(hours):
     """GPU-hours as every message shows them, the measure named by the label above:
-    "1,234시간", "9.5시간" (one decimal under ten), "0시간"."""
+    "1,234h", "9.5h" (one decimal under ten), "0h"."""
     if not hours:
-        return "0시간"
-    return f"{hours:,.0f}시간" if hours >= 10 else f"{hours:.1f}시간"
+        return "0h"
+    return f"{hours:,.0f}h" if hours >= 10 else f"{hours:.1f}h"
 
 
 def idle_share(row):
@@ -567,43 +575,53 @@ def idle_share(row):
 
 
 def hours_cell(hours):
-    """GPU-hours in a table's cell: "1,234h", "9.5h" (one decimal under ten), "-" for none."""
-    if round(hours, 1) <= 0:
-        return "-"
-    return f"{hours:,.0f}h" if hours >= 10 else f"{hours:.1f}h"
+    """GPU-hours in a table's cell: hours_text's, "-" for none."""
+    return hours_text(hours) if round(hours, 1) > 0 else "-"
 
 
 @functools.lru_cache(maxsize=1)
-def qos_tiers():
-    """{QoS: "high" or "low"}, as sq tells them apart (qos.classes); {} where Slurm's
-    accounting does not answer, and each QoS then stands under its own name."""
+def qos_high():
+    """{QoS: whether it is a high one}, as sq tells them apart (qos.classes); {} where
+    Slurm's accounting does not answer, and a QoS whose name does not say its tier
+    (vocab.qos_tier) then stands under its own."""
     try:
-        return {q: "high" if c["high"] else "low" for q, c in quota.classes(slurm.load("qos")).items()}
+        return {q: c["high"] for q, c in quota.classes(slurm.load("qos")).items()}
     except slurm.Error as e:
         print(f"usage report: the QoS could not be read, each under its own name: {e}", file=sys.stderr)
         return {}
 
 
-def tier_order(names):
-    """The tiers NAMES as a table's columns stand: by name, GPU-hours outside Slurm last."""
-    return sorted(set(names), key=lambda q: (q == OUTSIDE_SLURM, q))
+def with_tiers(rows):
+    """ROWS (collect_hours'), each with its QoS' tier (vocab.qos_tier), Slurm asked only for
+    the names that do not say theirs; the use outside Slurm is its own."""
+    unsaid = {
+        r["qos"]
+        for r in rows
+        if r.get("qos") not in (None, "", OUTSIDE_SLURM) and vocab.qos_tier(r["qos"]) == r["qos"]
+        and r["qos"] not in vocab.QOS_TIERS
+    }  # fmt: skip
+    high = qos_high() if unsaid else {}
+
+    def tier(qos):
+        return qos if qos == OUTSIDE_SLURM else vocab.qos_tier(qos, high.get(qos)) if qos else "-"
+
+    return [{**r, "tier": tier(r.get("qos"))} for r in rows]
 
 
 def hours_part(rows, top=None):
     """The top list every GPU status message carries (cards.TOP_TITLE): the TOP
     (cards.top()) people by GPU-hours held (collect_hours ROWS), named as text. A row for
-    each GPU type a person held, the most held first, with a column for the high QoS and
-    one for the low (qos_tiers: a person's high one is their team's, so a column a team
-    would stand empty) and the share left idle; their total on their first row. "GPU 잡
-    없음" when nobody held a GPU."""
+    each GPU type a person held and a column for each QoS tier anyone listed held one under
+    (with_tiers: a person's high QoS is their team's, so a column a team would stand
+    empty), both in their one order (vocab.gpu_order, qos_order), and the share left idle;
+    their total on their first row. "No GPU jobs" when nobody held a GPU."""
     people = [r for r in per_person(rows) if round(r["held"], 1) > 0][: top or cards.top()]
     if not people:
-        return cards.part(cards.TOP_TITLE, "GPU 잡 없음")
+        return cards.part(cards.TOP_TITLE, "No GPU jobs")
     shown = {r["user"] for r in people}
-    tiers = qos_tiers() if any(r.get("qos") not in (None, "", OUTSIDE_SLURM) for r in rows) else {}
-    mine = [{**r, "tier": tiers.get(r.get("qos"), r.get("qos") or "-")} for r in rows if r["user"] in shown]
+    mine = with_tiers([r for r in rows if r["user"] in shown])
     by_tier = [r for r in summed(mine, ("user", "gpu_type", "tier")) if round(r["held"], 1) > 0]
-    names = tier_order(r["tier"] for r in by_tier)
+    names = sorted({r["tier"] for r in by_tier}, key=vocab.qos_order)
     held = {(r["user"], r["gpu_type"], r["tier"]): r["held"] for r in by_tier}
     types = defaultdict(list)
     for r in summed(by_tier, ("user", "gpu_type")):
@@ -611,11 +629,11 @@ def hours_part(rows, top=None):
     body = []
     for person in people:
         first = (person["user"], hours_cell(person["held"]))
-        for r in types[person["user"]]:
+        for r in sorted(types[person["user"]], key=lambda r: vocab.gpu_order(r["gpu_type"])):
             cells = [hours_cell(held.get((r["user"], r["gpu_type"], q), 0)) for q in names]
             body.append((*first, r["gpu_type"] or "-", *cells, idle_share(r)))
             first = ("", "")
-    columns = ("user", "total", "gpu", *map(cards.Name, names), "idle")
+    columns = ("user", "total", "gpu", *(cards.Name(n.capitalize()) for n in names), "idle")
     return cards.part(cards.TOP_TITLE, cards.grid(columns, body))
 
 
@@ -649,8 +667,10 @@ def kinds_part(rows):
 
 def usage_parts(rows, top=None):
     """What every GPU status message shows of its window's GPU-hours, after its figures:
-    the top people (hours_part), then the hours by GPU type and QoS (kinds_part)."""
-    return [*hours_part(rows, top), *kinds_part(rows)]
+    the top people (hours_part), then the hours by GPU type and QoS (kinds_part), and what
+    the hours outside Slurm are where there are any."""
+    outside = [cards.note(OUTSIDE_NOTE)] if outside_fact(rows) else []
+    return [*hours_part(rows, top), *kinds_part(rows), *outside]
 
 
 def render_week(rows, threshold, days=WEEK_DAYS, top=None, now=None):
@@ -669,6 +689,7 @@ def render_month(rows, threshold, start, top=None):
     return render_period("monthly", rows, threshold, dates.month(start), top)
 
 
+@cards.in_status
 def render_period(report, rows, threshold, period, top=None):
     """(text, blocks) of REPORT's status message (weekly, monthly) for PERIOD as shown:
     its totals (the jobs', and the GPU-hours outside Slurm where there are any), then
@@ -680,17 +701,17 @@ def render_period(report, rows, threshold, period, top=None):
     outside = outside_fact(rows)
     head = (
         f"{cards.status_title(report)} {period}: "
-        f"GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
+        f"GPU hours {hours_text(held)}, idle {hours_text(idle)} ({share:.0%})"
         + "".join(f", {name} {value}" for name, value, _ in outside)
     )
-    note = f"GPU 유휴 시간: 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간, 1분 단위 집계."
+    note = f"Idle: an allocated GPU at {util_at_most(threshold)} utilization, counted by the minute."
     return head, [
         cards.status(report, period),
         cards.facts(
             [
-                ("GPU 할당 시간", hours_text(held), ""),
-                ("GPU 유휴 시간", f"{hours_text(idle)} ({share:.0%})", ""),
-                ("GPU 잡 사용자", f"{sum(1 for r in per_person(jobs) if round(r['held'], 1) > 0)}명", ""),
+                ("GPU hours", hours_text(held), ""),
+                ("Idle GPU hours", f"{hours_text(idle)} ({share:.0%})", ""),
+                ("GPU job users", f"{sum(1 for r in per_person(jobs) if round(r['held'], 1) > 0)}", ""),
                 *outside,
             ]
         ),
@@ -840,19 +861,32 @@ def hour_line(report, cancelled=(), hot=()):
     waiting = sum(p["jobs"] for p in report["pending"].values())
     parts = [
         f"**{dates.moment(report['now'], report['now'])}**",
-        f"GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 "
-        + (f"{avg:.0f}%" if avg is not None else "알 수 없음"),
-        f"대기 중인 잡 {waiting}개",
+        f"{alloc}/{total} GPUs allocated ({100 * alloc / total:.0f}%), average utilization "
+        + (f"{avg:.0f}%" if avg is not None else UNKNOWN),
+        f"{cards.counted(waiting, 'pending job', 'pending jobs')}",
     ]
     if report["idle"]:
-        parts.append(f"{IDLE_JOB} {len(report['idle'])}개 ({owners_text(report['idle'])})")
+        parts.append(
+            f"{cards.counted(len(report['idle']), 'idle GPU job', 'idle GPU jobs')} ({owners_text(report['idle'])})"
+        )
     if cancelled:
-        parts.append(f"{cards.TITLES['cancelled']} {len(cancelled)}개 ({owners_text(cancelled)})")
+        parts.append(f"{len(cancelled)} auto-cancelled ({owners_text(cancelled)})")
     for h, said in hot:
         # Each heavy disk with what was said of it (io_recent): the people past the share
-        # with their I/O shares ("I/O 점유율 alice 71%"), or the disk's use when nobody was.
+        # with their I/O shares ("I/O share alice 71%"), or the disk's use when nobody was.
         parts.append(f"`{escape(h)}` " + ", ".join(map(escape, said)))
     return ", ".join(parts)
+
+
+@cards.in_status
+def io_said(user, share):
+    """What the hourly line says of a disk whose I/O was heavy: USER's share of it, or how
+    busy the disk was when nobody was past the share."""
+    return (
+        f"{tr(IO_SHARE)} {user} {io_report.percent(share)}"
+        if user
+        else f"disk busy {io_report.percent(share)}"
+    )
 
 
 def day_sample(report, cancelled=()):
@@ -866,6 +900,7 @@ def day_sample(report, cancelled=()):
             "cancelled": [[j["user"], j["label"]] for j in cancelled]}  # fmt: skip
 
 
+@cards.in_status
 def status_card(report, cfg):
     """The day message while its day runs, edited every hour: (text, blocks): the state
     now, the day's GPU-hours so far by person (hours_part, REPORT's "hours") and the owners
@@ -873,36 +908,41 @@ def status_card(report, cfg):
     each hour's full record (hour_record()) is in its thread."""
     alloc, total = allocated(report)
     avg = avg_util(report["jobs"])
-    avg_text = f"{avg:.0f}%" if avg is not None else "알 수 없음"
+    avg_text = f"{avg:.0f}%" if avg is not None else UNKNOWN
     pend_jobs = sum(p["jobs"] for p in report["pending"].values())
     pend_gpus = sum(p["gpus"] for p in report["pending"].values())
     now = dates.minute(report["now"])
-    text = f"{DAY_TITLE} {now}: GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 {avg_text}, {IDLE_JOB} {len(report['idle'])}개"
+    text = (
+        f"{DAY_TITLE} {now}: {alloc}/{total} GPUs allocated ({100 * alloc / total:.0f}%), "
+        f"average utilization {avg_text}, {cards.counted(len(report['idle']), 'idle GPU job', 'idle GPU jobs')}"
+    )
     facts = [
-        ("GPU 할당", f"{alloc}/{total}장 ({100 * alloc / total:.0f}%)", ""),
-        ("평균 GPU 사용률", avg_text, ""),
-        (IDLE_JOB, f"{len(report['idle'])}개", "warn" if report["idle"] else "ok"),
-        (cards.TITLES["pending_jobs"], f"{pend_jobs}개, GPU {pend_gpus}장", ""),
-        (DOWN_TITLE, f"{len(report['reasons'])}대", "warn" if report["reasons"] else "ok"),
+        ("GPUs allocated", f"{alloc}/{total} ({100 * alloc / total:.0f}%)", ""),
+        ("Average GPU utilization", avg_text, ""),
+        (IDLE_TITLE, f"{len(report['idle'])}", "warn" if report["idle"] else "ok"),
+        (cards.TITLES["pending_jobs"], f"{pend_jobs} ({cards.counted(pend_gpus, 'GPU', 'GPUs')})", ""),
+        (DOWN_TITLE, f"{len(report['reasons'])}", "warn" if report["reasons"] else "ok"),
     ]
     # The time the card stands for in its header, where it is read first (small print went unseen).
-    blocks = [cards.status("usage", f"{now} 기준"), cards.facts(facts)]
+    blocks = [cards.status("usage", now), cards.facts(facts)]
     if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
         blocks += usage_parts(report["hours"])
     owners = by_owner(report["idle"])
     if owners:
         lines = [
-            f"- {escape(u)}: 잡 {len(js)}개, GPU {sum(len(j['gpus']) for j in js)}장"
+            f"- {escape(u)}: {cards.counted(len(js), 'job', 'jobs')}, "
+            f"{cards.counted(sum(len(j['gpus']) for j in js), 'GPU', 'GPUs')}"
             for u, js in owners.items()
         ]
-        blocks += cards.part(IDLE_JOB, "\n".join(lines))
-    more = "매시간 갱신. 시간별 기록: 스레드."
+        blocks += cards.part(IDLE_TITLE, "\n".join(lines))
+    more = "Updated hourly. Hourly records in the thread."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))
     return text, blocks
 
 
+@cards.in_status
 def hour_record(report, cfg, cancelled=(), hot=()):
     """The hour's record in the day message's thread, in full and never edited after (the thread is the record): the hour's line (hour_line), then the jobs
     leaving their GPUs idle, the nodes that cannot run jobs, the waiting jobs and each
@@ -918,6 +958,7 @@ def hour_record(report, cfg, cancelled=(), hot=()):
     return pages(rich.plain(line), blocks)
 
 
+@cards.in_status
 def day_summary(date, samples, dashboard_url="", hours=None):
     """The day message once its day is over (the first run after midnight edits it into
     this): (text, blocks): the peak and mean GPUs allocated, the mean use, the waiting
@@ -925,28 +966,30 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     day_sample's, one per hourly run), then the day's GPU-hours by person (hours_part of
     HOURS, collect_hours over the day; None: Prometheus did not answer, left out)."""
     if not samples:
-        text = f"{DAY_TITLE} {date}: 기록 없음"
+        text = f"{DAY_TITLE} {date}: no records"
         return text, [
             cards.status("usage", date),
-            cards.note("기록 없음"),
+            cards.note("No records."),
         ]
     total = max(s["total"] for s in samples)
     peak = max(s["alloc"] for s in samples)
     mean = sum(s["alloc"] for s in samples) / len(samples)
     utils = [s["util"] for s in samples if s["util"] is not None]
-    util = f"{sum(utils) / len(utils):.0f}%" if utils else "알 수 없음"
+    util = f"{sum(utils) / len(utils):.0f}%" if utils else UNKNOWN
     jobs = {j for s in samples for j in s["idle_jobs"]}
     cancelled = [c for s in samples for c in s["cancelled"]]
-    text = f"{DAY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 GPU 사용률 {util}"
+    text = (
+        f"{DAY_TITLE} {date}: GPUs allocated peak {peak}/{total}, mean {mean:.0f}, average utilization {util}"
+    )
     blocks = [
         cards.status("usage", date),
         cards.facts([
-            ("최대 GPU 할당", f"{peak}/{total}장 ({100 * peak / total:.0f}%)", ""),
-            ("평균 GPU 할당", f"{mean:.0f}/{total}장 ({100 * mean / total:.0f}%)", ""),
-            ("평균 GPU 사용률", util, ""),
-            (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}개", ""),
-            (IDLE_JOB, f"{len(jobs)}개", "warn" if jobs else "ok"),
-            (cards.TITLES["cancelled"], f"{len(cancelled)}개", "act" if cancelled else "ok"),
+            ("Peak GPUs allocated", f"{peak}/{total} ({100 * peak / total:.0f}%)", ""),
+            ("Average GPUs allocated", f"{mean:.0f}/{total} ({100 * mean / total:.0f}%)", ""),
+            ("Average GPU utilization", util, ""),
+            (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}", ""),
+            (IDLE_TITLE, f"{len(jobs)}", "warn" if jobs else "ok"),
+            (cards.TITLES["cancelled"], f"{len(cancelled)}", "act" if cancelled else "ok"),
         ]),
     ]  # fmt: skip
     if hours is not None:
@@ -954,7 +997,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part(cards.TITLES["cancelled"], "\n".join(lines))
-    more = f"집계: 시간별 기록 {len(samples)}건, 1시간 단위."
+    more = f"From {cards.counted(len(samples), 'hourly record', 'hourly records')}."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
     blocks.append(cards.note(more))
@@ -973,17 +1016,17 @@ def idle_section(idle, cfg):
     """The jobs leaving their GPUs idle, per owner, named as text."""
     if not idle:
         return []
-    lines = [f"_기준: {idle_rule(cfg)}_"]
+    lines = [f"_Rule: {idle_rule(cfg)}_"]
     owners = by_owner(idle)
     for user in sorted(owners, key=lambda u: (-sum(len(j["gpus"]) for j in owners[u]), u)):
-        lines.append(f"- {escape(user)}  잡 {len(owners[user])}개")
+        lines.append(f"- {escape(user)}: {cards.counted(len(owners[user]), 'job', 'jobs')}")
         for j in owners[user]:
             hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=host_key))
             lines.append(
-                f"  - `{escape(j['label'])}`: {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장 중 {len(j['idle_on'])}장 유휴, {hosts}, "
-                f"{span(j['runtime'])}째 실행 중"
+                f"  - `{escape(j['label'])}`: {j['gpu_type'] + ', ' if j['gpu_type'] else ''}{len(j['idle_on'])} of {len(j['gpus'])} GPUs idle, {hosts}, "
+                f"running for {span(j['runtime'])}"
             )
-    return cards.part(IDLE_JOB, "\n".join(lines))
+    return cards.part(IDLE_TITLE, "\n".join(lines))
 
 
 def nodes_section(reasons):
@@ -996,12 +1039,6 @@ def nodes_section(reasons):
     return cards.part(DOWN_TITLE, down)
 
 
-def wait_cell(seconds):
-    """A duration in a table's cell, in the terminal's English (render.span)."""
-    with i18n.language(i18n.EN_LANG):
-        return span(seconds)
-
-
 def pending_section(pending):
     """The waiting jobs per person: how many, how many GPUs, the longest wait, why."""
     if not pending:
@@ -1011,7 +1048,7 @@ def pending_section(pending):
             u,
             p["jobs"],
             p["gpus"],
-            wait_cell(p["wait"]),
+            span(p["wait"]),
             ", ".join(f"{r.split(',')[0][:32]} ({c})" for r, c in p["reasons"].most_common()),
         )
         for u, p in sorted(pending.items(), key=lambda kv: -kv[1]["gpus"])
@@ -1633,7 +1670,7 @@ def disk(cfg, args):
     if cfg["sources"]:  # a site's: every own source's disks, each server's in the thread
         missing = []
         disks = site_usage.collect_disks(cfg["sources"], cfg["disk_mounts"], missing)
-        people = site_usage.collect_people(cfg["sources"], set(cfg["people"]), missing)
+        people = site_usage.collect_people(cfg["sources"], disks, set(cfg["people"]), missing)
         card, thread = site_usage.disk_message(now, disks, people, missing_note(missing))
     elif data is None:
         print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
@@ -1943,7 +1980,7 @@ def io(cfg, args):
             continue
         del holders[key]
         for j in gone:
-            label = j["job"] if "job" in j else f"프로세스 {j['comm']}"
+            label = j["job"] if "job" in j else f"process {j['comm']}"
             cancelled[io_report.source_id(j)] = {"t": int(now), "user": item["user"], "label": label}
             what = f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']})"
             journal(f"cancelled {what} of {item['user']} (io-heavy): {io_report.percent(j['share'])} of "
@@ -1964,10 +2001,10 @@ def io(cfg, args):
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     for item in people:
         recent[io_report.user_key(item)] = {"t": int(now), "mount": item["mount"],
-                                            "said": f"{IO_SHARE} {item['user']} {io_report.percent(item['share'])}"}  # fmt: skip
+                                            "said": io_said(item["user"], item["share"])}  # fmt: skip
     for disk in io_report.saturated(report, cfg["io_busy"], people):
         recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
-                                           "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
+                                           "said": io_said("", disk["busy"])}  # fmt: skip
     # The day's list of what a cancel on report only would have done, to the
     # administrators once a day: the day before's, at the first run of a new day. Theirs
     # whoever people are told by: on a cluster that tells no one too, where a bot token
@@ -2309,6 +2346,7 @@ def site_hours(cfg, start, end, missing, timeout=None):
     )
 
 
+@cards.in_status
 def source_page(name, rows, now_figures):
     """One source's page in a GPU message's thread: its name, its GPUs held now and used
     outside Slurm (where NOW_FIGURES, site_usage.gpus_now's, has it), its jobs' hours held
@@ -2320,15 +2358,15 @@ def source_page(name, rows, now_figures):
     if now_figures:
         conf = now_figures["configured"]
         facts.append(
-            ("GPU 할당", f"{now_figures['held']}/{conf}장" if conf else f"{now_figures['held']}장", "")
+            ("GPUs allocated", f"{now_figures['held']}/{conf}" if conf else f"{now_figures['held']}", "")
         )
         if now_figures.get("outside"):
-            facts.append((f"{OUTSIDE_SLURM} GPU", f"{now_figures['outside']}장", ""))
-    facts += [("GPU 할당 시간", hours_text(held), ""),
-              ("GPU 유휴 시간", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", ""),
+            facts.append((OUTSIDE_GPUS, f"{now_figures['outside']}", ""))
+    facts += [("GPU hours", hours_text(held), ""),
+              ("Idle GPU hours", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", ""),
               *outside_fact(rows)]  # fmt: skip
     blocks = [*rich.blocks(f"**{name}**"), cards.facts(facts), *usage_parts(rows)]
-    return f"{name}: GPU {hours_text(sum(r['held'] for r in rows))}", blocks
+    return f"{name}: {hours_text(sum(r['held'] for r in rows))}", blocks
 
 
 def site_thread(cfg, rows, now_figures=None):
@@ -2340,9 +2378,10 @@ def site_thread(cfg, rows, now_figures=None):
 def missing_note(missing):
     """The small print naming the sources that did not answer, "" for none."""
     names = sorted({m.split(":", 1)[0] for m in missing})
-    return f"응답 없음: {', '.join(names)}." if names else ""
+    return f"No answer: {', '.join(names)}." if names else ""
 
 
+@cards.in_status
 def site_card(rows, now_figures, missing, now):
     """The site's day message while its day runs (text, blocks): the GPUs its own clusters'
     jobs hold now of all theirs (site_usage.own), the day's GPU-hours so far of every
@@ -2350,19 +2389,20 @@ def site_card(rows, now_figures, missing, now):
     own = [v for v in now_figures.values() if v["configured"]]
     held, total = sum(v["held"] for v in own), sum(v["configured"] for v in own)
     stamp = dates.minute(now)
-    alloc = f"{held}/{total}장 ({100 * held / total:.0f}%)" if total else "알 수 없음"
+    alloc = f"{held}/{total} ({100 * held / total:.0f}%)" if total else UNKNOWN
     utils = [v["util"] for v in own if v["util"] is not None]
-    util = f"{100 * sum(utils) / len(utils):.0f}%" if utils else "알 수 없음"
+    util = f"{100 * sum(utils) / len(utils):.0f}%" if utils else UNKNOWN
     outside = sum(v.get("outside", 0) for v in own)
-    said = [(f"{OUTSIDE_SLURM} GPU", f"{outside}장", "")] if outside else []
-    facts = [("GPU 할당", alloc, ""), *said, ("평균 GPU 사용률", util, "")]
-    text = (f"{DAY_TITLE} {stamp}: GPU {alloc} 할당" + "".join(f", {n} {v}" for n, v, _ in said)
-            + f", 평균 GPU 사용률 {util}")  # fmt: skip
+    said = [(OUTSIDE_GPUS, f"{outside}", "")] if outside else []
+    facts = [("GPUs allocated", alloc, ""), *said, ("Average GPU utilization", util, "")]
+    text = f"{DAY_TITLE} {stamp}: " + ", ".join(f"{name} {value}" for name, value, _ in facts)
     blocks = [
-        cards.status("usage", f"{stamp} 기준"),
+        cards.status("usage", stamp),
         cards.facts(facts),
         *usage_parts(rows),
-        cards.note(" ".join(n for n in ("매시간 갱신. 서버별: 스레드.", missing_note(missing)) if n)),
+        cards.note(
+            " ".join(n for n in ("Updated hourly. Each server in the thread.", missing_note(missing)) if n)
+        ),
     ]
     return text, blocks
 

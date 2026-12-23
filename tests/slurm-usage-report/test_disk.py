@@ -216,26 +216,26 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(site(), NOW)
         (text, card), thread = disk_report.render(data)
         self.assertIn("login:/ 75%", text)
-        self.assertIn("경고 수준 초과 2건", text)
+        self.assertIn("2 over the warning level", text)
         body = text_of(card)
         # A part per filesystem, its gauge, then its people as bullets,
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
-        self.assertIn("`████████░░  75%` 남은 공간 100G (전체 400G), 어제보다 +10G", login)
-        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (한도 20G 도달)", login)
-        self.assertIn("- :large_orange_circle: alice: 18G (경고 수준 15G 초과, 한도 20G)", login)
+        self.assertIn("`████████░░  75%` 100G free of 400G, +10G in a day", login)
+        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (at the limit 20G)", login)
+        self.assertIn("- :large_orange_circle: alice: 18G (over the warning level 15G, limit 20G)", login)
         # The largest users first, then everyone past a level.
         self.assertIn(
             f"{cards.TOP_TITLE}\n```\nUser   Used\nbob     21G\nalice   18G\ncarol    2G\n```", login
         )
         self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
         self.assertNotIn("<@", str(card), "a record never mentions")
-        self.assertIn("nfs (마지막", body, "a host not reported lately is named")
+        self.assertIn("nfs (last", body, "a host not reported lately is named")
         self.assertNotIn("login (last", body)
         details = text_of(thread[0][1])
-        self.assertIn("login:/ 사용자별 사용량\n", details)
+        self.assertIn("Usage by user: login:/\n", details)
         self.assertIn("carol", details, "every person, none cut")
-        self.assertNotIn("외 ", details)
+        self.assertNotIn("more", details)
         self.assertIn("alice   18G    +3G", details)
         self.assertIn("/home/shared/datasets  nfs:/home    7G      0", details)
         for blocks in [card] + [b for _, b in thread]:
@@ -248,7 +248,7 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(site(), NOW)
         (text, card), _ = disk_report.render(data)
         self.assertIn("`████████░░  75%`", text_of(card))
-        self.assertNotIn("여유 공간 부족", text_of(card))
+        self.assertNotIn("free space", text_of(card))
         self.assertFalse(hasattr(disk_report, "fill_rows"), "retired whole")
         for avail in (100, 390):
             prom = site()
@@ -273,7 +273,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(
             sum(b == cards.DIVIDER for b in card), len(data["disks"]), "a divider before each filesystem"
         )
-        self.assertIn("어제보다 +10G\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
+        self.assertIn("+10G in a day\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
         self.assertIn("carol    2G\n```\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
 
     def test_a_shared_filesystem_is_named_by_its_path_alone(self):
@@ -312,7 +312,7 @@ class RenderTests(unittest.TestCase):
         body = text_of(card)
         self.assertIn(disk_report.PROJECTS_TITLE, body)
         self.assertIn(
-            "- :large_orange_circle: shared-data (nfs:/home): 19G, 경고 수준 18G 초과, 한도 20G",
+            "- :large_orange_circle: shared-data (nfs:/home): 19G, over the warning level 18G, limit 20G",
             body,
         )
         self.assertNotIn("/home/shared/datasets*", body, "7G of a 10G limit is past nothing")
@@ -328,8 +328,8 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(prom, NOW)
         _, thread = disk_report.render(data, stale_days=60)
         details = text_of(thread[0][1])
-        self.assertIn(f"nfs:/home {disk_report.CLEANUP_TITLE}", details)
-        self.assertIn("미사용 기간 60일 초과 폴더, 크고 오래된 순", details)
+        self.assertIn(f"{disk_report.CLEANUP_TITLE}: nfs:/home", details)
+        self.assertIn("Folders unused for over 60 days, the largest and longest unused first.", details)
         self.assertIn("/home/alice/old  alice  300G    120d", details)
 
     def test_people_ranked_everyone_else_in_a_table_of_their_own(self):
@@ -338,14 +338,14 @@ class RenderTests(unittest.TestCase):
         data["users"][("login", "/", "mysql")] = dict(data["users"][("login", "/", "carol")], used=16 * G)
         _, thread = disk_report.render(data, people={"alice", "bob", "carol"})
         details = text_of(thread[0][1])
-        self.assertIn("login:/ 사용자별 사용량\n", details, "no count in a title")
-        people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
+        self.assertIn("Usage by user: login:/\n", details, "no count in a title")
+        people, others = details.split(f"{disk_report.OTHERS_TITLE}: login:/")
         self.assertNotIn("root", people, "root is not ranked with the people")
-        self.assertIn("시스템 및 기타 계정: root, 서비스 계정, 종료된 계정. 합계 176G", others)
+        self.assertIn("System and other accounts: root, services, ended accounts. Total 176G", others)
         self.assertIn("root     160G", others)
         self.assertIn("mysql     16G", others)
         _, thread = disk_report.render(data)
-        self.assertIn("사용자별 사용량\n", text_of(thread[0][1]), "no roster: everyone is ranked")
+        self.assertIn("Usage by user: login:/\n", text_of(thread[0][1]), "no roster: everyone is ranked")
 
     def test_a_hard_limit_says_what_it_means_for_slurm_by_dm_only(self):
         """The card is a public record of where each person stands; what a limit means
@@ -353,7 +353,7 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(site(), NOW)
         (_, card), _ = disk_report.render(data)
         self.assertNotIn("Slurm", text_of(card))
-        self.assertIn("bob: 21G (한도 20G 도달)\n", rich.plain(text_of(card)))
+        self.assertIn("bob: 21G (at the limit 20G)\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
         self.assertEqual(disk_report.dm_text(bob, True).split("\n"),
                          ["`login:/` 사용량 21G: 한도 20G 도달", "- 초과량: 1G",
@@ -378,16 +378,16 @@ class RenderTests(unittest.TestCase):
         self.assertFalse(disk_report.told_of(bob, disk_report.row_key(bob)), "announced: no DM")
         (_, card), _ = disk_report.render(data)
         text = text_of(card)
-        self.assertIn("bob: 21G (한도 20G 초과)\n", rich.plain(text))
-        self.assertIn("alice: 18G (경고 수준 15G 초과, 한도 20G)\n", rich.plain(text))
+        self.assertIn("bob: 21G (over the limit 20G)\n", rich.plain(text))
+        self.assertIn("alice: 18G (over the warning level 15G, limit 20G)\n", rich.plain(text))
         # Every place a person reads says the moment the limit starts,
         # its time too where it is not the day's first minute (a limit from 10:00 read
         # "from the 9th" in the card while the DM said the hour): the card's note, the
         # DM and `usage storage` take it from the one reading, starts_at.
         moment = f"{datetime.fromtimestamp(day):%Y-%m-%d %H:%M}"
         self.assertEqual(text.count(start), 1, "the moment once, in the note")
-        self.assertIn(f"한도 적용 시작: {moment} (login:/)", text)
-        self.assertNotIn("도달", text, "nothing is refused yet")
+        self.assertIn(f"Limits start {moment} (login:/)", text)
+        self.assertNotIn("at the limit", text, "nothing is refused yet")
         self.assertEqual(disk_report.starts_at(bob[3]), moment)
         self.assertFalse(disk_report.told_of(alice, disk_report.row_key(alice)))
         # A site whose limits start at 10:00 of a day: the card and the row of `usage`
@@ -398,7 +398,7 @@ class RenderTests(unittest.TestCase):
         ]
         at_ten = disk_report.collect(prom, NOW)
         (_, card), _ = disk_report.render(at_ten)
-        self.assertIn("한도 적용 시작: 2026-12-09 10:00 (login:/)", text_of(card))
+        self.assertIn("Limits start 2026-12-09 10:00 (login:/)", text_of(card))
         self.assertEqual(disk_report.starts_text(disk_report.over_warn(at_ten)[0][3]), "2026-12-09 10:00부터")
         midnight = datetime.fromtimestamp(day).replace(hour=0, minute=0, second=0).timestamp()
         self.assertEqual(disk_report.starts_at({"from": midnight}), start, "a day's first minute: the day")
@@ -538,10 +538,10 @@ class RunTests(unittest.TestCase):
         [(key, legacy)] = self.marks
         self.assertEqual(key, f"disk-day {day}")
         # Under today's title or an earlier one (cards.status_titles).
-        for title in ("스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"):
+        for title in ("Storage usage", "스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"):
             self.assertTrue(legacy({"text": f"{title} {day}: login:/ 75%"}), title)
             self.assertFalse(legacy({"text": f"{title} 2026-01-01: login:/ 75%"}), title)
-        self.assertFalse(legacy({"text": f"GPU 사용 현황 {day}: x"}), "another report's")
+        self.assertFalse(legacy({"text": f"GPU usage {day}: x"}), "another report's")
         self.assertEqual(self.pinned, [("CSTATUS", "ts", "disk-day", NOW - report.PIN_LOOKBACK)])
         self.run_disk(site(), ("to", "UME"))
         self.assertEqual(self.pinned, [], "a preview pins nothing")

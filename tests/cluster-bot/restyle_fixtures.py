@@ -15,6 +15,7 @@ restyle rule that brings the new fixtures' earlier looks to today's.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "fixtures/restyle"
 PATHS = ("roles/cluster_tools_lib/files", "roles/cluster_bot/files")
+# The package's modules a host gets from Ansible's own code (roles/cluster_tools_lib/vars).
+SHARED, PACKAGE = "plugins/module_utils", "roles/cluster_tools_lib/files/cluster_tools"
 
 
 def git(*args):
@@ -39,9 +42,13 @@ def commits(since):
 def outputs(sha):
     """{case: [message] or {"error"}} of restyle_cases under SHA's code."""
     with tempfile.TemporaryDirectory() as tmp:
-        archive = subprocess.run(["git", "-C", str(ROOT), "archive", sha, *PATHS], check=True,
+        archive = subprocess.run(["git", "-C", str(ROOT), "archive", sha, *PATHS, SHARED], check=True,
                                  capture_output=True).stdout  # fmt: skip
         subprocess.run(["tar", "-x", "-C", tmp], input=archive, check=True)
+        package = Path(tmp) / PACKAGE
+        for path in package.is_dir() and (Path(tmp) / SHARED).glob("*.py") or ():
+            if not (package / path.name).exists():
+                shutil.copy(path, package)
         env = {**os.environ, "TZ": "Asia/Seoul"}
         done = subprocess.run([sys.executable, "-I", str(HERE / "restyle_cases.py"), *(f"{tmp}/{p}" for p in PATHS)],
                               capture_output=True, text=True, env=env, check=True)  # fmt: skip

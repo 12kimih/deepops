@@ -434,27 +434,27 @@ def past_line(row):
 
 def announced_note(data):
     """The card's one line on limits announced but not yet enforced: from when which
-    filesystems' limits start ("한도 적용 시작: 2026-12-09 10:00 (login:/)", starts_at),
+    filesystems' limits start ("Limits start 2026-12-09 10:00 (login:/)", starts_at),
     "" when none is. Said once for the card, never per person."""
     moments = {}
     for (host, filesystem, _), e in data["users"].items():
         if (e["hard"] or e["inode_hard"]) and not enforced(e):
             moments.setdefault((e["from"], starts_at(e)), set()).add((host, filesystem))
     return "\n".join(
-        f"한도 적용 시작: {said} ({', '.join(named(data, k) for k in sorted(places, key=place_key))})"
+        f"Limits start {said} ({', '.join(named(data, k) for k in sorted(places, key=place_key))})"
         for (_, said), places in sorted(moments.items())
     )
 
 
 def disk_line(disk):
     """A disk's gauge and figures on one line: how full, what is free of its size, the
-    day's change; "수치 없음" without node_exporter's figures."""
+    day's change; "no figures" without node_exporter's figures."""
     if not disk["size"] or disk["avail"] is None:
-        return f"`{bar(None)}` 수치 없음"
+        return f"`{bar(None)}` no figures"
     used = disk["size"] - disk["avail"]
-    line = f"`{bar(100 * used / disk['size'])}` 남은 공간 {size(disk['avail'])} (전체 {size(disk['size'])})"
+    line = f"`{bar(100 * used / disk['size'])}` {size(disk['avail'])} free of {size(disk['size'])}"
     if disk["avail_before"] is not None:
-        line += f", 어제보다 {change(used, disk['size'] - disk['avail_before'])}"
+        line += f", {change(used, disk['size'] - disk['avail_before'])} in a day"
     return line
 
 
@@ -484,6 +484,7 @@ def users_of(data, key, people=()):
     return mine, [r for r in everyone if people and r[0] not in people]
 
 
+@cards.in_status
 def render(data, *, people=(), stale_days=0):
     """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
     part per filesystem: its gauge, its largest users (top_group, among PEOPLE) and
@@ -497,9 +498,9 @@ def render(data, *, people=(), stale_days=0):
     full = [
         f"{named(data, k)} {100 * f:.0f}%" for k, d in data["disks"].items() if (f := fill_of(d)) is not None
     ]
-    text = f"{TITLE} {stamp}: " + (", ".join(full) or "스토리지 수치 없음")
+    text = f"{TITLE} {stamp}: " + (", ".join(full) or "no figures")
     if rows:
-        text += f", 경고 수준 초과 {len(rows)}건"
+        text += f", {len(rows)} over the warning level"
     card = [cards.status("disk", stamp)]
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
@@ -510,14 +511,14 @@ def render(data, *, people=(), stale_days=0):
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
     stale = [
-        f"{h} (마지막 보고 {dates.minute(t)})"
+        f"{h} (last {dates.minute(t)})"
         for h, t in sorted(data["reported"].items(), key=lambda r: host_key(r[0]))
         if data["now"] - t > STALE
     ]
     notes = [announced_note(data)] if announced_note(data) else []
     if stale:
-        notes.append(f"최근 보고 없음: {', '.join(stale)}")
-    notes.append(f"사용자별 사용량, {CLEANUP_TITLE}: 스레드")
+        notes.append(f"No recent report: {', '.join(stale)}")
+    notes.append(f"{PEOPLE_TITLE} and {CLEANUP_TITLE.lower()} in the thread.")
     card.append(cards.note("\n".join(notes)))
 
     detail = []
@@ -540,7 +541,7 @@ def render(data, *, people=(), stale_days=0):
             detail += cards.part(
                 cards.titled("other_accounts", named(data, key)), cards.grid(("account", "used", "day"), body)
             )
-            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 종료된 계정. 합계 {total}"))
+            detail.append(cards.note(f"{OTHERS_TITLE}: root, services, ended accounts. Total {total}"))
     if data["projects"]:
         body = [
             (
@@ -557,12 +558,14 @@ def render(data, *, people=(), stale_days=0):
             cards.TITLES["per_project"],
             cards.grid(("project", "place", "used", "day", "warn", "limit"), body),
         )
-        detail.append(cards.note("프로젝트: 한도를 공유하는 디렉터리"))
+        detail.append(cards.note("Project: a directory whose people share one limit."))
     for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
         body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}d") for c in rows_]
         detail += cards.part(cards.titled("cleanup", named(data, key)), cards.grid(CLEANUP_COLUMNS, body))
-        detail.append(cards.note(f"미사용 기간 {stale_days}일 초과 폴더, 크고 오래된 순"))
-    thread = pages(f"{TITLE} 자세히", detail)
+        detail.append(
+            cards.note(f"Folders unused for over {stale_days} days, the largest and longest unused first.")
+        )
+    thread = pages(f"{TITLE} details", detail)
     return (text, card), thread
 
 

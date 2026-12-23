@@ -324,7 +324,16 @@ class GpuUserTests(unittest.TestCase):
         return ANSI.sub("", out("--no-queue", "--no-resources", "--no-why", "--ascii", *args, env=env))
 
     def test_gpus_split_by_type_and_qos_class(self):
-        self.assertEqual(self.users()["user1"]["gpus"], {"high": {"a10": 4, "a30": 2}, "low": {}})
+        self.assertEqual(
+            self.users()["user1"]["gpus"], {"high": {"a10": 4, "a30": 2}, "medium": {}, "low": {}}
+        )
+
+    def test_a_medium_column_stands_only_while_someone_holds_a_gpu_under_one(self):
+        """medium was counted as low, so the table named a QoS nobody had used."""
+        self.assertNotIn("MEDIUM", self.table())
+        held = [{"user": "u", "qos": "medium", "alloc_types": {"a30": 2}, "alloc": {"gres": 2}}]
+        split = sq_tool._gpu_split(held, {"medium": {"high": False}})
+        self.assertEqual(split["u"], {"high": {}, "medium": {"a30": 2}, "low": {}})
 
     def test_the_team_is_the_persons_not_the_jobs_account(self):
         u = self.users()
@@ -351,11 +360,11 @@ class GpuUserTests(unittest.TestCase):
         lines = text.splitlines()
         head = next(i for i, line in enumerate(lines) if line.split()[:1] == ["USER"])
         group, cols = lines[head - 1], lines[head]
-        for label, first in (("A10", cols.index(" HIGH ")), ("A30", cols.rindex(" HIGH "))):
+        for label, first in (("A30", cols.index(" HIGH ")), ("A10", cols.rindex(" HIGH "))):
             self.assertLessEqual(group.index(label) - 2, first + 6, label)
             self.assertGreaterEqual(group.index(label), first, label)
-        self.assertRegex(text, r"(?m)^. user1 +acct5 +\d+ +\d+ +\d+ +\d+ +\d+G +6 +4 +- +2 +- ")
-        self.assertRegex(text, r"(?m)^  total +\d+ +\d+ +\d+ +\d+ +\d+G +17 +4 +0 +13 +0$")
+        self.assertRegex(text, r"(?m)^. user1 +acct5 +\d+ +\d+ +\d+ +\d+ +\d+G +6 +2 +- +4 +- ")
+        self.assertRegex(text, r"(?m)^  total +\d+ +\d+ +\d+ +\d+ +\d+G +17 +13 +0 +4 +0$")
         self.assertNotRegex(text, r"\(H/L\)|hi/lo|HOLDERS")
 
     def test_teams_show_each_high_qos_quota_as_the_qos_command_counts_it(self):
@@ -375,8 +384,8 @@ class GpuUserTests(unittest.TestCase):
         # Every quota cell has one shape: its bar starts in the same column on every row.
         starts = {re.search(r"\d+/\d+ [#-]", r).end() - 1 for r in rows}
         self.assertEqual(len(starts), 1, rows)
-        self.assertRegex(rows[-1], r"total +4/28 [#-]{10} +13/31 [#-]{10}$")
-        self.assertRegex(rows[0], r"t1 +high_t1 +4/0 -{10} +13/6 #{10}")
+        self.assertRegex(rows[-1], r"total +13/31 [#-]{10} +4/28 [#-]{10}$")
+        self.assertRegex(rows[0], r"t1 +high_t1 +13/6 #{10} +4/0 -{10}")
 
     def test_without_the_qos_the_split_is_said_to_be_unknown(self):
         broken = SCENE / "noqos"
@@ -489,7 +498,7 @@ class QueueTests(unittest.TestCase):
 
 class LiveGpuTests(unittest.TestCase):
     """--view gpus with the monitoring stack's figures (cluster_tools.gpu_live): what each
-    GPU does now, and a free GPU a process outside Slurm uses is outside_slurm."""
+    GPU does now, and a free GPU a process outside Slurm uses is unmanaged."""
 
     LIVE = {
         ("g1", 0): {"busy": 0.42, "memory": 2**30, "capacity": 48 * 2**30, "power": 210.4,
@@ -506,15 +515,15 @@ class LiveGpuTests(unittest.TestCase):
 
     def test_a_free_gpu_used_outside_slurm_says_so(self):
         model = self.build(self.LIVE)
-        self.assertEqual({g["index"]: g["state"] for g in model["gpus"]}, {0: "free", 1: "outside_slurm"})
+        self.assertEqual({g["index"]: g["state"] for g in model["gpus"]}, {0: "free", 1: "unmanaged"})
         self.assertTrue(model["gpus"][1]["mine"], "the reader's own process outside Slurm")
         model["live_read"] = True
         text = sq_tool.show_gpus(render.Theme(color=False, cols=140), model)
-        self.assertIn("OUTSIDE_SLURM", text)
+        self.assertIn("UNMANAGED", text)
         self.assertRegex(text, r"g1 +0 +b200 +free .*42% .*1G/48G .*61\u00b0C +210W")
-        # USER names who uses a GPU no job holds; OUTSIDE_SLURM each process.
-        self.assertRegex(text, r"1 +b200 +outside_slurm +lee,user1 .*lee vllm 3G, user1 python 1G")
-        self.assertIn("1 outside_slurm", text)
+        # USER names who uses a GPU no job holds; UNMANAGED each process.
+        self.assertRegex(text, r"1 +b200 +unmanaged +lee,user1 .*lee vllm 3G, user1 python 1G")
+        self.assertIn("1 unmanaged", text)
         self.assertIn("in use 90% busy", text)
         self.assertIn("210 W", text)
 

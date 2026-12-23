@@ -30,7 +30,7 @@ class Posts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.textfile = os.path.join(tmp.name, "slack.prom")
         self.slack = poster(self.ch, counts=slack.DmCounts(self.textfile, "test"),
-                            places={"#admin": "admin", "#status": "status"})  # fmt: skip
+                            places={"#admin": "admin", "#status": "status", "#help": "help"})  # fmt: skip
 
     def counted(self):
         return {tuple(sorted(dict(labels).items())): float(v) for (name, labels), v in
@@ -77,8 +77,11 @@ class Posts(unittest.TestCase):
     def test_the_fold_speaks_its_channels_language(self):
         for i in range(slack.POST_BUDGET + 1):
             self.slack.post("#status", f"report {i}", cls="report")
+        self.assertRegex(self.ch.posts("CSTATUS")[-1]["text"], r"More than \d+ messages within the hour")
+        for i in range(slack.POST_BUDGET + 1):
+            self.slack.post("#help", f"notice {i}", cls="report")
         self.assertRegex(
-            self.ch.posts("CSTATUS")[-1]["text"],
+            self.ch.posts("CHELP")[-1]["text"],
             r"최근 1시간 메시지 \d+개 초과, (\d{4}-\d\d-\d\d )?\d\d:00까지 이 스레드에 게시",
         )  # dated past midnight
 

@@ -24,12 +24,12 @@ def series(value, **labels):
     return {"metric": labels, "value": [0, str(value)]}
 
 
-QOS_TIERS = report.qos_tiers  # the real one, which setUpModule replaces
+QOS_HIGH = report.qos_high  # the real one, which setUpModule replaces
 
 
 def setUpModule():
     """No QoS read from the host's Slurm: each stands under its own name."""
-    patch = mock.patch.object(report, "qos_tiers", return_value={})
+    patch = mock.patch.object(report, "qos_high", return_value={})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -84,7 +84,7 @@ class Hours(unittest.TestCase):
         # The accounting answers for the site's own clusters (collect's default), not for
         # a share of another.
         self.assertEqual([s[3] for s in seen], [len, len, None])
-        self.assertEqual(report.missing_note(missing), "응답 없음: s2.")
+        self.assertEqual(report.missing_note(missing), "No answer: s2.")
 
 
 class Now(unittest.TestCase):
@@ -113,10 +113,14 @@ class Now(unittest.TestCase):
         self.assertIn("user_device:outside_gpu_util_ratio:max", proms["http://s1:9090"].asked[1])
         text, blocks = report.site_card([], got, [], 1_800_000_000)
         self.assertIn(
-            "GPU 3/12장 (25%) 할당, outside_slurm GPU 1장, 평균 GPU 사용률 50%", text, "own clusters only"
+            "GPUs allocated 3/12 (25%), Unmanaged GPUs 1, Average GPU utilization 50%",
+            text,
+            "own clusters only",
         )
         text, _ = report.site_card([], {**got, "s1": {**got["s1"], "outside": 0}}, [], 1_800_000_000)
-        self.assertIn("GPU 3/12장 (25%) 할당, 평균 GPU 사용률 50%", text, "said only where there is any")
+        self.assertIn(
+            "GPUs allocated 3/12 (25%), Average GPU utilization 50%", text, "said only where there is any"
+        )
 
 
 class Disks(unittest.TestCase):
@@ -145,93 +149,94 @@ class Disks(unittest.TestCase):
         self.assertEqual(len(disks), 6, "two own sources, three devices each; the share is not read")
         s1 = sorted((d["mount"], d["kind"], d["used"]) for d in disks if d["source"] == "s1")
         self.assertEqual(s1, [("/", "SSD", 5.0), ("/media/hdd", "HDD", 40.0), ("/media/ssd", "SSD", 60.0)])
-        card, thread = site_usage.disk_message(1_800_000_000, disks, {}, "응답 없음: s3.")
-        facts = rich.read(card[1])
-        self.assertIn("130B / 220B (59%)", facts, "SSD: both servers' / and /media/ssd")
-        self.assertIn("80B / 100B (80%)", facts)
-        self.assertIn("응답 없음: s3.", facts)
-        table = rich.read(thread[0][1]).splitlines()
-        self.assertEqual(len([r for r in table if r.startswith("s1 ")]), 3, "a row a mount")
-        self.assertEqual(len([r for r in table if r.startswith(("s1 ", "s2 "))]), 6)
+        card, thread = site_usage.disk_message(1_800_000_000, disks, {}, "No answer: s3.")
+        said = rich.read(card[1])
+        self.assertIn("No answer: s3.", said)
+        rows = [r.split()[:4] for r in said.splitlines()]
+        self.assertEqual(rows.count(["/media/ssd", "SSD", "60B", "100B"]), 2, "a row a mount on each server")
+        self.assertIn("s1 /media/hdd 80%, s2 /media/hdd 80%", card[0], "the fullest of each server")
+        self.assertEqual(thread, [], "nobody is counted")
 
 
-class MainMounts(unittest.TestCase):
-    """Each server's system disk and main data disk with their largest users, the servers
-    in the sources' order (the site's failover order), never by name."""
+class EveryMount(unittest.TestCase):
+    """Each server's every mount and its largest users on each, the servers in the sources'
+    order (the site's failover order), never by name. Two mounts a server were chosen by
+    the config, so a disk that filled up was the one nobody saw (2026-12-24)."""
 
     def test_each_servers_people_by_mount_in_the_sources_order(self):
         def used(user, filesystem, n):
             return series(n, user=user, filesystem=filesystem)
 
         sources = site_usage.load(
-            [
-                {"name": n, "url": f"http://{n}:9090", "mounts": ["/", "/media/ssd"]}
-                for n in ("zeta", "alpha")
-            ],
-            "c.json",
+            [{"name": n, "url": f"http://{n}:9090"} for n in ("zeta", "alpha")], "c.json"
         )
         answers = {"disk_quota_used_bytes": [used("ann", "/", 30), used("bob", "/", 70), used("root", "/", 99),
-                                             used("ann", "/media/ssd", 10), used("cat", "/media/hdd", 5)]}  # fmt: skip
+                                             used("ann", "/media/ssd", 100), used("cat", "/media/hdd", 5)]}  # fmt: skip
         proms = {"http://zeta:9090": Prom(answers), "http://alpha:9090": Prom({})}
-        with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
-            people = site_usage.collect_people(sources, {"ann", "bob", "cat"}, [])
-        self.assertEqual(people[("zeta", "/")], [("bob", 70.0), ("ann", 30.0)], "the roster's, not root")
-        self.assertEqual(people[("zeta", "/media/ssd")], [("ann", 10.0)])
         disks = [{"source": s, "mount": m, "kind": "SSD", "size": 200, "used": 100}
-                 for s in ("zeta", "alpha") for m in ("/", "/media/ssd")]  # fmt: skip
+                 for s in ("zeta", "alpha") for m in ("/", "/media/hdd", "/media/ssd")]  # fmt: skip
+        with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
+            people = site_usage.collect_people(sources, disks, {"ann", "bob", "cat"}, [])
+        self.assertEqual(people[("zeta", "/")], [("bob", 70.0), ("ann", 30.0)], "the roster's, not root")
         (_, blocks), thread = site_usage.disk_message(1_800_000_000, disks, people)
         said = rich.read(blocks)
         self.assertLess(said.index("zeta"), said.index("alpha"), "the sources' order")
-        self.assertIn("100B / 200B (50%)", said)
         rows = [line.split() for line in said.splitlines()]
-        self.assertIn(["bob", "70B", "ann", "10B"], rows, "the mounts side by side")
-        self.assertIn(["ann", "30B"], rows)
-        table = rich.read(thread[0][1])
-        self.assertLess(table.index("zeta"), table.index("alpha"))
+        self.assertIn(["User", "Total", "/", "/media/hdd", "/media/ssd"], rows)
+        self.assertIn(["ann", "130B", "30B", "-", "100B"], rows, "every mount in one row")
+        self.assertIn(["cat", "5B", "-", "5B", "-"], rows)
+        self.assertEqual(
+            [t.split()[0] for t, _ in thread], ["zeta"], "a server nobody is counted on has none"
+        )
 
-    def test_a_mount_is_a_path(self):
-        with self.assertRaises(ConfigError):
-            site_usage.load([{"name": "a", "url": "u", "mounts": ["ssd"]}], "c.json")
+    def test_the_one_filling_a_small_disk_is_named_beside_the_largest_of_all(self):
+        tops = {"/big": [(f"u{i}", 1000.0 - i) for i in range(20)], "/": [("small", 9.0), ("u1", 1.0)]}
+        table = site_usage.people_table(["/", "/big"], tops, 5)
+        self.assertEqual(
+            [r.split()[0] for r in table.splitlines()[2:8]], ["u0", "u1", "u2", "u3", "u4", "small"]
+        )
 
 
 class TopPeople(unittest.TestCase):
     ROWS = [
         {"user": "ann", "gpu_type": "a40", "qos": "low", "held": 30.0, "idle": 3.0},
         {"user": "ann", "gpu_type": "a10", "qos": "high", "held": 60.0, "idle": 0.0},
-        {"user": "ann", "gpu_type": "a10", "qos": "outside_slurm", "held": 10.0, "idle": 7.0},
+        {"user": "ann", "gpu_type": "a10", "qos": report.OUTSIDE_SLURM, "held": 10.0, "idle": 7.0},
         {"user": "ann", "gpu_type": "a10", "qos": "low", "held": 0.01, "idle": 0.0},
         {"user": "bob", "gpu_type": "a40", "qos": "low", "held": 5.0, "idle": 5.0},
     ]
 
     def test_a_row_for_each_gpu_type_and_a_column_for_each_qos(self):
-        """The type and the QoS were one phrase ("rtx outside_slurm: 130시간"), hard to tell
+        """The type and the QoS were one phrase ("rtx medium: 130h"), hard to tell
         apart: each has its own column, a person's total on their first row alone."""
         text = rich.read(report.hours_part(self.ROWS))
         self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
-            "User  Total  GPU  high   low  outside_slurm  Idle",
-            "ann    100h  a10   60h     -            10h   10%",
-            "             a40     -   30h              -   10%",
-            "bob    5.0h  a40     -  5.0h              -  100%",
+            "User  Total  GPU  High   Low  Unmanaged  Idle",
+            "ann    100h  a10   60h     -        10h   10%",
+            "             a40     -   30h          -   10%",
+            "bob    5.0h  a40     -  5.0h          -  100%",
         ])  # fmt: skip
 
     def test_the_teams_high_qos_are_one_column(self):
-        """A column a team's QoS stood empty for everyone else: sq's high and low."""
+        """A column a team's QoS stood empty for everyone else: one a tier. A QoS whose name
+        says its tier is of it whatever Slurm's priorities are: medium was read as high,
+        its hours under a column that did not name it (2026-12-24)."""
         rows = [{"user": u, "gpu_type": "a40", "qos": q, "held": h, "idle": 0.0}
-                for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0))]  # fmt: skip
+                for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0), ("bob", "medium", 9.0), ("ann", "now", 8.0))]  # fmt: skip
         slurm = {
             "qos": [
                 {"name": n, "priority": {"set": True, "number": p}}
-                for n, p in (("high_a", 10), ("high_b", 10), ("low", 1))
+                for n, p in (("high_a", 10), ("high_b", 10), ("now", 20), ("low", 1))
             ]
         }
         with mock.patch.object(report.slurm, "load", return_value=slurm):
-            tiers = QOS_TIERS.__wrapped__()
-        with mock.patch.object(report, "qos_tiers", return_value=tiers):
+            tiers = QOS_HIGH.__wrapped__()
+        with mock.patch.object(report, "qos_high", return_value=tiers):
             text = rich.read(report.hours_part(rows))
         self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
-            "User  Total  GPU  gone  high  low  Idle",
-            "ann     50h  a40     -   30h  20h    0%",
-            "bob     21h  a40   10h   11h    -    0%",
+            "User  Total  GPU  High  Medium  Low  Gone  Idle",
+            "ann     58h  a40   38h       -  20h     -    0%",
+            "bob     30h  a40   11h    9.0h    -   10h    0%",
         ])  # fmt: skip
 
     def test_each_type_and_qos_names_its_largest_users(self):
@@ -288,8 +293,8 @@ class Day(unittest.TestCase):
             [k[0] for k in kept],
             [f"{report.DAY_KEY} {day}"] * 3 + [f"{report.DAY_KEY} {report.dates.day(1_800_086_400)}"],
         )
-        self.assertIn("GPU 4/16장 (25%) 할당, 평균 GPU 사용률 40%", kept[0][1])
-        self.assertEqual(kept[0][2], ["s1: GPU 0시간", "s2: GPU 4.0시간"])
+        self.assertIn("GPUs allocated 4/16 (25%), Average GPU utilization 40%", kept[0][1])
+        self.assertEqual(kept[0][2], ["s1: 0h", "s2: 4.0h"])
         self.assertIsNone(kept[0][3])
         self.assertEqual(
             kept[1][3], {"channel": "C1", "ts": f"{report.DAY_KEY} {day}"}, "drawn again in place"

@@ -1367,7 +1367,7 @@ tests:
             exp_annotations:
               evidence: "Last success 4h 0m 0s ago. Units: cluster-bot-bans.service failed. Host up for: no data."
               summary: "The cluster bot's bans round on ctl has not succeeded for 3 hours"
-              description: "What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told. `journalctl -u cluster-bot-bans` (bans, shared-data) or `journalctl -u cluster-bot` (the bot's own rounds) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused."
+              description: "What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told; for channel guides, a channel has no canvas, purpose or topic of its own (its docs site has no slack/ page for it, or Slack refused). `journalctl -u cluster-bot-bans` (bans, shared-data) or `journalctl -u cluster-bot` (the bot's own rounds) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused."
 
   - name: the bot's scopes unread for two days warn
     interval: 1h

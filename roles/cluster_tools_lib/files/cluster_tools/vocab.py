@@ -4,6 +4,7 @@ Every tool classifies through these functions, so a state or a reason reads the 
 in sq, qos and the usage report. Python 3.9 or newer, standard library only.
 """
 
+import re
 from fnmatch import fnmatchcase
 
 
@@ -19,8 +20,63 @@ def _flags(state):
 # A GPU a process uses in no Slurm job, where it is counted beside the GPUs jobs hold:
 # the QoS the jobs' GPUs are shown by (sq's STATE, the status messages' QoS column and
 # facts, Prometheus' qos label: rules/slurm.yml user_device:outside_gpu_util_ratio:max).
-# One name in the QoS names' own form, never translated.
-OUTSIDE_SLURM = "outside_slurm"
+# One word in the QoS names' own form (high, medium, low), never translated: used by hand,
+# not managed by Slurm.
+OUTSIDE_SLURM = "unmanaged"
+
+# --- The order GPU types and QoS are shown in ---------------------------------------
+# One order in every table, whoever's row it is: what reads down a column stays put. The
+# cards for datacenters and workstations first, then the consumer ones, each the newest
+# first by NVIDIA's release; a type is a site's own name for a card (Slurm's gres type:
+# rtx_8000, 2080_ti), so a model is looked for within it. One this table does
+# not know comes after those it does, by name.
+_GPU_MODELS = (
+    ("gb300", "b300", "gb200", "b200", "pro_6000", "pro_5000", "pro_4500", "pro_4000", "h200", "l40s", "l4",
+     "l40",  # sensitive-guard: allow (NVIDIA's models, not a site's)
+     "6000_ada", "h100", "a30", "a10", "a40", "a6000", "a100", "rtx_8000", "rtx_6000", "t4", "v100",
+     "p100", "p40", "k80"),
+    ("5090", "5080", "4090", "4080", "3090", "3080", "2080", "titan_rtx", "titan_v", "titan_xp", "1080",
+     "titan_x", "titan"),
+)  # fmt: skip
+
+
+def _gpu_rank(gpu_type):
+    name = f"_{re.sub(r'[^a-z0-9]+', '_', gpu_type.lower())}_"
+    for group, models in enumerate(_GPU_MODELS):
+        for rank, model in enumerate(models):
+            if f"_{model}_" in name:
+                return group, rank
+    return len(_GPU_MODELS), 0
+
+
+def gpu_order(gpu_type):
+    """The sort key of GPU_TYPE among the types shown (_GPU_MODELS), one without a name last."""
+    return (not gpu_type, *_gpu_rank(gpu_type or ""), gpu_type or "")
+
+
+# The tiers a QoS is shown by, the first to be served first: a QoS is of the tier its
+# name's first word says (high_team1: high), and any other of the two its priority tells
+# apart (cluster_tools.qos.classes).
+QOS_TIERS = ("high", "medium", "low")
+_QOS_ORDER = ("urgent", "high", "medium", "normal", "low")
+
+
+def qos_tier(name, high=None):
+    """The tier of the QoS NAME; HIGH (qos.classes', None unknown) decides for a name that
+    says none, which is its own tier where that is unknown too."""
+    word = name.split("_", 1)[0]
+    if word in QOS_TIERS:
+        return word
+    return name if high is None else "high" if high else "low"
+
+
+def qos_order(name):
+    """The sort key of a QoS or tier NAME among those shown: urgent, high, medium, low, one
+    no word tells, then the use outside Slurm, one without a name last."""
+    word = (name or "").split("_", 1)[0]
+    rank = _QOS_ORDER.index(word) if word in _QOS_ORDER else len(_QOS_ORDER)
+    return (not name, name == OUTSIDE_SLURM, rank, name or "")
+
 
 # --- Node states --------------------------------------------------------------------
 # Two levels, both Slurm's (sinfo(1), NODE STATE CODES): the full state as Slurm

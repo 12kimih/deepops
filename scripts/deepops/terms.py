@@ -53,6 +53,7 @@ QUOTING = {
     # The restyle's table of each earlier phrase and today's, and the tests that hold
     # the code to refusing the earlier ones.
     "roles/cluster_bot/files/cluster_bot/restyle.py",
+    "roles/cluster_bot/files/cluster_bot/status_english.py",
     "roles/cluster_tools_lib/files/cluster_tools/earlier_titles.py",
     "tests/cluster-bot/test_tidy.py",
     "tests/slurm-usage-report/test_disk.py",

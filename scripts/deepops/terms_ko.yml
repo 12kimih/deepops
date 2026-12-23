@@ -50,10 +50,10 @@ terms:
     why: GPU-hours, the one measure of every GPU status message; the
       label names what is measured (GPU 할당 시간, GPU 유휴 시간) and the
       figure says hours (260시간), so a figure never carries "GPU시간" as its unit.
-  - use: a job leaving its GPUs idle
+  - use: a job leaving its GPUs idle (idle GPU job, in a title or a count)
     not:
-      - (?i:\bidle[- ](?:GPU )?(?:jobs?|rule)\b)
-    why: The English for the same job, as plain as the Korean.
+      - (?i:\bidle[- ](?:jobs?|rule)\b)
+    why: The English for the same job; "idle job" alone reads as one that does nothing at all.
   - use: 대기 중인 잡
     not:
       - 기다리는 잡
@@ -168,7 +168,6 @@ terms:
     why: A shared folder's owners were 관리자, the cluster administrators' word, so
       "관리자가 승인합니다" meant two people.
   - use: 중단 노드
-    code: DOWN_TITLE
     not:
       - 쓸 수 없는 노드
       - 사용 불가(?:능한)? 노드
@@ -397,38 +396,27 @@ terms:
       - 소속 기간
     why: What acts on a person is the end date of their account, not a period; 소속
       reads as a lab or team, which some clusters' people do not belong to.
-  # The status messages' titles (fixed nouns the docs name too;
-  # 2026-12-06: one form, "<자원> 사용 현황", a week's "주간 <자원> 사용 현황"), built in
-  # one place (cluster_tools.cards.status_title). 현황 names the message, a state at a
-  # time; 사용량 stays the word for an amount (사용자별 사용량, a 사용량 column) and is
-  # refused only as such a message's title.
+  # What a Korean page calls the status messages, whose own titles are the status channel's
+  # language (cluster_tools.cards.status_title). 현황 names the message, a state at a time;
+  # 사용량 stays the word for an amount and is refused only as such a message's title.
   - use: GPU 사용 현황
-    code: DAY_TITLE
     title_not:
       - ^(?::\w+:\s+)?일간 GPU 사용
     why: The GPU status message, the day's one message and its summary; "일간" read as an
       old message.
   - use: 주간 GPU 사용 현황
-    code: WEEK_TITLE
     title_not:
       - 지난 \{?\w*\}?일 GPU 사용
       - ^(?::\w+:\s+)?주간 GPU 사용(?! 현황)
     why: The weekly summary's card, one fixed name in Slack and the docs; its period goes
       in the header's date.
   - use: 월간 GPU 사용 현황
-    code: MONTH_TITLE
     title_not:
       - ^(?::\w+:\s+)?월간 GPU 사용(?! 현황)
       - 지난달 GPU 사용
     why: The monthly summary's card (the last calendar month, its month in the header's
       date), named as the weekly one.
-  - use: GPU 종류별 QoS별 사용량
-    code: KINDS_TITLE
-    title_not:
-      - GPU (?:타입|유형|모델)별
-    why: The GPU status messages' table of GPU-hours by the GPU's type and the job's QoS.
   - use: 스토리지 사용 현황
-    code: TITLE
     title_not:
       - ^(?::\w+:\s+)?스토리지 (?:사용량|리포트)(?:$|\s+[\d{])
     why: The daily storage status message. 스토리지 사용량 is the amount a person or a place
@@ -436,7 +424,6 @@ terms:
   # The disk report's parts (nouns; 2026-11-29: the same noun in
   # sentences, the clause forms refused).
   - use: 경고 수준 초과 사용자
-    code: PAST_TITLE
     not:
       - 경고 수준을 넘은 사용량
       - 경고 수준을 넘은 (?:사람|사용자)
@@ -444,7 +431,6 @@ terms:
     why: A part of the disk card, naming the people it lists (one title
       rule "[qualifier] [subject]", cluster_tools.cards.TITLES).
   - use: 경고 수준 초과 프로젝트
-    code: PROJECTS_TITLE
     not:
       - 경고 수준을 넘은 프로젝트
     why: As the people's part, for the projects.
@@ -453,12 +439,10 @@ terms:
       - 가득 차 가는
     why: A filesystem near full, as a title (on "가득 차 가는 공간"); the disk card's part of it was retired 2026-12-01.
   - use: 정리 후보 폴더
-    code: CLEANUP_TITLE
     not:
       - 정리하면 좋을 폴더
     why: The folders unused past the stale period, largest and oldest first.
   - use: 시스템 및 기타 계정
-    code: OTHERS_TITLE
     not:
       - 명부에 없는 계정
       - 명부 외 계정

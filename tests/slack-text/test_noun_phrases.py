@@ -220,7 +220,7 @@ class NounPhrases(unittest.TestCase):
         titles = set()
         for texts in rendered().values():
             for t in texts:
-                titles |= set(re.findall(r"\*\*([^*\n]*상위[^*\n]*)\*\*", t))
+                titles |= set(re.findall(r"\*\*((?:Top|[^*\n]*상위)[^*\n]*)\*\*", t))
         self.assertEqual(titles, {cards.TOP_TITLE})
         others = [(rel, line, text) for rel in tracked("roles/*/files/**/*.py") if BOT + "restyle.py" != str(rel.relative_to(ROOT))
                   for _, line, text in literals(rel) if re.fullmatch(r"[^\n]*상위", text) and text != cards.TOP_TITLE]  # fmt: skip

@@ -82,7 +82,7 @@ class Glossary(unittest.TestCase):
             "명단에 추가": "명부에 추가",
             "한 노드에 먼저 실행": "한 노드에서 먼저 실행",
             "`config`에 적어도": "`config`에 적더라도",
-            "idle GPU jobs": "jobs leaving their GPUs idle",
+            "idle jobs": "idle GPU jobs",
             "SSH 공개 키": "SSH 공개키",
             "새 Slurm 잡은 제출되지 않습니다": "새 Slurm 잡을 제출할 수 없습니다",
             "오래 쉬는 GPU": "GPU 유휴 잡",

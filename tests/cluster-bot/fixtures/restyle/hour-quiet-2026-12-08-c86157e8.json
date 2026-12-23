@@ -1,0 +1,113 @@
+{
+ "text": "14:00, GPU 4/12장 할당 (33%), 평균 GPU 사용률 40%, 대기 중인 잡 5개",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", GPU 4/12장 할당 (33%), 평균 GPU 사용률 40%, 대기 중인 잡 5개"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "중단 노드",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "노드  상태               시작 시각         설정한 사람  사유\nn3    배정 중지 (drain)  1970-01-07 12:00  root         maintenance"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "대기 중인 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자  잡  GPU  최장 대기  사유\ndave    5   6    3시간      우선순위 (4), 자원 부족 (1)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자별 실행 중인 GPU 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자  GPU          잡  유휴  사용률\nbob     2장 (16.7%)  1   -     ████░░░░░░  40%\nalice   1장 (8.3%)   1   -     ████░░░░░░  40%\ncarol   1장 (8.3%)   1   -     ████░░░░░░  40%"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
