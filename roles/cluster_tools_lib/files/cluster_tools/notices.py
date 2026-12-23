@@ -83,6 +83,7 @@ KINDS = {
     "gpu-outside-job": ACTION,
     "process-outside-job": ACTION,
     "login-leftovers": ACTION,
+    "login-load": ACTION,
     "container-outside-slurm": ACTION,
     "gpu-per-node": ACTION,
     "unrunnable-job": ACTION,  # the administrators' record alone (person_alerts.QUIET)

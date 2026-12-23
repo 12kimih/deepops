@@ -521,7 +521,7 @@ def run(
         done = False
         absent = f.kind not in ("ide", "multiplexer", "idle") or (again is not None and f.uid not in again)
         if f in acting and absent:
-            done = _end(f, user, proc_root, log, **how)
+            done = end_login(RULE, f, user, proc_root, log, **how)
             if done:
                 ended.append({"user": user, "kind": f.kind, "process": f.top.comm})
         elif f.kind == "zombie" and enforcement.acts(mode) and reapable(f.top, low, high):
@@ -544,9 +544,10 @@ def run(
     return values
 
 
-def _end(f, user, proc_root, log, **how):
-    """End F's processes, each judged again (still that process, that owner's, in their
-    user slice and no job): whether every one is gone."""
+def end_login(rule, f, user, proc_root, log, **how):
+    """End the processes of F (Found) of USER for RULE, the children first, each judged
+    again (still that process, that owner's, in their user slice and no job): whether
+    every one is gone."""
 
     def end_one(item):
         p = item["proc"]
@@ -564,5 +565,5 @@ def _end(f, user, proc_root, log, **how):
 
     items = [{"proc": p, "user": user, "what": f"{f.kind}: {p.comm} (pid {p.pid}), {f.reason}"}
              for p in reversed(f.procs)]  # fmt: skip
-    _, left = forbidden.act(enforcement.ENFORCE, RULE, items, end_one, log)
+    _, left = forbidden.act(enforcement.ENFORCE, rule, items, end_one, log)
     return not left

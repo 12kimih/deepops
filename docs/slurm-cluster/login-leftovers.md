@@ -31,7 +31,7 @@ session's own processes.
 ## Kinds
 
 Each kind has a mode in `roles/deploy_defaults` (`login_leftovers_<kind>_mode`:
-`report`, the default, `enforce` or `off`) and a threshold. Every span counts from the
+`enforce`, the default, `report` or `off`) and a threshold. Every span counts from the
 first run that saw the fact: the host remembers presence, attachment and CPU in
 `/var/lib/host-evidence/login-leftovers.json`, and a host that lost the file starts
 every span again.

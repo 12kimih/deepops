@@ -8,6 +8,7 @@ dependencies:
   - role: deepops_paths  # deepops_jobs_only_file, deepops_container_label
   - role: docker_restart  # docker_api_socket
   - role: people_defaults  # people, people_uid_min, people_uid_max
+  - role: fs_usage_defaults  # fs_usage_filesystems
   - role: deploy_defaults  # cluster_end_gpu_processes, cluster_end_processes_outside_jobs, cluster_remove_containers
 
 galaxy_info:

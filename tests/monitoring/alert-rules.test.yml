@@ -2567,6 +2567,41 @@ tests:
           - exp_labels: {severity: warning, host: login1, instance: "login1:9100"}
             exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "1 process(es) on login1 have waited in state D for long", description: "Processes of people on login1 sleep uninterruptibly (state D), past login_leftovers_stuck_minutes: they cannot be ended until their wait ends. As root on the host, `ps -eo pid,user,stat,wchan:32,args | awk '$3 ~ /D/'` shows what each waits in; NfsClientStalled and the journal stall alerts say whether the storage is the cause.", evidence: "Processes: 1. Stuck here: bob cp 1."}
 
+  # What loads a shared service from a login node (cluster_tools.login_load): one still
+  # there after 10 minutes, and one ended.
+  - name: a program that loads a shared service from a login node, left and ended
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_login_load_processes{host="login1", instance="login1:9100", user="bob", kind="polling", process="bash", mode="enforce"}'
+        values: '1x20'
+      - series: 'rule_ended_timestamp_seconds{host="login1", instance="login1:9100", rule="login-load", user="amy", kind="tree-size", process="du"}'
+        values: '60x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LoginLoadProcess
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: LoginLoadProcess
+        exp_alerts:
+          - exp_labels: {severity: info, class: user, user_rule: login-load, host: login1, instance: "login1:9100", user: bob, kind: polling, process: bash, mode: enforce}
+            exp_annotations:
+              dashboard: "d/node-exporter-hosts?var-nodename=login1&"
+              evidence: "Programs: 1. Others of theirs here: polling bash."
+              summary: "bash of bob on login1 loads a shared service (polling, enforce)"
+              description: "Kind polling asks the scheduler over and over, tree-size weighs a tree on the shared storage. On report nothing is ended (login_load_*_mode). On enforce this one was not: it is the shell of the person's own terminal, or it would not end (`journalctl -u host-evidence -g login-load` on login1). Ask them to stop it."
+      - eval_time: 3m
+        alertname: LoginLoadEnded
+        exp_alerts:
+          - exp_labels: {severity: info, class: user, user_rule: login-load, outcome: ended, host: login1, instance: "login1:9100", user: amy, kind: tree-size, process: du}
+            exp_annotations:
+              dashboard: "d/node-exporter-hosts?var-nodename=login1&"
+              evidence: "Ended 2m 0s ago. Ended within an hour: tree-size du on login1 1970-01-01 00:01:00 +0000 UTC."
+              summary: "login1 ended du of amy, which loaded a shared service (tree-size)"
+              description: "The login node's load rule ended it on enforce (login_load_*_mode). amy is told by DM where the cluster tells people (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-load` on the host names each process ended and why."
+      - eval_time: 40m
+        alertname: LoginLoadEnded
+        exp_alerts: []
+
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
     # server stalled; every alert on its series resolved and fired again, a new Slack

@@ -178,6 +178,10 @@ REVIEWED = {
         CT + "login_leftovers.py",
         "process",
     ): "a login node process's comm (the program name, 15 bytes, no arguments)",
+    (
+        CT + "login_load.py",
+        "process",
+    ): "a login node process's comm (the program name, 15 bytes, no arguments)",
     (CT + "io_fairness.py", "mount"): "a mount of the io_fairness configuration",
     (CT + "fs_usage.py", "cgroup"): (
         "a Slurm job's cgroup key, a system service's unit name, or a cgroup of the tree's first levels "

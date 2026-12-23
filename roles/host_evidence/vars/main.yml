@@ -50,9 +50,21 @@ _host_evidence_cfg:
         'idle_hours': login_leftovers_idle_hours | float, 'multiplexer_days': login_leftovers_multiplexer_days | float,
         'cpu_percent': login_leftovers_cpu_percent | float}
        if host_evidence_login_leftovers | bool else {} }}
+  login_load: >-
+    {{ {'modes': {'polling': login_load_polling_mode | enforcement_mode('login_load_polling_mode'),
+                  'tree-size': login_load_tree_size_mode | enforcement_mode('login_load_tree_size_mode')},
+        'state': _host_evidence_load_state,
+        'people_uids': [people_uid_min | int, people_uid_max | int],
+        'filesystems': fs_usage_filesystems,
+        'polling_per_minute': login_load_polling_per_minute | float,
+        'polling_minutes': login_load_polling_minutes | float,
+        'size_seconds': login_load_tree_size_seconds | float}
+       if host_evidence_login_load | bool else {} }}
 # What the login leftovers remember from one run to the next (spans of absence and of no
 # CPU use): the unit's StateDirectory.
 _host_evidence_login_state: /var/lib/host-evidence/login-leftovers.json
+# Since when each program has asked the scheduler too often (cluster_tools.login_load).
+_host_evidence_load_state: "{{ _host_evidence_login_state | dirname }}/login-load.json"
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_evidence_items: >-

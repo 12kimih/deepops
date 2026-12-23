@@ -157,6 +157,11 @@ read them. Node_exporter textfile series, every minute:
       left behind there over time, told apart from what they keep running on purpose,
       and ended per kind on its mode (cluster_tools.login_leftovers says each kind, its
       threshold and its reason).
+  host_evidence_login_load_processes{user,kind,process,mode}
+  rule_ended_timestamp_seconds{rule="login-load",user,kind,process}
+      With login_load in CONFIG (a login node, roles/host_evidence): what loads the
+      scheduler or the shared storage from there, ended per kind on its mode
+      (cluster_tools.login_load says each kind and its threshold).
   host_evidence_part_last_success_timestamp_seconds{part}
       When each command a part of this is read with last answered (since when it has not,
       for one that never did): a part that keeps failing leaves the others' time current,
@@ -191,7 +196,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import (accounts, config, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
-               login_leftovers, proc, prom, unit_guard)  # fmt: skip
+               login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -199,7 +204,7 @@ from .files import write_textfile
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "docker": dict, "site_info": str, "login_leftovers": dict, "gres": dict}  # fmt: skip
+                   "docker": dict, "site_info": str, "login_leftovers": dict, "login_load": dict, "gres": dict}  # fmt: skip
 # The administrators no rule ended anything of: since 2026-12-14 no person is exempt but
 # from the jobs-only rule, its own list (roles/node_user_policy). Accepted, never read.
 CONFIG_RETIRED = {"exempt_uids": "2026-12-14"}
@@ -290,6 +295,8 @@ def load_config(path):
     # Empty where the host is no login node (roles/host_evidence), as collect reads it.
     if cfg.get("login_leftovers"):
         cfg["login_leftovers"] = login_leftovers.config(cfg["login_leftovers"], path)
+    if cfg.get("login_load"):
+        cfg["login_load"] = login_load.config(cfg["login_load"], path)
     return cfg
 
 
@@ -1080,6 +1087,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values.update(containers_outside(cfg, kept, now))
     if cfg.get("login_leftovers"):
         values.update(login_leftovers.run(cfg["login_leftovers"], kept, now, proc_root=cfg["proc_root"]))
+    if cfg.get("login_load"):
+        values.update(login_load.run(cfg["login_load"], kept, now, proc_root=cfg["proc_root"]))
     for row in left:
         user = row.get("user") or name_of(row["uid"])
         key = prom.key(

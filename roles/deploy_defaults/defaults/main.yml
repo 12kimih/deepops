@@ -356,6 +356,17 @@ login_leftovers_zombie_minutes: 60
 login_leftovers_stuck_minutes: 30
 # Below this share of one CPU (percent) a tree counts as unused.
 login_leftovers_cpu_percent: 1
+# What loads, from a login node, what every host shares (roles/host_evidence,
+# cluster_tools.login_load, docs/slurm-cluster/login-load.md), each kind's mode as above.
+# A program that keeps asking the scheduler (squeue, sinfo, sacct, ... started by a watch,
+# a script or any loop) this often a minute, in every run for this long.
+login_load_polling_mode: enforce
+login_load_polling_per_minute: 20
+login_load_polling_minutes: 10
+# A tool that weighs a tree entry by entry (du, ncdu, dust, ...) on a shared file system,
+# running this long: `usage storage` gives a person's own figures at once.
+login_load_tree_size_mode: enforce
+login_load_tree_size_seconds: 60
 # No person is exempt from these rules: the administrators' and the
 # deployers' tunnels, GPU processes in no job and containers outside Slurm are ended too.
 # Only the jobs-only rule leaves its own list out (node_user_policy_jobs_only_users).

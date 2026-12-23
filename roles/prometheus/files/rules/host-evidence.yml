@@ -91,6 +91,41 @@ groups:
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-leftovers", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
           evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A program that loads the scheduler or the shared storage from a login node
+      # (cluster_tools.login_load), still there past its threshold: on report, or not ended.
+      - alert: LoginLoadProcess
+        expr: sum by (instance, host, user, kind, process, mode) (host_evidence_login_load_processes)
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: info, class: user, user_rule: login-load}
+        annotations:
+          summary: "{{ $labels.process }} of {{ $labels.user }} on {{ $labels.host }} loads a shared service ({{ $labels.kind }}, {{ $labels.mode }})"
+          description: >-
+            Kind polling asks the scheduler over and over, tree-size weighs a tree on the shared
+            storage. On report nothing is ended (login_load_*_mode). On enforce this one was not:
+            it is the shell of the person's own terminal, or it would not end
+            (`journalctl -u host-evidence -g login-load` on {{ $labels.host }}). Ask them to
+            stop it.
+          # evidence: fact('Programs: {value:count}');
+          #   rows('Others of theirs here', 'host_evidence_login_load_processes{host=%q, user=%q}', '{kind} {process}', by=('host', 'user'))
+          evidence: "Programs: {{ printf \"%.0f\" $value }}. Others of theirs here: {{ with printf `host_evidence_login_load_processes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: LoginLoadEnded
+        expr: |
+          time() - max by (instance, host, user, kind, process) (rule_ended_timestamp_seconds{rule="login-load"}) < 10 * 60
+        keep_firing_for: 15m
+        labels: {severity: info, class: user, user_rule: login-load, outcome: ended}
+        annotations:
+          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, which loaded a shared service ({{ $labels.kind }})"
+          description: >-
+            The login node's load rule ended it on enforce (login_load_*_mode).
+            {{ $labels.user }} is told by DM where the cluster tells people
+            (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-load` on the
+            host names each process ended and why.
+          # evidence: fact('Ended {value:duration} ago');
+          #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-load", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A person's process in uninterruptible sleep (state D) for
       # login_leftovers_stuck_minutes on a login node: no signal ends it, so the rule
       # never acts on it. It waits on the kernel, mostly on storage: an NFS server that

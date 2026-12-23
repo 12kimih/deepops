@@ -77,6 +77,13 @@
 
 확인: <!-- BEGIN GENERATED: rule:login-leftovers:check --><!-- END GENERATED: rule:login-leftovers:check -->
 
+## <!-- BEGIN GENERATED: rule:login-load:title --><!-- END GENERATED: rule:login-load:title --> { #login-load }
+
+<!-- BEGIN GENERATED: rule:login-load -->
+<!-- END GENERATED: rule:login-load -->
+
+확인: <!-- BEGIN GENERATED: rule:login-load:check --><!-- END GENERATED: rule:login-load:check -->
+
 ## <!-- BEGIN GENERATED: rule:gpu-per-node:title --><!-- END GENERATED: rule:gpu-per-node:title --> { #gpu-per-node }
 
 

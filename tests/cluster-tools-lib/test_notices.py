@@ -109,7 +109,7 @@ class KindTests(unittest.TestCase):
         self.assertEqual(
             {k: v for k, v in notices.KINDS.items()},
             {"ssh-block": "state", "outbound-connections": "state", "disk-hard": "state", "tunnel": "action",
-             "gpu-outside-job": "action", "process-outside-job": "action", "login-leftovers": "action", "container-outside-slurm": "action",
+             "gpu-outside-job": "action", "process-outside-job": "action", "login-leftovers": "action", "login-load": "action", "container-outside-slurm": "action",
              "gpu-per-node": "action", "unrunnable-job": "action", "login-limits": "action", "scratch-purge": "event", "maintenance-cancel": "event", "maintenance-cancelled": "action",
              "maintenance-move": "event"},
         )  # fmt: skip

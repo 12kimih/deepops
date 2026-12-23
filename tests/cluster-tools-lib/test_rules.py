@@ -706,7 +706,7 @@ class Overview(unittest.TestCase):
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
                    "container_cache": {"unused_days": 7, "max_used_percent": 80},
                    "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
-                   "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "process-outside-job", "login-leftovers",
+                   "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "process-outside-job", "login-leftovers", "login-load",
                                      "outbound-connections", "gpu-per-node", "unrunnable-job"],
                    "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}}  # fmt: skip
             rows = rules.overview("kim", cfg, prom=Down(), load=load, now=NOW, here=False)

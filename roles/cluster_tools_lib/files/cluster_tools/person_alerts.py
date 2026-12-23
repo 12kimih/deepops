@@ -147,10 +147,29 @@ def leftover_kind(kind):
     return words.get(kind) or tr("로그인 노드 잔여 프로세스")
 
 
+def load_kind(kind):
+    """What a login node's load rule judged KIND by (cluster_tools.login_load KINDS), as
+    the line says it."""
+    words = {"polling": tr("Slurm 반복 조회 프로그램"), "tree-size": tr("공유 스토리지 용량 측정 프로그램")}
+    return words.get(kind) or tr("로그인 노드 과부하 프로그램")
+
+
+def _load(m):
+    return _kind_line(load_kind(m.get("kind", "")), m)
+
+
+def _load_level(prom):
+    return tr("로그인 노드 부하 기준")
+
+
 def _leftover(m):
     """One tree ended, or how many are left: the kind in words, the program, and on report
     that nothing is taken yet."""
-    kind = leftover_kind(m.get("kind", ""))
+    return _kind_line(leftover_kind(m.get("kind", "")), m)
+
+
+def _kind_line(kind, m):
+    """What a login rule says of one program of M: KIND in words, its name, its state."""
     name = f"`{_code(m, 'process')}`"
     if m.get(OUTCOME):
         return tr("{kind} {name} {state}").format(kind=kind, name=name, state=_state(m))
@@ -296,6 +315,7 @@ TEXTS = {
     "gpu-outside-job": (_gpu, None),
     "process-outside-job": (_outside, None),
     "login-leftovers": (_leftover, _leftover_level),
+    "login-load": (_load, _load_level),
     "outbound-connections": (_connections, _connections_level),
     "gpu-per-node": (_gpus_per_node, _counts_level),
     "unrunnable-job": (_unrunnable, _unrunnable_level),

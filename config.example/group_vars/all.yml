@@ -942,6 +942,16 @@ etcd_deployment_type: kubeadm
 #login_leftovers_stuck_minutes: 30
 #login_leftovers_cpu_percent: 1
 
+# What loads, from a login node, what every host shares (docs/slurm-cluster/login-load.md),
+# each kind "enforce" (the default: ended), "report" or "off": a program that keeps asking
+# the scheduler this often a minute for this many minutes, and a tool that weighs a tree
+# (du, ncdu, ...) on a shared file system for this long.
+#login_load_polling_mode: enforce
+#login_load_polling_per_minute: 20
+#login_load_polling_minutes: 10
+#login_load_tree_size_mode: enforce
+#login_load_tree_size_seconds: 60
+
 # Package mirror (roles/package_mirror, docs/deepops/package-mirror.md): dated snapshots of
 # upstream package repositories in this directory on shared storage, fetched by the host
 # of [package-mirror] in the quiet hours at a capped rate. "" keeps no mirror.

@@ -202,6 +202,12 @@ _cluster_tools_usage_active:
        and [login_leftovers_former_mode, login_leftovers_stopped_mode, login_leftovers_ide_mode,
             login_leftovers_multiplexer_mode, login_leftovers_idle_mode, login_leftovers_zombie_mode]
            | map('string') | reject('in', ['off', 'False']) | list | length > 0 }}
+  # What loads the scheduler or the shared storage from there (cluster_tools.login_load).
+  login-load: >-
+    {{ _cluster_tools_enforcers.monitoring | length > 0
+       and (groups | machines('slurm-login') | length > 0 or groups | machines('server-cluster') | length > 0)
+       and [login_load_polling_mode, login_load_tree_size_mode]
+           | map('string') | reject('in', ['off', 'False']) | list | length > 0 }}
   outbound-connections: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   # Judged on Slurm's allocation by an alert (rules/slurm.yml GpuJobPerNodeCount).
   gpu-per-node: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_job_nodes | length > 0 and _cluster_tools_gpu_counts | length > 0 }}"
@@ -255,7 +261,7 @@ _cluster_tools_usage_cfg:
   queued: "{{ {'on': true} if _cluster_tools_usage_active['queued-jobs'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-
-    {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'login-leftovers', 'outbound-connections', 'gpu-per-node', 'unrunnable-job'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
+    {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'login-leftovers', 'login-load', 'outbound-connections', 'gpu-per-node', 'unrunnable-job'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
   # The QoS in the order the site's accounting file declares them, the order `qos` lists

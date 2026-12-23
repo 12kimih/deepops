@@ -324,6 +324,12 @@ terms:
     why: What people leave running on a login node and no longer use (a process after
       logout, an editor's server, an unattached tmux), which the rule ends; the title says
       where, as the compute node rules' do.
+  - use: 로그인 노드 과부하 프로그램
+    title_not:
+      - 로그인 노드 (?:부하|과다 사용) 프로그램
+      - (?<!로그인 노드 )과부하 프로그램
+    why: What a login node ends because it loads the scheduler or the shared storage (a loop
+      of squeue, a du of a large tree); 잔여 프로세스 is what is no longer used.
   - use: 컴퓨팅 노드의 Slurm 잡 밖 프로세스
     title_not:
       - (?<!Slurm )잡 밖 프로세스

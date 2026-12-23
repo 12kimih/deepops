@@ -287,6 +287,26 @@ class Blocks(unittest.TestCase):
         self.assertIn("종료한 뒤 본인에게 DM으로 알립니다.", enforced)
         self.assertIn("\n자동으로 종료합니다.", said("none", login_leftovers_idle_mode="enforce"))
 
+    def test_the_login_load_rule_says_each_threshold_and_what_to_use_instead(self):
+        values = {"login_load_polling_per_minute": 20, "login_load_polling_minutes": 10, "login_load_tree_size_seconds": 60,
+                  "login_load_polling_mode": "enforce", "login_load_tree_size_mode": "report"}  # fmt: skip
+
+        def said(services="none", **modes):
+            entry = {"id": "login-load", "title": "t", "action": "notice, end", "check": "usage", "active": True,
+                     "anchor": "policy/rules/#login-load", "values": {**values, **modes}}  # fmt: skip
+            data = dict(DATA, rules=[entry], services={"notify": services},
+                        commands={**DATA["commands"], "usage": {"options": [], "subcommands": [{"name": "storage"}]},
+                                  "sq": {"options": []}})  # fmt: skip
+            return blocks.body(data, "rule:login-load")
+
+        text = said()
+        self.assertIn("1분에 **20번** 이상, **10분** 동안 계속 | 자동 종료 |", text)
+        self.assertIn("**1분** 이상 실행 | 기록만 |", text)
+        self.assertIn("usage storage", text)
+        self.assertTrue(text.endswith("\n자동으로 종료합니다.\n"))
+        self.assertIn("DM으로 알립니다", said("slack"))
+        self.assertNotIn("squeue", said(login_load_polling_mode="off"))
+
     def test_the_ports_are_closed_only_where_the_cluster_closes_them(self):
         closed = dict(DATA, policy=dict(DATA["policy"], ports_closed=True))
         self.assertTrue(

@@ -92,6 +92,9 @@ Generators:
   rule:login-leftovers
                   what a login node keeps of what people leave running, then each kind
                   of leftover it cleans (or only records, on report) with its span
+  rule:login-load
+                  what a login node's load rule ends: a program that keeps asking Slurm,
+                  a tool that weighs a tree on the shared storage, each with its threshold
   rule:ID:forbids 금지 for one of those, as a notice lists it
   rule:ID:title, rule:ID:title_en, rule:ID:check
                   the rule's title, the title `usage` shows in the terminal (English), and
@@ -934,6 +937,44 @@ def leftovers_rule(data):
     return kept + "".join(rows) + after
 
 
+def load_rule(data):
+    """What loads the scheduler or the shared storage from a login node, each kind the
+    cluster runs with its threshold and whether it is ended or only recorded, and what
+    to use instead; who hears of an end."""
+    r = rule(data, "login-load")
+    if not r["active"]:
+        return "\n"
+    v = r["values"]
+    kinds = {
+        "polling": (
+            "Slurm 명령(`squeue`, `sinfo`, `sacct` 등)을 계속 실행하는 프로그램",
+            f"1분에 **{float(v['login_load_polling_per_minute']):g}번** 이상, "
+            f"**{_span(round(float(v['login_load_polling_minutes']) * 60))}** 동안 계속",
+            f"`{_command(data, 'sq')[1]} -i <초>`",
+        ),
+        "tree_size": (
+            "공유 스토리지에서 `du`, `ncdu`, `dust`처럼 폴더 크기를 재는 프로그램",
+            f"**{_span(round(float(v['login_load_tree_size_seconds'])))}** 이상 실행",
+            command(data, "usage:storage"),
+        ),
+    }
+    rows, ends = [], False
+    for kind, (what, limit, instead) in kinds.items():
+        mode = v.get(f"login_load_{kind}_mode", "report")
+        if mode == "off":
+            continue
+        ends = ends or mode == "enforce"
+        rows.append(f"| {what} | {limit} | {'자동 종료' if mode == 'enforce' else '기록만'} | {instead} |\n")
+    after = ""
+    if ends:
+        after = f"종료한 뒤 본인에게 {told(data)} 알립니다." if tells(data) else "자동으로 종료합니다."
+        after = f"\n{after}\n"
+    return (
+        "스케줄러와 파일 서버는 모든 사용자가 함께 씁니다. 로그인 노드에서 이 둘에 큰 부하를 주는 프로그램은 정리합니다.\n\n"
+        "| 대상 | 기준 | 조치 | 대신 사용할 명령 |\n|---|---|---|---|\n" + "".join(rows) + after
+    )
+
+
 # The tunnel programs a page names, by the program the register lists, and each the site
 # may allow, with its particle.
 TUNNELS = {"cloudflared": "cloudflared", "ngrok": "ngrok", "code tunnel": "VS Code Tunnel"}
@@ -994,7 +1035,7 @@ RULE_SENTENCES = {
     "io-heavy": io_rule, "outbound-connections": outbound_connections_rule,
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
     "container-cache": container_cache_rule, "unrunnable-job": unrunnable_rule,
-    "tunnel": tunnel_rule, "login-leftovers": leftovers_rule,
+    "tunnel": tunnel_rule, "login-leftovers": leftovers_rule, "login-load": load_rule,
 }  # fmt: skip
 # The rules that forbid a thing; every other is a limit (none only tells).
 FORBIDDEN = ("gpu-outside-job", "process-outside-job", "container-outside-slurm", "tunnel")

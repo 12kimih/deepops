@@ -1,0 +1,248 @@
+"""login_load: what a person runs on a login node that loads what every host shares: the
+scheduler, asked over and over, and the shared storage, weighed file by file.
+
+    seen = sample(proc_root)                      Slurm's query clients started within SAMPLE
+                                                  seconds, by the program that keeps starting them
+    found = judge(cfg, procs, seen, sizes, state, now)
+                                                  [login_leftovers.Found], STATE carried to the next run
+    values = run(cfg, kept, now, log)             one run of the rule: the series it publishes
+
+slurmctld holds a person's requests to a rate (SlurmctldParameters=rl_enable) and the
+client waits and asks again, so a loop goes on for days, refused tens of thousands of
+times a day (`watch -n 1 squeue`, 2026-12-23), and every refusal is an answer slurmctld
+gives. A tool that weighs a tree reads every entry of it from the file servers, hours
+long on a large one, which each person's `usage storage` answers at once. Both are known
+to an administrator only as an alert; this ends the program.
+
+Kinds (KINDS), each with its own mode (enforce, report or off, cluster_tools.enforcement):
+
+  polling    a program that started Slurm's query clients (CLIENTS) at POLLING_PER_MINUTE
+             or more, in every run for POLLING_MINUTES: it and what it started are ended.
+             Counted by what happens, never by a name: `watch`, a shell script and a Python
+             loop alike. The program is the nearest ancestor of the clients that was there
+             before the sample, the same person's; the clients' own shells come and go. A
+             workflow manager asks a few times a minute, far below
+  tree-size  a program that weighs a tree (SIZE_PROGRAMS, by its executable) with a
+             directory of a shared file system open (its type one of the config's), running
+             for SIZE_SECONDS or longer: ended
+
+Never ended: the shell that leads a session on a terminal (ending it ends the person's
+session): a loop typed at its prompt is published alone. Only a person's login processes
+are judged, in their user slice and in no Slurm job. A span starts again when a run does
+not find the program (one run missed is forgiven: GAP). Series:
+
+  host_evidence_login_load_processes{user, kind, process, mode}
+      programs past the threshold still there (report, or not ended), by their command
+  rule_ended_timestamp_seconds{rule="login-load", user, kind, process}
+      when one was ended (for an hour after)
+
+Python 3.9 or newer, standard library only.
+"""
+
+import json
+import os
+import sys
+import time
+from collections import defaultdict
+
+from . import enforcement, files, forbidden, job_cgroup, prom
+from .config import ConfigError
+from .login_leftovers import USER_SLICE, Found, end_login, name_of, program, read, tree
+
+RULE = "login-load"
+KINDS = ("polling", "tree-size")
+# Slurm's commands that ask the daemons something and exit, by their executable.
+CLIENTS = frozenset(
+    {"squeue", "sinfo", "sacct", "sstat", "sprio", "sshare", "sdiag", "scontrol", "sacctmgr", "sreport"}
+)
+SIZE_PROGRAMS = frozenset({"du", "ncdu", "dust", "gdu", "dua", "diskus", "pdu", "dutree", "erd"})
+THRESHOLDS = {"polling_per_minute": 20, "polling_minutes": 10, "size_seconds": 60}
+CONFIG_KEYS = {"modes": dict, "state": str, "people_uids": list, "filesystems": list}
+SERIES = "host_evidence_login_load_processes"
+SAMPLE = 10.0  # seconds one sample watches, and how often it looks
+STEP = 0.2
+GAP = 150.0  # seconds between two runs that found it, at most, for one span
+INTERACTIVE = frozenset({"bash", "zsh", "sh", "dash", "fish", "tcsh", "csh", "ksh"})
+
+
+def config(cfg, where=""):
+    """CFG (the login_load part of host_evidence's config) checked: each kind's mode, the
+    thresholds with their defaults filled in."""
+    for key_, kind in CONFIG_KEYS.items():
+        if not isinstance(cfg.get(key_), kind):
+            raise ConfigError(f"{where}: login_load.{key_} is needed ({kind.__name__})")
+    unknown = set(cfg) - set(CONFIG_KEYS) - set(THRESHOLDS)
+    if unknown or set(cfg["modes"]) != set(KINDS):
+        raise ConfigError(
+            f"{where}: login_load: modes of {', '.join(KINDS)}, no other key ({', '.join(sorted(unknown)) or 'modes'})"
+        )
+    for k in THRESHOLDS:
+        v = cfg.get(k, THRESHOLDS[k])
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+            raise ConfigError(f"{where}: login_load.{k} is a positive number, not {v!r}")
+    modes = {k: enforcement.mode(v, f"login_load.modes.{k}", where, enforcement.SETTINGS)
+             for k, v in cfg["modes"].items()}  # fmt: skip
+    return {**THRESHOLDS, **cfg, "modes": modes}
+
+
+def _stat(proc_root, pid):
+    """(comm, parent's pid, start time) of PID, or None once it is gone."""
+    try:
+        with open(os.path.join(proc_root, str(pid), "stat"), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    rest = forbidden.stat_fields(text)
+    return text[text.index("(") + 1 : text.rindex(")")], int(rest[1]), rest[19]
+
+
+def sample(proc_root="/proc", seconds=SAMPLE, step=STEP, clock=time.monotonic, sleep=time.sleep):
+    """{"pid:start" of a program that was there before the sample: how many of CLIENTS it
+    started within SECONDS, itself or through children of its own}. Only what started
+    meanwhile is looked at each STEP: a process takes the client's name when it runs it."""
+
+    def pids():
+        return {int(n) for n in os.listdir(proc_root) if n.isdigit()}
+
+    there = pids()
+    parents, clients = {}, {}
+    until = clock() + seconds
+    while clock() < until:
+        for pid in pids() - there:
+            if pid in clients:
+                continue
+            got = _stat(proc_root, pid)
+            if got is None:
+                continue
+            comm, parent, start = got
+            parents[pid] = parent
+            if comm in CLIENTS:
+                clients[pid] = start
+        sleep(step)
+    out = defaultdict(int)
+    for pid in clients:
+        up, hops = parents.get(pid), 0
+        while up and up not in there and hops < 64:  # its shells, which came and went
+            up, hops = parents.get(up), hops + 1
+        got = _stat(proc_root, up) if up else None
+        if got:
+            out[f"{up}:{got[2]}"] += 1
+    return dict(out)
+
+
+def shared_mounts(filesystems, mounts="/proc/self/mounts"):
+    """The mount points of the file systems of the types FILESYSTEMS."""
+    out = []
+    with open(mounts) as f:
+        for line in f:
+            fields = line.split()
+            if len(fields) > 2 and fields[2] in filesystems:
+                out.append(fields[1].replace("\\040", " "))
+    return out
+
+
+def reads_shared(pid, mounts, proc_root="/proc"):
+    """Whether PID has a directory under one of MOUNTS open now."""
+    base = os.path.join(proc_root, str(pid), "fd")
+    try:
+        links = [os.path.join(base, fd) for fd in os.listdir(base)]
+    except OSError:
+        return False
+    for link in links:
+        try:
+            path = os.readlink(link)
+            if any(path == m or path.startswith(m.rstrip("/") + "/") for m in mounts) and os.path.isdir(link):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def leads_a_terminal(p, procs):
+    """Whether P is the shell a person types at: a shell on a terminal whose parent is on
+    none, or on another (sshd, a multiplexer's server)."""
+    up = procs.get(p.ppid)
+    return p.tty != 0 and program(p) in INTERACTIVE and (up is None or up.tty != p.tty)
+
+
+def judge(cfg, procs, seen, sizes, state, now, uptime):
+    """[Found] of PROCS ({pid: Proc}): SEEN (sample()), SIZES the pids of the size programs
+    that read a shared file system, STATE ({key: {since, last}}) updated in place."""
+    low, high = map(int, cfg["people_uids"])
+    people = {p.key: p for p in procs.values() if low <= p.uid <= high and USER_SLICE.search(p.cgroup)
+              and job_cgroup.classify(p.cgroup)[0] == "none"}  # fmt: skip
+    found, spans = [], {}
+    for key, count in sorted(seen.items()):
+        rate = count * 60 / SAMPLE
+        if key not in people or rate < cfg["polling_per_minute"]:
+            continue
+        before = state.get(key) or {}
+        since = before["since"] if now - before.get("last", 0) <= GAP else now
+        spans[key] = {"since": since, "last": now}
+        if now - since >= cfg["polling_minutes"] * 60:
+            p = people[key]
+            found.append(Found("polling", p.uid, p, tree(p), f"asked the scheduler {rate:.0f} times a minute "
+                               f"for {int((now - since) // 60)} minutes"))  # fmt: skip
+    for key, span in state.items():  # missed once: kept until GAP has passed
+        if key not in spans and key in people and now - span.get("last", 0) <= GAP:
+            spans[key] = span
+    state.clear()
+    state.update(spans)
+    for p in sorted(people.values(), key=lambda p: p.pid):
+        ran = uptime - int(p.start) / os.sysconf("SC_CLK_TCK")
+        if p.pid in sizes and ran >= cfg["size_seconds"]:
+            found.append(
+                Found("tree-size", p.uid, p, tree(p), f"weighed a tree on shared storage for {int(ran)} s")
+            )
+    return found
+
+
+def _uptime(proc_root):
+    with open(os.path.join(proc_root, "uptime")) as f:
+        return float(f.read().split()[0])
+
+
+def _state(path):
+    try:
+        with open(path) as f:
+            got = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        print(f"host-evidence: {RULE}: {path} does not read; every span starts again", file=sys.stderr)
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def run(cfg, kept, now, log=lambda line: print(f"host-evidence: {line}", file=sys.stderr), proc_root="/proc",
+        names=name_of, look=sample, mounts=shared_mounts, **how):  # fmt: skip
+    """One run on CFG (config()): sample, judge, act per kind's mode, remember; the series
+    to publish. KEPT: the last textfile's series (prom.parse), whose ends stand an hour."""
+    state = _state(cfg["state"])
+    seen = look(proc_root) if cfg["modes"]["polling"] != enforcement.OFF else {}
+    procs = read(proc_root)
+    sizes = set()
+    if cfg["modes"]["tree-size"] != enforcement.OFF:
+        shared = mounts(cfg["filesystems"])
+        sizes = {
+            p.pid
+            for p in procs.values()
+            if program(p) in SIZE_PROGRAMS and reads_shared(p.pid, shared, proc_root)
+        }
+    values, ended = {}, []
+    for f in judge(cfg, procs, seen, sizes, state, now, _uptime(proc_root)):
+        user, mode, done = names(f.uid), cfg["modes"][f.kind], False
+        if enforcement.acts(mode) and not leads_a_terminal(f.top, procs):
+            done = end_login(RULE, f, user, proc_root, log, **how)
+        if done:
+            ended.append({"user": user, "kind": f.kind, "process": f.top.comm})
+            state.pop(f.top.key, None)
+        else:
+            k = prom.key(SERIES, user=user, kind=f.kind, process=f.top.comm, mode=mode)
+            values[k] = values.get(k, 0) + 1
+    try:
+        files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
+    except OSError as e:
+        print(f"host-evidence: {RULE}: {e}", file=sys.stderr)
+    values.update(forbidden.ended_series(RULE, ended, kept, now))
+    return values

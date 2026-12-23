@@ -622,6 +622,24 @@ Evidence: Ended within an hour.
 
 Why: A tree the rule ended: its person is told by DM where anyone is told, and the administrators read it in the notices' record (class user).
 
+### LoginLoadProcess
+
+{process} of {user} on {host} loads a shared service ({kind}, {mode}) (severity `info`, class `user`, after `10m`)
+
+Kind polling asks the scheduler over and over, tree-size weighs a tree on the shared storage. On report nothing is ended (login_load_*_mode). On enforce this one was not: it is the shell of the person's own terminal, or it would not end (`journalctl -u host-evidence -g login-load` on {host}). Ask them to stop it.
+
+Evidence: Programs, Others of theirs here.
+
+Why: A program that loads the scheduler or the shared storage from a login node (cluster_tools.login_load), still there past its threshold: on report, or not ended.
+
+### LoginLoadEnded
+
+{host} ended {process} of {user}, which loaded a shared service ({kind}) (severity `info`, class `user`)
+
+The login node's load rule ended it on enforce (login_load_*_mode). {user} is told by DM where the cluster tells people (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-load` on the host names each process ended and why.
+
+Evidence: Ended within an hour.
+
 ### LoginProcessStuck
 
 process(es) on {host} have waited in state D for long (severity `warning`, after `5m`)

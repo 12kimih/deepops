@@ -27,3 +27,6 @@ host_evidence_nvidia_smi: nvidia-smi
 host_evidence_login_leftovers: >-
   {{ inventory_hostname in groups['slurm-login'] | default([])
      or inventory_hostname in groups['server-cluster'] | default([]) }}
+# What loads the scheduler or the shared storage from there (cluster_tools.login_load,
+# docs/slurm-cluster/login-load.md), on the same hosts (roles/deploy_defaults: login_load_*).
+host_evidence_login_load: "{{ host_evidence_login_leftovers }}"

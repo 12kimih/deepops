@@ -343,7 +343,7 @@ See the documentation on [software modules](./software-modules.md) for informati
 The per-user directories containers keep around jobs, and what creates and removes each, are listed in [the job environment](./job-environment.md).
 
 On the login nodes each person's login can have its own `/tmp` and `/var/tmp`, as each job has: [each login's own /tmp](./login-private-dirs.md), off by default (`slurm_enable_login_private_dirs`).
-What people leave running there over time is told apart from what they keep on purpose and, kind by kind, ended or only recorded: [login leftovers](./login-leftovers.md) (`login_leftovers_<kind>_mode`, `report` by default).
+What people leave running there over time is told apart from what they keep on purpose and, kind by kind, ended or only recorded: [login leftovers](./login-leftovers.md) (`login_leftovers_<kind>_mode`, `enforce` by default). A program that keeps asking the scheduler, or weighs a tree on the shared storage, is ended too: [login load](./login-load.md).
 
 To build images from a Dockerfile, users run rootless Podman in a CPU job and import the result with `enroot import podman://IMAGE`; see [Building container images with rootless Podman](../container/podman.md). It is installed on the compute nodes by default (`slurm_install_podman`) and replaces the retired docker-rootless role.
 
