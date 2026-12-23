@@ -12,7 +12,7 @@ import json
 import sys
 import time
 
-from . import actions, dates, rules
+from . import actions, dates, i18n, rules
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CannotRun
 from .io_report import quoted
@@ -64,7 +64,7 @@ def found(prom, user, now):
 def described(rule):
     """(title, check) of a rule id: its row's words (cluster_tools.rules), else the id."""
     r = rules.BY_ID.get(rule)
-    return (r.title, r.check) if r else (rule, "")
+    return (i18n.tr(r.title), r.check) if r else (rule, "")
 
 
 def text(user, window, got, theme, now, brief):

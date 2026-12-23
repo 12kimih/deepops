@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-from cluster_tools import action_usage, actions, notices, prom, slack  # noqa: E402
+from cluster_tools import action_usage, actions, i18n, notices, prom, rules, slack  # noqa: E402
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -172,8 +172,14 @@ class UsageActionsTests(unittest.TestCase):
         with mock.patch("time.time", return_value=NOW):
             status, text = self.run_brief(FakeProm(7 * DAY, {"gpu-idle": 2}, {"gpu-idle": NOW - 60}))
         self.assertEqual(status, 0)
-        self.assertIn(action_usage.described("gpu-idle")[0], text)
         self.assertIn("usage actions", text)
+        self.assertIn("Jobs leaving GPUs idle", text)
+
+    def test_the_terminal_says_every_rule_in_english(self):
+        """2026-12-23: the login screen and `usage actions` named the rules in Korean."""
+        with i18n.language(i18n.EN_LANG):
+            titles = [action_usage.described(rule)[0] for rule in rules.BY_ID]
+        self.assertEqual([t for t in titles if not t.isascii()], [])
 
 
 if __name__ == "__main__":
