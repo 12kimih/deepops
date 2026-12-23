@@ -1,7 +1,7 @@
 ---
 # Slurm (roles/slurm), the MUNGE it authenticates with and the PMIx and hwloc it runs
 # on. From the upstream conformance audit of 2026-12-06 (scheduler group, sections 1-3).
-# The 26.05 pages were read from the pinned release tarball's doc/ tree, which is what
+# The 26.11 pages were read from the pinned release tarball's doc/ tree, which is what
 # slurm.schedmd.com serves for that release; the man pages and sources from the tarball.
 # The RHEL family's RPM build (Rocky Linux 9 and 10) from the same tarball's slurm.spec
 # and doc/html pages, read again for it on 2026-12-10.
@@ -9,26 +9,26 @@ upstreams:
   - name: "Slurm"
     pin: "roles/slurm/defaults/main.yml#slurm_version"
     scheme: calendar
-    version: "26.05.6"
+    version: "26.11.1"
     roles: [slurm, slurm_paths]
-    release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.05/NEWS
+    release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.11/CHANGELOG/slurm-26.11.md
     documents:
-      - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Release tarball 26.05.6 (doc/man, debian/, etc/, src/)", read: 2026-12-06}
-      - {url: "https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#slurm.spec", title: "Release tarball 26.05.6: slurm.spec and auxdir/x_ac_*.m4 (the RPM build)", read: 2026-12-10}
-      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.05), read: 2026-12-10}
-      - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.05), read: 2026-12-10}
-      - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.05)", read: 2026-12-06}
+      - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Release tarball 26.11.1 (doc/man, debian/, etc/, src/)", read: 2026-12-23}
+      - {url: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#slurm.spec", title: "Release tarball 26.11.1: slurm.spec and auxdir/x_ac_*.m4 (the RPM build)", read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.11)", read: 2026-12-23}
       - {url: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables, title: "MariaDB server system variables (bind_address)", read: 2026-12-12}
-      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.05), read: 2026-12-10}
-      - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/prolog_epilog.html, title: Prolog and Epilog Guide (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-10}
-      - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/prolog_epilog.html, title: Prolog and Epilog Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/news.html, title: News (current releases), read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_listfile/pam_listfile.c, title: Linux-PAM pam_listfile.c (onerr default), read: 2026-12-06}
     requirements:
@@ -55,8 +55,8 @@ upstreams:
         expect: {slurm_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, serializer_json.so, serializer_yaml.so, task_cgroup.so]}}
         verdict: conforms
       - id: http-parser
-        text: 'slurmctld and slurmd load an http_parser plugin unless CommunicationParameters=disable_http (CHANGELOG/slurm-25.11.md), the metrics endpoints reading their requests with it; HttpParserType defaults to http_parser/libhttp_parser if found, otherwise http_parser/llhttp_parser (slurm.conf.5). configure builds each only where its library is (related_software.html: libhttp_parser >= 2.6.0, llhttp >= 9.0.0), and slurm.spec asks for one with slurmrestd alone, so every build installs the platform''s and checks its plugin.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        text: 'slurmctld and slurmd load an http_parser plugin unless CommunicationParameters=disable_http (CHANGELOG/slurm-25.11.md), the metrics endpoints reading their requests with it; HttpParserType defaults to http_parser/llhttp_parser if found, otherwise http_parser/libhttp_parser (slurm.conf.5; the other way round before 26.11). configure builds each only where its library is (related_software.html: libhttp_parser >= 2.6.0, llhttp >= 9.0.0), and slurm.spec asks for one with slurmrestd alone, so every build installs the platform''s and checks its plugin.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_http_parser_builds, roles/slurm/vars/main.yml#_slurm_required_plugins, roles/slurm/tasks/packages-build-rpm.yml#Install the build dependencies in the container, roles/slurm/tasks/packages-build-deb.yml#Add the build dependencies debian/control lacks, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
         verdict: conforms
       - id: apt-together
@@ -87,7 +87,7 @@ upstreams:
         verdict: conforms
       - id: slurmdbd-conf-mode
         text: slurmdbd.conf is owned by SlurmUser with mode 0600.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurmdbd.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5
         code: [roles/slurm/tasks/controller.yml#Configure slurmdbd.conf]
         verdict: conforms
       - id: slurmdbd-failover
@@ -97,8 +97,8 @@ upstreams:
         verdict: deviates
         reason: With three failover hosts or more any of them must be able to take slurmdbd over, in order, and Slurm knows one backup. One slurmdbd runs at a time, on the holder of the lease the other one-host services follow, each host named DbdHost in its own file; every host reaches it through its own loopback proxy, so a controller's address stays its own.
       - id: user-name-case
-        text: 'sacctmgr user: "Usernames are case-insensitive (forced to lowercase) unless the PreserveCaseUser option has been set in the SlurmDBD configuration file"; slurmdbd.conf Parameters PreserveCaseUser: "When defining users, preserve case on the username. Otherwise, the name is forced to lowercase."'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man1/sacctmgr.1
+        text: 'sacctmgr user: "By default, usernames are forced to lowercase. If Parameters=PreserveCaseUser is set in slurmdbd.conf(5), the defined case is preserved when storing and displaying the name"; slurmdbd.conf Parameters PreserveCaseUser: "When defining users, preserve case on the username. Otherwise, the name is forced to lowercase."'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man1/sacctmgr.1
         code: [roles/slurm/defaults/main.yml#slurm_dbd_conf_defaults, roles/slurm/vars/main.yml#_slurm_preserve_case_user,
                "roles/slurm/tasks/controller.yml#Check slurmdbd keeps the users' case", roles/slurm/tasks/controller.yml#Converge Slurm accounting, plugins/module_utils/slurm_accounting_spec.py#user_name_problems, plugins/filter/logins.py#same_but_case]
         verdict: conforms
@@ -109,30 +109,28 @@ upstreams:
         verdict: conforms
       - id: state-save-shared
         text: '"SlurmctldHost must be specified at least once. If specified more than once, the first entry will run as the primary and all other entries as standby backups." "Every slurmctld host controller must have access to the StateSaveLocation directory, which must be readable and writable from the primary and all backup controllers at all times" (slurm.conf(5)).'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2
         code: [roles/slurm_paths/defaults/main.yml#slurm_enable_ha, roles/slurm/vars/main.yml#_slurm_controllers, roles/slurm_paths/defaults/main.yml#slurm_state_save_location, roles/slurm/tasks/controller.yml#Refuse a state directory only this controller has]
         expect: {slurm_enable_ha: false}  # one SlurmctldHost unless a site shares the state directory
         verdict: conforms
       - id: mysql-settings
-        text: 'Review the MySQL/MariaDB settings before the first slurmdbd start: innodb_buffer_pool_size 5-50% of RAM and at least 4 GiB, innodb_log_file_size 25% of it, innodb_lock_wait_timeout=900, max_allowed_packet 16M or more, innodb_snapshot_isolation=OFF; before an upgrade "Verify that the innodb_buffer_pool_size in my.cnf is greater than the default". Nothing in the repository configures the database server.'
+        text: 'Review the MySQL/MariaDB settings before the first slurmdbd start: innodb_buffer_pool_size 5-50% of RAM and at least 4 GiB, innodb_log_file_size 25% of it, innodb_lock_wait_timeout=900, max_allowed_packet 16M or more, innodb_snapshot_isolation=OFF; before an upgrade "Verify that the innodb_buffer_pool_size in my.cnf is greater than the default". The role writes them to a drop-in of the server''s and sets the dynamic ones in the running server.'
         source: https://slurm.schedmd.com/accounting.html
-        code: [roles/slurm/tasks/controller.yml]
-        verdict: open
-        finding: scheduler S1
-        until: 2027-01-05
+        code: [roles/slurm/tasks/database.yml, roles/slurm/defaults/main.yml#slurm_db_server_settings]
+        verdict: conforms
       - id: backfill-window
         text: 'SchedulerParameters bf_window: "A value at least as long as the highest allowed time limit is generally advisable to prevent job starvation ... if the value of bf_window is increased, then it is generally advisable to also increase bf_resolution" (default 1440 minutes, at most 43200; bf_resolution default 60 seconds, at most 3600). The role sets both from the partitions'' longest MaxTime, the resolution in step with the window.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_backfill_parameters, roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: backfill-continue
         text: 'SchedulerParameters bf_continue: "The backfill scheduler periodically releases locks in order to permit other operations to proceed ... Setting this option will cause the backfill scheduler to continue processing pending jobs from its original job list after releasing locks even if job or node state changes." Without it a cycle interrupted by a submission or a job end starts again at the head of the queue, and the jobs further down are never planned on a busy cluster. The role sets it on every cluster.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: dependency-kill-invalid
         text: 'DependencyParameters kill_invalid_depend: "If a job has an invalid dependency and it can never run terminate it and set its state to be JOB_CANCELLED. By default the job stays pending with reason DependencyNeverSatisfied." A job left so counts against its user''s job limits and stays in the queue until someone cancels it by hand. The role sets it on every cluster.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: db-loopback
@@ -202,7 +200,7 @@ upstreams:
         until: 2027-01-05
       - id: prologflags-serial
         text: PrologFlags=Serial runs the scripts serially "with a significant penalty to job throughput on each node"; the role sets it with no reason written.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/vars/main.yml#PrologFlags]
         verdict: open
         finding: scheduler S4
@@ -219,7 +217,7 @@ upstreams:
         verdict: conforms
       - id: namespace-restart
         text: 'namespace.yaml: PrologFlags=Contain and a base_path that is none of the dirs; after a change "slurmd on the respective nodes will need to be restarted ... (scontrol reconfigure is not sufficient)", and "care must be taken to make sure no jobs are running". The role checks the paths, then only restarts slurmctld and reconfigures slurmd.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/namespace.yaml.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/namespace.yaml.5
         code: [roles/slurm/tasks/controller.yml, roles/slurm/templates/etc/slurm/namespace.yaml, roles/slurm/defaults/main.yml#slurm_namespace_undrained_ok]
         verdict: open
         finding: scheduler S5
@@ -243,22 +241,22 @@ upstreams:
         until: 2027-01-05
       - id: restricted-cores
         text: RestrictedCoresPerGPU needs autodetected GPUs or valid gres.conf Cores.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/gres.conf]
         verdict: conforms
       - id: autodetect-type-match
         text: 'Under AutoDetect slurmd keeps a found GPU for a gres.conf record only when the record''s Type, case aside, is a substring of the GPU''s NVML name lowercased with spaces as underscores (_normalize_sys_gres_types, gpu_common_underscorify_tolower); otherwise "The following autodetected GPUs are being ignored", and a record without File is dropped. The deploy refuses such a Type with the names the GPUs report.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/plugins/gres/gpu/gres_gpu.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/plugins/gres/gpu/gres_gpu.c
         code: [plugins/filter/slurm_gres.py#slurm_gres_unmatched, roles/slurm/tasks/gres-check.yml#Refuse a GPU Type AutoDetect cannot match to the node's GPUs]
         verdict: conforms
       - id: healthcheck-timeout
         text: HealthCheckProgram is killed after HealthCheckTimeout (default 60; 0 is reset to the default); NHC's own bound stays below it.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm_paths/defaults/main.yml#nhc_timeout, roles/slurm/tasks/controller.yml#Check the slurm.conf template]
         verdict: conforms
       - id: unkillable-timeout
         text: UnkillableStepTimeout at least 5 x MessageTimeout.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: upgrade-order
@@ -295,14 +293,14 @@ upstreams:
         verdict: conforms
       - id: reboot-resume-timeout
         text: '"A node will be marked DOWN if it doesn''t reboot within ResumeTimeout"; rolling updates need RebootProgram to be the upgrading reboot (deepops-reboot), which no task checks and a site''s own slurm.conf copy does not take from slurm_reboot_program, and an upgrade plus a GPU server''s reboot can outlast ResumeTimeout.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_reboot_program, roles/slurm/defaults/main.yml#slurm_resume_timeout, roles/rolling_updates/defaults/main.yml]
         verdict: open
         finding: scheduler S17
         until: 2027-01-05
       - id: return-to-service
         text: ReturnToService=2 returns a DOWN node to service when it registers with a valid configuration, whatever set it DOWN.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_return_to_service]
         verdict: conforms
       - id: job-submit-lua
@@ -312,17 +310,17 @@ upstreams:
         verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus, roles/slurm/vars/main.yml#_slurm_core_cpus]
         verdict: conforms
       - id: def-cpu-per-gpu
         text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; Slurm applies it per partition as it tries the job (job_test.c _set_gpu_defaults), so a GPU job of one task a node is left to it where a core holds one CPU; the submit policy sets --cpus-per-task of a GPU job naming more tasks from each partition''s DefCpuPerGPU, and SLURM_CPUS_PER_TASK of its batch step, which srun reads as -c ("Same as -c, --cpus-per-task", srun.1 INPUT ENVIRONMENT VARIABLES).'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/vars/main.yml#_slurm_gpu_defaults]
         verdict: conforms
       - id: def-mem-with-set-cpus
         text: 'DefMemPerCPU is the "Default real memory size available per usable allocated CPU", so a GPU job whose --cpus-per-task the submit policy sets would get that partition''s DefMemPerCPU times those CPUs; the policy sets the memory per CPU with them (job_desc.min_mem_per_cpu, settable from job_submit.lua: job_submit_lua.c "min_mem_per_cpu"), so a task''s CPUs hold its GPUs'' default memory there (DefMemPerGPU, else DefCpuPerGPU times DefMemPerCPU), the least over the job''s partitions. Per CPU rather than --mem-per-gpu, as slurmd writes the job''s memory per CPU into a batch job''s environment (env.c env_array_for_batch_job, SLURM_MEM_PER_CPU) and each srun in it asks for that.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#def_mem_per_gpu, plugins/filter/slurm_conf.py#slurm_partition_gpu_defaults]
         verdict: conforms
       - id: job-submit-environment
@@ -332,23 +330,23 @@ upstreams:
         verdict: conforms
       - id: cpu-job-node-cores
         text: 'A node''s CoreSpecCount (or CPUSpecList) cores are kept for the system and RestrictedCoresPerGPU cores per GPU for GPU jobs (slurm.conf.5); a job without GPUs asking for more CPUs on one node than the rest is refused, "Requested node configuration is not available", which the submit policy says with the limit instead.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_partition_cores, roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_cpu_job_fits, roles/slurm/vars/main.yml#_slurm_partition_cores]
         verdict: conforms
       - id: node-list-and-shape
         text: 'A NodeName may be a host list, its values the same for each node; Sockets and SocketsPerBoard are mutually exclusive and Sockets is read as SocketsPerBoard where Boards is used; CPUs left out is the product of Boards, Sockets, CoresPerSocket and ThreadsPerCore; Boards, Sockets, CoresPerSocket and ThreadsPerCore default to 1 and a node''s State to UNKNOWN.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_conf_parse, plugins/filter/slurm_conf.py#NODE_SHAPE, plugins/filter/slurm_conf.py#RECORD_DEFAULTS]
         verdict: conforms
         reason: a node listed with others and the same node on a line of its own, or its processors given in another of these ways, compare as the same node.
       - id: cluster-name-case
         text: slurmctld lowers ClusterName as it reads it ("some databases are case sensitive"), as sacctmgr does.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/common/read_config.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/common/read_config.c
         code: [plugins/filter/slurm_conf.py#_spelling]
         verdict: conforms
       - id: authinfo-format
         text: slurmdbd.conf documents AuthInfo as socket=<path>; a bare socket path (and AccountingStoragePass naming the socket) is the old format.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurmdbd.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurmdbd.conf.5
         code: [plugins/filter/slurm_conf.py#DEFAULTS]
         verdict: conforms
         reason: the role writes no AccountingStoragePass; slurm_conf reads one left out as MUNGE's default socket, so a site file that still names it is no change.
@@ -365,14 +363,14 @@ upstreams:
         code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_metrics, roles/slurm/defaults/main.yml#MetricsType]
         verdict: conforms
       - id: metrics-node-memory-unit
-        text: In 26.05 metrics/nodes serves slurm_node_memory_bytes, slurm_node_memory_effective_bytes (RealMemory less MemSpecLimit), slurm_node_memory_alloc_bytes and slurm_node_memory_free_bytes in MiB, the node record's own unit, under their _bytes names; 26.11 multiplies them to bytes.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/plugins/metrics/openmetrics/openmetrics.c
+        text: From 26.11 metrics/nodes serves slurm_node_memory_bytes, slurm_node_memory_effective_bytes (RealMemory less MemSpecLimit), slurm_node_memory_alloc_bytes and slurm_node_memory_free_bytes in bytes; 26.05 served them in MiB, the node record's own unit, under the same names.
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/plugins/metrics/openmetrics/openmetrics.c
         code: [roles/prometheus/files/rules/host.yml]
         verdict: conforms
-        reason: the one rule that reads them (HostMemoryOutsideJobsHigh) multiplies by 1048576; a move to 26.11 drops that factor.
+        reason: the one rule that reads them (HostMemoryOutsideJobsHigh) takes the ratio of two of them, which holds in either unit.
       - id: keys-documented
-        text: Every slurm.conf, cgroup.conf and slurmdbd.conf key set exists in the 26.05 man pages (the parser is case-insensitive).
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        text: Every slurm.conf, cgroup.conf and slurmdbd.conf key set exists in the 26.11 man pages (the parser is case-insensitive).
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_parameters.json, roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: db-placeholder-password
@@ -384,7 +382,7 @@ upstreams:
         until: 2027-01-05
       - id: prolog-timeout-claim
         text: '"Slurm waits for a prolog or epilog for ever by default" (the reason for PrologEpilogTimeout), not checked against the man page.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/defaults/main.yml#PrologEpilogTimeout]
         verdict: open
         finding: scheduler 1.4 unverified claim (PrologEpilogTimeout default)
@@ -412,7 +410,7 @@ upstreams:
         until: 2027-01-05
       - id: sacctmgr-limits
         text: "Every QoS, association and account setting sacctmgr(1) lists (SPECIFICATIONS FOR QOS, GENERAL SPECIFICATIONS FOR ASSOCIATION BASED ENTITIES, SPECIFICATIONS FOR ACCOUNTS) is set by its own name; a limit is cleared with -1 (\"To clear an existing value, set a new value of -1\"), a TRES limit one TRES at a time (\"GrpTRES=cpu=-1\"), Preempt and QosLevel with an empty value; a time limit is <min>, <min>:<sec>, <hr>:<min>:<sec>, <days>-<hr>:<min>:<sec> or <days>-<hr>, recorded in minutes; GraceTime is seconds; memory TRES is MiB unless suffixed (G, T, P)."
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man1/sacctmgr.1
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man1/sacctmgr.1
         code: [plugins/module_utils/slurm_accounting_spec.py#FIELDS, roles/slurm/library/slurm_accounting.py#QOS_FIELDS]
         verdict: conforms
     assumptions:
@@ -431,7 +429,7 @@ upstreams:
           104-111,216-223, the CPUSpecList scontrol shows, and memory.max 137438953472),
           before it tells systemd it is ready (Type=notify), and service-budget reads it
           there.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/cluster_tools_lib/files/cluster_tools/service_budget.py#def slurmd_reserve, roles/cluster_tools/templates/service-budget.service.j2#After=]
       - id: upgrade-window
         kind: other
@@ -441,12 +439,12 @@ upstreams:
       - id: debian-control
         kind: other
         text: The shipped debian/control builds with Lua 5.3, has libdbus-1-dev, and no libbpf or libnuma build dependency.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#debian/control
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#debian/control
         code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_deb_lua_dev]
       - id: slurm-spec
         kind: other
-        text: "slurm.spec 26.05.6: Release %{rel}%{?extraver}%{?dist} with rel 1; the packages slurm (the commands, sgather and the plugins in %{_libdir}/slurm), slurm-perlapi, slurm-devel, slurm-contribs (seff, sjobexitmod, sjstat, smail), slurm-sackd, slurm-slurmctld, slurm-slurmd, slurm-slurmdbd, slurm-libpmi, slurm-pam_slurm (pam_slurm_adopt in /lib64/security, configure's default where it exists); slurmctld and slurmd Require pmix = the version built against; libnvidia-ml, libpmix and libevent are kept out of the requirements; debuginfo is off."
-        source: "https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#slurm.spec"
+        text: "slurm.spec 26.11.1: Release %{rel}%{?extraver}%{?dist} with rel 1; the packages slurm (the commands, sgather and the plugins in %{_libdir}/slurm), slurm-perlapi, slurm-devel, slurm-contribs (seff, sjobexitmod, sjstat, smail), slurm-sackd, slurm-slurmctld, slurm-slurmd, slurm-slurmdbd, slurm-libpmi, slurm-pam_slurm (pam_slurm_adopt in /lib64/security, configure's default where it exists); slurmctld and slurmd Require pmix = the version built against; libnvidia-ml, libpmix and libevent are kept out of the requirements; debuginfo is off."
+        source: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#slurm.spec"
         code: [roles/slurm/defaults/main.yml#slurm_rpm_release, roles/slurm/defaults/main.yml#slurm_packages_common, roles/slurm/vars/main.yml#slurm_pam_lib_dir, roles/slurm/defaults/main.yml#slurm_pmix_runtime_package]
       - id: dist-tag
         kind: other
@@ -455,7 +453,7 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_rpm_dist, plugins/filter/arch.py#lib_dir]
       - id: dnf-includepkgs
         kind: other
-        text: dnf (4, Rocky Linux 9 and 10) reads a repository's includepkgs as NEVRA globs, so "*-26.05.6-1.deepops1.el9" offers this build alone; repo_gpgcheck checks repomd.xml.asc of a file:// repository against the gpgkey.
+        text: dnf (4, Rocky Linux 9 and 10) reads a repository's includepkgs as NEVRA globs, so "*-26.11.1-1.deepops1.el9" offers this build alone; repo_gpgcheck checks repomd.xml.asc of a file:// repository against the gpgkey.
         source: "observed: dnf repoquery --repo deepops-slurm and dnf install, rockylinux/rockylinux:9 and :10, 2026-12-10"
         code: [roles/slurm/vars/main.yml#_slurm_repo, roles/package_repos/tasks/repo.yml]
       - id: def-cpu-per-gpu-units
@@ -463,25 +461,20 @@ upstreams:
         text: 'With CR_ONE_TASK_PER_CORE on nodes of two threads a core, a 4-GPU job naming no tasks was allocated DefCpuPerGPU (12) x 4 GPUs x 2 = 96 CPUs and that much memory; the same job naming tasks (-n 1, -n 2, --ntasks-per-node=4, --gpus-per-task=1 -n 4) 48, half; with --ntasks-per-gpu=1 4 (cons_tres gres_select_filter.c reads ntasks_per_gres x cpus_per_task before the default); with --cpus-per-task=24 and 4 tasks 96, and srun given SLURM_CPUS_PER_TASK=24 bound each rank to its own 24 CPUs. A CPU-only task of -n 1 asked 1 CPU and was allocated 2.'
         source: "observed: sbatch in a maintenance reservation, sacct AllocTRES, Slurm 26.05.6, 2026-12-15"
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus]
-      - id: batch-step-id
-        kind: other
-        text: 'Slurm 26.05 sets SLURM_STEP_ID and SLURM_STEPID in the batch step to -5 (src/common/env.c setup_env prints a step id other than NO_VAL with %d, its SLURM_BATCH_SCRIPT; 25.05 printed only one >= 0); sbatch.1 lists neither for the batch script. SchedMD''s commit 017c7c59dbd7 on master (2026-10-30, "Do not set SLURM_STEP_ID in setup_env() for special steps") sets none there again and is not in 26.05.6: drop task-prolog.d/40-batch-step-id with a release that has it. Open MPI 4.1 (orte/mca/schizo/slurm/schizo_slurm.c, v4.1.5) takes SLURM_STEP_ID beside SLURM_NODELIST for a direct srun launch, so a program run from the batch script waited for srun''s PMIx server and aborted ("OPAL ERROR: Unreachable in file pmix3x_client.c"); without SLURM_STEP_ID it runs as a singleton (observed: osu_hello, openmpi4 4.1.5, 2026-12-15).'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/common/env.c
-        code: [roles/slurm/templates/etc/slurm/task-prolog.d/40-batch-step-id]
       - id: gpus-per-socket-restricted-cores
         kind: other
         text: 'On nodes with RestrictedCoresPerGPU, cons_tres _set_sock_bits takes the GPUs the job''s restricted cores stand for (total_res_gres) off used sockets x --gpus-per-socket in an unsigned count; a job holding more such cores than that count runs it below zero and is refused "Requested node configuration is not available" (slurmctld.log "Insufficient gres/gpu allocated ... gres still needed 18446744073709551612", --gpus-per-socket=2 --sockets-per-node=2, 2026-12-15).'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/plugins/select/cons_tres/gres_select_filter.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/plugins/select/cons_tres/gres_select_filter.c
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_gpus_per_socket]
       - id: user-message-on-refusal
         kind: other
         text: slurmctld returns what a job_submit plugin told the user (slurm.log_user) as the refusal's message when the submission fails after the plugin, and sbatch prints it as an error; for a job it took sbatch prints it as info (src/slurmctld/proc_req.c _slurm_rpc_submit_batch_job, src/sbatch/sbatch.c).
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmctld/proc_req.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/proc_req.c
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#local NOTES]
       - id: slurmd-unit
         kind: service
         text: The packaged slurmd.service has Delegate=yes and KillMode=process.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#etc/slurmd.service.in
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#etc/slurmd.service.in
         code: [roles/slurm/tasks/compute.yml#Start slurmd]
       - id: slurmdbd-type-simple
         kind: service
@@ -496,12 +489,12 @@ upstreams:
       - id: munge-socket
         kind: config-path
         text: AuthInfo without socket= and without = is read as the old format, a socket path; MUNGE's default socket is /var/run/munge/munge.socket.2.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/interfaces/auth.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/interfaces/auth.c
         code: [plugins/filter/slurm_conf.py#DEFAULTS]
       - id: lua-reload
         kind: other
         text: slurmctld reloads job_submit.lua only when its mtime is newer, so the script's state is kept between calls.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/lua/slurm_lua.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/lua/slurm_lua.c
         code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2]
       - id: job-submit-plugin
         kind: other
@@ -511,17 +504,17 @@ upstreams:
       - id: reboot-unbounded
         kind: other
         text: slurmd runs RebootProgram with no time bound (run_args.max_wait = -1).
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmd/slurmd/req.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmd/slurmd/req.c
         code: [roles/slurm/defaults/main.yml#slurm_reboot_program]
       - id: mailprog-argv
         kind: other
         text: "slurmctld runs MailProg as SlurmUser with the argv `MailProg -s SUBJECT MAIL_USER` and nothing else, in an environment of the job's variables alone (no PATH; a job's SPANK variables carry the SPANK_ prefix); a nonzero exit is only logged (MailProg returned error)."
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmctld/agent.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/agent.c
         code: [roles/slurm/vars/main.yml#MailProg, roles/job_notice/tasks/present.yml#Install the notice command, tests/cluster-tools-lib/test_command_callers.py#SLURM_CALLS]
       - id: healthcheck-at-start
         kind: other
         text: HealthCheckProgram runs when slurmd starts, before it registers, so a node coming back unhealthy is drained before it takes jobs.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [roles/slurm/vars/main.yml#HealthCheckProgram]
       - id: preempt-signals
         kind: other
@@ -531,12 +524,12 @@ upstreams:
       - id: sacctmgr-option-prefix
         kind: other
         text: "sacctmgr takes an option (set) and a format field by case-insensitive prefix, the first of its parser's list that matches: MinPrioThreshold, the man page's name, is too long for the QoS set parser's MinPrioThresh, so the table uses MinPrioThresh, which both parsers resolve; the header -P prints differs from the name for some (GrpSubmit, MaxSubmit, MaxSubmitPA, MaxSubmitPU, MinPrioThres, UsageThres, Share, Def QOS, Descr, Org)."
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/sacctmgr/qos_functions.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/sacctmgr/qos_functions.c
         code: [plugins/module_utils/slurm_accounting_spec.py#MinPrioThresh, scripts/deepops/slurm_snapshot.py#_SPEC.fields]
       - id: sacctmgr-entity-names
         kind: other
         text: "sacctmgr(1) gives no rule for an account's or a QoS's name; its parser makes one. A name list goes through slurm_addto_char_list, which lowers each name (lower_case_normalization), splits at a comma, turns a quote into a backtick and expands brackets as a host list; parse_option_end reads a word holding '=' as an option, and the add and modify parsers take a bare Where or Set as their keyword (account_functions.c, qos_functions.c); str_2_slurmdb_qos reads a leading + or - of a QoS list entry as adding or removing it. So a name kept as written is lowercase letters, digits, '.', '_' and '-', from a letter or digit, and neither keyword; the module refuses any other before sacctmgr runs."
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/common/slurm_protocol_defs.c
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/common/slurm_protocol_defs.c
         code: [plugins/module_utils/slurm_accounting_spec.py#ENTITY_NAME, plugins/module_utils/slurm_accounting_spec.py#check_top]
     commands:
       - {command: "sinfo; squeue --me", needs: [munge-auth]}
@@ -616,13 +609,13 @@ upstreams:
     roles: [slurm]
     release_notes: https://slurm.schedmd.com/mpi_guide.html
     documents:
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-10}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.11), read: 2026-12-23}
       - {url: https://github.com/NVIDIA/pyxis/wiki/Setup, title: "Pyxis wiki, Setup (PMIx)", read: 2026-12-06}
-      - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Slurm release tarball 26.05.6 (debian/control)", read: 2026-12-06}
+      - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Slurm release tarball 26.11.1 (debian/control)", read: 2026-12-23}
     requirements:
       - id: runtime-library
         text: Slurm builds against the distribution's libpmix-dev and libhwloc-dev (pmix-devel and hwloc-devel on the RHEL family), and its packages do not depend on the PMIx runtime library where mpi_pmix.so is (slurm.spec has only slurmctld and slurmd require pmix), so the role installs it (libpmix2t64 on Ubuntu 24.04, pmix on Rocky Linux) on every host srun runs on.
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#debian/control
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#debian/control
         code: [roles/slurm/defaults/main.yml#slurm_pmix_runtime_package, roles/slurm/tasks/packages.yml#Install the Slurm packages]
         expect: {slurm_pmix_runtime_package: {Debian: libpmix2t64, RedHat: pmix}}
         verdict: conforms
@@ -643,7 +636,7 @@ upstreams:
         verdict: conforms
       - id: pmix-client-tmpdir
         text: 'mpi.conf(5) PMIxCliTmpDirBase: "Directory to have PMIx use for temporary files. Defaults to not being set"; unset, the plugin gives the tasks TmpFS (slurm_get_tmp_fs, src/plugins/mpi/pmix/pmixp_info.c) as PMIX_TMPDIR. TmpFS is the jobs'' private directories'' base here, which only root writes, so it is set to the first of those directories (/tmp), each job''s own.'
-        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/mpi.conf.5
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/mpi.conf.5
         code: [roles/slurm/defaults/main.yml#slurm_mpi_conf_defaults, roles/slurm/tasks/controller.yml#Configure mpi.conf]
         verdict: conforms
       - id: pyxis-pmix-env

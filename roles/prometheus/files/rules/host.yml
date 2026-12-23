@@ -360,15 +360,15 @@ groups:
       # (host_evidence_memory_outside_jobs_bytes: all that is not available less what
       # every job's cgroup holds, read by roles/host_evidence at one moment) outgrowing
       # that share means jobs that fill their memory push the node into the OOM killer.
-      # Only on a node with a reserve (the effective memory below the total). Slurm 26.05
-      # serves the node memory series in MiB under their _bytes names (26.11 changes them
-      # to bytes: conformance/slurm.yml).
+      # Only on a node with a reserve (the effective memory below the total). The jobs'
+      # share is a ratio of Slurm's two figures: bytes from 26.11 on, MiB before under the
+      # same names (conformance/slurm.yml).
       - alert: HostMemoryOutsideJobsHigh
         expr: >-
           max by (host) (host_evidence_memory_outside_jobs_bytes)
           > 0.9 * (
             sum by (host) (node_memory_MemTotal_bytes)
-            - 1048576 * max by (host) (label_replace(slurm_node_memory_effective_bytes, "host", "$1", "node", "(.*)"))
+            * (1 - max by (host) (label_replace(slurm_node_memory_effective_bytes / slurm_node_memory_bytes, "host", "$1", "node", "(.*)")))
           )
           and on (host)
             max by (host) (label_replace(slurm_node_memory_effective_bytes < slurm_node_memory_bytes, "host", "$1", "node", "(.*)"))
@@ -388,14 +388,14 @@ groups:
             raise the node's MemSpecLimit (slurm_node_policy); a partition's
             DefMemPerCPU: auto follows it.
           # evidence: fact('Outside jobs: {value:bytes}');
-          #   rows('Kept for the system', 'sum(node_memory_MemTotal_bytes{host=%q}) - 1048576 * max(slurm_node_memory_effective_bytes{node=%q})', '{value:bytes}', by=('host', 'host'));
+          #   rows('Kept for the system', 'sum(node_memory_MemTotal_bytes{host=%q}) * (1 - max(slurm_node_memory_effective_bytes{node=%q} / slurm_node_memory_bytes{node=%q}))', '{value:bytes}', by=('host', 'host', 'host'));
           #   rows('Memory-backed files', 'node_memory_Shmem_bytes{host=%q}', '{value:bytes}', by='host');
           #   rows('Locked', 'node_memory_Mlocked_bytes{host=%q}', '{value:bytes}', by='host');
           #   rows('Kernel slab', 'node_memory_SUnreclaim_bytes{host=%q}', '{value:bytes}', by='host');
           #   rows('In no count (drivers)', 'host:memory_uncounted_bytes{host=%q}', '{value:bytes}', by='host');
           #   memory_users();
           #   node_jobs()
-          evidence: "Outside jobs: {{ $value | humanize1024 }}B. Kept for the system: {{ with printf `sum(node_memory_MemTotal_bytes{host=%q}) - 1048576 * max(slurm_node_memory_effective_bytes{node=%q})` $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Memory-backed files: {{ with printf `node_memory_Shmem_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Locked: {{ with printf `node_memory_Mlocked_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Kernel slab: {{ with printf `node_memory_SUnreclaim_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. In no count (drivers): {{ with printf `host:memory_uncounted_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Outside jobs: {{ $value | humanize1024 }}B. Kept for the system: {{ with printf `sum(node_memory_MemTotal_bytes{host=%q}) * (1 - max(slurm_node_memory_effective_bytes{node=%q} / slurm_node_memory_bytes{node=%q}))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Memory-backed files: {{ with printf `node_memory_Shmem_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Locked: {{ with printf `node_memory_Mlocked_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Kernel slab: {{ with printf `node_memory_SUnreclaim_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. In no count (drivers): {{ with printf `host:memory_uncounted_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A login process of a person the kernel killed because their logins reached their
       # memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits) or

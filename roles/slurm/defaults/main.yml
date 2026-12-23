@@ -12,15 +12,16 @@
 # the upgrade playbook's job (playbooks/slurm-cluster/slurm-upgrade.yml); the role
 # refuses it otherwise.
 # upstream: git https://github.com/SchedMD/slurm slurm-(\d+)-(\d+)-(\d+)-1
-slurm_version: "26.05.6"
+slurm_version: "26.11.1"
 slurm_src_url: "https://download.schedmd.com/slurm/slurm-{{ slurm_version }}.tar.bz2"
 # The release tarball per version (roles/download); add one when changing slurm_version.
-# 26.05.6: sha256sum of the download, whose sha512 matches Fedora's sources file.
+# 26.11.1: sha256sum of the download, whose files are those of SchedMD's tag
+# slurm-26-11-1-1.
 # 25.05.9, the last 25.05 and the intermediate release from 23.11 or 24.05 (docs/
 # slurm-cluster/slurm-upgrade.md): sha256sum of the download, whose files are those of
 # SchedMD's tag slurm-25-05-9-1 (no distribution packages 25.05).
 slurm_checksums:
-  "26.05.6": "sha256:386a0d624fa7c730cf4dfa9171bf6dc66b6816b5683242c5271879999a54a9a7"
+  "26.11.1": "sha256:1f08e84898d7dc37885f029571a7ff0e576e7724dee2d8ca2a41c9dc3ed597b4"
   "25.05.9": "sha256:7be633820df896df819ac2e9f2ebd0824de509515e5fb78ba1c19da2453b39ed"
 # The package version: the shipped debian/changelog's, with the revision of what
 # packages-build.yml changes in it. Raise slurm_deb_packaging with any change to what
@@ -84,7 +85,7 @@ slurm_rpm_build_extra_deps: [rdma-core-devel, pkgconfig(json-c)]
 # The HTTP parser library of each build platform, and the plugin built with it.
 # slurmctld and slurmd read the requests of their HTTP listeners, the metrics endpoints
 # (MetricsType) among them, through an http_parser plugin, loaded whenever slurm.conf has
-# no CommunicationParameters=disable_http, libhttp_parser's first, then llhttp's
+# no CommunicationParameters=disable_http, llhttp's first, then libhttp_parser's
 # (slurm.conf.5 HttpParserType). configure builds each only where its library is
 # (related_software.html: libhttp_parser >= 2.6.0, llhttp >= 9.0.0), and slurm.spec asks
 # for one with slurmrestd alone: without it slurmctld ran, its metrics endpoints refused

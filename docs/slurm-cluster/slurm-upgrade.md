@@ -168,6 +168,10 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    Slurm is whatever built it: this role's packages, the distribution's, EPEL's or
    OpenHPC's (`slurm_distro_packages`), or the retired source build. Another build's
    packages are replaced only here, never by a plain deploy, even at the same version.
+   Where an inventory holds several clusters on one accounting database, `-l` may leave
+   clusters out (servers that are off): the run must hold every controller of the
+   clusters it upgrades and the host that converts the database, and a cluster left out
+   keeps its release, which the newer `slurmdbd` serves, until it is upgraded.
 2. Each cluster's primary controller (`slurm-primary`): builds and publishes the packages.
 3. Controllers: while one of them is behind `slurm_version`, stops every `slurmctld`
    (with HA, both at once: a backup controller left running would take over and keep
@@ -206,7 +210,7 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 
 ### Crossing more releases than Slurm's window
 
-A cluster further behind than Slurm's window (from 23.11, say, to 26.05) goes through
+A cluster further behind than Slurm's window (from 23.11, say, to 26.11) goes through
 an intermediate release, as upgrades.html asks: run the playbook twice, first with
 `-e slurm_version=<intermediate>` (its tarball's SHA256 in `slurm_checksums`), then
 with the role's own release. Every file this role renders is written for its own

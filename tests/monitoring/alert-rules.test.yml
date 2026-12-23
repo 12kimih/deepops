@@ -936,7 +936,7 @@ tests:
   - name: HostMemoryOutsideJobsHigh fires where the system outgrows its reserve
     interval: 1m
     input_series:
-      # n1: 100 MiB, 70 for jobs (Slurm 26.05 serves MiB): 30 kept for the system, and
+      # n1: 100 MiB, 70 for jobs (bytes, Slurm 26.11's unit): 30 kept for the system, and
       # 30 held outside jobs (host_evidence), over 90% of it. What is not available
       # (60) less what its jobs hold, from two exporters, is not what it reads.
       - series: 'node_memory_MemTotal_bytes{host="n1",instance="n1:9100"}'
@@ -981,9 +981,9 @@ tests:
       - series: 'host_evidence_memory_outside_jobs_bytes{host="n1",instance="n1:9100"}'
         values: '31457280x40'
       - series: 'slurm_node_memory_bytes{node="n1",host="ctl",instance="ctl:6817"}'
-        values: '100x40'
+        values: '104857600x40'
       - series: 'slurm_node_memory_effective_bytes{node="n1",host="ctl",instance="ctl:6817"}'
-        values: '70x40'
+        values: '73400320x40'
       # n2: as much outside jobs, but no reserve: quiet.
       - series: 'node_memory_MemTotal_bytes{host="n2",instance="n2:9100"}'
         values: '104857600x40'
@@ -993,7 +993,7 @@ tests:
         values: '100x40'
       - series: 'slurm_node_memory_effective_bytes{node="n2",host="ctl",instance="ctl:6817"}'
         values: '100x40'
-      # n3: the same reserve, 20 outside jobs: within it, whatever node_exporter's
+      # n3: the same reserve in MiB (Slurm 26.05's unit), 20 outside jobs: within it, whatever node_exporter's
       # sample of a moment says is not available (a job's burst).
       - series: 'node_memory_MemTotal_bytes{host="n3",instance="n3:9100"}'
         values: '104857600x40'

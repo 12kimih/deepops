@@ -62,12 +62,6 @@ output; a part gets 10 seconds, and a failing part is
 skipped: a task prolog that fails cancels the task. Pyxis builds its container
 environment from the job's submitted environment, not from these exports.
 
-`40-batch-step-id` unsets `SLURM_STEP_ID` and `SLURM_STEPID` in the batch step, where
-Slurm 26.05 sets them to -5. Open MPI 4's Slurm support reads a step id beside
-`SLURM_NODELIST` as a step srun launched, so a program started without `srun` or
-`mpirun` in a batch script (an MPI singleton) tried to reach a PMIx server that is not
-there and aborted. The steps srun starts keep their id.
-
 ## Inside a node
 
 The tasks of a step reach each other's GPUs over NVLink (NCCL's P2P and, on NVSwitch

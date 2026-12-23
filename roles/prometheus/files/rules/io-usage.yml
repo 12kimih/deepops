@@ -736,8 +736,8 @@ groups:
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # It counts, but no job: a node with jobs where io-usage succeeds yet exports no job
-      # series. Slurm 26.05 named job cgroups by an opaque id, not job_<id>, and the count
-      # found no job on any node for 8 days unnoticed (2026-11-27): the alert above only
+      # series. Slurm names job cgroups by an opaque id since 26.05, not job_<id>: the count
+      # then found no job on any node for 8 days unnoticed (2026-11-27). The alert above only
       # proves the count ran, not that it saw what it is for.
       - alert: IoUsageJobsMissing
         expr: |

@@ -780,7 +780,7 @@ Jobs that fill their memory would push {host} into the OOM killer. The evidence 
 
 Evidence: Outside jobs, Kept for the system, Memory-backed files, Locked, Kernel slab, In no count (drivers), Most memory held, Jobs holding its GPUs.
 
-Why: Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5)); the rest is the system's. What the system holds that the kernel cannot drop (host_evidence_memory_outside_jobs_bytes: all that is not available less what every job's cgroup holds, read by roles/host_evidence at one moment) outgrowing that share means jobs that fill their memory push the node into the OOM killer. Only on a node with a reserve (the effective memory below the total). Slurm 26.05 serves the node memory series in MiB under their _bytes names (26.11 changes them to bytes: conformance/slurm.yml).
+Why: Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5)); the rest is the system's. What the system holds that the kernel cannot drop (host_evidence_memory_outside_jobs_bytes: all that is not available less what every job's cgroup holds, read by roles/host_evidence at one moment) outgrowing that share means jobs that fill their memory push the node into the OOM killer. Only on a node with a reserve (the effective memory below the total). The jobs' share is a ratio of Slurm's two figures: bytes from 26.11 on, MiB before under the same names (conformance/slurm.yml).
 
 ### LoginProcessKilled
 
@@ -1080,7 +1080,7 @@ The node runs jobs but io-usage found none of their processes, so the I/O rule c
 
 Evidence: Job cgroups with no job id, Jobs holding its GPUs, Units.
 
-Why: It counts, but no job: a node with jobs where io-usage succeeds yet exports no job series. Slurm 26.05 named job cgroups by an opaque id, not job_<id>, and the count found no job on any node for 8 days unnoticed (2026-11-27): the alert above only proves the count ran, not that it saw what it is for.
+Why: It counts, but no job: a node with jobs where io-usage succeeds yet exports no job series. Slurm names job cgroups by an opaque id since 26.05, not job_<id>: the count then found no job on any node for 8 days unnoticed (2026-11-27). The alert above only proves the count ran, not that it saw what it is for.
 
 ### IoUsageJobsUnmapped
 

@@ -63,15 +63,19 @@
 
     # Slurm's order starts at the controllers, and the packages build on the first;
     # a --limit without them would upgrade nodes past their slurmctld, or install
-    # packages never built (after draining the nodes and removing their old Slurm).
+    # packages never built (after draining the nodes and removing their old Slurm). Of
+    # several clusters on one accounting database, those of this host's own and the host
+    # that converts the database, which every slurmctld follows: a cluster left out keeps
+    # its release, which the newer slurmdbd serves (upgrades.html, Compatibility Window).
     - name: Refuse a limited run without the controllers
       ansible.builtin.assert:
-        that: groups | machines('slurm-master') | difference(ansible_play_hosts_all) | length == 0
+        that: _controllers | difference(ansible_play_hosts_all) | length == 0
         fail_msg: >-
-          The upgrade must include the controllers ({{ groups | machines('slurm-master') | join(', ') }}):
+          The upgrade must include the controllers ({{ _controllers | join(', ') }}):
           widen --limit to them.
         quiet: true
-      run_once: true
+      vars:
+        _controllers: "{{ (_slurm_masters + [slurm_dbd_host]) | select | unique }}"
 
 # Each cluster's packages build on its primary controller, into the repository its nodes
 # share, in a container (roles/slurm/tasks/packages-build.yml).
@@ -124,7 +128,7 @@
     # configuration as any deploy does.
     - name: Stop and back up the controllers behind slurm_version
       when: >-
-        groups | machines('slurm-master') | map('extract', hostvars, 'slurm_upgrade_behind') | map('default', true)
+        ansible_play_hosts_all | map('extract', hostvars, 'slurm_upgrade_behind') | map('default', true)
         | select | list | length > 0
       block:
         - name: Stop every slurmctld for the upgrade
@@ -178,14 +182,14 @@
                 name: "{{ failover_lease_unit if slurm_dbd_on_lease | bool else 'slurmdbd' }}"
                 state: started
               delegate_to: "{{ item }}"
-              loop: "{{ slurm_db_hosts }}"
+              loop: "{{ slurm_db_hosts | intersect(ansible_play_hosts_all) }}"
 
             - name: Start every slurmctld again after the failed backup
               systemd_unit:
                 name: slurmctld
                 state: started
               delegate_to: "{{ item }}"
-              loop: "{{ groups | machines('slurm-master') }}"
+              loop: "{{ ansible_play_hosts_all }}"
 
             - name: Stop the upgrade without its backup
               ansible.builtin.fail:

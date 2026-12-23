@@ -79,7 +79,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | runai | `runai_gateway_api_version` | `v1.4.0` |  |
 | runai | `runai_gateway_controller_version` | `v2.2.9` |  |
 | runai | `runai_platform_prometheus_min_version` | `88.6.5` |  |
-| slurm | `slurm_version` | `26.05.6` |  |
+| slurm | `slurm_version` | `26.11.1` |  |
 | slurm | `slurm_pyxis_version` | `0.24.0` |  |
 | standalone-container-registry | `standalone_container_registry_image` | `registry:3.1.4@sha256:638d463b27fb` |  |
 | storage_scale_client | `storage_scale_client_version` | `5.2.3-6.5` |  |

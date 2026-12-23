@@ -144,37 +144,5 @@ class Lmod(unittest.TestCase):
                 self.assertEqual(done.stdout, "module load x\n")
 
 
-class BatchStepId(unittest.TestCase):
-    """task-prolog.d/40-batch-step-id: Slurm 26.05 gives the batch step SLURM_STEP_ID=-5,
-    and Open MPI 4.1 run straight from the script took it for an srun launch and aborted
-    ("OPAL ERROR: Unreachable in file pmix3x_client.c")."""
-
-    def run_part(self, **env):
-        text = (TEMPLATES / "task-prolog.d/40-batch-step-id").read_text().removeprefix(SHEBANG)
-        shell = [busybox, "sh"] if (busybox := shutil.which("busybox")) else ["sh"]
-        done = subprocess.run([*shell, "-c", text], env={"PATH": os.environ["PATH"], **env},
-                              capture_output=True, text=True, check=True)  # fmt: skip
-        self.assertEqual(done.stderr, "")
-        return done.stdout
-
-    def test_the_batch_step_loses_its_step_id(self):
-        self.assertEqual(self.run_part(SLURM_STEP_ID="-5", SLURM_STEPID="-5"),
-                         "unset SLURM_STEP_ID\nunset SLURM_STEPID\n")  # fmt: skip
-
-    def test_every_other_step_keeps_its_own(self):
-        for step in ("0", "1", "4294967290", "-6", ""):
-            with self.subTest(step=step):
-                self.assertEqual(self.run_part(SLURM_STEP_ID=step, SLURM_STEPID=step), "")
-        self.assertEqual(self.run_part(), "", "a release that sets none in the batch step")
-
-    def test_the_prolog_passes_both_lines(self):
-        """task-prolog.sh lets only lines of its forms through to slurmstepd."""
-        script = (TEMPLATES / "task-prolog.sh").read_text()
-        pattern = script.split("grep -E '", 1)[1].split("'", 1)[0]
-        for line in ("unset SLURM_STEP_ID", "unset SLURM_STEPID"):
-            done = subprocess.run(["grep", "-E", pattern], input=line + "\n", capture_output=True, text=True)
-            self.assertEqual(done.stdout, line + "\n")
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -313,7 +313,11 @@ class UpgradeBackup(unittest.TestCase):
             fact = render(note["set_fact"]["slurm_upgrade_behind"],
                           {"slurm_installed_version": installed, "slurm_version": "26.05.6"})  # fmt: skip
             self.assertIs(fact, behind, installed)
-        masters = {"groups": {"slurm-master": ["ctl01", "ctl02"]}}
+        # Of several clusters on one database, only those of the run (a -l) decide.
+        masters = {
+            "ansible_play_hosts_all": ["ctl01", "ctl02"],
+            "groups": {"slurm-master": ["ctl01", "ctl02", "off01"]},
+        }
         for hostvars, stops in (
             ({"ctl01": {"slurm_upgrade_behind": False}, "ctl02": {"slurm_upgrade_behind": True}}, True),
             ({"ctl01": {"slurm_upgrade_behind": False}, "ctl02": {"slurm_upgrade_behind": False}}, False),
@@ -329,8 +333,25 @@ class UpgradeBackup(unittest.TestCase):
             for t in block["rescue"]
             if same_name(t.get("name"), "Start every slurmctld again after the failed backup")
         )
-        self.assertEqual(start["loop"], "{{ groups | machines('slurm-master') }}")
+        self.assertEqual(start["loop"], "{{ ansible_play_hosts_all }}")
         self.assertEqual(start["delegate_to"], "{{ item }}")
+
+    def test_a_limited_run_holds_its_clusters_controllers_and_the_database_host(self):
+        """Two clusters on one accounting database: one may stay out of the run, never the
+        host that converts the database nor a controller of the cluster upgraded."""
+        gate = next(t for p in self.plays() for t in p.get("tasks") or []
+                    if same_name(t.get("name"), "Refuse a limited run without the controllers"))  # fmt: skip
+        own = {"_slurm_masters": ["b1", "b2"], "slurm_dbd_host": "a1"}
+        wanted = render(gate["vars"]["_controllers"], own)
+        self.assertEqual(wanted, ["b1", "b2", "a1"])
+        self.assertEqual(
+            render(gate["vars"]["_controllers"], {**own, "slurm_dbd_host": ""}), own["_slurm_masters"]
+        )
+        that = gate["assert"]["that"]
+        for hosts, taken in ((["a1", "b1", "b2"], True), (["b1", "b2"], False), (["a1", "b1"], False)):
+            self.assertIs(
+                condition(that, {"_controllers": wanted, "ansible_play_hosts_all": hosts}), taken, hosts
+            )
 
 
 if __name__ == "__main__":
