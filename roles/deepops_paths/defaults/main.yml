@@ -26,6 +26,23 @@ deepops_services_slice: system-deepops.slice
 # so one that keeps failing ends failed; an hourly one's retry is its next run, and one
 # that runs for hours fails as it is (tests/systemd-unit/test_calendar_retry.py).
 deepops_calendar_retry: {delay: 5min, starts: 4, window: 2h}
+# What a daemon deepops runs or a package ships does when it fails: starts again for as
+# long as it fails, each time later, from delay up to max over steps restarts
+# (systemd.service(5) RestartSteps= and RestartMaxDelaySec=, systemd 254; an older one
+# starts it again every delay). No start limit: a machine back from a power cut comes up
+# before its switch, its database or its file server, however long those take, and a
+# daemon that gave up by then stayed down until a person came. Units order themselves
+# after network-online.target, which boot also passes when no link came in time
+# (systemd-networkd-wait-online ends after 2 minutes). One that keeps failing shows as it
+# is started again (HostServiceRestarted). The lines of its unit or drop-in:
+# deepops_service_retry_unit in [Unit], deepops_service_retry_service in [Service].
+deepops_service_retry: {delay: 10s, steps: 5, max: 5min}
+deepops_service_retry_unit: StartLimitIntervalSec=0
+deepops_service_retry_service: |-
+  Restart=on-failure
+  RestartSec={{ deepops_service_retry.delay }}
+  RestartSteps={{ deepops_service_retry.steps }}
+  RestartMaxDelaySec={{ deepops_service_retry.max }}
 # The kernel arguments each role asked for (roles/host_baseline tasks_from: kernel_args),
 # a file of its own per role (one argument a line): on a host with a boot loader what the
 # role added there, in a node image what its nodes must boot with, which roles/warewulf

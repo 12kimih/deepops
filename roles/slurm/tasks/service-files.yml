@@ -15,6 +15,28 @@
       TimeoutStartSec=infinity
   when: is_dbd_host
 
+# The packages' units start each daemon once and leave it down when that fails. After a
+# power cut each of them starts before what it needs: slurmctld fails with no address yet
+# (the switch comes up after the servers), and slurmd and sackd with no controller to
+# fetch slurm.conf from (configless). Started again until they run (deepops_service_retry).
+# Only systemd reads it; the daemons need no restart for this.
+- name: Start a Slurm daemon again for as long as it fails
+  systemd_dropin:
+    path: "{{ _slurm_retry_dropins[item.key] }}"
+    content: "{{ _text if item.value | bool else omit }}"
+    state: "{{ 'present' if item.value | bool else 'absent' }}"
+  loop: "{{ _slurm_daemons | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    _text: |
+      # Ansible managed (roles/slurm)
+      [Unit]
+      {{ deepops_service_retry_unit }}
+
+      [Service]
+      {{ deepops_service_retry_service }}
+
 # The packaged commands are in /usr/bin, on systemd's own PATH: the drop-in that put a
 # custom prefix on slurmd's PATH is no longer needed.
 - name: Remove the slurmd PATH drop-in

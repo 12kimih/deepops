@@ -287,7 +287,21 @@ slurm_items: >-
      + (['edit:/etc/yum.repos.d/epel.repo'] if ansible_facts.os_family == 'RedHat' else [])
      + (['file:' ~ _slurm_logind_dropin] if (is_compute or is_login_node) and slurm_fix_shm | bool else [])
      + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf'] if is_dbd_host else [])
+     + (_slurm_daemons | dict2items | selectattr('value') | map(attribute='key') | map('extract', _slurm_retry_dropins)
+        | map('regex_replace', '^', 'file:') | list)
      + (['file:' ~ _slurm_db_dropin] if is_db_host else []) }}
+# The Slurm daemons, each with whether this host runs it, and each one's drop-in that
+# starts it again while it fails (tasks/service-files.yml).
+_slurm_daemons:
+  slurmctld: "{{ is_controller | bool }}"
+  slurmdbd: "{{ is_dbd_host | bool }}"
+  slurmd: "{{ is_compute | bool }}"
+  sackd: "{{ not (is_compute | bool or is_controller | bool) }}"
+_slurm_retry_dropins:
+  slurmctld: /etc/systemd/system/slurmctld.service.d/20-deepops-retry.conf
+  slurmdbd: /etc/systemd/system/slurmdbd.service.d/20-deepops-retry.conf
+  slurmd: /etc/systemd/system/slurmd.service.d/20-deepops-retry.conf
+  sackd: /etc/systemd/system/sackd.service.d/20-deepops-retry.conf
 # The accounting database's server settings (defaults/main.yml slurm_db_buffer_pool_percent):
 # sizes in bytes, the form the server lists them in, so a value is compared as it is.
 _slurm_db_memory_mb: "{{ ansible_facts.memtotal_mb | int }}"

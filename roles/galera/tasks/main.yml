@@ -59,14 +59,22 @@
     internal_ca_host: "{{ _galera_ca_host }}"
     internal_ca_trust_path: "{{ _galera_tls_dir }}/ca.crt"
 
-- name: Give a joining host the time to copy the database
+# MariaDB's unit starts it again after a crash (on-abnormal), never after an exit: a host
+# back from a power cut before its peers waits half a minute for them
+# (pc.wait_prim_timeout), exits and stayed down. It starts again until the last view is
+# whole (pc.recovery).
+- name: Give a joining host the time to copy the database, and start it until its peers are back
   systemd_dropin:
     path: "{{ _galera_dropin }}"
     content: |
       # Managed by DeepOps (roles/galera): a joining host copies the whole database before
-      # it reports started.
+      # it reports started; one back before its peers starts again until they are.
+      [Unit]
+      {{ deepops_service_retry_unit }}
+
       [Service]
       TimeoutStartSec={{ galera_start_timeout }}
+      {{ deepops_service_retry_service }}
 
 - name: Read whether this server is in the cluster
   ansible.builtin.command:

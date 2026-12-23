@@ -76,8 +76,14 @@ class Unit(unittest.TestCase):
 
     def test_a_dead_api_fails_the_unit_visibly(self):
         self.assertIn("ExecStartPre=/usr/bin/docker info --format ok", TEMPLATE)
-        self.assertIn("StartLimitBurst=5", TEMPLATE.split("[Service]")[0])
-        self.assertIn("StartLimitIntervalSec=300", TEMPLATE.split("[Service]")[0])
+
+    def test_a_container_is_started_again_for_as_long_as_it_fails(self):
+        """The registry binds an address its host had not got yet after a power cut (the
+        switch came up later): five starts in a minute and it stayed down for hours."""
+        head, service = self.unit().split("[Service]")
+        self.assertIn("StartLimitIntervalSec=0", head.splitlines())
+        for line in ("Restart=always", "RestartSec=10s", "RestartSteps=5", "RestartMaxDelaySec=5min"):
+            self.assertIn(line, service.splitlines())
 
     def unit(self, **service):
         keys = yaml.safe_load((ROOT / "roles/container_service/defaults/main.yml").read_text())[

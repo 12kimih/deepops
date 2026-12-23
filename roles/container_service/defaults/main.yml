@@ -4,9 +4,9 @@
 # restarted by systemd, started after Docker and stopped with it. systemd, not a Docker
 # restart policy, which Docker recommends unless "processes outside Docker depend on
 # Docker containers" (docs.docker.com, start containers automatically): units and timers
-# here order themselves after these (After=), a container that keeps failing becomes a
-# failed unit the failed-units alert reports (StartLimitBurst), and a deploy waits on
-# the unit's restart. Never both: Docker says not to combine its restart policies with a
+# here order themselves after these (After=), a container that keeps failing is started
+# again for as long as it does (deepops_service_retry) and reported (HostServiceRestarted),
+# and a deploy waits on the unit's restart. Never both: Docker says not to combine its restart policies with a
 # host process manager, so the container has none (--rm). The caller pulls the
 # image first (roles/container_image) and sets the service in one dictionary,
 # container_service:

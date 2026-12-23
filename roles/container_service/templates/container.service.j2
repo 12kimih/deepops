@@ -6,16 +6,13 @@ After=docker.service network-online.target{% for unit in _container_service.afte
 Requires=docker.service
 Wants=network-online.target
 PartOf=docker.service
-# Five failed starts in five minutes (RestartSec=10 below) and the unit is failed, which
-# the failed-units alert shows, instead of retrying unseen for ever.
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# Started again for as long as it fails (deepops_service_retry).
+{{ deepops_service_retry_unit }}
 
 [Service]
 Slice={{ deepops_services_slice }}
 TimeoutStartSec=0
-Restart=always
-RestartSec=10
+{{ deepops_service_retry_service | replace('Restart=on-failure', 'Restart=always') }}
 {% for command in _container_service.exec_condition %}
 ExecCondition={{ command | systemd_exec_line }}
 {% endfor %}
