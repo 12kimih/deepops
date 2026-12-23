@@ -1,0 +1,26 @@
+---
+# Everything a backup now (now.yml) needs, before the step that stops the daemons it is
+# taken of: destinations set, the host the one that takes it, the backup installed as a
+# deploy does, which requires this checkout's cluster_tools on the host. Asked only once
+# the daemons were down, a host one release behind was refused with its scheduler stopped
+# for nothing.
+- name: Require backup destinations
+  ansible.builtin.assert:
+    that: slurm_backup_destinations | length > 0
+    fail_msg: >-
+      This step cannot be undone except from a backup; set slurm_backup_destinations
+      (roles/slurm_backup) first.
+    quiet: true
+
+# Each cluster's backup runs on its first controller (the registry's first: cluster),
+# the DbdHost's with the accounting database.
+- name: Require the cluster's first controller
+  ansible.builtin.assert:
+    that: is_cluster_primary | bool
+    fail_msg: >-
+      The backup of {{ slurm_cluster_name }} runs on its first controller
+      ({{ slurm_cluster_primary }}), not on {{ inventory_hostname }}.
+    quiet: true
+
+- name: Install the backups
+  ansible.builtin.include_tasks: present.yml

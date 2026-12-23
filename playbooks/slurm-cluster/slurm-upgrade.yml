@@ -105,8 +105,8 @@
 # raise SlurmdTimeout and SlurmctldTimeout for the upgrade, so that nodes are not marked
 # DOWN with their jobs while the daemons are away: not done here, as no node can be
 # marked while slurmctld is stopped, slurmctld's first ping after its start marks none
-# (ping_nodes.c: no dead time yet), and each compute node is drained before its slurmd
-# is touched (below).
+# (ping_nodes.c: no dead time yet), and a compute node's slurmd is down for the install
+# of its packages alone (below).
 # The backup is taken with both daemons stopped (upgrades.html: "It is preferred to
 # create a backup of the database after shutting down the slurmdbd daemon", and the
 # StateSaveLocation after slurmctld is down), so nothing is accounted between the
@@ -133,6 +133,14 @@
         ansible_play_hosts_all | map('extract', hostvars, 'slurm_upgrade_behind') | map('default', true)
         | select | list | length > 0
       block:
+        # Whatever the backup would refuse, it refuses with the daemons still running.
+        - name: Get the backup ready before anything stops
+          ansible.builtin.include_role:
+            name: slurm_backup
+            public: true
+            tasks_from: ready
+          when: is_cluster_primary | bool
+
         - name: Stop every slurmctld for the upgrade
           systemd_unit:
             name: slurmctld

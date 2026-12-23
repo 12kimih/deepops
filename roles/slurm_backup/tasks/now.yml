@@ -1,27 +1,10 @@
 ---
 # A backup now, for a step that cannot be undone otherwise (a Slurm upgrade, a cluster
 # rename): refuses without destinations, installs the backup as a deploy does, and runs
-# it to the end (a oneshot: the start returns when it has finished or failed).
-- name: Require backup destinations
-  ansible.builtin.assert:
-    that: slurm_backup_destinations | length > 0
-    fail_msg: >-
-      This step cannot be undone except from a backup; set slurm_backup_destinations
-      (roles/slurm_backup) first.
-    quiet: true
-
-# Each cluster's backup runs on its first controller (the registry's first: cluster),
-# the DbdHost's with the accounting database.
-- name: Require the cluster's first controller
-  ansible.builtin.assert:
-    that: is_cluster_primary | bool
-    fail_msg: >-
-      The backup of {{ slurm_cluster_name }} runs on its first controller
-      ({{ slurm_cluster_primary }}), not on {{ inventory_hostname }}.
-    quiet: true
-
-- name: Install the backups
-  ansible.builtin.include_tasks: present.yml
+# it to the end (a oneshot: the start returns when it has finished or failed). A step that
+# stops the daemons first runs ready.yml by itself before.
+- name: Get the backup ready
+  ansible.builtin.include_tasks: ready.yml
 
 - name: Back up the controller state, the MUNGE key and the accounting database where it is now
   systemd_unit:

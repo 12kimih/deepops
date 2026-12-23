@@ -153,7 +153,7 @@ class DbdHost(unittest.TestCase):
         self.assertIn("slurm_accounting_database if is_db_host | bool else ''", config["copy"]["content"])
 
     def test_a_backup_now_refuses_another_host(self):
-        task, _ = named("roles/slurm_backup/tasks/now.yml", "Require the cluster's first controller")
+        task, _ = named("roles/slurm_backup/tasks/ready.yml", "Require the cluster's first controller")
         self.assertEqual(task["assert"]["that"], "is_cluster_primary | bool")
 
 
@@ -297,7 +297,7 @@ class UpgradeBackup(unittest.TestCase):
         self.assertTrue(plays[backup]["any_errors_fatal"])
         names = [t.get("name") for t in gate["block"]]
         order = [names.index(n) for n in (
-            "Stop every slurmctld for the upgrade", "Stop slurmdbd for the upgrade",
+            "Get the backup ready before anything stops", "Stop every slurmctld for the upgrade", "Stop slurmdbd for the upgrade",
             "Refuse to back up while a Slurm daemon runs", "Back up the controller now")]  # fmt: skip
         self.assertEqual(order, sorted(order))
         stop = gate["block"][names.index("Stop every slurmctld for the upgrade")]
