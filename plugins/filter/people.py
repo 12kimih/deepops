@@ -49,6 +49,9 @@ A roster file declares the roles a site uses and the people:
             from: 2026-12-15      # the day it starts (its midnight)
             until: 2027-02-13     # the day it ends (its midnight): the limit is back
             reason: paper deadline
+        hosts: [srv5]             # optional: the only hosts (inventory names) they log
+                                  # in to and whose Slurm takes their jobs (a guest, an
+                                  # intern); absent: every host
         status: active            # active (default), left or purged
         ends: 2027-02-28          # optional: the last day of membership (graduation)
         ssh_keys:                 # optional: their OpenSSH public keys, one line each,
@@ -136,6 +139,7 @@ KEYS = {
     "disk_quota_exceptions",
     "ends",
     "ssh_keys",
+    "hosts",
 }
 # One public key as an authorized_keys line takes it, without options: a key type, its
 # base64 body, an optional comment (sshd(8) AUTHORIZED_KEYS FILE FORMAT).
@@ -315,10 +319,19 @@ def people_purged(people):
     return sorted(n for n, p in (people or {}).items() if (p or {}).get("status") == "purged")
 
 
-def people_former(people, today=None):
-    """Sorted logins of the roster who are no longer members: left, or past their end.
-    What holds nothing any more (their Slurm associations go, slurm_accounting revoke)."""
-    return sorted(set(people or {}) - set(_member(people, today)))
+def _uses(person, hosts):
+    """Whether PERSON may use one of HOSTS at least (None: not asked): their `hosts` are
+    the only ones they may use; without the key, every one."""
+    own = (person or {}).get("hosts")
+    return hosts is None or own is None or bool(set(own) & set(hosts))
+
+
+def people_former(people, today=None, hosts=None):
+    """Sorted logins of the roster who are no longer members: left, or past their end; with
+    HOSTS (a Slurm cluster's), those who may use none of them too. What holds nothing
+    any more (their Slurm associations go, slurm_accounting revoke)."""
+    member = {n for n, p in _member(people, today).items() if _uses(p, hosts)}
+    return sorted(set(people or {}) - member)
 
 
 def people_purged_accounts(people):
@@ -496,17 +509,18 @@ def _default_account(roster, person):
     return (person or {}).get("default_account") or (roster or {}).get("member_default_account")
 
 
-def people_accounting(roster, today=None):
+def people_accounting(roster, today=None, hosts=None):
     """{login: {accounts, default_account}} for the members of ROSTER (people_check's
     result) with Slurm accounts: their own and the roster's member_accounts (nobody past
-    their end: no new jobs while they take their files away).
+    their end: no new jobs while they take their files away). With HOSTS, a Slurm
+    cluster's (slurm_cluster_hosts), only those who may use one of them.
 
     This is the `users` part of a slurm_accounting spec.
     """
     out = {}
     for n, p in sorted(_member((roster or {}).get("people"), today).items()):
         accounts = _accounts(roster, p)
-        if accounts:
+        if accounts and _uses(p, hosts):
             u = {"accounts": accounts}
             default = _default_account(roster, p)
             if default and len(accounts) > 1:
@@ -673,6 +687,9 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
             req = requires.get(role)
             if req and req not in held:
                 problems.append(f"{where}.roles: {role} requires {req}")
+        hosts = p.get("hosts")
+        if hosts is not None and not (_strings(hosts) and hosts):
+            problems.append(f"{where}.hosts: a list of inventory hosts, one or more (absent: every host)")
         keys = p.get("ssh_keys")
         if keys is not None and not (
             isinstance(keys, list) and all(isinstance(k, str) and SSH_KEY.match(k.strip()) for k in keys)

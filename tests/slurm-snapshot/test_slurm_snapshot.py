@@ -642,7 +642,9 @@ class Config(unittest.TestCase):
         gpu = next(p for p in g["slurm_partitions"] if p["PartitionName"] == "gpu")
         self.assertEqual(gpu["Nodes"], "node[01-02]")
         self.assertEqual(gpu["AllowQos"], "low,high")
-        self.assertEqual(g["slurm_accounting_users"], "{{ people_roster | people_accounting }}")
+        self.assertEqual(
+            g["slurm_accounting_users"], "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"
+        )
         node = yaml.safe_load((self.out / "host_vars" / "node01.yml").read_text())
         self.assertEqual(node["slurm_node_conf"]["SocketsPerBoard"], 2)
         self.assertNotIn("Sockets", node["slurm_node_conf"])

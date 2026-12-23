@@ -308,6 +308,7 @@ ldap_server_dirsrv_read_attributes:
   - gidNumber
   - homeDirectory
   - loginShell
+  - host
   - shadowExpire
   - shadowLastChange
   - shadowMin

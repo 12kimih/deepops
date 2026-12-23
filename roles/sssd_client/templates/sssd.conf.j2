@@ -10,8 +10,12 @@ auth_provider = ldap
 chpass_provider = ldap
 # Expired accounts (shadowExpire: people who have left) are refused, SSH keys too.
 access_provider = ldap
-ldap_access_order = expire
+ldap_access_order = {{ 'filter, ' if sssd_client_limited else '' }}expire
 ldap_account_expire_policy = shadow
+{% if sssd_client_limited %}
+# People whose roster entry names their hosts log in to those alone.
+ldap_access_filter = (|(!(host=*))(host={{ inventory_hostname }}))
+{% endif %}
 
 ldap_uri = {{ ldap_uri }}
 ldap_search_base = {{ ldap_suffix }}

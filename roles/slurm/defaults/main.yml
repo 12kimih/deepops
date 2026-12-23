@@ -515,10 +515,10 @@ slurm_accounting_removal_limit: 0.25
 # listed per account in the file.
 slurm_accounting_users: {}
 # Logins whose associations go even without prune, those the file does not list: people
-# who left or are past their end (the people_former filter), so their access ends at the
-# next deploy whatever prune says. An association the file does not list of anyone it
+# who left, are past their end or may use none of this cluster's hosts (the people_former
+# filter), so their access ends at the next deploy whatever prune says. An association the file does not list of anyone it
 # lists goes too, as does an account it does not list once nothing is left in it.
-slurm_accounting_revoke: "{{ people | people_former }}"
+slurm_accounting_revoke: "{{ people | people_former(hosts=slurm_cluster_hosts) }}"
 
 # job_submit plugin (empty = none; "lua" deploys job_submit.lua from
 # slurm_job_submit_template and slurm_job_submit_policy).

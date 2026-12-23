@@ -64,6 +64,7 @@
     mode: "{{ _sssd_client_conf_mode }}"
   diff: false
   register: sssd_client_reader
+  tags: [people]
 
 # root's alone (and the group of the user sssd runs as, where it runs as one:
 # vars/main.yml). sssctl reads the candidate (owner and mode set first) with the snippets
@@ -80,6 +81,7 @@
     validate: sssctl config-check -c %s -s /etc/sssd/conf.d
   diff: false
   register: sssd_client_conf
+  tags: [people]  # whether the roster keeps anyone to some hosts
 
 - name: Restart SSSD for a new CA or configuration
   ansible.builtin.debug:
@@ -89,6 +91,7 @@
   when: >-
     sssd_client_conf is changed or sssd_client_reader is changed
     or (internal_ca_trust_result | default({})) is changed
+  tags: [people]
 
 # Only where the distribution confines sssd (vars/main.yml says why). The profile is
 # loaded again at once when AppArmor is on, so the audit lines stop without a reboot;

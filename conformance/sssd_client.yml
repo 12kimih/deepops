@@ -24,6 +24,11 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.4/src/tools/sssctl/sssctl_config.c", title: "SSSD 2.9.4, sssctl config-check (sssctl_config.c)", read: 2026-12-10}
       - {url: "https://raw.githubusercontent.com/SSSD/ding-libs/master/ini/ini_augment.c", title: "ding-libs, the snippet directory merge (ini_augment.c)", read: 2026-12-10}
     requirements:
+      - id: access-filter
+        text: 'ldap_access_filter "specifies an LDAP search filter criteria that must be met for the user to be granted access on this host", with filter in ldap_access_order; applied on the user entry, and offline the last online answer holds.'
+        source: "man:sssd-ldap(5)"
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_access_filter, roles/sssd_client/vars/main.yml#sssd_client_limited]
+        verdict: conforms
       - id: conf-mode
         text: sssd.conf is root:root, mode 0600 (step 2).
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/

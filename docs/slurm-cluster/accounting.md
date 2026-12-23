@@ -2,7 +2,7 @@
 
 QoS, the account tree and every association's limits are declared in one file,
 `slurm_accounting_file` (`config.example/files/slurm/accounting.yml`), and the people
-in them come from the roster (`slurm_accounting_users: "{{ people_roster | people_accounting }}"`,
+in them come from the roster (`slurm_accounting_users: "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"`,
 [accounts.md](../deepops/accounts.md)). `playbooks/slurm-cluster/slurm.yml --tags
 accounting` makes the accounting database match it with `sacctmgr`
 (`roles/slurm/library/slurm_accounting.py`); with `--check --diff` it shows the
@@ -163,7 +163,7 @@ so a person or a team taken out leaves nothing:
   full: an account taken from them (`people.py account <login> --remove A`) ends at the
   deploy, after their default account has moved to one they keep.
 - **The associations of the people who left or are past their end**
-  (`slurm_accounting_revoke`, by default `people | people_former`). Leaving every account
+  (`slurm_accounting_revoke`, by default `people | people_former(hosts=slurm_cluster_hosts)`). Leaving every account
   here, the user goes as a whole on this cluster, and sacctmgr removes the user's record
   too once no cluster holds an association of theirs.
 - **An unlisted account left empty**: no member, and no sub-account that stays. It goes

@@ -20,7 +20,7 @@
            policy=ldap_server_password_policy, checker=ldap_server_password_checker,
            allow_empty=directory_allow_empty,
            host_password=(people_break_glass if break_glass_password | length > 0 else []),
-           server=ldap_server_kind) }}
+           server=ldap_server_kind, hosts=groups | machines('all')) }}
   register: ldap_server_sync
   when: inventory_hostname == ldap_server_writer
   tags: [people]

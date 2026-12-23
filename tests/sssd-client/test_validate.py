@@ -46,6 +46,16 @@ class Validate(unittest.TestCase):
                     (render(write["group"], variables), render(write["mode"], variables)), wanted
                 )
 
+    def test_who_logs_in_to_some_hosts_only_is_asked_for_where_someone_is(self):
+        template = (ROOT / "roles/sssd_client/templates/sssd.conf.j2").read_text()
+        for people, order in (({"erin": {"uid": 1}}, "expire"),
+                              ({"erin": {"uid": 1}, "finn": {"uid": 2, "hosts": ["srv5"]}}, "filter, expire")):  # fmt: skip
+            text = render(template, {**role_variables("sssd_client"), "ansible_managed": "test", "people": people,
+                                     "inventory_hostname": "srv1", "ldap_uri": "ldap://x", "ldap_suffix": "dc=x",
+                                     "ldap_ca_file": "/x", "ansible_facts": {"os_family": "Debian"}})  # fmt: skip
+            self.assertIn(f"ldap_access_order = {order}\n", text)
+            self.assertEqual("ldap_access_filter = (|(!(host=*))(host=srv1))" in text, order != "expire")
+
     def test_sssctl_is_installed_before_the_configuration(self):
         names = [t.get("name") for t in TASKS]
         self.assertLess(names.index("Install SSSD"), names.index("Configure SSSD"))
@@ -56,7 +66,8 @@ class Validate(unittest.TestCase):
     def test_sssctl_takes_what_the_role_renders(self):
         variables = {**role_variables("sssd_client"), "ansible_managed": "test",
                      "ldap_uri": "ldap://ldap.example.internal", "ldap_suffix": "dc=example,dc=internal",
-                     "ldap_ca_file": "/etc/ldap/ca.crt", "ldap_reader_passwords": {"sssd": "secret"}}  # fmt: skip
+                     "ldap_ca_file": "/etc/ldap/ca.crt", "ldap_reader_passwords": {"sssd": "secret"},
+                     "people": {"finn": {"uid": 1, "hosts": ["srv5"]}}, "inventory_hostname": "srv1"}  # fmt: skip
         text = render((ROOT / "roles/sssd_client/templates/sssd.conf.j2").read_text(), variables)
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "sssd.conf")

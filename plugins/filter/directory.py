@@ -284,6 +284,7 @@ def directory_entries(
     host_password=(),
     server="openldap",
     today=None,
+    hosts=None,
 ):
     from ansible.errors import AnsibleFilterError
 
@@ -367,6 +368,16 @@ def directory_entries(
             # gecos is IA5 (ASCII) in RFC 2307; SSSD falls back to cn without it.
             "gecos": [name] if name.isascii() else [],
         }
+        # The hosts they may log in to (the roster's hosts), which each host's SSSD asks for
+        # (roles/sssd_client ldap_access_filter); no attribute: every host. inetOrgPerson has
+        # no host, which extensibleObject, in both servers, allows.
+        own_hosts = p.get("hosts") or []
+        unknown = sorted(set(own_hosts) - set(own_hosts if hosts is None else hosts))
+        if unknown:
+            problems.append(f"{login}: hosts names {', '.join(unknown)}, no host of the inventory")
+        attrs["host"] = sorted(own_hosts)
+        if own_hosts:
+            attrs["objectClass"].append("extensibleObject")
         dn = _dn(f"uid={login}", "ou=people", suffix)
         if dirsrv:
             attrs["pwdPolicySubentry"] = [ldap_policy_dn("people", suffix)]

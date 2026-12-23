@@ -7,6 +7,9 @@ sssd_client_responders: [nss, pam]
 sssd_client_responder_sockets:
   nss: [sssd-nss.socket]
   pam: [sssd-pam.socket, sssd-pam-priv.socket]
+# Whether anyone in the roster may log in to some hosts only (their `hosts`,
+# plugins/filter/people.py): each host then asks the directory for it.
+sssd_client_limited: "{{ people.values() | select('mapping') | selectattr('hosts', 'defined') | list | length > 0 }}"
 # sssd.conf's group and mode. sssd reads it as the user its unit runs it as: root, or on
 # Rocky Linux 10 the package's own sssd (sssd.service User=sssd), whose start makes
 # /etc/sssd root:sssd and group-readable again (ExecStartPre chown -R root:sssd, chmod

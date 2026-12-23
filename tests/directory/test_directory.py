@@ -63,6 +63,15 @@ class Tree(unittest.TestCase):
         self.assertEqual((alice["shadowExpire"], alice["loginShell"]), (["20849"], ["/bin/bash"]))
         self.assertEqual(bob["shadowExpire"], [], "no end clears an earlier expiry")
 
+    def test_a_person_of_some_hosts_carries_them(self):
+        roster = {"dan": {"uid": 1004}, "eve": {"uid": 1005, "hosts": ["srv5"]}}
+        got = directory.directory_entries(roster, SUFFIX, hosts=["srv1", "srv5"])
+        dan, eve = (entry(got, f"uid={u},ou=people,{SUFFIX}")["attributes"] for u in ("dan", "eve"))
+        self.assertEqual((dan["host"], "extensibleObject" in dan["objectClass"]), ([], False))
+        self.assertEqual((eve["host"], "extensibleObject" in eve["objectClass"]), (["srv5"], True))
+        with self.assertRaisesRegex(Exception, "eve: hosts names srv5"):
+            directory.directory_entries(roster, SUFFIX, hosts=["srv1"])
+
     def test_a_mirrored_password_is_left_to_the_mirror(self):
         """cluster_tools.shadow_mirror alone writes it: the tree neither sets nor clears it, and
         no deploy asks an administrator to give one the source's passwd gives."""

@@ -404,6 +404,18 @@ and `ldap_server_password_policy` mean the same, with these differences:
   set back (the top entry, someone under `ou=people`, the suffix in the configuration)
   but loads it nowhere: 389 imports only into an instance.
 
+### People who log in to some hosts only
+
+A person's `hosts` in the roster (`hosts: [srv5]`, inventory names) are the only hosts they
+log in to, by password or SSH key: a guest or an intern among hosts that share one roster.
+The directory carries them in the person's `host` attribute, and each host's SSSD refuses
+whoever has the attribute without that host in it (`ldap_access_filter`). The account and its
+UID stay the same on every host, so files keep their owner. On the Slurm clusters of the other
+hosts they hold no association (`people_accounting` and `people_former` with the cluster's
+hosts), so `sbatch -M` does not lead there either. A local copy of the account answers before
+the directory and knows nothing of this: retire it first
+([Moving to LDAP](#moving-to-ldap)).
+
 ### The clients on Rocky Linux
 
 authselect writes the PAM stacks and `nsswitch.conf` there, from the profile a host

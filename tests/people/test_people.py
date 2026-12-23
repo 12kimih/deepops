@@ -153,6 +153,15 @@ class Derive(unittest.TestCase):
         self.assertNotIn("carol", people.people_with_role(p, "admin"))
         self.assertNotIn("carol", people.people_accounting({"people": p}))
 
+    def test_a_person_of_some_hosts_works_on_them_alone(self):
+        roster = {"member_accounts": {"lab": {}},
+                  "people": {"erin": {"uid": 1010}, "finn": {"uid": 1011, "hosts": ["srv5"]}}}  # fmt: skip
+        for hosts, users in ((["srv1"], ["erin"]), (["srv5"], ["erin", "finn"]), (None, ["erin", "finn"])):
+            with self.subTest(hosts=hosts):
+                self.assertEqual(sorted(people.people_accounting(roster, hosts=hosts)), users)
+                former = people.people_former(roster["people"], hosts=hosts)
+                self.assertEqual(former, sorted({"erin", "finn"} - set(users)))
+
     def test_member_accounts_are_every_members_under_their_own(self):
         roster = {
             "member_accounts": {"cpu": {}, "gpu": {"qos": ["low"]}},

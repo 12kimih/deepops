@@ -1518,7 +1518,7 @@ def config(snapshot, passwd_text, out, homes_exist=None, group_text=None):
         group_text += (
             "# The accounting drafted beside this file, members from the roster.\n"
             'slurm_accounting_file: "{{ inventory_dir }}/files/slurm/accounting.yml"\n'
-            'slurm_accounting_users: "{{ people_roster | people_accounting }}"\n'
+            'slurm_accounting_users: "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"\n'
         )
         write(
             "group_vars/slurm-cluster.yml",
