@@ -7,7 +7,7 @@
   vars:
     ai_agent_rules_url: "file://{{ playbook_dir }}/rules.md"
     ai_agent_rules_sha256: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/rules.md', rstrip=false) | hash('sha256') }}"
-    ai_agent_rules_watch_host: ""
+    ai_agent_rules_watch_hosts: []
   tasks:
     - name: "Include ai_agent_rules"
       ansible.builtin.include_role:

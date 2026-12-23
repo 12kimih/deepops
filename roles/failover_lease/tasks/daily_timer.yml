@@ -1,0 +1,33 @@
+---
+# A daily timer one host of the cluster runs, on failover_timer_hosts (those that take it
+# over from one another, in order): where there are several it is part of the one-host
+# services' target, on every one of them and running where the target is; a single host
+# has no lease, and its timer starts with every timer. The unit's file is the caller's
+# (failover_timer_target is what it is WantedBy and PartOf).
+#
+# Input: failover_timer (the unit's name) and failover_timer_hosts. Sets failover_timer_here:
+# whether this host is the one it runs on now.
+- name: Read whether the one-host services run here
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ failover_target }}"]
+  register: failover_timer_primary
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: failover_timer_hosts | length > 1
+
+- name: Work out whether the timer runs here
+  ansible.builtin.set_fact:
+    failover_timer_here: "{{ failover_timer_hosts | length <= 1 or failover_timer_primary.stdout | default('') == 'active' }}"
+
+- name: Take the timer out of the target it no longer starts with
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ 'timers.target' if failover_timer_hosts | length > 1 else failover_target }}.wants/{{ failover_timer }}"
+    state: absent
+
+- name: Enable the timer, and run it where the one-host services run
+  systemd_unit:
+    name: "{{ failover_timer }}"
+    enabled: true
+    state: "{{ 'started' if failover_timer_here | bool else 'stopped' }}"
+    daemon_reload: true

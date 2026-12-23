@@ -1,8 +1,9 @@
 ---
 # Keep a Slack app as the manifest the deploy writes for it, through the site's manager
-# app (slack_manager_token): the app is declared on the host that keeps the cluster's apps
-# (slack_apps_host, roles/slack_apps), whose program (cluster_tools.slack_apps) reads
-# Slack's copy, replaces it where it differs and says what changed, now and daily after,
+# app (slack_manager_token): the app is declared on every host that may keep the cluster's
+# apps (slack_apps_hosts, roles/slack_apps); the first one's program
+# (cluster_tools.slack_apps) reads Slack's copy, replaces it where it differs and says what
+# changed now, and the one that runs the one-host services daily after,
 # so an app cannot lag behind the code that answers it (a renamed command went unanswered
 # for two days, 2026-12-15), nor stay as someone edited it in Slack. Without the token
 # nothing runs: the manifest is imported by hand.
@@ -13,10 +14,14 @@
 # slack_app_manifest_from_bot to find it from the bot token, and slack_app_manifest_keep
 # (false: the app is kept no more, its file goes).
 - name: Keep a Slack app as its manifest, {{ slack_app_manifest_label }}
-  when: slack_manager_token | length > 0 and slack_apps_host | length > 0
+  when: slack_manager_token | length > 0 and slack_apps_hosts | length > 0
   run_once: true
-  delegate_to: "{{ slack_apps_host or omit }}"  # resolved before the when (no host: skipped)
+  delegate_to: "{{ _slack_apps_reached | first | default(omit) }}"  # resolved before the when (no host: skipped)
   vars:
+    # Those of the hosts this run reaches, in failover order; the first of them all where it
+    # reaches none (a run limited to another host). One that is off is declared to by the
+    # deploy that brings it level.
+    _slack_apps_reached: "{{ slack_apps_hosts | select('in', ansible_play_hosts) | list or slack_apps_hosts[:1] }}"
     _slack_app_file: "{{ slack_apps_dir }}/apps/{{ slack_app_manifest_name }}.json"
     _slack_app_declared:
       label: "{{ slack_app_manifest_label }}"
@@ -41,11 +46,13 @@
       ansible.builtin.assert:
         that: _slack_app_program.stat.exists or ansible_check_mode
         fail_msg: >-
-          {{ slack_apps_host }} keeps the cluster's Slack apps but has no {{ slack_apps_command }}:
+          {{ _slack_apps_reached | first }} keeps the cluster's Slack apps but has no {{ slack_apps_command }}:
           run playbooks/generic/slack-apps.yml first.
         quiet: true
 
-    - name: Declare the app to the host that keeps it
+    - name: Declare the app to every host that may keep it
+      delegate_to: "{{ item }}"
+      loop: "{{ _slack_apps_reached }}"
       ansible.builtin.copy:
         dest: "{{ _slack_app_file }}"
         owner: root
@@ -54,7 +61,9 @@
         content: "{{ _slack_app_declared | to_nice_json }}\n"
       when: _slack_app_program.stat.exists and slack_app_manifest_keep | bool
 
-    - name: Remove the app the host keeps no more
+    - name: Remove the app the hosts keep no more
+      delegate_to: "{{ item }}"
+      loop: "{{ _slack_apps_reached }}"
       ansible.builtin.file:
         path: "{{ _slack_app_file }}"
         state: absent
@@ -80,6 +89,6 @@
     - name: Say the app is not kept before the program is installed
       ansible.builtin.debug:
         msg: >-
-          {{ slack_apps_host }} has no {{ slack_apps_command }} yet: the {{ slack_app_manifest_label }} app is
+          {{ _slack_apps_reached | first }} has no {{ slack_apps_command }} yet: the {{ slack_app_manifest_label }} app is
           kept once playbooks/generic/slack-apps.yml has run.
       when: not _slack_app_program.stat.exists and slack_app_manifest_keep | bool

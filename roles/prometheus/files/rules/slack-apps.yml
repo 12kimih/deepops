@@ -8,7 +8,11 @@ groups:
   - name: slack-apps
     rules:
       - alert: SlackAppNotKept
-        expr: slack_app_kept == 0
+        # Not of a host that does not run the one-host services: its last run is another's by now
+        # (roles/failover_lease, deepops_failover_primary 0).
+        expr: |
+          slack_app_kept == 0
+          unless on (host) deepops_failover_primary == 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -23,7 +27,11 @@ groups:
           # evidence: rows('Problem', 'slack_app_problem{host=%q, app=%q}', '{problem}', by=('host', 'app'))
           evidence: "Problem: {{ with printf `slack_app_problem{host=%q, app=%q}` $labels.host $labels.app | query }}{{ range $i, $s := sortByLabel \"problem\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.problem }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SlackAppsUnchecked
-        expr: time() - slack_apps_last_success_timestamp_seconds > 2 * 86400
+        # Not of a host that does not run the one-host services: its last run is another's by now
+        # (roles/failover_lease, deepops_failover_primary 0).
+        expr: |
+          time() - slack_apps_last_success_timestamp_seconds > 2 * 86400
+          unless on (host) deepops_failover_primary == 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:

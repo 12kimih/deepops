@@ -16,4 +16,4 @@
   ansible.builtin.include_role:
     name: pin_watch
     tasks_from: refresh
-  when: inventory_hostname == ai_agent_rules_watch_host
+  when: inventory_hostname in ai_agent_rules_watch_hosts

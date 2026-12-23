@@ -2,6 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: slack_apps}
+  - role: deploy_defaults  # failover_target
   - role: cluster_tools_lib
   - role: prometheus_paths  # node_exporter_prom_dir, node_exporter_prom_keep_dir
   - role: slack_defaults  # slack_manager_token, slack_bot_token, slack_apps_*

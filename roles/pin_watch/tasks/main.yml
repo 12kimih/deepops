@@ -28,14 +28,14 @@
     group: root
     mode: "0644"
   loop: [pin-watch.service, pin-watch.timer]
-  register: pin_watch_units
 
-- name: Enable the pinned download watch's timer
-  systemd_unit:
-    name: pin-watch.timer
-    enabled: true
-    state: started
-    daemon_reload: "{{ pin_watch_units is changed }}"
+- name: Run the pinned download watch on one host of the cluster at a time
+  ansible.builtin.include_role:
+    name: failover_lease
+    tasks_from: daily_timer
+  vars:
+    failover_timer: pin-watch.timer
+    failover_timer_hosts: "{{ pin_watch_hosts }}"
 
 # The textfile directory is a tmpfs: the last run's metrics come back at boot.
 - name: Restore the pinned download metrics at every boot
@@ -81,3 +81,4 @@
 # Right away, so a new pin is compared without waiting a day.
 - name: Compare the pinned downloads now
   ansible.builtin.include_tasks: refresh.yml
+  when: failover_timer_here | bool

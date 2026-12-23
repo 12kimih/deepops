@@ -1,10 +1,15 @@
 {{ ansible_managed | comment }}
 [Unit]
 Description=The cluster's Slack apps, kept as their manifests ({{ slack_apps_schedule }})
+{% if slack_apps_hosts | length > 1 %}
+# One of the cluster's one-host services: it runs where their target does, on one host at
+# a time (roles/failover_lease).
+PartOf={{ failover_target }}
+{% endif %}
 
 [Timer]
 OnCalendar={{ slack_apps_schedule }}
 Persistent=true
 
 [Install]
-WantedBy=timers.target
+WantedBy={{ failover_target if slack_apps_hosts | length > 1 else 'timers.target' }}

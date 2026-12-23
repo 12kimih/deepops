@@ -15,7 +15,11 @@
 # The declaration is a file, pin_watch_dir/<name>.json, which the declaring component
 # lists in its record (file:{{ pin_watch_dir }}/<name>.json), so it goes with the
 # component; tasks_from: refresh then publishes without it. The collector, its units and
-# its kept textfile are shared and stay. Declare it on one host: each would fetch the URL.
+# its kept textfile are shared and stay. Declare it on each of pin_watch_hosts: the one that
+# runs the cluster's one-host services fetches the URL.
 pin_watch_name: ""
 pin_watch_url: ""
 pin_watch_sha256: ""
+# The hosts that take the watch over from one another, in failover order: the controllers,
+# without one the cluster's first host.
+pin_watch_hosts: "{{ groups | failover_hosts('slurm-master', 'all') }}"

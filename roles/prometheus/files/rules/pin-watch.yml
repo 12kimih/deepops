@@ -7,7 +7,11 @@ groups:
   - name: pin-watch
     rules:
       - alert: PinnedDownloadMoved
-        expr: pinned_download_published_matches == 0
+        # Not of a host that does not run the one-host services: its last run is another's by now
+        # (roles/failover_lease, deepops_failover_primary 0).
+        expr: |
+          pinned_download_published_matches == 0
+          unless on (host) deepops_failover_primary == 0
         for: 1h
         keep_firing_for: 15m
         labels: {severity: info}
@@ -20,7 +24,11 @@ groups:
           # evidence: rows('Digests', 'pinned_download_info{name=%q}', 'pinned {pinned}, published {published}', by='name')
           evidence: "Digests: {{ with printf `pinned_download_info{name=%q}` $labels.name | query }}{{ range $i, $s := sortByLabel \"pinned\" (sortByLabel \"published\" .) }}{{ if $i }}, {{ end }}pinned {{ $s.Labels.pinned }}, published {{ $s.Labels.published }}{{ end }}{{ else }}no data{{ end }}."
       - alert: PinnedDownloadUnreadable
-        expr: pinned_download_readable == 0
+        # Not of a host that does not run the one-host services: its last run is another's by now
+        # (roles/failover_lease, deepops_failover_primary 0).
+        expr: |
+          pinned_download_readable == 0
+          unless on (host) deepops_failover_primary == 0
         for: 1d
         keep_firing_for: 15m
         labels: {severity: warning}

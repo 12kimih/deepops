@@ -1,5 +1,6 @@
 ---
 dependencies:
+  - role: deploy_defaults  # failover_target
   - role: cluster_tools_lib  # cluster_tools.pin_watch
   - role: prometheus_paths  # pin_watch_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
 
