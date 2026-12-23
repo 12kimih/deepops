@@ -28,7 +28,6 @@ from . import cards, dates
 from .config import ConfigError
 from .prometheus import Prometheus
 from .render import size
-from .slack import table
 
 Source = namedtuple("Source", "name url token match qos mounts")
 SOURCE_KEYS = {"name": str, "url": str, "token": str, "match": str, "qos": dict, "mounts": list}
@@ -211,7 +210,7 @@ def kind_facts(disks):
     return facts
 
 
-DISK_HEADER = ("서버", "마운트", "종류", "사용량", "크기", "사용률")
+DISK_COLUMNS = ("server", "mount", "kind", "used", "size", "share")
 # The thread's table of every server's every mount.
 MOUNTS_TITLE = cards.TITLES["per_mount"]
 
@@ -235,10 +234,10 @@ def source_parts(disks, people):
             [cell for t in tops for cell in ((t[i][0], size(t[i][1])) if i < len(t) else ("", ""))]
             for i in range(rows)
         ]
-        header = [cell for m in mounts for cell in (m, "사용량")]
+        columns = [key for m in mounts for key in (cards.Name(m), "used")]
         pieces = ["\n".join(lines)] if lines else []
         if body:
-            pieces.append(cards.sub(cards.TOP_TITLE, table(header, body)))
+            pieces.append(cards.sub(cards.TOP_TITLE, cards.grid(columns, body)))
         if pieces:
             out += cards.part(name, *pieces)
     return out
@@ -263,5 +262,9 @@ def disk_message(now, disks, people=None, note=""):
         (d["source"], d["mount"], d["kind"], size(d["used"]), size(d["size"]), share(d["used"], d["size"]))
         for d in disks  # collect_disks' order: the sources', each one's mounts by name
     ]
-    thread = [(f"{MOUNTS_TITLE} {stamp}", cards.part(MOUNTS_TITLE, table(DISK_HEADER, body)))] if body else []
+    thread = (
+        [(f"{MOUNTS_TITLE} {stamp}", cards.part(MOUNTS_TITLE, cards.grid(DISK_COLUMNS, body)))]
+        if body
+        else []
+    )
     return (text, blocks), thread

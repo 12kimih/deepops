@@ -84,6 +84,25 @@ def gpu_limits(qos):
     return {_gpu_type(k): v for k, v in total.items() if _gpu_type(k)}
 
 
+def classes(qos_data):
+    """{QoS: {"priority", "high", "limits", "team"}} from sacctmgr's JSON, or {} without
+    it. A QoS is high when its priority is above the lowest any QoS has (the tier that may
+    preempt); its limits are its GrpTRES GPU quotas (gpu_limits:
+    {gpu column: n}); a team's QoS is a high one with such a quota, the
+    share of the GPUs one team holds. The one reading of high and low, for sq's columns
+    and the GPU status messages'."""
+    if not qos_data:
+        return {}
+    rows = {}
+    for q in qos_data.get("qos") or []:
+        rows[q["name"]] = {"priority": slurm.num(q.get("priority")) or 0, "limits": gpu_limits(q)}
+    floor = min((r["priority"] for r in rows.values()), default=0)
+    for r in rows.values():
+        r["high"] = r["priority"] > floor
+        r["team"] = r["high"] and bool(r["limits"])
+    return rows
+
+
 def gpu_used(jobs_data):
     """{(QoS, gpu column): GPUs its jobs hold now}: the one count of a quota's live use,
     for this command and sq's TEAMS."""

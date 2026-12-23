@@ -59,6 +59,13 @@ def node(name, gres, state=("IDLE",), reason="", user="", changed=0):
     }
 
 
+def setUpModule():
+    """No QoS read from the host's Slurm: each stands under its own name."""
+    patch = mock.patch.object(report, "qos_tiers", return_value={})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 class ParseTests(unittest.TestCase):
     def test_typed_typeless_array_and_multinode_jobs(self):
         data = {
@@ -338,24 +345,24 @@ class RenderTests(unittest.TestCase):
     def test_every_status_message_shows_gpu_hours_alike(self):
         """The day message, the day's summary and the week each show the
         GPU-hours their window held by person (collect_hours: today so far, the day, the
-        week), the same part, the same row ("260시간 (유휴 12%)"), the first cards.TOP;
+        week), the same part, the same table, the first cards.TOP;
         never GPUs held now, nor a list of idle hours alone."""
         from cluster_tools import cards
 
         rows = [
-            {"user": f"u{i}", "held": float(h), "idle": h / 4}
+            {"user": f"u{i}", "gpu_type": "t1", "qos": "low", "held": float(h), "idle": h / 4}
             for i, h in enumerate((300, 9.5, 120, 0.02, 40, 70, 12, 11, 10.5, 10.2, 10.1, 9, 8))
         ]
         part = rich.read(report.hours_part(rows))
-        self.assertEqual(part.splitlines(), [cards.TOP_TITLE, "- u0: GPU 300시간 (유휴 25%)", "- u2: GPU 120시간 (유휴 25%)",
-                                             "- u5: GPU 70시간 (유휴 25%)", "- u4: GPU 40시간 (유휴 25%)",
-                                             "- u6: GPU 12시간 (유휴 25%)", "- u7: GPU 11시간 (유휴 25%)",
-                                             *(f"- u{i}: GPU 10시간 (유휴 25%)" for i in (8, 9, 10)),
-                                             "- u1: GPU 9.5시간 (유휴 25%)"], "u11 and u12 are past it")  # fmt: skip
-        self.assertEqual(len(part.splitlines()) - 1, cards.TOP)
-        self.assertEqual(
-            rich.read(report.hours_part([rows[1]])).splitlines()[1], "- u1: GPU 9.5시간 (유휴 25%)"
-        )
+        lines = part.strip("`\n").splitlines()
+        self.assertEqual(lines[0], cards.TOP_TITLE)
+        said = [line.split() for line in lines[2:]]
+        self.assertEqual(said[0], ["User", "Total", "GPU", "low", "Idle"])
+        self.assertEqual([r[:2] for r in said[1:]], [["u0", "300h"], ["u2", "120h"], ["u5", "70h"], ["u4", "40h"],
+                                                    ["u6", "12h"], ["u7", "11h"], ["u8", "10h"], ["u9", "10h"],
+                                                    ["u10", "10h"], ["u1", "9.5h"]], "u11 and u12 are past it")  # fmt: skip
+        self.assertEqual({r[-1] for r in said[1:]}, {"25%"})
+        self.assertEqual(len(said) - 1, cards.TOP)
         self.assertIn("GPU 잡 없음", rich.read(report.hours_part([rows[3]])), "0.0 hours is no row")
 
         def job(jid, user, gpus):
@@ -553,8 +560,8 @@ class RenderTests(unittest.TestCase):
         self.assertLess(text.index(report.cards.TOP_TITLE), text.index(report.KINDS_TITLE))
         table = text[text.index(report.KINDS_TITLE) :].splitlines()
         self.assertEqual([line.split() for line in table[3:6]],
-                         [["t1", "high", "60시간", "0%"], ["t1", "low", "30시간", "10%"],
-                          ["t2", "high", "9.5시간", "100%"]])  # fmt: skip
+                         [["t1", "high", "60h", "0%", "b", "60h"], ["t1", "low", "30h", "10%", "a", "30h"],
+                          ["t2", "high", "9.5h", "100%", "b", "9.5h"]])  # fmt: skip
         self.assertEqual(report.kinds_part([]), [])
         week = rich.read(report.render_week(rows, 5)[1])
         self.assertIn(report.KINDS_TITLE, week)
@@ -575,8 +582,8 @@ class RenderTests(unittest.TestCase):
         rows = rich.read(
             report.pending_section({"alice": {"jobs": 6, "gpus": 6, "reasons": reasons, "wait": 60}})
         )
-        for reason in ("우선순위", "자원 부족", "QoS 사용자별 GPU 한도 도달"):
-            self.assertIn(reason, rows, "each reason, in Korean (vocab.PENDING_REASON_KO)")
+        for reason in ("Priority (3)", "Resources (2)", "QOSMaxGRESPerUser (1)"):
+            self.assertIn(reason, rows, "each reason, as Slurm says it")
 
     def test_an_idle_job_leaves_everyone_in_the_per_person_table(self):
         """The per-person table lists every running GPU job, not the idle section's last
@@ -1092,7 +1099,8 @@ class WeeklyTests(unittest.TestCase):
         self.assertIn("*GPU 유휴 시간*\n130시간 (52%)", body)
         top = body[body.index(cards.TOP_TITLE) :]
         self.assertEqual(
-            top.splitlines()[1:3], ["- bob: GPU 120시간 (유휴 75%)", "- alice: GPU 100시간 (유휴 40%)"]
+            [line.split() for line in top.splitlines()[3:5]],
+            [["bob", "120h", "-", "120h", "75%"], ["alice", "100h", "-", "100h", "40%"]],
         )
         self.assertNotIn("GPU시간", body + text, "one unit, hours, under a label that names GPUs")
         self.assertNotIn("유휴 시간 상위", body)
@@ -1159,8 +1167,8 @@ class OutsideSlurm(unittest.TestCase):
         self.assertIn("outside_slurm GPU 시간 30시간 (20%)", text)
         self.assertIn("GPU 잡 사용자", shown)
         self.assertIn("1명", shown, "the jobs' people alone")
-        self.assertIn("- b: GPU 30시간 (유휴 20%)", shown, "the top list counts both")
-        self.assertIn("a40       outside_slurm  30시간", shown)
+        self.assertRegex(shown, r"\nb +30h .* 30h +20%\n", "the top list counts both")
+        self.assertIn("a40  outside_slurm    30h", shown)
         text, _ = report.render_period("weekly", self.ROWS[:1], 5, "2026-12-10 - 2026-12-17")
         self.assertNotIn("Slurm 잡 밖", text, "said only where there is any")
 

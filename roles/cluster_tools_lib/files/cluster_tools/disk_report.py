@@ -11,7 +11,7 @@
 For each of the people's filesystems (shown(): those whose users' space has a level,
 roles/disk_quota; a filesystem only counted, such as a login node's own disk, is the
 operators', watched by the alerts), the disk: how full, how much is
-free and how that changed in a day, its largest users (cards.ranked) and everyone past
+free and how that changed in a day, its largest users (top_group) and everyone past
 a level; in the thread its users among PEOPLE (the roster's active logins), every one,
 largest first, with their day's growth and their levels, and everyone else (root, the
 services, people who left) in a table of their own; the projects (directory trees with
@@ -38,7 +38,7 @@ from .i18n import tr
 from . import cards, dates, rules
 from .render import count, files, size
 from .site import host_key
-from .slack import bar, escape, pages, table
+from .slack import bar, escape, pages
 
 DAY = 86400
 # The card's and the thread's titles, nouns (the glossary's title forms).
@@ -47,7 +47,7 @@ PAST_TITLE = cards.TITLES["past_users"]
 PROJECTS_TITLE = cards.TITLES["past_projects"]
 CLEANUP_TITLE = cards.TITLES["cleanup"]
 # Its table's header (cluster_bot.restyle carries an earlier one to it).
-CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
+CLEANUP_COLUMNS = ("folder", "owner", "size", "unused")
 OTHERS_TITLE = cards.TITLES["other_accounts"]
 # The thread's table of each place's people (cluster_bot.restyle reads it back).
 PEOPLE_TITLE = cards.TITLES["per_user"]
@@ -388,9 +388,9 @@ def named(data, key):
 
 
 def change(now, before):
-    """A day's change of a usage: +3.2G, -512M, 0, or 새로 (not counted a day ago)."""
+    """A day's change of a usage: +3.2G, -512M, 0, or new (not counted a day ago)."""
     if before is None:
-        return "신규"
+        return "new"
     d = now - before
     return "0" if abs(d) < 1024**2 else ("+" if d > 0 else "") + size(d)
 
@@ -469,8 +469,8 @@ def top_group(rows):
     """A place's largest users on the card, the group cards.sub writes: ROWS [(user, its
     size as shown)], largest first; "" for none. cluster_bot.restyle writes it into an
     earlier card from the thread's table of the same people."""
-    top = cards.ranked(rows)
-    return cards.sub(cards.TOP_TITLE, top) if top else ""
+    first = list(rows)[: cards.top()]
+    return cards.sub(cards.TOP_TITLE, cards.grid(("user", "used"), first)) if first else ""
 
 
 def users_of(data, key, people=()):
@@ -486,7 +486,7 @@ def users_of(data, key, people=()):
 
 def render(data, *, people=(), stale_days=0):
     """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
-    part per filesystem: its gauge, its largest users (cards.ranked, among PEOPLE) and
+    part per filesystem: its gauge, its largest users (top_group, among PEOPLE) and
     everyone past a level there, each a bullet named as text: the status channel is a
     public record and never mentions anyone (decision 12, 2026-11-28; the people at a hard
     limit are told by DM, and the DM alone says what it means for their jobs). Then the projects past a level. The thread holds each
@@ -532,13 +532,13 @@ def render(data, *, people=(), stale_days=0):
             ]
             detail += cards.part(
                 cards.titled("per_user", named(data, key)),
-                table(("사용자", "사용량", "하루", "경고", "한도"), body),
+                cards.grid(("user", "used", "day", "warn", "limit"), body),
             )
         if others:
             body = [(u, size(e["used"]), change(e["used"], e["before"])) for u, e in others]
             total = size(sum(e["used"] for _, e in others))
             detail += cards.part(
-                cards.titled("other_accounts", named(data, key)), table(("계정", "사용량", "하루"), body)
+                cards.titled("other_accounts", named(data, key)), cards.grid(("account", "used", "day"), body)
             )
             detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 종료된 계정. 합계 {total}"))
     if data["projects"]:
@@ -554,12 +554,13 @@ def render(data, *, people=(), stale_days=0):
             for (h, f, p), e in sorted(data["projects"].items(), key=lambda r: place_key(r[0]))
         ]
         detail += cards.part(
-            cards.TITLES["per_project"], table(("프로젝트", "위치", "사용량", "하루", "경고", "한도"), body)
+            cards.TITLES["per_project"],
+            cards.grid(("project", "place", "used", "day", "warn", "limit"), body),
         )
         detail.append(cards.note("프로젝트: 한도를 공유하는 디렉터리"))
     for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
-        body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}일") for c in rows_]
-        detail += cards.part(cards.titled("cleanup", named(data, key)), table(CLEANUP_HEADER, body))
+        body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}d") for c in rows_]
+        detail += cards.part(cards.titled("cleanup", named(data, key)), cards.grid(CLEANUP_COLUMNS, body))
         detail.append(cards.note(f"미사용 기간 {stale_days}일 초과 폴더, 크고 오래된 순"))
     thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread

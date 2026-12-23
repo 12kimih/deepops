@@ -887,14 +887,20 @@ def bar(pct, width=BAR_WIDTH):
     return "█" * filled + "░" * (width - filled) + f" {pct:3.0f}%"
 
 
-def table(header, rows):
+def table(header, rows, right=()):
     """A fixed-width table in a code block; Slack renders it monospaced. Cells may hold
     what users named (folders, jobs): each is escaped after padding, so the columns line
-    up as Slack shows them; a wide character (Korean) takes two columns (render.width)."""
+    up as Slack shows them; a wide character (Korean) takes two columns (render.width).
+    RIGHT: the positions of the columns that hold figures, set against their right edge,
+    so their digits stand under each other."""
     widths = [max(width(str(c)) for c in col) for col in zip(header, *rows)]
 
+    def cell(at, c):
+        pad = " " * (widths[at] - width(str(c)))
+        return escape(pad + str(c) if at in right else str(c) + pad)
+
     def fmt(r):
-        return "  ".join(escape(str(c) + " " * (w - width(str(c)))) for c, w in zip(r, widths)).rstrip()
+        return "  ".join(cell(at, c) for at, c in enumerate(r)).rstrip()
 
     return "```\n" + "\n".join([fmt(header)] + [fmt(r) for r in rows]) + "\n```"
 

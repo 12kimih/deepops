@@ -24,6 +24,16 @@ def series(value, **labels):
     return {"metric": labels, "value": [0, str(value)]}
 
 
+QOS_TIERS = report.qos_tiers  # the real one, which setUpModule replaces
+
+
+def setUpModule():
+    """No QoS read from the host's Slurm: each stands under its own name."""
+    patch = mock.patch.object(report, "qos_tiers", return_value={})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 class Prom:
     """A source's Prometheus: ANSWERS {a piece of the query: result}, the first that is in it."""
 
@@ -184,25 +194,51 @@ class MainMounts(unittest.TestCase):
             site_usage.load([{"name": "a", "url": "u", "mounts": ["ssd"]}], "c.json")
 
 
-class TopDetail(unittest.TestCase):
+class TopPeople(unittest.TestCase):
     ROWS = [
         {"user": "ann", "gpu_type": "a40", "qos": "low", "held": 30.0, "idle": 3.0},
-        {"user": "ann", "gpu_type": "a10", "qos": "high", "held": 70.0, "idle": 0.0},
+        {"user": "ann", "gpu_type": "a10", "qos": "high", "held": 60.0, "idle": 0.0},
+        {"user": "ann", "gpu_type": "a10", "qos": "outside_slurm", "held": 10.0, "idle": 7.0},
         {"user": "ann", "gpu_type": "a10", "qos": "low", "held": 0.01, "idle": 0.0},
         {"user": "bob", "gpu_type": "a40", "qos": "low", "held": 5.0, "idle": 5.0},
     ]
 
-    def said(self, on):
-        with mock.patch.object(report.cards.site, "info", lambda: {"status_top_detail": on}):
-            return rich.read(report.hours_part(self.ROWS))
+    def test_a_row_for_each_gpu_type_and_a_column_for_each_qos(self):
+        """The type and the QoS were one phrase ("rtx outside_slurm: 130시간"), hard to tell
+        apart: each has its own column, a person's total on their first row alone."""
+        text = rich.read(report.hours_part(self.ROWS))
+        self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
+            "User  Total  GPU  high   low  outside_slurm  Idle",
+            "ann    100h  a10   60h     -            10h   10%",
+            "             a40     -   30h              -   10%",
+            "bob    5.0h  a40     -  5.0h              -  100%",
+        ])  # fmt: skip
 
-    def test_each_persons_hours_by_type_and_qos_under_their_total(self):
-        lines = [line.strip(" -•◦") for line in self.said(True).splitlines() if line.strip()]
-        self.assertEqual(lines[1:], ["ann: GPU 100시간 (유휴 3%)", "a10 high: 70시간 (유휴 0%)", "a40 low: 30시간 (유휴 10%)",
-                                     "bob: GPU 5.0시간 (유휴 100%)", "a40 low: 5.0시간 (유휴 100%)"])  # fmt: skip
+    def test_the_teams_high_qos_are_one_column(self):
+        """A column a team's QoS stood empty for everyone else: sq's high and low."""
+        rows = [{"user": u, "gpu_type": "a40", "qos": q, "held": h, "idle": 0.0}
+                for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0))]  # fmt: skip
+        slurm = {
+            "qos": [
+                {"name": n, "priority": {"set": True, "number": p}}
+                for n, p in (("high_a", 10), ("high_b", 10), ("low", 1))
+            ]
+        }
+        with mock.patch.object(report.slurm, "load", return_value=slurm):
+            tiers = QOS_TIERS.__wrapped__()
+        with mock.patch.object(report, "qos_tiers", return_value=tiers):
+            text = rich.read(report.hours_part(rows))
+        self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
+            "User  Total  GPU  gone  high  low  Idle",
+            "ann     50h  a40     -   30h  20h    0%",
+            "bob     21h  a40   10h   11h    -    0%",
+        ])  # fmt: skip
 
-    def test_only_where_the_site_says_so(self):
-        self.assertNotIn("a10", self.said(False))
+    def test_each_type_and_qos_names_its_largest_users(self):
+        rows = [
+            {"user": f"u{i}", "gpu_type": "a40", "qos": "low", "held": 10.0 + i, "idle": 0} for i in range(5)
+        ]
+        self.assertIn("u4 14h, u3 13h, u2 12h\n", rich.read(report.kinds_part(rows)))
 
 
 class Periods(unittest.TestCase):

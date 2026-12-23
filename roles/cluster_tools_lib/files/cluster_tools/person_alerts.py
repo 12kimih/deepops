@@ -226,8 +226,8 @@ def _unrunnable(m):
 
 
 def _unrunnable_level(prom):
-    """Slurm's own judgement, the word sq shows for its reason (vocab.PENDING_REASON_KO)."""
-    return tr(vocab.PENDING_REASON_KO[vocab.UNRUNNABLE])
+    """Slurm's own judgement, the word sq shows for its reason (vocab.UNRUNNABLE_KO)."""
+    return tr(vocab.UNRUNNABLE_KO)
 
 
 # The counts a job may hold on a node, bit N for N GPUs: the cluster's, and a partition's

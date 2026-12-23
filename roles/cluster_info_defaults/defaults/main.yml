@@ -20,9 +20,6 @@ cluster_info:
 # How many people each status message's top list names (the GPU messages', the disk
 # report's: cluster_tools.cards.top), published as status_top with the site facts.
 cluster_status_top: 10
-# Whether each of them in a GPU message has their hours by GPU type and QoS under their
-# total (status_top_detail with the site facts).
-cluster_status_top_detail: false
 # A site of several clusters or servers, each with its own Prometheus: the status messages
 # are of them all, each one's figures in the thread (cluster_tools.site_usage), and
 # status_site says so with the site facts. Each source: name and url; for a share of

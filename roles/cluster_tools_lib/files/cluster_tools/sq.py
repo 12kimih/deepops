@@ -375,24 +375,6 @@ def _pool_name(names):
     return ",".join(labels)
 
 
-def _qos_classes(qos_data):
-    """{QoS: {"priority", "high", "limits", "team"}} from sacctmgr's JSON, or {} without
-    it. A QoS is high when its priority is above the lowest any QoS has (the tier that may
-    preempt); its limits are its GrpTRES GPU quotas as the qos command reads them
-    (qos.gpu_limits: {gpu column: n}); a team's QoS is a high one with such a quota, the
-    share of the GPUs one team holds."""
-    if not qos_data:
-        return {}
-    rows = {}
-    for q in qos_data.get("qos") or []:
-        rows[q["name"]] = {"priority": slurm.num(q.get("priority")) or 0, "limits": quota.gpu_limits(q)}
-    floor = min((r["priority"] for r in rows.values()), default=0)
-    for r in rows.values():
-        r["high"] = r["priority"] > floor
-        r["team"] = r["high"] and bool(r["limits"])
-    return rows
-
-
 def _user_teams(assoc_data, classes):
     """{user: [account, ...]}: each person's own accounts inside a team, a team being an
     account below the root that grants a team's QoS its parent does not (its sub-accounts
@@ -575,7 +557,7 @@ def build(
         users.values(), key=lambda u: (-u["gres"], -len(u["nodes"]), -u["cpu"], -u["pending"], u["user"])
     )
     user_nodes = len({h for u in user_rows for h in u["nodes"]})
-    classes = _qos_classes(qos_data)
+    classes = quota.classes(qos_data)
     split = _gpu_split([j for j in chosen if j["holds"]], classes)
     teams = _user_teams(assoc_data, classes)
     team_quotas, quota_columns = _team_quotas(assoc_data, classes, jobs_data)

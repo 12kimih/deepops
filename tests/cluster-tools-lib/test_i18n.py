@@ -48,7 +48,7 @@ def indirect():
         *person_alerts.OUTCOMES.values(),
         person_alerts.RUNS,
         person_alerts.WAITING,
-        vocab.PENDING_REASON_KO[vocab.UNRUNNABLE],
+        vocab.UNRUNNABLE_KO,
         *person_alerts.PER.values(),
         disk_report.REFUSED,
         disk_report.HELD,

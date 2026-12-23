@@ -72,11 +72,9 @@ from cluster_tools.render import span, width  # the cluster's library (PYTHONPAT
 from cluster_tools.vocab import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     IO_OVER,
     IO_SHARE,
-    NODE_STATE_KO,
-    PENDING_REASON_KO,
 )
 from cluster_tools.disk_report import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-    CLEANUP_HEADER,
+    CLEANUP_COLUMNS,
     OTHERS_TITLE,
 )
 from cluster_tools.disk_report import (
@@ -249,8 +247,6 @@ WORDING = (
     (r"공유 스토리지 부하 (`?[^`\s()]+`?) \(([^()]*)\)", lambda m: f"{m[1]} " + ", ".join(
         f"{IO_SHARE} {x}" if re.fullmatch(r"\S+ \d+%", x) else x for x in m[2].split(", "))),
     (r"설정자", "설정한 사람"),
-    (rf"^({'|'.join(NODE_STATE_KO)})$", lambda m: NODE_STATE_KO[m[1]]),
-    (rf"\b({'|'.join(PENDING_REASON_KO)}) (?=\(\d+\))", lambda m: f"{PENDING_REASON_KO[m[1]]} "),
     (r"^(?:(\d+)-)?(\d+):(\d\d):(\d\d)$", lambda m: span(_clock(m))),
     (r"^(\d+):(\d\d)$", lambda m: span(int(m[1]) * 60 + int(m[2]))),
     (r"모든 GPU 사용률 (\S+ 이하), (\S+)시간 넘게 지속", r"할당 GPU 모두 사용률 \1로 \2시간 넘게"),
@@ -401,13 +397,44 @@ DROPPED = {
     "GPU 할당 상위": "2026-12-03",
     f"{IDLE_JOB}의 GPU시간 (사용자별)": "2026-12-03",
 }
-# Each earlier header of a table the code writes and today's (cluster_tools.slack.table):
-# the table is drawn again, so its columns line up.
-TABLE_HEADERS = {
-    ("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_HEADER,
-    # The nodes that cannot run jobs, 2026-11-28 (usage_report.nodes_section).
-    ("노드", "상태", "언제부터", "누가", "사유"): ("노드", "상태", "시작 시각", "설정한 사람", "사유"),
+# Each earlier header of a table the code writes, and its columns today (cards.COLUMNS):
+# the table is drawn again, so its columns line up. Korean until 2026-12-23.
+_NODES = ("node", "state", "since", "by", "reason")
+TABLE_COLUMNS = {
+    ("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_COLUMNS,
+    ("폴더", "소유자", "크기", "미사용 기간"): CLEANUP_COLUMNS,
+    ("노드", "상태", "언제부터", "누가", "사유"): _NODES,
+    ("노드", "상태", "시작 시각", "설정한 사람", "사유"): _NODES,
+    ("사용자", "잡", "GPU", "최장 대기", "사유"): ("user", "jobs", "gpus", "wait", "reason"),
+    ("사용자", "GPU", "잡", "유휴", "사용률"): ("user", "gpus", "jobs", "idle", "util"),
+    ("사용자", "사용량", "하루", "경고", "한도"): ("user", "used", "day", "warn", "limit"),
+    ("계정", "사용량", "하루"): ("account", "used", "day"),
+    ("프로젝트", "위치", "사용량", "하루", "경고", "한도"): (
+        "project",
+        "place",
+        "used",
+        "day",
+        "warn",
+        "limit",
+    ),
 }
+# What a cell of those said, in Slurm's words and the tables' units.
+_SLURM = {
+    "다운 (down)": "down", "장애 (fail)": "fail", "할당 중지 중 (draining)": "draining", "할당 중지 (drain)": "drained",
+    "우선순위": "Priority", "자원 부족": "Resources", "선행 잡 대기": "Dependency", "시작 시각 대기": "BeginTime",
+    "사용자 보류": "JobHeldUser", "관리자 보류": "JobHeldAdmin", "요청 노드 사용 불가": "ReqNodeNotAvail",
+    "예약 대기": "Reservation", "파티션 중지": "PartitionDown", "QoS GPU 총량 도달": "QOSGrpGRES",
+    "QoS 사용자별 GPU 한도 도달": "QOSMaxGRESPerUser", "계정 GPU 총량 도달": "AssocGrpGRES", "실행 불가": "BadConstraints",
+}  # fmt: skip
+CELLS = (
+    (rf"^({'|'.join(map(re.escape, _SLURM))})$", lambda m: _SLURM[m[1]]),
+    (rf"(?:(?<=, )|^)({'|'.join(map(re.escape, _SLURM))}) (?=\(\d+\))", lambda m: f"{_SLURM[m[1]]} "),
+    (r"^(?:신규|새로)$", "new"),
+    (r"^(\d+)장(?= \(|$)", r"\1"),
+    (r"^([\d,]+)일$", r"\1d"),
+    (r"^(?:([\d,]+)일 ?)?(?:(\d+)시간 ?)?(?:(\d+)분)?$",
+     lambda m: " ".join(f"{n} {u}" for n, u in zip(m.groups(), ("d", "h", "min")) if n)),
+)  # fmt: skip
 _CODE = re.compile(r"```\n(.*?)\n```", re.S)
 _CELLS = re.compile(r" {2,}")
 
@@ -466,39 +493,55 @@ def _shown(line):
 
 
 def _columns(lines):
-    """The cells of a table slack.table drew (LINES, as shown), cut where its header's
-    cells start (in display columns: a Korean character takes two); None when a row does
-    not line up so (not such a table)."""
-    starts = [0] + [width(m.string[: m.end()]) for m in _CELLS.finditer(lines[0])]
-    out = []
+    """The cells of a table slack.table drew (LINES, as shown), cut at its gutters: the
+    runs of two or more display columns (a Korean character takes two) blank in every
+    line, whichever edge a column's cells stand against; None when a cell still holds
+    such a run (not such a table)."""
+    grid = []
     for line in lines:
-        cols, at = [], 0
-        for c in line:
-            cols.append(at)
-            at += width(c)
-        cells = []
-        for a, b in zip(starts, [*starts[1:], None]):
-            if a and a <= at and (a not in cols or line[: cols.index(a)][-2:] != "  "):
-                return None
-            i = cols.index(a) if a in cols else len(line)
-            j = cols.index(b) if b is not None and b in cols else len(line)
-            cells.append(line[i:j].rstrip())
-        out.append(cells)
-    return out
+        cols = []
+        for ch in line:
+            cols += [ch] + [""] * (width(ch) - 1)
+        grid.append(cols)
+    end = max(map(len, grid))
+    used = [any(at < len(row) and row[at] != " " for row in grid) for at in range(end)]
+    cuts, at = [], 0
+    while at < end:
+        if used[at]:
+            stop = next((i for i in range(at, end) if not any(used[i : i + 2])), end)
+            headed = any(ch.strip() for ch in grid[0][at:stop])
+            if headed or not cuts:
+                cuts.append((at, stop))
+            else:  # a gap within a gauge ("███░░   5%"): no column goes without a header
+                cuts[-1] = (cuts[-1][0], stop)
+            at = stop
+        else:
+            at += 1
+    out = [["".join(row[a:b]).strip() for a, b in cuts] for row in grid]
+    return None if any("  " in c and not set("█░") & set(c) for row in out for c in row) else out
 
 
 def _retable(match):
     """A code block (MATCH) that is a table whose header or cells the code words otherwise
-    now (TABLE_HEADERS, or a cell's WORDING: a Slurm state, a duration), drawn again with
-    today's: the columns line up under it."""
+    now (TABLE_COLUMNS, or a cell's WORDING: a Slurm state, a duration), drawn again with
+    today's: the columns line up under it. One headed as an earlier table of the status
+    messages gets that table's columns today and their words (TABLE_COLUMNS, CELLS)."""
     cells = _columns([_shown(line.rstrip()) for line in match[1].split("\n")])
     if not cells:
         return match[0]
     header, *rows = cells
-    new = TABLE_HEADERS.get(tuple(header)) or tuple(_words(c) for c in header)
+    new = tuple(_words(c) for c in header)
     cells_now = [tuple(_words(c) for c in r) for r in rows]
+    if columns := TABLE_COLUMNS.get(tuple(header)) or TABLE_COLUMNS.get(new):
+        return cards.grid(columns, [tuple(_cell(c) for c in r) for r in cells_now])
     same = tuple(new) == tuple(header) and cells_now == [tuple(r) for r in rows]
     return match[0] if same else table(new, cells_now)
+
+
+def _cell(text):
+    for old, new in CELLS:
+        text = re.sub(old, new, text)
+    return text
 
 
 def _words(text):

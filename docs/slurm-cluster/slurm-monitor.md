@@ -884,8 +884,9 @@ site sets the thresholds.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용 현황", its period in the header, "2026-11-30 09:00 ~ 2026-12-07 09:00"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then "상위 사용자" and "GPU 종류별 QoS별 사용량" (each GPU type's hours by the jobs' QoS, with
-the share left idle) as every GPU status message shows them, as plain
+for the minute), then "상위 사용자" (a row for each GPU type a person held, a column for each
+QoS) and "GPU 종류별 QoS별 사용량" (each GPU type's hours by the jobs' QoS, with the share left
+idle and its three largest users) as every GPU status message shows them, as plain
 names: it mentions no one and ranks no one by idle hours. The top list names
 `cluster_status_top` people (10; the disk report's too). It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
@@ -914,8 +915,7 @@ by the disk's rotational flag) over every own server's filesystems whose mount p
 `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once, with a
 table of every server's every mount in the thread. For the mounts a source names
 (`mounts`: its system disk, its main data disk) the message itself shows each server's
-largest users, and `cluster_status_top_detail: true` puts each person's GPU-hours by GPU
-type and QoS under their total in the GPU messages. The servers stand in the list's order
+largest users. The servers stand in the list's order
 everywhere: build it with `failover_order`. Where several hosts share one database
 ([multi-cluster.md](../deepops/multi-cluster.md)) each runs the report and the one holding
 the one-host services posts (`slurm_usage_report_posts_with`), so the messages go on when

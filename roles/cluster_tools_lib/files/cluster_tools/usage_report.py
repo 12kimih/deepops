@@ -82,6 +82,7 @@ Standard library only.
 """
 
 import argparse
+import functools
 import json
 import os
 import pwd
@@ -100,6 +101,7 @@ from . import (
     disk_report,
     enforcement,
     fs_rule,
+    i18n,
     io_report,
     ladder,
     login_procs,
@@ -110,6 +112,7 @@ from . import (
     rules,
     scratch_space,
     site_usage,
+    slurm,
     ssh_rate,
     usage_bill,
     vocab,
@@ -119,6 +122,7 @@ from .files import write_atomic, write_textfile
 from .prom import key as prom_key
 from .prom import render as prom_render
 from .prometheus import Prometheus
+from . import qos as quota
 from .render import span
 from .site import host_key
 from .site import info as site_info
@@ -137,7 +141,6 @@ from .slack import (
     mentioning,
     pages,
     pin_only,
-    table,
 )
 from .slack import member as slack_member
 from .slurm import (
@@ -155,9 +158,7 @@ from .slurm import (
 from .vocab import (
     IO_SHARE,
     job_holds,
-    node_state_ko,
     node_unavailable,
-    pending_reason_ko,
 )
 
 # The one name, in every text this tool sends, for a job whose allocated GPUs all sat
@@ -565,46 +566,85 @@ def idle_share(row):
     return f"{row['idle'] / row['held']:.0%}" if row["held"] else "0%"
 
 
+def hours_cell(hours):
+    """GPU-hours in a table's cell: "1,234h", "9.5h" (one decimal under ten), "-" for none."""
+    if round(hours, 1) <= 0:
+        return "-"
+    return f"{hours:,.0f}h" if hours >= 10 else f"{hours:.1f}h"
+
+
+@functools.lru_cache(maxsize=1)
+def qos_tiers():
+    """{QoS: "high" or "low"}, as sq tells them apart (qos.classes); {} where Slurm's
+    accounting does not answer, and each QoS then stands under its own name."""
+    try:
+        return {q: "high" if c["high"] else "low" for q, c in quota.classes(slurm.load("qos")).items()}
+    except slurm.Error as e:
+        print(f"usage report: the QoS could not be read, each under its own name: {e}", file=sys.stderr)
+        return {}
+
+
+def tier_order(names):
+    """The tiers NAMES as a table's columns stand: by name, GPU-hours outside Slurm last."""
+    return sorted(set(names), key=lambda q: (q == OUTSIDE_SLURM, q))
+
+
 def hours_part(rows, top=None):
-    """The top list every GPU status message carries (cards.TOP_TITLE):
-    the TOP (cards.top()) people by GPU-hours held (collect_hours ROWS), each with the
-    share left idle, named as text, and where the site says so (cards.top_detail) under
-    each the same of every GPU type and QoS it was held on, the most held first; "GPU 잡
+    """The top list every GPU status message carries (cards.TOP_TITLE): the TOP
+    (cards.top()) people by GPU-hours held (collect_hours ROWS), named as text. A row for
+    each GPU type a person held, the most held first, with a column for the high QoS and
+    one for the low (qos_tiers: a person's high one is their team's, so a column a team
+    would stand empty) and the share left idle; their total on their first row. "GPU 잡
     없음" when nobody held a GPU."""
+    people = [r for r in per_person(rows) if round(r["held"], 1) > 0][: top or cards.top()]
+    if not people:
+        return cards.part(cards.TOP_TITLE, "GPU 잡 없음")
+    shown = {r["user"] for r in people}
+    tiers = qos_tiers() if any(r.get("qos") not in (None, "", OUTSIDE_SLURM) for r in rows) else {}
+    mine = [{**r, "tier": tiers.get(r.get("qos"), r.get("qos") or "-")} for r in rows if r["user"] in shown]
+    by_tier = [r for r in summed(mine, ("user", "gpu_type", "tier")) if round(r["held"], 1) > 0]
+    names = tier_order(r["tier"] for r in by_tier)
+    held = {(r["user"], r["gpu_type"], r["tier"]): r["held"] for r in by_tier}
+    types = defaultdict(list)
+    for r in summed(by_tier, ("user", "gpu_type")):
+        types[r["user"]].append(r)
+    body = []
+    for person in people:
+        first = (person["user"], hours_cell(person["held"]))
+        for r in types[person["user"]]:
+            cells = [hours_cell(held.get((r["user"], r["gpu_type"], q), 0)) for q in names]
+            body.append((*first, r["gpu_type"] or "-", *cells, idle_share(r)))
+            first = ("", "")
+    columns = ("user", "total", "gpu", *map(cards.Name, names), "idle")
+    return cards.part(cards.TOP_TITLE, cards.grid(columns, body))
 
-    def figure(r):
-        return f"{hours_text(r['held'])} (유휴 {idle_share(r)})"
 
-    kinds_of = defaultdict(list)
-    if cards.top_detail():
-        for r in summed(rows, ("user", "gpu_type", "qos")):
-            if round(r["held"], 1) > 0:
-                kinds_of[r["user"]].append((f"{r['gpu_type'] or '-'} {r['qos'] or '-'}", figure(r)))
-    held = [r for r in per_person(rows) if round(r["held"], 1) > 0]
-    lines = cards.ranked(((r["user"], f"GPU {figure(r)}", kinds_of[r["user"]]) for r in held), top)
-    return cards.part(cards.TOP_TITLE, lines or "GPU 잡 없음")
-
-
-# The table of GPU-hours by the GPU's type and the job's QoS, and its header.
+# The table of GPU-hours by the GPU's type and the job's QoS, and how many of its people
+# each row names.
 KINDS_TITLE = cards.TITLES["by_kind"]
-KINDS_HEADER = ("GPU 종류", "QoS", "GPU 시간", "유휴")
+KIND_PEOPLE = 3
 
 
 def kinds_part(rows):
     """The GPU-hours every GPU status message shows by the GPU's type and the job's QoS
-    (kinds of collect_hours ROWS), each with the share left idle; none when nobody held a
-    GPU (hours_part says so)."""
+    (kinds of collect_hours ROWS), each with the share left idle and its first KIND_PEOPLE
+    people; none when nobody held a GPU (hours_part says so)."""
+    people = defaultdict(list)
+    for r in summed(rows, HOURS_BY):
+        if round(r["held"], 1) > 0:
+            people[r["gpu_type"], r["qos"]].append(f"{r['user']} {hours_cell(r['held'])}")
     body = [
         (
             r["gpu_type"] or "-",
             r["qos"] or "-",
-            hours_text(r["held"]),
+            hours_cell(r["held"]),
             idle_share(r),
+            ", ".join(people[r["gpu_type"], r["qos"]][:KIND_PEOPLE]),
         )
         for r in kinds(rows)
         if round(r["held"], 1) > 0
     ]
-    return cards.part(KINDS_TITLE, table(KINDS_HEADER, body)) if body else []
+    return cards.part(KINDS_TITLE, cards.grid(("gpu", "qos", "hours", "idle", "top"), body)) if body else []
 
 
 def usage_parts(rows, top=None):
@@ -947,13 +987,19 @@ def idle_section(idle, cfg):
 
 
 def nodes_section(reasons):
-    """The nodes that cannot run jobs (drain or down: the table's 상태), with why."""
+    """The nodes that cannot run jobs (drain or down: the table's State), with why."""
     if not reasons:
         return []
-    rows = [(n, node_state_ko(st), dates.minute(datetime.fromisoformat(since)) if since else "", u, why)
+    rows = [(n, st, dates.minute(datetime.fromisoformat(since)) if since else "", u, why)
             for n, st, since, u, why in reasons]  # fmt: skip
-    down = table(("노드", "상태", "시작 시각", "설정한 사람", "사유"), rows)
+    down = cards.grid(("node", "state", "since", "by", "reason"), rows)
     return cards.part(DOWN_TITLE, down)
+
+
+def wait_cell(seconds):
+    """A duration in a table's cell, in the terminal's English (render.span)."""
+    with i18n.language(i18n.EN_LANG):
+        return span(seconds)
 
 
 def pending_section(pending):
@@ -965,14 +1011,14 @@ def pending_section(pending):
             u,
             p["jobs"],
             p["gpus"],
-            span(p["wait"]),
-            ", ".join(
-                f"{pending_reason_ko(r.split(',')[0])[:32]} ({c})" for r, c in p["reasons"].most_common()
-            ),
+            wait_cell(p["wait"]),
+            ", ".join(f"{r.split(',')[0][:32]} ({c})" for r, c in p["reasons"].most_common()),
         )
         for u, p in sorted(pending.items(), key=lambda kv: -kv[1]["gpus"])
     ]
-    return cards.part(cards.TITLES["pending_jobs"], table(("사용자", "잡", "GPU", "최장 대기", "사유"), rows))
+    return cards.part(
+        cards.TITLES["pending_jobs"], cards.grid(("user", "jobs", "gpus", "wait", "reason"), rows)
+    )
 
 
 def people_section(jobs, total):
@@ -991,13 +1037,13 @@ def people_section(jobs, total):
         rows.append(
             (
                 user,
-                f"{n}장 ({100 * n / total:.1f}%)",
+                f"{n} ({100 * n / total:.1f}%)",
                 len(ujobs),
-                f"{idle}장" if idle else "-",
+                idle or "-",
                 bar(avg_util(ujobs)),
             )
         )
-    return cards.part(PEOPLE_TITLE, table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
+    return cards.part(PEOPLE_TITLE, cards.grid(("user", "gpus", "jobs", "idle", "util"), rows))
 
 
 # --- Slack ----------------------------------------------------------------------

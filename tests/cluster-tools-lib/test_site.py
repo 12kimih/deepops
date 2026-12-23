@@ -68,7 +68,6 @@ class SiteTests(unittest.TestCase):
                 "clusters",
                 "gpu_allocation_interval",
                 "status_top",
-                "status_top_detail",
                 "status_site",
                 "scratch_root",
                 "submit_policy",

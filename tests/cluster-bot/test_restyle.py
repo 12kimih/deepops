@@ -26,7 +26,6 @@ from cluster_tools import (  # noqa: E402
     site_usage,
     slack,
     usage_report,
-    vocab,
 )
 from fake_slack import FakeChannel  # noqa: E402
 
@@ -118,6 +117,13 @@ def old_part(label, *pieces):
     return [cards.DIVIDER, *rich.blocks(f"**{label}**\n{body}" if body else f"**{label}**")]
 
 
+def setUpModule():
+    """No QoS read from the host's Slurm: each stands under its own name."""
+    patch = mock.patch.object(usage_report, "qos_tiers", return_value={})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 class Rules(unittest.TestCase):
     def test_the_mark_before_a_sections_name_goes_a_rows_stays(self):
         m, applied = restyled(rich.message(OLD)["text"], rich.blocks(OLD))
@@ -201,9 +207,25 @@ class Rules(unittest.TestCase):
         )
         m, applied = restyled("x", rich.blocks(old))
         self.assertIn("today's words", applied)
-        now = slack.table(disk_report.CLEANUP_HEADER, [("/home/a_b*c", "kim", "1G", "70일")])
+        now = cards.grid(disk_report.CLEANUP_COLUMNS, [("/home/a_b*c", "kim", "1G", "70d")])
         self.assertIn(rich.read(rich.blocks(now)), rich.read(m["blocks"]))
         self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
+
+    def test_an_earlier_korean_table_reads_as_todays(self):
+        """Its header, Slurm's words, the figures' units, a gauge with a gap within it."""
+        for header, rows, columns, now in (
+            (("노드", "상태", "시작 시각", "설정한 사람", "사유"), [("n1", "할당 중지 (drain)", "12-01 09:00", "root", "disk full")],
+             ("node", "state", "since", "by", "reason"), [("n1", "drained", "12-01 09:00", "root", "disk full")]),
+            (("사용자", "잡", "GPU", "최장 대기", "사유"), [("kim", 5, 8, "3일 2시간", "우선순위 (4), 자원 부족 (1)")],
+             ("user", "jobs", "gpus", "wait", "reason"), [("kim", 5, 8, "3 d 2 h", "Priority (4), Resources (1)")]),
+            (("사용자", "GPU", "잡", "유휴", "사용률"), [("kim", "3장 (4.5%)", 1, "2장", slack.bar(5)), ("lee", "1장 (1.5%)", 1, "-", slack.bar(40))],
+             ("user", "gpus", "jobs", "idle", "util"), [("kim", "3 (4.5%)", 1, "2", slack.bar(5)), ("lee", "1 (1.5%)", 1, "-", slack.bar(40))]),
+            (("계정", "사용량", "하루"), [("root", "160G", "신규")], ("account", "used", "day"), [("root", "160G", "new")]),
+        ):  # fmt: skip
+            with self.subTest(header):
+                m, _ = restyled("x", rich.blocks("**x**\n" + slack.table(header, rows)))
+                self.assertIn(rich.read(rich.blocks(cards.grid(columns, now))), rich.read(m["blocks"]))
+                self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "nothing more")
 
     def test_a_fold_notice_reads_as_todays(self):
         old = "최근 한 시간 동안 메시지가 20개를 넘어, 22:00까지 올라오는 메시지는 이 스레드에 모읍니다."
@@ -373,8 +395,6 @@ class Rules(unittest.TestCase):
              "**기준**\n- GPU 유휴: 할당된 모든 GPU의 사용률이 2시간 넘게 5% 이하"),
             ("할당 GPU 모두 사용률 0%로 2.5시간 넘게",
              "할당된 모든 GPU의 사용률이 2.5시간 넘게 0%"),
-            ("배정 중지 중 (draining)", vocab.NODE_STATE_KO["draining"]),
-            ("배정 중지 (drain)", vocab.NODE_STATE_KO["drained"]),
             (cancelled.replace("취소된 잡:", "취소한 잡:"), cancelled),
             ("점검으로 취소될 잡", maintenance_window.NOTICE_TITLE),
             ("점검으로 취소된 잡", maintenance_window.CANCELLED_TITLE),
@@ -1092,9 +1112,9 @@ class Run(unittest.TestCase):
 
         one, two = card("2026-11-30", ["alice"]), card("2026-12-01", ["bob"])
         self.run_restyle(dry_run=False)
-        self.assertIn("- alice: 1T", rich.read(self.ch.at(one)["blocks"]))
+        self.assertIn("alice    1T", rich.read(self.ch.at(one)["blocks"]))
         self.assertNotIn("bob", rich.read(self.ch.at(one)["blocks"]))
-        self.assertIn("- bob: 1T", rich.read(self.ch.at(two)["blocks"]))
+        self.assertIn("bob     1T", rich.read(self.ch.at(two)["blocks"]))
         self.assertEqual(self.run_restyle(dry_run=False), 0, "nothing left the second time")
 
     def test_the_copies_of_an_earlier_look_go_logged(self):

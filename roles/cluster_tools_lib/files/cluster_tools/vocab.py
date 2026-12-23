@@ -124,28 +124,12 @@ def node_state(state):
     return "+".join(f.lower() for f in _flags(state))
 
 
-# The words every Korean message uses for what Slurm writes in English (no drained or Priority in a Korean line): a node's unavailability with Slurm's word kept
-# in parentheses (the word sinfo shows an admin), a waiting job's reason and an ended
-# job's state in Korean alone. A code not listed is shown as Slurm writes it.
-NODE_STATE_KO = {"down": "다운 (down)", "fail": "장애 (fail)", "draining": "할당 중지 중 (draining)",
-                 "drained": "할당 중지 (drain)"}  # fmt: skip
+# What Slurm writes in English, as a Korean sentence says it: an ended job's state. A code
+# not listed is shown as Slurm writes it. A status message's tables keep Slurm's own words
+# (cluster_tools.cards.COLUMNS): sinfo and squeue show the same ones.
 # Slurm's reason for a job it judged no node can run (slurm.job_unrunnable).
 UNRUNNABLE = "BadConstraints"
-PENDING_REASON_KO = {
-    "Priority": "우선순위",
-    "Resources": "자원 부족",
-    "Dependency": "선행 잡 대기",
-    "BeginTime": "시작 시각 대기",
-    "JobHeldUser": "사용자 보류",
-    "JobHeldAdmin": "관리자 보류",
-    "ReqNodeNotAvail": "요청 노드 사용 불가",
-    "Reservation": "예약 대기",
-    "PartitionDown": "파티션 중지",
-    "QOSGrpGRES": "QoS GPU 총량 도달",
-    "QOSMaxGRESPerUser": "QoS 사용자별 GPU 한도 도달",
-    "AssocGrpGRES": "계정 GPU 총량 도달",
-    UNRUNNABLE: "실행 불가",
-}
+UNRUNNABLE_KO = "실행 불가"
 JOB_STATE_KO = {
     "COMPLETED": "완료",
     "FAILED": "실패",
@@ -170,16 +154,6 @@ IO_SHARE = "I/O 점유율"
 # The state the I/O rule counts the time of: that share at the rule's level or more
 # while a node's reads or writes there are slow (io_report.over_words).
 IO_OVER = "I/O 과다 점유"
-
-
-def node_state_ko(state):
-    """NODE_STATE_KO's word for an unavailable node's state (node_unavailable)."""
-    return NODE_STATE_KO.get(state, state)
-
-
-def pending_reason_ko(reason):
-    """PENDING_REASON_KO's word for a waiting job's reason code."""
-    return PENDING_REASON_KO.get(reason, reason)
 
 
 def job_state_ko(state):

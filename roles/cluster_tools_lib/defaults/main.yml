@@ -46,7 +46,6 @@ cluster_tools_lib_derived_info:
     {{ out }}
   gpu_allocation_interval: "{{ slurm_metrics_interval }}"  # and its shortest window
   status_top: "{{ cluster_status_top | int }}"  # the status messages' top lists (cluster_tools.cards.top)
-  status_top_detail: "{{ cluster_status_top_detail | bool }}"  # and each person's hours by GPU type and QoS there
   status_site: "{{ cluster_status_sources | length > 0 }}"  # they are a site's (cluster_status_sources)
   # Where the scratch space is on: the user-path validator's df and work directory, and
   # what the commands' help may name of it (cluster_tools.cli FEATURES).

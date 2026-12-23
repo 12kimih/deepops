@@ -1,5 +1,5 @@
 """Everything the reports say to people (the status channel's posts, the DMs) is Korean,
-and shows no Markdown marker (cluster_tools.rich.problems: "*3개*의" in mrkdwn shows its stars):
+with its tables in English (cards.COLUMNS), and shows no Markdown marker (cluster_tools.rich.problems: "*3개*의" in mrkdwn shows its stars):
 no English word outside the names it shows (GPU, Slurm, Grafana, a node's state), a
 command or path in backticks, a link, a mention or an emoji. The administrators' channel
 and what sbatch prints stay English, as every terminal message does."""
@@ -43,11 +43,15 @@ DROP = re.compile(r"```.*?```|`[^`]*`|<[^>]*>|\(https?://\S+\)|:[a-z_]+:|/\S*", 
 
 
 def english(text):
-    """The English words in TEXT, names and fixtures left out. A table's cells are the
-    cluster's (the reason Slurm gave, a QoS): only its header line is ours."""
-    headers = " ".join(re.findall(r"```\n([^\n]*)\n.*?```", text, re.S))
-    words = re.findall(r"[A-Za-z]{2,}", DROP.sub(" ", text) + " " + headers)
+    """The English words in TEXT, names and fixtures left out, and its tables: those are
+    one language, English (cards.COLUMNS, korean_in_tables)."""
+    words = re.findall(r"[A-Za-z]{2,}", DROP.sub(" ", text))
     return sorted({w for w in words if w not in NAMES and w not in FIXTURE})
+
+
+def korean_in_tables(text):
+    """The Korean words in TEXT's tables, header and cells."""
+    return re.findall(r"[가-힣]+", " ".join(re.findall(r"```\n(.*?)```", text, re.S)))
 
 
 def strings(node):
@@ -68,6 +72,7 @@ def a_job(jid, user, idle):
 class Language(unittest.TestCase):
     def assertKorean(self, what, text):
         self.assertEqual(english(text), [], f"{what}: {text[:300]}")
+        self.assertEqual(korean_in_tables(text), [], f"{what}: {text[:300]}")
 
     def assertShown(self, what, message):
         """MESSAGE (blocks, or a text sent as one) shows no Markdown marker (cluster_tools.rich.problems)."""
@@ -81,9 +86,9 @@ class Language(unittest.TestCase):
             english("Details in the thread  |  <https://x/|Grafana> `scancel 1`"),
             ["Details", "in", "the", "thread"],
         )
-        self.assertEqual(
-            english("```\nUSER  GPU\nalice  maintenance\n```"), ["USER"], "a header is checked, cells not"
-        )
+        table = "```\nUser  유휴\nalice  3시간\n```"
+        self.assertEqual(english(table), [], "a table is English")
+        self.assertEqual(korean_in_tables("잡 " + table), ["유휴", "시간"])
 
     def test_the_hourly_report_and_its_thread(self):
         jobs = [a_job("1", "alice", True), a_job("2", "bob", False)]

@@ -181,7 +181,7 @@ class CollectTests(unittest.TestCase):
         prom.now["disk_quota_used_bytes"].append(row(90 * G, host="login", filesystem="/", user="root"))
         (_, card), _ = disk_report.render(disk_report.collect(prom, NOW), people={"alice", "bob", "carol"})
         top = text_of(card).split(cards.TOP_TITLE + "\n", 1)[1].split("\n\n", 1)[0]
-        self.assertEqual(top, "- bob: 21G\n- alice: 18G\n- carol: 2G")
+        self.assertEqual(top, "```\nUser   Used\nbob     21G\nalice   18G\ncarol    2G\n```")
 
     def test_nothing_counted_is_none(self):
         self.assertIsNone(disk_report.collect(Prom({}), NOW))
@@ -225,7 +225,9 @@ class RenderTests(unittest.TestCase):
         self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (한도 20G 도달)", login)
         self.assertIn("- :large_orange_circle: alice: 18G (경고 수준 15G 초과, 한도 20G)", login)
         # The largest users first, then everyone past a level.
-        self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G\n- alice: 18G\n- carol: 2G", login)
+        self.assertIn(
+            f"{cards.TOP_TITLE}\n```\nUser   Used\nbob     21G\nalice   18G\ncarol    2G\n```", login
+        )
         self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
         self.assertNotIn("<@", str(card), "a record never mentions")
         self.assertIn("nfs (마지막", body, "a host not reported lately is named")
@@ -234,8 +236,8 @@ class RenderTests(unittest.TestCase):
         self.assertIn("login:/ 사용자별 사용량\n", details)
         self.assertIn("carol", details, "every person, none cut")
         self.assertNotIn("외 ", details)
-        self.assertIn("alice   18G     +3G", details)
-        self.assertIn("/home/shared/datasets  nfs:/home  7G      0", details)
+        self.assertIn("alice   18G    +3G", details)
+        self.assertIn("/home/shared/datasets  nfs:/home    7G      0", details)
         for blocks in [card] + [b for _, b in thread]:
             self.assertLessEqual(len(blocks), 50)
 
@@ -252,7 +254,7 @@ class RenderTests(unittest.TestCase):
             prom = site()
             prom.now["node_filesystem_avail_bytes"][0] = row(avail * G, host="login", mountpoint="/")
             (_, card), _ = disk_report.render(disk_report.collect(prom, NOW))
-            self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G", text_of(card))
+            self.assertIn(f"{cards.TOP_TITLE}\n```\nUser   Used\nbob     21G", text_of(card))
 
     def test_rows_carry_the_circles_section_names_none(self):
         """An orange circle before a person or project past a warning
@@ -272,7 +274,7 @@ class RenderTests(unittest.TestCase):
             sum(b == cards.DIVIDER for b in card), len(data["disks"]), "a divider before each filesystem"
         )
         self.assertIn("어제보다 +10G\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
-        self.assertIn("carol: 2G\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
+        self.assertIn("carol    2G\n```\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
 
     def test_a_shared_filesystem_is_named_by_its_path_alone(self):
         """ "/home" is the same on every node, so no host before it; a
@@ -328,7 +330,7 @@ class RenderTests(unittest.TestCase):
         details = text_of(thread[0][1])
         self.assertIn(f"nfs:/home {disk_report.CLEANUP_TITLE}", details)
         self.assertIn("미사용 기간 60일 초과 폴더, 크고 오래된 순", details)
-        self.assertIn("/home/alice/old  alice   300G  120일", details)
+        self.assertIn("/home/alice/old  alice  300G    120d", details)
 
     def test_people_ranked_everyone_else_in_a_table_of_their_own(self):
         data = disk_report.collect(site(), NOW)
@@ -340,8 +342,8 @@ class RenderTests(unittest.TestCase):
         people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
         self.assertNotIn("root", people, "root is not ranked with the people")
         self.assertIn("시스템 및 기타 계정: root, 서비스 계정, 종료된 계정. 합계 176G", others)
-        self.assertIn("root   160G", others)
-        self.assertIn("mysql  16G", others)
+        self.assertIn("root     160G", others)
+        self.assertIn("mysql     16G", others)
         _, thread = disk_report.render(data)
         self.assertIn("사용자별 사용량\n", text_of(thread[0][1]), "no roster: everyone is ranked")
 
@@ -402,7 +404,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(disk_report.starts_at({"from": midnight}), start, "a day's first minute: the day")
 
     def test_change(self):
-        self.assertEqual(disk_report.change(5 * G, None), "신규")
+        self.assertEqual(disk_report.change(5 * G, None), "new")
         self.assertEqual(disk_report.change(5 * G, 5 * G + 1000), "0")
         self.assertEqual(disk_report.change(4 * G, 5 * G), "-1G")
 

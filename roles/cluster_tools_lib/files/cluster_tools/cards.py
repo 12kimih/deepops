@@ -25,8 +25,8 @@ A title, a label and a fact's label follow one rule: "[qualifier]
 [subject]", a noun phrase naming what the list holds (사용자, 프로젝트, 잡, 노드, 계정,
 폴더), with no count, no unit and nothing in parentheses; how many is what the list shows.
 part(), sub() and facts() refuse a label that breaks it (check_label).
-    ranked(rows, n)            -> the first N of ROWS [(name, figure)], a bullet each: a
-                                  status message's top list, titled TOP_TITLE
+    grid(columns, rows)        -> a status message's table: its columns by their keys
+                                  (COLUMNS, the one table of their headers), figures right
     note(text)                 -> small print: an explanation, never a list or a step
     notice(rule_id, text)      -> (text, blocks) of a DM about a rule, titled with the rule's name
 
@@ -40,10 +40,10 @@ import re
 from collections import Counter
 
 from . import earlier_titles, emoji, rich, rules, site
-from .slack import escape, table
+from .slack import table
 
 MAX_FACTS = 10  # fields of one section (Slack)
-# The people a status message's top list names (ranked()), in each of the status
+# The people a status message's top list names (top()), in each of the status
 # channel's messages alike (every status message shows its top people): the site's
 # count (cluster.json status_top, roles/cluster_info_defaults cluster_status_top), else TOP.
 TOP = 10
@@ -125,6 +125,63 @@ EARLIER_DAY_LOGS = {
     ),
 }
 DIVIDER = {"type": "divider"}
+
+
+class Name(str):
+    """A column headed by a thing's own name (a mount's path, a QoS), with its figures."""
+
+
+# Every column of the status messages' tables, the one place each is headed: its header,
+# and whether it holds figures. English, as the names beside them are (a QoS, a GPU type,
+# a Slurm state) and as Slurm's own tables head theirs: the sentences around a table are
+# Korean, a table is one language on every cluster.
+COLUMNS = {
+    "user": ("User", False),
+    "account": ("Account", False),
+    "project": ("Project", False),
+    "place": ("Location", False),
+    "server": ("Server", False),
+    "mount": ("Mount", False),
+    "kind": ("Type", False),
+    "folder": ("Folder", False),
+    "owner": ("Owner", False),
+    "gpu": ("GPU", False),
+    "qos": ("QoS", False),
+    "top": ("Top users", False),
+    "node": ("Node", False),
+    "state": ("State", False),
+    "since": ("Since", False),
+    "by": ("Set by", False),
+    "reason": ("Reason", False),
+    "util": ("Util", False),
+    "used": ("Used", True),
+    "size": ("Size", True),
+    "share": ("Use%", True),
+    "day": ("1 day", True),
+    "warn": ("Warn", True),
+    "limit": ("Limit", True),
+    "unused": ("Unused", True),
+    "gpus": ("GPUs", True),
+    "jobs": ("Jobs", True),
+    "wait": ("Longest wait", True),
+    "hours": ("Hours", True),
+    "total": ("Total", True),
+    "idle": ("Idle", True),
+}
+
+
+def header(columns):
+    """The header of COLUMNS: keys of the table above, or a Name as it is."""
+    return tuple(str(k) if isinstance(k, Name) else COLUMNS[k][0] for k in columns)
+
+
+def grid(columns, rows):
+    """The table of ROWS under COLUMNS (header()), its figures set right: every table of a
+    status message is drawn here."""
+    right = {i for i, k in enumerate(columns) if isinstance(k, Name) or COLUMNS[k][1]}
+    return table(header(columns), rows, right)
+
+
 # What a title may not carry: a count with its unit, a number standing alone (an English
 # title's count, "New bans: 3"; a number within a name, "gpu8:/scratch", is the name's),
 # or anything in parentheses.
@@ -264,25 +321,6 @@ def top():
     status_top), else TOP."""
     n = site.info().get("status_top")
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else TOP
-
-
-def top_detail():
-    """Whether a GPU message's top list says each person's hours by GPU type and QoS (the
-    site's cluster.json status_top_detail, roles/cluster_info_defaults
-    cluster_status_top_detail)."""
-    return site.info().get("status_top_detail") is True
-
-
-def ranked(rows, n=None):
-    """The first N (default top()) of ROWS [(name, figure)] or [(name, figure, parts)],
-    already in order, as bullets "- name: figure", the name as text (a record names people,
-    never mentions them: decision 12), and each of its parts [(what, figure)] a level
-    under it; "" for none. Every status message's top list is this one, under TOP_TITLE."""
-    lines = []
-    for name, figure, *parts in list(rows)[: n or top()]:
-        lines.append(f"- {escape(name)}: {figure}")
-        lines += [f"  - {escape(what)}: {part}" for what, part in (parts[0] if parts else ())]
-    return "\n".join(lines)
 
 
 def note(text):
