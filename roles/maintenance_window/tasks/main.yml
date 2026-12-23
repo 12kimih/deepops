@@ -22,6 +22,13 @@
       no window set maintenance_window_state absent.
     quiet: true
 
+# Its title leads lines of the status channel, which is in English.
+- name: Check the window's title
+  ansible.builtin.assert:
+    that: maintenance_window_title is match('[ -~]+$')
+    fail_msg: "maintenance_window_title is English, as the status channel is, not {{ maintenance_window_title }}."
+    quiet: true
+
 # Its lines go to a channel the site declared (slack_channels), or nowhere: a name
 # nobody declared fails only at the window's start, in the host's log.
 - name: Check the window's channel

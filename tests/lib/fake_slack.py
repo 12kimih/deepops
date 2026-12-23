@@ -50,6 +50,16 @@ def refuse_foreign(method, message, bot_id):
         raise Error(f"Slack {method} failed: cant_{method.split('.')[1]}_message")
 
 
+def refuse_foreign_words(channel, text):
+    """A message to CHANNEL, a place written in English (cluster_tools.slack.LANGUAGE),
+    with Korean in it: a tool the tests of the reports do not know posts there too
+    (2026-12-24: the maintenance window's lines were the last in Korean)."""
+    import re
+
+    if found := re.findall("[\uac00-\ud7a3]+", text):
+        raise AssertionError(f"{channel} is written in English: {' '.join(found)} in {text!r}")
+
+
 def refuse_blocks(blocks):
     """Slack's answer to a message whose BLOCKS give one block_id twice (invalid_blocks) or
     are more than 50 (msg_blocks_too_long).

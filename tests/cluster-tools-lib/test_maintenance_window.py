@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from cluster_tools import maintenance_window as mw  # noqa: E402
-from cluster_tools import enforcement, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
-from fake_slack import FakeDM  # noqa: E402
+from cluster_tools import enforcement, i18n, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
+from fake_slack import FakeDM, refuse_foreign_words  # noqa: E402
 from slurm_reply import value  # noqa: E402
 
 START, END = "2026-12-09T02:00", "2026-12-09T10:00"
@@ -40,6 +40,8 @@ class FakeSlack(FakeDM):
     def post(
         self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None, repeat=None
     ):
+        if channel == "#status":
+            refuse_foreign_words(channel, text)
         self.posts.append((channel, cls, text))
         return "1.0"
 
@@ -248,7 +250,7 @@ class Base(unittest.TestCase):
         cfg = {
             "name": "maintenance", "start": START, "end": END, "armed": True, "works": works,
             "state_file": str(self.w.dir / "state" / "state.json"), "textfile": str(self.w.dir / "mw.prom"),
-            "title": "`/home` 점검", "channel": "#status", "admin_channel": "#admin", "admin_group_id": "S1",
+            "title": "`/home` maintenance", "channel": "#status", "admin_channel": "#admin", "admin_group_id": "S1",
             "command": ["/usr/local/libexec/maintenance-window", "/etc/cluster-tools/maintenance-window.json"],
             "sshd_ports": [22], "login_users": [ME], "members": {"user1": "U1", "user2": "U2"}, **more,
         }  # fmt: skip
@@ -276,14 +278,16 @@ class Texts(unittest.TestCase):
     def test_the_lines_people_read(self):
         a, b = mw.when(START), mw.when(END)
         self.assertEqual(
-            mw.line_start("`/home` 점검", a, b), "`/home` 점검 시작: 2026-12-09(수) 02:00, 종료 예정 10:00"
+            mw.line_start("`/home` maintenance", a, b),
+            "`/home` maintenance started: 2026-12-09(Wed) 02:00, expected to end 10:00",
         )
-        self.assertEqual(mw.line_end("`/home` 점검", mw.when("2026-12-09T07:42")),
-                         "`/home` 점검 종료: 2026-12-09(수) 07:42, 클러스터 사용 가능")  # fmt: skip
-        self.assertEqual(mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")),
-                         "`/home` 점검 연장: 종료 예정 2026-12-09(수) 11:00")  # fmt: skip
+        self.assertEqual(mw.line_end("`/home` maintenance", mw.when("2026-12-09T07:42")),
+                         "`/home` maintenance ended: 2026-12-09(Wed) 07:42, the cluster is open")  # fmt: skip
+        self.assertEqual(mw.line_extended("`/home` maintenance", mw.when("2026-12-09T11:00")),
+                         "`/home` maintenance extended: expected to end 2026-12-09(Wed) 11:00")  # fmt: skip
         self.assertEqual(
-            mw.line_called_off("`/home` 점검"), "`/home` 점검 취소: 진행하지 않음, 클러스터 사용 가능"
+            mw.line_called_off("`/home` maintenance"),
+            "`/home` maintenance cancelled: nothing was done, the cluster is open",
         )
         self.assertEqual(
             mw.notice_text(a, b, ["96398", "96423"]),
@@ -296,9 +300,9 @@ class Texts(unittest.TestCase):
     def test_every_line_shows_in_slack_as_written_and_mentions_no_one(self):
         a, b = mw.when(START), mw.when(END)
         for text in (
-            mw.line_start("`/home` 점검", a, b),
-            mw.line_held("`/home` 점검"),
-            mw.line_called_off("`/home` 점검"),
+            mw.line_start("`/home` maintenance", a, b),
+            mw.line_held("`/home` maintenance"),
+            mw.line_called_off("`/home` maintenance"),
             mw.notice_text(a, b, ["1"]),
         ):
             with self.subTest(text=text):
@@ -376,8 +380,8 @@ class TheRun(Base):
             "no reservation was made, none removed",
         )
         self.assertEqual([t for c, _, t in chat.posts if c == "#status"],
-                         [mw.line_start("`/home` 점검", mw.when(START), mw.when(END)),
-                          mw.line_end("`/home` 점검", self.w.t)])  # fmt: skip
+                         [mw.line_start("`/home` maintenance", mw.when(START), mw.when(END)),
+                          mw.line_end("`/home` maintenance", self.w.t)])  # fmt: skip
         self.assertEqual({cls for c, cls, _ in chat.posts if c == "#status"}, {mw.EVENT})
         self.assertEqual(run.state["phase"], "done")
         self.assertFalse([t for c, _, t in chat.posts if c == "#admin"])
@@ -461,7 +465,7 @@ class TheRun(Base):
         self.assertEqual(run.state["phase"], "held")
         self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
         self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-10T02:00", self.words())
-        self.assertIn(mw.line_held("`/home` 점검"), [t for _, _, t in chat.posts])
+        self.assertIn(mw.line_held("`/home` maintenance"), [t for _, _, t in chat.posts])
         self.assertTrue(
             [t for c, cls, t in chat.posts if c == "#admin" and cls == "action" and "<!subteam^S1>" in t]
         )
@@ -514,7 +518,8 @@ class TheRun(Base):
         run.tick()
         self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T11:00", self.words())
         self.assertIn(
-            mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")), [t for _, _, t in chat.posts]
+            mw.line_extended("`/home` maintenance", mw.when("2026-12-09T11:00")),
+            [t for _, _, t in chat.posts],
         )
         self.assertEqual(run.state["end"], "2026-12-09T11:00")
 
@@ -532,7 +537,7 @@ class TheRun(Base):
             run.tick_now()
         self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T11:00", self.words())
         status = [t for c, _, t in chat.posts if c == "#status"]
-        self.assertEqual(status[1], mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")))
+        self.assertEqual(status[1], mw.line_extended("`/home` maintenance", mw.when("2026-12-09T11:00")))
         self.assertEqual((run.state["end"], run.state["phase"]), ("2026-12-09T11:00", "done"))
         # an administrator's `works` long after the end: an hour from then, not from the end
         self.w.t = mw.when("2026-12-16T05:00")
@@ -580,7 +585,7 @@ class TheRun(Base):
         late.tick_now()
         self.assertEqual(late.state["phase"], "skipped")
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
-        self.assertIn(mw.line_end("`/home` 점검", self.w.t), [t for _, _, t in chat.posts])
+        self.assertIn(mw.line_end("`/home` maintenance", self.w.t), [t for _, _, t in chat.posts])
         admin = [t for c, _, t in chat.posts if c == "#admin"]
         self.assertTrue(admin and "Not done: by_hand NVIDIA driver 620, reboot" in admin[-1], admin)
         self.assertIn("extend MINUTES", admin[-1])
@@ -596,7 +601,8 @@ class TheRun(Base):
         self.assertEqual(run.state["end"], "2026-12-09T11:30")
         self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T11:30", self.words())
         self.assertIn(
-            mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:30")), [t for _, _, t in chat.posts]
+            mw.line_extended("`/home` maintenance", mw.when("2026-12-09T11:30")),
+            [t for _, _, t in chat.posts],
         )
         self.w.t = mw.when(END) + 60
         again, _ = self.started([hand])
@@ -614,7 +620,9 @@ class TheRun(Base):
         self.assertEqual(Stop.carried, 0)
         self.assertFalse([c for c in self.words() if c.startswith("scancel")])
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
-        self.assertIn(mw.line_called_off("`/home` 점검"), [t for c, _, t in chat.posts if c == "#status"])
+        self.assertIn(
+            mw.line_called_off("`/home` maintenance"), [t for c, _, t in chat.posts if c == "#status"]
+        )
         admin = [t for c, _, t in chat.posts if c == "#admin"]
         self.assertTrue(admin and "never confirmed" in admin[-1] and "confirm`" in admin[-1], admin)
         self.assertEqual(run.outstanding(), {"jobs": [], "sessions": None}, "no deploy reserves it again")
@@ -882,7 +890,7 @@ class TheRun(Base):
         status = [t for c, _, t in chat.posts if c == "#status"]
         self.assertEqual(
             status[0],
-            f"{mw.line_start('`/home` 점검', mw.when(START), mw.when(END))}\n{enforcement.REPORT_ONLY}",
+            f"{mw.line_start('`/home` maintenance', mw.when(START), mw.when(END))}\n{i18n.EN[enforcement.REPORT_ONLY]}",
         )
         [said] = [t for c, _, t in chat.posts if c == "#admin"]
         self.assertIn("1 jobs working under", said)

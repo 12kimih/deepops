@@ -28,8 +28,9 @@ maintenance_window_nodes: ALL
 # Who may run jobs in the reservation (sbatch --reservation=<name>): the administrators'
 # test jobs during a window of their own work (by_hand).
 maintenance_window_users: [root]
-# What the Slack lines call it: "`/home` 점검 시작: ...".
-maintenance_window_title: 점검
+# What the status channel's lines call it, in English as that channel is:
+# "`/home` maintenance started: ...".
+maintenance_window_title: Maintenance
 # The works, in order, each a kind of cluster_tools.maintenance_window.WORKS with what is the
 # site's to say; the rest comes from the roles that hold it (plugins/filter/maintenance_window.py):
 #   - {kind: move_to_owners, source: /home/data}   each entry into its owner's home

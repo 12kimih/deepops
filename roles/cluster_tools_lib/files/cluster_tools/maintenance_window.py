@@ -95,6 +95,7 @@ from .cli import run_main
 from .vocab import rule_cancel_comment
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import held, write_atomic, write_textfile
+from .i18n import tr
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import DmLog, Slack, member
@@ -144,7 +145,7 @@ CONFIG_RETIRED = {"dry_run": "2026-12-10"}
 PHASES = ("idle", "running", "waiting", "done", "skipped", "held", "unconfirmed")
 FINAL = ("done", "skipped", "unconfirmed")
 DEFAULTS = {
-    "title": "점검",
+    "title": "Maintenance",
     "job_wait_seconds": 300,
     "extend_minutes": 60,
     "hold_hours": 24,
@@ -214,24 +215,28 @@ def span(start, end):
     return f"{day(start)}부터 {dates.moment(end, start, weekday=True)}까지"
 
 
+# The status channel's lines, in its language (cards.in_status).
+@cards.in_status
 def line_start(title, start, end):
-    return f"{title} 시작: {day(start)}, 종료 예정 {dates.moment(end, start, weekday=True)}"
+    return f"{title} started: {day(start)}, expected to end {dates.moment(end, start, weekday=True)}"
 
 
+@cards.in_status
 def line_extended(title, end):
-    return f"{title} 연장: 종료 예정 {day(end)}"
+    return f"{title} extended: expected to end {day(end)}"
 
 
 def line_held(title):
-    return f"{title} 연장: 종료 시각 미정"
+    return f"{title} extended: no end time yet"
 
 
 def line_called_off(title):
-    return f"{title} 취소: 진행하지 않음, 클러스터 사용 가능"
+    return f"{title} cancelled: nothing was done, the cluster is open"
 
 
+@cards.in_status
 def line_end(title, now):
-    return f"{title} 종료: {day(now)}, 클러스터 사용 가능"
+    return f"{title} ended: {day(now)}, the cluster is open"
 
 
 def notice_text(start, end, jobs):
@@ -970,11 +975,11 @@ class Run:
 
     def worded(self, text):
         """TEXT as people read it: on report, with the words that say nothing is taken yet."""
-        return text if self.acts else f"{text}\n{enforcement.REPORT_ONLY}"
+        return text if self.acts else f"{text}\n{tr(enforcement.REPORT_ONLY)}"
 
     def say(self, text):
         """One line in the status channel, as the notice promised."""
-        text = self.worded(text)
+        text = cards.in_status(self.worded)(text)
         self.host.log(f"says: {text}")
         if self.slack() and self.cfg.get("channel"):
             try:

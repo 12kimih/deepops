@@ -940,6 +940,28 @@ class EnglishWithoutFigures(unittest.TestCase):
             "**GPU 종류별 QoS별 사용량**\n```\nGPU 종류  QoS            GPU 시간  유휴\nt1        outside_slurm  91시간    14%\n```"))  # fmt: skip
         self.assertRegex(said, r"GPU +QoS +Hours +Idle\nt1 +unmanaged +91h +14%")
 
+    def test_a_maintenance_windows_lines(self):
+        """As cluster_tools.maintenance_window writes them now, whatever the window's name."""
+        a, b = (maintenance_window.when(f"2026-12-09T{at}") for at in ("02:00", "10:00"))
+        for old, new in (
+            ("점검 시작: 2026-12-09(수) 02:00, 종료 예정 10:00",
+             maintenance_window.line_start("Maintenance", a, b)),
+            ("GPU 노드 점검 종료: 2026-12-09(수) 02:00, 클러스터 사용 가능",
+             maintenance_window.line_end("GPU node maintenance", a)),
+            ("`/disk` 점검 연장: 종료 예정 2026-12-09(수) 10:00",
+             maintenance_window.line_extended("`/disk` maintenance", b)),
+            ("점검 연장: 종료 시각 미정", maintenance_window.line_held("Maintenance")),
+            ("점검 취소: 진행하지 않음, 클러스터 사용 가능", maintenance_window.line_called_off("Maintenance")),
+        ):  # fmt: skip
+            with self.subTest(old):
+                self.assertEqual(self.english(rich.blocks(old), old), f"{new}\n{new}")
+
+    def test_a_bmcs_dates_in_an_alert(self):
+        old = "BMC event log: 01 2026년 12월 10일 15시 18분 44초 KST Unknown #0xff, Asserted"
+        m, applied = restyled(old, rich.blocks(old))
+        self.assertEqual(m["text"], "BMC event log: 01 2026-12-10 15:18:44 KST Unknown #0xff, Asserted")
+        self.assertTrue(applied)
+
     def test_the_use_outside_slurm_by_each_of_its_names(self):
         said = self.english(
             [{"type": "section", "fields": [{"type": "mrkdwn", "text": "*Slurm 잡 밖 GPU 시간*\n422시간 (6%)"}]}],

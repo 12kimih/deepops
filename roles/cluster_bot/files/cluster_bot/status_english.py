@@ -10,6 +10,7 @@ import re
 
 from cluster_tools import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     cards,
+    dates,
     earlier_titles,
     i18n,
     io_report,
@@ -94,7 +95,19 @@ _LEVEL = r"(\S+?(?: files)?)"
 IDLE = re.escape(TITLES["idle_jobs"])
 CANCELLED = re.escape(TITLES["cancelled"])
 PENDING = re.escape(TITLES["pending_jobs"])
+_WINDOW = r"(?=[^\n]* (?:시작|연장|취소|종료): )"  # a maintenance window's line, its title first
 WORDS = (
+    # A maintenance window's lines (cluster_tools.maintenance_window).
+    (rf"(?m)^GPU 노드 점검{_WINDOW}", "GPU node maintenance"),
+    (rf"(?m)^(`[^`]+`) 점검{_WINDOW}", r"\1 maintenance"),
+    (rf"(?m)^점검{_WINDOW}", "Maintenance"),
+    (r"(?<=aintenance) 시작: (.+?), 종료 예정 ", r" started: \1, expected to end "),
+    (r"(?<=aintenance) 연장: 종료 예정 ", " extended: expected to end "),
+    (r"(?<=aintenance) 연장: 종료 시각 미정", " extended: no end time yet"),
+    (r"(?<=aintenance) 취소: 진행하지 않음, 클러스터 사용 가능", " cancelled: nothing was done, the cluster is open"),
+    (r"(?<=aintenance) 종료: (.+?), 클러스터 사용 가능", r" ended: \1, the cluster is open"),
+    # The day of a date.
+    (rf"(?<=\d-\d\d\()([{''.join(dates.WEEKDAYS)}])(?=\))", lambda m: dates.WEEKDAYS_EN[dates.WEEKDAYS.index(m[1])]),
     # What outside_slurm was called before 2026-12-21.
     (r"Slurm 잡 밖 GPU(?= )", "outside_slurm GPU"),
     (re.escape(MOUNTS_TITLE), MOUNTS_ENGLISH),
