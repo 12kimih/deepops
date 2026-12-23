@@ -429,5 +429,42 @@ class UpgradeNodes(unittest.TestCase):
         self.assertEqual(render(facts["slurm_upgrade_left"], v), ["n3"])
 
 
+class SlurmdAfterSlurmctld(unittest.TestCase):
+    """slurmd takes its configuration from slurmctld: on a host that runs both, whose
+    slurmctld an upgrade has stopped, the restart its packages notify waits for slurmctld
+    (the first upgrade of such a host ended with slurmd's start timed out)."""
+
+    HANDLERS = load("roles/slurm/handlers/main.yml")
+
+    def acts(self, **facts):
+        """(slurmd restarts now, its restart is noted) once "Restart slurmd" is notified."""
+        now = next(h for h in self.HANDLERS if h["name"] == "Restart slurmd")
+        noted = next(h for h in self.HANDLERS if h.get("listen") == "Restart slurmd")
+        return condition(now["when"], facts), condition(noted["when"], facts)
+
+    def test_a_controllers_slurmd_waits_for_its_slurmctld(self):
+        self.assertEqual(self.acts(is_compute=True, slurm_ctld_first=True), (False, True))
+        self.assertEqual(self.acts(is_compute=True, slurm_ctld_first=False), (True, False))
+        self.assertEqual(self.acts(is_compute=False, slurm_ctld_first=True), (False, False))
+        notes = load("roles/slurm/tasks/run-notes.yml")[0]["set_fact"]
+        for controller in (True, False):
+            self.assertIs(render(notes["slurm_ctld_first"], {"is_controller": controller}), controller)
+
+    def test_the_noted_restart_follows_slurmctld(self):
+        for path, starts in (
+            ("controller", "Run slurmctld on its configuration"),
+            ("convert", "Convert the controller's state"),
+        ):
+            names = [t.get("name") for t in load(f"roles/slurm/tasks/{path}.yml")]
+            waits = names.index("Restart the slurmd that waited for slurmctld")
+            self.assertGreater(waits, next(i for i, n in enumerate(names) if same_name(n, starts)), path)
+            flush = [
+                i
+                for i, t in enumerate(load(f"roles/slurm/tasks/{path}.yml"))
+                if t.get("meta") == "flush_handlers"
+            ]
+            self.assertTrue(flush and flush[-1] < waits, path)
+
+
 if __name__ == "__main__":
     unittest.main()

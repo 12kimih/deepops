@@ -28,12 +28,21 @@
     slurm_reconfigure_pending: true
   when: is_controller
 
+# slurmd takes its configuration from slurmctld and gives up without one, so on a
+# controller that is a node too, where an upgrade has slurmctld stopped, it waits: the
+# restart is noted, and controller.yml makes it once slurmctld runs.
 - name: Restart slurmd
   systemd_unit:
     name: slurmd
     state: restarted
     daemon_reload: true
-  when: is_compute
+  when: is_compute and not slurm_ctld_first | bool
+
+- name: Note that slurmd restarts once slurmctld runs
+  ansible.builtin.set_fact:
+    slurm_slurmd_restart_pending: true
+  listen: Restart slurmd
+  when: is_compute and slurm_ctld_first | bool
 
 - name: Restart sackd
   systemd_unit:

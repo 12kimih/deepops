@@ -8,6 +8,9 @@
 # the nodes keep their slurmd, which the release still takes (version.yml checks each
 # host). The next upgrade, to the role's own release, writes the configuration.
 # Called by playbooks/slurm-cluster/slurm-upgrade.yml in place of the role's main tasks.
+- name: Forget what an earlier run in this invocation noted
+  ansible.builtin.include_tasks: run-notes.yml
+
 - name: Setup role
   ansible.builtin.include_tasks: setup-role.yml
 
@@ -58,6 +61,9 @@
     state: started
     enabled: true
     daemon_reload: true
+
+- name: Restart the slurmd that waited for slurmctld
+  ansible.builtin.include_tasks: slurmd_after_ctld.yml
 
 - name: Check the converted controller
   ansible.builtin.include_tasks: upgrade-verify.yml

@@ -7,4 +7,7 @@
   ansible.builtin.set_fact:
     slurm_ctld_restart_pending: false  # handlers, for controller_restart.yml
     slurm_reconfigure_pending: false
+    slurm_slurmd_restart_pending: false
+    # Whether this host's slurmctld has yet to run on what this run writes (controller.yml).
+    slurm_ctld_first: "{{ is_controller }}"
     slurm_nodes_told: {}  # controller_restart.yml: its rescue may come before the result

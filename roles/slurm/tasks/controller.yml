@@ -739,6 +739,14 @@
   tags:
     - always
 
+- name: Restart the slurmd that waited for slurmctld
+  ansible.builtin.include_tasks:
+    file: slurmd_after_ctld.yml
+    apply:
+      tags: [always]
+  tags:
+    - always
+
 # QoS, accounts and members from the site's declaration (slurm_accounting_file), for
 # this cluster's associations (slurm_cluster_name), so a renamed cluster gets its own.
 # The slurm.conf priority settings go along so the module can refuse a QoS layout in

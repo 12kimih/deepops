@@ -1,0 +1,13 @@
+---
+# slurmctld runs on what this run wrote: from here on slurmd restarts as it is notified,
+# and one whose restart waited for slurmctld (handlers, slurm_ctld_first) restarts now.
+- name: Let slurmd restart from here on
+  ansible.builtin.set_fact:
+    slurm_ctld_first: false
+
+- name: Restart slurmd
+  systemd_unit:
+    name: slurmd
+    state: restarted
+    daemon_reload: true
+  when: slurm_slurmd_restart_pending | bool
