@@ -204,11 +204,16 @@ class Adopt(unittest.TestCase):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
             z.writestr("model/a.obj", b"v 0 0 0\n" * 500)
-        broken = buf.getvalue().replace(b"v 0 0 0", b"v 0 0 1", 1)
+            z.writestr("model/b.obj", b"v 1 1 1\n" * 500)
+            z.writestr("model/c.obj", b"v 2 2 2\n" * 500)
+        broken = buf.getvalue().replace(b"v 0 0 0", b"v 0 0 1", 1).replace(b"v 2 2 2", b"v 2 2 3", 1)
         (self.home / "set.zip").write_bytes(broken)
         self.publish({"set.zip": {}})
         self.adopt()
-        with self.assertRaisesRegex(shared_data.Error, "fail their own checks.*model/a.obj fails its CRC-32"):
+        with self.assertRaisesRegex(
+            shared_data.Error,
+            "fail their own checks.*2 of its 3 members damaged .*: model/a.obj, model/c.obj",
+        ):
             self.verify()
         (self.home / "cut.zip").write_bytes(broken[: len(broken) // 2])
         self.assertIn(

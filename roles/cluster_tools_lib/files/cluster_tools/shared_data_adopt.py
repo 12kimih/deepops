@@ -414,15 +414,31 @@ class _PacedFile:
         return True
 
 
+# How many damaged members of an archive its fault names.
+FAULTS_NAMED = 5
+
+
 def zip_fault(path, pace):
     """Why the zip archive PATH fails its own checks (its directory, each member's CRC-32),
-    or ""."""
+    or "". Every member is read, not up to the first bad one (ZipFile.testzip): whoever
+    decides on the file needs how much of it is damaged."""
+    bad, members = [], 0
     try:
         with open(path, "rb") as raw, zipfile.ZipFile(_PacedFile(raw, pace)) as archive:
-            bad = archive.testzip()
-    except (zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError) as e:
+            for member in archive.infolist():
+                members += 1
+                try:
+                    with archive.open(member) as f:
+                        while f.read(1 << 20):
+                            pass
+                except (zipfile.BadZipFile, zlib.error, EOFError):
+                    bad.append(member.filename)
+    except (zipfile.BadZipFile, OSError, NotImplementedError, RuntimeError) as e:
         return f"not a whole zip archive: {e}"
-    return f"its member {bad} fails its CRC-32" if bad else ""
+    if not bad:
+        return ""
+    more = f" and {len(bad) - FAULTS_NAMED} more" if len(bad) > FAULTS_NAMED else ""
+    return f"{len(bad)} of its {members} members damaged (CRC-32): {', '.join(bad[:FAULTS_NAMED])}{more}"
 
 
 def fingerprint(path, pace):
