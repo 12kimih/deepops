@@ -309,6 +309,34 @@ class Slurm(unittest.TestCase):
         )
         self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
 
+    def test_a_qos_the_administrators_alone_hold_is_on_no_page(self):
+        """An emergency tier: every partition takes it and no one who reads a page can use it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n')
+            (config / "files/slurm").mkdir(parents=True)
+            (config / "files/slurm/slurm.conf").write_text(
+                "ClusterName=c\nNodeName=n1 CPUs=4\nPartitionName=p Nodes=n1 AllowQos=slow,urgent\n"
+            )
+            (config / "files/accounting.yml").write_text(
+                "qos: {slow: {priority: 100}, urgent: {priority: 200, preempt: all}}\n"
+                "accounts: {admin: {qos: [slow, urgent]}, team: {qos: [slow]}}\n"
+            )
+            person = "  {}: {{uid: {}, accounts: {{{}: {{}}}}, roles: [{}]}}\n"
+            roster = lambda *rows: "people:\n" + "".join(person.format(*r) for r in rows)  # noqa: E731
+            amy, bob = ("amy", 1001, "admin", "admin"), ("bob", 1002, "team", "")
+            (config / "people.yml").write_text(roster(amy, bob))
+            self.assertEqual(sf.admins_qos(config), {"urgent"})
+            parts = sf.partitions(config)
+            self.assertEqual([p["qos"] for p in parts], [["slow"]])
+            table = sf.qos_table(config, parts, {})
+            self.assertEqual([(q["name"], q["tier"]) for q in table], [("slow", 1)])
+            # One other person in that account, and it is people's.
+            (config / "people.yml").write_text(roster(amy, ("bob", 1002, "admin", "")))
+            self.assertEqual([p["qos"] for p in sf.partitions(config)], [["slow", "urgent"]])
+            self.assertEqual(
+                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), {})], [[], ["slow"]]
+            )
+
     def test_the_partitions_time_limits_where_every_one_agrees(self):
         """A job without --time gets one day. The pages said "the QoS's
         longest" by hand; the limits are read where Slurm reads them, and stated only where

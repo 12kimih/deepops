@@ -159,15 +159,22 @@ Besides `parent` (root by default) and `members`:
 ## An emergency tier
 
 An administrator who must test a node now cannot wait behind the queue. Give one QoS the
-top priority and `preempt: all`, let the administrators' account alone hold it, and name it
-in every partition's `AllowQos`:
+top priority and `preempt: all`, name it in every partition's `AllowQos`, and grant it to
+each administrator:
 
 ```yaml
 qos:
   urgent: {priority: 40000, preempt: all, max_wall: 1-00:00:00}
 accounts:
-  admin: {qos: [low, urgent], default_qos: low}
+  admin: {qos: [low], default_qos: low}
 ```
+
+```bash
+uv run scripts/deepops/people.py qos LOGIN --grant urgent --account admin
+```
+
+On the account itself, every member of it holds the QoS, an administrator or not. The user
+guide's tables leave out a QoS that administrators alone hold.
 
 `sbatch -A admin -q urgent ...` then starts as soon as the jobs it preempts have ended:
 each gets its QoS' `grace_time` and goes back to the queue to start over

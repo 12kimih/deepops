@@ -1031,7 +1031,7 @@ def partitions(config):
     def most(hosts, key):
         return max((int((nodes.get(h) or {}).get(key) or 0) for h in hosts), default=0)
 
-    every = []
+    every, hidden = [], admins_qos(config)
     for i, name in enumerate(names):
         value = {key: found[key][i] for key in PARTITION_KEYS}
         listed = str(value["Nodes"] or "")
@@ -1050,7 +1050,7 @@ def partitions(config):
             "cpus": most(hosts, "cpus"),
             "memory_mb": most(hosts, "memory_mb"),
             "off": never or str(value["PreemptMode"] or "").upper().startswith("OFF"),
-            "qos": [q for q in _names_of(value["AllowQos"]) if q.upper() != "ALL"],
+            "qos": [q for q in _names_of(value["AllowQos"]) if q.upper() != "ALL" and q not in hidden],
             "hosts": hosts,
         })  # fmt: skip
     return [
@@ -1416,10 +1416,29 @@ def _names_of(value):
     return [n.strip() for n in str(value or "").split(",") if n.strip()]
 
 
+def admins_qos(config):
+    """The QoS that the roster's administrators alone hold (an emergency tier): what no
+    page for people names, as no one of them can submit to it. By who holds each: an
+    association's own QoS or its account's, as Slurm resolves them."""
+    spec, path = accounting_spec(config), Path(config) / "people.yml"
+    if not spec or not path.is_file():
+        return set()
+    people = _filter("people")
+    roster = _yaml(path)
+    admins = {accounting.ROOT, *people.people_with_role(roster.get("people") or {}, "admin")}
+    merged = {**spec, "users": {**(spec.get("users") or {}), **people.people_accounting(roster)}}
+    held = {}
+    for user, u in accounting.desired_users(merged, accounting.desired_accounts(merged), {}).items():
+        for association in u["associations"].values():
+            for name in association["qos"]:
+                held.setdefault(name, set()).add(user)
+    return {name for name, users in held.items() if users <= admins}
+
+
 def qos_table(config, parts, policy):
     """The QoS people's jobs run on (facts qos), in the accounting file's order: those a
     partition people see allows (PARTS, partitions()) or an account lists, so a partition's
-    own QOS= and root's are left out. Each one's tier is its rank among their priorities;
+    own QOS= and root's are left out, as is one the administrators alone hold (admins_qos()). Each one's tier is its rank among their priorities;
     `own` where only a person's own association grants it; the QoS the submit POLICY's
     qos_licenses puts on one license together, and that license's limit a person where a
     QoS caps it (max_tres_per_user license/NAME); and how a job gets it there (time_qos,
@@ -1436,7 +1455,8 @@ def qos_table(config, parts, policy):
     listed = {
         q for name, a in accounts.items() if name != accounting.ROOT for q in _names_of((a or {}).get("qos"))
     }
-    shown = [n for n in every if n in allowed or n in listed]
+    hidden = admins_qos(config)
+    shown = [n for n in every if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
     licenses = policy.get("qos_licenses") or {}
     ladder = [str(t["qos"]) for t in policy.get("time_qos") or []]
@@ -1455,7 +1475,7 @@ def qos_table(config, parts, policy):
             "name": name,
             "partitions": allowed.get(name, []),
             "tier": ranks.index(int(q.get("priority") or 0)) + 1,
-            "preempt": _names_of(q.get("preempt")),
+            "preempt": [n for n in _names_of(accounting.preempts(every, name)) if n in shown],
             "max_wall_seconds": accounting.seconds(q["max_wall"]) if q.get("max_wall") else None,
             "max_cpus_per_person": int(cpus) if cpus is not None else None,
             "own": name not in listed,

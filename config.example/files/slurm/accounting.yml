@@ -44,7 +44,7 @@ qos:
   urgent:
     priority: 20000
     preempt: all                     # every other QoS here, one added later too
-    description: Emergency tier for administrators (the admin account holds it)
+    description: Emergency tier; granted to each administrator (people.py qos --grant)
 
 # The share policy, stated once: no account level competes (each passes its share up), so
 # users compete with each other with the same share, not team by team. An account or a
@@ -68,5 +68,5 @@ accounts:
   admin:
     priority: 5000                 # first within any tier; team quotas still apply
     max_submit_jobs: 500
-    qos: [low, urgent]
+    qos: [low]                     # urgent by name: every member would hold it here
     default_qos: low
