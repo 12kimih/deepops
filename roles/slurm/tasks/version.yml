@@ -80,10 +80,13 @@
       major releases: upgrade through an intermediate release.
     quiet: true
 
+# A run for the people's tag alone (playbooks/roster.yml) changes none: it installs no
+# package and writes no slurm.conf, and accounts go on while an upgrade is held back.
 - name: Refuse a version change outside the upgrade playbook
   ansible.builtin.assert:
     that: >-
       slurm_upgrade | bool
+      or ansible_run_tags | list == ['people']
       or slurm_installed_version | length == 0
       or (slurm_installed_version == slurm_version and not slurm_source_build | bool
           and slurm_foreign_packages | length == 0)
