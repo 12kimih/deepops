@@ -1,0 +1,47 @@
+---
+- name: Read the host keys of the hosts to reach
+  ansible.builtin.slurp:
+    src: "{{ host_key_pins_key }}"
+  delegate_to: "{{ item }}"
+  loop: "{{ host_key_pins_addresses | list }}"
+  register: _host_key_pins_read
+  ignore_unreachable: true
+
+- name: Note which could not be reached
+  ansible.builtin.set_fact:
+    host_key_pins_unread: "{{ _host_key_pins_read.results | rejectattr('content', 'defined') | map(attribute='item') | sort }}"
+
+- name: Read the keys pinned before
+  ansible.builtin.slurp:
+    src: "{{ host_key_pins_file }}"
+  register: _host_key_pins_before
+  failed_when: false
+  when: host_key_pins_unread | length > 0
+
+- name: Warn of the hosts that could not be reached
+  warn:
+    msg: >-
+      {{ host_key_pins_unread | join(', ') }} could not be reached in this run: the host key
+      pinned before stays in {{ host_key_pins_file }}, and one never pinned is read by the
+      next deploy.
+  when: host_key_pins_unread | length > 0
+
+- name: Pin the host keys
+  ansible.builtin.copy:
+    dest: "{{ host_key_pins_file }}"
+    owner: "{{ host_key_pins_owner }}"
+    group: "{{ host_key_pins_owner }}"
+    mode: "0644"
+    content: |
+      # {{ host_key_pins_header }}
+      {% for key in _host_key_pins_read.results %}
+      {% if key.content is defined %}
+      {{ host_key_pins_addresses[key.item] }} {{ (key.content | b64decode).split()[:2] | join(' ') }}
+      {% else %}
+      {% for line in _lines if line.split()[:1] == [host_key_pins_addresses[key.item]] %}
+      {{ line }}
+      {% endfor %}
+      {% endif %}
+      {% endfor %}
+  vars:
+    _lines: "{{ (_host_key_pins_before.content | default('') | b64decode).splitlines() }}"

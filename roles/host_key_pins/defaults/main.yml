@@ -1,0 +1,14 @@
+---
+# host_key_pins -- the known_hosts file of a service that logs in to other hosts: each
+# one's key is read from the host itself over Ansible's own connection, never trusted on
+# first use. A host that cannot be reached in this run (off) keeps the line it had and is
+# named in host_key_pins_unread (and warned of): the service goes on for the rest, and the
+# next deploy reads it. Every host of the play may name others of its own.
+host_key_pins_file: ""
+# {inventory host: the address the service uses for it}.
+host_key_pins_addresses: {}
+# The file's first line, a comment that says whose it is.
+host_key_pins_header: ""
+# Whose the file is, and the public key read on each host.
+host_key_pins_owner: root
+host_key_pins_key: /etc/ssh/ssh_host_ed25519_key.pub

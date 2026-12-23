@@ -4,9 +4,12 @@
 # offers. A host that keeps the bot out or offers nothing fails the run here, with the
 # playbook that offers the service, never only in the bot's messages later. Run by
 # playbooks/generic/cluster-bot.yml after every host authorized its key; on the bot's
-# host alone (cluster_bot_state present).
+# host alone (cluster_bot_state present). A host that is off (host_key_pins_unread) proves
+# nothing and is asked by the next deploy.
 - name: Prove what the bot uses, on its host
   when: cluster_bot_state == 'present'
+  vars:
+    _cluster_bot_asked: "{{ _cluster_bot_reaches | difference(host_key_pins_unread | default([])) }}"
   block:
     - name: Ask each host the bot uses what it offers, as the bot
       ansible.builtin.command:
@@ -15,7 +18,7 @@
         PYTHONPATH: "{{ _cluster_bot_pythonpath }}"
       become: true
       become_user: "{{ cluster_bot_user }}"
-      loop: "{{ _cluster_bot_reaches }}"
+      loop: "{{ _cluster_bot_asked }}"
       register: cluster_bot_reach
       changed_when: false
       check_mode: false  # a read; a preview reports the same
@@ -27,7 +30,7 @@
         fail_msg: >-
           The cluster bot cannot use: {{ _missing | join('; ') }}.
         success_msg: >-
-          The cluster bot reaches {{ _cluster_bot_reaches | join(', ') }} for
+          The cluster bot reaches {{ _cluster_bot_asked | join(', ') }} for
           {{ _cluster_bot_services | selectattr('hosts') | map(attribute='name') | join(', ') }}.
       vars:
         _answers: "{{ dict(cluster_bot_reach.results | map(attribute='item') | zip(cluster_bot_reach.results | map(attribute='stdout') | map('from_json'))) }}"
@@ -35,7 +38,7 @@
         _missing: >-
           {%- set out = [] -%}
           {%- for s in _cluster_bot_services -%}
-          {%- set hosts = s.hosts | reject('in', _answers | dict2items | selectattr('value.offers', 'defined')
+          {%- set hosts = s.hosts | select('in', _cluster_bot_asked) | reject('in', _answers | dict2items | selectattr('value.offers', 'defined')
                             | selectattr('value.offers', 'contains', s.name) | map(attribute='key')) | list -%}
           {%- if hosts -%}
           {%- set why = hosts | map('extract', _answers) | selectattr('failed', 'defined') | map(attribute='failed') | unique | list -%}

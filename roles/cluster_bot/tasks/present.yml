@@ -128,25 +128,13 @@
   no_log: true
   notify: Restart the cluster bot
 
-- name: Read the host keys of the hosts the bot reaches
-  ansible.builtin.slurp:
-    src: /etc/ssh/ssh_host_ed25519_key.pub
-  delegate_to: "{{ item }}"
-  loop: "{{ _cluster_bot_reaches }}"
-  register: cluster_bot_hostkeys
-
-# Each with its key read from the host itself: the bot never trusts a key on first use.
 - name: Pin the host keys of the hosts the bot reaches
-  ansible.builtin.copy:
-    dest: "{{ _cluster_bot_known_hosts }}"
-    owner: root
-    group: root
-    mode: "0644"
-    content: |
-      # roles/cluster_bot: the hosts the bot reaches.
-      {% for key in cluster_bot_hostkeys.results | default([]) if key.content is defined %}
-      {{ _cluster_bot_addresses[key.item] }} {{ (key.content | b64decode).split()[:2] | join(' ') }}
-      {% endfor %}
+  ansible.builtin.include_role:
+    name: host_key_pins
+  vars:
+    host_key_pins_file: "{{ _cluster_bot_known_hosts }}"
+    host_key_pins_addresses: "{{ _cluster_bot_addresses }}"
+    host_key_pins_header: "roles/cluster_bot: the hosts the bot reaches."
 
 # Its state in the database of this host's server (cluster_tools.state), the bot's own:
 # it reaches it as its account (unix_socket), no password anywhere. Made here, on the bot
