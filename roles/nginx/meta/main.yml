@@ -1,0 +1,11 @@
+---
+dependencies:
+  - role: deepops_paths  # deepops_selinux, deepops_selinux_packages
+
+galaxy_info:
+  namespace: deepops
+  role_name: nginx
+  author: DeepOps
+  description: nginx from nginx.org's own repository, for the roles that serve or proxy through it
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

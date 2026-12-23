@@ -1,13 +1,13 @@
 ---
 # In this order: a configuration nginx cannot read fails here, and the running nginx keeps
 # what it loaded.
-- name: Read the gateway's configuration before it is applied
+- name: Read nginx's configuration before it is applied
   ansible.builtin.command:
     argv: [nginx, -t]
   changed_when: false
-  listen: Reload the web gateway
+  listen: Reload nginx
 
-- name: Reload the web gateway
+- name: Reload nginx
   systemd_unit:
     name: nginx
     state: reloaded

@@ -1,0 +1,17 @@
+---
+# For a role that used nginx and is gone from the host (its own component_record names nginx
+# among its exclusive packages, which go unless another component's claim holds them):
+# nginx.org's repository goes once the package has.
+- name: Look for nginx
+  ansible.builtin.stat:
+    path: /usr/sbin/nginx
+    get_checksum: false
+  register: nginx_left
+
+- name: Remove nginx.org's repository
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ nginx_repo | combine({'state': 'absent'}) }}"
+  when: not nginx_left.stat.exists

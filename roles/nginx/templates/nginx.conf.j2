@@ -1,10 +1,8 @@
 # {{ ansible_managed }}
 # nginx.org's nginx.conf (its packages', the same on every platform they serve, 1.30),
-# with the modules the gateway loads first: load_module is read in this main context
-# only, where the package includes nothing.
-{% for module in web_gateway_modules %}
-load_module modules/{{ module }}.so;
-{% endfor %}
+# and what the roles that use it add: the modules (load_module is read in this main context
+# only), the sites in http and the TCP proxies in stream.
+include {{ nginx_modules_dir }}/*.conf;
 
 user  nginx;
 worker_processes  auto;
@@ -35,5 +33,10 @@ http {
 
     #gzip  on;
 
-    include /etc/nginx/conf.d/*.conf;
+    include {{ nginx_http_dir }}/*.conf;
+}
+
+
+stream {
+    include {{ nginx_stream_dir }}/*.conf;
 }

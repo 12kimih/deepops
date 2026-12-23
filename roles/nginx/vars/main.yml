@@ -1,0 +1,35 @@
+---
+# nginx.org's repository as its "Linux packages" page sets it up (roles/package_repos
+# tasks_from: repo): its signing key, whose three fingerprints the page lists, checked by
+# checksum; on Ubuntu the source with apt preferring its packages ("Pin: release o=nginx",
+# 900), on the RHEL family module_hotfixes so a distribution's nginx module stream does
+# not hide them.
+nginx_repo:
+  name: nginx
+  uris: >-
+    {{ 'https://nginx.org/packages/' ~ ansible_facts.distribution | lower
+       if ansible_facts.os_family == 'Debian' else 'https://nginx.org/packages/centos/$releasever/$basearch/' }}
+  components: [nginx]
+  key_url: https://nginx.org/keys/nginx_signing.key
+  key_checksum: "sha256:55385da31d198fa6a5012d40ae98ecb272a6c4e8fffffba94719ffd3e87de37a"
+  key_fingerprint: 8540A6F18833A80E9C1653A42FD21310B49F6B46
+  pin: {pin: "release o=nginx", priority: 900, packages: "*"}
+  module_hotfixes: true
+# nginx.org's nginx.conf, which this role writes (load_module and stream are read in the
+# main context only, where the package includes nothing), and what it reads beside it: the
+# modules, the sites (the packages' own conf.d) and the TCP proxies.
+nginx_conf: /etc/nginx/nginx.conf
+nginx_modules_dir: /etc/nginx/modules.d
+nginx_http_dir: /etc/nginx/conf.d
+nginx_stream_dir: /etc/nginx/stream.d
+# The default sites, nginx.org's on port 80 and the one a distribution's nginx left.
+nginx_default_sites: [/etc/nginx/conf.d/default.conf, /etc/nginx/sites-enabled/default]
+# The packages, of the pinned branch (a module's is built for each nginx release,
+# "<nginx version>+<module version>").
+nginx_packages: >-
+  {{ (['nginx'] + (nginx_modules | map('regex_replace', '^', 'nginx-module-') | list))
+     | map('regex_replace', '$', ('=' if ansible_facts.os_family == 'Debian' else '-') ~ nginx_branch ~ '.*') | list }}
+# What this role writes, for its claim (roles/component_record).
+nginx_items: >-
+  {{ ['edit:' ~ nginx_conf, 'dir:' ~ nginx_modules_dir, 'dir:' ~ nginx_stream_dir]
+     + (nginx_modules | map('regex_replace', '^(.*)$', 'file:' ~ nginx_modules_dir ~ '/\1.conf') | list) }}

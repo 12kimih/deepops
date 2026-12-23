@@ -14,13 +14,6 @@ web_gateway_state: present
 
 # The public name, the port and the log: roles/web_gateway_defaults.
 
-# nginx from nginx.org's own signed repository (its "Linux packages" page, the same on
-# every platform deepops supports), its stable branch: the one this record was read for
-# (conformance/web_gateway.yml), whose fixes come with the operating system's updates.
-# Its newest stable branch (an even minor) from the tags: release-1.30.9 is 1.30.
-# upstream: git https://github.com/nginx/nginx release-(\d+)\.(\d*[02468])\.\d+
-web_gateway_nginx_branch: "1.30"
-
 # Where the certificate comes from; the gateway never serves without TLS.
 #   files  web_gateway_tls_cert_src and _key_src, files under the inventory (the key vaulted)
 #   acme   issued and renewed by nginx itself (ngx_http_acme_module, nginx.org's

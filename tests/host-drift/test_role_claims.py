@@ -65,7 +65,7 @@ RECORDED = [
     ("roles/host_baseline/vars/main.yml", "'file:' ~ _host_baseline_absent_pin"),
     ("roles/login_shells/vars/main.yml", "edit:/etc/zsh/zprofile"),
     ("roles/sshd/vars/main.yml", "file:/etc/ssh/sshd_config.d/10-deepops.conf"),
-    ("roles/web_gateway/vars/main.yml", "'edit:' ~ web_gateway_main_conf"),
+    ("roles/nginx/vars/main.yml", "'edit:' ~ nginx_conf"),
     ("roles/cluster_tools_lib/vars/main.yml", "dir:{{ cluster_tools_lib_dir }}"),
     ("roles/journald/vars/main.yml", "map('regex_replace', '^', 'file:/etc/systemd/system/')"),
     ("roles/break_glass/vars/main.yml", "'file:' ~ _break_glass_command"),

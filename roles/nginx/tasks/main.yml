@@ -1,0 +1,101 @@
+---
+- name: Look for a reload an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: nginx.service
+    restart_due_paths: ["{{ nginx_conf }}", "{{ nginx_modules_dir }}/*.conf", "{{ nginx_stream_dir }}/*.conf"]
+    restart_due_handler: Reload nginx
+
+- name: Add nginx.org's repository
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ nginx_repo }}"
+
+# Ubuntu's own nginx gives way to nginx.org's (its packages conflict with nginx-common),
+# and nginx.org's nginx.conf is the role's below: the old one is not asked about.
+- name: Install nginx from nginx.org
+  repo_package:
+    name: "{{ nginx_packages }}"
+    state: present
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    dpkg_options: "{{ 'force-confnew' if ansible_facts.os_family == 'Debian' else omit }}"
+
+# SELinux lets nginx (httpd_t) listen on the http ports only and connect to nothing: the
+# caller's ports are made such, and it reaches what it proxies (Red Hat's "Using SELinux",
+# httpd_can_network_connect).
+- name: Install what sets SELinux ports and booleans
+  repo_package:
+    name: "{{ deepops_selinux_packages }}"
+    state: present
+  when: deepops_selinux | bool and deepops_selinux_packages | length > 0
+
+- name: Let nginx listen on the caller's ports under SELinux
+  community.general.seport:
+    ports: "{{ nginx_ports | map('string') | difference(['80', '443']) }}"
+    proto: tcp
+    setype: http_port_t
+    state: present
+    ignore_selinux_state: true
+  when: deepops_selinux | bool and nginx_ports | map('string') | difference(['80', '443']) | length > 0
+
+- name: Let nginx reach what it proxies under SELinux
+  ansible.posix.seboolean:
+    name: httpd_can_network_connect
+    state: true
+    persistent: true
+  when: deepops_selinux | bool
+
+- name: Create the directories the roles that use nginx write into
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ nginx_modules_dir }}", "{{ nginx_stream_dir }}"]
+
+- name: Load the modules
+  ansible.builtin.copy:
+    content: "load_module modules/ngx_http_{{ item }}_module.so;\n"
+    dest: "{{ nginx_modules_dir }}/{{ item }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ nginx_modules }}"
+  notify: Reload nginx
+
+- name: Write nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ nginx_conf }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Close the packages' default sites
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ nginx_default_sites }}"
+  notify: Reload nginx
+
+- name: Run nginx
+  systemd_unit:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: nginx
+    component_record_items: "{{ nginx_items }}"
+  tags: [always]

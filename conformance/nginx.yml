@@ -1,0 +1,37 @@
+---
+# nginx (roles/nginx) from nginx.org's own repository, for the roles that serve or proxy
+# through it: the web gateway (conformance/web_gateway.yml) and the way to slurmdbd.
+upstreams:
+  - name: nginx packages
+    pin: roles/nginx/defaults/main.yml#nginx_branch
+    scheme: branch
+    version: "1.30"
+    roles: [nginx]
+    release_notes: https://nginx.org/en/CHANGES-1.30
+    documents:
+      - {url: https://nginx.org/en/linux_packages.html, title: "nginx: Linux packages", read: 2026-12-13}
+      - {url: https://nginx.org/en/docs/stream/ngx_stream_proxy_module.html, title: Module ngx_stream_proxy_module, read: 2026-12-23}
+      - {url: https://nginx.org/en/docs/stream/ngx_stream_upstream_module.html, title: Module ngx_stream_upstream_module, read: 2026-12-23}
+    requirements:
+      - id: dynamic-modules
+        text: 'nginx.org ships each dynamic module as a package of its own (nginx-module-<name>, built for one nginx release), and load_module, in the main context, loads it; none is installed unless a role that uses nginx names it (nginx_modules).'
+        source: https://nginx.org/en/linux_packages.html
+        code: [roles/nginx/defaults/main.yml#nginx_modules, roles/nginx/tasks/main.yml#Load the modules]
+        expect: {nginx_modules: []}
+        verdict: conforms
+      - id: vendor-repository
+        text: 'nginx.org''s repository as its page sets it up: the signing key whose fingerprints it lists (8540A6F1..., 573BFD6B..., 9E9BE90E...), apt preferring its packages ("Pin: release o=nginx", 900) on Ubuntu, module_hotfixes=true on the RHEL family; the stable branch pinned.'
+        source: https://nginx.org/en/linux_packages.html
+        code: [roles/nginx/vars/main.yml#nginx_repo, roles/nginx/vars/main.yml#nginx_packages]
+        verdict: conforms
+      - id: slurmdbd-proxy
+        text: 'A TCP proxy passes a connection to the next server of the group when one does not answer (proxy_next_upstream, on by default); max_fails=0 never sets a server aside ("The zero value disables the accounting of attempts"), backup servers are asked when the first is not there; proxy_timeout, 10 minutes by default, closes a silent connection.'
+        source: https://nginx.org/en/docs/stream/ngx_stream_upstream_module.html
+        code: [roles/slurm/templates/slurmdbd-proxy.conf.j2#max_fails=0, roles/slurm/templates/slurmdbd-proxy.conf.j2#proxy_timeout]
+        verdict: conforms
+    assumptions:
+      - id: package-layout
+        kind: config-path
+        text: nginx.org's packages run nginx as the nginx user, ship nginx.conf (which the role writes as the package's own, with load_module), include conf.d/*.conf in its http block with a default site conf.d/default.conf on port 80, and rotate /var/log/nginx/*.log; a distribution's earlier nginx left sites-enabled/default.
+        source: "observed: nginx.org's nginx 1.30.9 packages for EL9 (rpm2cpio) and Ubuntu 24.04/26.04 and Rocky 9/10 (tests/web-gateway)"
+        code: [roles/nginx/vars/main.yml#nginx_http_dir, roles/nginx/vars/main.yml#nginx_default_sites, roles/nginx/templates/nginx.conf.j2#user  nginx]

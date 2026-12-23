@@ -1,0 +1,18 @@
+---
+# nginx -- nginx from nginx.org's own repository, once per host, whoever needs it: the web
+# gateway (roles/web_gateway) and the way to the lease holder's slurmdbd (roles/slurm). A
+# role that needs it includes this one first, with the modules it needs, then writes its
+# own file into nginx_http_dir or nginx_stream_dir and notifies "Reload nginx".
+
+# nginx from nginx.org's own signed repository (its "Linux packages" page, the same on
+# every platform deepops supports), its stable branch: the one this record was read for
+# (conformance/nginx.yml), whose fixes come with the operating system's updates.
+# Its newest stable branch (an even minor) from the tags: release-1.30.9 is 1.30.
+# upstream: git https://github.com/nginx/nginx release-(\d+)\.(\d*[02468])\.\d+
+nginx_branch: "1.30"
+
+# The dynamic modules the calling role needs, by their packages' names (nginx-module-<name>);
+# each is loaded by a file of its own, so two callers never take away each other's.
+nginx_modules: []
+# The TCP ports the calling role has nginx listen on (SELinux allows it the http ones).
+nginx_ports: []

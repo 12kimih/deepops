@@ -4,8 +4,8 @@
     name: restart_due
   vars:
     restart_due_unit: nginx.service
-    restart_due_paths: "{{ [web_gateway_main_conf, web_gateway_conf] + (web_gateway_cert_files if web_gateway_tls == 'files' else []) }}"
-    restart_due_handler: Reload the web gateway
+    restart_due_paths: "{{ [web_gateway_conf] + (web_gateway_cert_files if web_gateway_tls == 'files' else []) }}"
+    restart_due_handler: Reload nginx
 
 - name: Record what this component installs
   ansible.builtin.include_role:
@@ -15,56 +15,12 @@
     component_record_action: begin
     component_record_items: "{{ web_gateway_items }}"
 
-- name: Add nginx.org's repository
+- name: Install nginx with what the gateway needs of it
   ansible.builtin.include_role:
-    name: package_repos
-    tasks_from: repo
+    name: nginx
   vars:
-    package_repos_repo: "{{ web_gateway_repo }}"
-
-# Ubuntu's own nginx gives way to nginx.org's (its packages conflict with nginx-common),
-# and nginx.org's nginx.conf is the role's below: the old one is not asked about.
-- name: Install nginx from nginx.org
-  repo_package:
-    name: "{{ web_gateway_package_versions }}"
-    state: present
-    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
-    dpkg_options: "{{ 'force-confnew' if ansible_facts.os_family == 'Debian' else omit }}"
-  register: web_gateway_install
-
-- name: Write nginx.conf
-  ansible.builtin.template:
-    src: nginx.conf.j2
-    dest: "{{ web_gateway_main_conf }}"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Reload the web gateway
-
-# SELinux lets nginx (httpd_t) listen on the http ports only and connect to nothing: the
-# gateway's port is made one, and it reaches Grafana as a proxy (Red Hat's "Using SELinux",
-# httpd_can_network_connect).
-- name: Install what sets SELinux ports and booleans
-  repo_package:
-    name: "{{ deepops_selinux_packages }}"
-    state: present
-  when: deepops_selinux | bool and deepops_selinux_packages | length > 0
-
-- name: Let nginx listen on the gateway's port under SELinux
-  community.general.seport:
-    ports: "{{ web_gateway_port | string }}"
-    proto: tcp
-    setype: http_port_t
-    state: present
-    ignore_selinux_state: true
-  when: deepops_selinux | bool and web_gateway_port | int not in [80, 443]
-
-- name: Let nginx reach Grafana under SELinux
-  ansible.posix.seboolean:
-    name: httpd_can_network_connect
-    state: true
-    persistent: true
-  when: deepops_selinux | bool
+    nginx_modules: "{{ web_gateway_modules }}"
+    nginx_ports: ["{{ web_gateway_port }}"]
 
 - name: Create the certificate's directory
   ansible.builtin.file:
@@ -82,7 +38,7 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Reload the web gateway
+  notify: Reload nginx
   when: web_gateway_tls == 'files'
 
 - name: Install the private key
@@ -95,7 +51,7 @@
     mode: "0600"
   diff: false
   no_log: true
-  notify: Reload the web gateway
+  notify: Reload nginx
   when: web_gateway_tls == 'files'
 
 - name: Remove the certificate files the ACME module replaces
@@ -123,14 +79,14 @@
   diff: false
   no_log: true
   when: web_gateway_readers | bool
-  notify: Reload the web gateway
+  notify: Reload nginx
 
 - name: Remove that token where nobody reads Prometheus
   ansible.builtin.file:
     path: "{{ web_gateway_reader_conf }}"
     state: absent
   when: not web_gateway_readers | bool
-  notify: Reload the web gateway
+  notify: Reload nginx
 
 - name: Write the gateway's configuration
   ansible.builtin.template:
@@ -139,20 +95,7 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Reload the web gateway
-
-- name: Close the packages' default sites
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: "{{ web_gateway_default_sites }}"
-  notify: Reload the web gateway
-
-- name: Run nginx
-  systemd_unit:
-    name: nginx
-    state: started
-    enabled: true
+  notify: Reload nginx
 
 - name: Publish the certificate expiry
   ansible.builtin.include_role:

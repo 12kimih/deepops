@@ -30,8 +30,12 @@ import in_tree  # noqa: E402
 NAME = "deepops-web-gateway-test"
 SITE = "grafana.example.org"
 VARS = yaml.safe_load((ROOT / "roles/web_gateway/vars/main.yml").read_text())
-DEFAULTS = yaml.safe_load((ROOT / "roles/web_gateway/defaults/main.yml").read_text())
-REPO, BRANCH = VARS["web_gateway_repo"], DEFAULTS["web_gateway_nginx_branch"]
+REPO = yaml.safe_load((ROOT / "roles/nginx/vars/main.yml").read_text())["nginx_repo"]
+BRANCH = yaml.safe_load((ROOT / "roles/nginx/defaults/main.yml").read_text())["nginx_branch"]
+# What roles/nginx loads a module with, and roles/slurm's way to slurmdbd, read by the same nginx.
+MODULE = "load_module modules/ngx_http_acme_module.so;\n"
+SLURMDBD = {"slurm_db_hosts": ["ctl01", "ctl02", "ctl03"], "slurm_slurmdbd_port": 6819, "slurm_slurmdbd_proxy_port": 6820,
+            "hostvars": {f"ctl0{n}": {"ansible_host": f"192.0.2.{n}"} for n in (1, 2, 3)}}  # fmt: skip
 CHECKSUM = REPO["key_checksum"].removeprefix("sha256:")
 # Each platform deepops supports, in its scenarios' image (roles/platforms), with nginx.org's
 # repository set up as its "Linux packages" page says (the role does it with
@@ -51,6 +55,8 @@ RUN curl -fsSL {REPO["key_url"]} -o /etc/pki/rpm-gpg/RPM-GPG-KEY-nginx && echo "
        > /etc/yum.repos.d/nginx.repo && dnf -y -q install 'nginx-{BRANCH}.*' 'nginx-module-acme-{BRANCH}.*' >/dev/null""",
 }
 TAIL = f"""COPY nginx.conf /etc/nginx/nginx.conf
+COPY acme-module.conf /etc/nginx/modules.d/acme.conf
+COPY slurmdbd.conf /etc/nginx/stream.d/slurmdbd.conf
 COPY gateway.conf /etc/nginx/conf.d/deepops-web-gateway.conf
 COPY reader.conf /etc/nginx/deepops-web-gateway-reader.conf
 COPY echo.py /opt/
@@ -83,6 +89,8 @@ READERS = {"prometheus_readers": ["127.0.0.1"], "prometheus_url": "http://127.0.
 def rendered(template="deepops-web-gateway.conf.j2", **extra):
     values = {}
     for role, kind in (
+        ("nginx", "defaults"),
+        ("nginx", "vars"),
         ("web_gateway_defaults", "defaults"),
         ("web_gateway", "defaults"),
         ("web_gateway", "vars"),
@@ -92,10 +100,11 @@ def rendered(template="deepops-web-gateway.conf.j2", **extra):
                   web_gateway_server_name=SITE, web_gateway_upstream="127.0.0.1:3000", tls_expiry_dir="/x",
                   prometheus_readers=[], prometheus_url="http://127.0.0.1:9090", prometheus_reader_token="")  # fmt: skip
     values.update(extra)
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(ROOT / "roles/web_gateway/templates"),
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader([ROOT / f"roles/{r}/templates" for r in ("web_gateway", "nginx", "slurm")]),
                              trim_blocks=True, undefined=jinja2.StrictUndefined)  # fmt: skip
     env.filters["regex_replace"] = lambda v, pattern, repl="": __import__("re").sub(pattern, repl, v)
     env.tests["match"] = lambda v, pattern: __import__("re").match(pattern, v) is not None
+    env.filters["comment"] = lambda v: f"# {v}"
     env.filters["bool"] = lambda v: v in (True, "True", "true", "yes", "1", 1)
     env.filters["web_url"] = in_tree.load("plugins/filter/web_gateway.py").web_url
 
@@ -163,10 +172,12 @@ class Renders(unittest.TestCase):
         self.assertNotIn("profile", rendered(web_gateway_tls="acme", web_gateway_resolvers=["127.0.0.53"]))
         self.assertNotIn("listen 80;", rendered(web_gateway_tls="acme", web_gateway_acme_challenge="tls-alpn-01",
                                                 web_gateway_resolvers=["127.0.0.53"]))  # fmt: skip
-        self.assertIn(
-            "load_module modules/ngx_http_acme_module.so;", rendered("nginx.conf.j2", web_gateway_tls="acme")
-        )
-        self.assertNotIn("load_module modules/", rendered("nginx.conf.j2"))
+
+    def test_the_modules_load_in_the_main_context(self):
+        main = rendered("nginx.conf.j2")
+        self.assertLess(main.index("include /etc/nginx/modules.d/*.conf;"), main.index("events {"))
+        tasks = (ROOT / "roles/nginx/tasks/main.yml").read_text()
+        self.assertIn(MODULE.strip().replace("acme", "{{ item }}"), tasks)
 
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
@@ -185,7 +196,8 @@ class Gateway:
         cls.addClassCleanup(shutil.rmtree, ctx, ignore_errors=True)
         (ctx / "acme").mkdir()
         files = {"gateway.conf": rendered(**READERS), "reader.conf": rendered("deepops-web-gateway-reader.conf.j2", **READERS),
-                 "nginx.conf": rendered("nginx.conf.j2"), "echo.py": ECHO,
+                 "nginx.conf": rendered("nginx.conf.j2"), "acme-module.conf": MODULE,
+                 "slurmdbd.conf": rendered("slurmdbd-proxy.conf.j2", **SLURMDBD), "echo.py": ECHO,
                  "Dockerfile": f"FROM {platform['image']}\n{SETUP[family]}\n{TAIL}"}  # fmt: skip
         files.update({f"acme/{name}": text for name, text in variants().items()})
         for name, text in files.items():

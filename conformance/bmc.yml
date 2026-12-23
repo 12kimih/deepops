@@ -50,7 +50,7 @@ upstreams:
         verdict: conforms
       - id: fan-mode
         text: Supermicro boards take their fan mode through their own command, netfn 0x30 command 0x45 (0x00 reads, 0x01 <mode> sets; 0 standard, 1 full, 2 optimal, 4 heavy I/O). No document of Supermicro's that names it was found; read on X11 and X12 boards, reading answers one of these modes.
-        source: https://gist.github.com/noslin005/a87a8c8dba37a4f0fc3bcaf724b4a640
+        source: "observed: raw 0x30 0x45 0x00 answered 01 and 02 on Supermicro X11 and X12 boards (2026-12-23)"
         code: ["roles/bmc/tasks/fan_mode.yml#Set the fan mode", roles/bmc/defaults/main.yml#bmc_fan_mode]
         verdict: open
         finding: Supermicro publishes no reference of its raw fan mode command
