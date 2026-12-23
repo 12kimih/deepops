@@ -7,3 +7,21 @@
     component_record_name: raid_metrics
     component_record_action: absent
     component_record_items: "{{ raid_metrics_items }}"
+
+# The switch is per host, so a host whose controller nobody declared had its arrays
+# unwatched and nothing said so: every deploy says it while it lasts.
+- name: Look for a RAID controller nothing watches
+  ansible.builtin.find:
+    paths: /sys/bus/pci/drivers/megaraid_sas
+    patterns: "*:*:*.*"
+    file_type: any
+  register: raid_metrics_unwatched
+
+- name: Warn of a RAID controller nothing watches
+  warn:
+    msg: >-
+      This host has a MegaRAID controller ({{ raid_metrics_unwatched.files | map(attribute='path') | map('basename') | join(', ') }})
+      and its RAID monitoring is off: a failed drive or a degraded array goes unnoticed.
+      Give the host storcli (software_vendor_packages) and slurm_enable_raid_metrics or
+      server_enable_raid_metrics (docs/deepops/raid.md).
+  when: raid_metrics_unwatched.files | length > 0

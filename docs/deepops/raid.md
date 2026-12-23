@@ -9,7 +9,7 @@ block straight to the drives: a parity array on HDDs then writes slowly, and an 
 server on it stalls its clients.
 
 Two components, each switched on in the `host_vars` of each host with such a
-controller:
+controller (a deploy warns of a host that has one and does not watch it):
 
 | Component | Switch | Playbook | Does |
 |---|---|---|---|
