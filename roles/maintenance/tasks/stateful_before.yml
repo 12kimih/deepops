@@ -15,7 +15,9 @@
 
 - name: Simulate the upgrade
   ansible.builtin.command:
-    argv: [apt-get, -s, -q, -o, Dpkg::Options::=--force-confdef, -o, Dpkg::Options::=--force-confold, dist-upgrade]
+    argv: >-
+      {{ ['apt-get', '-s', '-q', '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold']
+         + (['install'] + maintenance_upgrade_packages if maintenance_upgrade_packages | length > 0 else ['dist-upgrade']) }}
   environment:
     LC_ALL: C
   register: maintenance_upgrade_plan

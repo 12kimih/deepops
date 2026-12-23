@@ -111,15 +111,12 @@ _slurm_rpm_build_with_requires:
   pmix: [pkgconfig(pmix)]
   yaml: [pkgconfig(yaml-0.1)]
 
-# The controller's accounting database (MariaDB), the Python library Ansible's
-# community.mysql modules manage it with, and on the RHEL family the SELinux tools
-# (semanage) community.general.sefcontext runs.
-# The accounting database and its Ansible module's driver, on the DbdHost alone; every
-# controller gets what the SELinux file-context retirement (controller.yml) needs
-# (deepops_selinux_packages).
+# The Python library Ansible's MariaDB modules manage the accounting database with, on its
+# hosts alone (the server: roles/mariadb); every controller gets what the SELinux
+# file-context retirement (controller.yml) needs (deepops_selinux_packages).
 _slurm_dbd_packages:
-  Debian: [mariadb-server, python3-pymysql]
-  RedHat: [mariadb-server, python3-PyMySQL]
+  Debian: [python3-pymysql]
+  RedHat: [python3-PyMySQL]
 
 # Where the PAM module is: slurm-smd-libpam-slurm-adopt's build passes
 # --with-pam_dir=/usr/lib/<multiarch>/security, and slurm.spec leaves configure its

@@ -241,7 +241,7 @@ APT_GET = """#!/bin/sh
 # apt-get: the lists refresh, a simulation prints $SIM.
 case " $* " in
   *" update "*) echo "Reading package lists..." ;;
-  *" -s "*) cat "$SIM" ;;
+  *" -s "*) echo "apt-get $*" >> "$CALLS"; cat "$SIM" ;;
   *) echo "unexpected apt-get $*" >&2; exit 2 ;;
 esac
 """
@@ -373,6 +373,7 @@ class Plays(unittest.TestCase):
                 tasks_from: stateful_before
               vars:
                 proxy_env: {}
+                maintenance_upgrade_packages: "{{ only | default([]) }}"
             - ansible.builtin.debug:
                 msg: "STOPPED={{ maintenance_stateful_stopped | join(',') }}"
             - ansible.builtin.include_role:
@@ -380,7 +381,7 @@ class Plays(unittest.TestCase):
                 tasks_from: stateful_after
         """)
 
-    def stateful(self, simulation, states):
+    def stateful(self, simulation, states, *extra):
         shim = self.dir / "bin"
         shim.mkdir(exist_ok=True)
         (shim / "apt-get").write_text(APT_GET)
@@ -394,7 +395,7 @@ class Plays(unittest.TestCase):
             "states.txt", "".join(f"{u} {load} {act}\n" for u, (load, act) in states.items())
         )
         done = self.play(self.STATEFUL_PLAY, "-e", f"shim={shim}", "-e", f"sim={sim}", "-e", f"states={state_file}",
-                         "-e", f"calls={calls}", check=True)  # fmt: skip
+                         "-e", f"calls={calls}", *extra, check=True)  # fmt: skip
         return done, calls.read_text().splitlines()
 
     def test_a_changed_database_is_backed_up_stopped_users_first_and_started_again_database_first(self):
@@ -411,6 +412,17 @@ class Plays(unittest.TestCase):
         self.assertEqual(shown, ["slurm-backup@backup.service", "slurmdbd.service", "mariadb.service",
                                  "mariadb.service", "slurmdbd.service"])  # fmt: skip
 
+    def test_the_upgrade_simulated_is_the_one_the_caller_makes(self):
+        """roles/mariadb upgrades its own packages alone: the others' changes are not its."""
+        for extra, last in (
+            ((), "dist-upgrade"),
+            (("-e", '{"only": ["mariadb-server"]}'), "install mariadb-server"),
+        ):
+            _, calls = self.stateful("", {}, *extra)
+            asked = [c for c in calls if c.startswith("apt-get ")]
+            self.assertEqual(len(asked), 1)
+            self.assertTrue(asked[0].endswith(last), asked)
+
     def test_a_changed_database_without_a_backup_unit_is_refused(self):
         done, _ = self.stateful(
             SIMULATION, {"slurmdbd.service": ("loaded", "active"), "mariadb.service": ("loaded", "active")}
@@ -425,7 +437,7 @@ class Plays(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertRegex(done.stdout, r"(?m)STOPPED=['\"]?$")
-        self.assertEqual(calls, [])
+        self.assertEqual([c for c in calls if c.startswith("systemctl ")], [])
 
     # booted.yml
 

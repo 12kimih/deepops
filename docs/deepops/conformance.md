@@ -284,6 +284,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements | `stateful-databases` (maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11), 2027-01-05 other) |
+| mariadb | MariaDB Server | `12.3` | 5 requirements |  |
 | miniforge | Miniforge | `26.9.4-2` | 4 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |

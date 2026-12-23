@@ -1,0 +1,26 @@
+---
+# mariadb_installed_branch: the series of the installed server ("10.11"), "" without one.
+- name: Read the installed MariaDB server's version
+  ansible.builtin.command:
+    argv: "{{ _mariadb_version_command[ansible_facts.os_family] }}"
+  register: mariadb_version
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+
+- name: Note the installed MariaDB server's series
+  ansible.builtin.set_fact:
+    mariadb_installed_branch: >-
+      {{ (mariadb_version.stdout | default('') | regex_search('^(?:\d+:)?(\d+\.\d+)', '\1') or [''])[0]
+         if mariadb_version.rc == 0 else '' }}
+
+- name: Refuse a series older than the installed server's
+  ansible.builtin.assert:
+    that: >-
+      not mariadb_from_vendor | bool or mariadb_installed_branch | length == 0
+      or mariadb_installed_branch is version(mariadb_branch, '<=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs MariaDB {{ mariadb_installed_branch }}, newer than
+      mariadb_branch {{ mariadb_branch }}: a server does not read a newer one's data. Set
+      mariadb_branch to {{ mariadb_installed_branch }} or newer (roles/mariadb).
+    quiet: true

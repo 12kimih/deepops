@@ -1,0 +1,17 @@
+---
+# mariadb -- MariaDB Server, once per host, for the role whose database it holds: Slurm's
+# accounting database (roles/slurm), alone or as one of a Galera cluster (roles/galera).
+# That role includes this one first, then writes its own settings and starts the server.
+#
+#   main       the repository and the packages; an installed server is never moved
+#   upgrade    the installed server to mariadb_branch, backed up and stopped first
+#              (playbooks/slurm-cluster/mariadb-upgrade.yml)
+
+# The release series, from MariaDB's own signed repository on Ubuntu, whose archive has
+# MariaDB in universe, without the security support main has. "" takes the distribution's:
+# always so on the RHEL family, whose vendor supports it (AppStream). A long-term series;
+# its fixes come with the operating system's updates, a new series with the upgrade
+# playbook alone or a maintenance upgrade. Never older than the installed server's: a
+# server does not read a newer one's data.
+# upstream: manual https://mariadb.org/about/#maintenance-policy (the newest long-term series)
+mariadb_branch: "12.3"

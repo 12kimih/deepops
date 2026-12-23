@@ -212,6 +212,28 @@ large is meant, read it with `--check --diff` and run once with
 A user's jobs keep running: an association they still run under is kept, with a warning,
 and goes at the next deploy.
 
+## The database server
+
+slurmdbd keeps all of this in MariaDB, which `roles/mariadb` installs on the hosts of the
+accounting database: on Ubuntu from MariaDB's own signed repository, the long-term series
+`mariadb_branch` names (Ubuntu's archive has MariaDB in universe, without the security
+support main has); on the RHEL family the distribution's, which its vendor supports.
+`mariadb_branch: ""` keeps the distribution's on Ubuntu too.
+
+A deploy never moves a server that runs. This does, one database host at a time, under
+running jobs:
+
+```bash
+ansible-playbook -K playbooks/slurm-cluster/mariadb-upgrade.yml
+```
+
+It takes a backup (`slurm-backup@backup.service`; without one it refuses), stops slurmdbd
+and MariaDB, upgrades the packages and starts both again. slurmctld keeps what it has for
+slurmdbd meanwhile, a minute or two. An older series does not read a newer one's data: the
+way back is that backup. A Galera cluster (three database hosts or more) is refused: keep
+`mariadb_branch` there as its servers are. A maintenance upgrade
+(`playbooks/utilities/apt-upgrade.yml`) takes the same steps when it upgrades MariaDB.
+
 ## From a cluster deepops did not build
 
 `scripts/deepops/slurm_snapshot.py config` drafts this file and the roster's accounts

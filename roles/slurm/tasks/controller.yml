@@ -2,7 +2,13 @@
 # The accounting database (MariaDB) is held by slurm_db_hosts (is_db_host,
 # roles/slurm_paths), one Galera cluster where they are three or more; slurmdbd runs on the
 # one of them that holds the lease of the one-host services (slurm_dbd_on_lease).
-- name: Install the accounting database and what manages it
+- name: Install the accounting database
+  ansible.builtin.include_role:
+    name: mariadb
+    public: true
+  when: is_db_host
+
+- name: Install what manages the accounting database
   repo_package:
     name: "{{ deepops_selinux_packages + (_slurm_dbd_packages[ansible_facts.os_family] if is_db_host else []) }}"
     state: present
@@ -12,7 +18,7 @@
 # installed, the steps that talk to the database wait for the run that installs them.
 - name: Note whether the database waits for the run that installs it
   ansible.builtin.set_fact:
-    slurm_db_preview_pending: "{{ ansible_check_mode and slurm_db_install is changed }}"
+    slurm_db_preview_pending: "{{ ansible_check_mode and (slurm_db_install is changed or mariadb_install | default({}) is changed) }}"
 
 - name: Say the database is judged once it is installed
   ansible.builtin.debug:

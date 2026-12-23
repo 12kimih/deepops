@@ -53,7 +53,7 @@ only on `slurm-node` hosts):
 | `slurmd.service` | Package `slurm-smd-slurmd` |
 | `sackd.service` | Package `slurm-smd-sackd`, on hosts with neither `slurmd` nor `slurmctld` |
 | `munge.service` | Distribution package `munge` |
-| `mariadb.service` | Distribution package `mariadb-server` (controller only) |
+| `mariadb.service` | Package `mariadb-server`, MariaDB's own on Ubuntu, the distribution's elsewhere (controller only) |
 | `docker.node-exporter.service`, `docker.dcgm-exporter.service`, `docker.ipmi-exporter.service`, `docker.prometheus.service`, `docker.grafana.service`, `docker.alertmanager.service` | Only when `slurm_enable_monitoring` is set |
 
 Files and directories (variable name in parentheses):

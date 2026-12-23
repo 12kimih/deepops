@@ -1,0 +1,17 @@
+---
+# MariaDB's repository as its documentation sets it up (roles/package_repos tasks_from:
+# repo): its signing key, whose fingerprint its page on the keys lists, checked by checksum.
+mariadb_repo:
+  name: mariadb
+  uris: "https://deb.mariadb.org/{{ mariadb_branch }}/ubuntu"
+  components: [main]
+  key_url: https://supplychain.mariadb.com/MariaDB-Server-GPG-KEY
+  key_checksum: "sha256:00adb387f4c12e8982cfc28165d225695621494354cd58108c6845063bfb74b5"
+  key_fingerprint: 177F4010FE56CA3336300305F1656F24C74CD1D8
+  state: "{{ 'present' if mariadb_from_vendor | bool else 'absent' }}"
+mariadb_from_vendor: "{{ ansible_facts.distribution == 'Ubuntu' and mariadb_branch | length > 0 }}"
+mariadb_packages: [mariadb-server]
+# The package whose version is the server's.
+_mariadb_version_command:
+  Debian: [dpkg-query, -W, -f, "${Version}", mariadb-server-core]
+  RedHat: [rpm, -q, --qf, "%{VERSION}", mariadb-server]

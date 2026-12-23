@@ -125,6 +125,8 @@ maintenance_stateful_packages:
     units: [slapd.service]
     backups: [slapd-backup.service, ldap-backup@backup.service]
 maintenance_stateful_unbacked_ok: false
+# What the caller is about to upgrade, when not every package (stateful_before.yml).
+maintenance_upgrade_packages: []
 
 # verify: the units that must be active (what the deploy runs on each kind of host),
 # and whether to require GPUs and NHC.

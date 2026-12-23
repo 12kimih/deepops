@@ -1,0 +1,54 @@
+---
+# MariaDB Server (roles/mariadb) from MariaDB's own repository on Ubuntu, for the role whose
+# database it holds; its settings are that role's (conformance/slurm.yml), a cluster of them
+# conformance/galera.yml.
+upstreams:
+  - name: MariaDB Server
+    pin: roles/mariadb/defaults/main.yml#mariadb_branch
+    scheme: branch
+    version: "12.3"
+    roles: [mariadb]
+    release_notes: https://mariadb.com/docs/release-notes/community-server/12.3
+    documents:
+      - {url: https://mariadb.org/about/, title: "About MariaDB Server: Maintenance policy", read: 2026-12-24}
+      - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/installing-mariadb-deb-files, title: Installing MariaDB .deb Files, read: 2026-12-24}
+      - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/gpg, title: GPG, read: 2026-12-24}
+      - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/upgrading/upgrading-between-major-mariadb-versions, title: Upgrading Between Major MariaDB Versions, read: 2026-12-24}
+    requirements:
+      - id: long-term-series
+        text: '"A new long-term release (LTS) of MariaDB Server is announced yearly. ... MariaDB Community LTS binaries are released for 3 years after the GA date": the newest is 12.3 (GA 28 May 2026, maintained until 12 June 2029).'
+        source: https://mariadb.org/about/
+        code: [roles/mariadb/defaults/main.yml#mariadb_branch]
+        expect: {mariadb_branch: "12.3"}
+        verdict: conforms
+      - id: vendor-repository
+        text: 'MariaDB''s apt repository, trusted through its signing key, "177F 4010 FE56 CA33 3630 0305 F165 6F24 C74C D1D8".'
+        source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/gpg
+        code: [roles/mariadb/vars/main.yml#mariadb_repo, roles/mariadb/tasks/main.yml#Set MariaDB's repository]
+        verdict: conforms
+      - id: upgrade-order
+        text: '"If you don''t have a primary-replica setup, then take a backup, shutdown MariaDB and do the upgrade"; "Cleanly shutdown the server. This is necessary because even if data files are compatible between versions, recovery logs may not be"; upgrade the packages "preferably without starting MariaDB"; then run mariadb-upgrade.'
+        source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/upgrading/upgrading-between-major-mariadb-versions
+        code: [roles/mariadb/tasks/upgrade.yml#Hold every service where it is for the upgrade, roles/mariadb/tasks/upgrade.yml#Back up and stop the database the upgrade changes, roles/maintenance/defaults/main.yml#maintenance_upgrade_packages, roles/mariadb/tasks/upgrade.yml#Start the database again]
+        verdict: conforms
+      - id: no-downgrade
+        text: 'A server is not taken back to an older series on its data: "If Something Goes Wrong", restore the backup.'
+        source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/upgrading/upgrading-between-major-mariadb-versions
+        code: [roles/mariadb/tasks/version.yml#Refuse a series older than the installed server's]
+        verdict: conforms
+      - id: galera-package
+        text: 'Since 12.3.2 "Galera Cluster support is no longer included in the base mariadb-server package ... you must explicitly install the mariadb-server-galera package"; before, no such package exists.'
+        source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/installing-mariadb-deb-files
+        code: [roles/galera/vars/main.yml#_galera_packages]
+        verdict: conforms
+    assumptions:
+      - id: upgrade-at-start
+        kind: maintainer-script
+        text: 'The unit runs /etc/mysql/debian-start after each start, and that mariadb-upgrade --version-check: the system tables are upgraded at the first start of a new series, and at no other.'
+        source: "observed: mariadb-server 1:12.3.4+maria~ubu2404 (mariadb.service, /etc/mysql/debian-start), 2026-12-24"
+        code: [roles/mariadb/tasks/upgrade.yml#Start the database again]
+      - id: slurm-database-carries-over
+        kind: other
+        text: 'A Slurm accounting database of 10.11.14 opens in 12.3.4 with every table as it was (CHECKSUM TABLE), the role''s settings all known and dynamic there, and slurmdbd 26.11 starts on it.'
+        source: "observed: a cluster's own backup, upgraded in a throwaway ubuntu:24.04 container, 2026-12-24"
+        code: [roles/slurm/tasks/database.yml]

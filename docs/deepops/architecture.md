@@ -190,6 +190,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── maintenance
 │   ├── maintenance_window
 │   ├── managed_dir
+│   ├── mariadb
 │   ├── marked_files
 │   ├── miniforge
 │   ├── model_cache_defaults

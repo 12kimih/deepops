@@ -1,0 +1,32 @@
+---
+- name: Read which MariaDB the host has
+  ansible.builtin.include_tasks: version.yml
+
+- name: Set MariaDB's repository
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ mariadb_repo }}"
+  when: ansible_facts.os_family == 'Debian'
+
+# Present, never latest: a server that runs stays as it is until its upgrade.
+- name: Install MariaDB
+  repo_package:
+    name: "{{ mariadb_packages }}"
+    state: present
+  register: mariadb_install
+
+- name: Read which MariaDB the host has now
+  ansible.builtin.include_tasks: version.yml
+  when: mariadb_install is changed
+
+- name: Say the server is behind its series
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} runs MariaDB {{ mariadb_installed_branch }}, mariadb_branch is
+      {{ mariadb_branch }}: playbooks/slurm-cluster/mariadb-upgrade.yml moves it.
+  when:
+    - mariadb_from_vendor | bool
+    - mariadb_installed_branch | length > 0
+    - mariadb_installed_branch is version(mariadb_branch, '<')

@@ -1,0 +1,60 @@
+---
+# The installed server to the newest release of mariadb_branch, the way a maintenance
+# upgrade moves a stateful database (roles/maintenance): its backup taken now, its users
+# and then the server stopped, the packages changed while nothing may start it, the server
+# started on the new version (its unit upgrades the system tables at the start,
+# /etc/mysql/debian-start) and its users after it. Ubuntu.
+- name: Set the repository and read the installed server
+  ansible.builtin.include_tasks: main.yml
+
+- name: Refuse where nothing is to be upgraded this way
+  ansible.builtin.assert:
+    that: mariadb_from_vendor | bool
+    fail_msg: >-
+      {{ inventory_hostname }} takes MariaDB from its distribution (mariadb_branch
+      '{{ mariadb_branch }}', {{ ansible_facts.distribution }}): it is upgraded with the
+      operating system (playbooks/utilities/apt-upgrade.yml).
+    quiet: true
+
+- name: Upgrade the server
+  block:
+    - name: Hold every service where it is for the upgrade
+      ansible.builtin.include_role:
+        name: quiet_install
+        tasks_from: hold
+      vars:
+        quiet_install_foreign_policy: refuse
+
+    - name: Back up and stop the database the upgrade changes
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: stateful_before
+        public: true
+      vars:
+        maintenance_upgrade_packages: "{{ mariadb_packages }}"
+
+    - name: Upgrade MariaDB
+      repo_package:
+        name: "{{ mariadb_packages }}"
+        state: latest  # noqa: package-latest -- the newest release of the pinned series
+  always:
+    - name: Let services start again
+      ansible.builtin.include_role:
+        name: quiet_install
+        tasks_from: release
+
+    - name: Start the database again
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: stateful_after
+
+- name: Read which MariaDB the host has after the upgrade
+  ansible.builtin.include_tasks: version.yml
+
+- name: Require the running server to be of the series
+  ansible.builtin.command:
+    argv: [mariadb, -N, -B, -e, "SELECT VERSION()"]
+  register: mariadb_running
+  changed_when: false
+  failed_when: not mariadb_running.stdout.startswith(mariadb_branch ~ '.')
+  when: not ansible_check_mode

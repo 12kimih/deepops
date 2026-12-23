@@ -99,4 +99,5 @@ reboots each as it empties and returns it to service. See
 
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
+| `slurm-cluster/mariadb-upgrade.yml` | slurm-master | the accounting database's server to `mariadb_branch`: a backup, slurmdbd and MariaDB stopped, upgraded, started; see [accounting.md](../slurm-cluster/accounting.md#the-database-server) |
 | `slurm-cluster/cluster-tools.yml` | slurm-cluster:server-cluster | site commands, shell defaults, login banner, per-user login limits and shared documentation |

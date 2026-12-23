@@ -113,16 +113,17 @@ class DbdHost(unittest.TestCase):
             self.assertTrue(condition(list(whens), values("slurm", "ctl02")), name)
 
     def test_the_database_packages_go_on_the_dbd_host_alone(self):
-        """One task installs a controller's packages, the database's on the DbdHost only."""
-        task, _ = named(
-            "roles/slurm/tasks/controller.yml", "Install the accounting database and what manages it"
-        )
+        """The server, and its Ansible modules' driver, on the DbdHost only."""
+        _, whens = named("roles/slurm/tasks/controller.yml", "Install the accounting database")
+        self.assertTrue(condition(list(whens), values("slurm", "ctl01")))
+        self.assertFalse(condition(list(whens), values("slurm", "ctl02")))
+        task, _ = named("roles/slurm/tasks/controller.yml", "Install what manages the accounting database")
         for family in ("Debian", "RedHat"):
             facts = {"ansible_facts": {"os_family": family}}
             first = render(task["repo_package"]["name"], values("slurm", "ctl01", **facts))
             second = render(task["repo_package"]["name"], values("slurm", "ctl02", **facts))
-            self.assertIn("mariadb-server", first, family)
-            self.assertNotIn("mariadb-server", second, family)
+            self.assertIn("mysql", " ".join(first).lower(), family)
+            self.assertNotIn("mysql", " ".join(second).lower(), family)
 
     def test_the_slurmdbd_files_are_claimed_on_the_dbd_host_alone(self):
         site = {"is_compute": False, "slurm_fix_shm": False, "ansible_facts": {"os_family": "Debian"}}

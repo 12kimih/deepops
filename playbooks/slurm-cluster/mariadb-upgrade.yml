@@ -1,0 +1,46 @@
+---
+# Move the accounting database's server to mariadb_branch (roles/mariadb), a host at a
+# time: a backup now, slurmdbd and the server stopped, the packages, both started again.
+# Jobs run on: slurmctld keeps what it has for slurmdbd until it is back (a minute or two).
+# Nothing goes back to an older series once the server has started: the way back is the
+# backup (docs/slurm-cluster/accounting.md, The database server).
+#
+#   ansible-playbook -K playbooks/slurm-cluster/mariadb-upgrade.yml
+- hosts: slurm-master
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  roles:
+    - role: facts
+    - role: slurm_paths
+  tasks:
+    # MariaDB's guide upgrades a Galera cluster's nodes one by one with every node there,
+    # and its own packages need one more of them: not written here yet.
+    - name: Refuse a Galera cluster
+      ansible.builtin.assert:
+        that: not slurm_db_galera | bool
+        fail_msg: >-
+          The accounting database is a Galera cluster ({{ slurm_db_hosts | join(', ') }}), which
+          this playbook does not upgrade: keep mariadb_branch as its servers are.
+        quiet: true
+
+    - name: Upgrade the accounting database's server
+      ansible.builtin.include_role:
+        name: mariadb
+        tasks_from: upgrade
+      when: is_db_host | bool
+  post_tasks:
+    - name: Ask slurmdbd for the clusters it keeps
+      ansible.builtin.command:
+        argv: ["{{ slurm_install_prefix }}/bin/sacctmgr", -nP, show, cluster, format=cluster]
+      register: mariadb_upgrade_clusters
+      changed_when: false
+      until: mariadb_upgrade_clusters.rc == 0 and mariadb_upgrade_clusters.stdout | trim | length > 0
+      retries: 12
+      delay: 10
+      when: is_db_host | bool and not ansible_check_mode
+
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

@@ -1,0 +1,11 @@
+---
+dependencies:
+  - role: deepops_paths  # deepops_cache_dir (the repository's signing key)
+
+galaxy_info:
+  namespace: deepops
+  role_name: mariadb
+  author: DeepOps
+  description: MariaDB Server from its vendor's repository, for the roles that keep a database
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
