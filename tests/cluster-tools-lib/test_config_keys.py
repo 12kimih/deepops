@@ -9,10 +9,15 @@ accepted there must still be, or be retired, or have been retired for RETIRED_KE
 
 The other way round it stopped a controller on 2026-12-16: the bill's config needed a new
 key (energy) the one written before did not have. A key a tool did not know there is
-optional, with the default that keeps what the older config meant."""
+optional, with the default that keeps what the older config meant.
+
+2026-12-24: a source of the usage report (an entry of its config's list) lost its mounts,
+which only a tool's outermost keys were compared for. A section's keys, <NAME>_KEYS as a
+set or a dict (a tuple is a record's fields, no config), leave through <NAME>_RETIRED."""
 
 import ast
 import datetime
+import re
 import subprocess
 import sys
 import unittest
@@ -54,6 +59,28 @@ def schema(source):
         return out
 
     return {name: keys(assigned[name]) for name in NAMES if name in assigned}
+
+
+def sections(source):
+    """{name: {"CONFIG_KEYS": keys, "CONFIG_RETIRED": {key: day}}} of the sections inside a
+    config SOURCE, a module's text, checks: its <name>_KEYS and <name>_RETIRED."""
+    out = {}
+    for node in ast.parse(source).body:
+        if not (
+            isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+        ):
+            continue
+        found = re.fullmatch(r"([A-Z_]+)_(KEYS|RETIRED)", node.targets[0].id)
+        if not found or found[1] == "CONFIG" or not isinstance(node.value, (ast.Set, ast.Dict)):
+            continue
+        value = node.value
+        if isinstance(value, ast.Set):
+            table = {k.value: None for k in value.elts if isinstance(k, ast.Constant)}
+        else:
+            table = {k.value: v.value if isinstance(v, ast.Constant) else None
+                     for k, v in zip(value.keys, value.values) if isinstance(k, ast.Constant)}  # fmt: skip
+        out.setdefault(found[1], {})[f"CONFIG_{found[2]}"] = table
+    return {name: tables for name, tables in out.items() if "CONFIG_KEYS" in tables}
 
 
 def accepted(found):
@@ -103,7 +130,22 @@ def tools():
     return [p for p in found if any(schema(p.read_text()).get(n) for n in NEEDED)]
 
 
+def modules():
+    return [ROOT / p for p in sorted(tracked(f"{PACKAGE}/*.py"))]
+
+
 class Reader(unittest.TestCase):
+    def test_the_reader_sees_the_sections_inside_a_config(self):
+        found = {
+            f"{p.stem}.{name}": tables for p in modules() for name, tables in sections(p.read_text()).items()
+        }
+        self.assertIn("site_usage.SOURCE", found)
+        self.assertGreaterEqual(len(found), 6, "a table written another way is not compared")
+        for where, tables in found.items():
+            module, name = where.split(".")
+            live = importlib.import_module(f"cluster_tools.{module}")
+            self.assertEqual(set(tables["CONFIG_KEYS"]), set(getattr(live, f"{name}_KEYS")), where)
+
     def test_the_reader_sees_what_each_tool_defines(self):
         for path in tools():
             module = importlib.import_module(f"cluster_tools.{path.stem}")
@@ -132,6 +174,18 @@ class Retired(unittest.TestCase):
                 r"require\([^)]*CONFIG_RETIRED",
                 f"{path.name}: hands require() its retired keys",
             )
+
+    def test_a_sections_retired_key_is_not_read_and_has_its_day(self):
+        today = datetime.date.today()
+        for path in modules():
+            text = path.read_text()
+            for name, tables in sections(text).items():
+                retired = tables.get("CONFIG_RETIRED", {})
+                self.assertFalse(set(retired) & set(tables["CONFIG_KEYS"]), f"{path.name}: {name}")
+                for key, day in retired.items():
+                    self.assertLessEqual(datetime.date.fromisoformat(day), today, f"{path.name}: {key}")
+                if retired:
+                    self.assertRegex(text, rf"without\([^)]*{name}_RETIRED", f"{path.name}: drops them")
 
     def test_require_takes_a_retired_key_and_hands_it_to_nothing(self):
         import json
@@ -170,6 +224,28 @@ class History(unittest.TestCase):
             for key, why in lost_keys(schema(before), schema(path.read_text()), today):
                 offenders.append(f"{path.name}: {key}: {why}")
         self.assertEqual(offenders, [], f"keys a deployed config may still hold (base {base[:10]})")
+
+    def test_no_key_leaves_a_section_except_through_retirement(self):
+        base = base_commit()
+        if base is None:
+            self.skipTest("no origin/main history here (scripts/push.sh and CI have it)")
+        today, offenders = datetime.date.today(), []
+        for path in modules():
+            before = git("show", f"{base}:{path.relative_to(ROOT).as_posix()}")
+            now = sections(path.read_text())
+            for name, tables in sections(before or "").items():
+                for key, why in lost_keys(tables, now.get(name, {}), today):
+                    why = why.replace("CONFIG_RETIRED", f"{name}_RETIRED")
+                    offenders.append(f"{path.name}: {name}: {key}: {why}")
+        self.assertEqual(offenders, [], f"keys a deployed config may still hold (base {base[:10]})")
+
+    def test_it_would_have_caught_a_sources_mounts(self):
+        before = sections('SOURCE_KEYS = {"name": str, "mounts": list}')["SOURCE"]
+        day = datetime.date(2026, 12, 24)
+        after = 'SOURCE_KEYS = {"name": str}'
+        self.assertEqual([k for k, _ in lost_keys(before, sections(after)["SOURCE"], day)], ["mounts"])
+        after += '\nSOURCE_RETIRED = {"mounts": "2026-12-24"}'
+        self.assertEqual(lost_keys(before, sections(after)["SOURCE"], day), [])
 
     def test_no_tool_needs_a_key_no_config_has_yet(self):
         base = base_commit()

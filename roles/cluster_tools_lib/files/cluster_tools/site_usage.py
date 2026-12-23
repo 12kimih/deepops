@@ -23,13 +23,14 @@ import re
 from collections import namedtuple
 
 from . import cards, dates
-from .config import ConfigError
+from .config import ConfigError, without
 from .prometheus import Prometheus
 from .render import size
 from .slack import bar
 
 Source = namedtuple("Source", "name url token match qos")
 SOURCE_KEYS = {"name": str, "url": str, "token": str, "match": str, "qos": dict}
+SOURCE_RETIRED = {"mounts": "2026-12-24"}  # every mount is shown now
 # A label match as PromQL writes one inside braces: account=~"t1|t1[0-9]+", user!="root".
 MATCH = re.compile(r'^\s*(?:[a-zA-Z_]\w*\s*(?:=|!=|=~|!~)\s*"(?:[^"\\]|\\.)*"\s*(?:,\s*|$))*$')
 # What a mount that holds data is on, by the disk's own flag (node_disk_info rotational).
@@ -52,6 +53,7 @@ def load(entries, path):
     for i, e in enumerate(entries):
         if not isinstance(e, dict) or not isinstance(e.get("name"), str) or not isinstance(e.get("url"), str):
             raise ConfigError(f"{path}: sources[{i}] needs a name and a url")
+        e = without(e, SOURCE_RETIRED)
         bad = [k for k, v in e.items() if k not in SOURCE_KEYS or not isinstance(v, SOURCE_KEYS[k])]
         if bad:
             raise ConfigError(f"{path}: sources[{i}] ({e['name']}): {', '.join(sorted(bad))}: not "

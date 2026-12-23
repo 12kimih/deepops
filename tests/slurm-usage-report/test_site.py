@@ -58,6 +58,12 @@ class Load(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ConfigError):
                 site_usage.load(bad, "c.json")
 
+    def test_a_config_written_before_mounts_was_retired_still_loads(self):
+        older = [{"name": "a", "url": "u", "mounts": ["/"]}]
+        self.assertEqual(
+            site_usage.load(older, "c.json"), site_usage.load([{"name": "a", "url": "u"}], "c.json")
+        )
+
     def test_a_share_is_read_by_its_match(self):
         share = report.held_util('account=~"t1[0-9]*"')
         self.assertEqual(share.count('account=~"t1[0-9]*"'), 5, "every series it reads")

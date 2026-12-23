@@ -11,7 +11,10 @@ keep it until their roles run again, and the package reaches every host first. A
 that refused it stopped every deploy of its package on the hosts with an older config
 (burst_*, scratch_space, 2026-11-29). A retired key is accepted and read by nothing for
 RETIRED_KEEP_DAYS, after which it may go; tests/cluster-tools-lib/test_config_keys.py
-fails a key that leaves any other way.
+fails a key that leaves any other way. A section inside a config (an entry of a list) has
+its keys in <NAME>_KEYS, a set or a dict, and retires them the same way, through
+<NAME>_RETIRED and without(): a source's mounts left with no trace and stopped a deploy
+(2026-12-24).
 
 The package and the configs deploy apart: cluster_tools_lib, a dependency of every role
 that ships a tool, publishes the whole package wherever any of them runs, so a tool can
@@ -88,7 +91,12 @@ def require(path, keys, optional=None, retired=None):
     unknown = sorted(set(cfg) - set(keys) - set(optional) - set(retired) - {"_comment"})
     if unknown:
         raise ConfigError(f"{path}: {', '.join(unknown)}: not a setting of this tool")
-    return {k: v for k, v in cfg.items() if k not in retired}
+    return without(cfg, retired)
+
+
+def without(section, retired):
+    """SECTION, a config or an entry inside one, without its RETIRED keys."""
+    return {k: v for k, v in section.items() if k not in retired}
 
 
 def check(module, path):
