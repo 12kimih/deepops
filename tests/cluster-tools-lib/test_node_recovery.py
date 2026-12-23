@@ -47,7 +47,10 @@ def probe(alive=False, power=True):
 
 
 def kept_since(*names, since=NOW - 3600, **extra):
-    return {n: {"since": since, "cycles": [], "total": 0, "last": 0, "status": "", **extra} for n in names}
+    return {
+        n: {"since": since, "cycles": [], "total": 0, "last": 0, "unpowered": 0, "status": "", **extra}
+        for n in names
+    }
 
 
 class Looking(unittest.TestCase):
@@ -66,6 +69,16 @@ class Looking(unittest.TestCase):
 
     def test_a_node_without_a_bmc_is_not_looked_at(self):
         self.assertEqual(nr.look([gone("other")], {}, CFG, NOW, probe(), QUIET), {})
+
+    def test_a_node_whose_power_returned_is_left_to_boot(self):
+        """After a power cut the node's BMC answers again minutes before its operating
+        system, which first checks its file systems: cycled then, it is cut in the middle."""
+        kept = kept_since("n1", since=NOW - 7200)
+        for power, status in ((None, "bmc_error"), (False, "off")):
+            self.assertEqual(nr.look([gone("n1")], kept, CFG, NOW, probe(power=power), QUIET), {"n1": status})
+        soon, later = NOW + 1799, NOW + 1800
+        self.assertEqual(nr.look([gone("n1")], kept, CFG, soon, probe(), QUIET), {"n1": "cooldown"})
+        self.assertEqual(nr.look([gone("n1")], kept, CFG, later, probe(), QUIET), {"n1": "due"})
 
     def test_a_plan_or_a_person_holds_the_node_without_asking_it(self):
         nodes = [gone("n1", "MAINTENANCE"), gone("n2", "REBOOT_ISSUED"), gone("n3", "POWERED_DOWN"),

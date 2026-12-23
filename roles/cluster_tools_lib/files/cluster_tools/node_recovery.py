@@ -14,7 +14,9 @@ cheaper first:
      health check that drained or downed a node may be at its console or in its BIOS.
      A reason slurmctld added a message to ("in BIOS : Not responding") is never Slurm's
      own: it records itself as the setter of the whole (vocab.node_reason);
-  3. its last cycle is cooldown_seconds ago or more (a node booting is left to boot);
+  3. its last cycle, and the last time its BMC did not say the power was on (it was off,
+     or the BMC had no power either), are cooldown_seconds ago or more: a node booting is
+     left to boot, and after a power cut that boot first checks its file systems;
   4. its operating system answers neither a ping nor a TCP connection to its SSH port,
      at the address Slurm reaches it by: a node that answers either is never cycled
      (slurmd stopped there is a person's to look at, SlurmNodeOutOfService says so);
@@ -113,7 +115,7 @@ def load_config(path):
 
 
 def read_state(path):
-    """{"nodes": {node: {since, cycles: [times], total, last}}}: a missing or damaged file
+    """{"nodes": {node: {since, cycles: [times], total, last, unpowered}}}: a missing or damaged file
     is a fresh start (since counts again from this run, which only delays)."""
     try:
         with open(path) as f:
@@ -131,6 +133,7 @@ def read_state(path):
             "cycles": cycles,
             "total": rec.get("total") if isinstance(rec.get("total"), int) else len(cycles),
             "last": max(cycles, default=rec.get("last") if isinstance(rec.get("last"), NUMBER) else 0),
+            "unpowered": rec.get("unpowered") if isinstance(rec.get("unpowered"), NUMBER) else 0,
             "status": rec.get("status") if rec.get("status") in STATUSES else "",
         }
     return {"nodes": out}
@@ -209,7 +212,9 @@ def look(nodes, kept, cfg, now, probe, log=print):
         name = node["name"]
         if name not in cfg["targets"]:
             continue
-        rec = kept.setdefault(name, {"since": None, "cycles": [], "total": 0, "last": 0, "status": ""})
+        rec = kept.setdefault(
+            name, {"since": None, "cycles": [], "total": 0, "last": 0, "unpowered": 0, "status": ""}
+        )
         if not not_responding(node):
             rec["since"], rec["status"] = None, ""
             continue
@@ -222,6 +227,8 @@ def look(nodes, kept, cfg, now, probe, log=print):
             status = "cooldown"
         if not status:
             alive, power, text = probe(name, node)
+            if not alive and not power:
+                rec["unpowered"] = now
             if alive:
                 status = "answers"
             elif power is None:
@@ -229,6 +236,8 @@ def look(nodes, kept, cfg, now, probe, log=print):
                 log(f"node-recovery: {name}: its BMC did not say the power state: {text}")
             elif not power:
                 status = "off"
+            elif now - rec["unpowered"] < cfg["cooldown_seconds"]:
+                status = "cooldown"
             elif len(recent(rec["cycles"], now, cfg["window_seconds"])) >= cfg["max_cycles"]:
                 status = "capped"
             else:
