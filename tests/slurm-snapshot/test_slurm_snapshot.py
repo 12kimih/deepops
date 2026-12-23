@@ -413,6 +413,14 @@ class Compare(unittest.TestCase):
         report = self.new(lambda f: exits(["135:0", "0:0", "126:0", "1:0", "0:9", "0:0", "0:0"])(f))
         self.assertEqual((report["ok"], report["jobs"]["shown_as_old"]), (False, []))
 
+    def test_a_canceller_shown_by_name_since_26_11_is_no_change(self):
+        """sacct shows who cancelled a job by name from 26.11 on, by uid before it."""
+        shown = snap._canceller_before_26_11
+        self.assertEqual(shown("CANCELLED by root"), "CANCELLED by 0")
+        for same in ("CANCELLED by 1035", "CANCELLED", "COMPLETED", "CANCELLED by no-such-person"):
+            self.assertEqual(shown(same), same)
+        self.assertIn(((26, 11), "State", shown), snap.SACCT_DISPLAY)
+
     def test_a_name_resolved_differently_is_reported_not_lost(self):
         def change(f):
             for j in f.jobs:

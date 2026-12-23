@@ -40,6 +40,7 @@ The roster must pass `people.py check`. The drafts are a start to review, not a 
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -583,6 +584,16 @@ def _exit_code_before_25_11(value):
     return f"{int(code) - 128}{sep}{signal}" if code.isdigit() and int(code) >= 128 else value
 
 
+def _canceller_before_26_11(value):
+    """State as sacct before 26.11 shows it: "CANCELLED by" the canceller's uid, not the
+    name. A name this host does not know stays as it is, and so differs."""
+    word, sep, name = value.partition(" by ")
+    try:
+        return f"{word}{sep}{pwd.getpwnam(name).pw_uid}" if sep and not name.isdigit() else value
+    except KeyError:
+        return value
+
+
 # What a release changed in how sacct shows a value the database keeps as it was: from
 # that release on, NEW's value is shown as OLD's sacct would show it, and compared so,
 # each named in the report. OLD's own text cannot be moved forward where the older
@@ -592,6 +603,10 @@ SACCT_DISPLAY = (
     # codes above 128"; 25.05.9's src/sacct/print.c subtracted it from 128 too
     # (tmp_int >= 128). DerivedExitCode was never shown less 128.
     ((25, 11), "ExitCode", _exit_code_before_25_11),
+    # CHANGELOG/slurm-26.11.md: 'Store the name of the user that cancelled a job or step
+    # instead of the uid, so sacct shows "CANCELLED by <user>"' (the conversion rewrites
+    # the older records too).
+    ((26, 11), "State", _canceller_before_26_11),
 )
 
 
