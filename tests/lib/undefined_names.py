@@ -155,6 +155,9 @@ class Definitions:
                 (args.get("apply") or {}).get("vars") if isinstance(args.get("apply"), dict) else None
             )
         elif name == "include_vars":
+            # include_vars name: the file's variables stand under this one.
+            if isinstance(args.get("name"), str):
+                self.names.add(args["name"])
             target = args.get("file") or args.get("_raw_params")
             if isinstance(target, str) and "{{" not in target:
                 for base in (path.parent.parent / "vars", path.parent):
