@@ -174,4 +174,4 @@
     owner: root
     group: root
     mode: "0755"
-  notify: Restart the ARA server
+  notify: Restart the ARA servers

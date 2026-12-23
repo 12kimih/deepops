@@ -1,12 +1,4 @@
 ---
-- name: Look for a reload an earlier run left undone
-  ansible.builtin.include_role:
-    name: restart_due
-  vars:
-    restart_due_unit: nginx.service
-    restart_due_paths: "{{ [web_gateway_conf] + (web_gateway_cert_files if web_gateway_tls == 'files' else []) }}"
-    restart_due_handler: Reload nginx
-
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -21,6 +13,15 @@
   vars:
     nginx_modules: "{{ web_gateway_modules }}"
     nginx_ports: ["{{ web_gateway_port }}"]
+
+# After roles/nginx, whose handler it names: unknown before that role is there.
+- name: Look for a reload an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: nginx.service
+    restart_due_paths: "{{ [web_gateway_conf] + (web_gateway_cert_files if web_gateway_tls == 'files' else []) }}"
+    restart_due_handler: Reload nginx
 
 - name: Create the certificate's directory
   ansible.builtin.file:

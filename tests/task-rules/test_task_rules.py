@@ -719,6 +719,44 @@ def literal_escapes(text):
     ]
 
 
+@functools.cache
+def handlers_with(role):
+    """The handler names and topics there once ROLE is in the play: its own and those of
+    the roles its meta brings."""
+    found, todo, seen = set(), [role], set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for path in tracked(f"roles/{name}/handlers/*.yml", f"roles/{name}/handlers/*.yaml"):
+            for handler in tasks(path):
+                listen = handler.get("listen") or []
+                found |= {handler.get("name"), *([listen] if isinstance(listen, str) else listen)}
+        meta = ROOT / "roles" / name / "meta/main.yml"
+        if meta.is_file():
+            for dep in (load(meta) or {}).get("dependencies") or []:
+                todo.append(dep if isinstance(dep, str) else dep.get("role") or dep.get("name"))
+    return frozenset(found)
+
+
+def unknown_handlers(role, walked):
+    """(task name, handler) of every handler ROLE's tasks WALKED notify, by themselves or
+    through restart_due, before a role that has it is in the play."""
+    known, out = set(handlers_with(role)), []
+    for task in walked:
+        name, args = module(task)
+        notified = task.get("notify") or []
+        notified = [notified] if isinstance(notified, str) else list(notified)
+        includes = name in ("include_role", "import_role")
+        if includes and (due := (task.get("vars") or {}).get("restart_due_handler")):
+            notified.append(due)
+        out += [(task.get("name"), h) for h in notified if "{{" not in h and h not in known]
+        if includes and "{{" not in str(args.get("name")):
+            known |= handlers_with(args["name"])
+    return out
+
+
 class TaskRules(unittest.TestCase):
     def test_no_secret_on_a_command_line(self):
         scan, offenders = Scan(SECRET_ARGV_OK, MINIMUM_FILES), []
@@ -1494,6 +1532,33 @@ class TaskRules(unittest.TestCase):
                     ):
                         offenders.append(f"{where}: through {target}")
         self.assertEqual(offenders, [], "a handler cannot include a role")
+
+    def test_a_notified_handler_is_known_by_then(self):
+        # ansible-core looks a handler up when a task notifies it, which is only when the
+        # task changes something: a name no handler has, or one of a role included further
+        # down, passes every converged run and ends the first that has a change to make.
+        offenders = []
+        for path in sorted(tracked("roles/*/tasks/*.yml", "roles/*/tasks/*.yaml")):
+            if rel(path).startswith("roles/galaxy/"):
+                continue
+            for name, handler in unknown_handlers(path.parents[1].name, tasks(path)):
+                offenders.append(f"{rel(path)}: {name}: {handler}")
+        self.assertEqual(offenders, [], "no handler of that name is there when it is notified")
+
+    def test_an_unknown_handler_is_found(self):
+        late = [
+            {
+                "name": "due",
+                "include_role": {"name": "restart_due"},
+                "vars": {"restart_due_handler": "Reload nginx"},
+            },
+            {"name": "nginx", "include_role": {"name": "nginx"}},
+            {"name": "conf", "template": {}, "notify": "Reload nginx"},
+            {"name": "typo", "template": {}, "notify": ["Reload nginxs"]},
+        ]
+        self.assertEqual(
+            unknown_handlers("web_gateway", late), [("due", "Reload nginx"), ("typo", "Reload nginxs")]
+        )
 
     def test_script_output_loops_drop_blank_lines(self):
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
