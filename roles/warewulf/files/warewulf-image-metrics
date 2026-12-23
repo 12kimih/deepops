@@ -1,20 +1,29 @@
 #!/usr/bin/python3
-"""warewulf-image-metrics: which image each node boots, and each such image's packages
-as one fingerprint, as node_exporter textfile metrics (roles/warewulf).
+"""warewulf-image-metrics: which image each node boots, each such image's packages as one
+fingerprint and what the image was deployed from, as node_exporter textfile metrics
+(roles/warewulf).
 
-    warewulf-image-metrics TEXTFILE DIGEST_COMMAND CHROOT_DIR
+    warewulf-image-metrics TEXTFILE METRICS_COMMAND CHROOT_DIR RECORD
 
   warewulf_node_image_info{node, image} 1         the image each node boots (wwctl)
   warewulf_image_packages_info{image, digest} 1   the packages of each image a node
-                                                  boots, the fingerprint DIGEST_COMMAND
+                                                  boots, the fingerprint METRICS_COMMAND
                                                   --digest ROOT gives (os-updates-metrics,
                                                   which takes every host's own the same way)
+  warewulf_image_component_source_info{image, node, component, source} 1
+                                                  what the component record in the image
+                                                  (RECORD under its root) says each node that
+                                                  boots it was deployed from, as METRICS_COMMAND
+                                                  --sources reads a host's own
+  warewulf_image_recorded{image} 0 or 1           whether that record says anything: an image
+                                                  built before it did holds none
 
 A node whose own fingerprint (os_updates_packages_digest_info) is not its image's runs an
 earlier build of it, or a package changed on it by hand: NodeImageNotBooted says so, and
 the alerts that compare hosts leave it out until it boots the image
-(roles/prometheus/files/rules/os-updates.yml). An image open for a build (anything
-mounted under its root: roles/warewulf image_open) keeps the fingerprint it had: a build
+(roles/prometheus/files/rules/os-updates.yml). An image whose record is older than the
+checkouts gives a node that reboots older code and config: NodeImageBehind. An image open for a build (anything
+mounted under its root: roles/warewulf image_open) keeps the series it had: a build
 changes it step by step, and its nodes are behind only once it is built; one first seen
 open has none yet. An image's root is CHROOT_DIR/<image>/rootfs (Warewulf's Images).
 Python 3.9 or newer, standard library only.
@@ -30,7 +39,22 @@ import tempfile
 TIMEOUT = 300
 IMAGE = "warewulf_image_packages_info"
 NODE = "warewulf_node_image_info"
-_LINE = re.compile(IMAGE + r'\{image="((?:[^"\\]|\\.)*)",digest="([0-9a-f]+)"\} 1$')
+SOURCE = "warewulf_image_component_source_info"
+RECORDED = "warewulf_image_recorded"
+_VALUE = r'"((?:[^"\\]|\\.)*)"'
+_LINE = re.compile(IMAGE + r"\{image=" + _VALUE + r',digest="([0-9a-f]+)"\} 1$')
+_SOURCE_LINE = re.compile(
+    SOURCE
+    + r"\{image="
+    + _VALUE
+    + ",node="
+    + _VALUE
+    + ",component="
+    + _VALUE
+    + ",source="
+    + _VALUE
+    + r"\} 1$"
+)
 
 
 def label(value):
@@ -79,7 +103,42 @@ def kept(path):
         return {}
 
 
-def digests(images, digest_command, chroot_dir, before):
+def kept_sources(path):
+    """{image: {(node, component): source}} the textfile had."""
+    out = {}
+    try:
+        with open(path) as f:
+            for m in filter(None, map(_SOURCE_LINE.match, f.read().splitlines())):
+                image, node, component, source = map(unlabel, m.groups())
+                out.setdefault(image, {})[node, component] = source
+    except OSError:
+        pass
+    return out
+
+
+def sources(by_node, metrics_command, chroot_dir, record, before):
+    """{image: {(node, component): source}} of the images BY_NODE's nodes boot: read from
+    each image's record, or BEFORE's where the image is open; {} for one without a record."""
+    out = {}
+    for image in sorted(set(by_node.values())):
+        root = os.path.join(chroot_dir, image, "rootfs")
+        if mounted_under(root):
+            out[image] = before.get(image, {})
+            continue
+        out[image] = {}
+        path = root + record
+        if not os.path.isfile(path):
+            continue
+        for node in sorted(n for n, i in by_node.items() if i == image):
+            got = subprocess.run([metrics_command, "--sources", path, node], capture_output=True, text=True,
+                                 timeout=TIMEOUT, check=True).stdout  # fmt: skip
+            for line in got.splitlines():
+                component, _, source = line.partition(" ")
+                out[image][node, component] = source
+    return out
+
+
+def digests(images, metrics_command, chroot_dir, before):
     """{image: digest} of IMAGES: measured, or BEFORE's where the image is open."""
     out = {}
     for image in sorted(images):
@@ -88,15 +147,15 @@ def digests(images, digest_command, chroot_dir, before):
             if image in before:
                 out[image] = before[image]
             continue
-        got = subprocess.run([digest_command, "--digest", root], capture_output=True, text=True,
+        got = subprocess.run([metrics_command, "--digest", root], capture_output=True, text=True,
                              timeout=TIMEOUT, check=True).stdout.strip()  # fmt: skip
         if not re.fullmatch(r"[0-9a-f]+", got):
-            raise RuntimeError(f"{digest_command} --digest {root} gave no fingerprint: {got!r}")
+            raise RuntimeError(f"{metrics_command} --digest {root} gave no fingerprint: {got!r}")
         out[image] = got
     return out
 
 
-def render(by_node, by_image):
+def render(by_node, by_image, by_source):
     lines = [
         f"# HELP {NODE} The image each node boots (wwctl node list; value always 1).",
         f"# TYPE {NODE} gauge",
@@ -104,6 +163,16 @@ def render(by_node, by_image):
         f"# HELP {IMAGE} The packages of an image a node boots as one fingerprint (os-updates-metrics --digest; value always 1).",
         f"# TYPE {IMAGE} gauge",
         *(f'{IMAGE}{{image="{label(i)}",digest="{d}"}} 1' for i, d in sorted(by_image.items())),
+        f"# HELP {SOURCE} The source digest of a component an image holds, for each node that boots it (value always 1).",
+        f"# TYPE {SOURCE} gauge",
+        *(
+            f'{SOURCE}{{image="{label(i)}",node="{label(n)}",component="{label(c)}",source="{label(s)}"}} 1'
+            for i, row in sorted(by_source.items())
+            for (n, c), s in sorted(row.items())
+        ),
+        f"# HELP {RECORDED} 1 when the image says what it was deployed from, 0 when it was built before it did.",
+        f"# TYPE {RECORDED} gauge",
+        *(f'{RECORDED}{{image="{label(i)}"}} {int(bool(row))}' for i, row in sorted(by_source.items())),
     ]
     return "\n".join(lines) + "\n"
 
@@ -124,14 +193,15 @@ def write(path, text):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 3:
+    if len(argv) != 4:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    textfile, digest_command, chroot_dir = argv
+    textfile, metrics_command, chroot_dir, record = argv
     try:
         by_node = node_images(wwctl("node", "list", "--json"), wwctl("profile", "list", "--json"))
-        by_image = digests(set(by_node.values()), digest_command, chroot_dir, kept(textfile))
-        write(textfile, render(by_node, by_image))
+        by_image = digests(set(by_node.values()), metrics_command, chroot_dir, kept(textfile))
+        by_source = sources(by_node, metrics_command, chroot_dir, record, kept_sources(textfile))
+        write(textfile, render(by_node, by_image, by_source))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         print(f"warewulf-image-metrics: {e}", file=sys.stderr)
         return 1

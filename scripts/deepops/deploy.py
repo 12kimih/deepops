@@ -15,7 +15,14 @@ present on the hosts it would watch is behind: the first run is the whole deploy
 everything on a host that answers but exports no component record (roles/os_updates not
 deployed there: deepops:component_record_unreported:info), which is said, and the
 playbook that starts the records (RECORDER's) then runs first. What the site holds back
-(deepops_deploy_holds) is never run, and always said with its reason. The sudo password
+(deepops_deploy_holds) is never run, and always said with its reason. A playbook picked
+with --only brings with it the one the others refuse to run without (the cluster_tools
+package's), where that one is behind on its hosts. A node image that is behind (a
+Warewulf cluster: deepops:image_component_behind:info, the alert NodeImageBehind) is always
+said and never built with the rest: the next node to reboot boots what was built, a new
+kernel or driver in it too, so when is a person's decision. --images builds those and
+deploys nothing else. With --check each run is a preview
+(ansible-playbook --check --diff): nothing on a host changes. The sudo password
 is asked once and handed to each run on its standard input, never in a file or an
 argument; left empty, the runs give sudo none (hosts whose sudo asks for none). Without a
 terminal (a pipe, a scheduler) it is the first line of standard input, and none there is
@@ -23,14 +30,17 @@ empty.
 
 Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --list            # what is behind, and where
+  uv run scripts/deepops/deploy.py --check           # what deploying it would change
   uv run scripts/deepops/deploy.py -l gpu5           # a first host
   uv run scripts/deepops/deploy.py                   # every host
   uv run scripts/deepops/deploy.py --skip grafana,nfs-server
   uv run scripts/deepops/deploy.py --only nhc,coredump
+  uv run scripts/deepops/deploy.py --images          # the node images behind (on the Warewulf server)
 """
 
 import base64
 import datetime
+import functools
 import getpass
 import json
 import os
@@ -54,6 +64,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config"
 BEHIND = "deepops:component_behind:info"
 HELD = "count by (component, reason) (deepops_component_held_info)"
+IMAGES = "count by (image, component) (deepops:image_component_behind:info)"
+# The playbook that builds every node image, and the limit that reaches it (its header).
+IMAGE_PLAYBOOK = "playbooks/provisioning/warewulf-image.yml"
+IMAGE_LIMIT = "warewulf-server,warewulf-node,warewulf-image"
 UNREPORTED = "deepops:component_record_unreported:info"
 RULES = ROOT / "roles/prometheus/files/rules"
 # The component whose deploy exports every component record to the monitoring
@@ -79,10 +93,13 @@ def order(root=ROOT, behind=(), records_first=False):
     return list(dict.fromkeys(first + imports[site]))
 
 
-def plan(samples, ranks, limit=(), only=(), skip=()):
+def plan(samples, ranks, limit=(), only=(), skip=(), first=()):
     """([(playbook, its hosts behind, their components)] in RANKS' order, a playbook it
     does not hold last; the components behind that name no playbook). SAMPLES: the
-    metric's label sets. LIMIT: these hosts alone; ONLY, SKIP: playbook names (nhc)."""
+    metric's label sets. LIMIT: these hosts alone; ONLY, SKIP: playbook names (nhc).
+    FIRST: the playbooks the others refuse to run without; ONLY keeps those too, on the
+    hosts its own playbooks go to (2026-12-23: a roster edit alone was refused, the
+    package behind since the last sync)."""
     found, rest = {}, set()
     for s in samples:
         if limit and s["host"] not in limit:
@@ -92,11 +109,17 @@ def plan(samples, ranks, limit=(), only=(), skip=()):
             rest.add(s["component"])
             continue
         name = Path(playbook).stem
-        if name in skip or only and name not in only:
+        if name in skip or only and name not in only and playbook not in first:
             continue
         hosts, components = found.setdefault(playbook, (set(), set()))
         hosts.add(s["host"])
         components.add(s["component"])
+    if only:
+        reached = {h for p, (hosts, _) in found.items() if Path(p).stem in only for h in hosts}
+        for playbook in [p for p in found if Path(p).stem not in only]:
+            found[playbook][0].intersection_update(reached)
+            if not found[playbook][0]:
+                del found[playbook]
     place = {p: i for i, p in enumerate(ranks)}
     runs = sorted(found, key=lambda p: (place.get(p, len(place)), p))
     return [(p, sorted(found[p][0]), sorted(found[p][1])) for p in runs], sorted(rest)
@@ -118,11 +141,12 @@ def named_hosts(playbook):
     return len(plays) == 1 and "hostlist" in str(plays[0].get("hosts", ""))
 
 
-def command(playbook, hosts):
-    """The arguments that deploy PLAYBOOK to HOSTS."""
+def command(playbook, hosts, check=False):
+    """The arguments that deploy PLAYBOOK to HOSTS; with CHECK, that preview it."""
     tags = ["--tags", TAGS[playbook]] if playbook in TAGS else []
     named = ["-e", "hostlist=" + ",".join(hosts)] if named_hosts(playbook) else []
-    return ["-l", ",".join(hosts), *named, playbook, *tags]
+    preview = ["--check", "--diff"] if check else []
+    return ["-l", ",".join(hosts), *named, playbook, *tags, *preview]
 
 
 # A host's line in the PLAY RECAP, its colour codes taken out.
@@ -130,11 +154,11 @@ RECAP = re.compile(r"^(\S+)\s+: ok=\d+")
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def run(playbook, hosts, password):
-    """Run PLAYBOOK on HOSTS, its output passed on as it comes: (exit code, the hosts its
+def run(playbook, hosts, password, check=False):
+    """Run PLAYBOOK on HOSTS (CHECK: a preview), its output passed on as it comes: (exit code, the hosts its
     PLAY RECAP names, that is the hosts some play of it ran on)."""
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
-    argv = [tool, *command(playbook, hosts)]
+    argv = [tool, *command(playbook, hosts, check)]
     if password:  # ansible-playbook refuses an empty password file
         argv[1:1] = ["--become-password-file", "-"]  # -: standard input
     env = dict(os.environ, ANSIBLE_FORCE_COLOR="1") if sys.stdout.isatty() else None
@@ -150,6 +174,33 @@ def run(playbook, hosts, password):
             if m := RECAP.match(COLOUR.sub("", line.decode(errors="replace"))):
                 reached.add(m.group(1))
     return p.returncode, reached
+
+
+def image_command(password):
+    """The arguments that build the node images: the playbook as root (it reaches an image
+    by chroot, docs/slurm-cluster/warewulf.md), leaving nothing of root's in the checkout."""
+    tool = str(Path(sys.executable).with_name("ansible-playbook"))
+    return [
+        "sudo", *(["-S", "-p", ""] if password else ["-n"]),
+        "env", f"PATH={os.environ.get('PATH', '')}", "PYTHONDONTWRITEBYTECODE=1",
+        tool, "-l", IMAGE_LIMIT, IMAGE_PLAYBOOK,
+    ]  # fmt: skip
+
+
+def build_images(password, call=subprocess.run):
+    """Build the node images, the output passed on; the exit code. sudo reads the password
+    from standard input, never from an argument or a file."""
+    return call(
+        image_command(password), cwd=ROOT, input=password.encode() + b"\n" if password else b""
+    ).returncode
+
+
+def images_behind(samples):
+    """{image: [its components behind]} from the label sets of IMAGES."""
+    out = {}
+    for s in samples:
+        out.setdefault(s["image"], set()).add(s["component"])
+    return {image: sorted(components) for image, components in sorted(out.items())}
 
 
 def deploy(runs, password, first=(), run=run, say=print):
@@ -437,14 +488,14 @@ def rule(record, rules=RULES):
 
 def monitoring(config_dir=CONFIG, say=print, **kw):
     """The metrics' label sets, with this checkout's expected state: what is behind, what
-    the site holds back, from every Prometheus that watches some host; and the hosts that
-    export no component record, said. Where Prometheus was never deployed there is nothing
+    the site holds back, from every Prometheus that watches some host; the hosts that
+    export no component record, said; and what the node images are behind on. Where Prometheus was never deployed there is nothing
     to ask: each host it would watch is new, and everything the deploy gives it is behind
     (undeployed()). A host that answers and exports no record is judged so by the rules
     themselves (deepops:component_record_unreported:info), asked as this checkout's rules
     have it (rule()) and judged here as a new one is: a Prometheus whose rules predate it
     would say nothing of them."""
-    behind, held, unreported = [], [], []
+    behind, held, unreported, images = [], [], [], []
     m = Monitoring(config_dir, **kw)
     deployed = m.deployed()
     live = [p for p in m.prometheuses if deployed[p.host]]
@@ -458,6 +509,7 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
     if live:
         m.refresh(live)
         found.append([m.ask(live, BEHIND), m.ask(live, HELD)])
+        images = m.ask(live, IMAGES)
         silent = sorted({s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported))
         if silent:
             say(
@@ -471,7 +523,7 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
             for x in got:  # each Prometheus says the site's holds alike
                 if x not in into:
                     into.append(x)
-    return [behind, held, sorted(unreported)]
+    return [behind, held, sorted(unreported), images]
 
 
 def names(text):
@@ -490,13 +542,35 @@ def become_password(prompt, stdin=None):
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("--list", action="store_true", help="say what is behind and run nothing")
+    parser.add_argument(
+        "--check", action="store_true", help="preview each run (--check --diff), change nothing"
+    )
     parser.add_argument("-l", "--limit", default="", help="these hosts alone (comma-separated)")
     parser.add_argument("--only", default="", help="these playbooks alone, by name (nhc,coredump)")
     parser.add_argument("--skip", default="", help="not these playbooks")
+    parser.add_argument(
+        "--images", action="store_true", help="build the node images that are behind, and deploy nothing else"
+    )
     args = parser.parse_args(argv)
-    behind, held, unreported = monitoring()
+    if args.images and (args.limit or args.only or args.skip or args.check):
+        parser.error(
+            "--images builds every node image that is behind, by itself: no -l, --only, --skip or --check"
+        )
+    behind, held, unreported, samples = monitoring()
+    images = images_behind(samples)
+    for image, components in images.items():
+        print(f"node image {image}: {', '.join(components)}")
+    if args.images:
+        if not images:
+            print("no node image is behind")
+        if args.list or not images:
+            return 0
+        return build_images(become_password("node images. BECOME password (empty: sudo asks none): "))
+    if images:
+        print("node images are built apart, a node boots the new one at its next reboot: deploy.py --images")
     ranks = order(behind=[s.get("playbook") for s in behind], records_first=bool(unreported))
-    runs, rest = plan(behind, ranks, names(args.limit), names(args.only), names(args.skip))
+    first = component_playbooks.movers()[:1]
+    runs, rest = plan(behind, ranks, names(args.limit), names(args.only), names(args.skip), first)
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")
     if rest:
@@ -509,9 +583,9 @@ def main(argv):
         return 0
     password = become_password(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
     started = time.time()
-    failed = deploy(runs, password, first=component_playbooks.movers()[:1])
+    failed = deploy(runs, password, first=first, run=functools.partial(run, check=args.check))
     print(
-        f"\n{len(runs) - len(failed)} of {len(runs)} playbooks done in {(time.time() - started) / 60:.0f} min"
+        f"\n{len(runs) - len(failed)} of {len(runs)} playbooks {'previewed' if args.check else 'done'} in {(time.time() - started) / 60:.0f} min"
     )
     for playbook, why in failed:
         print(f"  {why}: {playbook}")

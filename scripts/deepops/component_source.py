@@ -42,7 +42,9 @@ every component of every host behind).
       {host: {component: digest}} as JSON, for the hosts named (default: all), and
       under "component_record" the record's own; with --roles, only what a play that
       applied those roles whole records, as {hosts, managed}: component_record's
-      tasks_from sources runs this at each play's end (cached for the trees as they are)
+      tasks_from sources runs this at each play's end (cached for the trees as they are);
+      with --images '{"IMAGE": ["H1", "H2"]}', a node image among the hosts gets what its
+      nodes would (image_digests())
 """
 
 import ast
@@ -1074,6 +1076,21 @@ def cached(config_dir, hosts, names=None):
     return {h: data.get(h, {}) for h in hosts}
 
 
+def image_digests(data, nodes):
+    """What a node image's record holds, from DATA ({host: {component: digest}}) and the
+    NODES that boot it: per component the digest its nodes share, or {node: digest} where
+    a setting of a node's own makes them differ (pick() reads either). The image is no
+    host of the inventory, so it had none: a node that rebooted said of every component
+    that it was never deployed there (2026-12-23), and nothing could say an image was
+    older than the checkouts."""
+    out = {}
+    for name in sorted({c for n in nodes for c in data.get(n, {})}):
+        each = {n: data[n][name] for n in sorted(nodes) if name in data.get(n, {})}
+        same = set(each.values())
+        out[name] = same.pop() if len(same) == 1 else each
+    return out
+
+
 def applied_names(roles):
     """The names a play that applied ROLES whole records (applied())."""
     tree = settings.Tree(ROOT)
@@ -1104,6 +1121,7 @@ def main(argv):
     sub = parser.add_subparsers(dest="command", required=True)
     dg = sub.add_parser("digest", help="each host's component digests, as JSON")
     dg.add_argument("--hosts", help="comma-separated (default: every inventory host)")
+    dg.add_argument("--images", default="{}", help="JSON {image: [its nodes]} of the node images in --hosts")
     dg.add_argument(
         "--roles",
         help="comma-separated: only what these roles record, as {hosts, managed} (a play's end)",
@@ -1112,7 +1130,11 @@ def main(argv):
     roles = {r for r in args.roles.split(",") if r} if args.roles is not None else None
     names = applied_names(roles) if roles is not None else None
     if args.hosts:
-        out = cached(args.config, [h for h in args.hosts.split(",") if h], names)
+        images = json.loads(args.images)
+        hosts = [h for h in args.hosts.split(",") if h]
+        named = dict.fromkeys(h for host in hosts for h in images.get(host, [host]))
+        data = cached(args.config, list(named), names)
+        out = {h: image_digests(data, images[h]) if h in images else data[h] for h in hosts}
     else:
         out = sources(args.config, names=names)
     if roles is not None:

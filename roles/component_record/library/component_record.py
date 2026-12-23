@@ -79,7 +79,11 @@ options:
     default: []
     required: true
   sources:
-    description: For C(play), {component: digest} of the components the play applied.
+    description:
+      - For C(play), {component: digest} of the components the play applied. In a node
+        image a digest may be C({node: digest}), where the nodes that boot it differ
+        (scripts/deepops/component_source.py image_digests); each node reads its own, and
+        a play on the running node writes one digest again.
     type: dict
     default: {}
   wrote:
@@ -147,8 +151,9 @@ options:
     default: ""
   record_source:
     description: The digest of component_record itself, kept beside the components
-      (C(record_source)); empty keeps the one recorded before.
-    type: str
+      (C(record_source)), or C({node: digest}) as in C(sources); empty keeps the one
+      recorded before.
+    type: raw
     default: ""
 """
 
@@ -468,7 +473,7 @@ def main():
             "write": {"type": "bool", "default": True},
             "role": {"type": "str", "default": ""},
             "source": {"type": "str", "default": ""},
-            "record_source": {"type": "str", "default": ""},
+            "record_source": {"type": "raw", "default": ""},
             "wrote": {"type": "bool", "default": False},
             "readers": {"type": "list", "elements": "dict", "default": []},
             "textfile_dir": {"type": "path"},

@@ -281,7 +281,20 @@ deployed from, as a host does, so its nodes report it. A run that fails while th
 runs leaves the image mounted and not built: run it again.
 
 A deploy to the running nodes still converges them, until their next boot: the image is
-what they boot.
+what they boot. A node that reboots, after a power cut as after a drain, goes back to what
+its image holds, so an image older than the checkouts is behind like a host. The image's
+component record holds what each node that boots it would record (one digest, or one for each
+node where their settings differ), the server publishes it (`warewulf-image-metrics`:
+`warewulf_image_component_source_info`), and `NodeImageBehind` and `deploy.py` name the
+images behind (`deepops:image_component_behind:info`). A deploy never builds one by itself,
+since the next node to reboot boots the new build, a new kernel or driver in it too:
+
+```bash
+uv run scripts/deepops/deploy.py --images   # on the Warewulf server, as yourself
+```
+
+builds those that are behind, with the command above. A node that booted a build with a
+record is behind on exactly what changed since, and `deploy.py` brings that alone.
 
 A node booted before its image was built again runs the earlier build until it reboots.
 The server publishes which image each node boots and each such image's packages as one

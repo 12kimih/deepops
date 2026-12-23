@@ -400,6 +400,30 @@ class ComponentTests(unittest.TestCase):
             ],
         )
 
+    def test_a_node_reads_its_own_digest_in_its_images_record(self):
+        """An image's record holds {node: digest} where its nodes differ; a node's own name
+        may carry the domain the inventory's lacks."""
+        record = json.loads(json.dumps(self.RECORD))
+        record["components"]["enroot"]["source"] = {"n1": "aaaa", "n2": "bbbb"}
+        record["managed"] = {"facts": "ffff"}
+        record["record_source"] = {"n2": "rrrr"}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "record")
+            path.write_text(json.dumps(record))
+
+            def read(node):
+                out = subprocess.run(["sh", str(SCRIPT), "--sources", str(path), node],
+                                     check=True, capture_output=True, text=True)  # fmt: skip
+                return out.stdout.splitlines()
+
+            self.assertEqual(read("n1.cluster"), ["enroot aaaa", "facts ffff"])
+            self.assertEqual(read("n2"), ["component_record rrrr", "enroot bbbb", "facts ffff"])
+        uname = {"uname": 'case "$1" in -n) echo n2.cluster ;; *) exec /usr/bin/uname "$@" ;; esac\n'}
+        self.assertIn(
+            'os_updates_component_source_info{component="enroot",source="bbbb"} 1',
+            self.series(json.dumps(record), True, **uname),
+        )
+
     def test_the_record_alone_is_published_at_once_without_measuring(self):
         # what component_record runs after each write: no package tool is asked
         never = "echo asked >&2; exit 1\n"

@@ -370,6 +370,51 @@ groups:
             `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="older", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
+      # What a node boots with is its image's, not what the last deploy gave the running
+      # node: one that reboots (a power cut, a crash) takes the image's older code and
+      # config back, and only then was anything behind (2026-12-23, a node back from a
+      # repair). So each image is judged as a host is, by the record it holds for each node
+      # that boots it (warewulf_image_component_source_info, roles/warewulf), and before
+      # anything reboots. Never counts what the deploy wants present on such a node and the
+      # image does not record, but for the roster: its own playbook applies it, which an
+      # image build does not run.
+      - record: deepops:image_component_behind:info
+        expr: |
+          max by (image, component) (
+            label_replace(warewulf_image_component_source_info, "host", "$1", "node", "(.+)")
+            unless on (host, component, source) deepops:component_source:info
+            and on (host, component) deepops:component_source:info
+            unless on (host, component) deepops:component_state:info{state="unmanaged"}
+          )
+          unless on (component) deepops_component_held_info
+        labels: {reason: older}
+      - record: deepops:image_component_behind:info
+        expr: |
+          max by (image, component) (
+            max by (host, component) (deepops:component_state:info{state="present"})
+            * on (host) group_left (image)
+            max by (host, image) (label_replace(warewulf_node_image_info, "host", "$1", "node", "(.+)"))
+            unless on (host, component)
+            label_replace(warewulf_image_component_source_info, "host", "$1", "node", "(.+)")
+          )
+          and on (image) warewulf_image_recorded
+          unless on (component) deepops:component_source:info{playbook="playbooks/roster.yml"}
+          unless on (component) deepops_component_held_info
+        labels: {reason: never}
+      - alert: NodeImageBehind
+        expr: count by (image) (count by (image, component) (deepops:image_component_behind:info))
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning, class: backlog}
+        annotations:
+          summary: "The node image {{ $labels.image }} holds {{ $value }} component(s) from older code or config, which a node that reboots goes back to"
+          description: >-
+            `uv run scripts/deepops/deploy.py --images` on the Warewulf server builds it
+            again. The running nodes keep what they have; each boots the new build at its
+            next reboot, a new kernel or driver in it too, so when to build is a decision.
+          # evidence: rows('Components', 'count by (component) (deepops:image_component_behind:info{image=%q})', '{component}', by='image');
+          #   rows('Nodes that boot it', 'count by (image) (warewulf_node_image_info{image=%q})', '{value}', by='image')
+          evidence: "Components: {{ with printf `count by (component) (deepops:image_component_behind:info{image=%q})` $labels.image | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}. Nodes that boot it: {{ with printf `count by (image) (warewulf_node_image_info{image=%q})` $labels.image | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # A day, as the drift: a new component or host is deployed the same day.
       - alert: ComponentNeverDeployed
         expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="never"}))

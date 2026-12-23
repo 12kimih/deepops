@@ -161,6 +161,9 @@
     # The server's inventory is the image's: a site's paths under it (files/) hold.
     inventory_dir: "{{ inventory_dir }}"
     inventory_file: "{{ inventory_file }}"
+    # The hosts that boot it: what it records it was deployed from is theirs
+    # (roles/component_record tasks_from sources).
+    deepops_image_hosts: "{{ _warewulf_image_nodes }}"
     # The mounts its nodes have, and their hardware as the image play read it from them
     # (roles/facts reads both in an image; roles/nhc each node's).
     deepops_image_mounts: "{{ _warewulf_node_mounts }}"

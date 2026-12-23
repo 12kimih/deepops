@@ -27,6 +27,8 @@
       - digest
       - --hosts
       - "{{ ansible_play_hosts_all | join(',') }}"
+      - --images
+      - "{{ dict(_images | zip(_images | map('extract', hostvars, 'deepops_image_hosts'))) | to_json }}"
       - --roles
       - "{{ (ansible_play_role_names + component_record_sources_also) | unique | join(',') }}"
   register: component_record_sources
@@ -36,6 +38,12 @@
   run_once: true
   delegate_to: localhost
   become: false
+  vars:
+    # The node images of an image build (roles/warewulf image_open): each records what the
+    # hosts that boot it would, as none is a host of the inventory.
+    _images: >-
+      {{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('deepops_image_hosts', 'defined')
+         | map(attribute='inventory_hostname') | list }}
   when:
     - component_record_whole_run
     # A host of an inventory read from a config directory: not -i host, and not the implicit

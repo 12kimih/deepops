@@ -1510,6 +1510,14 @@ Evidence: Components.
 
 Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew as each pair came due. Its value is the hosts behind; the notice names them in the command and the components beside it. A day: a sync is not an emergency. Three let 65 components fall behind unsaid (2026-12-08): playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then at most twice a day).
 
+### NodeImageBehind
+
+The node image {image} holds {value} component(s) from older code or config, which a node that reboots goes back to (severity `warning`, class `backlog`, after `1d`)
+
+`uv run scripts/deepops/deploy.py --images` on the Warewulf server builds it again. The running nodes keep what they have; each boots the new build at its next reboot, a new kernel or driver in it too, so when to build is a decision.
+
+Evidence: Components, Nodes that boot it.
+
 ### ComponentNeverDeployed
 
 {value} host(s) should have what {playbook}{role} deploys but no whole deploy of it is recorded there (severity `warning`, class `backlog`, after `1d`)

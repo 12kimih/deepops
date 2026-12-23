@@ -11,4 +11,4 @@ LogLevelMax=notice
 TimeoutStartSec=15min
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
-ExecStart={{ _warewulf_image_metrics_command }} {{ _warewulf_image_metrics_textfile }} {{ os_updates_metrics_command }} {{ warewulf_chroot_dir }}
+ExecStart={{ _warewulf_image_metrics_command }} {{ _warewulf_image_metrics_textfile }} {{ os_updates_metrics_command }} {{ warewulf_chroot_dir }} {{ deepops_component_record }}

@@ -61,6 +61,23 @@ class Plan(unittest.TestCase):
             self.RANKS[2], [r[0] for r in deploy.plan(self.SAMPLES, self.RANKS, skip=("two",))[0]]
         )
 
+    def test_a_picked_playbook_brings_the_package_the_rest_need(self):
+        """--only roster was refused on every host whose package was behind (2026-12-23)."""
+        samples = [
+            behind("n1", "two", "playbooks/a/two.yml"),
+            behind("n2", "one", "playbooks/a/one.yml"),
+            behind("n1", "tools", "playbooks/a/tools.yml"),
+            behind("n2", "tools", "playbooks/a/tools.yml"),
+        ]
+
+        def picked(**kw):
+            return [(p, h) for p, h, _ in deploy.plan(samples, self.RANKS, first=self.RANKS[:1], **kw)[0]]
+
+        self.assertEqual(picked(only=("two",)), [(self.RANKS[0], ["n1"]), (self.RANKS[2], ["n1"])])
+        self.assertEqual(picked(only=("two",), skip=("tools",)), [(self.RANKS[2], ["n1"])])
+        self.assertEqual(picked(only=("tools",)), [(self.RANKS[0], ["n1", "n2"])])
+        self.assertEqual(picked(only=("two",), limit=("n2",)), [], "nothing picked, nothing brought")
+
     def test_the_repositorys_order(self):
         ranks = deploy.order()
         self.assertEqual(ranks[0], "playbooks/slurm-cluster/cluster-tools.yml")
@@ -207,7 +224,7 @@ class Monitor(unittest.TestCase):
             return subprocess.CompletedProcess(a, 0, json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "")
 
         with mock.patch.object(deploy.Monitoring, "textfile", lambda self: "state"):
-            behind, found, _ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
+            behind, found, _, _ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
         self.assertEqual(found, [{"component": "people", "reason": "r"}])
 
     def test_an_argument_holding_a_template_is_refused(self):
@@ -273,8 +290,8 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported = deploy.monitoring(config, say=said.append, state=state)
-        self.assertEqual([h for h, _ in asked], [["s2"], ["s2"], ["s2"]])
+            behind, held, unreported, _ = deploy.monitoring(config, say=said.append, state=state)
+        self.assertEqual([h for h, _ in asked], [["s2"]] * 4)
         self.assertEqual(unreported, ["s3"], "a new host exports no record yet")
         self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
         self.assertIn({"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}, behind)
@@ -305,7 +322,7 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported = deploy.monitoring(config, say=said.append, state=state)
+            behind, held, unreported, _ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual(unreported, ["s1", "s3"])
         # judged here as a new host is: a Prometheus whose rules predate the record says
         # nothing of them
@@ -476,6 +493,13 @@ class Command(unittest.TestCase):
             self.assertTrue((ROOT / playbook).is_file(), playbook)
             self.assertEqual(deploy.command(playbook, ["n1"]), ["-l", "n1", playbook, "--tags", tag])
 
+    def test_a_preview_changes_nothing(self):
+        for playbook in ("playbooks/a.yml", *deploy.TAGS):
+            self.assertEqual(
+                deploy.command(playbook, ["n1"], check=True),
+                [*deploy.command(playbook, ["n1"]), "--check", "--diff"],
+            )
+
     def test_a_one_play_playbook_is_given_its_hosts_by_name(self):
         """A host outside the play's default group, where the playbook was run with
         -e hostlist, is reached again; a playbook of several plays keeps each play's own."""
@@ -494,6 +518,57 @@ class Command(unittest.TestCase):
             self.assertEqual(deploy.command(fixed, ["hub"]), ["-l", "hub", fixed])
         playbook = "playbooks/utilities/home-leftovers.yml"
         self.assertIn("hostlist=n1", deploy.command(playbook, ["n1"]))
+
+
+class Images(unittest.TestCase):
+    """A node image is listed whenever it is behind and built only when asked for."""
+
+    SAMPLES = [{"image": "nodes", "component": c} for c in ("slurm", "enroot")]
+
+    def main(self, *argv, behind=(), samples=SAMPLES):
+        said, built, ran = io.StringIO(), [], []
+        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples)]), \
+                mock.patch.object(deploy, "become_password", lambda prompt: "pw"), \
+                mock.patch.object(deploy, "build_images", lambda password: built.append(password) or 0), \
+                mock.patch.object(deploy, "deploy", lambda runs, *a, **k: ran.extend(runs) or []), \
+                mock.patch("sys.stdout", said):  # fmt: skip
+            self.assertEqual(deploy.main(list(argv)), 0)
+        return said.getvalue(), built, ran
+
+    def test_a_deploy_says_which_are_behind_and_builds_none(self):
+        behind_one = [behind("n1", "sshd", "playbooks/generic/sshd.yml")]
+        said, built, ran = self.main(behind=behind_one)
+        self.assertIn("node image nodes: enroot, slurm\n", said)
+        self.assertIn("deploy.py --images", said)
+        self.assertEqual((built, len(ran)), ([], 1))
+
+    def test_asked_for_it_builds_them_and_deploys_nothing(self):
+        behind_one = [behind("n1", "sshd", "playbooks/generic/sshd.yml")]
+        self.assertEqual(self.main("--images", behind=behind_one)[1:], (["pw"], []))
+        self.assertEqual(self.main("--images", "--list")[1:], ([], []))
+        said, built, _ = self.main("--images", samples=())
+        self.assertEqual((said, built), ("no node image is behind\n", []))
+
+    def test_it_is_never_combined_with_a_choice_of_hosts_or_playbooks(self):
+        for more in (("-l", "n1"), ("--only", "sshd"), ("--skip", "sshd"), ("--check",)):
+            with self.subTest(more=more), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                self.main("--images", *more)
+
+    def test_the_build_runs_as_root_and_leaves_nothing_of_roots(self):
+        calls = []
+
+        def call(argv, **kw):
+            calls.append((argv, kw))
+            return subprocess.CompletedProcess(argv, 0)
+
+        self.assertEqual(deploy.build_images("se cret", call=call), 0)
+        argv, kw = calls[0]
+        self.assertEqual(kw["input"], b"se cret\n")
+        self.assertNotIn("se cret", " ".join(argv), "the password is never an argument")
+        self.assertIn("PYTHONDONTWRITEBYTECODE=1", argv)
+        self.assertEqual(argv[-3:], ["-l", deploy.IMAGE_LIMIT, deploy.IMAGE_PLAYBOOK])
+        self.assertTrue((ROOT / deploy.IMAGE_PLAYBOOK).is_file())
+        self.assertIn("-n", deploy.image_command(""), "sudo never waits for a password")
 
 
 class BecomePassword(unittest.TestCase):

@@ -4,7 +4,9 @@
 # scripts/deepops/tool_modules.py): a program never runs other code than its role was
 # written with. The content is compared, so there is no version to keep. With
 # cluster_tools_lib_checkout, every file of this checkout's package, it also notes whether
-# the live one is all of it (cluster_tools_lib_whole, tasks/main.yml).
+# the live one is all of it (cluster_tools_lib_whole, tasks/main.yml). A preview writes
+# nothing, so it says so and goes on: refused, it showed nothing of the change it was run
+# for (2026-12-23, a roster edit after a sync).
 - name: Read the live package's modules
   ansible.builtin.command:
     argv: [sh, -c, 'cd -P "$1" && { sha256sum -- *.py ../cluster_bot/*.py || :; }', sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
@@ -21,13 +23,24 @@
       {{ _other | join(', ') }} differ, which this playbook's programs use. Nothing was
       changed. Run playbooks/slurm-cluster/cluster-tools.yml -l {{ inventory_hostname }}{{
       '' if inventory_hostname in groups['slurm-cluster'] | default([]) else ' -e hostlist=' ~ inventory_hostname }}
-      first, then this playbook again.
+      first, then this playbook again; `uv run scripts/deepops/deploy.py` runs both, in order.
     quiet: true
-  vars:
+  when: not ansible_check_mode
+  vars: &other
     _lines: "{{ cluster_tools_lib_live_modules.stdout_lines | default([]) | map('split') | list }}"
     _live: "{{ dict(_lines | map('last') | zip(_lines | map('first'))) }}"
     _other: >-
       {{ cluster_tools_lib_required | dict2items | difference(_live | dict2items) | map(attribute='key') | sort }}
+
+- name: Say what the deploy itself would refuse
+  ansible.builtin.debug:
+    msg: >-
+      A preview: {{ inventory_hostname }} runs another cluster_tools package than this
+      checkout's ({{ _other | join(', ') }}). The deploy itself needs
+      playbooks/slurm-cluster/cluster-tools.yml there first (scripts/deepops/deploy.py runs
+      it first).
+  when: ansible_check_mode and _other | length > 0
+  vars: *other
 
 - name: Note the modules that are this checkout's
   ansible.builtin.set_fact:

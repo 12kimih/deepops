@@ -3,6 +3,8 @@ play that applies one records what it deployed at its true end (docs/deepops/
 component-state.md, What a deploy records). 2026-11-27: the epilog fix in roles/slurm was
 never listed, because only components recorded a digest."""
 
+import io
+import json
 import sys
 import tempfile
 import unittest
@@ -108,6 +110,26 @@ class Sources(unittest.TestCase):
         self.assertIn("cluster_tools_lib", got["hosts"]["h"])
         self.assertIn("cluster_tools_lib", got["managed"])
         self.assertNotIn("cluster_tools_lib", cs.applied(digests, {"lmod"})["hosts"]["h"])
+
+    def test_a_node_image_records_what_its_nodes_would(self):
+        """The image is no host of the inventory: it recorded no digest at all, and a node
+        that rebooted said it was never deployed (2026-12-23)."""
+        data = {
+            "n1": {"slurm": "a", "bmc": "1", "gpu": "g"},
+            "n2": {"slurm": "a", "bmc": "2"},
+            "n3": {"slurm": "z"},
+        }
+        self.assertEqual(
+            cs.image_digests(data, ["n1", "n2"]),
+            {"slurm": "a", "bmc": {"n1": "1", "n2": "2"}, "gpu": "g"},
+        )
+        asked = ["--config", "c", "digest", "--hosts", "image,n3", "--images", '{"image": ["n1", "n2"]}']
+        with mock.patch.object(cs, "cached", lambda config, hosts, names: {h: data[h] for h in hosts}), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:  # fmt: skip
+            cs.main(asked)
+        self.assertEqual(
+            json.loads(out.getvalue()), {"image": cs.image_digests(data, ["n1", "n2"]), "n3": data["n3"]}
+        )
 
     def test_no_role_counts_a_shared_roles_whole_run(self):
         """The package's files count for the package alone; a tool's own config part stays its."""

@@ -40,15 +40,46 @@ class ImageMetricsTests(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.dir = Path(d.name)
         self.digest = self.dir / "os-updates-metrics"
-        self.digest.write_text('#!/bin/sh\nbasename "$(dirname "$2")" | sha256sum | cut -c1-16\n')
+        # --digest ROOT, or --sources RECORD NODE: a line of the record, and one of the node's own
+        self.answers = """#!/bin/sh
+[ "$1" = --sources ] && { echo "slurm $(cat "$2")"; echo "bmc of-$3"; exit; }
+basename "$(dirname "$2")" | sha256sum | cut -c1-16
+"""
+        self.digest.write_text(self.answers)
+        self.record("nodes", "aaaa")
         self.digest.chmod(self.digest.stat().st_mode | stat.S_IXUSR)
         self.textfile = self.dir / "prom/warewulf-images.prom"
+
+    def record(self, image, source):
+        path = self.dir / "chroots" / image / "rootfs/etc/facts/record"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
 
     def run_once(self, opened=()):
         listed = {("node", "list", "--json"): NODES, ("profile", "list", "--json"): PROFILES}
         with mock.patch.object(M, "wwctl", lambda *a: listed[a]), \
                 mock.patch.object(M, "mounted_under", lambda root: any(f"/{i}/" in root for i in opened)):  # fmt: skip
-            return M.main([str(self.textfile), str(self.digest), str(self.dir / "chroots")])
+            return M.main(
+                [str(self.textfile), str(self.digest), str(self.dir / "chroots"), "/etc/facts/record"]
+            )
+
+    def test_what_each_image_was_deployed_from_for_each_node_that_boots_it(self):
+        """2026-12-23: no image said it, so none could be known to be behind the checkouts."""
+        self.assertEqual(self.run_once(), 0)
+        text = self.textfile.read_text()
+        self.assertEqual(
+            M.kept_sources(str(self.textfile)),
+            {"nodes": {("node01", "slurm"): "aaaa", ("node01", "bmc"): "of-node01"}},
+        )
+        self.assertIn('warewulf_image_recorded{image="nodes"} 1\n', text)
+        self.assertIn('warewulf_image_recorded{image="logins"} 0\n', text, "one without a record says so")
+        self.record("nodes", "bbbb")  # half way through a build
+        self.assertEqual(self.run_once(opened=("nodes",)), 0)
+        self.assertEqual(
+            M.kept_sources(str(self.textfile))["nodes"]["node01", "slurm"], "aaaa", "kept while open"
+        )
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(M.kept_sources(str(self.textfile))["nodes"]["node01", "slurm"], "bbbb")
 
     def test_each_node_its_image_and_each_booted_image_its_fingerprint(self):
         self.assertEqual(M.node_images(NODES, PROFILES), {"login01": "logins", "node01": "nodes"})

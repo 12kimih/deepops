@@ -9,6 +9,8 @@
 #   os-updates-metrics --publish <textfile-dir>     publish the kept files only (at boot)
 #   os-updates-metrics --components <textfile-dir>  the component record's series only
 #   os-updates-metrics --digest [<root>]            the installed packages' fingerprint
+#   os-updates-metrics --sources <record> <node>    what a component record says NODE was
+#                                                   deployed from, "component digest" lines
 #
 # The component record's series are a file of their own (os-updates-components.prom):
 # the record changes with every deploy, and component_record refreshes them as soon as
@@ -38,6 +40,34 @@ packages_digest() {
 }
 if [ "${1:-}" = --digest ]; then
     packages_digest "${2:-/}"
+    exit 0
+fi
+
+# What a component record says a host was deployed from: each component present, the roles
+# that are no component beside them (deepops_managed_roles) and the record itself, with
+# its digest. A node image's record holds {node: digest} where the nodes that boot it
+# differ (scripts/deepops/component_source.py image_digests): NODE's is taken, by its name
+# in the inventory, which a node's own name may follow with a domain. One reading for a
+# host's own series and for an image's (roles/warewulf's image metrics).
+component_sources() {
+    python3 - "$1" "$2" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    data = json.load(f)
+sources = {name: entry.get("source") for name, entry in (data.get("components") or {}).items()
+           if isinstance(entry, dict) and entry.get("state") == "present"}
+sources.update(data.get("managed") or {})
+sources["component_record"] = data.get("record_source")
+node = sys.argv[2]
+for name, source in sorted(sources.items()):
+    if isinstance(source, dict):
+        source = source.get(node) or source.get(node.partition(".")[0])
+    if source:
+        print(name, source)
+PY
+}
+if [ "${1:-}" = --sources ]; then
+    component_sources "${2:?record}" "${3:?node}"
     exit 0
 fi
 
@@ -112,7 +142,8 @@ publish() {
 # series. Kept; publish puts it out.
 components() {
     record=${OS_UPDATES_COMPONENT_RECORD:-}
-    series=$([ -n "$record" ] && python3 - "$record" 2>/dev/null <<'PY' || true
+    sources=$([ -n "$record" ] && component_sources "$record" "$(uname -n)" 2>/dev/null || true)
+    series=$([ -n "$record" ] && python3 - "$record" "$sources" 2>/dev/null <<'PY' || true
 import json, sys
 def esc(s):
     return str(s).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
@@ -125,13 +156,7 @@ for name, entry in sorted((data.get("components") or {}).items()):
     if isinstance(entry, dict) and entry.get("state") == "present":
         print(f'os_updates_component_info{{component="{esc(name)}",version="{esc(entry.get("version", ""))}"}} 1')
 # one metric's lines together, as the text format requires
-sources = {name: entry["source"] for name, entry in (data.get("components") or {}).items()
-           if isinstance(entry, dict) and entry.get("state") == "present" and entry.get("source")}
-# the roles that are no component (deepops_managed_roles), recorded beside them
-sources.update({name: source for name, source in (data.get("managed") or {}).items() if source})
-if data.get("record_source"):
-    sources["component_record"] = data["record_source"]
-for name, source in sorted(sources.items()):
+for name, source in (line.split(" ", 1) for line in sys.argv[2].splitlines()):
     print(f'os_updates_component_source_info{{component="{esc(name)}",source="{esc(source)}"}} 1')
 for item, owners in sorted((data.get("items") or {}).items()):
     kind, _, package = item.partition(":")

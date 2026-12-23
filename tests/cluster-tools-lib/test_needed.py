@@ -147,10 +147,13 @@ class Package(unittest.TestCase):
             with self.subTest(changed=changed):
                 subprocess.run(["rm", "-rf", str(self.dir / "lib")], check=True)
                 before = self.publish_old(**changed)
-                for args in ((), ("--check",)):
-                    self.assertEqual(self.deploy(*args), (False, False), self.said)
-                    self.assertIn(f"{next(iter(changed))}.py differ", self.said)
-                    self.assertIn("Run playbooks/slurm-cluster/cluster-tools.yml -l localhost", self.said)
+                self.assertEqual(self.deploy(), (False, False), self.said)
+                self.assertIn(f"{next(iter(changed))}.py differ", self.said)
+                self.assertIn("Run playbooks/slurm-cluster/cluster-tools.yml -l localhost", self.said)
+                self.assertEqual(self.snapshot(), before)
+                # A preview shows the change it was run for, and what the deploy will refuse.
+                self.assertTrue(self.deploy("--check")[0], self.said)
+                self.assertIn(f"({next(iter(changed))}.py)", self.said)
                 self.assertEqual(self.snapshot(), before)
 
     def test_the_packages_own_playbook_and_a_site_deploy_move_it(self):
