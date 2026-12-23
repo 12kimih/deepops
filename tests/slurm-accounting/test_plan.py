@@ -181,6 +181,21 @@ class Plan(unittest.TestCase):
             cmds,
         )
 
+    def test_a_qos_that_preempts_all_is_above_every_other_one_declared(self):
+        """An emergency tier's list, written out, misses the QoS added after it."""
+        s = copy(SPEC)
+        others = sorted(s["qos"])
+        s["qos"]["urgent"] = {"priority": 20000, "preempt": "all"}
+        cmds, _ = plan(s)
+        self.assertIn(f"preempt={','.join(others)}", next(c for c in cmds if "name=urgent" in c))
+        s["qos"]["later"] = {"priority": 0}
+        want = acct.desired_qos(s, 30)
+        self.assertEqual(want["urgent"]["preempt"], sorted([*others, "later"]))
+        self.assertEqual(
+            (want["later"]["grace_time"], want["urgent"]["grace_time"]), (30, 0), "preempted, so its grace"
+        )
+        acct.acct_spec.check_top(s)
+
     def test_account_priority_and_tres_clearing(self):
         s = copy(SPEC)
         s["accounts"]["a"]["priority"] = 5000

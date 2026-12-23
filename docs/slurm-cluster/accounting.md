@@ -67,6 +67,9 @@ drafts and reports by it too, so a setting it lacks shows there as not expressed
   (root aside) and every association; any setting may be defaulted but QoS (and an
   account's description).
 
+- `preempt: all` is every other QoS the file declares, one added later too: for an
+  emergency tier.
+
 ### QoS
 
 <!-- BEGIN GENERATED: accounting-fields:qos -->
@@ -152,6 +155,26 @@ Besides `parent` (root by default) and `members`:
 | `description` | `Description` | text | left as it is |
 | `organization` | `Organization` | text | left as it is |
 <!-- END GENERATED: accounting-fields:account -->
+
+## An emergency tier
+
+An administrator who must test a node now cannot wait behind the queue. Give one QoS the
+top priority and `preempt: all`, let the administrators' account alone hold it, and name it
+in every partition's `AllowQos`:
+
+```yaml
+qos:
+  urgent: {priority: 40000, preempt: all, max_wall: 1-00:00:00}
+accounts:
+  admin: {qos: [low, urgent], default_qos: low}
+```
+
+`sbatch -A admin -q urgent ...` then starts as soon as the jobs it preempts have ended:
+each gets its QoS' `grace_time` and goes back to the queue to start over
+(`PreemptMode=REQUEUE`), so ask for the fewest GPUs that do and have the container image
+on the node's cache first. A job of the submit policy's own rules (GPU counts, interactive
+jobs) is held to them on this QoS too, but where `gpus_per_node_by_qos` or
+`interactive_gpu_qos` names it.
 
 ## What the deploy removes
 

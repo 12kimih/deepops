@@ -433,7 +433,7 @@ def _references(spec):
 
     for name, q in qos.items():
         if isinstance(q, dict):
-            yield from listed(f"qos.{name}.preempt", q.get("preempt"))
+            yield from listed(f"qos.{name}.preempt", preempts(qos, name))
     for name, a in accounts.items():
         if isinstance(a, dict):
             yield from association(f"accounts.{name}", a)
@@ -539,11 +539,24 @@ def member_problems(options, where):
     return []
 
 
+# What a QoS's preempt says for every other QoS declared: the emergency tier's, which a QoS
+# added later is then below without anyone remembering its list.
+EVERY_OTHER = "all"
+
+
+def preempts(declared, name):
+    """The QoS that NAME of DECLARED preempts: its list, or every other one for
+    EVERY_OTHER."""
+    given = (declared.get(name) or {}).get("preempt")
+    return sorted(set(declared) - {name}) if given == EVERY_OTHER else given
+
+
 def desired_qos(spec, preempted_grace_time=None):
     """The declared QoS. A QoS another one preempts and that sets no grace_time takes
     preempted_grace_time (slurm.conf's KillWait, one value for every way a job is made
     to stop) when it is given."""
     declared = spec.get("qos") or {}
+    declared = {n: {**(q or {}), "preempt": preempts(declared, n)} for n, q in declared.items()}
     preempted = {p for q in declared.values() for p in ((q or {}).get("preempt") or [])}
     out = {}
     for name, q in declared.items():

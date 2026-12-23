@@ -121,7 +121,7 @@ A schedule entry is not the go-ahead. The window is stated, and announced, days 
 weeks ahead; the go-ahead is given by a person who knows it is still wanted, close
 enough to it to remember. On 2026-12-21 a window stated and announced a week before
 started at its hour while the person responsible had forgotten it, and nothing had asked
-them again. An agent never confirms a window: it asks the person responsible.
+them again.
 
 ## What happens at the start
 
