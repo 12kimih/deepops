@@ -75,6 +75,7 @@ class Forms(unittest.TestCase):
         t = datetime(2026, 12, 7, 14, 5).timestamp()
         self.assertEqual(dates.day(t), "2026-12-07")
         self.assertEqual(dates.minute(t), "2026-12-07 14:05")
+        self.assertEqual(dates.second(t + 6), "2026-12-07 14:05:06")
         self.assertEqual(dates.moment(t, t - 3600), "14:05", "the same day: the clock alone")
         self.assertEqual(dates.moment(t + 11 * 3600, t), "2026-12-08 01:05", "another day: its date too")
         self.assertEqual(dates.moment(t - 15 * 3600, t), "2026-12-06 23:05", "a day before too")

@@ -4,6 +4,7 @@ clock, in local time:
 
     day(t)              -> "2026-12-07"
     minute(t)           -> "2026-12-07 14:00"
+    second(t)           -> "2026-12-07 14:00:05": an entry of a log, told apart by it
     moment(t, now)      -> "14:00" when T is on the local day of NOW (the moment the
                            message stands at), else "2026-12-08 01:00": a clock alone
                            is read as that day's (a cancel at 01:00
@@ -48,6 +49,10 @@ def day(t):
 
 def minute(t):
     return _local(t).strftime(MINUTE)
+
+
+def second(t):
+    return _local(t).strftime(f"{MINUTE}:%S")
 
 
 def moment(t, now, weekday=False):

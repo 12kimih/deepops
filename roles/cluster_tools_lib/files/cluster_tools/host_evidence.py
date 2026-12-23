@@ -193,9 +193,10 @@ import struct
 import sys
 import time
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import (accounts, config, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
+from . import (accounts, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
                login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
 from .cli import run_main
 from .exits import CANNOT_RUN
@@ -783,27 +784,32 @@ def boot_unclean(wtmp):
 
 def sel_events(ipmitool):
     """The last entries of the BMC's event log, newest last, those a day or more older
-    than the newest left out: "12/07/2026 04:45:29 PM KST Power Supply PS1 Status, Presence
-    detected (), Asserted"."""
+    than the newest left out: "2026-12-07 16:45:29 KST Power Supply PS1 Status, Presence
+    detected (), Asserted"; an entry the BMC wrote before it knew the time keeps its words."""
     out, dated = [], []
     for line in lines(answer([ipmitool, "sel", "elist", "last", str(SEL_ENTRIES)], "ipmitool sel")):
         _, *cells = [cell.strip() for cell in line.split("|")]
         if len(cells) >= 3:
-            out.append(f"{cells[0]} {cells[1]} " + ", ".join(c for c in cells[2:] if c))
-            dated.append(sel_time(cells[0], cells[1]))
+            at = sel_time(cells[0], cells[1])
+            # The BMC's own wall clock, its zone as it says it.
+            clock = (
+                [dates.second(datetime.fromtimestamp(at, timezone.utc)), *cells[1].split()[1:]]
+                if at
+                else cells[:2]
+            )
+            out.append(" ".join(clock) + " " + ", ".join(c for c in cells[2:] if c))
+            dated.append(at)
     newest = max((t for t in dated if t), default=None)
     return [e for e, t in zip(out, dated) if not (t and newest - t >= 86400)]
 
 
 def sel_time(day, clock):
-    """The BMC's "12/07/2026", "04:45:29 PM KST" (or a 24-hour clock) as seconds on its own
-    clock, or None ("Pre-Init": before the BMC knew the time)."""
-    for form, words in (("%m/%d/%Y %I:%M:%S %p", 2), ("%m/%d/%Y %H:%M:%S", 1)):
-        try:
-            return calendar.timegm(time.strptime(f"{day} {' '.join(clock.split()[:words])}", form))
-        except ValueError:
-            continue
-    return None
+    """The BMC's "12/07/26", "16:45:29 KST" (ipmitool's in proc.LOCALE) as seconds on its
+    own clock, or None ("Pre-Init": before the BMC knew the time)."""
+    try:
+        return calendar.timegm(time.strptime(f"{day} {clock.split()[0]}", "%m/%d/%y %H:%M:%S"))
+    except (ValueError, IndexError):
+        return None
 
 
 def boot_facts(cfg, uptime):

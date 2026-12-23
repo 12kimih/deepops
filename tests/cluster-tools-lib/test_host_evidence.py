@@ -437,12 +437,12 @@ BOOT, DOWN, LOGIN_RECORD = record(2, b"reboot"), record(1, b"shutdown"), record(
 RUNLEVEL = record(1, b"runlevel")
 # `ipmitool sel elist` of a node whose mains went and came back, the day's own after an
 # entry of a planned reboot (two 0xfe) and a lost one, as read (2026-12-07).
-SEL = """ 19c | 11/23/2026 | 01:35:14 AM KST | Unknown #0xfe |  | Asserted
- 19e | 12/01/2026 | 08:28:32 PM KST | Unknown #0xff |  | Asserted
- 1a0 | 12/07/2026 | 04:39:16 PM KST | Unknown #0xff |  | Asserted
- 1a2 | 12/07/2026 | 04:42:49 PM KST | Unknown #0xfe |  | Asserted
- 1a3 | 12/07/2026 | 04:45:29 PM KST | Power Supply PS1 Status | Presence detected () | Asserted
- 1a4 | 12/07/2026 | 04:45:29 PM KST | Power Supply PS2 Status | Presence detected () | Asserted
+SEL = """ 19c | 11/23/26 | 01:35:14 KST | Unknown #0xfe |  | Asserted
+ 19e | 12/01/26 | 20:28:32 KST | Unknown #0xff |  | Asserted
+ 1a0 | 12/07/26 | 16:39:16 KST | Unknown #0xff |  | Asserted
+ 1a2 | 12/07/26 | 16:42:49 KST | Unknown #0xfe |  | Asserted
+ 1a3 | 12/07/26 | 16:45:29 KST | Power Supply PS1 Status | Presence detected () | Asserted
+ 1a4 | 12/07/26 | 16:45:29 KST | Power Supply PS2 Status | Presence detected () | Asserted
 """
 
 
@@ -463,6 +463,15 @@ class Boot(unittest.TestCase):
                 self.assertIs(he.boot_unclean(f"{d}/wtmp"), want)
         self.assertIsNone(he.boot_unclean("/nonexistent/wtmp"))
 
+    def test_every_program_answers_in_one_locale(self):
+        """2026-12-21: a host whose locale is Korean had its BMC's dates in Korean in an alert."""
+        seen = "import os; print(os.environ.get('LC_ALL'), os.environ.get('LANGUAGE'))"
+        with mock.patch.dict(os.environ, {"LC_ALL": "ko_KR.UTF-8", "LANGUAGE": "ko"}):
+            for env in (None, dict(os.environ)):
+                self.assertEqual(
+                    he.proc.outcome([sys.executable, "-c", seen], timeout=20, env=env)[1], "C.UTF-8 None"
+                )
+
     def test_the_bmcs_log_is_read_once_after_an_unclean_boot(self):
         h = Host(self)
         (h.d / "wtmp").write_bytes(BOOT + BOOT)
@@ -480,10 +489,10 @@ class Boot(unittest.TestCase):
                 dict(labels)["event"] for (name, labels) in values if name == "host_evidence_sel_event_info"
             )
 
-        want = ["12/07/2026 04:39:16 PM KST Unknown #0xff, Asserted",
-                "12/07/2026 04:42:49 PM KST Unknown #0xfe, Asserted",
-                "12/07/2026 04:45:29 PM KST Power Supply PS1 Status, Presence detected (), Asserted",
-                "12/07/2026 04:45:29 PM KST Power Supply PS2 Status, Presence detected (), Asserted"]  # fmt: skip
+        want = ["2026-12-07 16:39:16 KST Unknown #0xff, Asserted",
+                "2026-12-07 16:42:49 KST Unknown #0xfe, Asserted",
+                "2026-12-07 16:45:29 KST Power Supply PS1 Status, Presence detected (), Asserted",
+                "2026-12-07 16:45:29 KST Power Supply PS2 Status, Presence detected (), Asserted"]  # fmt: skip
         self.assertEqual(events(60), [], "the BMC is not asked while the host still boots")
         self.assertEqual(events(200), want)
         self.assertEqual(events(260), want)
@@ -493,7 +502,7 @@ class Boot(unittest.TestCase):
             he.collect(cfg, now=5, uptime=300)[supplies], 2, "every one detected anew: the mains was gone"
         )
         self.assertEqual(events(4000), [])
-        self.assertEqual(he.sel_time("12/07/2026", "16:45:29"), he.sel_time("12/07/2026", "04:45:29 PM KST"))
+        self.assertEqual(he.sel_time("12/07/26", "16:45:29"), he.sel_time("12/07/26", "16:45:29 KST"))
         self.assertIsNone(he.sel_time("Pre-Init", "0000000012"))
         self.assertNotIn(prom.key("host_evidence_boot_unclean"), he.collect(cfg, now=5, uptime=90000))
 

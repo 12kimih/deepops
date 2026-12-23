@@ -12,6 +12,10 @@ proc.TimeoutExpired (subprocess's own). Text output is decoded with errors="repl
 unless the caller says otherwise: one byte that is not UTF-8 in a job name, a comment
 or a file must not stop a tool for everyone.
 
+Every program started here answers in LOCALE, whatever the host's or the person's is: a
+tool reads its words, and a program that writes a date or a message in the host's language
+(ipmitool's dates) would be read wrong, or go into an alert as it is.
+
 The process runs in a session of its own, and on a timeout (or an interrupt) the whole
 session is killed: subprocess.run kills only the process it started, so the commands a
 shell pipeline or runuser starts (a database dump and its gzip) would outlive it.
@@ -44,12 +48,21 @@ CalledProcessError = subprocess.CalledProcessError
 TimeoutExpired = subprocess.TimeoutExpired
 # How long the pipes of a killed session are drained before giving up on them.
 REAP_TIMEOUT = 5
+# The locale of every program started: English, plain dates, and UTF-8 names whole.
+LOCALE = "C.UTF-8"
+
+
+def in_locale(env=None):
+    """ENV (this process's own by default) with LOCALE over whatever language it names."""
+    kept = {k: v for k, v in (os.environ if env is None else env).items() if k != "LANGUAGE"}
+    return {**kept, "LC_ALL": LOCALE}
 
 
 def run(argv, *, timeout, check=True, input=None, capture_output=False, **kwargs):
     if not timeout or timeout <= 0:
         raise ValueError(f"{argv[0]}: a process needs a positive timeout")
     argv = list(argv)
+    kwargs["env"] = in_locale(kwargs.get("env"))
     if kwargs.get("text") or kwargs.get("universal_newlines"):
         kwargs.setdefault("errors", "replace")
     if input is not None:
@@ -96,7 +109,7 @@ def stream(argv, *, silence):
     if not silence or silence <= 0:
         raise ValueError(f"{argv[0]}: a stream needs a positive silence bound")
     argv = list(argv)
-    child = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE)
+    child = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE, env=in_locale())
 
     def lines():
         fd, pending = child.stdout.fileno(), b""

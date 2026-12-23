@@ -150,6 +150,9 @@ REFUSED = r"(?<=요청 불가: |처리 실패: )"
 # phrases), as patterns on the Markdown of a message, in order.
 WORDING = (
     *_status_titles(),
+    # A BMC's event log as ipmitool wrote it on a host whose locale was Korean (until
+    # 2026-12-24, cluster_tools.proc.LOCALE).
+    (r"(\d{4})년 (\d\d)월 (\d\d)일 (\d\d)시 (\d\d)분 (\d\d)초", r"\1-\2-\3 \4:\5:\6"),
     # The disk card's advice of 2026-11-28 and 29, gone 2026-11-29 (owner: a card states
     # facts), before the phrases it ran into.
     (r"경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다\. ?", ""),
