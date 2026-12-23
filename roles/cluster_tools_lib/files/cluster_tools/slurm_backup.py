@@ -48,6 +48,7 @@ import tempfile
 from pathlib import Path
 
 from . import config, proc
+from .cleanup import mount_of, unescape_mount
 from .files import write_textfile
 from .prom import key, parse, render
 
@@ -64,6 +65,7 @@ PREFIX = "slurm_backup_"
 # has its own): the dated names alone cannot tell whose a set is.
 PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
+FSTAB = "/etc/fstab"
 KEEP = {"daily": 14, "weekly": 8}
 # Failures one step can raise; each is reported, none ends the run without metrics.
 # ValueError: a malformed answer (a count that is no number, a row of the wrong shape)
@@ -254,6 +256,33 @@ def listing(owner, path, timeout):
                   timeout, capture_output=True, text=True).stdout.split()  # fmt: skip
 
 
+def mount_point(path, fstab):
+    """The mount point FSTAB (its text) keeps PATH on: the longest above it, None when only
+    the root file system's is."""
+    points = [unescape_mount(line.split()[1]) for line in fstab.splitlines()
+              if len(line.split()) > 1 and not line.lstrip().startswith("#")]  # fmt: skip
+    above = [
+        p for p in points if p.startswith("/") and p != "/" and f"{path}/".startswith(p.rstrip("/") + "/")
+    ]
+    return max(above, key=len, default=None)
+
+
+def mounted(path, timeout, fstab=FSTAB, mountinfo=None):
+    """Have what PATH is kept on mounted, or raise: on the bare mount point the set would land
+    on the local disk and count as a backup. Asked for each destination, never in the
+    unit (RequiresMountsFor=): one file server that was off cancelled the run whole, the
+    other destination's copy with it. The mount table is read, no stat: a hung NFS mount
+    would hold the program itself."""
+    point = mount_point(path, Path(fstab).read_text())
+    if point is None or (mount_of(point, mountinfo) or [None])[0] == point:
+        return
+    unit = proc.run(["systemd-escape", "--path", "--suffix=mount", point], timeout=timeout,
+                    capture_output=True, text=True).stdout.strip()  # fmt: skip
+    proc.run(["systemctl", "start", unit], timeout=timeout)
+    if (mount_of(point, mountinfo) or [None])[0] != point:
+        raise RuntimeError(f"{point} is not mounted")
+
+
 def adopt_earlier(dest, producer, allowed, timeout):
     """Move PRODUCER's sets from where every producer wrote them before each had its own
     folder (DEST's daily and weekly) into its folder: a dated set where that folder has
@@ -299,6 +328,7 @@ def deliver(dest, staging, files, day, since, timeout, producer, allowed):
         line + "\n" for line in (staging / SUMS_FILE).read_text().splitlines() if line.split()[-1] in wanted
     )
     write = ["sh", "-c", 'umask 077 && cat > "$1"', "sh"]
+    mounted(dest["path"], timeout)
     adopt_earlier(dest, producer, allowed, timeout)
     root = Path(dest["path"]) / producer
     have = listing(owner, root / "weekly", timeout)

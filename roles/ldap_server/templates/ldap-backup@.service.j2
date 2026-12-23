@@ -2,9 +2,10 @@
 [Unit]
 Description=LDAP directory off-host backup: %i
 After={{ ldap_server_unit }}
-# A destination on an NFS mount that is not there would be the bare mount point on the
-# local disk: the backup would land there and report success. Mounted first, or no run.
-RequiresMountsFor={{ ldap_server_backup_destinations | map(attribute='path') | join(' ') }}
+# The program has each destination's file system mounted before it writes there
+# (cluster_tools.slurm_backup mounted): one that is off costs its own copy alone.
+Wants=network-online.target
+After=network-online.target remote-fs.target
 
 [Service]
 Slice={{ deepops_services_slice }}

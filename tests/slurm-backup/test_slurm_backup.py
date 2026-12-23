@@ -119,7 +119,47 @@ class Controller(unittest.TestCase):
             return sb.backup(self.cfg)
 
 
+class Mounts(unittest.TestCase):
+    FSTAB = "# srv:/old /old nfs\nUUID=1 / ext4\nUUID=2 /home ext4\nsrv:/s /scratch nfs rw 0 0\nUUID=3 none swap\n"
+    TABLE = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 8:2 / /home rw - ext4 /dev/sda2 rw\n"
+
+    def ask(self, path, table=TABLE):
+        # What mounted() ran for PATH, the mount TABLE the same before and after.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sb.proc, "run") as run:
+            run.return_value.stdout = "scratch.mount\n"
+            fstab = Path(tmp) / "fstab"
+            fstab.write_text(self.FSTAB)
+            try:
+                sb.mounted(path, 5, str(fstab), table)
+            finally:
+                self.ran = [c.args[0] for c in run.call_args_list]
+        return self.ran
+
+    def test_the_mount_a_path_is_kept_on(self):
+        for path, point in (("/scratch/.b", "/scratch"), ("/scratches", None), ("/old/x", None), ("/", None)):
+            with self.subTest(path=path):
+                self.assertEqual(sb.mount_point(path, self.FSTAB), point)
+
+    def test_a_mounted_destination_and_one_of_the_root_disk_start_nothing(self):
+        self.assertEqual(self.ask("/home/.b") + self.ask("/srv/b"), [])
+
+    def test_one_not_mounted_is_mounted_or_refused(self):
+        with self.assertRaisesRegex(RuntimeError, "/scratch is not mounted"):
+            self.ask("/scratch/.b")
+        self.assertEqual(self.ran[-1], ["systemctl", "start", "scratch.mount"])
+
+
 class Backup(Controller):
+    def test_a_destination_whose_file_server_is_off_costs_its_own_copy_alone(self):
+        def mounted(path, timeout):
+            if path.endswith("secondary"):
+                raise RuntimeError(f"{path} is not mounted")
+
+        with mock.patch.object(sb, "mounted", mounted):
+            self.assertEqual(self.run_on("2026-11-21", 6), 1)
+        self.assertTrue((self.base / "primary" / "slurm" / "daily" / "2026-11-21").is_dir())
+        self.assertFalse((self.base / "secondary").exists())
+
     def test_a_run_writes_both_destinations_with_checksums(self):
         self.assertEqual(self.run_on("2026-11-21", 6), 0)
         primary = self.base / "primary" / "slurm" / "daily" / "2026-11-21"

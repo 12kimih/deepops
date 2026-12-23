@@ -24,8 +24,8 @@ not reach, comes back within a day (a renamed command went unanswered for two da
     --check         read Slack and change nothing, connect nothing, write no metrics: what
                     would change (an app not managed yet shows its whole manifest)
     --pending NAME  read the app NAME's file from standard input: a preview's, not written
-    --strict        exit non-zero when an app could not be kept (the deploy); without it
-                    that is a metric (the timer)
+    --strict        exit non-zero when Slack refused an app (the deploy); without it that is
+                    a metric (the timer, whose next try would be refused too)
 
 The textfile (and its kept copy, roles/textfile_keep), written whole each run:
 
@@ -36,7 +36,7 @@ The textfile (and its kept copy, roles/textfile_keep), written whole each run:
     slack_apps_last_success_timestamp_seconds
 
 Exit status (cluster_tools.exits): 0 ok; 2 a config or an app's file it cannot use, or
-(--strict) Slack refused; 3 (--strict) Slack did not answer. No token is printed.
+(--strict) Slack refused; 3 Slack did not answer. No token is printed.
 Python 3.9 or newer, standard library only.
 """
 
@@ -268,16 +268,17 @@ def run(cfg, check=False, strict=False, pending=None, pending_text="", now=None,
         now = time.time() if now is None else now
         write_textfile(cfg["textfile"], render(metrics(results, now)), cfg["kept"])
     problems = {r["problem"] for r in results.values() if r["problem"]}
-    if not strict or not problems:
-        return OK
-    return UNKNOWN if NO_ANSWER in problems else CANNOT_RUN
+    # Not answered passes: the unit runs again (deepops_calendar_retry), the deploy fails.
+    if NO_ANSWER in problems:
+        return UNKNOWN
+    return CANNOT_RUN if strict and problems else OK
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="slack-apps", description=__doc__.split("\n")[0])
     ap.add_argument("config")
     ap.add_argument("--check", action="store_true", help="read Slack, change nothing, write no metrics")
-    ap.add_argument("--strict", action="store_true", help="exit non-zero when an app could not be kept")
+    ap.add_argument("--strict", action="store_true", help="exit non-zero when Slack refused an app")
     ap.add_argument("--pending", metavar="NAME", help="read the app NAME's file from standard input")
     args = ap.parse_args(argv)
     if args.pending is not None and not NAME.match(args.pending):

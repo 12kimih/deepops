@@ -258,8 +258,8 @@ class Run(unittest.TestCase):
         fake = FakeSlack({"A1": OURS}, managed={"A1"},
                          fail={"apps.manifest.update": Error("Slack apps.manifest.update failed: timed out")})  # fmt: skip
         fake.apps["A1"] = edited()
-        status, _, _, values = self.run_it(fake, strict=True)
-        self.assertEqual(status, sa.UNKNOWN)
+        status, _, _, values = self.run_it(fake)
+        self.assertEqual(status, sa.UNKNOWN, "the timer's run is tried again")
         self.assertEqual(values[prom.key("slack_app_problem", app="grafana_sign_in", problem="no_answer")], 1)
 
     def test_a_failed_connection_names_slacks_reason(self):

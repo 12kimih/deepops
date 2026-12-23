@@ -442,9 +442,10 @@ groups:
       # A user@<uid>.service is one person's own systemd manager: its failure is theirs
       # (a unit of their own that will not stop), nothing an administrator fixes, so it
       # is left out here. Several people's failing on one host is the system's
-      # (HostUserManagersFailed).
+      # (HostUserManagersFailed). A wait-online unit only says the network came late at
+      # boot, after a power cut the switch's own start: it is up by the time this is told.
       - alert: HostSystemdUnitFailed
-        expr: node_systemd_unit_state{state="failed", name!~"user@[0-9]+[.]service"} == 1
+        expr: node_systemd_unit_state{state="failed", name!~"user@[0-9]+[.]service|(systemd-networkd|NetworkManager)-wait-online[.]service"} == 1
         for: 5m
         keep_firing_for: 15m
         labels: {severity: warning}

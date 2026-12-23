@@ -808,7 +808,7 @@ Evidence: Maximum error, Units, Host up for.
 
 Evidence: Result, Failed units on the host, Host up for.
 
-Why: A user@<uid>.service is one person's own systemd manager: its failure is theirs (a unit of their own that will not stop), nothing an administrator fixes, so it is left out here. Several people's failing on one host is the system's (HostUserManagersFailed).
+Why: A user@<uid>.service is one person's own systemd manager: its failure is theirs (a unit of their own that will not stop), nothing an administrator fixes, so it is left out here. Several people's failing on one host is the system's (HostUserManagersFailed). A wait-online unit only says the network came late at boot, after a power cut the switch's own start: it is up by the time this is told.
 
 ### HostServiceStopped
 
