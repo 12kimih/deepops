@@ -78,13 +78,34 @@
   no_log: true  # the key, and the ping URL that lets anyone keep the check green
   when: _alertmanager_heartbeat_by_api
 
+- name: Read the integrations the heartbeat check may tell
+  ansible.builtin.uri:
+    url: "{{ alertmanager_heartbeat_api }}/channels/"
+    headers: {X-Api-Key: "{{ alertmanager_heartbeat_api_key }}"}
+    timeout: 30
+  register: _alertmanager_heartbeat_channels
+  check_mode: false  # a read
+  no_log: true
+  when: _alertmanager_heartbeat_by_api
+
+# One project may serve several clusters: a check that tells every integration rings in the
+# other clusters' channels.
+- name: Warn that the heartbeat check does not ring in this cluster's channel alone
+  warn:
+    msg: >-
+      The Healthchecks project has no integration named {{ alertmanager_heartbeat_integration }}:
+      add one there for this cluster's alert channel, named so (Integrations, Slack; or set
+      alertmanager_heartbeat_integration to its name). Until then the check
+      {{ alertmanager_heartbeat_slug }} tells whom it told before, a new one every integration.
+  when: _alertmanager_heartbeat_by_api and not _alertmanager_heartbeat_integrations
+
 - name: Make or set this Alertmanager's heartbeat check
   ansible.builtin.uri:
     url: "{{ alertmanager_heartbeat_api }}/checks/"
     method: POST
     headers: {X-Api-Key: "{{ alertmanager_heartbeat_api_key }}"}
     body_format: json
-    body: "{{ _alertmanager_heartbeat_check | combine({'unique': ['slug'], 'channels': '*'} if not _alertmanager_heartbeat_old else {'unique': ['slug']}) }}"
+    body: "{{ _alertmanager_heartbeat_check | combine({'unique': ['slug']}, _alertmanager_heartbeat_tells) }}"
     status_code: [200, 201]
     timeout: 30
   register: _alertmanager_heartbeat_made
@@ -92,7 +113,10 @@
   no_log: true
   when:
     - _alertmanager_heartbeat_by_api
-    - not _alertmanager_heartbeat_old or _alertmanager_heartbeat_old | dict2items | selectattr('key', 'in', _alertmanager_heartbeat_check) | items2dict != _alertmanager_heartbeat_check
+    - >-
+      not _alertmanager_heartbeat_old
+      or _alertmanager_heartbeat_old | dict2items | selectattr('key', 'in', _alertmanager_heartbeat_check) | items2dict != _alertmanager_heartbeat_check
+      or (_alertmanager_heartbeat_integrations and _alertmanager_heartbeat_told != _alertmanager_heartbeat_integrations)
 
 - name: Ping the check this deploy made or found
   ansible.builtin.set_fact:

@@ -36,12 +36,17 @@ alertmanager_slack_title_cluster: false
 alertmanager_heartbeat_url: ""
 # Or let the deploy make that check: a Healthchecks project's read-write API key (its
 # Project Settings, API Access), vaulted. Each Alertmanager gets a check of its own, the
-# slug below, made at its first deploy with every integration the project has then, and
-# set to the period and grace below at each; alertmanager_heartbeat_url, when set, wins.
-# One key may serve every cluster: the slugs differ by the cluster's name.
+# slug below, set at each deploy to the period and grace below and to the integration
+# below; alertmanager_heartbeat_url, when set, wins. One key may serve every cluster: the
+# slugs differ by the cluster's name.
 alertmanager_heartbeat_api_key: ""
 alertmanager_heartbeat_api: https://healthchecks.io/api/v3  # or a self-hosted Healthchecks'
 alertmanager_heartbeat_slug: "{{ (cluster_info.name ~ '-' ~ inventory_hostname) | lower | regex_replace('[^a-z0-9_-]+', '-') }}"
+# The integration of that project (its name there) that says the check is down: one for
+# each cluster, a Slack one on the cluster's own alert channel. The API makes none, so a
+# deploy says when the project has none of this name, and leaves the check as it is (a new
+# one notifies every integration, so it is heard somewhere).
+alertmanager_heartbeat_integration: "{{ cluster_info.name }}"
 # The pings come about once a minute (the Watchdog route): the check is late after the
 # period and down after the grace more, so a restart of the monitoring host passes unheard.
 alertmanager_heartbeat_period: 120

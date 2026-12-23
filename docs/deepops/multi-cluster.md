@@ -283,4 +283,5 @@ through an app of its own.
 - **A heartbeat per Alertmanager.** Each has its own external check: it stops when that
   monitoring host is down or Slack refuses its notices. With one Healthchecks API key
   (`alertmanager_heartbeat_api_key`) every cluster's deploy makes its own checks, named
-  by the cluster and the host; `alertmanager_heartbeat_url` gives one by hand instead.
+  by the cluster and the host, each telling the project's integration named after its
+  cluster (`alertmanager_heartbeat_integration`); `alertmanager_heartbeat_url` gives one by hand instead.

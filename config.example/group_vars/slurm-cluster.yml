@@ -87,6 +87,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Or the deploy makes that check, one per Alertmanager, with a Healthchecks project's
 # read-write API key (vault it; one key may serve every cluster).
 #alertmanager_heartbeat_api_key: ""
+# The project's integration that check tells, by its name: a Slack one on this cluster's
+# alert channel, added in Healthchecks by hand.
+#alertmanager_heartbeat_integration: "{{ cluster_info.name }}"
 # Alerts acknowledged until a day, each kept as a silence by deepops (roles/alertmanager):
 # a known issue waiting for its fix stops repeating and is listed; never a silence by hand.
 # Each: {alert: HostDown, matchers: {host: gpu01}, until: 2026-01-31, reason: "PSU on order"}

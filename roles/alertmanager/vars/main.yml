@@ -100,4 +100,13 @@ _alertmanager_heartbeat_check:
     refuses the alerts.
   timeout: "{{ alertmanager_heartbeat_period | int }}"
   grace: "{{ alertmanager_heartbeat_grace | int }}"
+# Whom the check tells: the integrations named alertmanager_heartbeat_integration, by ID as
+# a check holds them. None by that name: a new check tells every one, a made one is left.
+_alertmanager_heartbeat_integrations: >-
+  {{ (_alertmanager_heartbeat_channels.json | default({})).channels | default([])
+     | selectattr('name', 'equalto', alertmanager_heartbeat_integration) | map(attribute='id') | sort }}
+_alertmanager_heartbeat_told: "{{ (_alertmanager_heartbeat_old.channels | default('')).split(',') | select | sort }}"
+_alertmanager_heartbeat_tells: >-
+  {{ {'channels': _alertmanager_heartbeat_integrations | join(',')} if _alertmanager_heartbeat_integrations
+     else {} if _alertmanager_heartbeat_old else {'channels': '*'} }}
 _alertmanager_heartbeat_old: "{{ (_alertmanager_heartbeat_found.json | default({})).checks | default([]) | first | default({}) }}"
