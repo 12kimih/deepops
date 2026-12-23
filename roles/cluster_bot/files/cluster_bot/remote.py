@@ -41,6 +41,15 @@ SSH_FAILURES = (
 )  # fmt: skip
 
 
+# Those of them no host gives: nothing answered at the address.
+NO_ANSWER = ("Connection timed out", "No route to host", "Network is unreachable")
+
+
+class Unreachable(Failed):
+    """Nothing answered at the host's address: it is off, or off the network. In every
+    other failure a host answered (sshd down is a refused connection)."""
+
+
 def _last_line(text):
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     return lines[-1] if lines else ""
@@ -51,7 +60,7 @@ def failure(returncode, stderr, stdout=""):
     if returncode == 255:
         for needles, reason, fix in SSH_FAILURES:
             if any(n in stderr for n in needles):
-                return Failed(reason, fix)
+                return (Unreachable if any(n in stderr for n in NO_ANSWER) else Failed)(reason, fix)
         return Failed(f"SSH failed: {_last_line(stderr)[:120]}")
     line = _last_line(stderr) or _last_line(stdout)
     if "offers no" in line:  # the dispatcher: the host offers no such service

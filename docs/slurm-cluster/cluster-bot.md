@@ -334,7 +334,8 @@ the service it uses, with the bot's tokens or without.
 Each round records its last success
 (`cluster_bot_round_last_success_timestamp_seconds{round}` in
 `node_exporter_unprivileged_dir`/`cluster-bot-rounds.prom`) only when it did all it had
-to: every host read, each ban passed on, each removal due done. The Socket Mode bot's own
+to: every host read, each ban passed on, each removal due done (a banning host that is off is
+said and fails nothing: `HostDown` tells of it). The Socket Mode bot's own
 rounds (reminders, the alert notices, the docs notices, the channel guides) record theirs
 there after each that raised nothing. `ClusterBotRoundStale` fires when one has not
 succeeded for 3 hours; `journalctl -u cluster-bot-<round>` (or `-u cluster-bot`) says why.

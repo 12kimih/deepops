@@ -25,7 +25,8 @@ The config's rounds {metrics} (a textfile in node_exporter_unprivileged_dir) get
   cluster_bot_round_last_success_timestamp_seconds{round}
 
 written only when the round did all it had to: every host read, each ban passed on,
-each removal due done. The bot's own rounds (cluster_bot.app every: reminders, notices)
+each removal due done. A banning host that is off is said and fails nothing while another
+answers (HostDown tells of it; it gets the bans once it is back). The bot's own rounds (cluster_bot.app every: reminders, notices)
 write theirs there too, each that raised nothing. Its staleness alert (roles/prometheus
 rules cluster-bot.yml) is what says a round stopped. Exit 0 then, 1 when the round
 failed (each failure a line), 2 for a config it cannot use.
@@ -55,7 +56,7 @@ from .bans import UnbanFeature
 from .data import SERVICE as SHARED_DATA
 from .data import DataFeature
 from .data import watch as data_watch
-from .remote import Remote
+from .remote import Remote, Unreachable
 from .requests import Failed
 from .sender import messenger, tells
 
@@ -115,7 +116,8 @@ def remote(cfg, host, service):
 
 
 def bans_round(cfg, dms):
-    """The ban watch's round; its failures, one line each."""
+    """The ban watch's round; its failures, one line each. A host with no connection is
+    said alone, unless none has one: the bot's own network is out then."""
     hosts = cfg["bans"]["hosts"]
     if not hosts:
         return []
@@ -123,7 +125,12 @@ def bans_round(cfg, dms):
         {name: remote(cfg, address, BANS) for name, address in hosts.items()}, cfg["command"]
     )
     errors = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
-    return [f"{host}: {e}" for host, e in sorted(errors.items())]
+    off = {h for h, e in errors.items() if isinstance(e, Unreachable)}
+    if len(off) == len(hosts):
+        off = set()
+    for host in sorted(off):
+        print(f"cluster-bot bans: {host}: {errors[host]}, its bans wait until it is back", file=sys.stderr)
+    return [f"{host}: {e}" for host, e in sorted(errors.items()) if host not in off]
 
 
 def data_rounds(dms, data, cfg, slack_of):

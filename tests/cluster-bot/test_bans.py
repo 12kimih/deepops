@@ -3,6 +3,7 @@ banned now, always waits for an administrator, is lifted on every host, and a ho
 cannot be reached is said, never hidden. The service names the bot asks for are the ones
 the roles offer, and the request reaches the host as words, never through a shell."""
 
+import io
 import os
 import sys
 import tempfile
@@ -15,7 +16,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-from cluster_bot import bans, remote, requests  # noqa: E402
+from cluster_bot import bans, remote, requests, rounds  # noqa: E402
 from cluster_tools import rich, site, slack  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -376,6 +377,24 @@ class Reasons(unittest.TestCase):
                 self.assertEqual(str(e), reason)
                 self.assertNotIn("\n", str(e))
                 self.assertIn(fix, e.fix)
+
+    def test_a_host_that_is_off_fails_no_round_unless_all_are(self):
+        """Three nodes without power failed every ban round of the cluster, and its alert
+        said the bans had stopped while the hosts that were up got every one."""
+        off = remote.failure(255, "ssh: connect to host 192.0.2.10 port 22: No route to host\n")
+        down = remote.failure(255, "ssh: connect to host 192.0.2.10 port 22: Connection refused\n")
+        cfg = {"bans": {"hosts": {"a": "1", "b": "2"}, "seen": "/s"}, "command": "/c", "channels": {"admin": "#a"},
+               "ssh": {"key": "/k", "user": "u", "known_hosts": "/h"}}  # fmt: skip
+        for errors, failures in (
+            ({}, []),
+            ({"b": off}, []),
+            ({"b": down}, ["b: cannot connect"]),
+            ({"a": off, "b": off}, ["a: cannot connect", "b: cannot connect"]),
+        ):
+            with self.subTest(errors), mock.patch.object(bans, "round_", lambda *a, _e=errors: _e), \
+                    mock.patch("sys.stderr", io.StringIO()) as said:  # fmt: skip
+                self.assertEqual(rounds.bans_round(cfg, None), failures)
+                self.assertEqual("its bans wait" in said.getvalue(), bool(errors) and not failures)
 
     def test_the_hosts_of_one_reason_are_one_line(self):
         names = [f"gpu{i}" for i in range(1, 9)] + ["master"]
