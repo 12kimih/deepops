@@ -171,7 +171,7 @@ _warewulf_package_docs: >-
   p=$(dnf -q repoquery --available --qf '%{name}-%{version}-%{release}.%{arch}' $p) || exit 1;
   [ -n "$p" ] || exit 0;
   [ "$1" = set ] || exit 1;
-  dnf -y --setopt=tsflags=noscripts reinstall $p
+  dnf --comment={{ deepops_package_mark }}=warewulf -y --setopt=tsflags=noscripts reinstall $p
 _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
 # The server's account files the nodes' accounts are built from (the syncuser overlay,
 # and warewulf_syncuser_shadow's templates) and root's keys (Warewulf's

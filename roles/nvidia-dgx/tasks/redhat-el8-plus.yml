@@ -95,7 +95,7 @@
     - "'dkms' in dgx_redhat_driver_stream"
 
 - name: Install Red Hat DGX NVIDIA driver module
-  ansible.builtin.command: "dnf module install --nobest -y {{ item }}"
+  ansible.builtin.command: "dnf --comment={{ deepops_package_mark }}=nvidia-dgx module install --nobest -y {{ item }}"
   loop: "{{ dgx_redhat_driver_module_specs }}"
   register: dgx_redhat_driver_module_install
   changed_when: "'Nothing to do' not in dgx_redhat_driver_module_install.stdout"

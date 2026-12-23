@@ -29,14 +29,24 @@ DNF_CHANGING = {
 }
 
 
-def transaction(text):
-    """Whether TEXT (an argv, a list or its Jinja) runs a dnf transaction; the comment's
-    own expression is no part of the command."""
-    return dnf_transaction(re.findall(r"[\w.:=-]+", re.sub(r"--comment=[^,\]]*", "", text)))
+def runs(text):
+    """The dnf command lines in TEXT (an argv, a list or its Jinja, a script), each from
+    its dnf to the next: a script asked its repositories first and installed after, and
+    its install went unseen (2026-12-23)."""
+    return re.split(r"(?<![\w./-])(?=dnf(?![\w.-]))", text)[1:]
 
 
-def marked(text):
-    return "--comment=" in text and "deepops_package_mark" in text
+def transaction(run):
+    """Whether RUN (one of runs()) changes the installed set; the comment's own expression
+    is no part of the command."""
+    run = re.sub(r"\{\{\s*deepops_package_mark\s*\}\}", "MARK", run)
+    return dnf_transaction(re.findall(r"[\w.:=-]+", re.sub(r"--comment=(?:' ~ [^,\]]*|\S*)", "", run)))
+
+
+def unmarked_runs(text):
+    """(how many transactions TEXT runs, how many of them carry no mark)."""
+    found = [run for run in runs(text) if transaction(run)]
+    return len(found), sum(not ("--comment=" in run and "deepops_package_mark" in run) for run in found)
 
 
 def dnf_transaction(words):
@@ -71,23 +81,37 @@ class AptMarks(unittest.TestCase):
                 name, args = module(task)
                 if name in (None, "docker_container_exec", "community.docker.docker_container_exec"):
                     continue
-                argv = args.get("argv")
+                if name.rpartition(".")[2] not in ("command", "shell") and not args.get("argv"):
+                    continue
+                argv = args.get("argv") or args.get("cmd") or args.get("_raw_params")
                 text = argv if isinstance(argv, str) else ", ".join(map(str, argv or []))
-                if transaction(text):
-                    seen += 1
-                    if not marked(text):
-                        unmarked.append(f"{path.relative_to(ROOT)}: {task.get('name')}")
+                count, bare = unmarked_runs(text)
+                seen += count
+                if bare:
+                    unmarked.append(f"{path.relative_to(ROOT)}: {task.get('name')}")
         # An argv a role keeps in its variables (enroot's capability restore).
         for path in tracked("roles"):
             if path.parent.name not in ("vars", "defaults") or path.suffix != ".yml":
                 continue
             for key, value in (yaml.safe_load(path.read_text()) or {}).items():
-                if isinstance(value, str) and transaction(value):
-                    seen += 1
-                    if not marked(value):
-                        unmarked.append(f"{path.relative_to(ROOT)}: {key}")
+                count, bare = unmarked_runs(value) if isinstance(value, str) else (0, 0)
+                seen += count
+                if bare:
+                    unmarked.append(f"{path.relative_to(ROOT)}: {key}")
         self.assertGreater(seen, 4, "the scan finds the roles' dnf transactions")
         self.assertEqual(unmarked, [], "add --comment=<deepops_package_mark>=<role>")
+
+    def test_each_run_of_a_script_is_read(self):
+        marked = "dnf --comment={{ deepops_package_mark }}=x -y"
+        for text, want in {
+            "p=$(dnf -q repoquery --available $p); dnf -y reinstall $p": (1, 1),
+            f"dnf -q repoquery $p; {marked} reinstall $p": (1, 0),
+            f"{marked} install a || dnf -y upgrade a": (2, 1),
+            "['dnf', '--comment=' ~ deepops_package_mark ~ '=x', '-y', 'remove'] + names": (1, 0),
+            "rpm -q dnf; dnf module list": (0, 0),
+        }.items():
+            with self.subTest(text=text):
+                self.assertEqual(unmarked_runs(text), want)
 
     def test_setup_reads_the_mark_where_the_roles_do(self):
         mark = re.search(
