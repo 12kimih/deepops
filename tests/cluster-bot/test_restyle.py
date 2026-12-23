@@ -900,6 +900,79 @@ class StatusTitles(unittest.TestCase):
         self.assertEqual(m["blocks"][0], cards.status("disk", "2026-12-01"))
 
 
+class EnglishWithoutFigures(unittest.TestCase):
+    """2026-12-24: a table is drawn again only from every server's figures, and with two
+    servers off a site's earlier tables would have stayed Korean. The words change alone,
+    and again nothing is left to say once they have."""
+
+    HANGUL = re.compile("[가-힣]")
+
+    def english(self, blocks, text="", **known):
+        m, _ = restyled(text, blocks, ctx=in_status(**known))
+        said = m["text"] + "\n" + rich.read(m["blocks"])
+        self.assertIsNone(self.HANGUL.search(said), said)
+        self.assertEqual(restyled(m["text"], m["blocks"], ctx=in_status(**known))[1], [], said)
+        return said
+
+    def test_a_table_of_mounts(self):
+        table = "서버  마운트  종류  사용량  크기   사용률\ns1    /       SSD   1.15T   1.76T  65%"
+        said = self.english(
+            rich.blocks(f"**서버별 마운트별 사용량**\n```\n{table}\n```"), "서버별 마운트별 사용량 2026-12-23"
+        )
+        self.assertRegex(said, r"Server +Mount +Type +Used +Size +Use%")
+        self.assertIn("Usage by server and mount", said)
+        # Once every server answers it is found by its new name too, and drawn again.
+        parent = {"ts": "1797984122.4", "text": "", "blocks": [old_title("스토리지 사용 현황", "2026-12-23")]}
+        drawn = ("", []), [("s1", rich.blocks("**Usage by user: s1**\nnew"))]
+        for blocks in (
+            rich.blocks(f"**서버별 마운트별 사용량**\n```\n{table}\n```"),
+            rich.blocks("**Usage by server and mount**\nx"),
+        ):
+            m, _ = restyled("", blocks, ctx=in_status(parent=parent, disks=lambda at: drawn))
+            self.assertIn("Usage by user: s1", rich.read(m["blocks"]))
+
+    def test_the_largest_users_and_the_hours_by_type(self):
+        self.assertRegex(
+            self.english(rich.blocks("```\n/      사용량  /disk  사용량\nuser1  236G    user2  2.16T\n```")),
+            r"/ +Used +/disk +Used",
+        )
+        said = self.english(rich.blocks(
+            "**GPU 종류별 QoS별 사용량**\n```\nGPU 종류  QoS            GPU 시간  유휴\nt1        outside_slurm  91시간    14%\n```"))  # fmt: skip
+        self.assertRegex(said, r"GPU +QoS +Hours +Idle\nt1 +unmanaged +91h +14%")
+
+    def test_the_use_outside_slurm_by_each_of_its_names(self):
+        said = self.english(
+            [{"type": "section", "fields": [{"type": "mrkdwn", "text": "*Slurm 잡 밖 GPU 시간*\n422시간 (6%)"}]}],
+            "GPU 사용 현황 2026-12-20: GPU 할당 601시간, GPU 유휴 57시간 (9%), Slurm 잡 밖 GPU 시간 422시간 (6%)")  # fmt: skip
+        self.assertIn(f"{usage_report.OUTSIDE_HOURS} 422h (6% idle)", said)
+        said = self.english(
+            rich.blocks("- user1: GPU 71시간 (유휴 16%)\n  - t1 outside\\_slurm: 71시간 (유휴 16%)")
+        )
+        self.assertIn("t1 unmanaged: 71h (16% idle)", said)
+
+    def test_a_table_whose_columns_no_longer_line_up(self):
+        table = (
+            "프로젝트     위치          사용량  하루  경고  한도\nshared-data  /home  4K      0     18T   20T"
+        )
+        said = self.english(rich.blocks(f"```\n{table}\n```"))
+        self.assertRegex(
+            said, r"Project +Location +Used +1 day +Warn +Limit\nshared-data +/home +4K +0 +18T +20T"
+        )
+
+    def test_files_past_a_level_the_earlier_rule_and_a_moment_in_brackets(self):
+        said = self.english(
+            rich.blocks(
+                "- user1: 파일 47,703,954개 (경고 수준 파일 45,000,000개 초과, 한도 파일 50,000,000개)"
+            )
+        )
+        self.assertIn(
+            "47,703,954 files (over the warning level 45,000,000 files, limit 50,000,000 files)", said
+        )
+        said = self.english(rich.blocks("_기준: 모든 GPU 사용률 0%, 2시간 넘게 지속_"))
+        self.assertIn("Rule: every allocated GPU at 0% for over 2 h", said)
+        self.assertIn("(20:00)", self.english(rich.blocks("x"), "GPU 사용 현황 자세히 (20:00 기준)"))
+
+
 class AdminTitles(unittest.TestCase):
     """Every administrators' day log is titled by one builder
     (cluster_tools.cards.day_log: its name and day the header, how many the first line),

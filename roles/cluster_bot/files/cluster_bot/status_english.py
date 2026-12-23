@@ -39,6 +39,7 @@ TITLES = {
 }
 # A site's table of every mount, one page for all its servers.
 MOUNTS_TITLE = "서버별 마운트별 사용량"
+MOUNTS_ENGLISH = "Usage by server and mount"
 # A place led its list's title ("master:/home 사용자별 사용량").
 _PLACE = r"(?P<place>[^\s*:]*:?/[^\s*]*) "
 
@@ -89,10 +90,18 @@ def _titles():
 
 _N = r"(\d[\d,]*)"
 _HOURS = r"(\d[\d,.]*)시간"
+_LEVEL = r"(\S+?(?: files)?)"
 IDLE = re.escape(TITLES["idle_jobs"])
 CANCELLED = re.escape(TITLES["cancelled"])
 PENDING = re.escape(TITLES["pending_jobs"])
 WORDS = (
+    # What outside_slurm was called before 2026-12-21.
+    (r"Slurm 잡 밖 GPU(?= )", "outside_slurm GPU"),
+    (re.escape(MOUNTS_TITLE), MOUNTS_ENGLISH),
+    # A column's header alone in its cell: a mount's figures, the hours by type and QoS.
+    *((rf"(?m)^{old}$", cards.COLUMNS[key][0])
+      for old, key in (("사용량", "used"), ("GPU 종류", "gpu"), ("GPU 시간", "hours"), ("유휴", "idle"))),
+    (rf"파일 {_N}개", r"\1 files"),
     # The fallbacks and the hour's line.
     (r"GPU (\d+)/(\d+)장 할당 \((\d+%)\), 평균 GPU 사용률 ", r"\1/\2 GPUs allocated (\3), average utilization "),
     (r"GPU (\d+/\d+)장 \((\d+%)\) 할당", r"GPUs allocated \1 (\2)"),
@@ -136,15 +145,16 @@ WORDS = (
     # A disk's line, a level's row.
     (r"남은 공간 (\S+) \(전체 ([^()]+)\)", r"\1 free of \2"),
     (r", 어제보다 ([+-]?[^\s,]+)", r", \1 in a day"),
-    (r"경고 수준 (\S+) 초과, 한도 (\S+?)(?=\)|$)", r"over the warning level \1, limit \2"),
-    (r"경고 수준 (\S+) 초과", r"over the warning level \1"),
-    (r"한도 (\S+) 초과", r"over the limit \1"),
-    (r"한도 (\S+) 도달", r"at the limit \1"),
+    (rf"경고 수준 {_LEVEL} 초과, 한도 {_LEVEL}(?=\)|$)", r"over the warning level \1, limit \2"),
+    (rf"경고 수준 {_LEVEL} 초과", r"over the warning level \1"),
+    (rf"한도 {_LEVEL} 초과", r"over the limit \1"),
+    (rf"한도 {_LEVEL} 도달", r"at the limit \1"),
     # The idle jobs and who runs what.
     (r"_기준: 할당된 GPU 중 하나라도 사용률이 (\S+)시간 넘게 (\S+(?: or less)?) \(이상 감지 GPU 제외\)_",
      r"_Rule: any allocated GPU at \2 for over \1 h (faulty GPUs aside)_"),
     (r"_기준: 할당된 모든 GPU의 사용률이 (\S+)시간 넘게 (\S+(?: or less)?)_",
      r"_Rule: every allocated GPU at \2 for over \1 h_"),
+    (r"기준: 모든 GPU 사용률 (\S+(?: or less)?), (\S+)시간 넘게 지속", r"Rule: every allocated GPU at \1 for over \2 h"),
     (r"(?m)^(- [^:\n]+): 잡 (\d+)개, GPU (\d+)장$",
      lambda m: f"{m[1]}: {cards.counted(int(m[2]), 'job', 'jobs')}, {cards.counted(int(m[3]), 'GPU', 'GPUs')}"),
     (r"(?m)^(- \S+)  잡 (\d+)개$", lambda m: f"{m[1]}: {cards.counted(int(m[2]), 'job', 'jobs')}"),
@@ -164,11 +174,11 @@ WORDS = (
     (r"\(유휴 (\d+%)\)", r"(\1 idle)"),
     (r"알 수 없음", usage_report.UNKNOWN),
     # A header's day or moment.
-    (r"(?<=\d\d:\d\d) 기준$", ""),
+    (r"(?<=\d\d:\d\d) 기준(?=\)?$)", ""),
     (r" 자세히(?= \(|$)", " details"),
     # What is left of a duration, and the use outside Slurm in a table.
     (r"(?<![\w.])(?:(\d[\d,]*)일 ?)?(?:(\d+)시간 ?)?(?:(\d+)분)?(?<=[일간분])(?=[\s,)`]|$)", _span),
-    (r"\boutside_slurm\b", vocab.OUTSIDE_SLURM),
+    (r"\boutside\\?_slurm\b", vocab.OUTSIDE_SLURM),  # escaped in Markdown
     (FOLD_TEXT["ko"].format(n=r"(\d+)", until="(.+?)"), FOLD_TEXT["en"].format(n=r"\1", until=r"\2")),
 )  # fmt: skip
 

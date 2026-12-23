@@ -422,6 +422,14 @@ TABLE_COLUMNS = {
         "warn",
         "limit",
     ),
+    ("서버", "마운트", "종류", "사용량", "크기", "사용률"): (
+        "server",
+        "mount",
+        "kind",
+        "used",
+        "size",
+        "full",
+    ),
 }
 # What a cell of those said, in Slurm's words and the tables' units.
 _SLURM = {
@@ -526,12 +534,22 @@ def _columns(lines):
     return None if any("  " in c and not set("█░") & set(c) for row in out for c in row) else out
 
 
+def _cut(table):
+    """The cells of TABLE, a code block's text: at its gutters, or, of one whose columns a
+    changed cell left out of line, at every run of two blanks where each line has as many."""
+    lines = [_shown(line.rstrip()) for line in table.split("\n")]
+    if cells := _columns(lines):
+        return cells
+    split = [_CELLS.split(line) for line in lines]
+    return split if len(split[0]) > 1 and len({len(row) for row in split}) == 1 else None
+
+
 def _retable(match):
     """A code block (MATCH) that is a table whose header or cells the code words otherwise
     now (TABLE_COLUMNS, or a cell's WORDING: a Slurm state, a duration), drawn again with
     today's: the columns line up under it. One headed as an earlier table of the status
     messages gets that table's columns today and their words (TABLE_COLUMNS, CELLS)."""
-    cells = _columns([_shown(line.rstrip()) for line in match[1].split("\n")])
+    cells = _cut(match[1])
     if not cells:
         return match[0]
     header, *rows = cells
@@ -561,7 +579,7 @@ def _reword(text):
 
 def _cells_english(match):
     """A code block (MATCH) that is a table, its header and cells in English, drawn again."""
-    cells = _columns([_shown(line.rstrip()) for line in match[1].split("\n")])
+    cells = _cut(match[1])
     now = [tuple(map(status_english.words, row)) for row in cells or ()]
     return match[0] if not cells or now == [tuple(row) for row in cells] else table(now[0], now[1:])
 
@@ -859,7 +877,7 @@ def _site_disks(m, ctx):
     if ctx.parent:
         # A page a server; one page held every server's until 2026-12-24.
         names = {_part_name(b) for b in m["blocks"]}
-        whole = status_english.MOUNTS_TITLE in names
+        whole = status_english.MOUNTS_ENGLISH in names
         mine = [(t, b) for t, b in thread if whole or names & {_part_name(x) for x in b}]
         if not mine:
             return m
