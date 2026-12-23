@@ -305,7 +305,11 @@ class Blocks(unittest.TestCase):
         self.assertIn("usage storage", text)
         self.assertTrue(text.endswith("\n자동으로 종료합니다.\n"))
         self.assertIn("DM으로 알립니다", said("slack"))
+        self.assertIn("스케줄러와 파일 서버는", text)
         self.assertNotIn("squeue", said(login_load_polling_mode="off"))
+        local = said(login_load_tree_size_mode="off")  # a cluster without a file server
+        self.assertTrue(local.startswith("스케줄러는 모든 사용자가 함께 씁니다."))
+        self.assertNotIn("파일 서버", local)
 
     def test_the_ports_are_closed_only_where_the_cluster_closes_them(self):
         closed = dict(DATA, policy=dict(DATA["policy"], ports_closed=True))

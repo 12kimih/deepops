@@ -958,20 +958,26 @@ def load_rule(data):
             command(data, "usage:storage"),
         ),
     }
-    rows, ends = [], False
+    rows, ends = {}, False
     for kind, (what, limit, instead) in kinds.items():
         mode = v.get(f"login_load_{kind}_mode", "report")
         if mode == "off":
             continue
         ends = ends or mode == "enforce"
-        rows.append(f"| {what} | {limit} | {'자동 종료' if mode == 'enforce' else '기록만'} | {instead} |\n")
+        rows[kind] = f"| {what} | {limit} | {'자동 종료' if mode == 'enforce' else '기록만'} | {instead} |\n"
+    loaded = {
+        "polling": "스케줄러는 모든 사용자가 함께 씁니다. 로그인 노드에서 스케줄러에",
+        "tree_size": "파일 서버는 모든 사용자가 함께 씁니다. 로그인 노드에서 파일 서버에",
+    }
+    both = "스케줄러와 파일 서버는 모든 사용자가 함께 씁니다. 로그인 노드에서 이 둘에"
+    intro = both if len(rows) == len(kinds) else "".join(loaded[k] for k in rows)
     after = ""
     if ends:
         after = f"종료한 뒤 본인에게 {told(data)} 알립니다." if tells(data) else "자동으로 종료합니다."
         after = f"\n{after}\n"
     return (
-        "스케줄러와 파일 서버는 모든 사용자가 함께 씁니다. 로그인 노드에서 이 둘에 큰 부하를 주는 프로그램은 정리합니다.\n\n"
-        "| 대상 | 기준 | 조치 | 대신 사용할 명령 |\n|---|---|---|---|\n" + "".join(rows) + after
+        f"{intro} 큰 부하를 주는 프로그램은 정리합니다.\n\n"
+        "| 대상 | 기준 | 조치 | 대신 사용할 명령 |\n|---|---|---|---|\n" + "".join(rows.values()) + after
     )
 
 
