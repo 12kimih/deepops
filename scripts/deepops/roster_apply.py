@@ -136,7 +136,10 @@ def run_check(login, password, call=subprocess.run):
     argv = [tool, CHECK, "-e", f"people_check_logins={login}"]
     if password:
         argv[1:1] = ["--become-password-file", "-"]
-    if call(argv, cwd=ROOT, input=f"{password}\n" if password else "", text=True).returncode != 0:
+    done = call(
+        argv, cwd=ROOT, input=f"{password}\n" if password else "", text=True, env=deploy.environment()
+    )
+    if done.returncode != 0:
         raise Stopped(f"{login} does not have everything yet: see the failed checks above")
 
 

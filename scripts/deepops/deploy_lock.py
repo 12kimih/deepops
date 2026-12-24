@@ -140,6 +140,20 @@ def acquire(path, holder, shared=False):
     return fd, None
 
 
+def await_lock(path, holder, wait=0, say=print, every=5):
+    """acquire() exclusive, trying again for WAIT seconds while another run holds it, said
+    once: (the open lock, None), or (None, the text of the run still holding it)."""
+    until, told = time.monotonic() + wait, False
+    while True:
+        fd, held_by = acquire(path, holder)
+        if held_by is None or time.monotonic() >= until:
+            return fd, held_by
+        if not told:
+            say(f"waiting for another run to end ({held_by})")
+            told = True
+        time.sleep(min(every, max(0, until - time.monotonic())))
+
+
 def holders(path, locks="/proc/locks"):
     """Who holds PATH's lock, from the kernel's table of locks (proc(5) /proc/locks: the
     pid that took it, then the device as hex major:minor and the inode): account and

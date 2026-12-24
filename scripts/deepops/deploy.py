@@ -158,6 +158,15 @@ RECAP = re.compile(r"^(\S+)\s+: ok=\d+")
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 
+# How long a run of this tool waits for another's to end: two people deploying at once take
+# turns, playbook by playbook, where the second was refused and the rest left out.
+RUN_WAIT = 4 * 3600
+
+
+def environment(**more):
+    return {"DEEPOPS_RUN_WAIT": str(RUN_WAIT), **os.environ, **more}
+
+
 def run(playbook, hosts, password, check=False):
     """Run PLAYBOOK on HOSTS (CHECK: a preview), its output passed on as it comes: (exit code, the hosts its
     PLAY RECAP names, that is the hosts some play of it ran on)."""
@@ -165,7 +174,7 @@ def run(playbook, hosts, password, check=False):
     argv = [tool, *command(playbook, hosts, check)]
     if password:  # ansible-playbook refuses an empty password file
         argv[1:1] = ["--become-password-file", "-"]  # -: standard input
-    env = dict(os.environ, ANSIBLE_FORCE_COLOR="1") if sys.stdout.isatty() else None
+    env = environment(**({"ANSIBLE_FORCE_COLOR": "1"} if sys.stdout.isatty() else {}))
     reached = set()
     with subprocess.Popen(
         argv, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT

@@ -192,6 +192,10 @@ while a run of any account reads them, naming it from the kernel's table of lock
 (`/proc/locks`). The locks go with the process however it ends (a dead holder
 never blocks), so nothing is left to clean up.
 
+`deploy.py` and `people.py --apply` run several playbooks, each a run of its own. Each
+waits for another's to end (`DEEPOPS_RUN_WAIT`, four hours there), so two people deploying
+at once take turns. A playbook run by hand is refused at once.
+
 ### Run history (ARA)
 
 Every `ansible-playbook` and `ansible` run is recorded by

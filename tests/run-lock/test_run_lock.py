@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -75,6 +76,26 @@ class Lock(unittest.TestCase):
         fd, held_by = run_lock.acquire(path, "the second run")
         self.addCleanup(os.close, fd)
         self.assertIsNone(held_by)
+
+
+class Wait(unittest.TestCase):
+    """2026-12-24: two tools that each run several playbooks met between two of them, and the
+    one that came second lost the rest."""
+
+    def test_a_lock_is_waited_for_said_once_and_given_up_past_the_wait(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "lock")
+            first, _ = run_lock.acquire(path, "the first run")
+            said = []
+            fd, held_by = run_lock.await_lock(path, "second", 0, said.append)
+            self.assertEqual(
+                (fd, held_by, said), (None, "the first run", []), "refused at once without a wait"
+            )
+            threading.Timer(0.5, os.close, (first,)).start()
+            fd, held_by = run_lock.await_lock(path, "second", 30, said.append, every=0.1)
+            self.addCleanup(os.close, fd)
+            self.assertIsNone(held_by)
+            self.assertEqual(said, ["waiting for another run to end (the first run)"])
 
 
 class Files(unittest.TestCase):

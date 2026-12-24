@@ -6,7 +6,8 @@ ansible-playbook that is not --check holds exclusive, for its whole life, the lo
 its inventory and, when the inventory declares the cluster's system ID
 (cluster_info.name), the lock of that cluster in the directory every administrator of
 this host shares: a second run stops before its first play and names the run holding
-it, whatever account, clone or inventory path it runs from. Every run, previews too,
+it, whatever account, clone or inventory path it runs from (DEEPOPS_RUN_WAIT: the seconds
+it waits for that one to end first; none by default). Every run, previews too,
 also holds shared the checkouts locks of what it reads (this clone and the one its
 inventory is in), which scripts/deepops/sync.py holds exclusive while it moves them.
 Previews (--check), ad-hoc commands and runs against another inventory with no system
@@ -36,7 +37,7 @@ from ansible.utils.display import Display
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "deepops"))
 import deploy_lock  # noqa: E402,F401  (re-exported for tests)
-from deploy_lock import LOCKS, acquire, lock_path, share_checkouts  # noqa: E402,F401
+from deploy_lock import LOCKS, acquire, await_lock, lock_path, share_checkouts  # noqa: E402,F401
 
 DOCUMENTATION = """
 name: run_lock
@@ -112,8 +113,11 @@ class CallbackModule(CallbackBase):
         started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         holder = f"{getpass.getuser()}, pid {os.getpid()}, since {started}, from {ROOT}: {' '.join(sys.argv)}"
         self._held = []
+        # A caller of several runs asks for the wait (scripts/deepops/deploy.py): another such
+        # caller's run may slip in between two of them. A run by hand is refused at once.
+        patience = int(os.environ.get("DEEPOPS_RUN_WAIT", "0"))
         path = lock_path(sources)
-        fd, held_by = acquire(path, holder)
+        fd, held_by = await_lock(path, holder, patience, display.display)
         if held_by is not None:
             stop(
                 f"Another run against this inventory is under way ({held_by}). Two runs at"
@@ -139,7 +143,7 @@ class CallbackModule(CallbackBase):
             return
         for system_id in ids:
             path = deploy_lock.cluster_path(system_id, shared)
-            fd, held_by = acquire(path, holder)
+            fd, held_by = await_lock(path, holder, patience, display.display)
             if held_by is not None:
                 stop(
                     f"Another run against {system_id} is under way ({held_by}). Two runs at"
