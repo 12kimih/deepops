@@ -2,7 +2,7 @@
 # present or absent (docs/deepops/component-state.md); a deploy sets it from
 # deepops_components.
 ipmi_exporter_state: present
-ipmi_exporter_container: "quay.io/prometheuscommunity/ipmi-exporter:v1.10.1@sha256:0662cadaf268b6718f0f66429047cb23566ab3e4c175f25eaf588416a7b035e8"
+ipmi_exporter_container: "quay.io/prometheuscommunity/ipmi-exporter:v1.11.1@sha256:624f09a5ce5507744366bb6d49e558d01e49c25690053f752f4565c1888b71b5"
 ipmi_exporter_config_dir: /etc/ipmi-exporter
 # In-band collectors read through /dev/ipmi0. dcmi gives whole-system power draw.
 ipmi_exporter_collectors: [bmc, ipmi, chassis, dcmi, sel]

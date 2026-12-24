@@ -12,8 +12,10 @@ upstreams:
     version: "3.1.4"
     roles: [standalone-container-registry]
     release_notes: https://github.com/distribution/distribution/releases/tag/v3.1.4
+    patches:
+      - {version: "3.1.5", notes: "https://github.com/distribution/distribution/releases/tag/v3.1.5", read: 2026-12-24, note: "ten security advisories; a pull-through cache now checks a whole blob before it sends any of it (requirement cache-write-timeout)"}
     documents:
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md, title: Configuration, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md, title: Configuration, read: 2026-12-24}
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/insecure.md, title: Test an insecure registry, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md, title: Registry as a pull through cache, read: 2026-12-10}
@@ -21,7 +23,7 @@ upstreams:
     requirements:
       - id: config-path
         text: 'The image reads its configuration from /etc/distribution/config.yml ("Overriding the entire configuration file": -v config.yml:/etc/distribution/config.yml).'
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
         verdict: conforms
       - id: storage-host-dir
@@ -38,6 +40,11 @@ upstreams:
         text: '"For the scheduler to clean up old entries, delete must be enabled in the registry configuration"; storage.delete.enabled defaults to false.'
         source: https://docs.docker.com/docker-hub/image-library/mirror/
         code: [roles/standalone-container-registry/templates/config.yml#delete, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_ttl]
+        verdict: conforms
+      - id: cache-write-timeout
+        text: '"Clients now wait for the registry to verify the complete blob on a cache miss"; proxy.cachewritetimeout is the "Maximum time to download, verify and commit a blob to the cache. Defaults to 5m"; "Increase proxy.cachewritetimeout if your largest layers need more than five minutes to download and store."'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
+        code: [roles/standalone-container-registry/templates/config.yml#cachewritetimeout, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_write_timeout]
         verdict: conforms
       - id: no-push-to-cache
         text: Pushing to a pull-through cache is not supported.
@@ -58,19 +65,19 @@ upstreams:
         reason: Plain HTTP on the cluster network only; the ingress policy (roles/ingress_policy) keeps it from other networks (containers R3).
       - id: tracing-off
         text: The registry exports traces to localhost:4318 unless OTEL_TRACES_EXPORTER says otherwise.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
         verdict: conforms
     assumptions:
       - id: config-file
         kind: config-path
         text: The 3.x image reads /etc/distribution/config.yml; the 2.x image read /etc/docker/registry/config.yml. A file mounted at the old path is ignored without an error.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
       - id: port
         kind: port
         text: The registry listens on http.addr (5000 by convention); the debug server on its own address.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone_container_registry_defaults/defaults/main.yml#standalone_container_registry_port, roles/standalone-container-registry/templates/config.yml#debug]
       - id: cache-mode
         kind: other
@@ -80,12 +87,12 @@ upstreams:
       - id: token-origin
         kind: other
         text: 'A Bearer upstream needs an HTTPS remoteurl, and its token service "must use the same hostname and effective port as the upstream" unless listed in proxy.trustedrealms; Docker Hub''s registry-1.docker.io also trusts auth.docker.io.'
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_upstream]
       - id: redirect-public-only
         kind: other
         text: 'A redirect to another scheme, host or port is resolved locally and followed only to public IP addresses, also through a forward proxy, which "must allow CONNECT to the numeric destination IP and port".'
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_upstream]
     commands:
       - {command: "docker pull IMAGE (through registry-mirrors)", needs: [config-path, proxy-remoteurl]}

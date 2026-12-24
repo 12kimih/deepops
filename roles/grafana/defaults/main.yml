@@ -12,7 +12,7 @@ grafana_data_dir: /var/lib/grafana
 grafana_backup_dir: /var/backups/grafana
 grafana_backup_keep: 3
 grafana_user_id: "{{ system_accounts.grafana.uid }}"  # the image's user (roles/system_accounts)
-grafana_container: "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2"
+grafana_container: "grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7"
 grafana_svc_name: "docker.grafana.service"
 grafana_service_state: started
 grafana_service_enabled: true

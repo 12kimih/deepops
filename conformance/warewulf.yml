@@ -11,6 +11,8 @@ upstreams:
     version: "4.7.2"
     roles: [warewulf]
     release_notes: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst
+    patches:
+      - {version: "4.7.3", notes: "https://github.com/warewulf/warewulf/releases/tag/v4.7.3", read: 2026-12-24, note: "security and bug fixes; the ignition overlay reads start_mib as a partition start now: check partitions that set it"}
     documents:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst, title: "Enterprise Linux Quickstart (install, firewalld, warewulf.conf, warewulfd, configure --all, image import, nodes, overlay build)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/installation.rst, title: "Server Installation (Binary RPMs, Rocky Linux 9; Starting warewulfd)", read: 2026-12-10}

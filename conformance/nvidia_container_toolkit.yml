@@ -13,6 +13,8 @@ upstreams:
     version: "1.20.2-1"
     roles: [nvidia_container_toolkit]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
+    patches:
+      - {version: "1.20.3-1", notes: "https://github.com/NVIDIA/nvidia-container-toolkit/releases/tag/v1.20.3", read: 2026-12-24, note: "CDI fixes: containers in a user namespace start, nvidia-cdi-refresh with a non-zero NVreg_DeviceFileGID"}
     documents:
       - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (Prerequisites; With apt; With dnf; Configuring Docker; Rootless Mode; Configuring Podman)", read: 2026-12-10}
       - {url: https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo, title: "The repository file the guide's dnf section installs (sections nvidia-container-toolkit and -experimental)", read: 2026-12-10}

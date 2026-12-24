@@ -3,7 +3,7 @@ upstreams:
   - name: "Network Operator chart"
     pin: "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"
     scheme: calendar
-    version: "26.10.0"
+    version: "26.10.1"
     release_notes: https://docs.nvidia.com/networking/display/kubernetes/release-notes
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."

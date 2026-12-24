@@ -6,16 +6,17 @@ upstreams:
   - name: "IPMI exporter"
     pin: "roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_container"
     scheme: semver
-    version: "v1.10.1"
+    version: "v1.11.1"
     roles: [prometheus-ipmi-exporter]
     release_notes: https://github.com/prometheus-community/ipmi_exporter/releases
     documents:
-      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.10.1/README.md, title: README, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md, title: README, read: 2026-12-24}
+      - {url: https://github.com/prometheus-community/ipmi_exporter/compare/v1.10.1...v1.11.1, title: "What changed since v1.10.1 (configuration, metrics, collectors)", read: 2026-12-24}
       - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (exporters), read: 2026-12-06}
     requirements:
       - id: local-metrics-container
-        text: '"NOTE: you should only use containers for collecting remote metrics"; "Collecting host-local IPMI metrics requires root privileges". The role runs the container for local metrics as root (--user 0 --device /dev/ipmi0), with no reason written.'
-        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.10.1/README.md
+        text: '"NOTE: you should use containers only when collecting remote metrics"; "Collecting host-local IPMI metrics requires root privileges". The role runs the container for local metrics as root (--user 0 --device /dev/ipmi0), with no reason written.'
+        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md
         code: [roles/prometheus-ipmi-exporter/tasks/present.yml#Run ipmi-exporter]
         verdict: open
         finding: monitoring IPMI exporter DEVIATION (local metrics from a root container)
@@ -29,7 +30,7 @@ upstreams:
         until: 2027-01-05
       - id: in-band
         text: The in-band collectors through /dev/ipmi0 with the kernel modules ipmi_devintf and ipmi_si; the exporter goes only where the firmware declares a BMC (the bmc fact, roles/facts), and such a host without /dev/ipmi0 stops the run.
-        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.10.1/README.md
+        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.11.1/README.md
         code: [roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_kernel_modules, roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_collectors, roles/prometheus-ipmi-exporter/tasks/present.yml#Require the IPMI device the component map expects]
         expect: {ipmi_exporter_kernel_modules: {contains: [ipmi_devintf, ipmi_si]}}
         verdict: conforms

@@ -11,7 +11,7 @@ component, off by default (`slurm_enable_warewulf`). What it reads and why is in
 
 | | |
 |---|---|
-| Release | Warewulf 4.7.2, the GitHub release RPM (the Enterprise Linux quickstart's preferred install) |
+| Release | Warewulf 4.7.3, the GitHub release RPM (the Enterprise Linux quickstart's preferred install) |
 | Platforms | Written for Rocky Linux 9 (ISC dhcpd and tftp-server) and Rocky Linux 10 (dnsmasq for both), as the RPM requires them; still pending on both ([platforms](../deepops/platforms.md)) until its tests have run there |
 | Not on | Ubuntu: Warewulf publishes no Ubuntu package; present stops there before it changes the host |
 | Playbooks | `playbooks/provisioning/warewulf.yml` (the server), `playbooks/provisioning/warewulf-image.yml` (changing an image) |

@@ -9,6 +9,8 @@ upstreams:
     version: "1.31.1"
     roles: [cluster_bot]
     release_notes: https://github.com/slackapi/bolt-python/releases
+    patches:
+      - {version: "1.31.2", notes: "https://github.com/slackapi/bolt-python/releases/tag/v1.31.2", read: 2026-12-24, note: "fixes; a command whose text holds the word payload reaches its listener again"}
     documents:
       - {url: https://docs.slack.dev/tools/bolt-python/concepts/socket-mode/, title: "Bolt for Python: Using Socket Mode", read: 2026-12-15}
       - {url: https://docs.slack.dev/tools/bolt-python/concepts/acknowledge/, title: "Bolt for Python: Acknowledging requests", read: 2026-12-15}
@@ -34,13 +36,13 @@ upstreams:
   - name: "slack-sdk"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_sdk_version"
     scheme: semver
-    version: "3.51.0"
+    version: "3.53.0"
     roles: [cluster_bot]
     release_notes: https://github.com/slackapi/python-slack-sdk/releases
     documents:
       - {url: https://docs.slack.dev/tools/python-slack-sdk/socket-mode/, title: "Python Slack SDK: Socket Mode client", read: 2026-12-15}
       - {url: https://pip.pypa.io/en/stable/topics/secure-installs/, title: "pip: Secure installs (hash-checking mode)", read: 2026-12-15}
-      - {url: https://github.com/slackapi/python-slack-sdk/releases/tag/v3.51.0, title: "slack-sdk 3.51.0 release notes (new methods and Block Kit classes, OAuth request fixes: none used here)", read: 2026-12-15}
+      - {url: https://github.com/slackapi/python-slack-sdk/releases/tag/v3.53.0, title: "slack-sdk 3.53.0 release notes, and 3.52.0's (new admin methods and Block Kit classes: none used here)", read: 2026-12-24}
     requirements:
       - id: app-level-token
         text: 'Socket Mode needs "a new App-Level Token with the connections:write scope", "the app-level token that starts with xapp-", used "only for establishing a connection"; the Web API calls take the bot token. The bot reads the two from two vaulted settings and the role says which scope the app token needs.'

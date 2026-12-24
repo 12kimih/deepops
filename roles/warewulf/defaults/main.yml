@@ -13,18 +13,18 @@ warewulf_state: present
 # quickstart calls preferred ("using the RPMs published in GitHub releases"). OpenHPC's
 # warewulf-ohpc is older (4.7.1 in OpenHPC 4.2.1) and only for EL10.
 # upstream: git https://github.com/warewulf/warewulf v(\d+)\.(\d+)\.(\d+)
-warewulf_version: "4.7.2"
+warewulf_version: "4.7.3"
 warewulf_release: "1"
 warewulf_release_base_url: "https://github.com/warewulf/warewulf/releases/download/v{{ warewulf_version }}"
 # The release's own digests (the GitHub release's asset list), by file: a version bump
 # stops at the download until its files are added here.
 warewulf_checksums:
-  warewulf-4.7.2-1.el9.x86_64.rpm: "sha256:1cdbee17539a1c23713ee52339b39cca53769db9dac3b6f4501e7bde6b1559de"
-  warewulf-4.7.2-1.el9.aarch64.rpm: "sha256:407ababd90a56ac0f60b4b4a82f2eab24d84818a68345992231517251191226d"
-  warewulf-4.7.2-1.el10.x86_64.rpm: "sha256:a29f4f3772e1c540c533ce38722519dce8e03822574808c5066e15bdc8be1810"
-  warewulf-4.7.2-1.el10.aarch64.rpm: "sha256:0a4fa97b98edc9b6c04e06dee406052ce533ace78a7c3ac162245f124a31117f"
-  warewulf-dracut-4.7.2-1.el9.noarch.rpm: "sha256:736dd6d9008fe5b8db2905b0b029a36c5d1a3974814160a9569881e5094c8eda"
-  warewulf-dracut-4.7.2-1.el10.noarch.rpm: "sha256:4700bd6ca979f70d19c473d77603b43f535276dafe33e71d5193ffa0492b1343"
+  warewulf-4.7.3-1.el9.x86_64.rpm: "sha256:f6654578a3129c0ca901455076004b28f3dced9d124c7800d38173a4925bfd70"
+  warewulf-4.7.3-1.el9.aarch64.rpm: "sha256:81ef60614e003f5ba4cdb40c497b046970f85b76ff40fb80ed676b34f9914043"
+  warewulf-4.7.3-1.el10.x86_64.rpm: "sha256:b76b01b03d39169f5cb9a6e1d0dd3ef06bf7a3ed24deb0eb2da6a3700fb78b36"
+  warewulf-4.7.3-1.el10.aarch64.rpm: "sha256:6fc3323b5240454d0d169cfa8400dc532542fc14226b775566eb7931b2940770"
+  warewulf-dracut-4.7.3-1.el9.noarch.rpm: "sha256:db69abedf56679305b8fb66f1568287dc0e246223b4504e04c3914eae3b96760"
+  warewulf-dracut-4.7.3-1.el10.noarch.rpm: "sha256:f9dd8152ca28c6ad39104957355be55330879f17648a5dfa53bc4cc90f1fdf84"
 
 # The server on the provisioning network (warewulf.conf ipaddr, netmask): required, the
 # address nodes boot from. The network is derived from them.

@@ -13,11 +13,11 @@ miniforge_state: present
 # sha256 its release publishes beside each installer (<installer>.sha256), by
 # architecture; add a row when changing miniforge_version.
 # upstream: git https://github.com/conda-forge/miniforge (\d+)\.(\d+)\.(\d+)-(\d+)
-miniforge_version: "26.9.4-2"
+miniforge_version: "26.11.0-0"
 miniforge_checksums:
-  "26.9.4-2":
-    x86_64: "sha256:bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf"
-    aarch64: "sha256:1adf18b530e4ffb00886ce6d5bd2eb1fa6311d2f14709b13bd154d8cd98d94c8"
+  "26.11.0-0":
+    x86_64: "sha256:40056e9f80834988db372dd68fe3c62d1dde98ea1d83d47c68e3850e64d188d7"
+    aarch64: "sha256:52ee785a0d93d7ad9d917bb02acba83e4ffa86d5ea8d39e1fca34a0f88493648"
 miniforge_url: >-
   https://github.com/conda-forge/miniforge/releases/download/{{ miniforge_version }}/Miniforge3-{{
   miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh

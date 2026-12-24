@@ -224,7 +224,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | chrony | chrony | `ubuntu-24.04` | 10 requirements |  |
 | chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 15 requirements |  |
 | cluster_bot | slack-bolt | `1.31.1` | 2 requirements |  |
-| cluster_bot | slack-sdk | `3.51.0` | 2 requirements |  |
+| cluster_bot | slack-sdk | `3.53.0` | 2 requirements |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | 1 requirements |  |
 | cluster_sudoers | sudo | `ubuntu-24.04` | 6 requirements |  |
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 8 requirements |  |
@@ -240,7 +240,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05 other)<br>`profiling-conflict` (nvidia F16, 2026-12-31 user)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05 other)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05 other) |
 | default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
-| deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
+| deploy_defaults | NGC PyTorch container (validation) | `26.12-py3` | pending |  |
 | deploy_defaults | NCCL tests (validation) | `2.22.0` | pending |  |
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
@@ -269,7 +269,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | host_evidence | Linux cgroup v2 memory | `rocky-9, rocky-10, ubuntu-24.04` | 3 requirements |  |
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
-| ipmi_exporter | IPMI exporter | `v1.10.1` | 3 requirements | `local-metrics-container` (monitoring IPMI exporter DEVIATION (local metrics from a root container), 2027-01-05 other)<br>`remote-endpoint` (monitoring IPMI exporter DEVIATION (multi-target endpoint open), 2027-01-05 other) |
+| ipmi_exporter | IPMI exporter | `v1.11.1` | 3 requirements | `local-metrics-container` (monitoring IPMI exporter DEVIATION (local metrics from a root container), 2027-01-05 other)<br>`remote-endpoint` (monitoring IPMI exporter DEVIATION (multi-target endpoint open), 2027-01-05 other) |
 | journald | systemd-journald | `ubuntu-24.04, rocky-9, rocky-10` | 10 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
 | k8s_gpu_feature_discovery | GPU Feature Discovery chart | `0.20.2` | pending |  |
@@ -285,7 +285,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements | `stateful-databases` (maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11), 2027-01-05 other) |
 | mariadb | MariaDB Server | `12.3` | 5 requirements |  |
-| miniforge | Miniforge | `26.9.4-2` | 4 requirements |  |
+| miniforge | Miniforge | `26.11.0-0` | 4 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | pending |  |
@@ -303,7 +303,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | node_user_policy | cronie, at, polkit and systemd user managers (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
-| nvidia-network-operator | Network Operator chart | `26.10.0` | pending |  |
+| nvidia-network-operator | Network Operator chart | `26.10.1` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
@@ -329,9 +329,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | root_access | OpenSSH server, root's authorized_keys (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
 | rsyslog_client | rsyslog (client) | `ubuntu-24.04, rocky-9, rocky-10` | 6 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05 other) |
 | rsyslog_server | rsyslog (server) | `ubuntu-24.04, rocky-9, rocky-10` | 12 requirements | `retention` (monitoring rsyslog RISK (client log retention not taking effect), 2026-12-31 risk)<br>`udp-listener` (monitoring rsyslog DEVIATION (unused UDP listener), 2027-01-05 other)<br>`rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
-| runai | KAI Scheduler chart | `v0.18.9` | pending |  |
-| runai | Run:ai control plane chart | `3.0.28` | pending |  |
-| runai | HAProxy kubernetes-ingress chart | `1.58.2` | pending |  |
+| runai | KAI Scheduler chart | `v0.18.11` | pending |  |
+| runai | Run:ai control plane chart | `3.0.33` | pending |  |
+| runai | HAProxy kubernetes-ingress chart | `1.58.3` | pending |  |
 | runai | Gateway API CRDs | `v1.4.0` | pending |  |
 | runai | kgateway | `v2.2.9` | pending |  |
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
@@ -348,7 +348,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | sssd_client | SSSD | `ubuntu-24.04` | 15 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
 | sssd_client | SSSD and authselect (Rocky Linux) | `rocky-9, rocky-10` | 8 requirements |  |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
-| standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
+| standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 9 requirements |  |
 | storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 26 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | thanos | Thanos | `v0.42.5` | 5 requirements |  |

@@ -22,6 +22,7 @@ log:
 proxy:
   remoteurl: {{ standalone_container_registry_cache_upstream | to_json }}
   ttl: {{ standalone_container_registry_cache_ttl | to_json }}
+  cachewritetimeout: {{ standalone_container_registry_cache_write_timeout | to_json }}
 {% if standalone_container_registry_cache_username %}
   username: {{ standalone_container_registry_cache_username | to_json }}
   password: {{ standalone_container_registry_cache_password | to_json }}

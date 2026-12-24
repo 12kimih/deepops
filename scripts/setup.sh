@@ -128,7 +128,7 @@ if grep -i deepops README.md >/dev/null 2>&1 ; then
     if [ ! -d "${CONFIG_DIR}" ] ; then
         mkdir -p "${CONFIG_DIR}"
         for part in inventory group_vars host_vars ; do
-            cp -rp "${ROOT_DIR}/config.example/${part}" "${CONFIG_DIR}/"
+            cp -Rp "${ROOT_DIR}/config.example/${part}" "${CONFIG_DIR}/"
         done
         echo "Created ${CONFIG_DIR} from config.example (inventory, group_vars, host_vars)"
     else

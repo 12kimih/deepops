@@ -1,6 +1,6 @@
 ---
 
-standalone_container_registry_image: "registry:3.1.4@sha256:638d463b27fba27db23aede408d3460dbf887a5062d5035d05cfeea5505df1e7"
+standalone_container_registry_image: "registry:3.1.5@sha256:4462e9291b968e7103f505f94c7613450e6939a5e74809470b3984353f116e8e"
 # standalone_container_registry_port and _cache_enable: roles/standalone_container_registry_defaults.
 # Run as a systemd unit (roles/container_service), its container named after it.
 standalone_container_registry_svc_name: docker.registry.service
@@ -37,5 +37,10 @@ standalone_container_registry_cache_upstream: "https://registry-1.docker.io"
 # expiry deletes through the storage driver, which needs storage.delete.enabled (on in
 # the cache's configuration; the API still refuses deletes from clients there).
 standalone_container_registry_cache_ttl: 168h
+# How long one layer may take to be downloaded, checked and stored (proxy.cachewritetimeout,
+# the registry's default 5m): the cache checks a layer whole before it hands any of it on, so
+# one that takes longer fails for everyone waiting for it. Room for a framework image's
+# largest over a slow link.
+standalone_container_registry_cache_write_timeout: 1h
 standalone_container_registry_cache_username: ""
 standalone_container_registry_cache_password: ""
