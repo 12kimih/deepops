@@ -296,6 +296,25 @@ It drains a node that went down without a shutdown three times within 24 hours (
 
 To turn NHC off, set `slurm_install_nhc: false`: `slurm_health_check_program` follows it.
 
+## Changing a node's GPUs
+
+After GPUs were added, removed or replaced in a node, drained and empty:
+
+1. Set the node's new counts in its host_vars (`slurm_gres`) and deploy
+   `playbooks/slurm-cluster/slurm.yml` and `nhc.yml` (NHC's expected GPU count).
+2. Give the new GPUs the settings of the others: `playbooks/nvidia-software/nvidia-ecc.yml` for the
+   ECC mode (a new card comes with its maker's).
+3. `scontrol show node <node>` must show the new count under `Gres`. Slurm keeps the order of a
+   node's GPUs by their UUIDs: cards after the others are taken in by themselves, but one that
+   comes before them (the order is by PCI address) is refused, and the node keeps its old count
+   and is drained with `GPU UUID order does not match the saved order`. When the new order is
+   right, `scontrol update nodename=<node> state=resume` drops the saved one and the next
+   registration (`systemctl restart slurmd` on the node) saves the new. Only a node drained
+   for that reason drops it: one drained by hand is resumed first, drained again by Slurm with
+   that reason at its next registration, and resumed once more. A maintenance reservation
+   on the node keeps jobs away meanwhile.
+4. Test it before users come: `dcgmi diag -r 3` and a job on every GPU of the node.
+
 ## Monitoring Slurm
 
 As part of the Slurm installation, Grafana and Prometheus are both deployed.
