@@ -173,6 +173,26 @@ groups:
           #   pending_updates();
           #   units('apt-daily|apt-daily-upgrade|unattended-upgrades')
           evidence: "Last refresh: {{ with printf `os_updates_lists_last_success_timestamp_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}none on record{{ end }}. Declared age: {{ with printf `os_updates_lists_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(apt-daily|apt-daily-upgrade|unattended-upgrades)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # What each host should have, as the checkouts are now: the textfile
+      # scripts/deepops/component_expected.py writes on the Prometheus host (for_host names
+      # the host it is about; the scrape's own host label is the Prometheus host's). In
+      # this group, before the rules that read them: another group is evaluated at another
+      # time, and what is behind was worked out from the state before (2026-12-24).
+      - record: deepops:component_pin:info
+        expr: |
+          max by (host, component, version) (
+            label_replace(deepops_component_expected_version_info, "host", "$1", "for_host", "(.+)")
+          )
+      - record: deepops:component_source:info
+        expr: |
+          max by (host, component, source, playbook) (
+            label_replace(deepops_component_expected_source_info, "host", "$1", "for_host", "(.+)")
+          )
+      - record: deepops:component_state:info
+        expr: |
+          max by (host, component, state) (
+            label_replace(deepops_component_expected_state_info, "host", "$1", "for_host", "(.+)")
+          )
       # A diskless node runs the image it booted. One built again since (an upgrade, a
       # package added) reaches it at its next boot, and until then its packages, kernel and
       # component records are the earlier build's: behind its image, no drift of its own.
@@ -467,23 +487,3 @@ groups:
           # evidence: rows('Kernels', 'max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))', '{host} {release}', by=('id', 'version_id'));
           #   rows('Reboot asked', 'os_updates_reboot_required == 1', '{host}', none='nowhere')
           evidence: "Kernels: {{ with printf `max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))` $labels.id $labels.version_id | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"release\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with query `os_updates_reboot_required == 1` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}nowhere{{ end }}."
-  # What each host should have, as the checkouts are now: the textfile
-  # scripts/deepops/component_expected.py writes on the Prometheus host (for_host names
-  # the host it is about; the scrape's own host label is the Prometheus host's).
-  - name: component-expected
-    rules:
-      - record: deepops:component_pin:info
-        expr: |
-          max by (host, component, version) (
-            label_replace(deepops_component_expected_version_info, "host", "$1", "for_host", "(.+)")
-          )
-      - record: deepops:component_source:info
-        expr: |
-          max by (host, component, source, playbook) (
-            label_replace(deepops_component_expected_source_info, "host", "$1", "for_host", "(.+)")
-          )
-      - record: deepops:component_state:info
-        expr: |
-          max by (host, component, state) (
-            label_replace(deepops_component_expected_state_info, "host", "$1", "for_host", "(.+)")
-          )

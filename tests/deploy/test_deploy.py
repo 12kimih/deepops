@@ -6,6 +6,7 @@ import base64
 import datetime
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import component_expected  # noqa: E402
 import deploy  # noqa: E402
 import unrecorded  # noqa: E402
+import yaml_load  # noqa: E402
 
 
 def behind(host, component, playbook):
@@ -402,9 +404,9 @@ class Monitor(unittest.TestCase):
                 ]
                 return {"json": {"data": {"groups": groups}}}
             url = urllib.parse.unquote(args["url"])
-            assert f'node_textfile_mtime_seconds{{host="{host}"' in url and " == 40)" in url, url
+            assert f'node_textfile_mtime_seconds{{host="{host}"' in url and url.endswith(" == 40"), url
             seen = last(scraped_at)
-            return {"json": {"data": {"result": [] if seen is None else [{"value": [now[0], str(seen)]}]}}}
+            return {"json": {"data": {"result": [] if seen is None else [{"value": [now[0], "40"]}]}}}
 
         m, runs = self.monitoring(answer, scope=scope)
         m.sleep = lambda s: now.__setitem__(0, now[0] + s)
@@ -421,6 +423,22 @@ class Monitor(unittest.TestCase):
         self.assertIn("deepops_component_expected_state_info{", wrote[0])
         self.assertEqual([m for _, m in runs[:2]], ["ansible.builtin.copy", "ansible.builtin.stat"])
 
+    def test_what_is_behind_is_worked_out_in_one_evaluation(self):
+        """refresh() waits for the group of BEHIND: a record it reads from another group,
+        evaluated at another time, still held the state before (2026-12-24)."""
+        groups = [
+            g["rules"] for f in deploy.RULES.glob("*.yml") for g in yaml_load.load(f.read_text())["groups"]
+        ]
+        made = {r["record"]: i for i, rules in enumerate(groups) for r in rules if "record" in r}
+        for wanted in (deploy.BEHIND, "deepops:image_component_behind:info"):
+            earlier = set()
+            for r in groups[made[wanted]]:
+                if "record" in r:
+                    reads = set(re.findall(r"deepops:\w+:\w+", r["expr"])) - {r["record"]}
+                    with self.subTest(record=r["record"]):
+                        self.assertEqual(sorted(reads - earlier), [], "made before it, in its group")
+                    earlier.add(r["record"])
+
     def test_every_prometheus_is_waited_for_together(self):
         done, wrote, runs = self.refresh(scope="host")
         self.assertEqual(done, {"s2": True, "s3": True})
@@ -435,9 +453,11 @@ class Monitor(unittest.TestCase):
         with mock.patch("builtins.print") as said:
             self.assertEqual(self.refresh(scraped_at=None)[0], {"s2": False})
             self.assertEqual(self.refresh(evaluated=49.0)[0], {"s2": False})
+            # between the scrape (51) and the first answer with it (60), 2026-12-24
+            self.assertEqual(self.refresh(scraped_at=51.0, evaluated=55.0)[0], {"s2": False})
             self.assertEqual(self.refresh(failed=True)[0], {"s2": False})
-        self.assertEqual(len(said.call_args_list), 3)
-        self.assertIn("Permission denied", said.call_args_list[2].args[0])
+        self.assertEqual(len(said.call_args_list), 4)
+        self.assertIn("Permission denied", said.call_args_list[3].args[0])
 
 
 class Runs(unittest.TestCase):

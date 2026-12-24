@@ -437,22 +437,24 @@ class Monitoring:
         def series(p):
             return f'node_textfile_mtime_seconds{{host="{p.host}",file=~".*/{Path(p.expected).name}"}}'
 
-        # The first scrape seen with the new file, held: the latest one moves every
-        # interval, and an evaluation rarely came after it.
-        scraped = {}
+        # When Prometheus, by its own clock, first answered with the new file, held: an
+        # evaluation after that has read it. Not the scrape's own time: a scrape is stamped
+        # at its start and stored at its end, and an evaluation between the two read the
+        # state before (2026-12-24: one server's list was the last commit's).
+        answered = {}
         for _ in range(max(1, wait // every)):
             self.sleep(every)
-            unseen = [p for p in pending if p.host not in scraped]
+            unseen = [p for p in pending if p.host not in answered]
             if unseen:
-                seen = self.api(
-                    unseen, "/api/v1/query", query=lambda p: f"timestamp({series(p)} == {mtime[p.host]})"
+                seen = self.api(unseen, "/api/v1/query", query=lambda p: f"{series(p)} == {mtime[p.host]}")
+                answered.update(
+                    {h: float(r["result"][0]["value"][0]) for h, r in seen.items() if r["result"]}
                 )
-                scraped.update({h: float(r["result"][0]["value"][1]) for h, r in seen.items() if r["result"]})
-            read = [p for p in pending if p.host in scraped]
+            read = [p for p in pending if p.host in answered]
             if read:
                 rules = self.api(read, "/api/v1/rules", type="record")
                 for p in read:
-                    if evaluated(rules[p.host], BEHIND) > scraped[p.host]:
+                    if evaluated(rules[p.host], BEHIND) > answered[p.host]:
                         done[p.host] = True
             pending = [p for p in pending if p.host not in done]
             if not pending:
