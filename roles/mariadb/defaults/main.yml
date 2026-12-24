@@ -15,3 +15,6 @@
 # server does not read a newer one's data.
 # upstream: manual https://mariadb.org/about/#maintenance-policy (the newest long-term series)
 mariadb_branch: "12.3"
+# Whether the upgrade stops every server of a Galera cluster together (roles/galera
+# tasks_from: upgrade_together sets it): the cluster is then started, not this server.
+mariadb_upgrade_together: false

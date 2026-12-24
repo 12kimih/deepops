@@ -1,0 +1,49 @@
+---
+# With -e mariadb_galera_together=true, the part of mariadb-upgrade.yml that takes a Galera
+# cluster of database servers to mariadb_branch at once, every server stopped: minutes in
+# all, during which nothing serves the database (slurmctld keeps what it has for slurmdbd,
+# the one-host services wait for their lease). Without it the steps that follow take a
+# host at a time while the others serve. Nothing is done where every server is at
+# mariadb_branch.
+- hosts: slurm-master
+  become: true
+  any_errors_fatal: true
+  vars:
+    mariadb_galera_together: false
+  roles:
+    - role: facts
+    - role: slurm_paths
+  tasks:
+    - name: Take every server of the cluster to the series together
+      when: mariadb_galera_together | bool and slurm_db_galera | bool and is_db_host | bool
+      block:
+        - name: Require every host of the cluster in the run
+          ansible.builtin.assert:
+            that: slurm_db_hosts | difference(ansible_play_hosts) | length == 0
+            fail_msg: >-
+              The servers of a Galera cluster stop together: the run lacks
+              {{ slurm_db_hosts | difference(ansible_play_hosts) | join(', ') }}.
+            quiet: true
+
+        - name: Read which MariaDB each host has
+          ansible.builtin.include_role:
+            name: mariadb
+            tasks_from: version
+            public: true
+
+        - name: Upgrade them
+          ansible.builtin.include_role:
+            name: galera
+            tasks_from: upgrade_together
+            public: true  # its package list, inside roles/mariadb
+          vars:
+            galera_hosts: "{{ slurm_db_hosts }}"
+          when: >-
+            mariadb_from_vendor | bool
+            and slurm_db_hosts | map('extract', hostvars, 'mariadb_installed_branch')
+                | select('version', mariadb_branch, '<') | list | length > 0
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

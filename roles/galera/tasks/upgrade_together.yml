@@ -1,0 +1,22 @@
+---
+# Every server of the cluster to mariadb_branch at once: all of them stopped (one after
+# another: roles/maintenance stateful_before.yml), the packages
+# upgraded side by side, the cluster started again from the last to stop
+# (start_together.yml). A stopped server's data goes to any newer series in one step, as a
+# server alone's does; it is a node at a time that must pass each long-term series
+# (upgrade.yml). Run on every host together
+# (playbooks/slurm-cluster/mariadb-galera-together.yml).
+- name: Require every server in step before they stop
+  ansible.builtin.include_tasks: in_step.yml
+
+- name: Upgrade the servers
+  ansible.builtin.include_role:
+    name: mariadb
+    tasks_from: upgrade
+  vars:
+    mariadb_upgrade_together: true
+    galera_series: "{{ mariadb_branch }}"
+    mariadb_packages: "{{ ['mariadb-server'] + _galera_packages[ansible_facts.os_family] }}"
+
+- name: Wait until every server is back in step
+  ansible.builtin.include_tasks: in_step.yml

@@ -80,5 +80,10 @@ upstreams:
         text: 'A cluster of three taken a node at a time from 10.11.14 to 11.4, 11.8 and 12.3.4 in place, a client writing throughout: each node came back by IST in seconds and held every write; mariadb-upgrade does not write to the binary log unless told to (--write-binlog FALSE).'
         source: "observed: throwaway ubuntu:24.04 containers with the role's settings, MariaDB's repository, 2026-12-24"
         code: [roles/galera/tasks/upgrade.yml#Upgrade the server]
+      - id: stopped-together
+        kind: other
+        text: 'A cluster of three stopped whole goes from 10.11.14 straight to 12.3.4: stopped one after another, the packages upgraded on all at once, galera_new_cluster on the last to stop, the one marked safe_to_bootstrap: 1, the others started after it; every row kept, the cluster whole and writable. Three stopped at the same moment: every one of them safe_to_bootstrap: 0. The guide describes the rolling upgrade alone.'
+        source: "observed: throwaway ubuntu:24.04 containers, MariaDB's repository, 2026-12-25"
+        code: [roles/galera/tasks/start_together.yml#Start the cluster from the last server to stop, "roles/maintenance/tasks/stateful_before.yml#Stop the databases' users, then the databases"]
     own_settings:
       galera_keep_server: what the including role knows of a host leaving the cluster (its server still holds a database of its own), no upstream capability

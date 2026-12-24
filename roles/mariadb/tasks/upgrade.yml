@@ -43,6 +43,13 @@
         name: quiet_install
         tasks_from: release
 
+    - name: Start a cluster whose servers all stopped again
+      ansible.builtin.include_role:
+        name: galera
+        tasks_from: start_together
+        public: true  # as every include of it: main.yml's own includes need its variables
+      when: mariadb_upgrade_together | bool
+
     - name: Start the database again
       ansible.builtin.include_role:
         name: maintenance

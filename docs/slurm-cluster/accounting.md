@@ -239,6 +239,14 @@ while the others serve, the one that holds the one-host services last
 until it is in step again before the next stops. A maintenance upgrade
 (`playbooks/utilities/apt-upgrade.yml`) takes the same steps when it upgrades MariaDB.
 
+`-e mariadb_galera_together=true` takes them all at once instead
+(`mariadb-galera-together.yml`): every server is backed up, they stop one after another, the packages are
+upgraded side by side, straight to `mariadb_branch`, and the cluster starts again from the
+last server to stop. It takes minutes, not a restart per host and series, and nothing
+serves the database meanwhile: jobs run on, `sacct` and new associations wait, and the
+one-host services stop until their lease is back. MariaDB's guide describes only the host
+at a time.
+
 ## From a cluster deepops did not build
 
 `scripts/deepops/slurm_snapshot.py config` drafts this file and the roster's accounts

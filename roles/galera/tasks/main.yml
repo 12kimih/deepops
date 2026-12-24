@@ -117,7 +117,7 @@
   ansible.builtin.set_fact:
     galera_formed: "{{ _galera_members | length > 0 }}"
     galera_seed: >-
-      {{ (_galera_safe | first) if _galera_been | length > 0 and _galera_safe | length == 1
+      {{ (_galera_safe_hosts | first) if _galera_been | length > 0 and _galera_safe_hosts | length == 1
          else '' if _galera_been | length > 0
          else (_galera_holders | first) if _galera_holders | length == 1
          else '' if _galera_holders | length > 1
@@ -130,13 +130,6 @@
          | map(attribute='inventory_hostname') | list }}
     _galera_been: >-
       {{ _galera_reported | selectattr('galera_grastate.content', 'defined') | map(attribute='inventory_hostname') | list }}
-    _galera_safe: >-
-      {%- set out = [] -%}
-      {%- for h in _galera_reported if h.galera_grastate.content is defined
-          and h.galera_grastate.content | b64decode is search('(?m)^safe_to_bootstrap: *1') -%}
-      {%- set _ = out.append(h.inventory_hostname) -%}
-      {%- endfor -%}
-      {{ out }}
     _galera_holders: >-
       {{ _galera_reported | selectattr('galera_data.stat.exists', 'defined') | selectattr('galera_data.stat.exists')
          | map(attribute='inventory_hostname') | list }}

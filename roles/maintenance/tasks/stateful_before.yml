@@ -77,8 +77,12 @@
       ansible.builtin.set_fact:
         maintenance_stateful_stopped: "{{ _plan.stop }}"
 
+    # A host after another where several run together: only the last server of a Galera
+    # cluster to leave, alone, is marked safe to start it from (roles/galera
+    # start_together.yml); of servers that leave at the same moment, none is.
     - name: Stop the databases' users, then the databases
       systemd_unit:
         name: "{{ item }}"
         state: stopped
       loop: "{{ _plan.stop }}"
+      throttle: 1

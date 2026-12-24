@@ -4,6 +4,7 @@ that an older one is refused; the Galera packages of each series."""
 
 import sys
 import unittest
+from base64 import b64encode
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
@@ -108,6 +109,36 @@ class Galera(unittest.TestCase):
         self.assertEqual((serial["serial"], serial["order"], serial["any_errors_fatal"]),
                          (1, "reverse_inventory", True))  # fmt: skip
 
+    def test_a_cluster_stopped_whole_starts_from_the_last_to_leave_and_never_from_a_guess(self):
+        tasks = load("roles/galera/tasks/start_together.yml")
+        work, refuse = (next(t for t in tasks if k in t) for k in ("set_fact", "assert"))
+        states = {0: "seqno: 7\nsafe_to_bootstrap: 0\n", 1: "seqno: 9\nsafe_to_bootstrap: 1\n"}
+
+        def first(safe, running=()):
+            hosts = {
+                h: {"galera_unit": {"stdout": "active" if h in running else "inactive"},
+                    "galera_grastate": {"content": b64encode(states[h == safe].encode()).decode()}}
+                for h in ("h1", "h2", "h3")
+            }  # fmt: skip
+            v = {
+                **role_variables("galera"),
+                "ansible_facts": UBUNTU,
+                "galera_hosts": list(hosts),
+                "hostvars": hosts,
+            }
+            v.update({k: render(e, v) for k, e in work["set_fact"].items()})
+            return v["galera_first"], bool(render("{{ " + refuse["assert"]["that"] + " }}", v))
+
+        self.assertEqual(first("h2"), ("h2", True))
+        self.assertEqual(first(None), ("", False), "a crash: a person finds the most advanced")
+        self.assertEqual(first(None, running=("h1",)), ("", True), "the others join the one that runs")
+
+    def test_the_servers_leave_one_after_another(self):
+        """Three stopped at the same moment were every one safe_to_bootstrap: 0 (2026-12-25)."""
+        work = next(t for t in load("roles/maintenance/tasks/stateful_before.yml") if "block" in t)["block"]
+        stop = next(t for t in work if t.get("systemd_unit", {}).get("state") == "stopped")
+        self.assertEqual(stop["throttle"], 1)
+
 
 class Upgrade(unittest.TestCase):
     def test_nothing_starts_until_the_packages_are_done_and_everything_starts_again_after(self):
@@ -117,7 +148,7 @@ class Upgrade(unittest.TestCase):
             return [t["include_role"]["tasks_from"] if "include_role" in t else "packages" for t in tasks]
 
         self.assertEqual(steps(block["block"]), ["hold", "stateful_before", "packages"])
-        self.assertEqual(steps(block["always"]), ["release", "stateful_after"])
+        self.assertEqual(steps(block["always"]), ["release", "start_together", "stateful_after"])
 
 
 if __name__ == "__main__":

@@ -52,3 +52,10 @@ upstreams:
         text: 'A Slurm accounting database of 10.11.14 opens in 12.3.4 with every table as it was (CHECKSUM TABLE), the role''s settings all known and dynamic there, and slurmdbd 26.11 starts on it.'
         source: "observed: a cluster's own backup, upgraded in a throwaway ubuntu:24.04 container, 2026-12-24"
         code: [roles/slurm/tasks/database.yml]
+      - id: stopped-server-skips-series
+        kind: other
+        text: 'A stopped server''s data opens in any newer series: 10.11.14 started as 12.3.4 with every table as it was, no series between them installed.'
+        source: "observed: a cluster's own accounting server and throwaway ubuntu:24.04 containers, 2026-12-24 and 2026-12-25"
+        code: [roles/mariadb/tasks/upgrade.yml#Upgrade MariaDB]
+    own_settings:
+      mariadb_upgrade_together: how roles/galera asks for its cluster to be started after all of its servers stopped, no upstream capability

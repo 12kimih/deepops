@@ -1,6 +1,7 @@
 ---
 # Move the accounting database's server to mariadb_branch (roles/mariadb), a host at a
-# time, a Galera cluster's from each long-term series to the next: a backup now, slurmdbd
+# time, a Galera cluster's from each long-term series to the next (or, with
+# -e mariadb_galera_together=true, all of its servers at once): a backup now, slurmdbd
 # and the server stopped, the packages, both started again.
 # Jobs run on: slurmctld keeps what it has for slurmdbd until it is back (a minute or two).
 # Nothing goes back to an older series once the server has started: the way back is the
@@ -35,6 +36,9 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
+
+- name: Take a Galera cluster to the series with all its servers stopped, where asked
+  import_playbook: mariadb-galera-together.yml
 
 - name: Take a Galera cluster to its next long-term series
   import_playbook: mariadb-galera-step.yml

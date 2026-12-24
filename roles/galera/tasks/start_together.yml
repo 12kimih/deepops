@@ -1,0 +1,45 @@
+---
+# The cluster started again after every one of its servers was stopped: from the last to
+# leave, which alone is marked safe to start it (Resetting the Quorum), then the others,
+# one at a time. Where one still runs (an upgrade that failed before it stopped them) the
+# others join it as they start.
+- name: Read whether this server runs
+  ansible.builtin.command:
+    argv: [systemctl, is-active, mariadb.service]
+  register: galera_unit
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; the decision below needs it
+
+- name: Read the cluster state this host kept
+  ansible.builtin.slurp:
+    src: "{{ _galera_datadir }}/grastate.dat"
+  register: galera_grastate
+
+- name: Work out which server starts the cluster
+  ansible.builtin.set_fact:
+    galera_running: >-
+      {{ galera_hosts | map('extract', hostvars, 'galera_unit') | selectattr('stdout', 'equalto', 'active') | list | length > 0 }}
+    galera_first: "{{ _galera_safe_hosts | first | default('') }}"
+
+- name: Refuse to guess which server has the last writes
+  ansible.builtin.assert:
+    that: galera_running | bool or galera_first | length > 0
+    fail_msg: >-
+      No server of {{ galera_name }} runs and none is marked safe to start it from
+      (safe_to_bootstrap: 1 in {{ _galera_datadir }}/grastate.dat): find the most advanced
+      one (mariadbd --wsrep-recover on each, the highest seqno), set it there and run
+      galera_new_cluster on it, then start mariadb on the others.
+    quiet: true
+
+- name: Start the cluster from the last server to stop
+  change_command:
+    argv: [galera_new_cluster]
+  when: not galera_running | bool and inventory_hostname == galera_first
+
+- name: Start the others one at a time
+  systemd_unit:
+    name: mariadb
+    state: started
+  throttle: 1
+  when: inventory_hostname != galera_first
