@@ -1373,7 +1373,7 @@ class Groups(unittest.TestCase):
         }
         self.assertEqual(people.check(roster), [])
         roster["people"]["ann"]["lab"] = "b"
-        self.assertIn("people.ann.lab: b is not one of attributes.lab", people.check(roster))
+        self.assertIn("people.ann.lab: b is not one of attributes.lab: a", people.check(roster))
         roster["attributes"] = {"lab": "a"}
         self.assertIn("attributes.lab: a list", people.check(roster)[0])
 

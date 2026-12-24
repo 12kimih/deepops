@@ -661,7 +661,9 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
             problems.append(f"{where}.{key}: unknown key")
         for key, allowed in values.items():
             if allowed is not None and p.get(key) is not None and p[key] not in allowed:
-                problems.append(f"{where}.{key}: {p[key]} is not one of attributes.{key}")
+                problems.append(
+                    f"{where}.{key}: {p[key]} is not one of attributes.{key}: {', '.join(map(str, allowed))}"
+                )
         uid = p.get("uid")
         if not isinstance(uid, int) or isinstance(uid, bool) or uid < uid_min:
             problems.append(f"{where}.uid: must be an integer >= {uid_min}")
