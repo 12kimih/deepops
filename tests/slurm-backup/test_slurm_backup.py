@@ -86,6 +86,9 @@ class Controller(unittest.TestCase):
         dump = bin_dir / "mariadb-dump"
         dump.write_text("#!/bin/sh\necho 'CREATE TABLE t (i int);'\n")
         dump.chmod(dump.stat().st_mode | stat.S_IEXEC)
+        client = bin_dir / "mariadb"  # a lone server: no wsrep status
+        client.write_text("#!/bin/sh\n")
+        client.chmod(client.stat().st_mode | stat.S_IEXEC)
         state = base / "slurmctld"
         state.mkdir()
         (state / "job_state").write_text("jobs")
@@ -236,6 +239,22 @@ class Backup(Controller):
             self.assertIn(f'slurm_backup_last_status{{destination="{self.base / dest}"}} 0', self.prom())
             self.assertFalse((self.base / dest / "slurm" / "daily").exists())
         self.assertIn("slurm_backup_last_run_timestamp_seconds", self.prom())
+
+    def test_the_dump_waits_for_a_server_that_catches_up(self):
+        """2026-12-24: a host of a Galera cluster booted, its missed backup ran at once, and
+        the dump was refused ("WSREP has not yet prepared node", 1047) seconds before the
+        server was in step. One cut off for good fails the dump, and says why."""
+        waiting = (
+            "wsrep_cluster_status\tnon-Primary\nwsrep_local_state_comment\tInitialized\nwsrep_ready\tOFF\n"
+        )
+        answers, slept = [waiting, waiting, "wsrep_ready\tON\n"], []
+        with mock.patch.object(sb, "mysql", lambda sql, timeout: answers.pop(0)):
+            sb.await_database(5, sleep=slept.append, clock=lambda: 0)
+        self.assertEqual((answers, slept), ([], [sb.READY_EVERY] * 2))
+        clock = iter([0, 0, sb.READY_WAIT])
+        with mock.patch.object(sb, "mysql", lambda sql, timeout: waiting):
+            with self.assertRaisesRegex(RuntimeError, "not in step .*non-Primary, Initialized"):
+                sb.await_database(5, sleep=slept.append, clock=lambda: next(clock))
 
     def test_a_state_file_replaced_during_the_archive_is_skipped(self):
         real = sb.os.walk

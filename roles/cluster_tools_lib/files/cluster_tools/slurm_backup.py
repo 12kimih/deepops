@@ -23,6 +23,11 @@ Sets written before the producer folders, at <path>/daily and <path>/weekly, are
 into the producer's folder by its next backup or restore test (adopt_earlier): only those
 whose files are all the producer's own, so the other producer's stay for it to move.
 
+Where the hosts keep the database together (roles/galera), a server that has just started
+answers nothing until it caught up with the others: the dump waits for it (READY_WAIT). One
+still cut off from most of the others then fails the dump: what it holds is behind, and
+each of the others backs up the current one.
+
 Every external step is bounded by step_timeout (seconds): a hung NFS destination fails
 that destination, recorded as status 0, instead of blocking the run. Any failure,
 including one before the first copy, still writes the metrics, so a stale or failed
@@ -45,6 +50,7 @@ import re
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 from . import config, proc
@@ -66,6 +72,8 @@ PREFIX = "slurm_backup_"
 PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
 FSTAB = "/etc/fstab"
+# How long a dump waits for a server that is catching up, and between two looks (seconds).
+READY_WAIT, READY_EVERY = 1200, 10
 KEEP = {"daily": 14, "weekly": 8}
 # Failures one step can raise; each is reported, none ends the run without metrics.
 # ValueError: a malformed answer (a count that is no number, a row of the wrong shape)
@@ -212,10 +220,32 @@ def add_tree(tar, root):
                 tar.add(path, arcname=str(root.name / path.relative_to(root)), recursive=False)
 
 
+def await_database(timeout, sleep=time.sleep, clock=time.monotonic):
+    """Wait until the server here answers queries: at once for a lone one (no wsrep_ready),
+    once it caught up for one of a Galera cluster. Raises RuntimeError past READY_WAIT."""
+    until = clock() + READY_WAIT
+    while True:
+        status = dict(
+            line.split("\t", 1)
+            for line in mysql("SHOW GLOBAL STATUS LIKE 'wsrep%'", timeout).splitlines()
+            if "\t" in line
+        )
+        if status.get("wsrep_ready", "ON") == "ON":
+            return
+        if clock() >= until:
+            raise RuntimeError(
+                "the database server here is not in step with the cluster's others "
+                f"(wsrep_cluster_status {status.get('wsrep_cluster_status')}, "
+                f"{status.get('wsrep_local_state_comment')})"
+            )
+        sleep(READY_EVERY)
+
+
 def build(cfg, staging, timeout):
     """Dump, archive and checksum into staging; return the file names."""
     files = []
     if cfg["database"]:
+        await_database(timeout)
         dump = ["mariadb-dump", "--single-transaction", "--quick", "--routines", "--triggers", "--events"]
         with open(staging / DB_FILE, "wb") as out:
             try:
