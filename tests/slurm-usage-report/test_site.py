@@ -206,9 +206,8 @@ class Disks(unittest.TestCase):
         self.assertEqual(len(disks), 6, "two own sources, three devices each; the share is not read")
         s1 = sorted((d["mount"], d["kind"], d["used"]) for d in disks if d["source"] == "s1")
         self.assertEqual(s1, [("/", "SSD", 5.0), ("/media/hdd", "HDD", 40.0), ("/media/ssd", "SSD", 60.0)])
-        card, thread = site_usage.disk_message(1_800_000_000, disks, {}, "No answer: s3.")
+        card, thread = site_usage.disk_message(1_800_000_000, sources, disks, {})
         said = rich.read(card[1])
-        self.assertIn("No answer: s3.", said)
         rows = [r.split()[:4] for r in said.splitlines()]
         self.assertEqual(rows.count(["/media/ssd", "SSD", "60B", "100B"]), 2, "a row a mount on each server")
         self.assertIn("s1 /media/hdd 80%, s2 /media/hdd 80%", card[0], "the fullest of each server")
@@ -235,7 +234,7 @@ class EveryMount(unittest.TestCase):
         with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
             people = site_usage.collect_people(sources, disks, {"ann", "bob", "cat"}, [])
         self.assertEqual(people[("zeta", "/")], [("bob", 70.0), ("ann", 30.0)], "the roster's, not root")
-        (_, blocks), thread = site_usage.disk_message(1_800_000_000, disks, people)
+        (_, blocks), thread = site_usage.disk_message(1_800_000_000, sources, disks, people)
         said = rich.read(blocks)
         self.assertLess(said.index("zeta"), said.index("alpha"), "the sources' order")
         rows = [line.split() for line in said.splitlines()]
@@ -303,6 +302,76 @@ class TopPeople(unittest.TestCase):
         self.assertIn("u4 14h, u3 13h, u2 12h\n", rich.read(report.kinds_part(rows)))
 
 
+class Lacking(unittest.TestCase):
+    """A server that did not answer keeps its place in the message, which says so, and the
+    message is drawn again once it does (2026-12-24: two servers that were off at nine were
+    in the day's storage message neither then nor after they came back)."""
+
+    CFG = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
+           "idle_hours": 1, "people": {}, "disk_mounts": "/"}  # fmt: skip
+
+    def test_a_server_without_disks_has_its_part_and_says_why(self):
+        sources = site_usage.load(
+            [{"name": n, "url": f"http://{n}:9090"} for n in ("one", "off", "bare")], "c.json"
+        )
+        disks = [{"source": "one", "mount": "/", "kind": "SSD", "size": 200, "used": 100}]
+        card, _ = site_usage.disk_message(1_800_000_000, sources, disks, {}, ["off: refused: no route"])
+        said = rich.read(card[1])
+        self.assertLess(said.index("one"), said.index("off"), "in the sources' order")
+        self.assertLess(said.index("off"), said.index(site_usage.NO_ANSWER))
+        self.assertLess(said.index("bare"), said.index(site_usage.NO_FIGURES))
+        self.assertIn("one / 50%, off no figures, bare no figures", card[0])
+
+    def test_a_silent_server_is_a_node_out_and_never_a_page_of_zeros(self):
+        class Off:
+            def query(self, expr, at=None):
+                raise RuntimeError("no route")
+
+        with mock.patch.object(site_usage, "client", lambda s, timeout=None: Off()):
+            missing = []
+            figures = site_usage.gpus_now(self.CFG["sources"], missing)
+        self.assertEqual(report.site_sample(figures, 1_800_000_000)["down"], 2)
+        text, blocks = report.site_thread(self.CFG, [], figures, missing)[0]
+        self.assertEqual(text, "s1: no answer")
+        self.assertIn(site_usage.NO_ANSWER, rich.read(blocks))
+        self.assertNotIn("0h", rich.read(blocks))
+
+    def drawn_again(self, lacks, up):
+        """What complete() draws of LACKS (slack.lacking's rows) with the servers UP answering."""
+        now, drawn, failures = 1_800_000_000, [], []
+
+        def draws(what):
+            return lambda *a, **k: drawn.append((what, a))
+
+        state = {"site_past": {report.dates.day(now - 86400): [{"t": 1}], "2020-01-01": []}}
+        with mock.patch.multiple(
+            report, channel_id=lambda s, c: c, lacking=lambda *a: lacks, site_disk=draws("disk"),
+            week_message=draws("week"), month_message=draws("month"), keep=draws("day"),
+            site_hours=lambda *a, **k: [], site_day_summary=lambda c, d, r, m, samples: (samples, []),
+        ), mock.patch.object(site_usage, "answers", lambda s: s.name in up):  # fmt: skip
+            report.complete(None, self.CFG, None, state, now, failures)
+        self.assertEqual(failures, [])
+        self.assertNotIn("2020-01-01", state["site_past"], "kept no longer than it is drawn again")
+        return drawn
+
+    def test_each_message_that_lacks_a_server_is_drawn_again_once_it_answers(self):
+        now = 1_800_000_000
+        day = report.dates.day
+        lacks = [
+            (f"{report.MONTH_KEY} {day(now)}", ["s1"], now - 5.0),
+            (f"{report.WEEK_KEY} {day(now)}", ["s1", "s2"], now - 4.0),
+            (f"{report.DISK_KEY} {day(now - 86400)}", ["s1"], now - 86400.0),
+            (f"{report.DISK_KEY} {day(now)}", ["s1"], now - 3.0),
+            (f"{report.DAY_KEY} {day(now - 86400)}", ["s1"], now - 86400.0),
+            (f"{report.DAY_KEY} {day(now)}", ["s1"], now - 2.0),
+        ]
+        self.assertEqual(self.drawn_again(lacks, ()), [], "none while the server is still off")
+        got = self.drawn_again(lacks, ("s1",))
+        self.assertEqual([k for k, _ in got], ["month", "week", "disk", "disk", "day"], "not today's day")
+        self.assertEqual([a[2] for k, a in got if k == "disk"], [now - 86400.0, now], "today's as of now")
+        self.assertEqual(got[-1][1][3], [{"t": 1}], "the day's own samples")
+
+
 class Periods(unittest.TestCase):
     def test_a_sites_week_has_each_source_in_its_thread(self):
         cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5}
@@ -314,12 +383,17 @@ class Periods(unittest.TestCase):
                 posted.append((channel, text, thread_ts))
                 return "1.0"
 
-        args = mock.Mock(to=None)
-        report.post_period(
-            Slack(), cfg, args, report.render_week(rows, 5, now=1_800_000_000), rows, ["s2: down"]
-        )
+        card = report.render_week(rows, 5, now=1_800_000_000)
+        args = mock.Mock(to="C1", dry_run=False)
+        with mock.patch.object(report, "preview_channel", lambda slack, to: to):
+            report.post_period(Slack(), cfg, args, "gpu-week d", card, rows, ["s2: down"])
         self.assertEqual([p[2] for p in posted], [None, "1.0", "1.0"], "the card, then a page a source")
         self.assertEqual([p[1].split(":")[0] for p in posted[1:]], ["s1", "s2"])
+        kept = []
+        with mock.patch.object(report, "keep", lambda *a, **k: kept.append((a[2], k))):
+            args = mock.Mock(to=None, dry_run=False)
+            report.post_period(None, cfg, args, "gpu-week d", card, rows, ["s2: down"])
+        self.assertEqual(kept, [("gpu-week d", {"about": {"lacks": ["s2"]}})], "drawn again with s2 later")
 
 
 class Day(unittest.TestCase):
@@ -334,7 +408,7 @@ class Day(unittest.TestCase):
         }
         kept, state = [], {"site_day": {}}
 
-        def keep(slack, channel, key, card, thread, record):
+        def keep(slack, channel, key, card, thread, record, about=None):
             kept.append((key, card[0], [t for t, _ in thread], record))
             return {"channel": channel, "ts": key}
 
@@ -353,7 +427,7 @@ class Day(unittest.TestCase):
             [f"{report.DAY_KEY} {day}"] * 3 + [f"{report.DAY_KEY} {report.dates.day(1_800_086_400)}"],
         )
         self.assertIn("GPUs allocated 4/16 (25%), Average GPU utilization 50%", kept[0][1])
-        self.assertEqual(kept[0][2], ["s1: 0h", "s2: 4.0h"])
+        self.assertEqual(kept[0][2], ["s1: no answer", "s2: 4.0h"])
         self.assertIsNone(kept[0][3])
         self.assertEqual(
             kept[1][3], {"channel": "C1", "ts": f"{report.DAY_KEY} {day}"}, "drawn again in place"

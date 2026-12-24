@@ -31,6 +31,7 @@ cluster_tools.usage_report --disk posts it.
 Python 3.9 or newer, standard library only.
 """
 
+import re
 from collections import defaultdict
 from datetime import datetime
 
@@ -63,6 +64,13 @@ _COUNTED = (
     "label_replace(count by (instance, filesystem) (disk_quota_used_bytes or disk_quota_project_used_bytes),"
     ' "mountpoint", "$1", "filesystem", "(.*)")'
 )
+
+
+def lately(metric):
+    """METRIC, and of a host that does not report it now what it last did within a day: a
+    host that is off keeps its place in the day's report, whose note says since when it is
+    silent (render's stale). A host that reports now has its own series alone."""
+    return f"({metric} or (last_over_time({metric}[1d]) unless on (instance) {metric}))"
 
 
 def disk_query(metric):
@@ -123,11 +131,27 @@ def shown(users, projects, reported=None):
     return limits or (counted - guards)
 
 
-def collect(prom, now):
+class Lately:
+    """PROM, every instant query of a metric asked as lately() has it (a query that is more
+    than a metric's name and labels goes as it is)."""
+
+    METRIC = re.compile(r"^[a-zA-Z_:][\w:]*(\{[^{}]*\})?$")
+
+    def __init__(self, prom):
+        self.prom = prom
+
+    def query(self, expr, at=None):
+        return self.prom.query(lately(expr) if self.METRIC.match(expr) else expr, at=at)
+
+
+def collect(prom, now, quiet=False):
     """Everything the report shows as of NOW (a Unix time: every query is asked at it, so
     an earlier day's report is drawn from what Prometheus held then), or None when no disk
     usage is counted anywhere. "disks" holds the places shown (shown()), "hidden" those
-    only counted, left out (cluster_bot.restyle takes them from the earlier cards too)."""
+    only counted, left out (cluster_bot.restyle takes them from the earlier cards too).
+    QUIET: with the hosts silent for less than a day, as they last reported (Lately): for the
+    report people read, never for a notice or a hold."""
+    prom = Lately(prom) if quiet else prom
     users = _usage(
         prom, now, "disk_quota_used_bytes", "disk_quota_limit_bytes",
         "disk_quota_used_inodes", "disk_quota_limit_inodes", ("filesystem", "user"),

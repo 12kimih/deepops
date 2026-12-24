@@ -569,8 +569,9 @@ class Rules(unittest.TestCase):
             {"source": s, "mount": "/", "kind": "SSD", "size": 4e12, "used": used}
             for s, used in (("one", 1e12), ("two", 2e12))
         ]
-        drawn = site_usage.disk_message(1796000000, disks, {("one", "/"): [("alice", 5e11)]})
-        earlier = site_usage.disk_message(1796000000, disks[:1], {("one", "/"): [("bob", 1e11)]})
+        sources = site_usage.load([{"name": n, "url": f"http://{n}:9090"} for n in ("one", "two")], "c.json")
+        drawn = site_usage.disk_message(1796000000, sources, disks, {("one", "/"): [("alice", 5e11)]})
+        earlier = site_usage.disk_message(1796000000, sources[:1], disks[:1], {("one", "/"): [("bob", 1e11)]})
         ctx = in_status(disks=lambda at: drawn)
         card = {"text": "x", "blocks": earlier[0][1], "ts": "1796000000.000100"}
         page = {"text": "x", "blocks": rich.dividers(earlier[1][0][1]), "ts": "1796000001.000100"}

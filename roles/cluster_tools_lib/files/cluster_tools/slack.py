@@ -1172,9 +1172,34 @@ def unpin_message(slack, channel, ts):
             raise
 
 
-def marked(key, part=0):
-    """The metadata of the message kept as KEY (PART: its reply's number, 0 the message)."""
-    return {"event_type": KEPT, "event_payload": {"key": key, "part": part}}
+def marked(key, part=0, **about):
+    """The metadata of the message kept as KEY (PART: its reply's number, 0 the message),
+    with what else the caller keeps ABOUT it (kept_about), empty values left out."""
+    return {
+        "event_type": KEPT,
+        "event_payload": {"key": key, "part": part, **{k: v for k, v in about.items() if v}},
+    }
+
+
+def kept_about(message):
+    """What keep() was told ABOUT a message it keeps ({"lacks": [...], "at": ...}); {} for
+    any other message."""
+    meta = message.get("metadata") or {}
+    payload = (meta.get("event_payload") or {}) if meta.get("event_type") == KEPT else {}
+    return {k: v for k, v in payload.items() if k not in ("key", "part")}
+
+
+def lacking(slack, channel, oldest):
+    """[(key, the names it lacks, when it was posted)] of the bot's own messages in CHANNEL
+    (an ID) since OLDEST kept with something missing (keep's about lacks), oldest first. The
+    message itself says so, so whichever host posts next knows it too."""
+    ids = own(slack)
+    found = [
+        (key_of(m), list(kept_about(m)["lacks"]), float(m["ts"]))
+        for m in history(slack, channel, oldest)
+        if key_of(m) and is_own(m, ids) and kept_about(m).get("lacks")
+    ]
+    return sorted(found, key=lambda r: r[2])
 
 
 def _key(message):
@@ -1231,7 +1256,7 @@ def _adopt(slack, cid, key, legacy, record, ids, log):
     return {}
 
 
-def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=False, log=None):
+def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=False, log=None, about=None):
     """Keep one message in CHANNEL as KEY: CARD (text, blocks) the message, THREAD
     [(text, blocks)] its pages (pages()), in order, or None: its replies are not this
     call's (records appended by append()), left as they are. RECORD (what the last call
@@ -1241,7 +1266,8 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
     from before) the recorded one, else the newest, is kept and the others deleted with
     their replies, so no second copy ever stands. A message deleted by hand is posted
     again. PIN: the message is pinned when posted or taken over. LOG(line) says what was
-    done beyond an edit."""
+    done beyond an edit. ABOUT: what the message's own metadata says of it (kept_about)."""
+    mark = marked(key, **(about or {}))
     log = log or (lambda line: print(f"slack: {line}", file=sys.stderr))
     record = dict(record or {})
     cid = record.get("channel") or channel_id(slack, channel)
@@ -1260,7 +1286,7 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
     def post_card(why=""):
         if why:
             log(f"{key}: the message {record.get('ts')} {why}; posting it again")
-        ts = slack.post(cid, card[0], card[1], metadata=marked(key), cls="kept")
+        ts = slack.post(cid, card[0], card[1], metadata=mark, cls="kept")
         _pin(ts)
         return {"ts": ts}
 
@@ -1280,7 +1306,7 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
             _pin(record["ts"])
         if sums.get("card") != shown:
             try:
-                slack.update(cid, record["ts"], card[0], card[1], metadata=marked(key))
+                slack.update(cid, record["ts"], card[0], card[1], metadata=mark)
             except Error as e:
                 if not gone(e):
                     raise

@@ -15,8 +15,8 @@ cluster's, behind its web gateway), a label match that takes that cluster's shar
 team's accounts) and a QoS rename into this site's (high_t1 -> high). Every message shows
 the sources in the order the config lists them, the site's failover order. A source with a
 match is a share of a cluster that is not this site's: its GPU-hours count, its GPUs
-and disks do not. A source that does not answer is said in the message, and the rest is
-shown. Reads Prometheus and changes nothing. Python 3.9 or newer, standard library only.
+and disks do not. A source that does not answer keeps its place in the message, which
+says so (NO_ANSWER), and the message is drawn again once it does (usage_report.complete). Reads Prometheus and changes nothing. Python 3.9 or newer, standard library only.
 """
 
 import re
@@ -53,6 +53,12 @@ OWN = {
 }
 # The filesystems that hold nobody's data.
 PSEUDO = "tmpfs|devtmpfs|overlay|squashfs|vfat|efivarfs|ramfs|nsfs|fuse.*"
+# What stands in the place of a source that did not answer, and of one that did and holds
+# nothing for that time (it was off).
+NO_ANSWER = "No answer. Its figures follow once it is back."
+NO_FIGURES = "No figures for this time."
+# A source's figures of now while it does not answer (gpus_now): a node of the site is out.
+SILENT = {"held": 0, "configured": None, "util": None, "outside": 0, "waiting": (0, 0), "down": 1, "idle": []}
 
 
 def load(entries, path):
@@ -107,6 +113,20 @@ def hours(sources, threshold, start, end, collect, failures, timeout=None):
     return rows
 
 
+def silent(failures):
+    """The names of the sources that did not answer, of FAILURES ("name: why")."""
+    return sorted({f.split(":", 1)[0] for f in failures})
+
+
+def answers(source):
+    """Whether SOURCE answers now."""
+    try:
+        client(source, 10).query("vector(1)")
+    except (RuntimeError, OSError, ValueError):
+        return False
+    return True
+
+
 def of(rows, source):
     """ROWS of SOURCE alone."""
     return [r for r in rows if r.get("source") == source]
@@ -123,7 +143,8 @@ def gpus_now(sources, failures, idle=lambda prom: []):
     minutes of those held and of those used outside Slurm (None without one), how many are
     used outside Slurm, its waiting (jobs, GPUs), its nodes out, and the jobs leaving their
     GPUs idle (IDLE(prometheus), usage_report's rule); a share has its held and its
-    utilisation alone."""
+    utilisation alone. A source that does not answer is named in FAILURES, one of the
+    site's own with SILENT's figures."""
     out = {}
     for s in sources:
         sel = f"{{{s.match}}}" if s.match else ""
@@ -137,6 +158,8 @@ def gpus_now(sources, failures, idle=lambda prom: []):
             leaving = [] if s.match else idle(prom)
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"{s.name}: {e}")
+            if not s.match:
+                out[s.name] = dict(SILENT)
             continue
         out[s.name] = {
             "held": _number(held),
@@ -247,10 +270,10 @@ def people_table(mounts, tops, top=None):
     return cards.grid(("user", "total", *map(cards.Name, mounts)), body) if body else ""
 
 
-def servers(disks, people):
-    """[(server, its DISKS' rows, {mount: its people})] in DISKS' order, the sources'."""
+def servers(names, disks, people):
+    """[(server, its DISKS' rows, {mount: its people})] of every one of NAMES, in order."""
     out = []
-    for name in dict.fromkeys(d["source"] for d in disks):
+    for name in names:
         mine = [d for d in disks if d["source"] == name]
         out.append((name, mine, {d["mount"]: people.get((name, d["mount"]), []) for d in mine}))
     return out
@@ -258,6 +281,8 @@ def servers(disks, people):
 
 def fullest(disks):
     """The mount of DISKS filled the most, as the notification says it: "/media/ssd 91%"."""
+    if not disks:
+        return "no figures"
     d = max(disks, key=lambda d: d["used"] / d["size"] if d["size"] else 0)
     return f"{d['mount']} {share(d['used'], d['size'])}"
 
@@ -267,23 +292,27 @@ def share(used, total):
 
 
 @cards.in_status
-def disk_message(now, disks, people=None, note=""):
-    """(card, thread) of the site's storage status: the card a part for each server, in the
-    sources' order: its every mount, how full, then its largest users with what each holds
-    on each mount (people_table of PEOPLE, collect_people's); NOTE (the sources that did
-    not answer) under them. The thread names each server's every person."""
+def disk_message(now, sources, disks, people=None, failures=()):
+    """(card, thread) of the site's storage status: the card a part for each of the site's
+    own SOURCES, in their order: its every mount, how full, then its largest users with what
+    each holds on each mount (people_table of PEOPLE, collect_people's). A server without
+    DISKS has its part too, which says why: it is in FAILURES (NO_ANSWER) or not
+    (NO_FIGURES). The thread names each server's every person."""
     stamp = dates.day(now)
-    each = servers(disks, people or {})
+    quiet = silent(failures)
+    each = servers([s.name for s in own(sources)], disks, people or {})
     text = f"{cards.status_title('disk')} {stamp}: " + (
         ", ".join(f"{name} {fullest(mine)}" for name, mine, _ in each) or "no figures"
     )
     blocks, thread = [cards.status("disk", stamp)], []
     for name, mine, tops in each:
+        if not mine:
+            blocks += cards.part(name, NO_ANSWER if name in quiet else NO_FIGURES)
+            continue
         mounts = [d["mount"] for d in mine]
         first, everyone = people_table(mounts, tops, cards.top()), people_table(mounts, tops)
         blocks += cards.part(name, mounts_table(mine), cards.sub(cards.TOP_TITLE, first) if first else "")
         if everyone:
             thread.append((f"{name} {stamp}", cards.part(cards.titled("per_user", name), everyone)))
-    more = f"{cards.TITLES['per_user']} in the thread." if thread else ""
-    blocks.append(cards.note(" ".join(n for n in (more, note) if n) or stamp))
+    blocks.append(cards.note(f"{cards.TITLES['per_user']} in the thread." if thread else stamp))
     return (text, blocks), thread

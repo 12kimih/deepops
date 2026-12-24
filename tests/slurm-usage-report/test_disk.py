@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+import re
 import tempfile
 import unittest
 from datetime import datetime
@@ -37,6 +38,9 @@ class Prom:
         self.now, self.before, self.disks, self.asked = now, before or {}, disks, []
 
     def query(self, expr, at=None):
+        # Of a host silent now what it last did (disk_report.lately): no host here is.
+        if m := re.fullmatch(r"\((.*) or \(last_over_time\(.*\)\)", expr):
+            expr = m.group(1)
         self.asked.append(expr)
         answers = self.before if at is not None and at < NOW else self.now
         if expr.startswith("max by (instance, host, mountpoint)"):
@@ -782,6 +786,24 @@ class RunTests(unittest.TestCase):
 
         disk_report.collect(Prom(), NOW)
         self.assertEqual(set(asked), {NOW, NOW - disk_report.DAY})
+
+    def test_the_days_report_asks_what_a_silent_host_last_said_and_a_notice_does_not(self):
+        """A host that was off at nine was in no part of the day's report, and nothing said
+        so: the report asks for its last figures of a day, and its note says since when."""
+        asked = []
+
+        class Prom:
+            def query(self, expr, at=None):
+                asked.append(expr)
+                return []
+
+        disk_report.collect(Prom(), NOW)
+        self.assertNotIn("last_over_time", " ".join(asked), "a notice or a hold is of now")
+        asked.clear()
+        disk_report.collect(Prom(), NOW, quiet=True)
+        used = "disk_quota_used_bytes"
+        self.assertIn(f"({used} or (last_over_time({used}[1d]) unless on (instance) {used}))", asked)
+        self.assertIn('last_over_time(disk_quota_limit_bytes{kind="warn"}[1d])', " ".join(asked))
 
     def test_a_preview_sends_and_records_nothing(self):
         posted, error, saved = self.run_disk(site(), ("to", "UME"))

@@ -53,6 +53,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     history,
     is_own,
     is_page,
+    kept_about,
     key_of,
     own,
     pages,
@@ -66,7 +67,6 @@ from cluster_tools import (
     disk_report,
     io_report,
     rules,
-    site_usage,
     usage_report,
 )  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.render import span, width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -100,7 +100,7 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # (cluster_status_sources), every source's rows, each with its source. PARENT, a reply's
 # message; SOURCES, a site's source names, whose pages its GPU messages' threads hold;
 # DISKS, a time -> (card, thread) of a site's storage message as of then
-# (site_usage.disk_message), or None without every source. STATUS, whether the message
+# (usage_report.site_disks), or None without every source. STATUS, whether the message
 # stands in the status channel, whose language is not the other places people read.
 Context = namedtuple(
     "Context",
@@ -874,14 +874,14 @@ def _site_disks(m, ctx):
     """A site's earlier storage message (cluster_status_sources), and the table in its
     thread, as today's code draws them (site_usage.disk_message: each server's every mount
     with its largest users, the servers in the sources' order), from what Prometheus
-    held when it was posted."""
+    held at the time it was drawn as of (its own metadata's at), else when it was posted."""
     if ctx.disks is None:
         return m
     top = ctx.parent or m
     head = next((b for b in top.get("blocks") or [] if b.get("type") == "header"), None)
     if not head or DISK_TITLE not in head["text"]["text"] or not top.get("ts"):
         return m
-    drawn = ctx.disks(float(top["ts"]))
+    drawn = ctx.disks(float(kept_about(top).get("at") or top["ts"]))
     if drawn is None:
         return m
     (text, blocks), thread = drawn
@@ -1427,17 +1427,15 @@ def context(log, rules_path=None, now=None):
 
     @functools.lru_cache(maxsize=None)  # a message and its thread's table: one time
     def disks(at):
-        missing = []
         try:
-            found = site_usage.collect_disks(report["sources"], report["disk_mounts"], missing, at)
-            people = site_usage.collect_people(report["sources"], found, set(report["people"]), missing, at)
+            card, thread, about = usage_report.site_disks(report, at)
         except Exception as e:  # noqa: BLE001 - that message stays; say why
-            missing.append(rules.reason(e))
-            found = people = None
-        if missing or not found:
-            log(f"the disks of {dates.minute(at)} are not all known ({'; '.join(missing) or 'no figures'})")
+            log(f"the disks of {dates.minute(at)} are not known ({rules.reason(e)})")
             return None
-        return site_usage.disk_message(at, found, people)
+        if about["lacks"]:
+            log(f"the disks of {dates.minute(at)} are not all known (no answer: {', '.join(about['lacks'])})")
+            return None
+        return card, thread
 
     known = report is not None or (prom is not None and threshold is not None)
     return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])),

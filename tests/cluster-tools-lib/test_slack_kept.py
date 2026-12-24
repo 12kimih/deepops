@@ -41,6 +41,15 @@ class Keep(unittest.TestCase):
         self.assertEqual(self.slack.pins, {record["ts"]})
         self.assertEqual(self.slack.at(record["ts"])["metadata"]["event_type"], slack.KEPT)
 
+    def test_the_message_itself_says_what_it_lacks(self):
+        """Any host that posts next finds it (usage_report.complete), and none once it is whole."""
+        record = self.keep(1, about={"lacks": ["srv2"], "at": 7})
+        cid = record["channel"]
+        self.assertEqual(slack.lacking(self.slack, cid, 0), [("items", ["srv2"], float(record["ts"]))])
+        self.assertEqual(slack.kept_about(self.slack.at(record["ts"])), {"lacks": ["srv2"], "at": 7})
+        self.keep(2, record=record, about={"lacks": [], "at": 8})
+        self.assertEqual(slack.lacking(self.slack, cid, 0), [])
+
     def test_a_lost_record_finds_the_message_and_posts_no_second(self):
         """2026-11-26: two copies of the ban list in the admin channel."""
         first = self.keep(1, pin=True)

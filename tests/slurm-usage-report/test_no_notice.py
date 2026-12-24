@@ -291,14 +291,14 @@ class StatusChannel(unittest.TestCase):
 
     def test_the_weekly_report_is_posted(self):
         with tempfile.TemporaryDirectory() as d:
-            code, _, posts, err = self.run_(d, "--weekly", collect_week=lambda *_: [])
-        self.assertEqual((code, posts), (0, [("C0STATUS", "report")]), err)
+            code, kept, posts, err = self.run_(d, "--weekly", collect_week=lambda *_, **__: [])
+        self.assertEqual((code, kept, posts), (0, [("C0STATUS", report.WEEK_KEY)], []), err)
 
     def test_the_disk_report_names_people_past_a_level_and_tells_none(self):
         data = {"rows": True}
         row = ("h", "/home", "alice", {})
         with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(report.disk_report, "collect", lambda *_: data), \
+                mock.patch.object(report.disk_report, "collect", lambda *_, **__: data), \
                 mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
                 mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
                 mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home hard"), \
@@ -344,7 +344,7 @@ class Recorded(StatusChannel):
 
     def test_the_weekly_report_is_posted(self):
         with tempfile.TemporaryDirectory() as d:
-            code, _, _, err = self.run_(d, "--weekly", collect_week=lambda *_: [])
+            code, _, _, err = self.run_(d, "--weekly", collect_week=lambda *_, **__: [])
         self.assertEqual((code, self.made), (0, []), err)
 
     def test_an_idle_job_not_cancelled_makes_no_notice(self):
@@ -356,7 +356,7 @@ class Recorded(StatusChannel):
     def test_the_disk_report_names_people_past_a_level_and_tells_none(self):
         row = ("h", "/home", "alice", {})
         with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(report.disk_report, "collect", lambda *_: {"rows": True}), \
+                mock.patch.object(report.disk_report, "collect", lambda *_, **__: {"rows": True}), \
                 mock.patch.object(report.disk_report, "collect_purge", lambda *_: {"due": {}, "last": {}}), \
                 mock.patch.object(report.disk_report, "collect_removed", lambda *_: {}), \
                 mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
@@ -364,7 +364,7 @@ class Recorded(StatusChannel):
                 mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home hard"), \
                 mock.patch.object(report.disk_report, "dm_text", lambda *_: "past its level"), \
                 mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])), \
-                mock.patch.object(report.person_alerts, "collect", lambda *_: []):  # fmt: skip
+                mock.patch.object(report.person_alerts, "collect", lambda *_, **__: []):  # fmt: skip
             code, _, _, err = self.run_(d, "--disk")
             self.assertEqual((code, self.made), (0, []), "the card's run makes no DM")
             code, _, _, err = self.run_(d, "--alerts")
@@ -379,7 +379,7 @@ class Recorded(StatusChannel):
         """It makes the notices the record keeps, so here it runs."""
         item = {"rule": "tunnel", "user": "alice", "host": "n1", "labels": {"outcome": "ended"}}
         with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(report.person_alerts, "collect", lambda *_: [item]), \
+                mock.patch.object(report.person_alerts, "collect", lambda *_, **__: [item]), \
                 mock.patch.object(report.person_alerts, "key", lambda _: "tunnel n1 alice"), \
                 mock.patch.object(report.person_alerts, "dm_text", lambda _: "a tunnel"), \
                 mock.patch.object(report, "disk_due", lambda *_: None), \
