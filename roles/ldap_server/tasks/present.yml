@@ -40,6 +40,8 @@
   ansible.builtin.include_tasks: "{{ 'openldap' if ldap_server_openldap else 'dirsrv' }}.yml"
   tags: [always]  # each included task answers to its own tags (people)
 
+# With the people's share: people.py --apply runs it at the end of a roster run, and met the
+# server's older one, which knew no --first (2026-12-24).
 - name: Install the command that gives a person a new password
   ansible.builtin.template:
     src: directory-password.sh.j2
@@ -47,6 +49,7 @@
     owner: root
     group: root
     mode: "0750"
+  tags: [people]
 
 - name: Fill the directory, the same on every server
   ansible.builtin.include_tasks: replication.yml
