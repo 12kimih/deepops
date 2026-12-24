@@ -11,11 +11,18 @@ naming its model and GPUs; with -j, one JSON object holds each run's (groups: [{
 gpus, exit, result}]), result the run's own JSON (or its text when it wrote none). The
 exit status is the first failed run's, 0 when every run passed. Without a group (no GPU
 found, the host engine unreachable) it fails with discovery's own output.
+
+From level 3 on, the power test's target is given: one watt under the lowest enforced
+limit among the model's GPUs. DCGM's guide names that as the default (TDP - 1), but for
+some models its own table holds the limit itself, which the test then refuses as out of
+reach ("too low to attempt to achieve target power"). Where nvidia-smi gives no limit,
+DCGM's default stands.
 Python 3.9 or newer, standard library only.
 """
 
 import argparse
 import json
+import math
 import re
 import sys
 
@@ -28,6 +35,9 @@ from .exits import CannotRun
 # caller bounds the whole run by its level itself.
 DISCOVERY_TIMEOUT = 120
 RUN_TIMEOUT = 12 * 3600
+
+# The first run level with the targeted power test.
+POWER_LEVEL = 3
 
 # A GPU's first line in `dcgmi discovery -l`'s table: "| 0      | Name: Tesla V100-... |".
 GPU_LINE = re.compile(r"^\|\s*(\d+)\s*\|\s*Name:\s*(.*?)\s*\|\s*$")
@@ -47,13 +57,34 @@ def groups(discovery):
     return list(found.items())
 
 
+def power_limits(listing):
+    """{model: the lowest enforced power limit (W) among its GPUs} from LISTING
+    (nvidia-smi --query-gpu=name,enforced.power.limit, csv without header or units). A
+    model with a GPU that gives no limit is left out."""
+    found = {}
+    for line in listing.splitlines():
+        name, _, watts = line.rpartition(",")
+        try:
+            found.setdefault(name.strip(), []).append(float(watts))
+        except ValueError:
+            found.setdefault(name.strip(), []).append(None)
+    return {name: min(w) for name, w in found.items() if name and None not in w}
+
+
+def power_args(name, limits):
+    """The power test's target for the model NAME (see the module)."""
+    if name not in limits:
+        return []
+    return ["-p", f"targeted_power.target_power={math.ceil(limits[name]) - 1}"]
+
+
 def host_args(host):
     return ["--host", host] if host else []
 
 
 def run(argv):
     """(exit status, output, errors) of ARGV; a timeout or a missing dcgmi is a status."""
-    return proc.outcome(argv, timeout=DISCOVERY_TIMEOUT if argv[1] == "discovery" else RUN_TIMEOUT)
+    return proc.outcome(argv, timeout=RUN_TIMEOUT if argv[1] == "diag" else DISCOVERY_TIMEOUT)
 
 
 def diag(host, level, as_json, runner=run):
@@ -62,10 +93,17 @@ def diag(host, level, as_json, runner=run):
     found = groups(out)
     if not found:
         raise CannotRun(f"no GPU found by dcgmi discovery (exit {rc}): {(out + err).strip()}")
+    limits = {}
+    if level >= POWER_LEVEL:
+        rc, out, _ = runner(
+            ["nvidia-smi", "--query-gpu=name,enforced.power.limit", "--format=csv,noheader,nounits"]
+        )
+        limits = power_limits(out) if rc == 0 else {}
     status, texts, runs = 0, [], []
     for name, ids in found:
         gpus = ",".join(map(str, ids))
-        argv = ["dcgmi", "diag", *host_args(host), "-r", str(level), "-i", gpus, *(["-j"] if as_json else [])]
+        argv = ["dcgmi", "diag", *host_args(host), "-r", str(level), "-i", gpus]
+        argv += [*power_args(name, limits), *(["-j"] if as_json else [])]
         rc, out, err = runner(argv)
         status = status or rc
         if as_json:

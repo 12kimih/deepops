@@ -51,6 +51,11 @@ upstreams:
         source: "observed: dcgm-diag -r 1 on a host of 4 Volta and 4 Turing GPUs, R580 (2026-12-20); apt-cache show datacenter-gpu-manager-4-cuda-all 1:4.8.0-2, Ubuntu 24.04"
         code: [roles/nvidia_dcgm/tasks/present.yml#Use the CUDA 12 build for GPUs older than Turing on a CUDA 13 driver, roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_names]
         verdict: conforms
+      - id: power-test-target
+        text: 'The power test "will fail if we cannot reach at least target_power_min_ratio (75% by default) of the target_power (TDP - 1 by default)". For one model DCGM 1:4.8.0-2 took the limit itself (450 W) and refused it ("too low to attempt to achieve target power 450.0"); with 449 W given the test passed on the same GPUs (2026-12-24). The wrapper gives one watt under the lowest enforced limit from level 3 on.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html
+        code: [roles/cluster_tools_lib/files/cluster_tools/dcgm_diag.py#POWER_LEVEL]
+        verdict: conforms
       - id: recommends
         text: '"Install the runtime package for the selected CUDA major version and its recommended packages"; "Installing the recommended packages provides additional DCGM functionality which is not present in the DCGM opensource product" (the proprietary packages, the diagnostics among them).'
         source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
