@@ -65,6 +65,10 @@ nhc_check_infiniband: true
 nhc_check_free_paths: >-
   {{ ['/'] + ([slurm_job_private_base] if slurm_job_private_dirs | length > 0 else []) }}
 nhc_min_free: "5%"
+# The free space that is enough however large the filesystem: 5% of a disk of several TB
+# is far more than the spool and the logs need, and drained a node with room to work.
+# The inodes keep the share alone. HostDiskAlmostFull says a disk is filling long before.
+nhc_min_free_enough: "32G"
 
 # GPU faults that drain a node until it reboots: the XIDs whose "Tenant In-Operation
 # Action" in NVIDIA's XID catalog is RESET_GPU (Xid-Catalog.xlsx of 2026-11-20,

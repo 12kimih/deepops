@@ -27,7 +27,9 @@
 # Space and inodes left on the local filesystems jobs write to (nhc_check_free_paths);
 # NHC compares mount points, so each path is named by the one it lives on.
 {% for mount in nhc_check_free_paths | map('mount_point', ansible_facts.mount_points) | unique %}
- {{ host.name }} || check_fs_free {{ mount }} {{ nhc_min_free }}
+{% set share = nhc_min_free | replace('%', '') | float / 100 if '%' in nhc_min_free else 0 %}
+{% set size = ansible_facts.mount_points[mount].size_total | default(0) %}
+ {{ host.name }} || check_fs_free {{ mount }} {{ nhc_min_free_enough if size * share > nhc_min_free_enough | size_bytes else nhc_min_free }}
  {{ host.name }} || check_fs_ifree {{ mount }} {{ nhc_min_free }}
 {% endfor %}
 

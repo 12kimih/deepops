@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -184,6 +185,15 @@ class NhcConf(unittest.TestCase):
         off = conf("debian.yml", "Debian", slurm_job_private_dirs=[])
         self.assertIn("check_fs_free / 5%", off)
         self.assertNotIn("/var/spool", off)
+        # 2026-12-24: 5% of a disk of 1.6 TiB drained a node with 74 GiB free.
+        points = {"/": {"mount": "/", "size_total": 1600 * 2**30},
+                  "/var/spool": {"mount": "/var/spool", "size_total": 200 * 2**30}}  # fmt: skip
+        with mock.patch.dict(FACTS, mount_points=points):
+            large = conf("debian.yml", "Debian")
+            self.assertIn("check_fs_free / 32G\n", large)
+            self.assertIn("check_fs_ifree / 5%\n", large)
+            self.assertIn("check_fs_free /var/spool 5%\n", large)
+            self.assertIn("check_fs_free / 10G\n", conf("debian.yml", "Debian", nhc_min_free="10G"))
         same = conf("debian.yml", "Debian", nhc_check_free_paths=["/", "/srv/a", "/srv/b"])
         self.assertEqual(same.count("check_fs_free"), 1)
 
