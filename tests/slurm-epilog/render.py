@@ -7,6 +7,7 @@ test something the cluster never runs, so the harness renders first and runs
 the result.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -66,6 +67,8 @@ def main():
     values = dict(VARS)
     if len(sys.argv) == 4:
         values["slurm_job_private_dirs"] = [d for d in sys.argv[3].split(",") if d]
+    # A node people reach only through jobs, unless the case says otherwise.
+    values["slurm_node_takes_logins"] = os.environ.get("RENDER_TAKES_LOGINS", "") == "1"
 
     # keep_trailing_newline so the rendered script ends the way the original
     # does; a missing final newline changes nothing functionally but makes
@@ -81,8 +84,8 @@ def main():
     # and the rendered script stops being the one a deployment runs, which is
     # the whole point of rendering instead of testing a trimmed copy.
     #
-    # The values substituted are the role defaults in VARS above, and the harness's own
-    # choice of private directories, never anything read from the environment.
+    # The values substituted are the role defaults in VARS above and the harness's own
+    # choice of private directories and of a node with logins (a yes or no).
     env = Environment(
         loader=FileSystemLoader("/"),
         undefined=StrictUndefined,
@@ -93,7 +96,7 @@ def main():
         trim_blocks=True,
         autoescape=False,
     )
-    env.filters.update(FilterModule().filters())
+    env.filters.update(FilterModule().filters(), bool=bool)  # bool: Ansible's own, given real booleans here
     rendered = env.get_template(template_path.lstrip("/")).render(**values)
 
     with open(output_path, "w") as handle:

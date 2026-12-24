@@ -8,7 +8,15 @@ of the same user that run on the node.
 The epilog's parts (`/etc/slurm/epilog.d/*-lastuserjob-*`) remove what a user left
 behind on the node: stray processes, files in `/tmp` and `/dev/shm`, System V IPC
 objects and POSIX message queues, enroot containers, and the user's SSH access entry.
-They run only after the user's last job on the node.
+They run only after the user's last job on the node, and only on a node people reach
+through jobs alone.
+
+On a node people also log in to (`slurm_node_takes_logins`) none of them runs. By default
+that is each host of `slurm-login` (a login node that computes, a standalone server that
+schedules its own GPUs) and every node under `slurm_login_on_compute`. A process in no job
+there is someone's shell, desktop or tmux session, and Slurm has already killed the ending
+job's own. What a crashed job left in System V IPC or in a container directory stays until
+its owner removes it or the host reboots.
 
 Whether another job is there is read from the node itself. Every process of a Slurm job
 lives under the job's cgroup, and the epilog reads `/proc/<pid>/cgroup` to tell whether a

@@ -77,7 +77,7 @@ render() {
     # The cases render a dozen distinct forms some 170 times: each is rendered once and
     # copied after (a render is a Python start that reads every role's defaults).
     local cached
-    cached="$work/rendered/$(printf '%s\n' "$1" "${RENDER_PRIVATE_DIRS-}" | sha256sum | cut -c1-16)"
+    cached="$work/rendered/$(printf '%s\n' "$1" "${RENDER_PRIVATE_DIRS-}" "${RENDER_TAKES_LOGINS-}" | sha256sum | cut -c1-16)"
     if [ ! -e "$cached" ]; then
         mkdir -p "$work/rendered"
         "$python" "$here/render.py" "$templates/$1" "$cached.new" "${RENDER_PRIVATE_DIRS-}" || return 1
@@ -264,6 +264,9 @@ runparts_case "own record plus a sibling job's still blocks"          skipped "1
 runparts_case "root's job runs no last-user-job part"                 skipped "" "" "" root 0
 runparts_case "an operator's job runs no last-user-job part"          skipped "" "" "" opsadmin 1002
 runparts_case "a uid-0 account under another name runs none"          skipped "" "" "" toor 0
+# Where people also log in, a process in no job is their shell, not a job's leftover.
+RENDER_TAKES_LOGINS=1 \
+    runparts_case "on a node people log in to nobody's job runs one"  skipped ""
 
 # ---------------------------------------------------------------------------
 # 42-lastuserjob-cleanup: whose files may be deleted

@@ -71,8 +71,15 @@ fi
 # of these parts, whichever part a site adds: the guard is here, once, not in each part
 # (the runtime-directory and enroot parts had none, and removed an operator's while
 # their login session used it).
+#
+# On a node people also log in to (slurm_node_takes_logins) nobody's job runs them: a
+# process in no job is a login's, not what a job left (2026-12-24: the end of a job
+# killed its user's SSH session on a standalone server).
 last_user_job=0
-if compgen -G "$parts_dir/*-lastuserjob-*" >/dev/null; then
+takes_logins={{ 1 if slurm_node_takes_logins | bool else 0 }}
+if [ "$takes_logins" = 1 ]; then
+    log "People log in to this node; not running the last-user-job scripts."
+elif compgen -G "$parts_dir/*-lastuserjob-*" >/dev/null; then
     # `.` on a missing file must not take the whole epilog down under set -e.
     if ! { [ -r "$localusers_lib" ] && . "$localusers_lib"; }; then
         log "[WARN] cannot load ${localusers_lib}; not running the last-user-job scripts for ${SLURM_JOB_USER-}."
@@ -118,7 +125,7 @@ for script in "$parts_dir"/*; do
         continue
     fi
     if [[ "$script" == *"-lastuserjob-"* ]] && [ "$last_user_job" = 0 ]; then
-        log "Skipping $script because there is still another job running on this node for the same user."
+        log "Skipping $script: it runs only after a user's last job, on a node people do not log in to."
         continue
     fi
     log "Running $script ..."
