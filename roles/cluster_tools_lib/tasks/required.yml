@@ -20,8 +20,8 @@
     that: _other | length == 0
     fail_msg: >-
       {{ inventory_hostname }} runs another cluster_tools package than this checkout's:
-      {{ _other | join(', ') }} differ, which this playbook's programs use. Nothing was
-      changed. Run playbooks/slurm-cluster/cluster-tools.yml -l {{ inventory_hostname }}{{
+      {{ _other | join(', ') }} differ, which this playbook's programs use.
+      Run playbooks/slurm-cluster/cluster-tools.yml -l {{ inventory_hostname }}{{
       '' if inventory_hostname in groups['slurm-cluster'] | default([]) else ' -e hostlist=' ~ inventory_hostname }}
       first, then this playbook again; `uv run scripts/deepops/deploy.py` runs both, in order.
     quiet: true

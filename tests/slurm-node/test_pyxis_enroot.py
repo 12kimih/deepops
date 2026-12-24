@@ -53,6 +53,8 @@ class PyxisNeedsEnroot(unittest.TestCase):
             # No handler acts here: this host may run Slurm.
             "is_compute": False, "slurm_plugin_dir": "/usr/lib/x86_64-linux-gnu/slurm",
             "facts_ready": True,
+            # The tools package (the role's dependency) counts as settled: this host's is not touched.
+            "cluster_tools_lib_published": True,
         }  # fmt: skip
         # Only the stand-in: the command module looks in the sbin directories besides PATH,
         # and this host may have enroot in /usr/bin.

@@ -597,6 +597,7 @@ esac
         (install / "bin").symlink_to(self.bin)
         settings = {"slurm_config_dir": str(etc), "slurm_install_prefix": str(install), "is_controller": True,
                     "is_compute": False, "facts_ready": True, "slurm_conf_template": str(new),
+                    "cluster_tools_lib_published": True,  # the role's dependency: not this host's package
                     "slurm_mpi_conf_template": str(ROOT / "roles/slurm/templates/etc/slurm/mpi.conf")}  # fmt: skip
         done = subprocess.run(
             [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(play), str(play),

@@ -14,3 +14,4 @@ dependencies:
   - role: local_disk  # local_disk_uses, where a node in memory keeps the bans
   - role: web_gateway_defaults  # web_gateway_access_log, the web jail's
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)
+  - role: cluster_tools_lib  # an older package refuses the host here, before this role changes it

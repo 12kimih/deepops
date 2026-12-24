@@ -4,6 +4,13 @@
 # after the other nodes of its batch finish theirs: failing it on the spot would end
 # the play for every node mid-step, leaving a node rebooted and never verified.
 
+# The upgrade and reboot steps install programs of the cluster_tools package. A host whose
+# live package is older is refused here, not after it was drained and its services stopped.
+- name: Hold the live tools package to what the steps use of it
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+  when: maintenance_steps | intersect(['upgrade', 'reboot']) | length > 0
+
 # The GPUs the node has now, before any step changes it: what verify requires to answer
 # again after the reboot. Read from the host, not the fact cache (a day old, and maybe
 # taken after a GPU dropped off), and kept in a fact of its own, which a role rerun
@@ -76,5 +83,5 @@
 
 - name: Fail the node, now that its batch is done
   ansible.builtin.fail:
-    msg: "{{ inventory_hostname }} stays drained. {{ maintenance_failure }}"
+    msg: "{{ inventory_hostname }}{{ ' stays drained' if maintenance_drained_here | default(false) | bool else '' }}: {{ maintenance_failure }}"
   when: maintenance_failure is defined

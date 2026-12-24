@@ -12,6 +12,7 @@ dependencies:
   - role: user_environment_defaults  # user_environment_entries (the task prolog's job values)
   - role: os_updates_defaults  # os_updates_reboot_program, os_updates_reboot_seconds
   - role: people_defaults  # people (slurm_allow_ssh_user: the administrators)
+  - role: cluster_tools_lib  # an older package refuses the host here, before this role changes it
 
 galaxy_info:
   namespace: deepops

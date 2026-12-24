@@ -117,7 +117,8 @@ class Stale(unittest.TestCase):
 
     def test_every_long_running_service_of_a_package_role_says_whether_it_imports_it(self):
         """A role that pulls the package in (meta dependency) and runs a service that is no
-        oneshot: that service is a consumer and declares it, or it would keep the old package."""
+        oneshot: that service is a consumer and declares it, or it would keep the old package.
+        One a restart would harm (the lease on the one-host services) says it keeps it."""
         undeclared = []
         for meta in tracked("roles/*/meta/main.yml"):
             role = meta.parent.parent
@@ -127,7 +128,8 @@ class Stale(unittest.TestCase):
                 f"roles/{role.name}/templates/*.service*", f"roles/{role.name}/files/*.service"
             ):
                 text = unit.read_text()
-                if "Type=oneshot" not in text and release.CONSUMER not in text:
+                said = release.CONSUMER in text or "It keeps the module it started with" in text
+                if "Type=oneshot" not in text and not said:
                     undeclared.append(str(unit.relative_to(ROOT)))
         self.assertEqual(undeclared, [], f"add {release.CONSUMER} under [Unit]")
 

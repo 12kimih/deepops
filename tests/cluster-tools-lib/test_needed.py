@@ -60,6 +60,28 @@ class Used(unittest.TestCase):
         text = 'def f():\n    from . import bans\n    return "cluster_tools.journald"\n'
         self.assertEqual(tool_modules.loads(text, MODULES), {"bans", "journald"})
 
+    # maintenance and os_updates run as steps of a maintenance run, which looks first
+    # (roles/maintenance/tasks/run.yml).
+    LOOKED_AT_BY_THE_RUN = {"maintenance", "os_updates"}
+
+    def test_a_role_that_installs_a_program_looks_at_the_package_before_it_changes_the_host(self):
+        """roles/slurm looked while installing gres-topology, by which time the node's slurmd
+        was stopped and its packages replaced."""
+        installs = re.compile(r"tasks_from: (command|units_kept|gres_topology)\b")
+        roles = {
+            p.relative_to(ROOT).parts[1] for p in tracked("roles/*/tasks/*.yml") if installs.search(p.read_text())
+        } - {"cluster_tools_lib"}  # fmt: skip
+        self.assertGreater(len(roles), 20)
+        without = set()
+        for role in roles:
+            meta = yaml_load.load((ROOT / "roles" / role / "meta" / "main.yml").read_text())
+            needs = [d["role"] if isinstance(d, dict) else d for d in meta.get("dependencies") or []]
+            if "cluster_tools_lib" not in needs:
+                without.add(role)
+        self.assertEqual(without, self.LOOKED_AT_BY_THE_RUN)
+        steps = yaml_load.load((ROOT / "roles/maintenance/tasks/run.yml").read_text())
+        self.assertEqual(steps[0]["ansible.builtin.include_role"]["name"], "cluster_tools_lib")
+
 
 class Package(unittest.TestCase):
     """roles/cluster_tools_lib as the dependency of a play's role (a stand-in named
@@ -155,6 +177,19 @@ class Package(unittest.TestCase):
                 self.assertTrue(self.deploy("--check")[0], self.said)
                 self.assertIn(f"({next(iter(changed))}.py)", self.said)
                 self.assertEqual(self.snapshot(), before)
+
+    def test_one_part_of_a_role_run_by_a_task_is_held_to_the_same_first(self):
+        """slurm-upgrade.yml includes the role by its parts, `version` before any change."""
+        (self.dir / "roles" / "fail2ban" / "tasks" / "part.yml").write_text(
+            '- ansible.builtin.file: {path: "{{ wrote }}", state: touch, mode: "0644"}\n'
+        )
+        self.publish_old(bans="OLD = True\n")
+        (self.dir / "play.yml").write_text(
+            "- hosts: localhost\n  connection: local\n  gather_facts: false\n  tasks:\n"
+            "    - ansible.builtin.include_role: {name: fail2ban, tasks_from: part}\n"
+        )
+        self.assertEqual(self.deploy(), (False, False), self.said)
+        self.assertIn("bans.py differ", self.said)
 
     def test_the_packages_own_playbook_and_a_site_deploy_move_it(self):
         for mover in ({"cluster_tools_lib_move": True}, {"deepops_site_run": "slurm-cluster"}):
