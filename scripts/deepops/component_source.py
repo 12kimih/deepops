@@ -134,6 +134,7 @@ RETIRED = "retired_settings"
 # (plugins/filter/people.py). What reads no other way depends on the holders alone: a new
 # person who administers nothing is no change to sshd or sudo.
 PEOPLE = "people"
+ACCOUNTING_FILE = "slurm_accounting_file"  # QoS and accounts, applied with the roster
 ROSTER = "roster"  # the role whose digest counts them all (playbooks/roster.yml)
 HOLDERS = re.compile(
     r"\bpeople\b(?:\s*\|\s*default\(\{\}\))?\s*\|\s*people_(?:with_role|holders|uids|ssh_keys)\(\s*'(\w+)'\s*\)"
@@ -955,6 +956,8 @@ class Sources:
         # is inert, and grafana_upstream's default named the site's grafana_port, which
         # moved no gateway digest (2026-12-14).
         todo, followed = sorted(owned, reverse=True), set()
+        if component == ROSTER:  # its run converges the accounts and QoS of this file too
+            todo += [name for name in (ACCOUNTING_FILE,) if name in resolved]
         people = None  # whether the people are read, left for last: by then who reads them is known
         while todo or people:
             if not todo:

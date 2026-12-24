@@ -557,6 +557,7 @@ class Images(unittest.TestCase):
         said, built, ran = io.StringIO(), [], []
         with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples)]), \
                 mock.patch.object(deploy, "become_password", lambda prompt: "pw"), \
+                mock.patch.object(deploy, "unsynced", list), \
                 mock.patch.object(deploy, "build_images", lambda password: built.append(password) or 0), \
                 mock.patch.object(deploy, "deploy", lambda runs, *a, **k: ran.extend(runs) or []), \
                 mock.patch("sys.stdout", said):  # fmt: skip
@@ -599,6 +600,46 @@ class Images(unittest.TestCase):
         self.assertIn("-n", deploy.image_command(""), "sudo never waits for a password")
 
 
+class Names(unittest.TestCase):
+    """2026-12-24: a misspelt --only said "nothing is behind", a misspelt --skip ran it."""
+
+    def test_a_playbook_goes_by_its_name_file_or_path(self):
+        for text in ("roster", "roster.yml", "playbooks/roster.yml"):
+            with self.subTest(text=text):
+                self.assertEqual(deploy.playbook_names(text), ("roster",))
+        self.assertEqual(deploy.playbook_names("nhc,stale-files"), ("nhc", "stale-files"))
+        self.assertEqual(deploy.playbook_names(""), ())
+
+    def test_one_that_names_nothing_is_refused_with_what_is_near(self):
+        with self.assertRaisesRegex(deploy.Unknown, r"stale_files \(.*stale-files"):
+            deploy.playbook_names("stale_files")
+        with mock.patch("sys.stderr", io.StringIO()) as said, self.assertRaises(SystemExit):
+            deploy.main(["--only", "rosterr"])
+        self.assertIn("roster", said.getvalue())
+
+    def test_a_group_is_its_hosts_and_an_unknown_host_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "inventory").write_text("n1\nn2\n[gpu]\nn1\nn2\n")
+            self.assertEqual(deploy.limited("gpu,n1", Path(tmp)), ("n1", "n2"))
+            self.assertEqual(deploy.limited("", Path(tmp)), ())
+            with self.assertRaisesRegex(deploy.Unknown, "n3"):
+                deploy.limited("n3", Path(tmp))
+
+
+class Unsynced(unittest.TestCase):
+    def test_a_change_pushed_and_not_synced_is_said(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "deepops"
+            for repo in (root, root / "config"):
+                (repo / ".git").mkdir(parents=True)
+            words = {"deepops": "deepops: up to date at a", "config": "config: would move a -> b"}
+            with mock.patch.object(deploy.sync, "fetch", lambda repo: ""), \
+                    mock.patch.object(deploy.sync, "forward", lambda repo, dry: (words[repo.name], "", "")):  # fmt: skip
+                self.assertEqual(deploy.unsynced(root / "config", root), ["config: would move a -> b"])
+            with mock.patch.object(deploy.sync, "fetch", lambda repo: "fatal: no route\n"):
+                self.assertEqual(len(deploy.unsynced(root / "config", root)), 2)
+
+
 class BecomePassword(unittest.TestCase):
     """Without a terminal the password is standard input's first line, and none is empty."""
 
@@ -606,6 +647,17 @@ class BecomePassword(unittest.TestCase):
         for text, want in (("secret\nmore\n", "secret"), ("\n", ""), ("", "")):
             with self.subTest(text=text):
                 self.assertEqual(deploy.become_password("p: ", io.StringIO(text)), want)
+
+    def test_a_terminal_is_asked_only_where_sudo_wants_one(self):
+        tty = mock.Mock(isatty=lambda: True)
+        for code, want in ((0, ""), (1, "typed")):
+            with (
+                self.subTest(code=code),
+                mock.patch.object(deploy.getpass, "getpass", lambda prompt: "typed"),
+            ):
+                self.assertEqual(
+                    deploy.become_password("p: ", tty, lambda *a, **k: mock.Mock(returncode=code)), want
+                )
 
 
 if __name__ == "__main__":

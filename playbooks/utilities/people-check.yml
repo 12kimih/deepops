@@ -1,0 +1,74 @@
+---
+# Check that people have what the roster gives them, on every host they may use: their
+# account, their directories, their Slurm associations. It changes nothing. The end of
+# scripts/deepops/people.py --apply, and by hand for anyone, or everyone:
+#
+#   ansible-playbook -K playbooks/utilities/people-check.yml -e people_check_logins=<login>,<login>
+#   ansible-playbook -K playbooks/utilities/people-check.yml              # everyone active
+#
+#   -e hostlist=...   these hosts alone (default: every cluster host)
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  gather_facts: false
+  roles:
+    - role: people_defaults
+  vars:
+    people_check_logins: ""
+    _people_checked: >-
+      {{ (people_check_logins | split(',') | map('trim') | select | list) or (people | people_active | list) }}
+  tasks:
+    # A login the roster has not, or that may not log in, fails: nothing says they are ready.
+    - name: Check the roster has them
+      ansible.builtin.assert:
+        that: _people_checked | difference(people | people_active | list) | length == 0
+        fail_msg: >-
+          Not in the roster, or with no login any more:
+          {{ _people_checked | difference(people | people_active | list) | join(', ') }}.
+        quiet: true
+
+    # A host that was asked before the account was made remembers that it had none for a while
+    # (SSSD's negative cache), so it is asked again.
+    - name: Read their account
+      ansible.builtin.command:
+        argv: [getent, passwd, "{{ item }}"]
+      loop: "{{ _people_checked }}"
+      register: people_check_accounts
+      changed_when: false
+      check_mode: false  # read-only
+      failed_when: people_check_accounts.rc not in [0, 2]
+      until: people_check_accounts.rc == 0
+      retries: 6
+      delay: 10
+      ignore_errors: true  # said below, with everything else that is missing
+
+    - name: Look for their directories
+      ansible.builtin.stat:
+        path: "{{ item.1 }}/{{ item.0 }}"
+        get_checksum: false
+        get_mime: false
+      loop: "{{ _people_checked | product([people_home_root] + (people_data_dirs | list)) | list }}"
+      register: people_check_dirs
+
+    # Asked once a cluster, of the controller that keeps its accounting.
+    - name: Look for their Slurm associations
+      ansible.builtin.include_role:
+        name: slurm
+        public: true
+        tasks_from: members-missing
+      vars:
+        slurm_members_asked: "{{ _people_checked }}"
+      when: inventory_hostname == (groups | primary('slurm-master'))
+
+    - name: Name what is missing
+      ansible.builtin.assert:
+        that: _missing | length == 0
+        fail_msg: "Missing on {{ inventory_hostname }}: {{ _missing | join('; ') }}."
+        success_msg: "{{ _people_checked | join(', ') }}: everything is here."
+      vars:
+        _accounts: >-
+          {{ people_check_accounts.results | rejectattr('rc', 'equalto', 0) | map(attribute='item')
+             | map('regex_replace', '$', ' has no account') | list }}
+        _dirs: >-
+          {{ people_check_dirs.results | rejectattr('stat.exists') | map(attribute='invocation.module_args.path')
+             | map('regex_replace', '$', ' does not exist') | list }}
+        _missing: "{{ [_accounts, _dirs, slurm_members_missing | default([])] | flatten }}"

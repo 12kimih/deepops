@@ -43,6 +43,7 @@ import cli  # noqa: E402
 import deploy_lock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+BUSY = 75  # EX_TEMPFAIL (sysexits.h): a run reads the checkouts, try again once it ended
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -125,9 +126,17 @@ def write_expected(component_expected, config: Path, current, playbooks) -> str:
 def main(argv: list[str]) -> int:
     parser = cli.parser(__doc__)
     parser.add_argument("--dry-run", action="store_true", help="say what would move, move nothing")
+    parser.add_argument(
+        "--config-only",
+        action="store_true",
+        help="move the site config alone (a change of the roster brings no newer deepops with it)",
+    )
     opts = parser.parse_args(argv[1:])
 
-    repos = [ROOT] + ([ROOT / "config"] if (ROOT / "config" / ".git").exists() else [])
+    config = [ROOT / "config"] if (ROOT / "config" / ".git").exists() else []
+    if opts.config_only and not config:
+        parser.error(f"{ROOT / 'config'} is no checkout of its own")
+    repos = config if opts.config_only else [ROOT, *config]
     # The fetch moves no file a run reads: before the locks, so they are held for the
     # moves alone (a run starting meanwhile waits for them, DEEPOPS_SYNC_WAIT).
     failed = {repo: why for repo in repos if (why := fetch(repo))}
@@ -141,9 +150,12 @@ def main(argv: list[str]) -> int:
         if busy:
             for by in busy:
                 print(f"sync: a run reads the checkouts ({by}); not moving them", file=sys.stderr)
-            return 1
+            return BUSY
         start = time.monotonic()
         revs = {}
+        if opts.config_only:
+            here = git(ROOT, "rev-parse", "HEAD").stdout.strip()
+            revs[ROOT] = (here, here)
         for repo in repos:
             said, old, new = forward(repo, opts.dry_run)
             print(said)

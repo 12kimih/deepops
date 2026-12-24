@@ -79,10 +79,6 @@ deleted:
 passwords_set:
   description: DNs whose password was set.
   type: list
-no_password:
-  description: The entries marked C(password_due) that hold no password; whoever they are cannot log in with one.
-  returned: always
-  type: list
 undeclared:
   description: Children of a I(report) DN that no entry declares.
   type: list
@@ -222,7 +218,6 @@ def main():
         "deleted": [],
         "passwords_set": [],
         "undeclared": [],
-        "no_password": [],
     }
     try:
         conn = ldap.initialize(p["uri"])
@@ -263,10 +258,6 @@ def main():
             dn = entry["dn"]
             attrs = {**(entry.get("attributes") or {}), **(p["secrets"].get(dn) or {})}
             current = read(dn, sorted(attrs))
-            if entry.get("password_due") and not attrs.get(
-                "userPassword", (current or {}).get("userpassword")
-            ):
-                result["no_password"].append(dn)
             if current is None:
                 add = {
                     k: [v.encode() for v in vs]

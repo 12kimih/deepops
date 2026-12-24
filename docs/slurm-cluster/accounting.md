@@ -170,7 +170,7 @@ accounts:
 ```
 
 ```bash
-uv run scripts/deepops/people.py qos LOGIN --grant urgent --account admin
+uv run scripts/deepops/people.py qos LOGIN --grant urgent --account admin --apply
 ```
 
 On the account itself, every member of it holds the QoS, an administrator or not. The user

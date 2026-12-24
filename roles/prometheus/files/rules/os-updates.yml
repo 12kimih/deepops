@@ -362,12 +362,12 @@ groups:
             {{ $value }} host(s) run {{ $labels.playbook }}{{ $labels.role }} as deployed from older code or config
           description: >-
             {{ if $labels.playbook -}}
-            `ansible-playbook -K {{ $labels.playbook }} -l
+            `uv run scripts/deepops/deploy.py --only {{ reReplaceAll ".*/(.*)[.]yml" "$1" $labels.playbook }} -l
             {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
             deploys what the checkouts now hold
             {{- else }}The playbook that applies the role deploys it{{ end }}
             (scripts/deepops/component_expected.py changes --from REV says what moved).
-            `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
+            Without --only and -l it runs every playbook that is behind.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="older", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       # What a node boots with is its image's, not what the last deploy gave the running
@@ -430,11 +430,11 @@ groups:
             by hand, or the host exports no component record at all
             (deepops:component_record_unreported:info; roles/os_updates exports it).
             {{ if $labels.playbook -}}
-            `ansible-playbook -K {{ $labels.playbook }} -l
+            `uv run scripts/deepops/deploy.py --only {{ reReplaceAll ".*/(.*)[.]yml" "$1" $labels.playbook }} -l
             {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
             deploys it.
             {{- else }}The playbook that applies the role deploys it.{{ end }}
-            `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
+            Without --only and -l it runs every playbook that is behind.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="never", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       # Compared within one OS release and kernel flavour (the release's last word:

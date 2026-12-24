@@ -76,5 +76,8 @@ cluster_tools_lib_publish_refused: false
 # Switch the live package to this checkout's. The package's own playbook sets it
 # (playbooks/slurm-cluster/cluster-tools.yml); a site deploy needs no setting.
 cluster_tools_lib_move: false
+# Roles of later plays whose needs of the package are looked at now: a playbook of several
+# plays (playbooks/roster.yml) refuses an older package before its first one writes.
+cluster_tools_lib_ahead: []
 # cluster_tools.site.PATH reads the same file; tests/cluster-tools-lib keeps them equal.
 cluster_tools_lib_info_file: "{{ cluster_tools_lib_config_dir }}/cluster.json"

@@ -129,8 +129,10 @@
       ansible.builtin.shell:
         cmd: |
           set -eu
-          new=$(directory-password bob | sed -n 's/.*shown only here: //p')
+          new=$(directory-password --first bob | sed -n 's/.*shown only here: //p')
           [ "${#new}" -eq 16 ]
+          ldapwhoami -x -ZZ -H "ldap://{{ inventory_hostname }}" -D "uid=bob,ou=people,dc=example,dc=internal" -w "$new"
+          directory-password --first bob | grep -q 'has a password already'
           ldapwhoami -x -ZZ -H "ldap://{{ inventory_hostname }}" -D "uid=bob,ou=people,dc=example,dc=internal" -w "$new"
           ! directory-password nobody-here
           ! directory-password 'bob,ou=x'

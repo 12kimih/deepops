@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
+import repo_files  # noqa: E402
 from repo_files import DEPLOYS  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 import controller_platform  # noqa: E402
@@ -218,9 +219,27 @@ class PeopleTag(unittest.TestCase):
             with self.subTest(deploy=deploy):
                 self.assertEqual(sorted(set(order) - set(listed)), [], "import it in playbooks/roster.yml")
                 self.assertEqual([i for i in listed if i in order], order, "in the deploy's order")
-        imports = [p["import_playbook"] for p in yaml.safe_load((ROOT / "playbooks/roster.yml").read_text())]
+        plays = yaml.safe_load((ROOT / "playbooks/roster.yml").read_text())
+        imports = [p["import_playbook"] for p in plays if "import_playbook" in p]
         self.assertEqual(len(imports), len(set(imports)), "each once")
         self.assertEqual([i for i in imports if not reached(i, "authentication" in i)], [], "reads no roster")
+
+    def test_an_older_package_is_refused_before_the_roster_writes(self):
+        """2026-12-24: the refusal came at the fourth play or so, and left half an account."""
+        text = lambda rel: (ROOT / rel).read_text() if (ROOT / rel).is_file() else None  # noqa: E731
+        first = yaml.safe_load(text("playbooks/roster.yml"))[0]
+        self.assertIn("people", first["tags"])
+        [entry] = first["roles"]
+        self.assertEqual(entry["role"], "cluster_tools_lib")
+        roles = set()
+        for rel in repo_files.imports(text, "playbooks/roster.yml"):
+            for play in yaml.safe_load(text(rel) or "") or []:
+                roles |= {e if isinstance(e, str) else e.get("role") for e in play.get("roles") or []}
+        used = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/deepops/tool_modules.py"), "roles", *sorted(roles - {"cluster_tools_lib"})],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        self.assertEqual(entry["cluster_tools_lib_ahead"], sorted(json.loads(used.stdout)["roles"]))
 
     def test_the_holders_of_a_role_are_no_roster_run(self):
         self.assertTrue({"sshd", "ssh_rate", "break_glass"} <= {r for r in consumers() if holders_only(r)})

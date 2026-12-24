@@ -30,6 +30,24 @@
 #   -e maintenance_serial=2        compute nodes per batch (default 1)
 #   -e slurm_upgrade_drain=true    drain each node first and wait for its jobs
 #   -e maintenance_drain_timeout=N seconds to wait for them (default 86400)
+# A site that holds Slurm back (deepops_deploy_holds) has said when not: nothing starts,
+# whoever runs this. Taking the hold out of the config is how it is let go.
+- hosts: slurm-cluster
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: deploy_defaults
+  tasks:
+    - name: Refuse an upgrade the site holds back
+      ansible.builtin.assert:
+        that: "'slurm' not in deepops_deploy_holds"
+        fail_msg: >-
+          The site holds Slurm back: {{ deepops_deploy_holds.slurm | default('') }}. Nothing was
+          changed. Take slurm out of deepops_deploy_holds in the config when its time has come.
+        quiet: true
+      run_once: true
+      tags: [always]
+
 - name: Create the missing site secrets
   import_playbook: site-secrets.yml
 

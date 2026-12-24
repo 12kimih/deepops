@@ -1,0 +1,22 @@
+---
+# Which Slurm associations of SLURM_MEMBERS_ASKED (logins) the accounting lacks, of those
+# the roster gives them (slurm_accounting_users): slurm_members_missing, in words
+# (playbooks/utilities/people-check.yml). On a cluster's primary controller.
+- name: Read their Slurm associations
+  ansible.builtin.command:
+    argv: [sacctmgr, -nP, show, association, "format=user,account",
+           "where", "cluster={{ slurm_cluster_name }}", "user={{ slurm_members_asked | join(',') }}"]
+  register: slurm_members_found
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Note the ones that are missing
+  ansible.builtin.set_fact:
+    slurm_members_missing: >-
+      {{ _wanted | difference(slurm_members_found.stdout_lines | map('split', '|') | map('join', ' ') | list)
+         | map('regex_replace', '^(\S+) (\S+)$', '\1 is not in the Slurm account \2') | list }}
+  vars:
+    _wanted: >-
+      {% set out = [] %}{% for login in slurm_members_asked %}{%
+         for account in (slurm_accounting_users[login] | default({})).accounts | default({}) %}{%
+         set _ = out.append(login ~ ' ' ~ account) %}{% endfor %}{% endfor %}{{ out }}

@@ -59,6 +59,10 @@
   when: ldap_server_mirrors | bool
   tags: [people]
 
+- name: Say who still has no password
+  ansible.builtin.import_tasks: passwords.yml
+  when: ldap_server_suffix.rc == 0
+
 - name: Watch that the servers hold the same
   ansible.builtin.import_tasks: replication_watch.yml
   when: ldap_server_replicated | bool

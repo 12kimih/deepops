@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -135,7 +136,25 @@ class Checkouts(unittest.TestCase):
         self.addCleanup(self.close, fds)
         self.addCleanup(setattr, sync, "fetch", sync.fetch)
         sync.fetch = lambda repo: None  # main fetches first: not from the real origin
-        self.assertEqual(sync.main(["sync.py", "--dry-run"]), 1)
+        self.assertEqual(sync.main(["sync.py", "--dry-run"]), sync.BUSY)
+
+    def test_config_only_leaves_deepops_where_it_is(self):
+        """An account brings no newer deepops onto the hosts with it (people.py --apply)."""
+        moved, asked = [], []
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            subprocess.run(["git", "init", "-q", "-b", "main", str(config)], check=True)
+            commit(config, "one")
+            with mock.patch.object(sync, "ROOT", Path(tmp)), \
+                    mock.patch.object(sync, "git", lambda repo, *a, **k: mock.Mock(stdout="here\n")), \
+                    mock.patch.object(sync, "fetch", lambda repo: ""), \
+                    mock.patch.object(sync, "forward", lambda repo, dry: moved.append(repo) or ("said", "a", "b")), \
+                    mock.patch.object(sync, "expected_report", lambda config, revs, dry: asked.append(revs) or []), \
+                    mock.patch.object(sync.deploy_lock, "hold_checkouts", lambda holder, repos: ([], [])), \
+                    mock.patch.object(sync.deploy_lock, "share_held", lambda held: None):  # fmt: skip
+                self.assertEqual(sync.main(["sync.py", "--config-only"]), 0)
+            self.assertEqual(moved, [config])
+            self.assertEqual(asked, [{Path(tmp): ("here", "here"), config: ("a", "b")}])
 
 
 class Forward(unittest.TestCase):

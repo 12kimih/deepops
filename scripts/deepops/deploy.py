@@ -42,6 +42,7 @@ Usage (from the deepops directory, as yourself):
 
 import base64
 import datetime
+import difflib
 import functools
 import getpass
 import json
@@ -60,6 +61,7 @@ import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
+import sync  # noqa: E402
 import yaml_load  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -541,11 +543,65 @@ def names(text):
     return tuple(n for n in re.split(r"[,\s]+", text or "") if n)
 
 
-def become_password(prompt, stdin=None):
+class Unknown(ValueError):
+    """A name of --only, --skip or --limit that names nothing here."""
+
+
+def known(asked, there, what):
+    """ASKED, each one of THERE; Unknown names the ones that are not, with what comes near:
+    a misspelt --only read as "nothing is behind", and a misspelt --skip skipped nothing."""
+    wrong = [n for n in asked if n not in there]
+    if not wrong:
+        return asked
+    said = []
+    for n in wrong:
+        near = difflib.get_close_matches(n, sorted(there), n=3)
+        said.append(f"{n}{' (' + ', '.join(near) + '?)' if near else ''}")
+    raise Unknown(f"no such {what}: {'; '.join(said)}")
+
+
+def playbook_names(text, root=ROOT):
+    """The playbooks TEXT names, by name (nhc), file or path: their names."""
+    entries = [*component_playbooks.playbooks(root).values(),
+               *(e.get("playbook") or "" for e in component_playbooks.managed(root).values())]  # fmt: skip
+    there = {Path(p).stem for e in entries for p in component_playbooks.candidates(e) if p}
+    return known(tuple(Path(n).stem for n in names(text)), there, "playbook")
+
+
+def limited(text, config_dir=CONFIG):
+    """The hosts TEXT names, a group of the inventory as its hosts."""
+    asked = names(text)
+    if not asked:
+        return ()
+    config = settings.Config(settings.site_tree(config_dir))
+    known(asked, set(config.hosts) | set(config.group_hosts), "host or group")
+    return tuple(dict.fromkeys(h for n in asked for h in config.group_hosts.get(n, [n])))
+
+
+def unsynced(config_dir=CONFIG, root=ROOT):
+    """What this clone lacks of its origins, or holds of its own, in sync.py's words: a
+    deploy brings what is here, and would call a change pushed and not synced nothing."""
+    said = []
+    for repo in (root, config_dir):
+        if not (repo / ".git").exists():
+            continue
+        if why := sync.fetch(repo):
+            said.append(f"{repo.name}: its origin could not be asked ({why.splitlines()[-1]})")
+            continue
+        words, _, _ = sync.forward(repo, True)
+        if "up to date" not in words and "detached HEAD" not in words:
+            said.append(words)
+    return said
+
+
+def become_password(prompt, stdin=None, call=subprocess.run):
     """The sudo password: asked on the terminal, else the first line of standard input
-    (none: empty), since getpass on no terminal reads stdin and fails at its end."""
+    (none: empty), since getpass on no terminal reads stdin and fails at its end. Not asked
+    where sudo wants none of this operator (-k: whatever it remembers of an earlier one)."""
     stdin = stdin or sys.stdin
     if stdin.isatty():
+        if call(["sudo", "-k", "-n", "true"], capture_output=True).returncode == 0:
+            return ""
         return getpass.getpass(prompt)
     return stdin.readline().removesuffix("\n")
 
@@ -567,6 +623,12 @@ def main(argv):
         parser.error(
             "--images builds every node image that is behind, by itself: no -l, --only, --skip or --check"
         )
+    try:
+        only, skip, limit = playbook_names(args.only), playbook_names(args.skip), limited(args.limit)
+    except Unknown as why:
+        parser.error(str(why))
+    for line in unsynced():
+        print(f"not deployed by this: {line} (uv run scripts/deepops/sync.py)")
     behind, held, unreported, samples = monitoring()
     images = images_behind(samples)
     for image, components in images.items():
@@ -581,7 +643,7 @@ def main(argv):
         print("node images are built apart, a node boots the new one at its next reboot: deploy.py --images")
     ranks = order(behind=[s.get("playbook") for s in behind], records_first=bool(unreported))
     first = component_playbooks.movers()[:1]
-    runs, rest = plan(behind, ranks, names(args.limit), names(args.only), names(args.skip), first)
+    runs, rest = plan(behind, ranks, limit, only, skip, first)
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")
     if rest:
@@ -600,6 +662,12 @@ def main(argv):
     )
     for playbook, why in failed:
         print(f"  {why}: {playbook}")
+    if failed:
+        print(
+            "why, task by task: uv run ara playbook list, then ara result list --playbook ID --status failed"
+        )
+        again = ",".join(Path(playbook).stem for playbook, _ in failed)
+        print(f"then only these again: uv run scripts/deepops/deploy.py --only {again}")
     return 1 if failed else 0
 
 

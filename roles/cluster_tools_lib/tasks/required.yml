@@ -21,9 +21,8 @@
     fail_msg: >-
       {{ inventory_hostname }} runs another cluster_tools package than this checkout's:
       {{ _other | join(', ') }} differ, which this playbook's programs use.
-      Run playbooks/slurm-cluster/cluster-tools.yml -l {{ inventory_hostname }}{{
-      '' if inventory_hostname in groups['slurm-cluster'] | default([]) else ' -e hostlist=' ~ inventory_hostname }}
-      first, then this playbook again; `uv run scripts/deepops/deploy.py` runs both, in order.
+      Deploy with `uv run scripts/deepops/deploy.py` (--only NAME for one playbook), which
+      brings the package first; for a person's account, `people.py apply LOGIN` does.
     quiet: true
   when: not ansible_check_mode
   vars: &other

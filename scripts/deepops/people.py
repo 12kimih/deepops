@@ -4,15 +4,21 @@
 The roster (people.yml beside the inventory) is the one record of who has an account
 and what they hold; the deploy applies it. Each routine account task is one command
 here: it changes the roster, keeping its comments and order, writes nothing unless the
-result passes check, changes nothing when the person already is as asked, and prints
-the command that applies it. Nothing here deploys.
+result passes check, and changes nothing when the person already is as asked.
+
+With --apply that one command does all of it, from the clone deploys run from: the change
+is committed and pushed, the clone's config moved to it, what it puts behind deployed, the
+person checked on every host, and a new person's first password made and shown once
+(scripts/deepops/roster_apply.py). apply LOGIN finishes one that stopped half way. Without
+--apply only the file changes, and the commands that apply it are printed.
 
 Usage (from the deepops directory; every command takes --file ROSTER, by default
 config/people.yml, or people.yml in DEEPOPS_CONFIG_DIR):
   uv run scripts/deepops/people.py check [FILE ...]      # config.example and config rosters
   uv run scripts/deepops/people.py show LOGIN
   uv run scripts/deepops/people.py list [--role R] [--account A] [--qos Q] [--status S]
-  uv run scripts/deepops/people.py add LOGIN [--account TEAM] [--name NAME] [--slack ID]
+  uv run scripts/deepops/people.py add LOGIN [--account TEAM] [--name NAME] [--slack ID] --apply
+  uv run scripts/deepops/people.py apply LOGIN
   uv run scripts/deepops/people.py leave LOGIN [--on YYYY-MM-DD | --cancel]
   uv run scripts/deepops/people.py purge LOGIN
   uv run scripts/deepops/people.py account LOGIN [--add A] [--remove A] [--default A]
@@ -70,6 +76,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import roster_apply  # noqa: E402
 import settings  # noqa: E402
 import yaml_load  # noqa: E402
 
@@ -217,7 +224,6 @@ def edited(path, result, done):
         print(f"no change: {done}")
         return 0
     print(done)
-    say_apply()
     return 0
 
 
@@ -259,11 +265,10 @@ def cmd_add(args):
     if done is None:
         return 1
     what = f"account {args.account}" if args.account else "the members' accounts"
-    status = edited(path, done, f"added {args.login} (uid {done.uid}, {what})")
-    if site_settings(path.parent, "directory_service") == "ldap":
-        print("Then their first password, shown once, on the directory's server:")
-        print(f"  sudo directory-password {args.login}")
-    return status
+    if not args.apply and (command := password_command(path.parent)):
+        args.then += ["Then their first password, shown once, on the directory's server:",
+                      f"  sudo {Path(command).name} {args.login}"]  # fmt: skip
+    return edited(path, done, f"added {args.login} (uid {done.uid}, {what})")
 
 
 def cmd_leave(args):
@@ -290,10 +295,10 @@ def cmd_purge(args):
         due = people.people_purge_due(
             roster(path)["people"], setting_days(path.parent, "people_leave_keep_days")
         )
-        print("Then their files and traces on each host (the preview lists what goes; the run")
-        print("needs every login due named):")
-        print(f"  {PURGE} --check")
-        print(f"  {PURGE} -e people_purge_confirm={','.join(sorted(due))}")
+        args.then += ["Then their files and traces on each host (the preview lists what goes; the run",
+                      "needs every login due named):",
+                      f"  {PURGE} --check",
+                      f"  {PURGE} -e people_purge_confirm={','.join(sorted(due))}"]  # fmt: skip
     return status
 
 
@@ -415,6 +420,54 @@ def describe(v):
     return lines
 
 
+def password_command(config):
+    """The program that gives a person of deepops' own directory a password, on its server;
+    None on a cluster without one."""
+    if site_settings(config, "directory_service") != "ldap":
+        return None
+    return yaml_load.load((ROOT / "roles/ldap_server/vars/main.yml").read_text())[
+        "ldap_server_password_command"
+    ]
+
+
+def may_log_in(config, login):
+    entry = (roster(config / roster_apply.ROSTER).get("people") or {}).get(login)
+    return entry is not None and login in people.people_active({login: entry})
+
+
+def cmd_apply(args):
+    config = args.file.parent
+    if args.login not in (roster(args.file).get("people") or {}):
+        # Pushed and not here yet: the config moves first, and the check names a login nobody has.
+        print(f"{args.login} is not in {args.file} yet: taking the config's newest", file=sys.stderr)
+    return finish(args, config, None)
+
+
+def finish(args, config, commit):
+    status = roster_apply.finish(config, args.login, commit, lambda: may_log_in(config, args.login),
+                                 password_command(config))  # fmt: skip
+    if status == 0:
+        for line in args.then:
+            print(line)
+    return status
+
+
+def applied(args):
+    """The edit ARGS name, made on the origin's roster and carried all the way."""
+    config = args.file.parent
+
+    def change(path):
+        args.then = []
+        return args.func(argparse.Namespace(**{**vars(args), "file": path, "then": args.then}))
+
+    try:
+        status, commit = roster_apply.publish(config, change, args.message(args))
+    except roster_apply.Stopped as why:
+        print(f"stopped: {why}", file=sys.stderr)
+        return 1
+    return status or finish(args, config, commit)
+
+
 def cmd_show(args):
     try:
         v = view(args.file, args.login)
@@ -495,6 +548,13 @@ def build_parser():
             p.add_argument("login")
         return p
 
+    def edits(p, message):
+        """P changes the roster: its --apply commits it as MESSAGE(args)."""
+        p.add_argument("--apply", action="store_true",
+                       help="commit, push, deploy and check it, all in this one command")  # fmt: skip
+        p.set_defaults(message=lambda args: f"feat(people): {message(args)}")
+        return p
+
     p = sub.add_parser("check", help="check rosters (default: config.example's and config's)",
                        description="Check each roster with the deploy's rules; exit 1 on any problem.")  # fmt: skip
     p.add_argument("files", nargs="*", type=Path)
@@ -507,7 +567,7 @@ def build_parser():
     p.add_argument("--qos", help="who holds this QoS in any account")
     p.add_argument("--status", choices=["active", "leaving", "ended", "stopped", "left", "purged"])
 
-    p = command("add", "add a person with the next free UID", cmd_add)
+    p = edits(command("add", "add a person with the next free UID", cmd_add), lambda a: f"add {a.login}")
     p.add_argument(
         "--account", help="their Slurm account; needed unless member_accounts give every member theirs"
     )
@@ -516,27 +576,30 @@ def build_parser():
     p.add_argument("--set", action="append", default=[], type=key_value, metavar="KEY=VALUE",
                    help="a key of the roster's attributes (--set lab=a); needed where it declares the values")  # fmt: skip
 
-    p = command("leave", "set a last day (--on), take it back (--cancel), or leave now", cmd_leave)
+    p = edits(command("leave", "set a last day (--on), take it back (--cancel), or leave now", cmd_leave),
+              lambda a: f"keep {a.login}" if a.cancel else f"{a.login} leaves{' on ' + a.on if a.on else ''}")  # fmt: skip
     how = p.add_mutually_exclusive_group()
     how.add_argument(
         "--on", type=day, metavar="YYYY-MM-DD", help="their last day; login lasts the grace period more"
     )
     how.add_argument("--cancel", action="store_true", help="take their last day back")
 
-    command(
-        "purge", "leave nothing of someone whose login has stopped (the entry keeps their numbers)", cmd_purge
-    )
+    edits(command("purge", "leave nothing of someone whose login has stopped (the entry keeps their numbers)",
+                  cmd_purge), lambda a: f"purge {a.login}")  # fmt: skip
 
-    p = command("account", "change a member's Slurm accounts", cmd_account)
+    p = edits(command("account", "change a member's Slurm accounts", cmd_account),
+              lambda a: f"change {a.login}'s accounts")  # fmt: skip
     p.add_argument("--add", action="append", default=[], metavar="ACCOUNT")
     p.add_argument("--remove", action="append", default=[], metavar="ACCOUNT")
     p.add_argument("--default", metavar="ACCOUNT", help="their default account (needed with several)")
 
-    p = command("role", "grant or revoke a role (admin, docker, deployer, break_glass, ...)", cmd_role)
+    p = edits(command("role", "grant or revoke a role (admin, docker, deployer, break_glass, ...)", cmd_role),
+              lambda a: f"change {a.login}'s roles")  # fmt: skip
     p.add_argument("--grant", action="append", default=[], metavar="ROLE")
     p.add_argument("--revoke", action="append", default=[], metavar="ROLE")
 
-    p = command("qos", "grant or revoke a QoS beyond the account's, such as a PI's priority QoS", cmd_qos)
+    p = edits(command("qos", "grant or revoke a QoS beyond the account's, such as a PI's priority QoS", cmd_qos),
+              lambda a: f"change {a.login}'s QoS")  # fmt: skip
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--grant", metavar="QOS")
     which.add_argument("--revoke", metavar="QOS")
@@ -554,15 +617,19 @@ def build_parser():
             q.add_argument("login")
         return q
 
-    q = quota("grant", "let a person hold more on a filesystem for a while", cmd_quota_grant)
+    q = edits(quota("grant", "let a person hold more on a filesystem for a while", cmd_quota_grant),
+              lambda a: f"grant {a.login} a quota exception")  # fmt: skip
     q.add_argument("--path", required=True, help="the filesystem, as disk_quota names it (/home)")
     q.add_argument("--factor", required=True, type=float, help="times their limit there (1.5)")
     q.add_argument("--days", type=int, help="from today")
     q.add_argument("--until", type=day, metavar="YYYY-MM-DD", help="the last day")
     q.add_argument("--reason", required=True)
-    q = quota("revoke", "take an exception away (every one of theirs without --path)", cmd_quota_revoke)
+    q = edits(quota("revoke", "take an exception away (every one of theirs without --path)", cmd_quota_revoke),
+              lambda a: f"end {a.login}'s quota exception")  # fmt: skip
     q.add_argument("--path")
     quota("list", "every exception, the soonest to end first", cmd_quota_list, login=False)
+
+    command("apply", "finish an --apply that stopped: deploy and check what is pushed", cmd_apply)
 
     d = people_defaults()
     p = sub.add_parser("import", help="draft a roster from a host's getent passwd and group",
@@ -579,8 +646,22 @@ def build_parser():
 
 
 def main(argv):
-    args = build_parser().parse_args(argv)
-    return args.func(args)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    args.then = []  # what an edit leaves to do, said after how it is applied
+    if not hasattr(args, "message"):
+        return args.func(args)
+    if args.apply:
+        if args.file.name != roster_apply.ROSTER or not (args.file.parent / ".git").exists():
+            parser.error(f"--apply commits to the site config's own repository, and {args.file} is in none")
+        return applied(args)
+    before = args.file.read_text()
+    status = args.func(args)
+    if status == 0 and args.file.read_text() != before:
+        say_apply()
+        for line in args.then:
+            print(line)
+    return status
 
 
 if __name__ == "__main__":

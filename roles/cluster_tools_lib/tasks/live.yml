@@ -38,7 +38,7 @@
       check_mode: false  # read-only
       register: cluster_tools_lib_used
       vars:
-        _roles: "{{ (ansible_play_role_names + (ansible_parent_role_names | default([]))) | unique }}"
+        _roles: "{{ (ansible_play_role_names + (ansible_parent_role_names | default([])) + cluster_tools_lib_ahead) | unique }}"
 
     # A role whose component goes or is kept off here installs no program.
     - name: Require it in the live package

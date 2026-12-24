@@ -95,8 +95,9 @@
       build)' if slurm_source_build | bool else '' }}{{ (" (" ~ slurm_foreign_packages | join(", ")
       ~ ", another build than this role's)") if slurm_foreign_packages | length > 0 else "" }}, not the
       {{ _slurm_pkg.main }} {{ slurm_version }} packages. Changing it needs the daemons upgraded in
-      order with a backup first: playbooks/slurm-cluster/slurm-upgrade.yml
-      (docs/slurm-cluster/slurm-upgrade.md).
+      order with a backup first: {{ ('the site holds it back (' ~ deepops_deploy_holds.slurm ~ ')')
+      if 'slurm' in deepops_deploy_holds | default({}) else 'playbooks/slurm-cluster/slurm-upgrade.yml
+      (docs/slurm-cluster/slurm-upgrade.md)' }}.
     quiet: true
 
 # Every file the role writes is Slurm's newest release's (slurm_conf_predates); an older

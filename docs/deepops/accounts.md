@@ -37,27 +37,50 @@ Settings (AUTH in `config.example/group_vars/all.yml`):
 
 ## Everyday account tasks
 
-Each routine change is one command of `scripts/deepops/people.py`, which edits the roster
-(`config/people.yml`, or `--file`) and nothing else. Each edit keeps the file's comments
-and order, writes nothing unless the result passes `people.py check` (the deploy's own
-rules), changes nothing when the person already is as asked, and prints the commands
-that apply it: `deploy.py --list`, what the edit puts behind, then `deploy.py`. It never
-deploys. Review the change, commit it to the site's config, then run what it printed.
+Each routine change is one command of `scripts/deepops/people.py` with `--apply`, run in the
+clone deploys run from:
 
-| Task | Command | Applied by |
+```bash
+uv run scripts/deepops/people.py add <login> --set lab=<lab> --name "<name>" --apply
+```
+
+It does the whole task ([roster_apply.py](../../scripts/deepops/roster_apply.py)):
+
+1. edits the roster on the newest state of the config's origin, commits and pushes it
+   (the clone itself is never edited, and an edit someone else pushed meanwhile is kept);
+2. moves the clone's config to it (`sync.py --config-only`: an account brings no newer
+   deepops onto the hosts), waiting for a deploy that is under way;
+3. deploys what the edit puts behind (`deploy.py --only roster`, and for a role each
+   component that reads it), the packages it needs first;
+4. asks every host for the account, its directories and its Slurm associations
+   (`playbooks/utilities/people-check.yml`);
+5. makes a new person's first password and shows it once (`directory-password --first`).
+
+A step that fails stops it, says why and leaves what was done. `people.py apply <login>`
+finishes it: every step may run again, and a password someone has is never replaced.
+
+Without `--apply` the command edits the roster file alone (`config/people.yml`, or
+`--file`) and prints the commands that apply it: for a change to review first, or one
+committed with others. Each edit keeps the file's comments and order, writes nothing
+unless the result passes `people.py check` (the deploy's own rules), and changes nothing
+when the person already is as asked.
+
+| Task | Command (with `--apply`) | Then |
 |---|---|---|
 | What a person holds | `people.py show <login>` | |
 | Everyone, or who holds something | `people.py list [--role R] [--account A] [--qos Q] [--status S]` | |
-| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID]` | `deploy.py`, then `directory-password <login>` |
-| A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | `deploy.py` |
-| Leaving now | `people.py leave <login>` | `deploy.py` |
-| Nothing left of them | `people.py purge <login>` | `deploy.py`, then `people-purge.yml` |
-| Slurm accounts | `people.py account <login> --add A --remove B --default C` | `deploy.py` |
-| A role (`admin`, `docker`, `deployer`, `break_glass`, ...) | `people.py role <login> --grant R` or `--revoke R` | `deploy.py` |
-| A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | `deploy.py` |
-| A temporary disk quota exception | `people.py quota-exception grant <login> --path /home --factor 1.5 --days 30 --reason TEXT`; `revoke`, `list` | `deploy.py` |
+| A new person | `people.py add <login> [--set lab=L] [--account A] [--name N] [--slack ID]` | hand over the password it shows |
+| A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | |
+| Leaving now | `people.py leave <login>` | |
+| Nothing left of them | `people.py purge <login>` | `people-purge.yml`, as it prints |
+| Slurm accounts | `people.py account <login> --add A --remove B --default C` | |
+| A role (`admin`, `docker`, `deployer`, `break_glass`, ...) | `people.py role <login> --grant R` or `--revoke R` | |
+| A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | |
+| A temporary disk quota exception | `people.py quota-exception grant <login> --path /home --factor 1.5 --days 30 --reason TEXT`; `revoke`, `list` | |
+| Finish one that stopped | `people.py apply <login>` (no `--apply`) | |
+| Check anyone, or everyone | `ansible-playbook -K playbooks/utilities/people-check.yml [-e people_check_logins=<login>]` | |
 
-`deploy.py` is `uv run scripts/deepops/deploy.py`: it runs each playbook a host is behind
+By hand, `uv run scripts/deepops/deploy.py` runs each playbook a host is behind
 on, and records it. Who is in the roster is one component, `roster`, whose playbook
 `playbooks/roster.yml` runs under the people tag the per-person tasks of every role that
 reads the roster, minutes where the whole playbooks took most of an hour. Who holds a role
@@ -668,15 +691,14 @@ someone taken off it is removed from Grafana at the next deploy.
   change is in the directory then. Every node it ran on forgets its cached answers at once. Other nodes
   follow within `sssd_client_cache_timeout` (ten minutes), or at once after
   `sss_cache -E`.
-- **A new person has no password until an administrator gives them one**, the one step a
-  deploy cannot do for you. The deploy names who still has none. On the directory's server:
+- **A new person's first password** is made at the end of `people.py add --apply`, shown
+  once, for the administrator to hand over; they change it with `passwd` on any node. Each
+  deploy names who may log in and still has none, asked of the directory itself. For someone
+  who lost theirs, on the directory's server:
 
   ```sh
   sudo directory-password <login>
   ```
-
-  It sets a random one and shows it once; they change it with `passwd` on any node. The
-  same command helps someone who lost theirs.
 - **Check a node:** `sssctl domain-status cluster` and `sssctl user-checks <login>`.
 - **Restore** into an empty server (with [more than one](#more-than-one-server), only when
   all are lost: one alone fills itself at the next deploy):

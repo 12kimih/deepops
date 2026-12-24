@@ -1534,7 +1534,7 @@ Why: Every host at the same version can still be behind the repository: a pin bu
 
 {value} host(s) run {playbook}{role} as deployed from older code or config (severity `warning`, class `backlog`, after `1d`)
 
-`ansible-playbook -K {playbook} -l {host}` deploys what the checkouts now hold The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved). `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
+`uv run scripts/deepops/deploy.py --only -l {host}` deploys what the checkouts now hold The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved). Without --only and -l it runs every playbook that is behind.
 
 Evidence: Components.
 
@@ -1552,7 +1552,7 @@ Evidence: Components, Nodes that boot it.
 
 {value} host(s) should have what {playbook}{role} deploys but no whole deploy of it is recorded there (severity `warning`, class `backlog`, after `1d`)
 
-What runs there, if anything, is from before the component records or put there by hand, or the host exports no component record at all (deepops:component_record_unreported:info; roles/os_updates exports it). `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies the role deploys it. `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
+What runs there, if anything, is from before the component records or put there by hand, or the host exports no component record at all (deepops:component_record_unreported:info; roles/os_updates exports it). `uv run scripts/deepops/deploy.py --only -l {host}` deploys it. The playbook that applies the role deploys it. Without --only and -l it runs every playbook that is behind.
 
 Evidence: Components.
 

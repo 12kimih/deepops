@@ -72,16 +72,13 @@ class Tree(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "eve: hosts names srv5"):
             directory.directory_entries(roster, SUFFIX, hosts=["srv1"])
 
-    def test_a_mirrored_password_is_left_to_the_mirror(self):
-        """cluster_tools.shadow_mirror alone writes it: the tree neither sets nor clears it, and
-        no deploy asks an administrator to give one the source's passwd gives."""
-        for mirrored in (False, True):
-            alice = entry(build(mirrored=mirrored), f"uid=alice,ou=people,{SUFFIX}")
-            self.assertNotIn("userPassword", alice["attributes"])
-            self.assertIs(alice["password_due"], not mirrored)
+    def test_a_password_is_never_the_trees(self):
+        """Its owner's passwd or the account source's mirror writes it: the tree neither sets
+        nor clears it."""
+        self.assertNotIn("userPassword", entry(build(), f"uid=alice,ou=people,{SUFFIX}")["attributes"])
 
     def test_an_account_whose_password_is_the_hosts_has_none_here(self):
-        got = build(mirrored=True, host_password=["alice"])
+        got = build(host_password=["alice"])
         self.assertEqual(entry(got, f"uid=alice,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
         self.assertEqual(
             directory.directory_mirrored(PEOPLE, ["alice"]), ["bob"], "nor does the mirror give one"

@@ -171,7 +171,7 @@ class Package(unittest.TestCase):
                 before = self.publish_old(**changed)
                 self.assertEqual(self.deploy(), (False, False), self.said)
                 self.assertIn(f"{next(iter(changed))}.py differ", self.said)
-                self.assertIn("Run playbooks/slurm-cluster/cluster-tools.yml -l localhost", self.said)
+                self.assertIn("Deploy with `uv run scripts/deepops/deploy.py`", self.said)
                 self.assertEqual(self.snapshot(), before)
                 # A preview shows the change it was run for, and what the deploy will refuse.
                 self.assertTrue(self.deploy("--check")[0], self.said)

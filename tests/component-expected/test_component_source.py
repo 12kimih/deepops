@@ -412,6 +412,7 @@ class Digest(unittest.TestCase):
             )
             files[f"playbooks/{role}.yml"] = f"- hosts: all\n  roles:\n    - {role}\n"
         files["roles/roster/defaults/main.yml"] = "people: {}\npeople_attributes: {}\n"
+        files["roles/accounts/defaults/main.yml"] = 'slurm_accounting_file: ""\n'
         for rel, text in files.items():
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / rel).write_text(text)
@@ -419,14 +420,21 @@ class Digest(unittest.TestCase):
         (self.config / "group_vars/all.yml").write_text(
             "people_roster: \"{{ lookup('file', inventory_dir ~ '/people.yml') | from_yaml }}\"\n"
             'people: "{{ people_roster.people }}"\npeople_attributes: "{{ people_roster.attributes }}"\n'
+            'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n'
         )
+        (self.config / "files/accounting.yml").write_text("qos: {low: {}}\n")
         (self.config / "people.yml").write_text("attributes: {}\npeople:\n  kim: {roles: [admin]}\n")
         before = self.digests()
         self.edit("people.yml", "  kim:", "  lee: {uid: 2}\n  kim:", root=self.config)
         joined = self.digests()
         self.assertEqual({c for _, c in self.moved(before, joined)}, {"roster"})
         self.edit("people.yml", "lee: {uid: 2}", "lee: {uid: 2, roles: [admin]}", root=self.config)
-        self.assertEqual({c for _, c in self.moved(joined, self.digests())}, {"roster", "holder"})
+        granted = self.digests()
+        self.assertEqual({c for _, c in self.moved(joined, granted)}, {"roster", "holder"})
+        # The roster's run converges the accounts and QoS too: with Slurm held back, an edit
+        # of their file alone was applied by nothing (2026-12-24).
+        self.edit("files/accounting.yml", "low: {}", "low: {priority: 1}", root=self.config)
+        self.assertEqual({c for _, c in self.moved(granted, self.digests())}, {"roster"})
 
     def test_what_reads_no_setting_never_brings_the_roster_in(self):
         """2026-12-15: a list of role names in a default ("people") and a program's prose

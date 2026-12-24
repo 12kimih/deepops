@@ -2,7 +2,7 @@
 
     {{ people | directory_entries(suffix, groups=directory_groups,
                                   netgroups=directory_netgroups, readers=ldap_reader_passwords,
-                                  mirrored=False, ends=people_login_ends,
+                                  ends=people_login_ends,
                                   policy=ldap_server_password_policy,
                                   checker=ldap_server_password_checker) }}
 
@@ -275,7 +275,6 @@ def directory_entries(
     home_root="/home",
     shell="/bin/bash",
     nologin="/usr/sbin/nologin",
-    mirrored=False,
     exclusive=True,
     ends=None,
     policy=None,
@@ -399,10 +398,7 @@ def directory_entries(
             # keys too; no password, and the end time, stop every bind (Grafana's).
             attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "userPassword": []}
             attrs |= {"nsAccountLock": ["true"]} if dirsrv else {"pwdEndTime": [_end_time(1)]}
-        # Whom the module names while the directory holds no password of theirs (ldap_tree).
-        # A mirrored one's comes from the account source, whose passwd gives it.
-        due = login in own_password and not mirrored
-        entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED, "password_due": due})
+        entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED})
         entries.append(
             {
                 "dn": _dn(f"cn={login}", "ou=groups", suffix),

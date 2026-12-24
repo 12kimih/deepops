@@ -11,6 +11,24 @@
 # The last play records that the hosts have the roster (roles/roster), so one changed
 # person puts this playbook behind and no other (scripts/deepops/deploy.py).
 
+# Before anything is written: a host with an older tools package refused the fourth play
+# or so, with the directory entry made and Slurm not reached (2026-12-24). Every role
+# below that uses the package (tests/people/test_people_tag.py keeps the list).
+- name: Refuse an older tools package before anything is written
+  hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  tags: [people]
+  roles:
+    - role: cluster_tools_lib
+      cluster_tools_lib_ahead: [cluster_bot, cluster_tools, container_storage_gc, disk_quota, energy_ledger, enroot,
+                                grafana, host_evidence, job_notice, job_scratch, ldap_server, maintenance_window,
+                                scratch_space, shared_space, slurm, slurm_usage_report, sssd_client, submit_holds]
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+
 - name: Give each person the shell they chose
   import_playbook: generic/software.yml
 
