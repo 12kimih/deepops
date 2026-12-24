@@ -62,6 +62,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     table,
 )
 from cluster_tools import (
+    alert_notices,
     disk_report,
     io_report,
     rules,
@@ -1309,10 +1310,13 @@ def _said_now(message, ctx):
 def restyled(message, ctx=Context()):
     """(message {"text", "blocks", "attachments", "metadata", "ts"}, [rule names]) of
     MESSAGE under RULES, CTX what the cluster stands at (context()); no names when none
-    applies. Its ts dates a header that names no year (the week's)."""
+    applies. Its ts dates a header that names no year (the week's). The pinned list of open
+    alerts is no earlier message: its service writes it anew whenever it changes."""
     m = {"text": message.get("text") or "", "blocks": message.get("blocks") or [],
          "attachments": message.get("attachments") or [], "metadata": message.get("metadata"),
          "ts": message.get("ts")}  # fmt: skip
+    if key_of(message) == alert_notices.OPEN_KEY:
+        return m, []
     if ctx.status:  # what the message is judged by, in the words the rules below know
         ctx = ctx._replace(parent=ctx.parent and _said_now(ctx.parent, ctx),
                            thread=tuple(_said_now(r, ctx) for r in ctx.thread))  # fmt: skip

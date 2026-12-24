@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/c
 import restyle_cases  # noqa: E402
 from cluster_bot import data_blocks, remove, restyle  # noqa: E402
 from cluster_tools import (  # noqa: E402
+    alert_notices,
     cards,
     emoji,
     maintenance_window,
@@ -793,6 +794,18 @@ class Rules(unittest.TestCase):
     def test_todays_look_is_left(self):
         part = rich.dividers(cards.part("master:/home", "`bar` 21T"))  # as posted
         self.assertEqual(restyled("x", part)[1], [])
+
+    def test_the_pinned_list_of_open_alerts_keeps_its_marks(self):
+        # 2026-12-24: each row starts with its mark and a bold name, as an earlier
+        # section's head did, whose mark a rule takes away.
+        channel = FakeChannel()
+        group = {"labels": {"alertname": "PeerDown"}, "receiver": {"name": alert_notices.RECEIVER},
+                 "alerts": [{"labels": {"alertname": "PeerDown"}, "startsAt": "2026-12-23T18:48:10.123Z"}]}  # fmt: skip
+        card = alert_notices.open_card([group])
+        slack.keep(channel, "CADMIN", alert_notices.OPEN_KEY, card, None, None, pin=True)
+        [message] = channel.messages
+        self.assertEqual(restyle.restyled(message)[1], [])
+        self.assertTrue(restyle.restyled({**message, "metadata": None})[1], "the rule it is kept from")
 
 
 class StatusTitles(unittest.TestCase):
