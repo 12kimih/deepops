@@ -1,0 +1,113 @@
+{
+ "text": "14:00, 4/12 GPUs allocated (33%), average utilization 40%, 5 pending jobs",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", 4/12 GPUs allocated (33%), average utilization 40%, 5 pending jobs"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Unavailable nodes",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Node  State    Since             Set by  Reason\nn3    drained  1970-01-07 12:00  root    maintenance"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Pending jobs",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "User  Jobs  GPUs  Longest wait  Reason\ndave     5     6           3 h  Priority (4), Resources (1)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Running GPU jobs by user",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "User        GPUs  Jobs  Idle  Util\nbob    2 (16.7%)     1     -  ████░░░░░░  40%\nalice   1 (8.3%)     1     -  ████░░░░░░  40%\ncarol   1 (8.3%)     1     -  ████░░░░░░  40%"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

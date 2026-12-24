@@ -1,0 +1,26 @@
+{
+ "text": "14:00, 0/8 GPUs allocated (0%), average utilization unknown, 0 pending jobs",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", 0/8 GPUs allocated (0%), average utilization unknown, 0 pending jobs"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1248,6 +1248,23 @@ def _dividers(m):
     return {**m, "blocks": rich.dividers(m["blocks"])}
 
 
+_FACT = re.compile(r"\*(?P<name>[^*\n]+)\*\n(?::\w+: )?(?P<value>.+)")
+
+
+def _first_line(m):
+    """A GPU usage message of a day whose first line says its card's facts
+    (usage_report.first_line, one form on every cluster since 2026-12-24): earlier ones
+    said some of them, in words of their own."""
+    head = next((b["text"]["text"] for b in m["blocks"] if b.get("type") == "header"), "")
+    day = _DAY_HEAD.fullmatch(head)
+    fields = next((b["fields"] for b in m["blocks"] if b.get("type") == "section" and b.get("fields")), [])
+    facts = [_FACT.fullmatch(f["text"]) for f in fields]
+    if not day or not facts or not all(facts) or "GPUs allocated" not in facts[0]["name"]:
+        return m
+    when = " ".join(filter(None, day.groups()))
+    return {**m, "text": usage_report.first_line(when, [(f["name"], f["value"]) for f in facts])}
+
+
 # What a later look changed, oldest first: (name, since, apply(message) -> message), a
 # message {"text", "blocks", "attachments", "metadata"} (the metadata only read).
 RULES = (
@@ -1268,6 +1285,7 @@ RULES = (
     Rule("no step line", "2026-12-04", _step_dropped),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
     Rule("the status channel in English", "2026-12-24", _in_english, contextual=True),
+    Rule("the first line from the card's facts", "2026-12-24", _first_line),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
     Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),

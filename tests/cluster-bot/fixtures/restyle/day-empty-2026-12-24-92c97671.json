@@ -1,0 +1,22 @@
+{
+ "text": "GPU usage 1970-01-08: no records",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: GPU usage  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "No records."
+    }
+   ]
+  }
+ ]
+}

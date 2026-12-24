@@ -1,0 +1,233 @@
+{
+ "text": "14:00, 4/12 GPUs allocated (33%), average utilization 10%, 5 pending jobs, 2 idle GPU jobs (bob, carol), 1 auto-cancelled (carol), n1 bob",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", 4/12 GPUs allocated (33%), average utilization 10%, 5 pending jobs, 2 idle GPU jobs (bob, carol), 1 auto-cancelled (carol), "
+      },
+      {
+       "type": "text",
+       "text": "n1",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " bob"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Idle GPU jobs",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": "\n"
+      },
+      {
+       "type": "text",
+       "text": "Rule: any allocated GPU at 5% or less for over 4 h (faulty GPUs aside)",
+       "style": {
+        "italic": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob: 1 job"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 1,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "101",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ": typea, 2 of 2 GPUs idle, n1, running for 5 h"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: 1 job"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 1,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "300",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ": typea, 1 of 1 GPUs idle, n1, running for 6 h"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Unavailable nodes",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Node  State    Since             Set by  Reason\nn3    drained  1970-01-07 12:00  root    maintenance"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Pending jobs",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "User  Jobs  GPUs  Longest wait  Reason\ndave     5     6           3 h  Priority (4), Resources (1)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Running GPU jobs by user",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "User        GPUs  Jobs  Idle  Util\nbob    2 (16.7%)     1     2  ░░░░░░░░░░   0%\nalice   1 (8.3%)     1     -  ████░░░░░░  40%\ncarol   1 (8.3%)     1     1  ░░░░░░░░░░   0%"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

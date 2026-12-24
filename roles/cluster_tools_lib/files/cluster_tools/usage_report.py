@@ -861,8 +861,8 @@ def hour_line(report, cancelled=(), hot=()):
     waiting = sum(p["jobs"] for p in report["pending"].values())
     parts = [
         f"**{dates.moment(report['now'], report['now'])}**",
-        f"{alloc}/{total} GPUs allocated ({100 * alloc / total:.0f}%), average utilization "
-        + (f"{avg:.0f}%" if avg is not None else UNKNOWN),
+        f"GPUs allocated {alloc}/{total} ({100 * alloc / total:.0f}%)",
+        "Average GPU utilization " + (f"{avg:.0f}%" if avg is not None else UNKNOWN),
         f"{cards.counted(waiting, 'pending job', 'pending jobs')}",
     ]
     if report["idle"]:
@@ -900,6 +900,17 @@ def day_sample(report, cancelled=()):
             "cancelled": [[j["user"], j["label"]] for j in cancelled]}  # fmt: skip
 
 
+# How many of a card's facts its first line says.
+FIRST_FACTS = 3
+
+
+def first_line(when, facts):
+    """What a GPU usage message says where only its first line shows (a notification, the
+    channel's list): WHEN and the first FIRST_FACTS of FACTS as its card has them, one
+    form for every report."""
+    return f"{DAY_TITLE} {when}: " + ", ".join(f"{name} {value}" for name, value, *_ in facts[:FIRST_FACTS])
+
+
 @cards.in_status
 def status_card(report, cfg):
     """The day message while its day runs, edited every hour: (text, blocks): the state
@@ -912,10 +923,6 @@ def status_card(report, cfg):
     pend_jobs = sum(p["jobs"] for p in report["pending"].values())
     pend_gpus = sum(p["gpus"] for p in report["pending"].values())
     now = dates.minute(report["now"])
-    text = (
-        f"{DAY_TITLE} {now}: {alloc}/{total} GPUs allocated ({100 * alloc / total:.0f}%), "
-        f"average utilization {avg_text}, {cards.counted(len(report['idle']), 'idle GPU job', 'idle GPU jobs')}"
-    )
     facts = [
         ("GPUs allocated", f"{alloc}/{total} ({100 * alloc / total:.0f}%)", ""),
         ("Average GPU utilization", avg_text, ""),
@@ -923,6 +930,7 @@ def status_card(report, cfg):
         (cards.TITLES["pending_jobs"], f"{pend_jobs} ({cards.counted(pend_gpus, 'GPU', 'GPUs')})", ""),
         (DOWN_TITLE, f"{len(report['reasons'])}", "warn" if report["reasons"] else "ok"),
     ]
+    text = first_line(now, facts)
     # The time the card stands for in its header, where it is read first (small print went unseen).
     blocks = [cards.status("usage", now), cards.facts(facts)]
     if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
@@ -978,20 +986,16 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     util = f"{sum(utils) / len(utils):.0f}%" if utils else UNKNOWN
     jobs = {j for s in samples for j in s["idle_jobs"]}
     cancelled = [c for s in samples for c in s["cancelled"]]
-    text = (
-        f"{DAY_TITLE} {date}: GPUs allocated peak {peak}/{total}, mean {mean:.0f}, average utilization {util}"
-    )
-    blocks = [
-        cards.status("usage", date),
-        cards.facts([
-            ("Peak GPUs allocated", f"{peak}/{total} ({100 * peak / total:.0f}%)", ""),
-            ("Average GPUs allocated", f"{mean:.0f}/{total} ({100 * mean / total:.0f}%)", ""),
-            ("Average GPU utilization", util, ""),
-            (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}", ""),
-            (IDLE_TITLE, f"{len(jobs)}", "warn" if jobs else "ok"),
-            (cards.TITLES["cancelled"], f"{len(cancelled)}", "act" if cancelled else "ok"),
-        ]),
-    ]  # fmt: skip
+    facts = [
+        ("Peak GPUs allocated", f"{peak}/{total} ({100 * peak / total:.0f}%)", ""),
+        ("Average GPUs allocated", f"{mean:.0f}/{total} ({100 * mean / total:.0f}%)", ""),
+        ("Average GPU utilization", util, ""),
+        (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}", ""),
+        (IDLE_TITLE, f"{len(jobs)}", "warn" if jobs else "ok"),
+        (cards.TITLES["cancelled"], f"{len(cancelled)}", "act" if cancelled else "ok"),
+    ]
+    text = first_line(date, facts)
+    blocks = [cards.status("usage", date), cards.facts(facts)]
     if hours is not None:
         blocks += usage_parts(hours)
     if cancelled:
@@ -2395,7 +2399,7 @@ def site_card(rows, now_figures, missing, now):
     outside = sum(v.get("outside", 0) for v in own)
     said = [(OUTSIDE_GPUS, f"{outside}", "")] if outside else []
     facts = [("GPUs allocated", alloc, ""), *said, ("Average GPU utilization", util, "")]
-    text = f"{DAY_TITLE} {stamp}: " + ", ".join(f"{name} {value}" for name, value, _ in facts)
+    text = first_line(stamp, facts)
     blocks = [
         cards.status("usage", stamp),
         cards.facts(facts),

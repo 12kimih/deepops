@@ -1,0 +1,152 @@
+{
+ "text": "GPU usage 1970-01-08: GPUs allocated peak 4/12, mean 4, average utilization 10%",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: GPU usage  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "section",
+   "fields": [
+    {
+     "type": "mrkdwn",
+     "text": "*Peak GPUs allocated*\n4/12 (33%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*Average GPUs allocated*\n4/12 (33%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*Average GPU utilization*\n10%"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*Peak pending jobs*\n5"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*Idle GPU jobs*\n:large_orange_circle: 2"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*Auto-cancelled jobs and processes*\n:red_circle: 1"
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Top users",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "User   Total  GPU     -  Idle\nbob     120h  -    120h   75%\nalice   100h  -    100h   40%\ncarol    30h  -     30h    0%"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU hours by type and QoS",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU  QoS  Hours  Idle  Top users\n-    -     250h   52%  bob 120h, alice 100h, carol 30h"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Auto-cancelled jobs and processes",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: "
+        },
+        {
+         "type": "text",
+         "text": "300",
+         "style": {
+          "code": true
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "From 3 hourly records. <https://grafana.example/d/gpu|Grafana>"
+    }
+   ]
+  }
+ ]
+}

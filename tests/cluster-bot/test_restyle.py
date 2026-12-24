@@ -212,7 +212,8 @@ class Rules(unittest.TestCase):
             ctx=in_status(),
         )
         self.assertEqual(
-            m["text"], "GPU usage 2026-11-29: GPUs allocated peak 59/59, mean 59, average utilization 80%"
+            m["text"],
+            "GPU usage 2026-11-29: Peak GPUs allocated 59/59, Average GPUs allocated 59, Average GPU utilization 80%",
         )
         self.assertIn("GPU usage  2026-11-29", rich.read(m["blocks"]))
         self.assertIn("From 24 hourly records.", rich.read(m["blocks"]))
@@ -668,7 +669,25 @@ class Rules(unittest.TestCase):
         self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
         today = f"{datetime.now():%Y-%m-%d}"
         live = [cards.status("usage", f"{today} 06:00"), *renamed[1:]]
-        self.assertEqual(restyle.restyled({"text": "x", "blocks": live}, ctx)[1], [], "today's: its own run")
+        applied = restyle.restyled({"text": "x", "blocks": live}, ctx)[1]
+        self.assertNotIn("GPU-hours from Prometheus", applied, "today's: its own run")
+
+    def test_the_first_line_says_the_cards_facts_whatever_it_said(self):
+        """One form on every cluster (usage_report.first_line), whichever facts a card has:
+        a cluster's and a site's messages began with other words for the same figures."""
+        for facts, line in (
+            ([("GPUs allocated", "4/12 (33%)", ""), ("Average GPU utilization", "50%", ""),
+              (usage_report.IDLE_TITLE, "2", "warn"), (cards.TITLES["pending_jobs"], "1", "")],
+             f"GPUs allocated 4/12 (33%), Average GPU utilization 50%, {usage_report.IDLE_TITLE} 2"),
+            ([("GPUs allocated", "4/12 (33%)", ""), (usage_report.OUTSIDE_GPUS, "3", ""),
+              ("Average GPU utilization", "50%", "")],
+             f"GPUs allocated 4/12 (33%), {usage_report.OUTSIDE_GPUS} 3, Average GPU utilization 50%"),
+        ):  # fmt: skip
+            blocks = [cards.status("usage", "2026-12-24 15:00"), cards.facts(facts)]
+            old = {"text": "GPU usage 2026-12-24 15:00: 4/12 GPUs allocated (33%)", "blocks": blocks}
+            m, _ = restyle.restyled(old, in_status())
+            self.assertEqual(m["text"], f"GPU usage 2026-12-24 15:00: {line}")
+            self.assertEqual(restyle.restyled(m, in_status())[1], [], "once")
 
     def test_a_list_drawn_again_matches_slacks_stored_copy(self):
         """2026-12-03: after a real restyle the next dry run still listed the GPU-hours and

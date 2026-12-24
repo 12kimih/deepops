@@ -713,7 +713,7 @@ class RunTests(unittest.TestCase):
             summary = kept2[key][0]
             self.assertTrue(summary[0].startswith(f"{report.DAY_TITLE} "), summary[0])
             self.assertIn(
-                "GPUs allocated peak", summary[0], "the day's summary, under the day message's own title"
+                "Peak GPUs allocated", summary[0], "the day's summary, under the day message's own title"
             )
             self.assertIsNone(summary[1], "the summary leaves the hours' records as they are")
             self.assertNotIn(key, kept2["appended"], "nothing added to the last day")
