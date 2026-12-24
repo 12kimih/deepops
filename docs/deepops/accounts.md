@@ -559,12 +559,16 @@ for each name with the same number. Each step has a way back. Run each command f
    directory answers with the same number. It keeps the break-glass administrators, the
    members of the local administrators' group (`deepops_admin_group`: `sudo`, `wheel` on
    the RHEL family), and the groups the directory does not serve. `userdel` takes each
-   person out of every local group, so the playbook stops before any change while a lab's
-   or a project's group has members the directory does not have: declare those groups in
-   `directory_groups` first (`people.py import --groups` drafts them), or list the ones
-   meant to lose these people in `retire_local_groups_given_up`. `userdel` also drops a user's subordinate ID ranges (`/etc/subuid`,
+   person out of every local group, so the playbook puts back every membership the
+   directory does not have (a lab's or a project's group) and keeps that group local,
+   except of the groups in `retire_local_groups_given_up`. To serve such a group from the
+   directory, declare it in `directory_groups` (`people.py import --groups` drafts it).
+   `userdel` also drops a user's subordinate ID ranges (`/etc/subuid`,
    `/etc/subgid`), which the directory does not serve; the playbook copies them first
-   and puts them back. A person still logged in keeps the local copy until a later run.
+   and puts them back. A person still logged in keeps the local copy until a later run; once
+   the directory owns the passwords (`ldap_server_password_source: ldap`),
+   `-e retire_local_lock_busy=true` locks its password meanwhile, so the directory's
+   counts for everyone at once.
 
    Back: copy the four files of the newest set back to `/etc` (each is the whole file:
    check with `diff` that nothing else changed since); with

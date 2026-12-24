@@ -16,14 +16,16 @@
 # of the local group the stock sudoers rule grants (deepops_admin_group, roles/
 # deepops_paths: sudo, wheel on the RHEL family; roles/cluster_sudoers keeps it), and
 # every host keeps directory_local_groups (the
-# Docker socket's group: a unit resolves it at boot). An account still logged in is skipped and reported;
-# run it again later.
+# Docker socket's group: a unit resolves it at boot). An account still logged in stays and
+# is reported: run it again later. With retire_local_lock_busy its local password is locked
+# meanwhile, so the directory's counts for everyone at once; only once the directory owns
+# the passwords (ldap_server_password_source: ldap), as a mirrored one that is locked is
+# taken out of the directory too (cluster_tools.shadow_mirror).
 #
 # userdel also takes each person out of every other local group (a lab's, the one a
-# shared folder belongs to). A membership the directory does not have would end there, so
-# the run stops before any change and names the groups: declare them in directory_groups
-# and run playbooks/generic/ldap-server.yml, or name in retire_local_groups_given_up
-# those that are meant to lose these people (docker, where its socket is root's).
+# shared folder belongs to). A membership the directory does not have is put back after it,
+# and the group it is of stays local, so nobody loses a folder; those named in
+# retire_local_groups_given_up lose these people (docker, where its socket is root's).
 - hosts: "{{ hostlist | default('all') }}"
   become: true
   gather_facts: false
@@ -34,6 +36,10 @@
   vars:
     retire_local_accounts_backup: /var/backups/deepops-local-accounts
     retire_local_groups_given_up: []
+    retire_local_lock_busy: false
+    retire_local_busy: >-
+      {{ retire_local_userdel.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'eq', 8)
+         | map(attribute='item') | list }}
     retire_local_subid_files: >-
       {{ retire_local_subid.results | default([]) | selectattr('stat.exists', 'defined')
          | selectattr('stat.exists') | map(attribute='item') | list }}
@@ -103,28 +109,19 @@
           (cluster_sudoers_local_groups, roles/cluster_sudoers).
         quiet: true
 
-    - name: Refuse to end a group membership the directory does not have
-      vars:
-        _lost: >-
+    - name: Note the memberships the directory does not have
+      ansible.builtin.set_fact:
+        retire_local_memberships: >-
           {{ retire_local.users
              | directory_lost_memberships(retire_local_files.results[1].ansible_facts.getent_group,
                                           retire_local_directory.results[1].stdout_lines)
              | dict2items | rejectattr('key', 'in', retire_local_groups_given_up) | list }}
-      ansible.builtin.assert:
-        that: _lost | length == 0
-        fail_msg: >-
-          Removing these accounts would also take people out of local groups the directory
-          does not give them, closing the folders of those groups to them:
-          {{ _lost | map(attribute='key') | zip(_lost | map(attribute='value') | map('length')) | map('join', ' ') | join(', ') }}
-          (group, people). Declare the groups in directory_groups and run
-          playbooks/generic/ldap-server.yml (scripts/deepops/people.py import --groups drafts
-          them), or name those meant to be given up in retire_local_groups_given_up.
-        quiet: true
 
     - name: Report what goes and what does not match
       ansible.builtin.debug:
         msg: >-
           retire users {{ retire_local.users }}, groups {{ retire_local.groups }};
+          {{ retire_local_memberships | length }} local groups stay with their members;
           kept {{ retire_local_kept }}; another number in the directory (fix
           before anything else): {{ retire_local.mismatched }}
 
@@ -168,6 +165,21 @@
       loop: "{{ retire_local_subid_files }}"
       when: retire_local_userdel is changed and not ansible_check_mode
 
+    # gpasswd takes a member the host knows from the directory alone.
+    - name: Put back the memberships userdel ended
+      change_command:
+        argv: [gpasswd, --add, "{{ item.1 }}", "{{ item.0.key }}"]
+      loop: "{{ retire_local_memberships | subelements('value') }}"
+      loop_control:
+        label: "{{ item.0.key }}"
+      when: item.1 not in retire_local_busy
+
+    - name: Lock the local passwords of the accounts still logged in
+      change_command:
+        argv: [usermod, --lock, "{{ item }}"]
+      loop: "{{ retire_local_busy }}"
+      when: retire_local_lock_busy | bool
+
     # userdel takes a per-user group with its user; groupdel would still find that name
     # through the directory and fail on the local file, so the files are read again. A
     # user still logged in keeps its account, so its primary group stays too (groupdel
@@ -186,7 +198,8 @@
       change_command:
         argv: [groupdel, "{{ item }}"]
       loop: >-
-        {{ retire_local.groups | select('in', ansible_facts.getent_group)
+        {{ retire_local.groups | difference(retire_local_memberships | map(attribute='key') | list)
+           | select('in', ansible_facts.getent_group)
            | reject('in', ansible_facts.getent_group | dict2items
                           | selectattr('value.1', 'in', ansible_facts.getent_passwd.values() | map(attribute=2) | list)
                           | map(attribute='key') | list)
@@ -194,5 +207,5 @@
 
     - name: Report accounts still logged in
       ansible.builtin.debug:
-        msg: "Still logged in, kept with their groups for now (run this again once they have logged out): {{ retire_local_userdel.results | selectattr('rc', 'defined') | selectattr('rc', 'eq', 8) | map(attribute='item') | list }}"
-      when: retire_local_userdel.results | selectattr('rc', 'defined') | selectattr('rc', 'eq', 8) | list | length > 0
+        msg: "Still logged in, kept with their groups for now (run this again once they have logged out): {{ retire_local_busy }}"
+      when: retire_local_busy | length > 0

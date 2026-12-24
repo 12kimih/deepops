@@ -70,12 +70,12 @@ class AdminGroup(unittest.TestCase):
         self.assertFalse(condition(refuse["assert"]["that"], {"retire_local_kept": []}))
         self.assertTrue(condition(refuse["assert"]["that"], {"retire_local_kept": ["admin1"]}))
 
-    def test_a_membership_only_the_files_have_is_refused(self):
+    def test_a_membership_only_the_files_have_is_put_back(self):
         # userdel emptied every lab's group on the account source (2026-12-16): the people
         # kept their accounts and lost the folders of their groups.
-        refuse = task("Refuse to end a group membership the directory does not have")
+        note = task("Note the memberships the directory does not have")
 
-        def passes(directory, given_up=()):
+        def lost(directory, given_up=()):
             local = {
                 "lab": ["x", "3000", "ann,bob,admin1"],
                 "docker": ["x", "970", "ann"],
@@ -87,13 +87,33 @@ class AdminGroup(unittest.TestCase):
                 "retire_local_directory": {"results": [{}, {"stdout_lines": directory}]},
                 "retire_local_groups_given_up": list(given_up),
             }
-            values["_lost"] = render(refuse["vars"]["_lost"], values)
-            return condition(refuse["assert"]["that"], values)
+            kept = render(note["set_fact"]["retire_local_memberships"], values)
+            return {g["key"]: sorted(g["value"]) for g in kept}
 
-        self.assertFalse(passes([], ["docker"]), "a group the directory does not have")
-        self.assertFalse(passes(["lab:*:3000:ann"], ["docker"]), "a member it does not have")
-        self.assertTrue(passes(["lab:*:3000:ann,bob"], ["docker"]))
-        self.assertFalse(passes(["lab:*:3000:ann,bob"]), "the OS's own group counts too")
+        self.assertEqual(lost([], ["docker"]), {"lab": ["ann", "bob"]}, "a group the directory does not have")
+        self.assertEqual(lost(["lab:*:3000:ann"], ["docker"]), {"lab": ["bob"]}, "a member it does not have")
+        self.assertEqual(lost(["lab:*:3000:ann,bob"], ["docker"]), {})
+        self.assertEqual(lost(["lab:*:3000:ann,bob"]), {"docker": ["ann"]}, "the OS's own group counts too")
+
+    def test_the_memberships_come_back_after_the_accounts_go(self):
+        names = [t.get("name") for t in load(PLAYBOOK)[0]["tasks"]]
+        order = [
+            names.index(n)
+            for n in (
+                "Note the memberships the directory does not have",
+                "Remove the local accounts",
+                "Put back the memberships userdel ended",
+                "Remove the local groups",
+            )
+        ]
+        self.assertEqual(order, sorted(order))
+        # A group with such a member stays in the files: its going would end the membership.
+        self.assertIn("retire_local_memberships", task("Remove the local groups")["loop"])
+
+    def test_a_password_is_locked_only_when_asked(self):
+        lock = task("Lock the local passwords of the accounts still logged in")
+        self.assertEqual(lock["when"], "retire_local_lock_busy | bool")
+        self.assertIs(load(PLAYBOOK)[0]["vars"]["retire_local_lock_busy"], False)
 
     def test_the_refusals_come_before_anything_is_removed(self):
         names = [t.get("name") for t in load(PLAYBOOK)[0]["tasks"]]
@@ -101,7 +121,6 @@ class AdminGroup(unittest.TestCase):
         for refusal in (
             "Check the administrators' group",
             "Refuse a host whose administrators' group is empty",
-            "Refuse to end a group membership the directory does not have",
         ):
             self.assertLess(names.index(refusal), first_change, refusal)
 
