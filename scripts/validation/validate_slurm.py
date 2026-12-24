@@ -22,6 +22,12 @@ or SLURM_RESERVATION), whose nodes then count as available. Its output goes to a
 under the home directory, which the nodes share. Root's home is each host's own, and a
 site's submit policy leaves root's jobs alone (roles/slurm job_submit.lua), so root's job
 is an srun, whose output Slurm brings back.
+
+A test job that got no GPU within --gpu-job-timeout because every one is in use
+(slurm_job.TURN) says nothing against the cluster: it is cancelled, a job without a GPU
+runs in its place (cpu_job_ok), and gpu_job_waiting holds Slurm's reason. The verdict
+still fails, since no GPU was seen, unless --allow-busy-gpus: an upgrade, which has to go
+on while people compute, asks for that.
 """
 
 import argparse
@@ -110,6 +116,11 @@ PROBES = {
 }
 
 
+# The test job's own bound past its start, in seconds: its --time and a margin.
+JOB_MINUTES = 5
+JOB_BOUND = JOB_MINUTES * 60 + 60
+
+
 def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
     """The GPU test job without its GPUs (accepted_gpu_count adds them): a batch job on
     one node that sbatch waits for, named, so a timed-out one can be found and cancelled,
@@ -119,7 +130,7 @@ def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
         cmd = ["sbatch", "--wait", "--parsable", "--output=" + output, "--chdir=" + os.path.dirname(output)]
     else:
         cmd = ["srun", "--ntasks=1", "--chdir=/"]
-    cmd += ["--job-name=" + job_name, "--nodes=1", "--time=5"]
+    cmd += ["--job-name=" + job_name, "--nodes=1", "--time=%d" % JOB_MINUTES]
     if partition:
         cmd += ["--partition=" + partition]
     if qos:
@@ -130,6 +141,31 @@ def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
     gpus = "gpus=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader) || exit; "
     script = gpus + "printf '%s\\n' \"$gpus\" | sed 's/^/gpu=/'; " + reports
     return cmd + (["--wrap", script] if output else ["/bin/sh", "-c", script])
+
+
+def judge_busy_gpus(result, args, base, name, reason):
+    """The verdict where every GPU was in use for the whole wait (REASON, Slurm's): the
+    test job BASE without its GPUs proves that jobs start and end; no GPU was seen, which
+    is a failure unless the caller said the GPUs may be busy."""
+    result["gpu_job_waiting"] = reason
+    argv = [*base[:-1], "true"] if base[0] == "sbatch" else [*base[: base.index("/bin/sh")], "true"]
+    rc, out, err, pending = slurm_job.run_started(
+        run,
+        argv,
+        name,
+        args.gpu_job_timeout + JOB_BOUND,
+        args.gpu_job_timeout,
+        functools.partial(slurm_job.states, run),
+    )
+    result["cpu_job_ok"] = rc == 0
+    if rc != 0:
+        said = "not started (%s)" % pending if pending else (err or out).strip() or "rc=%s" % rc
+        result["failures"].append("no GPU was free, and a test job without one failed: %s" % said)
+    elif not args.allow_busy_gpus:
+        result["failures"].append(
+            "no GPU was free within %d s (Slurm: %s), so the GPU test job did not run; a job without"
+            " a GPU did" % (args.gpu_job_timeout, reason)
+        )
 
 
 def job_output(out):
@@ -258,7 +294,12 @@ def main():
         "--gpu-job-timeout",
         type=int,
         default=300,
-        help="seconds to wait for the GPU test job (default: 300)",
+        help="seconds the GPU test job may wait for its GPUs (default: 300)",
+    )
+    parser.add_argument(
+        "--allow-busy-gpus",
+        action="store_true",
+        help="do not fail when every GPU is in use: a job without one proves that jobs run",
     )
     args = parser.parse_args()
 
@@ -278,6 +319,8 @@ def main():
         "gpus_configured": 0,
         "gpu_job_ran": False,
         "gpu_job_ok": False,
+        "gpu_job_waiting": "",
+        "cpu_job_ok": None,
         "gpus_visible_in_job": 0,
         "gpus_in_job": 0,
         "reservation": "",
@@ -339,15 +382,30 @@ def main():
                 )
             else:
                 result["gpus_in_job"] = count
+                base = cmd
                 cmd = [cmd[0], "--gres=gpu:%s%d" % (gpu_type + ":" if gpu_type else "", count), *cmd[1:]]
                 # A timed-out or interrupted wait leaves its job queued: slurm_job cancels it.
-                rc, out, err = slurm_job.run_job(run, cmd, job_name, args.gpu_job_timeout)
-                if output is None:
-                    text = out
+                rc, out, err, pending = slurm_job.run_started(
+                    run,
+                    cmd,
+                    job_name,
+                    args.gpu_job_timeout + JOB_BOUND,
+                    args.gpu_job_timeout,
+                    functools.partial(slurm_job.states, run),
+                )
+                if pending and set(pending.split("; ")) <= slurm_job.TURN:
+                    judge_busy_gpus(result, args, base, job_name, pending)
+                elif pending:
+                    result["failures"].append(
+                        "the GPU test job did not start within %d s: %s" % (args.gpu_job_timeout, pending)
+                    )
                 else:
-                    text = output.read_text(errors="replace") if output.exists() else ""
-                gpus, seen = job_output(text)
-                judge_gpu_job(result, args, rc, out, err, gpus, seen, count)
+                    if output is None:
+                        text = out
+                    else:
+                        text = output.read_text(errors="replace") if output.exists() else ""
+                    gpus, seen = job_output(text)
+                    judge_gpu_job(result, args, rc, out, err, gpus, seen, count)
         finally:
             if work:
                 shutil.rmtree(work, ignore_errors=True)
@@ -376,6 +434,8 @@ def main():
             "gpus_configured",
             "gpu_job_ran",
             "gpu_job_ok",
+            "gpu_job_waiting",
+            "cpu_job_ok",
             "private_tmp_in_job",
             "graphics_in_job",
             "private_tmp_in_login",

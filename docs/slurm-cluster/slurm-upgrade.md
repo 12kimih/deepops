@@ -216,10 +216,10 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    marked DOWN that much later, until this playbook or a plain deploy of Slurm runs again.
 8. A job must start and finish, as upgrades.html asks ("a job's ability to
    successfully start and finish"): on the first controller, as root,
-   `scripts/validation/validate_slurm.py --json --allow-unavailable-nodes` runs one
-   single-GPU job with `srun` (waiting at most 300 s for it, then cancelling it) and
-   must report `"ok": true` with `gpu_job_ok: true`. A cluster with no free GPU then
-   fails this last step; the upgrade itself is done, and the validator can be run again.
+   `scripts/validation/validate_slurm.py --json --allow-unavailable-nodes --allow-busy-gpus`
+   runs one single-GPU job with `srun` and must report `"ok": true` with `gpu_job_ok: true`.
+   When every GPU is in use for two minutes, that job is cancelled and one without a GPU
+   must run instead (`cpu_job_ok: true`).
 
 ### Crossing more releases than Slurm's window
 

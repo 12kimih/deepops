@@ -4,6 +4,7 @@
     rc, out, err = run_job(run, argv, name, timeout)
     rc, start, preempts, text = will_run(run, argv)
     rc, out, err, pending = run_started(run, argv, name, timeout, within, state)
+    [(state, reason)] = states(run, name)  of this user's jobs of that name
     name = reservation(given)              --reservation, else SLURM_RESERVATION
     schedulable(node, name)                a job in reservation NAME can start on NODE
     n, text = accepted_gpu_count(run, argv, gpu_type, most)
@@ -79,6 +80,17 @@ def will_run(run, argv):
         start = None
     preempts = PREEMPTS.search(text)
     return rc, start, [int(i) for i in preempts.group(1).split(",")] if preempts else [], text
+
+
+# Slurm's reasons of a job that only waits its turn (squeue(1), JOB REASON CODES): its
+# request is fine, and what it asks for is in use.
+TURN = frozenset({"Resources", "Priority"})
+
+
+def states(run, name):
+    """[(state, reason)] of this user's queued and running jobs named NAME, [] unread."""
+    rc, out, _ = run(["squeue", "--me", "--name=" + name, "-h", "-o", "%T|%r"], timeout=60)
+    return [tuple(ln.split("|", 1)) for ln in out.splitlines() if "|" in ln] if rc == 0 else []
 
 
 def run_started(run, argv, name, timeout, within, state):

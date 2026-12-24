@@ -341,6 +341,40 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertTrue([c for c in calls if c[:3] == ["sbatch", "--gres=gpu:h100:1", "--wait"]])
         self.assertFalse([c for c in calls if c[0] == "scancel"])
 
+    def test_gpus_in_use_are_no_fault_of_the_cluster(self):
+        """2026-12-24: an upgrade ended failed because people held every GPU and the test
+        job waited its whole bound. A job without a GPU then proves jobs run; the verdict
+        passes only where the caller allows busy GPUs, and never where that job fails too
+        or the wait had another reason."""
+
+        def started(gpu, cpu):
+            asked = []
+
+            def run_started(run, argv, name, timeout, within, state):
+                asked.append(argv)
+                return gpu if any(a.startswith("--gres=") for a in argv) else cpu
+
+            return asked, mock.patch.object(validate_slurm.slurm_job, "run_started", run_started)
+
+        waits, ran = (1, "", "", "Resources"), (0, "", "", "")
+        for uid in (0, 1000):
+            asked, patch = started(waits, ran)
+            with patch:
+                rc, result, _ = self.main(["--allow-busy-gpus"], job_rc=0, uid=uid)
+            self.assertEqual((rc, result["failures"], result["gpu_job_ok"]), (0, [], False))
+            self.assertEqual((result["cpu_job_ok"], result["gpu_job_waiting"]), (True, "Resources"))
+            self.assertEqual(asked[1][-1], "true")
+            self.assertNotIn("nvidia-smi", " ".join(asked[1]))
+        with started(waits, ran)[1]:
+            rc, result, _ = self.main([], job_rc=0)
+        self.assertEqual(rc, 1)
+        self.assertIn("no GPU was free", result["failures"][0])
+        for gpu, cpu in ((waits, (1, "", "refused", "")), ((1, "", "", "PartitionDown"), ran)):
+            with started(gpu, cpu)[1]:
+                rc, result, _ = self.main(["--allow-busy-gpus"], job_rc=0)
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(result["failures"]), 1)
+
     def test_roots_job_needs_no_home_the_nodes_share(self):
         """2026-12-24: slurm-upgrade.yml runs this as root on the controller; the job ran on
         another node, wrote its output into that node's /root and was called failed."""

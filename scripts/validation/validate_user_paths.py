@@ -1961,8 +1961,7 @@ def submit(ctx, argv, name, timeout, env, jobs=1):
         return 1, "", text, "Slurm would preempt " + ", ".join(outside)
 
     def state(job_name):
-        rc, out, _ = proc.outcome(["squeue", "--me", "--name=" + job_name, "-h", "-o", "%T|%r"], timeout=60)
-        return [tuple(ln.split("|", 1)) for ln in out.splitlines() if "|" in ln] if rc == 0 else []
+        return slurm_job.states(proc.outcome, job_name)
 
     ctx.queued = jobs
     try:

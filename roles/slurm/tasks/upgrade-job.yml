@@ -6,7 +6,8 @@
 # waits for it (bounded, cancelled when it times out), as root, whom the submit policy
 # lets start a GPU session on any QoS. It runs on a controller from a copy of the files
 # it reads, removed after. Nodes out of service for other reasons do not fail it
-# (--allow-unavailable-nodes); a job that cannot start within its bound does.
+# (--allow-unavailable-nodes), nor do GPUs people compute on (--allow-busy-gpus: a job
+# without a GPU then runs through the cluster); a job that cannot start otherwise does.
 - name: Make a directory for the validator
   ansible.builtin.tempfile:
     state: directory
@@ -41,11 +42,12 @@
       loop: "{{ _slurm_validator_lib._cluster_tools_lib_shared_modules }}"
 
     - name: Run the validator's job
-      # The job waits at most 300 s (the validator's bound) after the node reads.
-      timeout: 900
+      # Each of its two jobs waits at most --gpu-job-timeout and runs its own bound of 6
+      # minutes at the longest, after the node reads.
+      timeout: 1200
       ansible.builtin.command:
         argv: [python3, "{{ _slurm_validator_dir.path }}/scripts/validation/validate_slurm.py", --json,
-               --allow-unavailable-nodes]
+               --allow-unavailable-nodes, --allow-busy-gpus, --gpu-job-timeout, "120"]
       register: _slurm_validator
       changed_when: false
       failed_when: false
@@ -59,12 +61,14 @@
         that:
           - _slurm_validator.rc == 0
           - _verdict.ok | default(false)
-          - _verdict.gpu_job_ok | default(false)
+          - _verdict.gpu_job_ok | default(false) or _verdict.cpu_job_ok | default(false)
         fail_msg: >-
           After the upgrade the validator's job did not pass (rc {{ _slurm_validator.rc }}):
           {{ (_verdict.failures | default([])) | join('; ') or (_slurm_validator.stderr | default('') | trim) or 'no output' }}
         # Worked out whether the check passes or not: a verdict without the key hid the failure.
-        success_msg: "A job ran and saw {{ _verdict.gpus_visible_in_job | default('no') }} GPU(s)."
+        success_msg: >-
+          {{ 'Every GPU was in use; a job without one ran.' if _verdict.gpu_job_waiting | default('')
+             else 'A job ran and saw ' ~ (_verdict.gpus_visible_in_job | default('no')) ~ ' GPU(s).' }}
         quiet: true
   always:
     - name: Remove the validator's copy

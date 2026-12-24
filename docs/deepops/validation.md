@@ -58,8 +58,11 @@ for 1, 2, ... GPUs (no job starts) and the smallest count it takes is the job's
 (`gpus_in_job`), which must be the GPUs the job sees (`gpus_visible_in_job`). Its output
 goes to a temporary file under `~/.cache/deepops-validate`, which the nodes share with
 the home directory, removed at the end;
-when it does not finish within `--gpu-job-timeout` seconds it is cancelled, so
-it does not wait in the queue to take a GPU later. The job also reports
+when it does not start within `--gpu-job-timeout` seconds it is cancelled, so
+it does not wait in the queue to take a GPU later. Where it only waited its turn (Slurm's
+reason `Resources` or `Priority`, in `gpu_job_waiting`), every GPU is in use: a job
+without a GPU then shows that jobs start and end (`cpu_job_ok`), and the verdict fails
+because no GPU was seen, unless `--allow-busy-gpus` is given. The job also reports
 whether its `/tmp` was its own (`private_tmp_in_job`): with a `NamespaceType`
 set (`slurm_job_private_dirs`, docs/slurm-cluster/epilog-job-scoped-cleanup.md)
 one that was not is a failure. It also reports whether it sees NVIDIA's Vulkan driver
