@@ -10,12 +10,19 @@
     package_repos_repo: "{{ mariadb_repo }}"
   when: ansible_facts.os_family == 'Debian'
 
-# Present, never latest: a server that runs stays as it is until its upgrade.
+# Present, never latest, and nothing at all beside a server of an older series: a server
+# that runs stays as it is until its upgrade (upgrade.yml, which reads this file first). A
+# package only the newer series has (mariadb-server-galera, since 12.3) takes the server
+# with it: five servers of one cluster went at once, before their backup and their stop in
+# turn (2026-12-25).
 - name: Install MariaDB
   repo_package:
     name: "{{ mariadb_packages }}"
     state: present
   register: mariadb_install
+  when: >-
+    not mariadb_from_vendor | bool or mariadb_installed_branch | length == 0
+    or mariadb_installed_branch is version(mariadb_branch, '==')
 
 - name: Read which MariaDB the host has now
   ansible.builtin.include_tasks: version.yml

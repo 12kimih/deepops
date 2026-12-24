@@ -8,7 +8,7 @@ from base64 import b64encode
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import load, render, role_variables  # noqa: E402
+from ansible_yaml import condition, load, render, role_variables  # noqa: E402
 
 NOTE, REFUSE = load("roles/mariadb/tasks/version.yml")[1:]
 UBUNTU = {"os_family": "Debian", "distribution": "Ubuntu"}
@@ -141,6 +141,20 @@ class Galera(unittest.TestCase):
 
 
 class Upgrade(unittest.TestCase):
+    def test_a_server_of_an_older_series_is_left_to_its_upgrade(self):
+        """A package only the newer series has took five running servers with it (2026-12-25)."""
+        install = next(t for t in load("roles/mariadb/tasks/main.yml") if t.get("name") == "Install MariaDB")
+
+        def installs(have, vendor=True, want="12.3"):
+            values = {"mariadb_from_vendor": vendor, "mariadb_installed_branch": have, "mariadb_branch": want}
+            return condition(install["when"], values)
+
+        self.assertFalse(installs("10.11"))
+        self.assertFalse(installs("11.8"))
+        self.assertTrue(installs(""), "a new host")
+        self.assertTrue(installs("12.3"))
+        self.assertTrue(installs("10.11", vendor=False, want=""), "the distribution's own")
+
     def test_nothing_starts_until_the_packages_are_done_and_everything_starts_again_after(self):
         block = next(t for t in load("roles/mariadb/tasks/upgrade.yml") if "block" in t)
 
