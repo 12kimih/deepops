@@ -86,7 +86,7 @@ class Controller(unittest.TestCase):
         dump = bin_dir / "mariadb-dump"
         dump.write_text("#!/bin/sh\necho 'CREATE TABLE t (i int);'\n")
         dump.chmod(dump.stat().st_mode | stat.S_IEXEC)
-        client = bin_dir / "mariadb"  # a lone server: no wsrep status
+        client = bin_dir / "mariadb"  # a lone server: wsrep_on is not ON
         client.write_text("#!/bin/sh\n")
         client.chmod(client.stat().st_mode | stat.S_IEXEC)
         state = base / "slurmctld"
@@ -247,14 +247,26 @@ class Backup(Controller):
         waiting = (
             "wsrep_cluster_status\tnon-Primary\nwsrep_local_state_comment\tInitialized\nwsrep_ready\tOFF\n"
         )
-        answers, slept = [waiting, waiting, "wsrep_ready\tON\n"], []
+        clustered = "wsrep_on\tON\n"
+        answers, slept = [clustered, waiting, waiting, "wsrep_ready\tON\n"], []
         with mock.patch.object(sb, "mysql", lambda sql, timeout: answers.pop(0)):
             sb.await_database(5, sleep=slept.append, clock=lambda: 0)
         self.assertEqual((answers, slept), ([], [sb.READY_EVERY] * 2))
         clock = iter([0, 0, sb.READY_WAIT])
-        with mock.patch.object(sb, "mysql", lambda sql, timeout: waiting):
+        with mock.patch.object(
+            sb, "mysql", lambda sql, timeout: clustered if "VARIABLES" in sql else waiting
+        ):
             with self.assertRaisesRegex(RuntimeError, "not in step .*non-Primary, Initialized"):
                 sb.await_database(5, sleep=slept.append, clock=lambda: next(clock))
+
+    def test_a_lone_server_is_not_waited_for_whatever_its_wsrep_status_says(self):
+        """A lone MariaDB 12.3 reports wsrep_ready OFF and Disconnected (2026-12-25)."""
+        alone = "wsrep_cluster_status\tDisconnected\nwsrep_ready\tOFF\n"
+        for setting in ("wsrep_on\tOFF\n", ""):
+            with mock.patch.object(
+                sb, "mysql", lambda sql, timeout, on=setting: on if "VARIABLES" in sql else alone
+            ):
+                sb.await_database(5, sleep=self.fail, clock=lambda: 0)
 
     def test_a_state_file_replaced_during_the_archive_is_skipped(self):
         real = sb.os.walk
