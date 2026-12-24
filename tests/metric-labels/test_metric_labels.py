@@ -71,7 +71,7 @@ PLAIN = {
     "model": "a hardware model",
     "node": "a node name",
     "operation": "a RAID operation word",
-    "owner": "a login or project owning a quota",
+    "owner": "a login or project owning a quota; person or system for whose a process is",
     "package": "a Debian package name",
     "part": "a fixed part word",
     "op": "a VFS operation word of a fixed set (read, write, open, getattr, readdir, ...)",

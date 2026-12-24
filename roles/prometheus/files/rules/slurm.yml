@@ -131,7 +131,7 @@ groups:
         expr: |
           label_replace(
             (
-              max by (host, device, user) (host_evidence_gpu_process_bytes{user!="root"}) * 0
+              max by (host, device, user) (host_evidence_gpu_process_bytes{owner="person"}) * 0
               + on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max
             )
             * on (host, device) group_left (gpu_type) max by (host, device, gpu_type) (host_evidence_gpu_type)
@@ -205,14 +205,14 @@ groups:
       # person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts
       # told), the notices' record has it; the alert stays
       # on the dashboards (class user), and the administrators' is GpuBusyWithoutJob
-      # above, once the card is busy with no job holding it. root's are not a person's
-      # (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves
+      # above, once the card is busy with no job holding it. a system account's are not
+      # a person's (a diagnostic, a burn-in: owner="system"). Only while the figures are young: node_exporter serves
       # a stopped producer's last file for ever (HostEvidenceStale says that). Where GPUs
       # are used outside jobs (gpu_outside_mode off) the processes are listed for the
       # usage reports, and are no rule's.
       - alert: GpuProcessOutsideJob
         expr: |
-          max by (instance, host, device, user, process) (host_evidence_gpu_process_bytes{user!="root"})
+          max by (instance, host, device, user, process) (host_evidence_gpu_process_bytes{owner="person"})
           and on (instance) time() - host_evidence_last_success_timestamp_seconds <= 600
           unless on (host) host_evidence_gpu_outside_jobs_allowed == 1
         for: 15m

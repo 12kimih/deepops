@@ -124,6 +124,12 @@ class Gpu(unittest.TestCase):
         gpu = {tuple(dict(labels)[k] for k in ("device", "user", "process")): v
                for (name, labels), v in values.items() if name == "host_evidence_gpu_process_bytes"}  # fmt: skip
         self.assertEqual(gpu, {("nvidia0", ME, "python"): 1536 * MIB, ("nvidia1", he.name_of(0), "dcgmi"): 0})
+        # Whose it is decides whom an alert tells: the diagnostic of a service account is
+        # no person's.
+        cfg = dict(h.cfg(nvidia_smi=h.command("nvidia-smi", NVIDIA_SMI)), people_uids=[UID, UID])
+        owners = {dict(labels)["user"]: dict(labels)["owner"] for (name, labels) in he.collect(cfg, now=5)
+                  if name == "host_evidence_gpu_process_bytes"}  # fmt: skip
+        self.assertEqual(owners, {ME: "person", he.name_of(0): "system"})
         self.assertNotIn(he.prom.key("host_evidence_gpu_outside_jobs_allowed"), values)
         # Where it is off (no Slurm runs, or the site allows it), a GPU in no job is how the
         # host is used: the series that says so, and a person's processes listed for the

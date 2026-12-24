@@ -235,10 +235,11 @@ from DCGM's profiling, NVML's utilisation only on a GPU without it, since NVML's
 stops updating, which also pauses both alerts.
 
 Whose process holds such a GPU comes from `roles/host_evidence`
-(`host_evidence_gpu_process_bytes{device,user,process}`: nvidia-smi's compute processes
+(`host_evidence_gpu_process_bytes{device,user,process,owner}`: nvidia-smi's compute processes
 whose cgroup is no job's, by Slurm's device): `GpuBusyWithoutJob` names them in its
 evidence, and `GpuProcessOutsideJob` tells the person by DM (`user_rule`, below) while
-their process holds a GPU in no job for 15 minutes; root's are no person's. Where GPUs are
+their process holds a GPU in no job for 15 minutes; a system account's
+(`owner="system"`: a diagnostic, a display server) are no person's. Where GPUs are
 used outside jobs (`cluster_end_gpu_processes` off, `host_evidence_gpu_outside_jobs_allowed`)
 neither alert fires: each person's processes are listed and none is ended, and
 `user_device:outside_gpu_util_ratio:max` keeps each GPU a person uses outside Slurm with its
@@ -428,7 +429,7 @@ data. What Prometheus does not hold (a log line) is not in the evidence: the des
 names the command that shows it. The facts no exporter gives are read on each host
 every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.yml`, on
 with the monitoring): the processes on a GPU in no Slurm job
-(`host_evidence_gpu_process_bytes{device,user,process}`), the memory each person's
+(`host_evidence_gpu_process_bytes{device,user,process,owner}`), the memory each person's
 logins and jobs hold without the page cache
 (`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`), what a
 Slurm node holds outside its jobs, read with its jobs' cgroups at one moment

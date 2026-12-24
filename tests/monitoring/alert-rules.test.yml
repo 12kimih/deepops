@@ -1685,15 +1685,18 @@ tests:
       - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
         values: '300x30'
       # Whose process it is (roles/host_evidence: nvidia-smi's processes in no job, by
-      # Slurm's device): a person's is told to them, root's (a diagnostic) to no one.
-      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia0", user="kim", process="python"}'
+      # Slurm's device): a person's is told to them, a system
+      # account's (a diagnostic) to no one.
+      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia0", user="kim", process="python", owner="person"}'
         values: '1073741824x30'
-      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia1", user="root", process="dcgmi"}'
+      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia1", user="root", process="dcgmi", owner="system"}'
         values: '0x30'
+      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia1", user="gpu-diag", process="bandwidth", owner="system"}'
+        values: '1073741824x30'
       - series: 'host_evidence_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
         values: '0+60x30'
       # n2's producer stopped: its last file tells nobody.
-      - series: 'host_evidence_gpu_process_bytes{host="n2", instance="n2:9100", device="nvidia0", user="lee", process="python"}'
+      - series: 'host_evidence_gpu_process_bytes{host="n2", instance="n2:9100", device="nvidia0", user="lee", process="python", owner="person"}'
         values: '1073741824x30'
       - series: 'host_evidence_last_success_timestamp_seconds{host="n2", instance="n2:9100"}'
         values: '-1800x30'

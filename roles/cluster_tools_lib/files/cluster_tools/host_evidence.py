@@ -6,7 +6,7 @@ An alert states the facts of its moment (scripts/deepops/alert_evidence.py): who
 how much. Three of them no exporter here reports, so an administrator had to log in to
 read them. Node_exporter textfile series, every minute:
 
-  host_evidence_gpu_process_bytes{device,user,process}
+  host_evidence_gpu_process_bytes{device,user,process,owner}
       The GPU memory of the processes that hold a GPU and are in no Slurm job
       (nvidia-smi's compute processes, whose /proc/<pid>/cgroup is no job's,
       cluster_tools.job_cgroup), summed per card, user and command. device is
@@ -14,6 +14,8 @@ read them. Node_exporter textfile series, every minute:
       rules/slurm.yml); the minor number is another one where the driver probed the
       cards out of order.
       A job's own processes are not listed: Slurm's allocation says whose they are.
+      owner is "person" (user their name, a subordinate UID's too) or "system": root's
+      and a service account's (a diagnostic, a display server), which no person answers for.
       A person's are ended in the run that finds them (CONFIG's gpu_outside_mode,
       cluster_tools.forbidden) once they have run OUTSIDE_AFTER seconds, so a process
       on its way into a job's cgroup is not one; nobody's is exempt,
@@ -525,14 +527,17 @@ def end_gpu_processes(cfg, found, uptime, services=frozenset(), **how):
     return [{"device": r["device"], "user": r["user"], "process": r["process"]} for r in ended], left
 
 
-def people_gpu_processes(cfg, found, services=frozenset()):
-    """The rows of FOUND (gpu_processes) that are a person's (person_of: a system
-    account's display server is no one's use), each with its person as user."""
+def owned_gpu_processes(cfg, found, services=frozenset()):
+    """FOUND (gpu_processes), each row with its user and owner: a person's (person_of) as
+    theirs, any other as its system account's."""
     low, high = cfg.get("people_uids") or (1, 0)
     span = {"uid_min": low, "uid_max": high, "services": services}
     ranges = subordinate_ids(cfg.get("subuid", SUBUID))
     rows = ((row, person_of(row["uid"], span, ranges)) for row in found)
-    return [{**row, "user": person} for row, person in rows if person]
+    return [
+        {**row, "user": person or name_of(row["uid"]), "owner": "person" if person else "system"}
+        for row, person in rows
+    ]
 
 
 def end_outside_jobs(cfg, rule, ranges, found, uptime, **how):
@@ -1076,8 +1081,9 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     found = gpu_processes(cfg["nvidia_smi"], cfg["proc_root"])
     if cfg.get("gpu_outside_mode", enforcement.REPORT) != enforcement.OFF:
         ended, left = end_gpu_processes(cfg, found, uptime, services)
+        left = owned_gpu_processes(cfg, left, services)
     else:
-        left = people_gpu_processes(cfg, found, services)
+        left = [r for r in owned_gpu_processes(cfg, found, services) if r["owner"] == "person"]
         values[prom.key("host_evidence_gpu_outside_jobs_allowed")] = 1
     for device, gpu_type in gpu_types(cfg["nvidia_smi"], cfg["proc_root"], cfg.get("gres")).items():
         values[prom.key("host_evidence_gpu_type", device=device, gpu_type=gpu_type)] = 1
@@ -1096,10 +1102,10 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     if cfg.get("login_load"):
         values.update(login_load.run(cfg["login_load"], kept, now, proc_root=cfg["proc_root"]))
     for row in left:
-        user = row.get("user") or name_of(row["uid"])
         key = prom.key(
-            "host_evidence_gpu_process_bytes", device=row["device"], user=user, process=row["process"]
-        )
+            "host_evidence_gpu_process_bytes",
+            device=row["device"], user=row["user"], process=row["process"], owner=row["owner"],
+        )  # fmt: skip
         values[key] = values.get(key, 0) + row["bytes"]
     limits, kills = login_limits(cfg["cgroup_root"])
     for user, n in limits.items():
