@@ -19,7 +19,9 @@ check is the job this script runs: a batch job (sbatch --wait), since a site may
 interactive jobs (srun, salloc), of the smallest GPU count the site's submit policy takes
 on one node (asked of Slurm with --test-only), in the reservation given (--reservation
 or SLURM_RESERVATION), whose nodes then count as available. Its output goes to a file
-under the home directory, which the nodes share.
+under the home directory, which the nodes share. Root's home is each host's own, and a
+site's submit policy leaves root's jobs alone (roles/slurm job_submit.lua), so root's job
+is an srun, whose output Slurm brings back.
 """
 
 import argparse
@@ -112,17 +114,12 @@ def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
     """The GPU test job without its GPUs (accepted_gpu_count adds them): a batch job on
     one node that sbatch waits for, named, so a timed-out one can be found and cancelled,
     its output in OUTPUT. It runs in OUTPUT's folder, which the nodes see too: the
-    caller's may be on this host alone."""
-    cmd = [
-        "sbatch",
-        "--wait",
-        "--parsable",
-        "--job-name=" + job_name,
-        "--output=" + output,
-        "--chdir=" + os.path.dirname(output),
-        "--nodes=1",
-        "--time=5",
-    ]
+    caller's may be on this host alone. No OUTPUT (root): an srun, its output on stdout."""
+    if output:
+        cmd = ["sbatch", "--wait", "--parsable", "--output=" + output, "--chdir=" + os.path.dirname(output)]
+    else:
+        cmd = ["srun", "--ntasks=1", "--chdir=/"]
+    cmd += ["--job-name=" + job_name, "--nodes=1", "--time=5"]
     if partition:
         cmd += ["--partition=" + partition]
     if qos:
@@ -131,7 +128,8 @@ def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
         cmd += ["--reservation=" + reservation]
     reports = "; ".join('printf "%s=%%s\\n" "$(%s)"' % (key, probe) for key, probe in PROBES.items())
     gpus = "gpus=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader) || exit; "
-    return cmd + ["--wrap", gpus + "printf '%s\\n' \"$gpus\" | sed 's/^/gpu=/'; " + reports]
+    script = gpus + "printf '%s\\n' \"$gpus\" | sed 's/^/gpu=/'; " + reports
+    return cmd + (["--wrap", script] if output else ["/bin/sh", "-c", script])
 
 
 def job_output(out):
@@ -146,8 +144,14 @@ def job_output(out):
 def judge_gpu_job(result, args, rc, out, err, gpus, seen, count):
     """The GPU job's verdict into RESULT: it ran, saw its COUNT GPUs, rendered where the
     driver is the full one, and had a /tmp of its own where NamespaceType is set."""
-    if rc != 0 or not gpus:
+    if rc != 0:
         result["failures"].append("the GPU test job failed: %s" % ((err or out).strip() or "rc=%s" % rc))
+        return
+    if not gpus:
+        said = (err or out).strip()
+        result["failures"].append(
+            "the GPU test job ran, but reported no GPU%s" % (": " + said if said else "")
+        )
         return
     result["gpus_visible_in_job"] = len(gpus)
     if len(gpus) != count:
@@ -315,12 +319,14 @@ def main():
         result["gpu_job_ran"] = True
         job_name = slurm_job.job_name("deepops-validate")
         gpu_type = args.gpu_type or pick_gpu_type(nodes)
-        base = Path.home() / ".cache/deepops-validate"
-        base.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix=job_name + "-", dir=base))
-        output = work / "job.out"
+        work = output = None
+        if os.geteuid() != 0:
+            base = Path.home() / ".cache/deepops-validate"
+            base.mkdir(parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(prefix=job_name + "-", dir=base))
+            output = work / "job.out"
         try:
-            cmd = gpu_job_command(job_name, str(output), args.partition, args.qos, reservation)
+            cmd = gpu_job_command(job_name, str(output or ""), args.partition, args.qos, reservation)
             count, said = slurm_job.accepted_gpu_count(run, cmd, gpu_type, most_gpus(nodes, gpu_type))
             if count is None:
                 result["failures"].append(
@@ -334,13 +340,17 @@ def main():
             else:
                 result["gpus_in_job"] = count
                 cmd = [cmd[0], "--gres=gpu:%s%d" % (gpu_type + ":" if gpu_type else "", count), *cmd[1:]]
-                # A timed-out or interrupted sbatch --wait leaves its job queued: slurm_job cancels it.
+                # A timed-out or interrupted wait leaves its job queued: slurm_job cancels it.
                 rc, out, err = slurm_job.run_job(run, cmd, job_name, args.gpu_job_timeout)
-                text = output.read_text(errors="replace") if output.exists() else ""
+                if output is None:
+                    text = out
+                else:
+                    text = output.read_text(errors="replace") if output.exists() else ""
                 gpus, seen = job_output(text)
                 judge_gpu_job(result, args, rc, out, err, gpus, seen, count)
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            if work:
+                shutil.rmtree(work, ignore_errors=True)
 
     login = result["private_tmp_login_expected"], result["private_tmp_in_login"] = login_private_tmp(
         pwd.getpwuid(os.getuid()).pw_name

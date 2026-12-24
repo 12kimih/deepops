@@ -274,15 +274,16 @@ class TestSlurmGpuJob(unittest.TestCase):
         takes=(1,),
         nodes=None,
         env=None,
+        uid=1000,
     ):
-        """validate_slurm.main() against a fake Slurm: --test-only takes a job of the GPU
-        counts TAKES, and the job writes JOB_OUT to its --output and ends with JOB_RC
-        (124: sbatch --wait ran out of time)."""
+        """validate_slurm.main() by UID against a fake Slurm: --test-only takes a job of the
+        GPU counts TAKES, and the job writes JOB_OUT to its --output (srun: to stdout) and
+        ends with JOB_RC (124: sbatch --wait ran out of time)."""
         calls = []
 
         def fake_run(cmd, timeout=60):
             calls.append(cmd)
-            if cmd[:2] == ["sbatch", "--test-only"]:
+            if cmd[1] == "--test-only":
                 gres = next(a for a in cmd if a.startswith("--gres="))
                 if int(gres.rsplit(":", 1)[1]) in takes:
                     return (
@@ -295,6 +296,8 @@ class TestSlurmGpuJob(unittest.TestCase):
                     "",
                     "sbatch: error: 1 GPUs per node is not taken. Partition x8 takes 8 GPUs per node.",
                 )
+            if cmd[0] == "srun":
+                return job_rc, job_out, ""
             if cmd[0] == "sbatch":
                 if job_rc == 124:
                     return 124, "", "timeout after 1s"
@@ -313,14 +316,13 @@ class TestSlurmGpuJob(unittest.TestCase):
             mock.patch.object(validate_slurm.shutil, "which", return_value="/usr/bin/scontrol"),
             mock.patch.object(validate_slurm, "login_private_tmp", return_value=login),
             mock.patch.object(validate_slurm.Path, "home", return_value=Path(home)),
+            mock.patch.object(validate_slurm.os, "geteuid", return_value=uid),
             mock.patch.dict(os.environ, env or {}),
             mock.patch.object(sys, "argv", ["validate_slurm.py", "--json"] + argv),
             contextlib.redirect_stdout(out),
         ):
             rc = validate_slurm.main()
-            self.assertEqual(
-                list(Path(home, ".cache/deepops-validate").iterdir()), [], "its output is removed"
-            )
+            self.assertEqual(list(Path(home).glob(".cache/deepops-validate/*")), [], "its output is removed")
         return rc, json.loads(out.getvalue()), calls
 
     def test_a_timed_out_job_is_cancelled_by_its_name(self):
@@ -338,6 +340,21 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertTrue(result["gpu_job_ok"])
         self.assertTrue([c for c in calls if c[:3] == ["sbatch", "--gres=gpu:h100:1", "--wait"]])
         self.assertFalse([c for c in calls if c[0] == "scancel"])
+
+    def test_roots_job_needs_no_home_the_nodes_share(self):
+        """2026-12-24: slurm-upgrade.yml runs this as root on the controller; the job ran on
+        another node, wrote its output into that node's /root and was called failed."""
+        rc, result, calls = self.main([], job_rc=0, uid=0)
+        self.assertEqual((rc, result["failures"]), (0, []))
+        job = next(c for c in calls if c[:2] == ["srun", "--gres=gpu:h100:1"])
+        self.assertIn("--chdir=/", job)
+        self.assertFalse([a for c in calls for a in c if a.startswith("--output=")])
+        self.assertFalse([c for c in calls if c[0] == "sbatch"])
+
+    def test_a_job_whose_output_never_came_is_not_called_failed(self):
+        rc, result, _ = self.main([], job_rc=0, job_out="")
+        self.assertEqual(rc, 1)
+        self.assertEqual(result["failures"], ["the GPU test job ran, but reported no GPU: 8"])
 
     def test_the_job_takes_a_gpu_count_the_site_takes(self):
         """2026-12-15: a site taking only whole nodes and halves (4 or 8 GPUs) refused the
