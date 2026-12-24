@@ -926,8 +926,10 @@ of another site's Prometheus also its `token` (that site's `prometheus_reader_to
 vaulted), `match` (label matchers of the share, such as a team's accounts) and `qos` (its
 QoS names to this site's). The hourly, weekly and monthly GPU messages then carry the
 GPU-hours of every source summed (the top list, and the hours by GPU type and QoS), the
-GPUs held now of the site's own sources (and used outside Slurm, where any is), and each
-source's figures in the thread; a share counts its jobs alone; the
+same facts of the moment as a cluster's own message over the site's own sources (GPUs
+allocated, their average use, idle GPU jobs by the hourly rule, waiting jobs, nodes out,
+and the GPUs used outside Slurm where any is; the day's summary keeps an hourly record of
+them), and each source's figures in the thread; a share counts its jobs alone; the
 daily storage message has a part for each own server: its every filesystem whose mount
 point `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once,
 with its disk's kind (SSD or HDD, by the disk's rotational flag) and how full it is, then

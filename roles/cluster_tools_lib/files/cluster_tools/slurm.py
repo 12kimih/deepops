@@ -476,6 +476,16 @@ def job_label(job):
     )
 
 
+def job_waiting(job):
+    """(jobs, GPUs) JOB, a waiting record of `scontrol show jobs`, asks for, else None. A
+    pending array record is all its unstarted tasks, each asking for the record's request,
+    as sq and the scheduler count them."""
+    if "PENDING" not in {f.upper() for f in job.get("job_state") or []}:
+        return None
+    tasks = job_tasks(job)
+    return tasks, tasks * int(tres_str(job.get("tres_req_str")).get("gres/gpu") or 0)
+
+
 def job_unrunnable(job):
     """Whether Slurm judged JOB (a `scontrol show jobs` record) never to run as asked: it
     waits with reason vocab.UNRUNNABLE and priority 0 (job_scheduler.c "non-runnable": no

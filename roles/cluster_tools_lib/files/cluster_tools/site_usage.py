@@ -5,8 +5,8 @@ a team), the whole site in the message and each source in its thread.
     sources = load(cfg_sources, path)               -> [Source], checked
     rows = hours(sources, threshold, start, end)    -> usage_report.collect_hours rows of
                                                        every source, each with its source
-    held = gpus_now(sources)                         -> {source: {held, configured, util,
-                                                        outside}}
+    held = gpus_now(sources, failures, idle)         -> {source: {held, configured, util,
+                                                        outside, waiting, down, idle}}
     disks = collect_disks(sources, mounts)           -> [{source, mount, kind, size, used}]
     people = collect_people(sources, disks, names)   -> {(source, mount): [(user, used)]}
 
@@ -43,6 +43,14 @@ PARTITION = re.compile(
 # Each GPU used outside Slurm now (rules/slurm.yml user_device:outside_gpu_util_ratio:max),
 # once a card however many use it.
 OUTSIDE_GPUS = "max by (host, device) (user_device:outside_gpu_util_ratio:max)"
+# What gpus_now asks of a site's own cluster alone.
+OWN = {
+    "configured": "sum(slurm_gpu_configured)",
+    "outside": f"count({OUTSIDE_GPUS})",
+    "jobs": "max(slurm_waiting_jobs)",
+    "gpus": "max(slurm_waiting_gpus)",
+    "down": "count(max by (node) (slurm_node_out_since_seconds))",
+}
 # The filesystems that hold nobody's data.
 PSEUDO = "tmpfs|devtmpfs|overlay|squashfs|vfat|efivarfs|ramfs|nsfs|fuse.*"
 
@@ -104,11 +112,18 @@ def of(rows, source):
     return [r for r in rows if r.get("source") == source]
 
 
-def gpus_now(sources, failures):
-    """{source: {held, configured, util, outside}}: the GPUs its jobs hold now, its GPUs
-    (none for a share of another cluster), the mean utilisation of those held and of those
-    used outside Slurm (None without one), and how many are used outside Slurm (0 for a
-    share)."""
+def _number(result):
+    """The one figure a query gave, 0 for none."""
+    return int(float(result[0]["value"][1])) if result else 0
+
+
+def gpus_now(sources, failures, idle=lambda prom: []):
+    """{source: {held, configured, util, outside, waiting, down, idle}}: the GPUs its jobs
+    hold now, its GPUs (none for a share of another cluster), the mean utilisation over ten
+    minutes of those held and of those used outside Slurm (None without one), how many are
+    used outside Slurm, its waiting (jobs, GPUs), its nodes out, and the jobs leaving their
+    GPUs idle (IDLE(prometheus), usage_report's rule); a share has its held and its
+    utilisation alone."""
     out = {}
     for s in sources:
         sel = f"{{{s.match}}}" if s.match else ""
@@ -116,17 +131,21 @@ def gpus_now(sources, failures):
         try:
             prom = client(s)
             held = prom.query(f"count(max by (node, gpu) (slurm_gpu_allocated{sel}))")
-            util = prom.query(f"avg({used})" if s.match else f"avg({used} or {OUTSIDE_GPUS})")
-            conf = [] if s.match else prom.query("sum(slurm_gpu_configured)")
-            outside = [] if s.match else prom.query(f"count({OUTSIDE_GPUS})")
+            used = used if s.match else f"({used} or {OUTSIDE_GPUS})"
+            util = prom.query(f"avg(avg_over_time({used}[10m:1m]) and on (host, device) {used})")
+            own = {} if s.match else {k: _number(prom.query(q)) for k, q in OWN.items()}
+            leaving = [] if s.match else idle(prom)
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"{s.name}: {e}")
             continue
         out[s.name] = {
-            "held": int(float(held[0]["value"][1])) if held else 0,
-            "configured": int(float(conf[0]["value"][1])) if conf else None,
+            "held": _number(held),
+            "configured": own.get("configured") or None,
             "util": float(util[0]["value"][1]) if util else None,
-            "outside": int(float(outside[0]["value"][1])) if outside else 0,
+            "outside": own.get("outside", 0),
+            "waiting": (own.get("jobs", 0), own.get("gpus", 0)),
+            "down": own.get("down", 0),
+            "idle": leaving,
         }
     return out
 

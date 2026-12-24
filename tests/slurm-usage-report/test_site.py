@@ -100,33 +100,84 @@ class Now(unittest.TestCase):
             "http://s1:9090": Prom(
                 {
                     "count(max by (host, device) (user_device": [series(1)],
+                    "count(max by (node) (slurm_node_out": [series(1)],
                     "count(": [series(3)],
                     "avg(": [series(0.5)],
                     "slurm_gpu_configured": [series(8)],
+                    "slurm_waiting_jobs": [series(5)],
+                    "slurm_waiting_gpus": [series(9)],
                 }
             ),
             "http://s2:9090": Prom({"count(": [], "avg(": [], "slurm_gpu_configured": [series(4)]}),
             "https://other:8443/prometheus": Prom({"count(": [series(2)], "avg(": [series(1)]}),
         }
         with mock.patch.object(site_usage, "client", lambda s, timeout=None: proms[s.url]):
-            got = site_usage.gpus_now(sources, [])
-        self.assertEqual(got["s1"], {"held": 3, "configured": 8, "util": 0.5, "outside": 1})
-        self.assertEqual(got["s2"], {"held": 0, "configured": 4, "util": None, "outside": 0})
+            got = site_usage.gpus_now(
+                sources, [], lambda prom: ["7"] if prom is proms["http://s1:9090"] else []
+            )
+        self.assertEqual(got["s1"], {"held": 3, "configured": 8, "util": 0.5, "outside": 1,
+                                     "waiting": (5, 9), "down": 1, "idle": ["7"]})  # fmt: skip
+        self.assertEqual(got["s2"], {"held": 0, "configured": 4, "util": None, "outside": 0,
+                                     "waiting": (0, 0), "down": 0, "idle": []})  # fmt: skip
         self.assertEqual((got["other"]["configured"], got["other"]["outside"]), (None, 0))
         share = proms["https://other:8443/prometheus"].asked
         self.assertIn('{account=~"t1[0-9]*"}', share[0])
         self.assertFalse([q for q in share if "user_device" in q], "a share is its jobs' alone")
         self.assertIn("user_device:outside_gpu_util_ratio:max", proms["http://s1:9090"].asked[1])
         text, blocks = report.site_card([], got, [], 1_800_000_000)
-        self.assertIn(
-            "GPUs allocated 3/12 (25%), Unmanaged GPUs 1, Average GPU utilization 50%",
-            text,
-            "own clusters only",
+        line = "GPUs allocated 3/12 (25%), Average GPU utilization 50%, Idle GPU jobs 1"
+        self.assertIn(line, text, "own clusters only")
+        shown = report.rich.read(blocks)
+        for fact in ("5 (9 GPUs)", report.DOWN_TITLE, report.OUTSIDE_GPUS):
+            self.assertIn(fact, shown)
+        _, blocks = report.site_card([], {**got, "s1": {**got["s1"], "outside": 0}}, [], 1_800_000_000)
+        self.assertNotIn(report.OUTSIDE_GPUS, report.rich.read(blocks), "said only where there is any")
+
+    def test_a_sites_card_has_the_facts_of_a_clusters_own(self):
+        """The same figures read the same on every cluster: one list of facts, in one
+        order; a site adds only its GPUs used outside Slurm."""
+        own = {
+            "held": 2,
+            "configured": 8,
+            "util": 0.5,
+            "outside": 0,
+            "waiting": (1, 4),
+            "down": 1,
+            "idle": ["7"],
+        }
+        mine = {
+            "now": 1_800_000_000, "total_gpus": 8, "reasons": [("n", "down", "", "", "")], "hours": None,
+            "jobs": [{"id": "7", "user": "u", "label": "7", "gpus": [("n", 0), ("n", 1)], "util": 50.0}],
+            "pending": {"u": {"jobs": 1, "gpus": 4}},
+        }  # fmt: skip
+        mine["idle"] = mine["jobs"]
+        text, blocks = report.status_card(mine, {})
+        site_text, site_blocks = report.site_card([], {"s1": own}, [], 1_800_000_000)
+        self.assertEqual(site_text, text)
+        self.assertEqual(site_blocks[1], blocks[1])
+
+    def test_the_mean_use_counts_each_gpu_once(self):
+        base = {"configured": 8, "outside": 0, "waiting": (0, 0), "down": 0, "idle": []}
+        s = report.site_sample(
+            {"a": {**base, "held": 6, "util": 1.0}, "b": {**base, "held": 1, "outside": 1, "util": 0.2}}, 0
         )
-        text, _ = report.site_card([], {**got, "s1": {**got["s1"], "outside": 0}}, [], 1_800_000_000)
-        self.assertIn(
-            "GPUs allocated 3/12 (25%), Average GPU utilization 50%", text, "said only where there is any"
-        )
+        self.assertAlmostEqual(s["util"], 80.0, msg="six GPUs at 100%, two at 20%")
+
+    def test_the_jobs_idle_now_by_the_hourly_rule(self):
+        """A job is idle when it held its GPUs the whole window ago too and one of them
+        stayed at the threshold; a job younger than the window is not judged."""
+
+        def held(job, gpu):
+            return {"metric": {"job_id": job, "node": "n", "gpu": gpu}, "value": [0, "1"]}
+
+        prom = mock.Mock()
+        prom.query = lambda q: [held("1", "0")] if "offset 3600s" in q else [held("1", "0"), held("2", "1")]
+        peaks = {("n", 0): 0.0, ("n", 1): 0.0}
+        gpus = {"util_max": peaks, "util": {}, "mem_gib": {}}
+        with mock.patch.object(report, "collect_gpus", lambda p, window: gpus):
+            self.assertEqual(report.idle_now(prom, 3600, 5), ["1"])
+            peaks[("n", 0)] = 50.0
+            self.assertEqual(report.idle_now(prom, 3600, 5), [])
 
 
 class Disks(unittest.TestCase):
@@ -273,11 +324,13 @@ class Periods(unittest.TestCase):
 
 class Day(unittest.TestCase):
     def test_the_sites_day_message_is_kept_and_a_new_day_draws_the_last_once_more(self):
-        cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5}
+        cfg = {"sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
+               "idle_hours": 1}  # fmt: skip
         rows = [{"user": "u", "gpu_type": "t1", "qos": "high", "held": 4.0, "idle": 1.0, "source": "s2"}]
+        rest = {"outside": 0, "waiting": (0, 0), "down": 0, "idle": []}
         figures = {
-            "s1": {"held": 1, "configured": 8, "util": 0.2},
-            "s2": {"held": 3, "configured": 8, "util": 0.6},
+            "s1": {"held": 1, "configured": 8, "util": 0.2, **rest},
+            "s2": {"held": 3, "configured": 8, "util": 0.6, **rest},
         }
         kept, state = [], {"site_day": {}}
 
@@ -290,7 +343,7 @@ class Day(unittest.TestCase):
             return rows
 
         with mock.patch.multiple(report, keep=keep, pin_only=mock.Mock(), site_hours=hours), \
-                mock.patch.object(site_usage, "gpus_now", lambda sources, missing: figures):  # fmt: skip
+                mock.patch.object(site_usage, "gpus_now", lambda sources, missing, idle: figures):  # fmt: skip
             report.record_site_day(None, cfg, state, 1_800_000_000)
             report.record_site_day(None, cfg, state, 1_800_000_000 + 600)
             report.record_site_day(None, cfg, state, 1_800_000_000 + 86400)
@@ -299,13 +352,13 @@ class Day(unittest.TestCase):
             [k[0] for k in kept],
             [f"{report.DAY_KEY} {day}"] * 3 + [f"{report.DAY_KEY} {report.dates.day(1_800_086_400)}"],
         )
-        self.assertIn("GPUs allocated 4/16 (25%), Average GPU utilization 40%", kept[0][1])
+        self.assertIn("GPUs allocated 4/16 (25%), Average GPU utilization 50%", kept[0][1])
         self.assertEqual(kept[0][2], ["s1: 0h", "s2: 4.0h"])
         self.assertIsNone(kept[0][3])
         self.assertEqual(
             kept[1][3], {"channel": "C1", "ts": f"{report.DAY_KEY} {day}"}, "drawn again in place"
         )
-        self.assertTrue(kept[2][1].startswith(report.DAY_TITLE), "the last day's summary")
+        self.assertIn("Peak GPUs allocated 4/16 (25%)", kept[2][1], "the last day's summary, as a cluster's")
         self.assertIsNone(kept[3][3], "a new day's message")
         self.assertEqual(state["site_day"]["date"], report.dates.day(1_800_086_400))
 

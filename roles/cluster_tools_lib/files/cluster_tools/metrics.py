@@ -4,6 +4,8 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
   slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id} 1 per allocated GPU
   slurm_job_unrunnable{user,account,partition,qos,job_id}   since when (its submit time) a
                                        job Slurm judged never to run waits (slurm.job_unrunnable)
+  slurm_waiting_jobs, slurm_waiting_gpus   the jobs waiting (each task of an array) and the
+                                       GPUs they ask for (slurm.job_waiting)
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
   slurm_gpu_nvml_order{node}           1 when Slurm's GPU indexes there are NVML's (nvml_order)
   slurm_node_state{node,state}         1 per node, Slurm's base state (idle, mixed, down...)
@@ -137,6 +139,12 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
                 "partition": job.get("partition") or "", "qos": job.get("qos") or "", "job_id": slurm.job_label(job),
             }  # fmt: skip
             lines.append(series("slurm_job_unrunnable", labels, int(slurm.num(job.get("submit_time")) or 0)))
+    waiting = [w for w in map(slurm.job_waiting, jobs_data["jobs"]) if w]
+    for name, what, value in (
+        ("slurm_waiting_jobs", "Jobs waiting, each task of an array one.", sum(w[0] for w in waiting)),
+        ("slurm_waiting_gpus", "GPUs the waiting jobs ask for.", sum(w[1] for w in waiting)),
+    ):
+        lines += [f"# HELP {name} {what}", f"# TYPE {name} gauge", series(name, {}, value)]
     lines += [
         "# HELP slurm_gpu_configured GPUs configured on a node, by type.",
         "# TYPE slurm_gpu_configured gauge",

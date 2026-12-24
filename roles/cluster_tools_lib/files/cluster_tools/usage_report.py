@@ -147,12 +147,11 @@ from .slurm import (
     accounting_runs,
     job_gpus,
     job_label,
-    job_tasks,
+    job_waiting,
     load,
     node_gpus,
     num,
     run,
-    tres_str,
 )
 from .vocab import (
     IO_SHARE,
@@ -228,13 +227,11 @@ def parse_jobs(data, now):
                     "gpu_type": ",".join(sorted({t for t in types.values() if t})),
                 }
             )
-        elif "PENDING" in state:
+        elif job_waiting(job):
             entry = pending[job["user_name"]]
-            # A pending array record is all its unstarted tasks, each asking for the
-            # record's request, as sq and the scheduler count them.
-            tasks = job_tasks(job)
+            tasks, gpus = job_waiting(job)
             entry["jobs"] += tasks
-            entry["gpus"] += tasks * int(tres_str(job.get("tres_req_str")).get("gres/gpu") or 0)
+            entry["gpus"] += gpus
             entry["reasons"][job.get("state_reason") or "None"] += tasks
             submit = num(job.get("submit_time"))
             if submit:
@@ -751,6 +748,24 @@ def analyze(jobs, gpu, window, threshold):
     return idle
 
 
+def idle_now(prom, window, threshold):
+    """The IDs of the jobs PROM's cluster has that leave their GPUs idle, by the hourly
+    run's own rule (analyze over collect_gpus), from the series alone: what a site's
+    message says of a cluster whose Slurm this host does not ask."""
+    held = defaultdict(list)
+    for r in prom.query("max by (job_id, node, gpu) (slurm_gpu_allocated)"):
+        held[r["metric"]["job_id"]].append((r["metric"]["node"], int(r["metric"]["gpu"])))
+    whole = {
+        r["metric"]["job_id"] for r in prom.query(f"max by (job_id) (slurm_gpu_allocated offset {window}s)")
+    }
+    jobs = [
+        {"id": i, "gpus": gpus, "running": True, "runtime": window} for i, gpus in held.items() if i in whole
+    ]
+    return (
+        sorted(j["id"] for j in analyze(jobs, collect_gpus(prom, window), window, threshold)) if jobs else []
+    )
+
+
 def track_idle(idle, state, now, window, held=None):
     """Remember when each job turned idle, on the cancel's clock (ladder.track): each
     job leaving its GPUs idle gets its record as j["state"]: since (HELD's seconds back,
@@ -911,6 +926,21 @@ def first_line(when, facts):
     return f"{DAY_TITLE} {when}: " + ", ".join(f"{name} {value}" for name, value, *_ in facts[:FIRST_FACTS])
 
 
+def now_facts(alloc, total, util, idle, pending, down, outside=0):
+    """What a GPU usage message says of the moment, a cluster's and a site's alike: the
+    GPUs allocated of all, their use (percent, None unknown), how many jobs leave their
+    GPUs idle, the waiting (jobs, GPUs), the nodes out, and the GPUs used outside Slurm
+    where there are any."""
+    facts = [
+        ("GPUs allocated", f"{alloc}/{total} ({100 * alloc / total:.0f}%)" if total else UNKNOWN, ""),
+        ("Average GPU utilization", f"{util:.0f}%" if util is not None else UNKNOWN, ""),
+        (IDLE_TITLE, f"{idle}", "warn" if idle else "ok"),
+        (cards.TITLES["pending_jobs"], f"{pending[0]} ({cards.counted(pending[1], 'GPU', 'GPUs')})", ""),
+        (DOWN_TITLE, f"{down}", "warn" if down else "ok"),
+    ]
+    return facts + ([(OUTSIDE_GPUS, f"{outside}", "")] if outside else [])
+
+
 @cards.in_status
 def status_card(report, cfg):
     """The day message while its day runs, edited every hour: (text, blocks): the state
@@ -918,18 +948,11 @@ def status_card(report, cfg):
     of jobs leaving their GPUs idle, as text, a bullet each, then the Grafana link. Its size is bounded (one bullet a person), so it is always one message;
     each hour's full record (hour_record()) is in its thread."""
     alloc, total = allocated(report)
-    avg = avg_util(report["jobs"])
-    avg_text = f"{avg:.0f}%" if avg is not None else UNKNOWN
-    pend_jobs = sum(p["jobs"] for p in report["pending"].values())
-    pend_gpus = sum(p["gpus"] for p in report["pending"].values())
+    waiting = [sum(p[k] for p in report["pending"].values()) for k in ("jobs", "gpus")]
     now = dates.minute(report["now"])
-    facts = [
-        ("GPUs allocated", f"{alloc}/{total} ({100 * alloc / total:.0f}%)", ""),
-        ("Average GPU utilization", avg_text, ""),
-        (IDLE_TITLE, f"{len(report['idle'])}", "warn" if report["idle"] else "ok"),
-        (cards.TITLES["pending_jobs"], f"{pend_jobs} ({cards.counted(pend_gpus, 'GPU', 'GPUs')})", ""),
-        (DOWN_TITLE, f"{len(report['reasons'])}", "warn" if report["reasons"] else "ok"),
-    ]
+    facts = now_facts(
+        alloc, total, avg_util(report["jobs"]), len(report["idle"]), waiting, len(report["reasons"])
+    )
     text = first_line(now, facts)
     # The time the card stands for in its header, where it is read first (small print went unseen).
     blocks = [cards.status("usage", now), cards.facts(facts)]
@@ -971,7 +994,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     """The day message once its day is over (the first run after midnight edits it into
     this): (text, blocks): the peak and mean GPUs allocated, the mean use, the waiting
     jobs at most, the jobs leaving their GPUs idle and the jobs cancelled (SAMPLES:
-    day_sample's, one per hourly run), then the day's GPU-hours by person (hours_part of
+    day_sample's, one per hourly run; a site's, site_sample's, know no cancels), then the day's GPU-hours by person (hours_part of
     HOURS, collect_hours over the day; None: Prometheus did not answer, left out)."""
     if not samples:
         text = f"{DAY_TITLE} {date}: no records"
@@ -985,14 +1008,15 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     utils = [s["util"] for s in samples if s["util"] is not None]
     util = f"{sum(utils) / len(utils):.0f}%" if utils else UNKNOWN
     jobs = {j for s in samples for j in s["idle_jobs"]}
-    cancelled = [c for s in samples for c in s["cancelled"]]
+    told = all(s.get("cancelled") is not None for s in samples)
+    cancelled = [c for s in samples for c in s["cancelled"]] if told else []
     facts = [
         ("Peak GPUs allocated", f"{peak}/{total} ({100 * peak / total:.0f}%)", ""),
         ("Average GPUs allocated", f"{mean:.0f}/{total} ({100 * mean / total:.0f}%)", ""),
         ("Average GPU utilization", util, ""),
         (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}", ""),
         (IDLE_TITLE, f"{len(jobs)}", "warn" if jobs else "ok"),
-        (cards.TITLES["cancelled"], f"{len(cancelled)}", "act" if cancelled else "ok"),
+        *([(cards.TITLES["cancelled"], f"{len(cancelled)}", "act" if cancelled else "ok")] if told else []),
     ]
     text = first_line(date, facts)
     blocks = [cards.status("usage", date), cards.facts(facts)]
@@ -1303,7 +1327,12 @@ def load_state(path):
                   and isinstance(site_day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
         "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
-        "site_day": {k: site_day[k] for k in ("date", "kept")} if site_whole else {},
+        "site_day": {
+            **{k: site_day[k] for k in ("date", "kept")},
+            "samples": site_day["samples"] if isinstance(site_day.get("samples"), list) else [],
+        }
+        if site_whole
+        else {},
         "io_recorded": {k: v for k, v in recorded.items() if notices.told_at(recorded, k) is not None},
         "idle": {
             k: v
@@ -1429,7 +1458,7 @@ def report_once():
         if channel and site:
             missing = []
             rows = site_hours(cfg, *day_window(dates.day(now), now), missing)
-            figures = site_usage.gpus_now(cfg["sources"], missing)
+            figures = site_figures(cfg, missing)
             post_thread(
                 slack, channel, site_card(rows, figures, missing, now), site_thread(cfg, rows, figures)
             )
@@ -2350,6 +2379,14 @@ def site_hours(cfg, start, end, missing, timeout=None):
     )
 
 
+def site_figures(cfg, missing):
+    """site_usage.gpus_now of CFG's sources, their idle GPU jobs by this report's rule."""
+    window = int(cfg["idle_hours"] * 3600)
+    return site_usage.gpus_now(
+        cfg["sources"], missing, lambda prom: idle_now(prom, window, cfg["idle_util_threshold"])
+    )
+
+
 @cards.in_status
 def source_page(name, rows, now_figures):
     """One source's page in a GPU message's thread: its name, its GPUs held now and used
@@ -2385,20 +2422,33 @@ def missing_note(missing):
     return f"No answer: {', '.join(names)}." if names else ""
 
 
+def site_sample(now_figures, now):
+    """NOW_FIGURES (site_usage.gpus_now) of the site's own clusters as one, the way
+    day_sample keeps a cluster's: the use is the mean over every GPU in use."""
+    own = {name: v for name, v in now_figures.items() if v["configured"]}
+    used = [(v["util"], v["held"] + v["outside"]) for v in own.values() if v["util"] is not None]
+    gpus = sum(n for _, n in used)
+    total = {k: sum(v[k] for v in own.values()) for k in ("held", "configured", "outside", "down")}
+    waiting = [sum(v["waiting"][i] for v in own.values()) for i in (0, 1)]
+    return {"t": now, "alloc": total["held"], "total": total["configured"],
+            "util": 100 * sum(u * n for u, n in used) / gpus if gpus else None,
+            "pending": waiting[0], "pending_gpus": waiting[1], "down": total["down"],
+            "outside": total["outside"], "cancelled": None,
+            "idle_jobs": sorted(f"{name}:{i}" for name, v in own.items() for i in v["idle"])}  # fmt: skip
+
+
 @cards.in_status
 def site_card(rows, now_figures, missing, now):
-    """The site's day message while its day runs (text, blocks): the GPUs its own clusters'
-    jobs hold now of all theirs (site_usage.own), the day's GPU-hours so far of every
-    source (usage_parts), and where each source's are (the thread)."""
-    own = [v for v in now_figures.values() if v["configured"]]
-    held, total = sum(v["held"] for v in own), sum(v["configured"] for v in own)
+    """The site's day message while its day runs (text, blocks): the facts of the moment
+    over its own clusters (site_sample), as a cluster's own message has them (now_facts),
+    the day's GPU-hours so far of every source (usage_parts), and where each source's are
+    (the thread)."""
+    s = site_sample(now_figures, now)
     stamp = dates.minute(now)
-    alloc = f"{held}/{total} ({100 * held / total:.0f}%)" if total else UNKNOWN
-    utils = [v["util"] for v in own if v["util"] is not None]
-    util = f"{100 * sum(utils) / len(utils):.0f}%" if utils else UNKNOWN
-    outside = sum(v.get("outside", 0) for v in own)
-    said = [(OUTSIDE_GPUS, f"{outside}", "")] if outside else []
-    facts = [("GPUs allocated", alloc, ""), *said, ("Average GPU utilization", util, "")]
+    facts = now_facts(
+        s["alloc"], s["total"], s["util"], len(s["idle_jobs"]), (s["pending"], s["pending_gpus"]), s["down"],
+        s["outside"],
+    )  # fmt: skip
     text = first_line(stamp, facts)
     blocks = [
         cards.status("usage", stamp),
@@ -2411,10 +2461,14 @@ def site_card(rows, now_figures, missing, now):
     return text, blocks
 
 
-def site_day_summary(cfg, date, rows, missing):
-    """The site's day message once its day is over: the day's GPU-hours (render_period's
-    look, the day its period), each source in the thread."""
-    text, blocks = render_period("usage", rows, cfg["idle_util_threshold"], date)
+def site_day_summary(cfg, date, rows, missing, samples=()):
+    """The site's day message once its day is over: a cluster's own summary (day_summary)
+    of SAMPLES (site_sample, one a run), each source in the thread. Without a sample (another
+    host kept the day) the day's GPU-hours alone (render_period's look)."""
+    if samples:
+        text, blocks = day_summary(date, samples, hours=rows)
+    else:
+        text, blocks = render_period("usage", rows, cfg["idle_util_threshold"], date)
     note = missing_note(missing)
     if note:
         blocks.append(cards.note(note))
@@ -2446,14 +2500,16 @@ def record_site_day(slack, cfg, state, now):
         for past, kept in unfinished_days(slack, cfg, day, now):
             missing = []
             rows = site_hours(cfg, *day_window(past), missing)
-            card, thread = site_day_summary(cfg, past, rows, missing)
+            samples = day.get("samples") if past == day.get("date") else None
+            card, thread = site_day_summary(cfg, past, rows, missing, samples or ())
             keep(slack, cfg["channel"], f"{DAY_KEY} {past}", card, thread, kept)
         day.clear()
     missing = []
     rows = site_hours(cfg, *day_window(today, now), missing)
-    figures = site_usage.gpus_now(cfg["sources"], missing)
+    figures = site_figures(cfg, missing)
     card = site_card(rows, figures, missing, now)
     day.update(date=today)
+    day.setdefault("samples", []).append(site_sample(figures, now))
     day["kept"] = keep(
         slack, cfg["channel"], f"{DAY_KEY} {today}", card, site_thread(cfg, rows, figures), day.get("kept")
     )
