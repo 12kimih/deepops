@@ -196,6 +196,14 @@ def script_keeps(path):
     return any(_names(script, path) for script in scripts)
 
 
+def script_left_empty(path):
+    """Whether PATH holds no line but comments and a package's script names it: a file the
+    script puts there on every configuration (mariadb-server's
+    mariadb.service.d/migrated-from-my.cnf-settings.conf). It changes nothing; with a line
+    of its own it is somebody's."""
+    return not text_matches(path, r"(?m)^[ \t]*[^\s#;]") and script_keeps(path)
+
+
 def unit_overrides(owned, root="/etc/systemd/system"):
     found = []
     for top, _, names in os.walk(root):
@@ -204,6 +212,8 @@ def unit_overrides(owned, root="/etc/systemd/system"):
         for name in sorted(names):
             path = os.path.join(top, name)
             if package_files.canonical(path) in owned or os.path.islink(path) or snapd_wrote(path, owned):
+                continue
+            if script_left_empty(path):
                 continue
             found.append(path)
     return [labelled(p) for p in sorted(found)]
