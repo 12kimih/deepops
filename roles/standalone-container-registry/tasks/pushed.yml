@@ -4,11 +4,17 @@
 # registry took pushes (registry:3 ran on its image's example file, which has no proxy
 # section, until this role mounted its own where the image reads it) must not be served
 # as the upstream's. The registry is stopped and the run fails, naming what was pushed;
-# the cache fetches again what is pulled once the store is emptied.
+# the cache fetches again what is pulled once the store is emptied. A running cache writes
+# what it scheduled every 5 s (registry/proxy/scheduler/scheduler.go indexSaveFrequency),
+# so what it fetched a moment ago (this run's own pull of its image) is looked for again.
 - name: Look for content the cache did not fetch
   ansible.builtin.command:
     argv: [python3, -I, -c, "{{ lookup('ansible.builtin.file', 'pushed-content.py') }}", "{{ standalone_container_registry_data_dir }}"]
   register: standalone_container_registry_pushed
+  until: standalone_container_registry_pushed.stdout | default('[]') | from_json | length == 0
+  retries: 3
+  delay: 4
+  failed_when: standalone_container_registry_pushed.rc != 0  # what is left is judged below
   changed_when: false
   check_mode: false  # read-only
 

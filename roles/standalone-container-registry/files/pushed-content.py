@@ -8,7 +8,9 @@ registry/proxy/proxymanifeststore.go and scheduler/scheduler.go of distribution 
 and removes the manifest when the entry expires. A manifest with no entry was put
 there another way: pushed while the registry ran without its proxy section. The cache
 still serves such a tag whenever the upstream does not answer for it
-(proxytagservice.go), so it must not stay.
+(proxytagservice.go), so it must not stay. An expired manifest leaves its revision's
+directory behind without the link in it (registry/storage/linkedblobstore.go deletes the
+link alone): that is no manifest.
 """
 
 import json
@@ -30,7 +32,8 @@ def stored(root):
         revisions = os.path.join(here, "revisions")
         for algorithm in sorted(os.listdir(revisions)) if os.path.isdir(revisions) else []:
             for digest in sorted(os.listdir(os.path.join(revisions, algorithm))):
-                found.add(f"{repo}@{algorithm}:{digest}")
+                if os.path.exists(os.path.join(revisions, algorithm, digest, "link")):
+                    found.add(f"{repo}@{algorithm}:{digest}")
         dirs[:] = []
     return found
 

@@ -46,6 +46,11 @@ upstreams:
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/templates/config.yml#cachewritetimeout, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_write_timeout]
         verdict: conforms
+      - id: drain-timeout
+        text: 'http.draintimeout is the "Amount of time to wait for HTTP connections to drain before shutting down after registry receives SIGTERM signal"; without it the process ends at SIGTERM with no shutdown of its own, and the pull-through cache does not save its expiry list (registry/registry.go ListenAndServe, registry/proxy/scheduler/scheduler.go Stop).'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.5/docs/content/about/configuration.md
+        code: [roles/standalone-container-registry/templates/config.yml#draintimeout, roles/standalone-container-registry/tasks/pushed.yml#Look for content the cache did not fetch]
+        verdict: conforms
       - id: no-push-to-cache
         text: Pushing to a pull-through cache is not supported.
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md

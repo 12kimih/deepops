@@ -12,6 +12,10 @@ storage:
 {% endif %}
 http:
   addr: "0.0.0.0:{{ standalone_container_registry_port }}"
+  # Without it the registry dies at SIGTERM as it is (registry/registry.go) and the cache
+  # loses what it scheduled since its last save, up to 5 s: manifests that never expire and
+  # look pushed (tasks/pushed.yml). Under the 10 s docker stop gives a container.
+  draintimeout: 5s
   # The debug server (pprof, metrics) is for this host only.
   debug:
     addr: "127.0.0.1:5001"

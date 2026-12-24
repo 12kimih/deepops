@@ -119,6 +119,10 @@ class Registry(unittest.TestCase):
         self.assertEqual(cfg["proxy"]["ttl"], "168h")
         self.assertEqual(cfg["storage"]["delete"], {"enabled": True})
         self.assertEqual(cfg["http"]["debug"]["addr"], "127.0.0.1:5001")
+        # 2026-12-24: killed without a shutdown, the cache lost the last seconds of its
+        # expiry list, and the next run took what it had fetched for a push. Under the 10 s
+        # docker stop waits.
+        self.assertRegex(cfg["http"]["draintimeout"], r"^[1-9]s$")
         self.assertNotIn("username", cfg["proxy"])
 
     def test_a_registry_that_takes_pushes_never_deletes(self):
@@ -143,10 +147,20 @@ def pushed(root):
 
 
 class Pushed(unittest.TestCase):
-    def store(self, root, repo, digest):
-        (
+    def store(self, root, repo, digest, link=True):
+        revision = (
             Path(root) / "docker/registry/v2/repositories" / repo / "_manifests/revisions/sha256" / digest
-        ).mkdir(parents=True)
+        )
+        revision.mkdir(parents=True)
+        if link:
+            (revision / "link").write_text(f"sha256:{digest}")
+
+    def test_an_expired_manifest_leaves_a_directory_and_was_not_pushed(self):
+        # 2026-12-24: a cache nobody pulled through for a week was stopped as pushed to.
+        with tempfile.TemporaryDirectory() as d:
+            self.store(d, "library/ubuntu", "aaa", link=False)
+            (Path(d) / "scheduler-state.json").write_text("{}")
+            self.assertEqual(pushed(d), [])
 
     def test_an_absent_store_holds_nothing(self):
         with tempfile.TemporaryDirectory() as d:
