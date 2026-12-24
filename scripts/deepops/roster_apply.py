@@ -14,7 +14,10 @@ an account brings no newer deepops onto the hosts with it.
 """
 
 import contextlib
+import os
+import pwd
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -40,8 +43,20 @@ class Stopped(Exception):
 def git(repo, *args, check=True):
     done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace")
     if check and done.returncode != 0:
-        raise Stopped(f"git {args[0]}: {(done.stderr or done.stdout).strip()}")
+        said = next((a for a in args if a in ("commit", "push", "fetch")), args[0])
+        raise Stopped(f"git {said}: {(done.stderr or done.stdout).strip()}")
     return done
+
+
+def identity(repo):
+    """git's options naming who commits: none where git knows (their own setting), else the
+    operator's account, by its full name and login. An administrator who never set git up in
+    the deploy clone was refused at the commit, with nothing to say what to type."""
+    if git(repo, "var", "GIT_AUTHOR_IDENT", check=False).returncode == 0:
+        return ()
+    account = pwd.getpwuid(os.getuid())
+    name = account.pw_gecos.split(",")[0].strip() or account.pw_name
+    return ("-c", f"user.name={name}", "-c", f"user.email={account.pw_name}@{socket.gethostname()}")
 
 
 def upstream(config):
@@ -80,7 +95,7 @@ def publish(config, change, message, say=print):
                 return 0, None
             say(git(tree, "diff", "--unified=0", "--", ROSTER).stdout.rstrip())
             say(f"\ncommitting ({message}): the config's checks run first, a few minutes")
-            git(tree, "commit", "--quiet", "-m", message, "--", ROSTER)
+            git(tree, *identity(tree), "commit", "--quiet", "-m", message, "--", ROSTER)
             commit = git(tree, "rev-parse", "HEAD").stdout.strip()
             pushed = git(tree, "push", "--quiet", "origin", f"HEAD:{branch}", check=False)
         if pushed.returncode == 0:

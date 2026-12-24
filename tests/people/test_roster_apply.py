@@ -4,6 +4,8 @@ into the clone deploys run from, deployed and checked; one that stopped is finis
 import contextlib
 import importlib.util
 import io
+import os
+import pwd
 import subprocess
 import sys
 import tempfile
@@ -136,6 +138,17 @@ class Publish(Site):
         status, _ = self.people("role", "amy", "--grant", "admin", "--apply",
                                 finish=lambda *a, **k: seen.append(a[2]) or 0)  # fmt: skip
         self.assertEqual((status, seen), (0, [None]))
+
+    def test_an_operator_git_does_not_know_commits_by_their_account(self):
+        git(self.config, "config", "user.useConfigOnly", "true")  # no guess from the host
+        unknown = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_AUTHOR", "GIT_COMMITTER"))}
+        with mock.patch.dict("os.environ", unknown, clear=True):
+            status, said = self.people("add", "cat", "--apply")
+        self.assertEqual(status, 0, said)
+        login = pwd.getpwuid(os.getuid()).pw_name
+        self.assertRegex(
+            git(self.origin, "log", "-1", "--format=%an <%ae>", "main"), rf"^\S.* <{login}@\S+>$"
+        )
 
     def test_without_apply_only_the_file_changes(self):
         status, said = self.people("add", "cat", finish=lambda *a, **k: self.fail("applied"))
