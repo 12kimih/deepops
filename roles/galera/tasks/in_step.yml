@@ -1,0 +1,19 @@
+---
+# Wait until this host's server is in step with the cluster, every host of galera_hosts in
+# it: what must hold before another server of it is stopped on purpose.
+- name: Wait until every server of the cluster is in step
+  ansible.builtin.command:
+    argv:
+      - mariadb
+      - -N
+      - -B
+      - -e
+      - >-
+        SELECT GROUP_CONCAT(VARIABLE_VALUE ORDER BY VARIABLE_NAME) FROM information_schema.GLOBAL_STATUS
+        WHERE VARIABLE_NAME IN ('WSREP_CLUSTER_SIZE', 'WSREP_CLUSTER_STATUS', 'WSREP_LOCAL_STATE_COMMENT')
+  register: galera_step_state
+  until: galera_step_state.stdout | default('') | trim == galera_hosts | length ~ ',Primary,Synced'
+  retries: 60
+  delay: 5
+  changed_when: false
+  when: not ansible_check_mode

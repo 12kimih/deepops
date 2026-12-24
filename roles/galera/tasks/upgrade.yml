@@ -1,0 +1,22 @@
+---
+# This host's server to galera_series (a long-term series of MariaDB's), the way its guide
+# upgrades a Galera cluster: a node at a time, every node there. The caller takes one host
+# after another (playbooks/slurm-cluster/mariadb-galera-step.yml).
+
+# A host that is off or behind now would need a copy of the whole database from a newer
+# server later, which the guide does not provide for.
+- name: Require every server in step before this one stops
+  ansible.builtin.include_tasks: in_step.yml
+
+# Its unit upgrades the system tables at the first start, on this host alone
+# (/etc/mysql/debian-start, mariadb-upgrade), as every host does its own.
+- name: Upgrade the server
+  ansible.builtin.include_role:
+    name: mariadb
+    tasks_from: upgrade
+  vars:
+    mariadb_branch: "{{ galera_series }}"
+    mariadb_packages: "{{ ['mariadb-server'] + _galera_packages[ansible_facts.os_family] }}"
+
+- name: Wait until the server is back in step
+  ansible.builtin.include_tasks: in_step.yml

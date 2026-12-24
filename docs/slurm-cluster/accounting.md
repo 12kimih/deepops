@@ -230,8 +230,13 @@ ansible-playbook -K playbooks/slurm-cluster/mariadb-upgrade.yml
 It takes a backup (`slurm-backup@backup.service`; without one it refuses), stops slurmdbd
 and MariaDB, upgrades the packages and starts both again. slurmctld keeps what it has for
 slurmdbd meanwhile, a minute or two. An older series does not read a newer one's data: the
-way back is that backup. A Galera cluster (three database hosts or more) is refused: keep
-`mariadb_branch` there as its servers are. A maintenance upgrade
+way back is that backup.
+
+A Galera cluster (three database hosts or more, every one of them up and in the run) goes
+the way MariaDB's guide takes one: from each long-term series to the next, a host at a time
+while the others serve, the one that holds the one-host services last
+(`mariadb-galera-step.yml`, once per series, up to three in a run). Each host is waited for
+until it is in step again before the next stops. A maintenance upgrade
 (`playbooks/utilities/apt-upgrade.yml`) takes the same steps when it upgrades MariaDB.
 
 ## From a cluster deepops did not build

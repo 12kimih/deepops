@@ -17,6 +17,7 @@ upstreams:
       - {url: "https://mariadb.com/kb/en/mariabackup-sst-method/", title: "mariadb-backup SST Method", read: 2026-12-21}
       - {url: "https://mariadb.com/kb/en/getting-started-with-mariadb-galera-cluster/", title: "Getting Started with MariaDB Galera Cluster", read: 2026-12-21}
       - {url: "https://mariadb.com/kb/en/galera-cluster-recovery/", title: "Galera Cluster Recovery", read: 2026-12-21}
+      - {url: "https://mariadb.com/docs/galera-cluster/galera-management/upgrading-galera-cluster/upgrading-from-mariadb-11.8-to-mariadb-12.3-with-galera-cluster", title: "Upgrading from MariaDB 11.8 to MariaDB 12.3 with Galera Cluster (and the pages of the two steps before it)", read: 2026-12-24}
     requirements:
       - id: mandatory-options
         text: 'The mandatory options: wsrep_provider, wsrep_cluster_address, binlog_format=ROW, wsrep_on=ON, default_storage_engine=InnoDB, innodb_doublewrite=1; innodb_autoinc_lock_mode=2 "should be used when BINLOG_FORMAT is set to ROW".'
@@ -43,6 +44,16 @@ upstreams:
         source: https://mariadb.com/kb/en/mariabackup-sst-method/
         code: [roles/galera/tasks/main.yml#Install Galera and what copies the database to a joining host]
         verdict: conforms
+      - id: rolling-upgrade
+        text: '"each node is upgraded individually, so the cluster is always operational": the repository of the next series, stop, "apt-get install mariadb-server mariadb-server-galera", start, mariadb-upgrade, "When this process is done for one node, move onto the next node". The guide has a page for each step between long-term series (10.11, 11.4, 11.8, 12.3) and none past one. The packages are upgraded in place, not removed first.'
+        source: https://mariadb.com/docs/galera-cluster/galera-management/upgrading-galera-cluster/upgrading-from-mariadb-11.8-to-mariadb-12.3-with-galera-cluster
+        code: [roles/galera/tasks/upgrade.yml#Upgrade the server, roles/galera/tasks/in_step.yml, roles/mariadb/vars/main.yml#mariadb_long_term, playbooks/slurm-cluster/mariadb-galera-step.yml]
+        verdict: conforms
+      - id: gcache
+        text: '"You want to have a large enough gcache to avoid a State Snapshot Transfer (SST) during the rolling upgrade. Ensure your wsrep_provider_options=\"gcache.size=2G\" is adequately sized."'
+        source: https://mariadb.com/docs/galera-cluster/galera-management/upgrading-galera-cluster/upgrading-from-mariadb-11.8-to-mariadb-12.3-with-galera-cluster
+        code: [roles/galera/defaults/main.yml#galera_gcache_size, roles/galera/templates/zz-deepops-galera.cnf.j2#gcache.size]
+        verdict: conforms
       - id: bootstrap
         text: 'A new cluster starts on one node with galera_new_cluster; the others then start normally and join it.'
         source: https://mariadb.com/kb/en/getting-started-with-mariadb-galera-cluster/
@@ -64,5 +75,10 @@ upstreams:
         text: Ubuntu's galera-4 installs the provider at /usr/lib/galera/libgalera_smm.so.
         source: "observed: galera-4 26.4.16-2build4, 2026-12-21"
         code: [roles/galera/vars/main.yml#_galera_provider]
+      - id: rolling-carries-writes
+        kind: other
+        text: 'A cluster of three taken a node at a time from 10.11.14 to 11.4, 11.8 and 12.3.4 in place, a client writing throughout: each node came back by IST in seconds and held every write; mariadb-upgrade does not write to the binary log unless told to (--write-binlog FALSE).'
+        source: "observed: throwaway ubuntu:24.04 containers with the role's settings, MariaDB's repository, 2026-12-24"
+        code: [roles/galera/tasks/upgrade.yml#Upgrade the server]
     own_settings:
       galera_keep_server: what the including role knows of a host leaving the cluster (its server still holds a database of its own), no upstream capability

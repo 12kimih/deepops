@@ -11,6 +11,9 @@ mariadb_repo:
   state: "{{ 'present' if mariadb_from_vendor | bool else 'absent' }}"
 mariadb_from_vendor: "{{ ansible_facts.distribution == 'Ubuntu' and mariadb_branch | length > 0 }}"
 mariadb_packages: [mariadb-server]
+# MariaDB's long-term series, oldest first: a Galera cluster goes from each to the next
+# (mariadb-galera-step.yml), which mariadb-upgrade.yml runs up to three times.
+mariadb_long_term: ["10.6", "10.11", "11.4", "11.8", "12.3"]
 # The package whose version is the server's.
 _mariadb_version_command:
   Debian: [dpkg-query, -W, -f, "${Version}", mariadb-server-core]

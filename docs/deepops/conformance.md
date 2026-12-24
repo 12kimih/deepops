@@ -258,7 +258,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | fail2ban | fail2ban | `1.1.1` | 12 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | fs_usage | bpftrace | `rocky-9` | 6 requirements |  |
-| galera | MariaDB Galera Cluster | `ubuntu-24.04` | 6 requirements |  |
+| galera | MariaDB Galera Cluster | `ubuntu-24.04` | 8 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | grafana | Grafana | `13.4.0` | 10 requirements | `provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other) |

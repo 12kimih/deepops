@@ -1,0 +1,80 @@
+---
+# One long-term series further for a Galera cluster of database servers, each host by
+# itself: the part of mariadb-upgrade.yml that it runs once per series. MariaDB's guide
+# upgrades such a cluster from each long-term series to the next, never past one, a node at
+# a time while the others serve; a node back within minutes takes what it missed from them
+# (IST) and copies nothing. Nothing is done where every server is at mariadb_branch.
+- hosts: slurm-master
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: facts
+    - role: slurm_paths
+  tasks:
+    - name: Work out the next series of the cluster's servers
+      when: slurm_db_galera | bool and is_db_host | bool
+      block:
+        - name: Require every host of the cluster in the run
+          ansible.builtin.assert:
+            that: slurm_db_hosts | difference(ansible_play_hosts) | length == 0
+            fail_msg: >-
+              The servers of a Galera cluster go to a series together: the run lacks
+              {{ slurm_db_hosts | difference(ansible_play_hosts) | join(', ') }}.
+            quiet: true
+
+        - name: Read which MariaDB each host has
+          ansible.builtin.include_role:
+            name: mariadb
+            tasks_from: version
+            public: true
+
+        - name: Note the series this step goes to
+          ansible.builtin.set_fact:
+            mariadb_step: >-
+              {{ (mariadb_long_term | select('version', _least, '>') | select('version', mariadb_branch, '<=') | list + [''])
+                 | first if mariadb_from_vendor | bool else '' }}
+          vars:
+            _least: "{{ mariadb_long_term | select('in', slurm_db_hosts | map('extract', hostvars, 'mariadb_installed_branch') | list) | first }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+
+# The host that holds the one-host services last (roles/failover_lease gives them to the
+# first that is up): they move once to the next host and back.
+- hosts: slurm-master
+  become: true
+  any_errors_fatal: true
+  serial: 1
+  order: reverse_inventory
+  roles:
+    - role: facts
+    - role: slurm_paths
+  tasks:
+    - name: Take this host's server to the next series
+      ansible.builtin.include_role:
+        name: galera
+        tasks_from: upgrade
+        public: true  # its package list, inside roles/mariadb
+      vars:
+        galera_hosts: "{{ slurm_db_hosts }}"
+        galera_series: "{{ mariadb_step }}"
+      when:
+        - mariadb_step | default('') | length > 0
+        - mariadb_installed_branch | default('') is version(mariadb_step, '<')
+  post_tasks:
+    - name: Ask slurmdbd for the clusters it keeps
+      ansible.builtin.command:
+        argv: ["{{ slurm_install_prefix }}/bin/sacctmgr", -nP, show, cluster, format=cluster]
+      register: mariadb_upgrade_clusters
+      changed_when: false
+      until: mariadb_upgrade_clusters.rc == 0 and mariadb_upgrade_clusters.stdout | trim | length > 0
+      retries: 12
+      delay: 10
+      when: mariadb_step | default('') | length > 0 and not ansible_check_mode
+
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

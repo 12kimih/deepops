@@ -1,6 +1,7 @@
 ---
 # Move the accounting database's server to mariadb_branch (roles/mariadb), a host at a
-# time: a backup now, slurmdbd and the server stopped, the packages, both started again.
+# time, a Galera cluster's from each long-term series to the next: a backup now, slurmdbd
+# and the server stopped, the packages, both started again.
 # Jobs run on: slurmctld keeps what it has for slurmdbd until it is back (a minute or two).
 # Nothing goes back to an older series once the server has started: the way back is the
 # backup (docs/slurm-cluster/accounting.md, The database server).
@@ -14,21 +15,11 @@
     - role: facts
     - role: slurm_paths
   tasks:
-    # MariaDB's guide upgrades a Galera cluster's nodes one by one with every node there,
-    # and its own packages need one more of them: not written here yet.
-    - name: Refuse a Galera cluster
-      ansible.builtin.assert:
-        that: not slurm_db_galera | bool
-        fail_msg: >-
-          The accounting database is a Galera cluster ({{ slurm_db_hosts | join(', ') }}), which
-          this playbook does not upgrade: keep mariadb_branch as its servers are.
-        quiet: true
-
     - name: Upgrade the accounting database's server
       ansible.builtin.include_role:
         name: mariadb
         tasks_from: upgrade
-      when: is_db_host | bool
+      when: is_db_host | bool and not slurm_db_galera | bool
   post_tasks:
     - name: Ask slurmdbd for the clusters it keeps
       ansible.builtin.command:
@@ -44,3 +35,12 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
+
+- name: Take a Galera cluster to its next long-term series
+  import_playbook: mariadb-galera-step.yml
+
+- name: Take a Galera cluster to the series after it
+  import_playbook: mariadb-galera-step.yml
+
+- name: Take a Galera cluster to the series after that
+  import_playbook: mariadb-galera-step.yml

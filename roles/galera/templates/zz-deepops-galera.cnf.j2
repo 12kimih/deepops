@@ -10,8 +10,9 @@ wsrep_node_name = {{ inventory_hostname }}
 wsrep_node_address = {{ _galera_address }}:{{ galera_port }}
 wsrep_sst_receive_address = {{ _galera_address }}:{{ galera_sst_port }}
 # Replication on this host's own address alone, over TLS, each peer proving itself with
-# a certificate of the cluster's CA; the last view taken up again after a full stop.
-wsrep_provider_options = "gmcast.listen_addr=tcp://{{ _galera_address }}:{{ galera_port }};ist.recv_addr={{ _galera_address }}:{{ galera_ist_port }};socket.ssl_cert={{ _galera_tls_dir }}/server.crt;socket.ssl_key={{ _galera_tls_dir }}/server.key;socket.ssl_ca={{ _galera_tls_dir }}/ca.crt;pc.recovery=TRUE"
+# a certificate of the cluster's CA; the last view taken up again after a full stop, the
+# last writes kept for a host that was away.
+wsrep_provider_options = "gmcast.listen_addr=tcp://{{ _galera_address }}:{{ galera_port }};ist.recv_addr={{ _galera_address }}:{{ galera_ist_port }};socket.ssl_cert={{ _galera_tls_dir }}/server.crt;socket.ssl_key={{ _galera_tls_dir }}/server.key;socket.ssl_ca={{ _galera_tls_dir }}/ca.crt;pc.recovery=TRUE;gcache.size={{ galera_gcache_size }}"
 # A joining host's copy, taken by mariadb-backup as the OS account mysql, which the
 # server lets in by its socket alone (unix_socket): no password anywhere.
 wsrep_sst_method = mariabackup

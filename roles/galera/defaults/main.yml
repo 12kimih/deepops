@@ -21,8 +21,14 @@
 # A host runs one MariaDB server, so one cluster (its name and ports: galera_defaults).
 galera_hosts: []
 galera_database: ""
+# How many of the last writes each host keeps on disk (gcache.size): a host that was away
+# takes what it missed from them (IST), and copies the whole database only when it missed
+# more (MariaDB's upgrade guide: large enough that no node needs that copy).
+galera_gcache_size: 2G
 # How long a joining host may take to copy the database (systemd's start timeout).
 galera_start_timeout: 1h
+# The series tasks_from: upgrade takes this host's server to; "" elsewhere.
+galera_series: ""
 # Leaving the cluster (tasks_from: absent): whether the host's MariaDB still serves a
 # database of its own, restarted alone, or stops.
 galera_keep_server: true

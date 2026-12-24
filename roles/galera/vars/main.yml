@@ -8,7 +8,7 @@ _galera_provider: >-
 _galera_packages:
   Debian: >-
     {{ ['galera-4', 'mariadb-backup', 'socat']
-       + (['mariadb-server-galera'] if mariadb_installed_branch is version('12.3', '>=') else []) }}
+       + (['mariadb-server-galera'] if (galera_series or mariadb_installed_branch) is version('12.3', '>=') else []) }}
   RedHat: [galera, mariadb-backup, socat]
 _galera_datadir: /var/lib/mysql
 _galera_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"

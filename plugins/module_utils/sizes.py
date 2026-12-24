@@ -99,6 +99,16 @@ FORMS = {
         fold=True,
         fractions=False,
     ),
+    # Galera's provider options (galerautils/src/gu_utils.c gu_str2ll): k, m, g, t in
+    # either case, base 1024, whole numbers.
+    "galera": Form(
+        "Galera (wsrep_provider_options: k, m, g, t in either case, base 1024)",
+        {"": 1, **_spelled("KMGT", "")},
+        {},
+        1,
+        fold=True,
+        fractions=False,
+    ),
     # rsyslog (grammar/rainerscript.c doGetSize): lower case k, m, g, t, p, e are base
     # 1024, upper case K, M, G, T, P, E base 1000.
     "rsyslog": Form(

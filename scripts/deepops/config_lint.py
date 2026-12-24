@@ -1362,6 +1362,7 @@ SIZE_SETTINGS = {
     "people.*.disk_quota.*.block_hard": "quota",
     "storage_scale_filesets.*.block_quota": "human_to_bytes",  # the role compares them so (size_bytes)
     "prometheus_retention_size": "prometheus",
+    "galera_gcache_size": "galera",
     "rsyslog_client_queue_max_disk": "rsyslog",
     "rsyslog_server_file_max_size": "rsyslog",
     "shared_space_data_budget": "human_to_bytes",
