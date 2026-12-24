@@ -260,6 +260,12 @@ that to each user. `miniforge_condarc` sets the base installation's own conda se
 trees: they go once Miniforge works, with conda's init block in `/etc/skel` that names
 one of them.
 
+When a deploy brings a newer release, the one before stays with its module for
+`miniforge_keep_days` (365) from that day: `conda init` writes the versioned path into
+`~/.bashrc`, and job scripts and running jobs name it. `module load miniforge` gives the
+newest at once. The day is in `<release>/.deepops-replaced`; the first deploy after the time
+is over removes both.
+
 People's own files keep naming a tree that went, such as the block `conda init` wrote into
 each `~/.bashrc`; that block finds nothing and does nothing. On a cluster whose users are
 used to finding `conda` in every shell, put `miniforge` in `lmod_default_modules`: each

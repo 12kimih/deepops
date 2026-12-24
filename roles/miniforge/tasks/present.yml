@@ -115,21 +115,11 @@
   changed_when: false
   when: not ansible_check_mode
 
-# Only once the new release works: the releases before it, their modules, and the
-# site's earlier conda installs it replaces.
-- name: Find the releases this role no longer installs
-  find_present:
-    paths: ["{{ miniforge_root }}", "{{ miniforge_modroot }}"]
-    file_type: any
-    excludes: ["{{ miniforge_version }}", "{{ miniforge_version }}.lua"]
-  register: miniforge_old
+# Only once the new release works.
+- name: Settle which earlier releases stay
+  ansible.builtin.include_tasks: earlier.yml
 
-- name: Remove them
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: "{{ miniforge_old.files | map(attribute='path') | list }}"
-
+# The site's earlier conda installs, which no run of this role made.
 - name: Remove the conda installs Miniforge replaces
   ansible.builtin.include_tasks: replaces.yml
   when: miniforge_replaces | length > 0

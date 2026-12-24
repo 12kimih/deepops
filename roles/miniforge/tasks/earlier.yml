@@ -1,0 +1,61 @@
+---
+# The releases installed before miniforge_version. One people have used stays
+# miniforge_keep_days after it was replaced: its path is in the shells `conda init` wrote
+# it into, in job scripts (module load miniforge/<version>) and in running jobs, none of
+# which this role can see. Each deploy of a new release deleted the one before under all of
+# them (found in a preview, 2026-12-24). An install that stopped goes at once.
+- name: Find the earlier releases
+  find_present:
+    paths: "{{ miniforge_root }}"
+    file_type: directory
+    excludes: ["{{ miniforge_version }}"]
+  register: miniforge_earlier
+
+- name: Look whether each was finished
+  ansible.builtin.stat:
+    path: "{{ item }}/{{ miniforge_done_file | basename }}"
+  loop: "{{ miniforge_earlier.files | map(attribute='path') | list }}"
+  register: miniforge_earlier_done
+
+# Written once: its time is the day the release was replaced.
+- name: Note the day each was replaced
+  ansible.builtin.copy:
+    content: "replaced by {{ miniforge_version }}\n"
+    dest: "{{ item }}/{{ miniforge_replaced_file | basename }}"
+    mode: "0644"
+    force: false
+  loop: "{{ miniforge_earlier_done.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+- name: Forget it of the release in use
+  ansible.builtin.file:
+    path: "{{ miniforge_replaced_file }}"
+    state: absent
+
+- name: Read when each was replaced
+  ansible.builtin.stat:
+    path: "{{ item }}/{{ miniforge_replaced_file | basename }}"
+  loop: "{{ miniforge_earlier_done.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+  register: miniforge_earlier_replaced
+
+- name: Find their modules
+  find_present:
+    paths: "{{ miniforge_modroot }}"
+    file_type: any
+    excludes: ["{{ miniforge_version }}.lua"]
+  register: miniforge_earlier_modules
+
+- name: Remove the ones whose time is over, with their modules
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ miniforge_earlier.files | map(attribute='path') | difference(_kept)
+       + miniforge_earlier_modules.files | map(attribute='path') | difference(_modules) }}
+  vars:
+    _since: "{{ now().timestamp() - miniforge_keep_days | int * 86400 }}"
+    # In a preview the day of one just replaced is not written yet: it stays.
+    _over: >-
+      {{ miniforge_earlier_replaced.results | selectattr('stat.exists') | selectattr('stat.mtime', 'lt', _since | float)
+         | map(attribute='item') | list }}
+    _kept: "{{ miniforge_earlier_replaced.results | map(attribute='item') | difference(_over) }}"
+    _modules: "{{ _kept | map('basename') | map('regex_replace', '^(.*)$', miniforge_modroot ~ '/\\1.lua') | list }}"

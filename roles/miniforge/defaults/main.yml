@@ -23,10 +23,13 @@ miniforge_url: >-
   miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh
 
 # Where each release goes ({{ sm_software_path }}/miniforge/<version>) and its module
-# (miniforge/<version>, the newest the default). A release this role no longer installs
-# goes with its module once the new one works.
+# (miniforge/<version>, the newest the default).
 miniforge_root: "{{ sm_software_path }}/miniforge"
 miniforge_modroot: "{{ sm_module_path }}/miniforge"
+# How long a release stays, with its module, after a newer one replaced it: people's shells
+# (`conda init` writes the versioned path), job scripts and running jobs name it. Say so
+# to them before it goes.
+miniforge_keep_days: 365
 
 # The base installation's own conda settings (<prefix>/.condarc, conda's system file,
 # read before a user's ~/.condarc), as conda's configuration keys: channels a site adds
