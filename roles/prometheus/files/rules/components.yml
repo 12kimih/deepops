@@ -381,7 +381,7 @@ groups:
         labels: {component: sssd_client, playbook: playbooks/generic/sssd-client.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
-        labels: {component: stale_files, playbook: playbooks/utilities/stale-files.yml}
+        labels: {component: stale_files, playbook: playbooks/generic/leftovers.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: standalone_container_registry, playbook: playbooks/container/standalone-container-registry.yml}

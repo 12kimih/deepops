@@ -176,6 +176,21 @@ class Sources(unittest.TestCase):
         playbooks = component_playbooks.playbooks(ROOT)
         self.assertEqual(sorted(n for n in cs.recorded(self.tree) if n not in playbooks), [])
 
+    def test_its_playbook_leaves_no_host_out(self):
+        """2026-12-24: stale_files named its report, whose play for the Slurm hosts applied
+        another role and recorded nothing, so after every deploy they stood behind."""
+        import component_playbooks
+
+        named = {
+            p for v in component_playbooks.playbooks(ROOT).values() for p in component_playbooks.candidates(v)
+        }
+        left = [
+            f"{rel}: {play['hosts']}"
+            for rel, play in self.plays
+            if rel in named and "!" in str(play["hosts"])
+        ]
+        self.assertEqual(left, [])
+
     def test_every_play_that_applies_one_records_at_its_end(self):
         """The record is the play's last post_task, so it runs after its roles, tasks and
         (flushed first) handlers; it names the roles the tasks include whole, which

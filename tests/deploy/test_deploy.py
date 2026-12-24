@@ -607,12 +607,12 @@ class Names(unittest.TestCase):
         for text in ("roster", "roster.yml", "playbooks/roster.yml"):
             with self.subTest(text=text):
                 self.assertEqual(deploy.playbook_names(text), ("roster",))
-        self.assertEqual(deploy.playbook_names("nhc,stale-files"), ("nhc", "stale-files"))
+        self.assertEqual(deploy.playbook_names("nhc,fail2ban"), ("nhc", "fail2ban"))
         self.assertEqual(deploy.playbook_names(""), ())
 
     def test_one_that_names_nothing_is_refused_with_what_is_near(self):
-        with self.assertRaisesRegex(deploy.Unknown, r"stale_files \(.*stale-files"):
-            deploy.playbook_names("stale_files")
+        with self.assertRaisesRegex(deploy.Unknown, r"host_baseline \(.*host-baseline"):
+            deploy.playbook_names("host_baseline")
         with mock.patch("sys.stderr", io.StringIO()) as said, self.assertRaises(SystemExit):
             deploy.main(["--only", "rosterr"])
         self.assertIn("roster", said.getvalue())
