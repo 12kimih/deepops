@@ -75,6 +75,8 @@ TITLES = {
     "running_jobs": "Running GPU jobs by user",
     # GPU-hours by the GPU's type and the job's QoS (usage_report.kinds_part).
     "by_kind": "GPU hours by type and QoS",
+    # The alert channel's pinned list (alert_notices.open_card).
+    "open_alerts": "Open alerts",
 }
 # A status message's title (one form for all of them): its period's word, what it is the
 # status of, then STATUS ("Weekly GPU usage").

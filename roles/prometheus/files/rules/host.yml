@@ -373,7 +373,7 @@ groups:
           and on (host)
             max by (host) (label_replace(slurm_node_memory_effective_bytes < slurm_node_memory_bytes, "host", "$1", "node", "(.*)"))
         for: 30m
-        keep_firing_for: 15m
+        keep_firing_for: 6h
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} holds outside jobs nearly all the memory kept for its system"

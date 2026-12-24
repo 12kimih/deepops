@@ -44,12 +44,10 @@ upstreams:
         class: risk
         until: 2027-01-05
       - id: repeat-vs-retention
-        text: '"if repeat_interval is longer then --data.retention, the notification will be repeated at the end of the data retention period instead"; the deadline route''s repeat_interval (1440h) outlasts the default retention (120h), which the role does not raise, so a stage is said about every 5 days, not once.'
+        text: '"if repeat_interval is longer then --data.retention, the notification will be repeated at the end of the data retention period instead"; every route''s repeat_interval (1440h: an alert is said once) outlasts the default retention (120h), so the role sets the retention to twice it.'
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
-        code: [roles/alertmanager/vars/main.yml#alertmanager_deadline_repeat_hours, roles/alertmanager/tasks/present.yml#Run Alertmanager]
-        verdict: open
-        finding: monitoring Alertmanager CONTRADICTS-DOCS (repeat_interval beyond data.retention)
-        until: 2027-01-05
+        code: [roles/alertmanager/vars/main.yml#alertmanager_repeat_hours, roles/alertmanager/tasks/present.yml#Run Alertmanager]
+        verdict: conforms
       - id: reload
         text: '"A configuration reload is triggered by sending a SIGHUP to the process or sending an HTTP POST request to the /-/reload endpoint." A config or template change restarts Alertmanager instead, with no reason written.'
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
@@ -84,7 +82,7 @@ upstreams:
         code: [roles/alertmanager/templates/alertmanager.yml.j2#slack_alert_channel, roles/alertmanager/tasks/present.yml#Warn that the alert channel is given by name]
         verdict: conforms
       - id: routing
-        text: Routing, grouping and inhibition are valid (amtool-checked); a repeat_interval that is not a multiple of group_interval is "rounded up to the next multiple of the group_interval", which the backlog route relies on.
+        text: Routing, grouping and inhibition are valid (amtool-checked); a repeat_interval that is not a multiple of group_interval is "rounded up to the next multiple of the group_interval"; 1440h is one of every route's.
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
         code: [roles/alertmanager/templates/alertmanager.yml.j2#group_interval, roles/alertmanager/tasks/present.yml#Install config file]
         verdict: conforms

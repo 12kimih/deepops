@@ -18,8 +18,8 @@ route:
   group_by: [alertname]
   group_wait: 30s
   group_interval: 5m
-  # The reminder of what still fires (roles/slack_defaults); a change is said at once.
-  repeat_interval: {{ slack_alert_repeat_hours | int }}h
+  # What still fires is said once, a change of it at once (vars/main.yml).
+  repeat_interval: {{ alertmanager_repeat_hours | int }}h
   routes:
     # Heartbeat about once a minute. A repeat is only sent on a group_interval tick
     # once repeat_interval has passed, so 1m/1m lands every second tick (2 minutes);
@@ -41,26 +41,13 @@ route:
     - matchers: ['class="user"']
       receiver: none
 {% endif %}
-    # A deadline is said once per stage (rules/deadlines.yml: 30d, 14d, 7d, 1d; each
-    # stage is new labels, so a new notice), never as a reminder: the interval outlasts
-    # the longest stage. Past the deadline it is an outage, reminded daily below.
-    - matchers: ['class="deadline"', 'stage!="expired"']
-      receiver: slack
-      repeat_interval: {{ alertmanager_deadline_repeat_hours | int }}h
-      routes:
-        - matchers: ['severity="critical"']
-          receiver: slack-critical
     # Work waiting for an administrator's run, not a fault (class backlog: what the
     # checkouts hold and a host does not run yet). Said when it begins, then at most
     # twice a day with whatever joined or left since: its members come and go as commits
-    # land and playbooks run, and each change said at once was a message a commit. Its
-    # reminder is the others' (slack_alert_repeat_hours): a repeat goes on the first
-    # round after repeat_interval has passed and an equal interval misses its own round
-    # by the time the notice took, so it is set an hour short and lands on the second.
+    # land and playbooks run, and each change said at once was a message a commit.
     - matchers: ['class="backlog"']
       receiver: slack
-      group_interval: {{ [(slack_alert_repeat_hours | int) // 2, 1] | max }}h
-      repeat_interval: {{ [(slack_alert_repeat_hours | int) - 1, 1] | max }}h
+      group_interval: 12h
     - matchers: ['severity="critical"']
       receiver: slack-critical
 

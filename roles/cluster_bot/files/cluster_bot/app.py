@@ -87,10 +87,6 @@ REMIND_EVERY = 3600
 TEAMS_EVERY = 600
 NOTICES_EVERY = 900
 GUIDES_EVERY = 900
-# How long an administrators' action stands before the same one may be posted again
-# (cluster_tools.slack.Slack.post, cls "action"): a held request until it is decided (its
-# key is the request's own).
-HELD_REPEAT = 30 * 86400
 # The answer to a command from a Slack member the roster lacks: an administrator adds them.
 NOT_IN_ROSTER = "명부에 등록되지 않은 Slack 계정입니다."
 
@@ -220,8 +216,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
                         if place == channels["admin"]:
                             text, blocks = mentioning(cfg["admin_mention"], *shared.held_admin(
                                 name_of(slack_id, req), escape(engine.describe_en(req)), outcome.key))  # fmt: skip
-                            dms.post(place, text, blocks, cls="action", key=f"held {outcome.key}",
-                                     repeat=HELD_REPEAT)  # fmt: skip
+                            dms.post(place, text, blocks, cls="action", key=f"held {outcome.key}")
                         else:
                             blocks = shared.held(name_of(slack_id, req), escape(outcome.text), outcome.key)
                             dm(place, escape(outcome.text), blocks, kind="approval", log=True)

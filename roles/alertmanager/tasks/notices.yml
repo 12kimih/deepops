@@ -1,5 +1,6 @@
 ---
-# Each alert group's first notice, kept in its thread (cluster_tools.alert_notices):
+# Each alert group's first notice, kept in its thread, and the channel's pinned list of
+# the alerts open now (cluster_tools.alert_notices):
 # through the bot (alertmanager_slack_bot) Alertmanager edits a group's message into each
 # later notice and posts the first nowhere else. The role that turns the edits on keeps
 # what they would take away, beside Alertmanager, with the bot token alone: a cluster
@@ -56,9 +57,20 @@
     mode: "0644"
   notify: Restart the alert notices
 
-- name: Keep the first notices while the alerts go through the bot, else stop
+- name: Keep the notices on one host of the cluster while the alerts go through the bot
+  ansible.builtin.include_role:
+    name: failover_lease
+    tasks_from: one_host_unit
+  vars:
+    failover_unit: "{{ _alert_notices_unit }}"
+    failover_unit_hosts: "{{ alertmanager_hosts }}"
+    failover_unit_alone: multi-user.target
+  when: alertmanager_slack_bot | bool
+
+- name: Stop the alert notices while the alerts do not go through the bot
   systemd_unit:
     name: "{{ _alert_notices_unit }}"
-    enabled: "{{ alertmanager_slack_bot | bool }}"
-    state: "{{ 'started' if alertmanager_slack_bot | bool else 'stopped' }}"
+    enabled: false
+    state: stopped
     daemon_reload: true
+  when: not alertmanager_slack_bot | bool

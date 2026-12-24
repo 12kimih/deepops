@@ -15,8 +15,8 @@ key: each day's GPU and disk report, a day log, the ban list) is never a rule's;
 dated report is a message of its own, only the pin moving to today's. What the
 administrators approved clearing is CLEARANCES, a table with the last day each covers
 and the approval's date: nothing of a later day goes, and what goes is in the delete log, whole. In the
-alert channel's threads, a notice that only repeated the one before it sooner than the
-reminder interval goes too (REPEATED, cluster_tools.alert_notices.repeats).
+alert channel's threads, a notice that only repeated the one before it
+goes too (REPEATED, cluster_tools.alert_notices.repeats).
 
 What happens to a matched message is decided before anything is tried, in the dry run
 as in the real one, by Slack's rule: chat.delete acts on the token's bot's own messages
@@ -203,8 +203,7 @@ def rule_of(role, m, ctx):
 # What an alert thread's repeated notice is (alerts.repeats), as a rule row says it; its
 # channel is the alert channel (Context.alerts), its matcher reads a thread, not a message.
 REPEATED = Rule(None, "a repeated alert notice", alerts.repeats,
-                "the same as the notice before it, sent again sooner than the reminder interval "
-                "(slack_alert_repeat_hours; once a day, not every hour)",
+                "the same as the notice before it: an alert is said once until it changes",
                 "the notice before it in the same thread, word for word")  # fmt: skip
 
 
@@ -212,8 +211,7 @@ class Context:
     """What the matchers read: the bot's IDS (own()) and USER (own_user()), the KNOWN
     integrations ({bot_id: what it is}), the notices (notices.notices_of) with the
     round's record SEEN, kept at SEEN_PATH, TODAY (YYYY-MM-DD, the run's day) and ALERTS,
-    the alert channel and its reminder interval in seconds ((channel, repeat), the bot's
-    config "alerts"; None: no alert thread is read)."""
+    the alert channel (the bot's config "alerts"; None: no alert thread is read)."""
 
     def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None, today=None, alerts=None):
         self.ids, self.user, self.known, self.alerts = ids, user, dict(known or {}), alerts
@@ -323,13 +321,13 @@ def plan(role, messages, ctx):
 def repeated(slack, cid, messages, ctx):
     """The actions for each alert thread's repeated notices in channel CID (REPEATED): none
     unless CID is the alert channel (ctx.alerts). Each is the bot's, deleted alone."""
-    if not ctx.alerts or channel_id(slack, ctx.alerts[0]) != cid:
+    if not ctx.alerts or channel_id(slack, ctx.alerts) != cid:
         return []
     out = []
     for m in sorted(messages, key=lambda m: float(m["ts"])):
         if not (alerts.is_notice(m, ctx.ids) and m.get("reply_count")):
             continue
-        for r in REPEATED.match(replies(slack, cid, m["ts"]), ctx.ids, int(ctx.alerts[1])):
+        for r in REPEATED.match(replies(slack, cid, m["ts"]), ctx.ids):
             out.append({"do": ctx.fate(r), "ts": r["ts"], "what": REPEATED.what, "why": REPEATED.why,
                         "by": poster(r), "whose": ctx.whose(r), "replies": 0, "day": day(r["ts"]),
                         "text": title(r)[:80], "message": r})  # fmt: skip
@@ -472,8 +470,7 @@ def context(slack, cfg, log, fetch=notices.fetch_json):
             log(f"notices.json not read ({e}): no notice post is deleted")
     seen = state.read(docs["seen"], {}) if docs.get("seen") else {}
     known = (cfg.get("tidy") or {}).get("known") or {}
-    a = cfg.get("alerts") or {}
-    told = (a["channel"], a["repeat"]) if a.get("channel") and a.get("repeat") else None
+    told = (cfg.get("alerts") or {}).get("channel") or None
     return Context(own(slack), own_user(slack), known, notes, seen, docs.get("seen"), alerts=told)
 
 

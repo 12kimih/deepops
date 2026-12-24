@@ -1,7 +1,7 @@
 ---
 # Each session of a last-resort account (people.yml role break_glass; roles/break_glass
 # textfile metrics): a record in the administrators' channel, severity info, so no
-# mention and no reminder beyond the daily one (the account is used at
+# mention (the account is used at
 # the KVM switch during physical checks; a use is said, not raised). It fires for an hour
 # after the session opened; another session (another terminal or service) is said too.
 # Not one whose person is on record already (traced="yes": an administrator's own sudo on

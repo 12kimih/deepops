@@ -60,8 +60,8 @@ scheduled report, an administrators' action, or the answer to a person's request
 reply is bounded by its parent and says nothing. A top-level post without a class is
 refused, so no tool can open a new stream of channel messages unnoticed ("nothing may flood a channel"). A person is told only by DM: no channel post
 may mention one, in any class; only an administrators' action may mention their group
-(or everyone), and an action carries a key and a repeat, so the same one is posted
-again only after the repeat (found in the channel's history: every sender alike)
+(or everyone), and an action carries a key, so the same one is posted once, never as a
+reminder (found in the channel's history: every sender alike)
 (owner, decision 12, 2026-11-28). Each post is counted
 (slack_posts_total{sender, channel_role, class, place}, with counts; place top, thread
 or folded) for the budget alert (SlackChannelPostsHigh), and past POST_BUDGET top-level
@@ -169,7 +169,7 @@ CLASSES = {
     "event": "what the cluster does at a moment people were told of (a maintenance window's start, "
     "extension and end): one plain line, mentioning no one",
     "action": "what an administrator must act on: the only post that may mention their group, "
-    "sent once per its key within its repeat",
+    "sent once per its key",
     "answer": "the answer to a person's request (the cluster bot)",
     "restored": "a deleted message posted back from the delete log (cluster-bot restore)",
 }
@@ -181,8 +181,10 @@ SENT_KEY = "sent"
 # host's (seconds).
 SENT_SKEW = 120
 # The metadata event_type of an administrators' action (post(cls="action")): its payload's
-# key is what post() finds an earlier one by, within the action's repeat.
+# key is what post() finds an earlier one by, this far back (seconds): what an action
+# asks for is said once and never as a reminder, and one asked for anew has a new key.
 ACTION = "cluster_action"
+ACTION_KNOWN = 60 * 86400
 # A mention of a person (no channel post may hold one: a person is told by DM) and of a
 # group or everyone (only an administrators' action may), as text and as rich text.
 PERSON = re.compile(r"<@[UW][A-Z0-9]+")
@@ -477,7 +479,6 @@ class Slack:
         *,
         cls=None,
         key=None,
-        repeat=None,
         attachments=None,
     ):
         """The message's ts. METADATA ({"event_type", "event_payload"}, Slack's message
@@ -486,10 +487,10 @@ class Slack:
         another sender posted with them (cluster_tools.alert_notices) carries any. A top-level
         post says what it is (CLS, one of CLASSES) and past POST_BUDGET in the channel this
         hour goes in the fold's thread; a reply (THREAD_TS) needs no class. No post mentions
-        a person; only an action (cls "action", with its KEY and REPEAT in seconds) and an
+        a person; only an action (cls "action", with its KEY) and an
         announcement (cls "notice", in the announce channel only) may mention a group or
-        everyone, and an action whose KEY the bot posted in CHANNEL within REPEAT is
-        not posted again: its ts is returned."""
+        everyone, and an action whose KEY the bot posted in CHANNEL before (ACTION_KNOWN)
+        is not posted again: its ts is returned."""
         if MEMBER.fullmatch(channel):
             raise Error(f"Slack chat.postMessage: {channel} is a person; a message to a person is a dm()")
         if not thread_ts and cls not in CLASSES:
@@ -510,9 +511,9 @@ class Slack:
                 "announcement mentions a group"
             )
         if cls == "action":
-            if not key or repeat is None or metadata:
-                raise Error(f"Slack chat.postMessage to {channel}: an action carries its key and repeat")
-            earlier = self._acted(channel, key, repeat)
+            if not key or metadata:
+                raise Error(f"Slack chat.postMessage to {channel}: an action carries its key")
+            earlier = self._acted(channel, key)
             if earlier:
                 return earlier
             metadata = {"event_type": ACTION, "event_payload": {"key": key}}
@@ -526,15 +527,15 @@ class Slack:
             self.counts.posted(self._role(channel), cls or "reply", place)
         return ts
 
-    def _acted(self, channel, key, repeat, now=None):
-        """The ts of the bot's action KEY in CHANNEL within REPEAT seconds, or None (also
+    def _acted(self, channel, key, now=None):
+        """The ts of the bot's action KEY in CHANNEL within ACTION_KNOWN, or None (also
         when the history cannot be read: the action is posted rather than lost)."""
-        if self.dry_run or repeat <= 0:
+        if self.dry_run:
             return None
         now = time.time() if now is None else now
         try:
             ids = own(self)
-            for m in history(self, channel_id(self, channel), oldest=now - repeat):
+            for m in history(self, channel_id(self, channel), oldest=now - ACTION_KNOWN):
                 meta = m.get("metadata") or {}
                 payload = meta.get("event_payload") or {}
                 if is_own(m, ids) and meta.get("event_type") == ACTION and payload.get("key") == key:

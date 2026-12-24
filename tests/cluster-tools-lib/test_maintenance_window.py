@@ -37,9 +37,7 @@ class FakeSlack(FakeDM):
     def __init__(self):
         self.posts = []
 
-    def post(
-        self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None, repeat=None
-    ):
+    def post(self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None):
         if channel == "#status":
             refuse_foreign_words(channel, text)
         self.posts.append((channel, cls, text))

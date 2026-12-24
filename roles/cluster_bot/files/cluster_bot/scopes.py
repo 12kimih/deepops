@@ -23,15 +23,13 @@ import sys
 import time
 from pathlib import Path
 
-from cluster_tools import cards  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, dates  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.files import write_atomic  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import Error, Slack, mentioning
 
 from . import commands
 
 TEXTFILE = "cluster-bot-scopes.prom"
-# The same scopes missing are said again at most daily (cluster_tools.slack, an action).
-SCOPES_REPEAT = 86400
 # The notice's title: a name, how many the first line below it.
 MISSING_TITLE = "Missing scopes"
 
@@ -88,7 +86,7 @@ def run(cfg, slack, out_dir, state_path, now):
         if text:
             said, blocks = mentioning(cfg.get("admin_mention", ""), text)
             slack.post(cfg["channels"]["admin"], said, blocks, cls="action",
-                       key="scopes " + (",".join(lacking) or "whole"), repeat=SCOPES_REPEAT)  # fmt: skip
+                       key=f"scopes {dates.day(now)} {','.join(lacking) or 'whole'}")  # fmt: skip
         write_atomic(state, json.dumps({"reported": lacking}) + "\n", mode=0o600)
     return lacking
 

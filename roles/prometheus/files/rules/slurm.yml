@@ -521,7 +521,7 @@ groups:
           evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A node someone drained and left so for a day: the work is done and the node
-      # forgotten, or the drain is known and this says it once a day.
+      # forgotten, or the drain is known and this keeps it on the list of open alerts.
       - alert: SlurmNodeLeftDrained
         expr: |
           max by (node) (slurm_node_out_since_seconds{kind="hand"})

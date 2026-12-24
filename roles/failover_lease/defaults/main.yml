@@ -16,3 +16,6 @@ failover_lease_interval: 5
 failover_lease_database: deepops_failover
 # The server's socket, by which root reaches it (unix_socket).
 failover_lease_socket: "{{ slurm_db_socket }}"
+# What starts a unit of tasks_from: one_host_unit at boot on a cluster of one such host: a
+# timer's target; a service names multi-user.target.
+failover_unit_alone: timers.target

@@ -1575,7 +1575,7 @@ def weekly(cfg, args):
         )
         week = dates.week(now)
         to_channel(slack, args.to, cfg["admin_channel"], text, blocks, cls="action",
-                   key=f"repeaters {week} {','.join(heavy)}", repeat=6 * 86400)  # fmt: skip
+                   key=f"repeaters {week} {','.join(heavy)}")  # fmt: skip
     if not preview:
         write_atomic(path, json.dumps({"weeks": weeks}), mode=0o600)
 

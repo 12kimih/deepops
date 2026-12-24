@@ -61,9 +61,6 @@ from .requests import Failed
 from .sender import messenger, tells
 
 METRIC = "cluster_bot_round_last_success_timestamp_seconds"
-# A removal that failed for one reason is told to the administrators once a week
-# (cluster_tools.slack.Slack.post, cls "action").
-DATA_FAILED_REPEAT = 7 * 86400
 # The keys the rounds read, with their types (cluster_tools.config's way); the bot's own
 # (cluster_bot.app CONFIG_KEYS) are more, none of them needed here.
 CONFIG_KEYS = {
@@ -178,8 +175,7 @@ def data_rounds(dms, data, cfg, slack_of):
                 raise failed
         elif event == "failed_removal":
             text, blocks = mentioning(cfg["admin_mention"], data_blocks.failed_removal_admin(path, error), [])
-            dms.post(channels["admin"], text, blocks, cls="action", key=f"data not removed {key} {error}",
-                     repeat=DATA_FAILED_REPEAT)  # fmt: skip
+            dms.post(channels["admin"], text, blocks, cls="action", key=f"data not removed {key} {error}")
 
     def round_():
         with state.locked(settings["seen"], {}, partial=True) as seen:

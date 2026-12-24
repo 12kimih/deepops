@@ -44,30 +44,22 @@ class Grouping(unittest.TestCase):
 
 
 class Repeat(unittest.TestCase):
-    def test_an_unresolved_alert_is_said_again_once_a_day_whatever_its_severity(self):
-        """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night (the
-        critical route's 1h); the administrators act on the first notice, and a change is
-        said at once (group_interval). One reminder interval, slack_alert_repeat_hours,
-        once a day; only the heartbeat repeats by the minute."""
+    def test_an_unresolved_alert_is_said_once(self):
+        """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night;
+        2026-12-24: once a day was still a notice nobody needed. An alert is said when it
+        starts and when it changes (group_interval); what is open is the channel's pinned
+        list (cluster_tools.alert_notices). One interval, on the root route alone, and only
+        the heartbeat repeats."""
         cfg = config()
-        self.assertEqual(cfg["route"]["repeat_interval"], "24h")
-        self.assertEqual(config(slack_alert_repeat_hours=48)["route"]["repeat_interval"], "48h")
-        slack_routes = [r for r in cfg["route"]["routes"] if r["receiver"].startswith("slack")]
-        self.assertTrue(slack_routes)
-        for r in slack_routes:
-            if r is deadline_route(cfg) or r is backlog_route(cfg):
-                continue
-            self.assertNotIn("repeat_interval", r, "no route of its own interval but the deadlines'")
-        self.assertEqual(role_variables("slack_defaults")["slack_alert_repeat_hours"], 24)
+        hours = role_variables("alertmanager")["alertmanager_repeat_hours"]
+        self.assertEqual(cfg["route"]["repeat_interval"], f"{hours}h")
+        self.assertGreaterEqual(hours, 30 * 24, "no reminder within a month")
+        own = {r["receiver"] for r in cfg["route"]["routes"] if "repeat_interval" in r}
+        self.assertEqual(own, {"heartbeat"}, "no route of an interval of its own")
 
 
 def backlog_route(cfg):
     (route,) = [r for r in cfg["route"]["routes"] if 'class="backlog"' in r.get("matchers", [])]
-    return route
-
-
-def deadline_route(cfg):
-    (route,) = [r for r in cfg["route"]["routes"] if 'class="deadline"' in r.get("matchers", [])]
     return route
 
 
@@ -108,37 +100,22 @@ class WhoCanAct(unittest.TestCase):
             self.assertFalse([r for r in cfg["route"]["routes"] if 'class="user"' in r.get("matchers", [])])
             self.assertTrue(cfg["route"]["receiver"].startswith("slack"), cfg["route"]["receiver"])
 
-    def test_a_deadline_is_said_once_per_stage_and_daily_once_past(self):
-        cfg = config()
-        route = deadline_route(cfg)
-        self.assertIn('stage!="expired"', route["matchers"], "an expired deadline is an outage: daily")
+    def test_a_deadline_is_said_once_per_stage(self):
+        """Each stage is new labels, so a new notice; nothing is said within one."""
         stages = stage_seconds()
         self.assertEqual(stages, [86400, 7 * 86400, 14 * 86400, 30 * 86400])
         longest = max(b - a for a, b in zip([0, *stages], stages))
-        self.assertGreater(int(route["repeat_interval"][:-1]) * 3600, longest, "no reminder within a stage")
-        self.assertEqual([r["receiver"] for r in route["routes"]], ["slack-critical"])
-        self.assertEqual(route["routes"][0]["matchers"], ['severity="critical"'])
+        self.assertGreater(int(config()["route"]["repeat_interval"][:-1]) * 3600, longest)
 
-    def test_a_backlog_is_said_when_it_begins_then_with_the_daily_reminder(self):
+    def test_a_backlog_is_said_when_it_begins_then_at_most_twice_a_day(self):
         """2026-12-05: a change across the roles left every component behind on every
         host, and the message of what was not deployed grew at each one's third day: a
         notice a commit. Work waiting for a run is said when it begins, then at most
-        twice a day with what joined or left. Its reminder is the day's: Alertmanager
-        repeats on the first round after repeat_interval has passed, and an interval
-        equal to the round's misses it by the time the notice took (the heartbeat's
-        1m/1m landed every second minute), so it is an hour short of the day and lands
-        on the second round."""
-        for hours in (24, 48):
-            cfg = config(slack_alert_repeat_hours=hours)
-            route = backlog_route(cfg)
-            self.assertEqual(route["receiver"], "slack")
-            self.assertNotIn("group_wait", route, "the first notice is not held back")
-            round_, repeat = int(route["group_interval"][:-1]), int(route["repeat_interval"][:-1])
-            self.assertEqual(round_ * 2, hours, "two rounds a reminder")
-            self.assertLess(round_, repeat, "no reminder on the first round")
-            self.assertLess(
-                repeat, 2 * round_, "the second round is past the interval: the reminder is daily"
-            )
+        twice a day with what joined or left."""
+        route = backlog_route(config())
+        self.assertEqual(route["receiver"], "slack")
+        self.assertNotIn("group_wait", route, "the first notice is not held back")
+        self.assertEqual(route["group_interval"], "12h")
 
     def test_every_class_is_one_routed(self):
         allowed = {"user", "deadline", "backlog"}
@@ -229,9 +206,7 @@ class Transport(unittest.TestCase):
             for r in [root, *root.get("routes", [])]
             if r["receiver"] in receivers
         ]
-        self.assertEqual(
-            len(intervals), 4, "the default, the deadlines', the backlog's and the critical route"
-        )
+        self.assertEqual(len(intervals), 3, "the default, the backlog's and the critical route")
         self.assertLessEqual(2 * alert_notices.EVERY, min(intervals))
 
     def test_neither_leaves_slack_out_and_a_deploy_says_so(self):
@@ -318,14 +293,16 @@ class FirstNotices(unittest.TestCase):
     NOTICES = "roles/alertmanager/tasks/notices.yml"
 
     def test_it_runs_exactly_while_the_alerts_go_through_the_bot(self):
-        run = task("Keep the first notices while the alerts go through the bot, else stop", self.NOTICES)
+        keep = task(
+            "Keep the notices on one host of the cluster while the alerts go through the bot", self.NOTICES
+        )
+        stop = task("Stop the alert notices while the alerts do not go through the bot", self.NOTICES)
+        self.assertEqual(keep["include_role"], {"name": "failover_lease", "tasks_from": "one_host_unit"})
+        self.assertEqual((stop["systemd_unit"]["enabled"], stop["systemd_unit"]["state"]), (False, "stopped"))
         for bot in (True, False):
             with self.subTest(bot=bot):
-                values = {"alertmanager_slack_bot": bot}
-                self.assertEqual(render(run["systemd_unit"]["enabled"], values), bot)
-                self.assertEqual(
-                    render(run["systemd_unit"]["state"], values), "started" if bot else "stopped"
-                )
+                self.assertEqual(condition(keep["when"], {"alertmanager_slack_bot": bot}), bot)
+                self.assertEqual(condition(stop["when"], {"alertmanager_slack_bot": bot}), not bot)
         self.assertIn(
             {"name": "Keep each alert group's first notice", "include_tasks": "notices.yml"},
             load("roles/alertmanager/tasks/present.yml"),
@@ -341,9 +318,23 @@ class FirstNotices(unittest.TestCase):
         written = yaml.safe_load((ROOT / "roles/alertmanager/vars/main.yml").read_text())[
             "_alert_notices_cfg"
         ]
-        self.assertEqual(set(written), set(alert_notices.CONFIG_KEYS))
+        self.assertEqual(set(written), {*alert_notices.CONFIG_KEYS, *alert_notices.CONFIG_OPTIONAL})
         cfg = task("Write the alert notices configuration", self.NOTICES)["copy"]
         self.assertIn("cluster_tools.alert_notices %s", cfg["validate"])
+
+    def test_one_host_of_a_cluster_keeps_them(self):
+        """2026-12-24: five hosts each running an Alertmanager each copied every first
+        notice into its thread. Where several run one, it is one of the one-host services."""
+        path = ROOT / "roles/alertmanager/templates/alert-notices.service.j2"
+        for clustered, target in ((True, "deepops-primary.target"), (False, "multi-user.target")):
+            with self.subTest(clustered=clustered):
+                unit = render(path.read_text(), {**role_variables("alertmanager"), "ansible_managed": "",
+                                                 "alertmanager_clustered": clustered, "deepops_services_slice": "s",
+                                                 "failover_target": "deepops-primary.target"})  # fmt: skip
+                self.assertIn(f"WantedBy={target}", unit)
+                self.assertEqual("PartOf=deepops-primary.target" in unit, clustered)
+        restart = task("Restart the alert notices", "roles/alertmanager/handlers/main.yml")
+        self.assertIn("failover_unit_here", restart["when"], "a restart starts a stopped unit")
 
     def test_a_new_package_restarts_it(self):
         unit = (ROOT / "roles/alertmanager/templates/alert-notices.service.j2").read_text()
@@ -371,8 +362,8 @@ class Retention(unittest.TestCase):
 
     def test_the_retention_outlasts_every_route_of_the_rendered_config(self):
         for hours in (24, 48, 2000):
-            with self.subTest(slack_alert_repeat_hours=hours):
-                values = {**role_variables("alertmanager"), "slack_alert_repeat_hours": hours}
+            with self.subTest(alertmanager_repeat_hours=hours):
+                values = {**role_variables("alertmanager"), "alertmanager_repeat_hours": hours}
                 text = render(TEMPLATE, {**values, "ansible_managed": "", "grafana_root_url": ""})
                 retention = int(render(values["alertmanager_data_retention_hours"], values)) * 3600
                 repeats = self.filters.alertmanager_repeat_seconds(text)

@@ -280,10 +280,9 @@ class Unmentioning(unittest.TestCase):
 
 
 class AlertRepeats(unittest.TestCase):
-    """An unresolved alert is said again once a day, not every hour; the
-    copies an alert thread holds that only repeated the one before, sooner than the
-    reminder interval, go (cluster_tools.alert_notices.repeats), logged whole first; a change, the
-    first notice's record and today's daily reminder stay."""
+    """An unresolved alert is said once until it changes; the copies an alert thread holds
+    that only repeated the one before go (cluster_tools.alert_notices.repeats), logged
+    whole first; a change and the first notice's record stay."""
 
     def say(self, n, text, **extra):
         """An alert notice of N hosts in the group's thread, as Alertmanager posts it."""
@@ -306,8 +305,8 @@ class AlertRepeats(unittest.TestCase):
         for other in (NEWS, "#help"):  # the other channels the tidy reads
             s.add("a question", other, bot=("", ""), user="U3")
 
-    def run_tidy(self, dry_run, repeat=10):
-        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, alerts=(ALERTS, repeat))
+    def run_tidy(self, dry_run):
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, alerts=ALERTS)
         lines = []
         actions = tidy.tidy(self.slack, CHANNELS, ctx, lines.append, remove.log("CADMIN"), dry_run=dry_run,
                             pause=lambda _: None)  # fmt: skip
@@ -329,21 +328,10 @@ class AlertRepeats(unittest.TestCase):
         ]
         self.assertEqual(len(self.slack.thread(day["ts"])) - 1, 3, "each logged whole first")
 
-    def test_a_copy_at_the_interval_is_a_reminder_and_stays(self):
-        actions, _ = self.run_tidy(dry_run=True, repeat=1)
-        self.assertEqual(actions, [])
-
     def test_no_alert_channel_no_thread_read(self):
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER)
         actions = tidy.tidy(self.slack, CHANNELS, ctx, lambda _: None, remove.log("CADMIN"), dry_run=True)
         self.assertEqual(actions, [])
-
-    def test_the_bot_config_carries_the_reminder_interval_in_seconds(self):
-        from ansible_yaml import load
-
-        alerts = load("roles/cluster_bot/vars/main.yml")["_cluster_bot_cfg"]["alerts"]
-        self.assertEqual(alerts["repeat"], "{{ slack_alert_repeat_hours | int * 3600 }}")
-        self.assertEqual(load("roles/slack_defaults/defaults/main.yml")["slack_alert_repeat_hours"], 24)
 
 
 class Config(unittest.TestCase):

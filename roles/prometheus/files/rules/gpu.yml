@@ -181,7 +181,7 @@ groups:
             DCGM_EXP_CLOCK_EVENTS_COUNT{clock_event=~"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal"} > 0
           )
         for: 15m
-        keep_firing_for: 15m
+        keep_firing_for: 6h
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is held down by heat or its power supply"

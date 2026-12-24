@@ -9,7 +9,8 @@ An emoji earns its place where it helps the reader, nowhere else:
   off, unknown) shows its word alone. Never before a section's name
   (cluster_tools.cards.part), which marks would hide among its rows.
 - ALERT, before an alert's title (roles/alertmanager/files/slack.tmpl, which states them
-  too: Go cannot import this).
+  too: Go cannot import this) and its row in the list of open ones
+  (cluster_tools.alert_notices).
 Nothing else: no pointer before a step, no icon before a log's title. The tests hold every
 emoji the code and its messages show to ALLOWED.
 Python 3.9 or newer, standard library only.

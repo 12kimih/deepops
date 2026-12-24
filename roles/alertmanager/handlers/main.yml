@@ -58,10 +58,11 @@
     alertmanager_restart_done: false
   listen: [Restart alertmanager, Reload alertmanager]
 
-# The first notices' keeper (tasks/notices.yml), only while it runs.
+# The notices' keeper (tasks/notices.yml), only where it runs: a restart starts a stopped
+# unit, so on any other host it would start a second one.
 - name: Restart the alert notices
   systemd_unit:
     name: "{{ _alert_notices_unit }}"
     state: restarted
     daemon_reload: true
-  when: alertmanager_slack_bot | bool
+  when: alertmanager_slack_bot | bool and failover_unit_here | bool

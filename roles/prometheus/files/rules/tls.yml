@@ -18,7 +18,7 @@ groups:
           # evidence: fact('Stage {stage}');
           #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
           evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
-      # An outage: reminded daily until fixed.
+      # An outage, open until fixed.
       - alert: TlsCertificateExpired
         expr: deadline:remaining_seconds:stage{deadline="tls_certificate", stage="expired"}
         keep_firing_for: 15m

@@ -91,10 +91,10 @@
 - name: Run the daily timer on one host of the cluster at a time
   ansible.builtin.include_role:
     name: failover_lease
-    tasks_from: daily_timer
+    tasks_from: one_host_unit
   vars:
-    failover_timer: slack-apps.timer
-    failover_timer_hosts: "{{ slack_apps_hosts }}"
+    failover_unit: slack-apps.timer
+    failover_unit_hosts: "{{ slack_apps_hosts }}"
 
 # Now, with this run's token and the apps declared so far: an app not kept is a metric
 # (SlackAppNotKept). The roles that declare an app run it too, and fail on one.
@@ -104,7 +104,7 @@
     tasks_from: refresh
   vars:
     textfile_keep_producers: [{name: slack-apps.service, textfile: slack-apps.prom}]
-  when: failover_timer_here | bool
+  when: failover_unit_here | bool
 
 - name: Record the component as present
   ansible.builtin.include_role:

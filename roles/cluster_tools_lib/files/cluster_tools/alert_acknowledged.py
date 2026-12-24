@@ -208,7 +208,7 @@ def label(entry):
 
 
 class Alertmanager:
-    """Alertmanager's v2 silences API, each call bounded by TIMEOUT seconds."""
+    """Alertmanager's v2 API, each call bounded by TIMEOUT seconds."""
 
     def __init__(self, url, timeout=TIMEOUT, auth=None, ca=None):
         self.url, self.timeout = url.rstrip("/"), timeout
@@ -243,6 +243,15 @@ class Alertmanager:
         reply = self._call("GET", "/api/v2/silences")
         if not isinstance(reply, list):
             raise Error(f"{self.url}/api/v2/silences: not a list of silences")
+        return reply
+
+    def groups(self):
+        """The groups of alerts firing now, but for those acknowledged (a silence) or
+        explained by another (an inhibition): each its labels, receiver and alerts."""
+        path = "/api/v2/alerts/groups?active=true&silenced=false&inhibited=false"
+        reply = self._call("GET", path)
+        if not isinstance(reply, list):
+            raise Error(f"{self.url}{path}: not a list of groups")
         return reply
 
     def create(self, body):

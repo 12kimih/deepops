@@ -50,13 +50,6 @@ slack_announce_mention: "<!here>"
 # reads the alert threads: one setting, read by all three. The administrators' channel,
 # unless a site sends the alerts elsewhere: then its ID.
 slack_alert_channel: "{{ slack_channel_targets.admin }}"
-# How often an alert still unresolved is said again, in hours: its group's message shows
-# it as it stands, and any change (a host added or recovered, all resolved) is said at
-# once, so this is only the reminder (once a day, every severity alike).
-# A known long issue is acknowledged in alertmanager_acknowledged (roles/alertmanager) instead. Read by
-# Alertmanager (repeat_interval) and by `cluster-bot tidy`, which deletes earlier copies
-# that only repeated the one before them sooner than this.
-slack_alert_repeat_hours: 24
 
 # Where every notice about a person is logged, so the administrators see what people were
 # told, and who keeps coming up, and can help them (cluster_tools.slack.dm): one message a

@@ -32,21 +32,24 @@ alertmanager_items:
   - "file:{{ alertmanager_config_dir }}/templates/site.tmpl"
   - "dir:{{ alertmanager_config_dir }}/templates"
   - "dir:{{ alertmanager_config_dir }}"
-# How long a deadline's stage goes without a reminder (the route of class="deadline"):
-# longer than the longest stage of roles/prometheus/files/rules/deadlines.yml (30d to
-# 14d, 16 days), so each stage is said once; tests/monitoring checks the two agree.
-alertmanager_deadline_repeat_hours: 1440
+# An alert is said once, when it starts, and again only when its group changes: what is
+# still open is the alert channel's pinned list, kept up to date without notifying anyone
+# (cluster_tools.alert_notices), not a reminder. Alertmanager has no "never": this is how
+# long one goes unsaid (60 days), a last word on what everyone forgot. Longer than the
+# longest stage of a deadline (roles/prometheus/files/rules/deadlines.yml, 30d to 14d),
+# each of which is a notice of its own; tests/monitoring checks the two agree.
+alertmanager_repeat_hours: 1440
 # How long Alertmanager keeps its notification log and expired silences
 # (--data.retention, default 120h). A notice's log entry is kept twice its route's
 # repeat_interval (notify/set_notifies_stage.go) but never past the retention, and a
 # notice whose entry is gone is sent again: "if repeat_interval is longer then
 # --data.retention, the notification will be repeated at the end of the data retention
-# period instead" (configuration.md). Under the default every deadline stage was said
-# again every five days. Twice the longest reminder interval of the routes, so the
+# period instead" (configuration.md). Under the default every open alert would be said
+# again every five days. Twice the routes' interval, so the
 # retention cuts no entry short; the role refuses a config whose repeat_interval
 # reaches it. A few hundred entries of some hundred bytes, and the silences that
 # expired within it.
-alertmanager_data_retention_hours: "{{ 2 * ([slack_alert_repeat_hours | int, alertmanager_deadline_repeat_hours | int] | max) }}"
+alertmanager_data_retention_hours: "{{ 2 * (alertmanager_repeat_hours | int) }}"
 # One of several Alertmanagers (alertmanager_clustered): its certificate, by the address the
 # others and each Prometheus reach it at and by localhost for its own host's callers. The
 # configuration directory is mounted at the same path in the container.
@@ -122,9 +125,10 @@ _alert_acknowledged_cfg:
 _alertmanager_auth: "{{ {'user': monitoring_web_user, 'password': alertmanager_web_password} if alertmanager_web_password | length > 0 else {} }}"
 _alertmanager_auth_file: "{{ cluster_tools_lib_config_dir }}/alertmanager-auth"
 
-# Each alert group's first notice kept in its thread while Alertmanager edits its notices
-# (alertmanager_slack_bot): cluster_tools.alert_notices, a service beside Alertmanager with
-# the bot token in a file only root reads (its configuration is world-readable).
+# Each alert group's first notice kept in its thread while Alertmanager edits its notices,
+# and the pinned list of what is open (alertmanager_slack_bot): cluster_tools.alert_notices,
+# a service beside Alertmanager, on one host at a time where several run one, with the bot
+# token in a file only root reads (its configuration is world-readable).
 _alert_notices_command: /usr/local/libexec/alert-notices
 _alert_notices_config: "{{ cluster_tools_lib_config_dir }}/alert-notices.json"
 _alert_notices_token: "{{ cluster_tools_lib_config_dir }}/alert-notices.token"
@@ -132,6 +136,10 @@ _alert_notices_unit: alert-notices.service
 _alert_notices_cfg:
   channel: "{{ slack_alert_channel }}"
   token_file: "{{ _alert_notices_token }}"
+  alertmanager_url: "{{ alertmanager_url_format | format('localhost') }}"
+  # "" while the API asks for no password, and while it is not over TLS.
+  auth_file: "{{ _alertmanager_auth_file if alertmanager_web_password | length > 0 else '' }}"
+  ca_file: "{{ _alertmanager_ca }}"
 
 # The heartbeat check made through the Healthchecks API (tasks/present.yml): only where
 # no ping URL is given and a key is; the check as the deploy sets it, and as found.

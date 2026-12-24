@@ -498,9 +498,9 @@ nowhere).
 
 Alertmanager groups alerts by `alertname` (one message per kind of alert, naming the
 hosts it fires on; a firing message lists only what still fires), says any change of a group at once
-(a host added or recovered, all resolved), repeats what still fires only every
-`slack_alert_repeat_hours` (`roles/slack_defaults`; once a day, every severity alike: the
-administrators act on the first notice, and an hourly repeat only rang again), and
+(a host added or recovered, all resolved), never says again what only still fires
+(`alertmanager_repeat_hours`, 60 days, as Alertmanager has no "never"; what is open is
+the channel's pinned list, below), and
 suppresses every other alert on a host while `HostDown` fires for it (and a symptom
 while its cause fires: `NfsClientSlow` and `NfsServerSlow` under `NfsClientStalled`, a filling disk under
 `HostDiskFull`, a filling shared filesystem under `SharedFilesystemFull`).
@@ -509,10 +509,10 @@ An alert reaches only whoever can act on it, by its `class` label:
 
 | Class | Example | Where it goes |
 |---|---|---|
-| (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
-| `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed`, `ComponentVersionNotPinned`, `HostHandChanges` | Slack when it begins, then at most twice a day with whatever joined or left since (its route's `group_interval` is half the reminder's interval), reminded daily like a fault: its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook (a component, a kind of hand change), the hosts in its command or its evidence |
+| (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, once until it resolves; meanwhile on the pinned list (a known fault awaiting a part: acknowledge it with an expiry, below, which takes it off) |
+| `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed`, `ComponentVersionNotPinned`, `HostHandChanges` | Slack when it begins, then at most twice a day with whatever joined or left since (its route's `group_interval`): its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook (a component, a kind of hand change), the hosts in its command or its evidence |
 | `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere where people are told: the person sees it on the status cards and in `usage`, and gets a DM at a refusal or an enforced hard limit (`cluster_tools.notices`); dashboards keep the alert. Where nobody is told, the same notice is in the administrators' daily record (`slack_dm_log_channel`, below); with neither (`cluster_notices_made` false) the alert takes the administrators' routes |
-| `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
+| `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
 
 An alert about what one person runs carries `user_rule`, the rule of
 `cluster_tools.rules` it enforces, beside its `user` label: that person is told by DM
@@ -636,6 +636,13 @@ the cluster bot: a cluster whose Slack app only posts alerts keeps every first n
 too. One edited before the service reached it (the service down meanwhile) is said in
 its journal (`journalctl -u alert-notices`).
 
+The same service keeps one pinned message in the channel, "Open alerts": every alert that
+fires now, the critical first, with its hosts and since when, none acknowledged or
+suppressed by another. It is edited in place as alerts come and go, which notifies no one,
+so an alert is said once and still found until it is fixed. Where several hosts each run
+an Alertmanager, one of them at a time runs the service, as one of the cluster's one-host
+services (`roles/failover_lease`), and the next takes the message over.
+
 The token needs `chat:write` (Alertmanager posts and edits; the service keeps the first
 notice), `channels:history` and `groups:history` (the channel's notices and threads, public
 or private), `users:read` (`bots.info`: which notices are the token's own) and, for a
@@ -662,9 +669,9 @@ made the node exporters' scrapes time out on every host for a few minutes, and t
 on their series resolved and fired again, a new message each. The resolved notice of a
 real end comes that much later. An alert whose episodes come hours apart from one lasting
 cause holds longer, each named with its hold and why in the same test
-(`KEEP_FIRING_EPISODE`): `NfsClientStalled` for `6h`, so a run of stalls is one message
-and not a call to the administrators at each, and its resolved notice comes six hours
-after the last stall; `NfsClientSlow`, which it suppresses, is quiet that long too. The
+(`KEEP_FIRING_EPISODE`): `GpuSlowdown`, `HostMemoryOutsideJobsHigh` and `NfsClientStalled` for `6h`, so a run of episodes is one message
+and not a notice at each, and its resolved notice comes six hours
+after the last; `NfsClientSlow`, which `NfsClientStalled` suppresses, is quiet that long too. The
 node exporters' filesystem collector also leaves the served filesystems out (NFS, SMB, FUSE:
 `node_exporter_fs_types_exclude`): statfs on an NFS mount blocks while its server stalls,
 which is what timed the scrapes out. It keeps the parallel ones (GPFS, Lustre, BeeGFS,

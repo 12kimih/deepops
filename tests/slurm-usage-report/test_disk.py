@@ -441,7 +441,7 @@ class RunTests(unittest.TestCase):
             def __init__(self, *_, **__):
                 pass
 
-            def post(self, channel, text, blocks=None, thread_ts=None, cls=None, key=None, repeat=None,
+            def post(self, channel, text, blocks=None, thread_ts=None, cls=None, key=None,
                      metadata=None):  # fmt: skip
                 if channel == "UBOB":
                     raise RuntimeError("Slack chat.postMessage failed: channel_not_found")

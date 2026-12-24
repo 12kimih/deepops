@@ -1,7 +1,7 @@
 """cluster_tools.alert_notices: each alert group's first notice, which Alertmanager edits
 away, copied into its thread once, as it showed, mentioning no one;
-and the copies that only repeated the one before them, sooner than the reminder interval
-(once a day, not every hour), told apart for `cluster-bot tidy`. It
+the copies that only repeated the one before them, told apart for `cluster-bot tidy`;
+and the pinned list of what is open. It
 runs on its own, beside Alertmanager (roles/alertmanager), with the bot token alone."""
 
 import json
@@ -81,8 +81,8 @@ def reply(ts, title=DOWN, text=TWO, bot=FakeChannel.BOT, key=None, **extra):
 
 
 class Repeats(unittest.TestCase):
-    def repeats(self, thread, repeat=DAY):
-        return [r["ts"] for r in alerts.repeats(thread, FakeChannel.BOT, repeat)]
+    def repeats(self, thread):
+        return [r["ts"] for r in alerts.repeats(thread, FakeChannel.BOT)]
 
     def test_an_hourly_repeat_goes_the_first_notice_and_each_change_stay(self):
         """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night. The
@@ -100,13 +100,10 @@ class Repeats(unittest.TestCase):
         thread = [first, *hourly, fewer, again, done]
         self.assertEqual(self.repeats(thread), [r["ts"] for r in (*hourly, again)])
 
-    def test_a_reminder_at_the_interval_is_kept(self):
-        """Today's interval: what Alertmanager sends once a day stays (the next tick past it)."""
+    def test_a_daily_reminder_goes_too(self):
+        """2026-12-24: an alert is said once until it changes, so a day apart is a repeat."""
         thread = [reply(0), reply(DAY + 300), reply(2 * DAY + 600)]
-        self.assertEqual(self.repeats(thread), [])
-        self.assertEqual(
-            self.repeats(thread, repeat=2 * DAY), [thread[1]["ts"]], "measured from the one kept"
-        )
+        self.assertEqual(self.repeats(thread), [r["ts"] for r in thread[1:]])
 
     def test_only_alertmanagers_copies_through_the_bot(self):
         """A person's reply, an integration's copy and a record are never a repeat, nor what one repeats."""
@@ -127,6 +124,43 @@ class AlertCopies(unittest.TestCase):
         self.assertEqual((shown["text"], shown["pretext"]), ("on n1 @S1 look", "@here"))
         self.assertEqual(slack.mentions({"text": "", "blocks": [], "attachments": copy["attachments"]}),
                          (False, False))  # fmt: skip
+
+
+def group(name, *labels, receiver="slack", start="2026-12-23T18:48:10.123Z"):
+    """A group as Alertmanager's API gives it (/api/v2/alerts/groups)."""
+    return {"labels": {"alertname": name}, "receiver": {"name": receiver},
+            "alerts": [{"labels": {"alertname": name, **x}, "startsAt": start} for x in labels]}  # fmt: skip
+
+
+class Open(unittest.TestCase):
+    """The channel's pinned list of open alerts: said once, an alert is found here."""
+
+    def read(self, *groups):
+        text, blocks = alerts.open_card(list(groups))
+        return text, alerts.rich.read(blocks)
+
+    def test_the_critical_first_with_their_hosts_and_since_when(self):
+        text, shown = self.read(
+            group("DiskFull", {"severity": "warning", "host": "n1"}),
+            group("PeerDown", {"severity": "critical", "peer": "n3"}, {"severity": "critical", "peer": "n2"},
+                  receiver="slack-critical"),
+            group("Watchdog", {}, receiver="heartbeat"),
+            group("SshLoginRefused", {"user": "u"}, receiver="none"),
+        )  # fmt: skip
+        self.assertEqual(text, "Open alerts: 2")
+        self.assertRegex(
+            shown, r"(?s):red_circle: .*PeerDown.* \(2\) on n2, n3, since 2026-12-2\d \d\d:\d\d.*DiskFull"
+        )
+        self.assertNotIn("Watchdog", shown)
+        self.assertNotIn("SshLoginRefused", shown)
+
+    def test_a_long_list_says_how_many_more_and_an_empty_one_says_none(self):
+        hosts = [{"severity": "warning", "host": f"n{i:02}"} for i in range(alerts.OPEN_HOSTS + 3)]
+        text, shown = self.read(*(group(f"A{i:03}", *hosts) for i in range(alerts.OPEN_ROWS + 2)))
+        self.assertEqual(text, f"Open alerts: {alerts.OPEN_ROWS + 2}")
+        self.assertIn("and 3 more, since", shown)
+        self.assertIn("2 more are open.", shown)
+        self.assertIn("None.", self.read()[1])
 
 
 class OnItsOwn(unittest.TestCase):
@@ -159,6 +193,30 @@ class OnItsOwn(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(len(self.ch.thread(ts)), 1)
         self.assertEqual(slept, [alerts.EVERY, alerts.EVERY], "between rounds, not after the last")
+
+    def test_the_open_alerts_are_one_pinned_message_edited_as_they_change(self):
+        """No second message, and none after a restart or on the host that takes over: found
+        by its mark. A cluster whose config names no Alertmanager yet has no list."""
+        self.cfg.write_text(json.dumps({"channel": "CADMIN", "token_file": str(self.token),
+                                        "alertmanager_url": "http://localhost:9093", "auth_file": "",
+                                        "ca_file": ""}))  # fmt: skip
+        now = [[group("PeerDown", {"severity": "critical", "peer": "n2"})]] * 2 + [[]] * 2
+
+        class Api:
+            def __init__(self, url, auth=None, ca=None):
+                self.url = url
+
+            def groups(self):
+                return now.pop(0)
+
+        for _ in range(2):  # the second: a new process
+            status = alerts.main(["alert-notices", str(self.cfg)], client=self.client, sleep=lambda s: None,
+                                 clock=lambda: 1500.0, rounds=2, api=Api)  # fmt: skip
+            self.assertEqual(status, 0)
+        [message] = self.ch.posts("CADMIN")
+        self.assertEqual(message["text"], "Open alerts: 0")
+        self.assertEqual(self.ch.pins, {message["ts"]})
+        self.assertEqual(len(self.ch.did("chat.update")), 1, "edited only when the list changed")
 
     def test_a_failed_round_is_said_and_the_next_runs(self):
         calls = []

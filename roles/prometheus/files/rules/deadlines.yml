@@ -1,10 +1,10 @@
 ---
 # Every deadline the cluster watches, one way: seconds left, and the
-# stage it has reached. A deadline is said once per stage, never as a daily reminder:
+# stage it has reached. A deadline is said once per stage, never as a reminder:
 # repeating "expires in 28 days" every day teaches people to skip it, and buries the
 # notice that matters. The stage label changes at each threshold, so Alertmanager sends
-# that stage once (roles/alertmanager: the route of class="deadline"); past the deadline
-# it is an outage, reminded daily like any fault until fixed.
+# that stage once; past the deadline
+# it is an outage, open until fixed like any fault.
 #
 #   30d info, 14d warning, 7d critical, 1d critical, expired critical
 #

@@ -46,6 +46,8 @@ KEEP_FIRING_EXEMPT = {
 # notice comes that much after the last one. alert: (hold, why).
 KEEP_FIRING_EPISODE = {
     "NfsClientStalled": ("6h", "stalls of one cause come hours apart; each called the administrators"),
+    "GpuSlowdown": ("6h", "a card with a poor heatsink slows with each heavy job, an hour apart"),
+    "HostMemoryOutsideJobsHigh": ("6h", "what fills the reserve comes and goes within the hour"),
 }
 
 

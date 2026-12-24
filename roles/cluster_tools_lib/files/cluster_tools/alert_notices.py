@@ -1,4 +1,5 @@
-"""alert_notices: Alertmanager's notices in the alert channel, every one kept.
+"""alert_notices: Alertmanager's notices in the alert channel, every one kept, and what is
+open now in one pinned message.
 
     alert-notices CONFIG.json          a round every EVERY seconds, for good (its service)
     alert-notices CONFIG.json once     one round; exit 3 when it failed
@@ -16,16 +17,25 @@ rounds run well within Alertmanager's group_interval, the soonest it edits a mes
 (tests/monitoring/test_alertmanager_config.py keeps them so); a message edited before a
 round reached it (the service down meanwhile) is said once, as nothing can bring its
 first text back. Delivering the alerts stays Alertmanager's own: this down, they arrive
-and turn green all the same. A copy that only repeats the one before it, sooner than
-today's reminder interval, `cluster-bot tidy` deletes (repeats()).
+and turn green all the same. A copy that only repeats the one before it
+`cluster-bot tidy` deletes (repeats()).
+
+An alert is said once, when it starts, and never as a reminder (roles/alertmanager
+alertmanager_repeat_hours), so what is still open scrolls away: the channel's pinned
+message lists it (open_card(): every group Alertmanager holds for this channel, none
+acknowledged or explained by another), edited in place as that changes, which notifies
+no one. Where every host of a cluster runs an Alertmanager, one host at a time runs this
+(roles/failover_lease); the next takes the message over by its mark.
 
 roles/alertmanager runs it beside Alertmanager whenever Alertmanager edits its notices
 (alertmanager_slack_bot), with the same bot token and nothing else of the cluster bot:
 a cluster whose Slack app only posts alerts keeps every first notice too (the review of
 2026-12-10: run inside the cluster bot alone, a cluster without the bot lost them).
 
-CONFIG holds channel (slack_alert_channel: an ID, C..., or a #name, looked up) and
-token_file (the bot token's file, which only root reads). The token needs chat:write,
+CONFIG holds channel (slack_alert_channel: an ID, C..., or a #name, looked up),
+token_file (the bot token's file, which only root reads) and, for the list, Alertmanager's
+alertmanager_url with its auth_file and ca_file (cluster_tools.alert_acknowledged; no url,
+no list). The token needs chat:write, pins:write,
 channels:history and groups:history (the channel's messages and threads), users:read
 (bots.info: which messages are the token's own) and, for a #name only, channels:read
 and groups:read (cluster_bot.commands POST_SCOPES). Python 3.9 or newer, standard
@@ -36,13 +46,26 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, rich
+from . import alert_acknowledged, cards, config, dates, emoji, rich
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
-from .slack import Slack, append, channel_id, history, is_own, own, recorded, replies, unmentioning
+from .slack import (
+    Slack,
+    append,
+    channel_id,
+    escape,
+    history,
+    is_own,
+    keep,
+    own,
+    recorded,
+    replies,
+    unmentioning,
+)
 
 USAGE = "usage: alert-notices CONFIG.json [once]"
 CONFIG_KEYS = {"channel": str, "token_file": str}
+CONFIG_OPTIONAL = {"alertmanager_url": str, "auth_file": str, "ca_file": str}
 # The footer roles/alertmanager gives each notice: what tells its messages from the bot's
 # own (tests/slack-text/test_records.py keeps the two equal).
 FOOTER = "Alertmanager"
@@ -53,6 +76,13 @@ WINDOW = 3600
 EVERY = 60
 # What a copy is recorded as, with the notice's ts.
 KEY = "alert-first"
+# What the pinned list is kept as (cluster_tools.slack.keep), and how much it shows: rows,
+# and the hosts of one.
+OPEN_KEY = "alerts-open"
+OPEN_ROWS, OPEN_HOSTS = 40, 8
+# The receivers roles/alertmanager posts to the channel with begin so; the others' alerts
+# are the heartbeat and what a person is told.
+RECEIVER = "slack"
 # What Slack adds to an attachment it holds, which a post may not carry.
 ASSIGNED = ("id",)
 
@@ -89,22 +119,60 @@ def first_copy(message):
     return head, rich.blocks(f"_{head}_"), rich.quiet_attachments(shown(message))
 
 
-def repeats(thread, ids, repeat):
+def repeats(thread, ids):
     """The notices of THREAD (an alert group's replies, oldest first) that only repeat the
-    one kept before them (shown() alike), sooner than REPEAT seconds after it: what
-    Alertmanager sent while its repeat interval was shorter than today's
-    (slack_alert_repeat_hours). A copy that says anything new, the bot's
+    one kept before them (shown() alike): what Alertmanager sent while it still reminded.
+    A copy that says anything new, the bot's
     record of the first notice and anything not of Alertmanager's are kept."""
     out, last = [], None
     for r in thread:
         if not is_alert(r, ids):
             continue
         said = shown(r)
-        if last and recorded(r) is None and said == last[1] and float(r["ts"]) - float(last[0]) < repeat:
+        if recorded(r) is None and said == last:
             out.append(r)
         else:
-            last = (r["ts"], said)
+            last = said
     return out
+
+
+def _row(group):
+    """GROUP's line in the list: its severity's mark, its name, on which hosts, since when
+    (its oldest alert)."""
+    alerts = group["alerts"]
+    labels = [a.get("labels") or {} for a in alerts]
+    critical = any(x.get("severity") == "critical" for x in labels)
+    hosts = sorted({x.get("host") or x.get("peer") or "" for x in labels} - {""})
+    named = ", ".join(escape(h) for h in hosts[:OPEN_HOSTS])
+    if len(hosts) > OPEN_HOSTS:
+        named += f" and {len(hosts) - OPEN_HOSTS} more"
+    name = escape((group.get("labels") or {}).get("alertname") or "?")
+    since = dates.minute(min(alert_acknowledged.unix(a["startsAt"]) for a in alerts))
+    return (
+        not critical,
+        name,
+        f"{emoji.ALERT['critical' if critical else 'warning']} **{name}**"
+        + (f" ({len(alerts)})" if len(alerts) > 1 else "")
+        + (f" on {named}" if named else "")
+        + f", since {since}",
+    )
+
+
+def open_card(groups):
+    """(text, blocks) of the pinned list: what GROUPS (Alertmanager.groups()) holds for the
+    channel, the critical first, then by name; nothing in it changes but with the alerts."""
+    rows = sorted(
+        _row(g)
+        for g in groups
+        if g.get("alerts") and ((g.get("receiver") or {}).get("name") or "").startswith(RECEIVER)
+    )
+    lines = [line for *_, line in rows[:OPEN_ROWS]]
+    if len(rows) > OPEN_ROWS:
+        lines.append(f"{len(rows) - OPEN_ROWS} more are open.")
+    body = "\n".join(lines) or "None."
+    head = cards.titled("open_alerts")
+    note = "Each alert is said in this channel once, when it starts; it stays here until it resolves."
+    return f"{head}: {len(rows)}", [cards.title(head), *rich.blocks(body), cards.note(note)]
 
 
 def round_(slack, channel, now, done, log):
@@ -132,7 +200,7 @@ def round_(slack, channel, now, done, log):
 
 def load_config(path):
     """The config roles/alertmanager writes: the channel and the token's file."""
-    cfg = config.require(path, CONFIG_KEYS)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if not cfg["channel"].strip():
         raise config.ConfigError(f"{path}: channel is empty")
     return cfg
@@ -142,9 +210,10 @@ def say(line):
     print(f"alert-notices: {line}", file=sys.stderr)
 
 
-def main(argv=None, client=Slack, sleep=time.sleep, clock=time.time, rounds=None):
-    """CLIENT (a Slack class taking the token), SLEEP, CLOCK and ROUNDS (how many before
-    it returns; None: for good) are the tests' to replace."""
+def main(argv=None, client=Slack, sleep=time.sleep, clock=time.time, rounds=None,
+         api=alert_acknowledged.Alertmanager):  # fmt: skip
+    """CLIENT (a Slack class taking the token), SLEEP, CLOCK, ROUNDS (how many before
+    it returns; None: for good) and API (Alertmanager's) are the tests' to replace."""
     args = (sys.argv if argv is None else argv)[1:]
     if len(args) not in (1, 2) or args[1:] not in ([], ["once"]):
         print(USAGE, file=sys.stderr)
@@ -160,7 +229,7 @@ def main(argv=None, client=Slack, sleep=time.sleep, clock=time.time, rounds=None
             raise config.ConfigError(f"{args[0]}: token_file cannot be read: {e.strerror}") from None
         if not token:
             raise config.ConfigError(f"{args[0]}: token_file {cfg['token_file']} is empty")
-        slack, done, n, status = client(token), set(), 0, OK
+        slack, done, n, status, listed = client(token), set(), 0, OK, None
         while rounds is None or n < rounds:
             now = clock()
             try:
@@ -168,6 +237,10 @@ def main(argv=None, client=Slack, sleep=time.sleep, clock=time.time, rounds=None
                 status = OK
                 # A notice older than a round reads is never read again: forgotten.
                 done.difference_update([ts for ts in done if float(ts) < now - WINDOW])
+                if cfg.get("alertmanager_url"):
+                    auth = alert_acknowledged.read_auth(cfg.get("auth_file"))
+                    groups = api(cfg["alertmanager_url"], auth=auth, ca=cfg.get("ca_file")).groups()
+                    listed = keep(slack, cfg["channel"], OPEN_KEY, open_card(groups), None, listed, pin=True)
             except Exception as e:  # noqa: BLE001 - one failed round must not stop the next
                 say(f"a round failed: {e}")
                 status = UNKNOWN

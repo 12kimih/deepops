@@ -7,8 +7,8 @@ groups:
       # playbook writes them again after a removal). One alert per directory.
       # The due time is a deadline of rules/deadlines.yml (deadline=people_files): said
       # once a week ahead (its 7d and 1d stages as one notice: the stage label is
-      # dropped, so the second stage is no new alert), then, past it, a task reminded
-      # daily until done. A removal is an administrator's task, never an outage: the
+      # dropped, so the second stage is no new alert), then, past it, a task open
+      # until done. A removal is an administrator's task, never an outage: the
       # severities are these alerts' own, not the stage's.
       - alert: PeopleFilesDueSoon
         expr: |

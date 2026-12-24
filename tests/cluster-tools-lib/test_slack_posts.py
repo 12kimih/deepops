@@ -112,7 +112,7 @@ AROUND = re.compile(r"\bchat_postMessage\(|\bcall\(\s*\"chat\.postMessage\"")
 
 class Mentions(unittest.TestCase):
     """Decision 12 (2026-11-28): a person is told only by DM; only an administrators'
-    action mentions their group, once per its key within its repeat; an announcement in
+    action mentions their group, once per its key; an announcement in
     the announce channel alone besides leads with everyone's mention."""
 
     def setUp(self):
@@ -123,19 +123,19 @@ class Mentions(unittest.TestCase):
         ts = self.slack.post("#admin", "x", cls="report")
         for kw in ({"cls": c} for c in slack.CLASSES):
             with self.subTest(**kw), self.assertRaisesRegex(slack.Error, "told by DM"):
-                self.slack.post("#admin", "<@U123> look", **kw, key="k", repeat=1)
+                self.slack.post("#admin", "<@U123> look", **kw, key="k")
         with self.assertRaisesRegex(slack.Error, "told by DM"):
             self.slack.post("#admin", "x", rich.blocks("hi <@U123>"), thread_ts=ts)
 
-    def test_only_an_action_mentions_a_group_and_carries_its_key_and_repeat(self):
+    def test_only_an_action_mentions_a_group_and_carries_its_key(self):
         for cls in ("kept", "log", "report", "answer"):
             with self.subTest(cls), self.assertRaisesRegex(slack.Error, "only an administrators' action"):
                 self.slack.post("#admin", "<!subteam^S1> look", cls=cls)
         with self.assertRaisesRegex(slack.Error, "only an administrators' action"):
             self.slack.post("#admin", "<!here> look", cls="report")
-        with self.assertRaisesRegex(slack.Error, "key and repeat"):
+        with self.assertRaisesRegex(slack.Error, "carries its key"):
             self.slack.post("#admin", "<!subteam^S1> look", cls="action")
-        self.slack.post("#admin", "<!subteam^S1> look", cls="action", key="k", repeat=3600)
+        self.slack.post("#admin", "<!subteam^S1> look", cls="action", key="k")
 
     def test_an_announcement_leads_with_its_mention_in_the_announce_channel_only(self):
         news = poster(self.ch, places={"#admin": "admin", "CNEWS": "announce"})
@@ -153,14 +153,12 @@ class Mentions(unittest.TestCase):
         self.assertEqual(slack.said(*slack.mentioning("<!here>", "공지", rich.blocks("**공지** 본문"))), said)
         self.assertNotEqual(slack.said("공지", rich.blocks("**공지** 바뀐 본문")), said)
 
-    def test_an_action_is_posted_once_within_its_repeat_by_any_sender(self):
-        a = self.slack.post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x", repeat=3600)
-        b = poster(self.ch).post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x", repeat=3600)
+    def test_an_action_is_posted_once_by_any_sender(self):
+        a = self.slack.post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x")
+        b = poster(self.ch).post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x")
         self.assertEqual(a, b)
-        self.slack.post("#admin", "<!subteam^S1> other", cls="action", key="scopes y", repeat=3600)
+        self.slack.post("#admin", "<!subteam^S1> other", cls="action", key="scopes y")
         self.assertEqual(len(self.ch.posts("CADMIN")), 2)
-        self.slack.post("#admin", "<!subteam^S1> again", cls="action", key="scopes x", repeat=0)
-        self.assertEqual(len(self.ch.posts("CADMIN")), 3, "no repeat: posted each time")
 
     def test_a_log_copy_shows_who_was_named_and_rings_no_one(self):
         blocks = rich.blocks("<@U123> and <!subteam^S9> and <!here>")

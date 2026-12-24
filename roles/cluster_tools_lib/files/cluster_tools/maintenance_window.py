@@ -67,6 +67,7 @@ Everything this runs from is on the local disk: the package, the config, the sta
 Python 3.9 or newer, standard library only.
 """
 
+import hashlib
 import json
 import os
 import pwd
@@ -988,7 +989,7 @@ class Run:
                 self.host.log(f"slack: {e}")
 
     def call(self, text):
-        """What the administrators must act on, mentioning their group, once an hour at most."""
+        """What the administrators must act on, mentioning their group, each thing once."""
         self.host.log(f"calls the administrators: {text}")
         if self.slack() and self.cfg.get("admin_channel"):
             group = self.cfg.get("admin_group_id", "")
@@ -998,8 +999,7 @@ class Run:
                     self.cfg["admin_channel"],
                     body,
                     cls="action",
-                    key=f"maintenance:{self.cfg['start']}:{text[:40]}",
-                    repeat=3600,
+                    key=f"maintenance:{hashlib.sha256(text.encode()).hexdigest()[:16]}",
                 )
             except (SlackError, OSError) as e:
                 self.host.log(f"slack: {e}")

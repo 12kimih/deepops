@@ -1608,7 +1608,7 @@ Why: The unit installed, never a snapshot (never ran, or every run failed since 
 
 Evidence: Due, Their files, Shared data they asked for.
 
-Why: A person's files past their roster ends + people_leave_keep_days, still on this host (roles/people writes the due times where the directories are; the purge playbook writes them again after a removal). One alert per directory. The due time is a deadline of rules/deadlines.yml (deadline=people_files): said once a week ahead (its 7d and 1d stages as one notice: the stage label is dropped, so the second stage is no new alert), then, past it, a task reminded daily until done. A removal is an administrator's task, never an outage: the severities are these alerts' own, not the stage's.
+Why: A person's files past their roster ends + people_leave_keep_days, still on this host (roles/people writes the due times where the directories are; the purge playbook writes them again after a removal). One alert per directory. The due time is a deadline of rules/deadlines.yml (deadline=people_files): said once a week ahead (its 7d and 1d stages as one notice: the stage label is dropped, so the second stage is no new alert), then, past it, a task open until done. A removal is an administrator's task, never an outage: the severities are these alerts' own, not the stage's.
 
 ### PeopleFilesDue
 
@@ -2240,7 +2240,7 @@ Why: A node Slurm gives no job to while its host answers: down (slurmd gone, the
 
 Evidence: Slurm's reason, Slurm state, Jobs holding its GPUs.
 
-Why: A node someone drained and left so for a day: the work is done and the node forgotten, or the drain is known and this says it once a day.
+Why: A node someone drained and left so for a day: the work is done and the node forgotten, or the drain is known and this keeps it on the list of open alerts.
 
 ### SlurmAccountingQueued
 
@@ -2356,7 +2356,7 @@ Clients refuse the service. Renew it in the site config's vault and deploy the r
 
 Evidence: Not after.
 
-Why: An outage: reminded daily until fixed.
+Why: An outage, open until fixed.
 
 ### TlsCertificateUnreadable
 

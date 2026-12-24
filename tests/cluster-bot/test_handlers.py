@@ -95,18 +95,16 @@ class DMs(FakeDM):
     def _send(self, channel, text, blocks=None):
         return "1.0"
 
-    def post(
-        self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None, repeat=None
-    ):
+    def post(self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None):
         """A channel post as cluster_tools.slack.Slack.post takes it: a top-level one
-        declares its class, none mentions a person, only an action (with its key and
-        repeat) mentions a group."""
+        declares its class, none mentions a person, only an action (with its key)
+        mentions a group."""
         msg = rich.message(text, blocks or None)
         person, group = mentions(msg)
         if (not thread_ts and cls not in CLASSES) or person or (group and cls != "action"):
             raise AssertionError(f"a post to {channel} the library refuses: {cls} {msg['text']!r}")
-        if cls == "action" and not (key and repeat is not None):
-            raise AssertionError("an action without its key and repeat")
+        if cls == "action" and not key:
+            raise AssertionError("an action without its key")
         self.posts.append({"channel": channel, **msg, "thread_ts": thread_ts, "cls": cls, "key": key})
         return "1.0"
 

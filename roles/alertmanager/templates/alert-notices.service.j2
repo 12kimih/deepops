@@ -1,11 +1,18 @@
 {{ ansible_managed | comment }}
 # roles/alertmanager: each alert group's first notice kept in its Slack thread before
-# Alertmanager edits it away (cluster_tools.alert_notices), while the alerts go through
+# Alertmanager edits it away, and the channel's pinned list of open alerts
+# (cluster_tools.alert_notices), while the alerts go through
 # the bot (alertmanager_slack_bot). Root: it reads the bot token, which only root may.
 [Unit]
-Description=Keep each Alertmanager alert group's first Slack notice in its thread
+Description=Keep each alert's first Slack notice and the pinned list of open alerts
 Wants=network-online.target
 After=network-online.target {{ alertmanager_svc_name }}
+{% if alertmanager_clustered %}
+# One of the cluster's one-host services: every host's Alertmanager posts to the one
+# channel, and a keeper on each copied every first notice once a host. It runs where the
+# services' target does, on one host at a time (roles/failover_lease).
+PartOf={{ failover_target }}
+{% endif %}
 # It runs cluster_tools: a new release of the package restarts it (roles/cluster_tools_lib).
 X-Imports-Cluster-Tools=yes
 # A failure that comes back is left failed, not retried for good: more than 6 starts
@@ -32,4 +39,4 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=yes
 
 [Install]
-WantedBy=multi-user.target
+WantedBy={{ failover_target if alertmanager_clustered else 'multi-user.target' }}

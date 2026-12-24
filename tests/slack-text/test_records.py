@@ -77,7 +77,7 @@ class Records(unittest.TestCase):
         notices = (ROOT / "roles/alertmanager/vars/main.yml").read_text()
         self.assertIn('  channel: "{{ slack_alert_channel }}"', notices)
         bot = (ROOT / "roles/cluster_bot/vars/main.yml").read_text()
-        self.assertIn('alerts: {channel: "{{ slack_alert_channel }}", repeat: ', bot)
+        self.assertIn('alerts: {channel: "{{ slack_alert_channel }}"}', bot)
 
 
 if __name__ == "__main__":

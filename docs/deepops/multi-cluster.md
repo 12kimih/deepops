@@ -92,7 +92,7 @@ them watches every server, or with `monitoring_scope: host` each watches only it
 with its own Grafana address, so one server's outage hides no other's. Their Alertmanagers
 are one cluster (`alertmanager_hosts`; gossip and API over TLS from the servers' own CA):
 every Prometheus sends to all of them and they share what was sent and silenced, so an
-alert is posted once, repeats at the one reminder interval whichever server posts it, and
+alert is posted once, whichever server posts it, and
 is still posted while any of them is up. The heartbeat is one check for them all. Every server's Grafana still shows
 them all: a Thanos sidecar beside each Prometheus serves its series to the others, and a
 Thanos Query on each server reads every sidecar for its Grafana (`roles/thanos`, gRPC
