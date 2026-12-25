@@ -51,7 +51,7 @@ _disk_quota_cfg:
   # The temporary increases this host gives (cluster_tools.disk_increase); {} none.
   increase: >-
     {{ {'filesystem': cluster_disk_increase.filesystem, 'state': _disk_quota_increases,
-        'rule': {'amount': (cluster_disk_increase.amount ~ 'B') | human_to_bytes,
+        'rule': {'amount': cluster_disk_increase.amount | size_bytes,
                  'places': cluster_disk_increase.places, 'guaranteed_days': cluster_disk_increase.guaranteed_days,
                  'max_days': cluster_disk_increase.max_days, 'notice_days': cluster_disk_increase.notice_days,
                  'fill': cluster_disk_increase.fill}}
