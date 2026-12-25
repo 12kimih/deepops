@@ -381,6 +381,7 @@ class Plays(unittest.TestCase):
                 name: maintenance
                 tasks_from: stateful_before
               vars:
+                ansible_facts: {os_family: Debian}  # the shim is apt's, whatever host runs this
                 proxy_env: {}
                 maintenance_upgrade_packages: "{{ only | default([]) }}"
             - ansible.builtin.debug:
