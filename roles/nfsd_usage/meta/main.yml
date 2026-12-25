@@ -6,7 +6,8 @@ galaxy_info:
   description: What an NFS server's nfsd does for each client and person, by export (a component)
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  # The program is written against Linux 6.8's nfsd and sunrpc and bpftrace 0.20.
+  # The program is written against Linux 6.8's nfsd and sunrpc and bpftrace 0.20; what it
+  # names is the same in every platform's kernel (conformance/nfsd_usage.yml).
 dependencies:
   - role: platforms
     vars: {platforms_role: nfsd_usage}

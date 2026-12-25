@@ -6,7 +6,7 @@ galaxy_info:
   description: What each job, login and service asks of its network filesystems, by operation (a component)
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  # The program is written against Rocky Linux 9.7's kernel (5.14.0-611) and bpftrace 0.23.
+  # One program for every platform's kernel and bpftrace (conformance/fs_usage.yml).
 dependencies:
   - role: platforms
     vars: {platforms_role: fs_usage}
