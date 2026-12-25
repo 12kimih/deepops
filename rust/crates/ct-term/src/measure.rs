@@ -96,14 +96,11 @@ pub fn wrap(text: &str, limit: usize) -> Vec<String> {
         }
         while width(rstrip(&line)) > limit && link(&line) != Some(line.len()) {
             let mut used = 0;
-            let past = line.char_indices().find(|&(_, c)| {
+            let past = line.char_indices().find(|&(i, c)| {
                 used += columns(c);
-                used > limit
+                i > 0 && used > limit // one character wider than a line has one to itself
             });
             let end = past.map_or(line.len(), |(i, _)| i);
-            if end == 0 {
-                break; // no room for even one character
-            }
             let rest = line.split_off(end);
             lines.push(std::mem::replace(&mut line, rest));
         }
@@ -234,6 +231,12 @@ pub fn files(n: f64, language: Language) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_character_wider_than_the_line_has_one_to_itself() {
+        assert_eq!(wrap("가나", 1), ["가", "나"]);
+        assert_eq!(balanced("가나", 2), ["가", "나"]);
+    }
 
     #[test]
     fn a_number_and_a_link_are_never_broken() {

@@ -13,6 +13,7 @@ Python, and with them every module they import.
 - [Porting a program, step by step](#porting-a-program-step-by-step)
 - [Decisions](#decisions)
 - [Known differences](#known-differences)
+- [What the pilot measured](#what-the-pilot-measured)
 - [The map](#the-map)
 
 ## What is ported, and in what order
@@ -225,7 +226,6 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 |---|---|---|---|
 | any program | ends with a traceback on input Slurm never gives (a GRES index list that is no list, a count that is no number) | takes it as none | a traceback is no contract |
 | JSON input | keeps half a surrogate pair | reads it as "?", as the Python prints it | a Rust string cannot hold it |
-| `render.balanced` | never ends on a wide character in a column one wide | keeps the character | an endless loop |
 | a program it starts | in a session of its own | in a process group of its own; a timeout kills the group as it did the session | the standard library has no stable way to start a session, and `unsafe` is not worth one |
 | the site facts | always `/etc/cluster-tools/cluster.json` | `$CLUSTER_TOOLS_SITE` names another file | the judge and the tests set it; the Python's tests patch the module |
 | `sq -G` with a figure of NaN | a traceback | 0% | as the first |
@@ -234,6 +234,25 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 
 Not judged: a live Slurm of thousands of jobs, a shared read's socket that answers, HTTPS and proxies,
 Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
+
+Written in the shared crates, but not judged and without a test of their own, for `sq` does not use them:
+`ct_state`, `ct_sys::proc::Stream`, `ct_sys::blockdev`, `files::hold` and `files::rename_seen`,
+`ct_slurm::accounting` and `ct_slurm::acting`, `ct_site::people`. The first package that uses one puts it
+in the probe or in a case, and takes it off this list.
+
+## What the pilot measured
+
+`sq` on one node of a cluster, its Slurm commands stand-ins, the median of 15 runs:
+
+| Run | Python | Rust |
+|---|---|---|
+| `--help` | 122 ms, 28 MiB | 1.8 ms, 1 MiB |
+| 28 nodes, 40 jobs | 163 ms, 29 MiB | 16 ms, 6 MiB |
+| 1,000 nodes, 5,000 jobs | 1,044 ms, 78 MiB | 172 ms, 39 MiB |
+
+A live Slurm takes its own time to answer on top, the same for both. The one binary is 6.3 MB, built for
+`x86_64-unknown-linux-gnu` against glibc 2.34: it starts on Rocky 9 and 10 and on Ubuntu 24.04 and 26.04,
+and finds a directory's account through NSS on each. A build for musl does not find one.
 
 ## The map
 

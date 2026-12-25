@@ -286,7 +286,7 @@ def wrap(text, cols):
         while width(line.rstrip()) > cols and not re.fullmatch(URL, line):  # one word longer than a line
             cut, used = 0, 0
             for i, c in enumerate(line):
-                if used + width(c) > cols:
+                if i and used + width(c) > cols:  # one character wider than a line has one to itself
                     break
                 cut, used = i + 1, used + width(c)
             lines.append(line[:cut])

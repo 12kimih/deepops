@@ -286,11 +286,6 @@ class MadeUp:
     def line(self):
         return self.r.choice((" ", ", ", "/")).join(self.r.choice(WORDS) for _ in range(self.r.randint(0, 9)))
 
-    def narrow(self):
-        """A line without wide characters: the Python never ends where a column is narrower
-        than one (render.balanced tries a width of 1)."""
-        return "".join(c for c in self.line() if c.isascii())
-
     def number(self):
         r = self.r
         return r.choice(
@@ -709,7 +704,7 @@ class MadeUp:
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
             "shell_words": lambda: [self.text().replace("#", "")], "natural": lambda: [self.hosts() + sample(kinds)],
             "width": lambda: [self.text()], "truncated": lambda: [self.text(), r.randint(0, 20)],
-            "wrap": lambda: [r.choice((self.line(), self.line(), self.text())), r.randint(2, 40)], "balanced": lambda: [self.narrow(), r.randint(2, 40)],
+            "wrap": lambda: [r.choice((self.line(), self.line(), self.text())), r.randint(1, 40)], "balanced": lambda: [self.line(), r.randint(1, 40)],
             "duration": lambda: [self.number(), r.random() < 0.5], "span": lambda: [abs(self.number()), language()], "size": lambda: [r.choice((self.fraction(), self.number()))],
             "count": lambda: [r.choice((abs(self.number()), r.randint(1, 99999) * 10**4)), language()], "files": lambda: [r.randint(0, 10**9), language()],
             "paint": lambda: [r.choice(flavours), r.choice((24, 256, 16))], "bar": lambda: ["mocha", r.randint(0, 500), r.randint(0, 500), r.randint(0, 12)],
