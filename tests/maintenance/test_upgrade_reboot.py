@@ -216,6 +216,15 @@ class Stateful(unittest.TestCase):
             maintenance.maintenance_stateful_changed(STATEFUL, "Inst jq [1] (2 x [amd64])\n"), []
         )
 
+    def test_dnf_s_transaction_is_read_as_apt_s_simulation_is(self):
+        results = [
+            "Installed: MariaDB-server-12.3.4-1.el9.x86_64",
+            "Removed: mariadb-server-3:10.5.29-3.el9.x86_64",
+        ]
+        got = maintenance.maintenance_stateful_changed(STATEFUL, results)
+        self.assertEqual([(g["glob"], g["packages"]) for g in got], [("mariadb-*", ["mariadb-server"])])
+        self.assertEqual(maintenance.maintenance_stateful_changed(STATEFUL, results[:1]), [], "a new install")
+
     def test_the_plan_backs_up_what_the_host_has_and_stops_what_runs(self):
         changed = maintenance.maintenance_stateful_changed(STATEFUL, SIMULATION + "Remv slapd [2.6.10]\n")
         states = {

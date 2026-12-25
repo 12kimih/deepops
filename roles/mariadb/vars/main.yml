@@ -3,18 +3,34 @@
 # repo): its signing key, whose fingerprint its page on the keys lists, checked by checksum.
 mariadb_repo:
   name: mariadb
-  uris: "https://deb.mariadb.org/{{ mariadb_branch }}/ubuntu"
+  uris: >-
+    {{ 'https://deb.mariadb.org/' ~ mariadb_branch ~ '/ubuntu' if ansible_facts.os_family == 'Debian'
+       else 'https://rpm.mariadb.org/' ~ mariadb_branch ~ '/rhel/$releasever/$basearch' }}
   components: [main]
   key_url: https://supplychain.mariadb.com/MariaDB-Server-GPG-KEY
   key_checksum: "sha256:00adb387f4c12e8982cfc28165d225695621494354cd58108c6845063bfb74b5"
   key_fingerprint: 177F4010FE56CA3336300305F1656F24C74CD1D8
+  # RHEL family: a module stream of the distribution's MariaDB would filter these out.
+  module_hotfixes: true
   state: "{{ 'present' if mariadb_from_vendor | bool else 'absent' }}"
-mariadb_from_vendor: "{{ ansible_facts.distribution == 'Ubuntu' and mariadb_branch | length > 0 }}"
-mariadb_packages: [mariadb-server]
+mariadb_from_vendor: >-
+  {{ mariadb_branch | length > 0
+     and (ansible_facts.distribution == 'Ubuntu' or ansible_facts.os_family == 'RedHat') }}
+# MariaDB's rpm packages have names of their own; each part is named, or an upgrade of the
+# server alone leaves the client, the library and the backup tool of the older series.
+mariadb_server_packages: >-
+  {{ ['MariaDB-server', 'MariaDB-client', 'MariaDB-common', 'MariaDB-shared', 'MariaDB-backup']
+     if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else ['mariadb-server'] }}
+mariadb_packages: "{{ mariadb_server_packages }}"
 # MariaDB's long-term series, oldest first: a Galera cluster goes from each to the next
 # (mariadb-galera-step.yml), which mariadb-upgrade.yml runs up to three times.
 mariadb_long_term: ["10.6", "10.11", "11.4", "11.8", "12.3"]
 # The package whose version is the server's.
 _mariadb_version_command:
   Debian: [dpkg-query, -W, -f, "${Version}", mariadb-server-core]
-  RedHat: [rpm, -q, --qf, "%{VERSION}", mariadb-server]
+  # The distribution's package or MariaDB's, whichever is installed; nothing without one.
+  RedHat: [rpm, -qa, --qf, "%{VERSION} %{NAME}", mariadb-server, MariaDB-server]
+# The start of the server on the RHEL family brings its system tables to its version, as
+# Debian's unit does (/etc/mysql/debian-start): MariaDB's rpm unit does not.
+_mariadb_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-upgrade.conf
+mariadb_items: "{{ ['file:' ~ _mariadb_dropin] if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else [] }}"

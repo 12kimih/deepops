@@ -1,5 +1,5 @@
 ---
-# MariaDB Server (roles/mariadb) from MariaDB's own repository on Ubuntu, for the role whose
+# MariaDB Server (roles/mariadb) from MariaDB's own repository, for the role whose
 # database it holds; its settings are that role's (conformance/slurm.yml), a cluster of them
 # conformance/galera.yml.
 upstreams:
@@ -14,6 +14,7 @@ upstreams:
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/installing-mariadb-deb-files, title: Installing MariaDB .deb Files, read: 2026-12-24}
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/gpg, title: GPG, read: 2026-12-24}
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/upgrading/upgrading-between-major-mariadb-versions, title: Upgrading Between Major MariaDB Versions, read: 2026-12-24}
+      - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/rpm/yum, title: Installing MariaDB with yum/dnf, read: 2026-12-26}
     requirements:
       - id: long-term-series
         text: '"A new long-term release (LTS) of MariaDB Server is announced yearly. ... MariaDB Community LTS binaries are released for 3 years after the GA date": the newest is 12.3 (GA 28 May 2026, maintained until 12 June 2029).'
@@ -25,6 +26,11 @@ upstreams:
         text: 'MariaDB''s apt repository, trusted through its signing key, "177F 4010 FE56 CA33 3630 0305 F165 6F24 C74C D1D8".'
         source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/gpg
         code: [roles/mariadb/vars/main.yml#mariadb_repo, roles/mariadb/tasks/main.yml#Set MariaDB's repository]
+        verdict: conforms
+      - id: rpm-repository
+        text: '"sudo dnf install MariaDB-server MariaDB-server-galera galera-4 MariaDB-client MariaDB-shared MariaDB-backup MariaDB-common": the rpm packages, from the RHEL family''s repository (rhel/$releasever/$basearch), signed with the same key.'
+        source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/rpm/yum
+        code: [roles/mariadb/vars/main.yml#mariadb_repo, roles/mariadb/vars/main.yml#mariadb_server_packages, roles/galera/vars/main.yml#_galera_packages]
         verdict: conforms
       - id: upgrade-order
         text: '"If you don''t have a primary-replica setup, then take a backup, shutdown MariaDB and do the upgrade"; "Cleanly shutdown the server. This is necessary because even if data files are compatible between versions, recovery logs may not be"; upgrade the packages "preferably without starting MariaDB"; then run mariadb-upgrade.'
@@ -57,5 +63,15 @@ upstreams:
         text: 'A stopped server''s data opens in any newer series: 10.11.14 started as 12.3.4 with every table as it was, no series between them installed.'
         source: "observed: a cluster's own accounting server and throwaway ubuntu:24.04 containers, 2026-12-24 and 2026-12-25"
         code: [roles/mariadb/tasks/upgrade.yml#Upgrade MariaDB]
+      - id: rpm-major-version
+        kind: maintainer-script
+        text: 'MariaDB-server''s preinstall scriptlet refuses to take the place of MariaDB''s own package of another major version ("A manual upgrade is required ... Remove the existing MariaDB or MySQL packages"), and not of the distribution''s, whose packages it obsoletes; the data directory stays through a removal.'
+        source: "observed: throwaway rockylinux:9 containers, 11.8.10 to 12.3.4 (refused, then removed and installed) and the distribution's 10.5.29 to 12.3.4, every table as it was (CHECKSUM TABLE), 2026-12-26"
+        code: ["roles/mariadb/tasks/upgrade.yml#Remove MariaDB's own older server package (RHEL family)", roles/mariadb/tasks/upgrade.yml#Upgrade MariaDB]
+      - id: rpm-unit-upgrades-nothing
+        kind: other
+        text: 'The rpm unit starts mariadbd and nothing after it, so the system tables stay of the old version until mariadb-upgrade runs; with --version-check it returns at once (0.03 s) where they are current, and root is known by the socket.'
+        source: "observed: MariaDB-server 12.3.4-1.el9 (mariadb.service) in a throwaway rockylinux:9 container, 2026-12-26"
+        code: [roles/mariadb/tasks/tables.yml#Write the unit's drop-in, roles/mariadb/vars/main.yml#_mariadb_dropin]
     own_settings:
       mariadb_upgrade_together: how roles/galera asks for its cluster to be started after all of its servers stopped, no upstream capability

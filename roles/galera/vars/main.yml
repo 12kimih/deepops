@@ -9,7 +9,10 @@ _galera_packages:
   Debian: >-
     {{ ['galera-4', 'mariadb-backup', 'socat']
        + (['mariadb-server-galera'] if (galera_series or mariadb_installed_branch) is version('12.3', '>=') else []) }}
-  RedHat: [galera, mariadb-backup, socat]
+  RedHat: >-
+    {{ ['galera-4', 'MariaDB-backup', 'socat']
+       + (['MariaDB-server-galera'] if (galera_series or mariadb_installed_branch) is version('12.3', '>=') else [])
+       if mariadb_from_vendor | bool else ['galera', 'mariadb-backup', 'socat'] }}
 _galera_datadir: /var/lib/mysql
 # The servers marked safe to start the cluster from, of those that read their state
 # (galera_grastate) in this run: the last to leave an orderly stop of them all.

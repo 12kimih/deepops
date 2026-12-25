@@ -1,8 +1,8 @@
 ---
 # After the upgrade, whether it succeeded or not (upgrade.yml, in always): what
 # stateful_before.yml stopped is started again, the databases first, now on the new
-# version (mariadb's unit runs its upgrade of the system tables at start,
-# /etc/mysql/debian-start), and must run.
+# version (mariadb's unit runs its upgrade of the system tables at start:
+# /etc/mysql/debian-start, roles/mariadb's drop-in on the RHEL family), and must run.
 - name: Start the databases again, then their users
   systemd_unit:
     name: "{{ item }}"

@@ -1,0 +1,37 @@
+---
+# mariadb-upgrade at each start (_mariadb_dropin), as root, whom the server knows by its
+# socket: it returns at once where the tables are of the server's version (--version-check).
+- name: Make the unit's drop-in directory
+  ansible.builtin.file:
+    path: "{{ _mariadb_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the unit's drop-in
+  ansible.builtin.copy:
+    dest: "{{ _mariadb_dropin }}"
+    content: |
+      # {{ ansible_managed }} (roles/mariadb)
+      [Service]
+      ExecStartPost=-+/usr/bin/mariadb-upgrade --version-check --silent
+    owner: root
+    group: root
+    mode: "0644"
+  register: mariadb_dropin
+
+- name: Load the unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: mariadb_dropin is changed
+
+- name: Record what the database's server has of deepops
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: mariadb
+    component_record_items: "{{ mariadb_items }}"

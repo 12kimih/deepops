@@ -53,7 +53,7 @@ only on `slurm-node` hosts):
 | `slurmd.service` | Package `slurm-smd-slurmd` |
 | `sackd.service` | Package `slurm-smd-sackd`, on hosts with neither `slurmd` nor `slurmctld` |
 | `munge.service` | Distribution package `munge` |
-| `mariadb.service` | Package `mariadb-server`, MariaDB's own on Ubuntu, the distribution's elsewhere (controller only) |
+| `mariadb.service` | MariaDB's own package, `mariadb-server` on Ubuntu, `MariaDB-server` on the RHEL family (controller only) |
 | `docker.node-exporter.service`, `docker.dcgm-exporter.service`, `docker.ipmi-exporter.service`, `docker.prometheus.service`, `docker.grafana.service`, `docker.alertmanager.service` | Only when `slurm_enable_monitoring` is set |
 
 Files and directories (variable name in parentheses):
@@ -237,7 +237,7 @@ if any other application uses them:
 mysql -e "DROP DATABASE IF EXISTS slurm_acct_db; DROP USER IF EXISTS 'slurm'@'localhost';"
 # Optional: remove the server
 # apt-get purge -y mariadb-server && rm -rf /var/lib/mysql   # Ubuntu
-# dnf remove -y mariadb-server && rm -rf /var/lib/mysql      # RHEL family
+# dnf remove -y MariaDB-server && rm -rf /var/lib/mysql      # RHEL family
 ```
 
 ### 7. Optional components

@@ -82,6 +82,9 @@
         name: host_baseline
         tasks_from: units_before
 
+    - name: Back up and stop the stateful databases the upgrade changes (RHEL family)
+      ansible.builtin.include_tasks: stateful_before.yml
+
     - name: Upgrade every package (RHEL family)
       ansible.builtin.dnf:
         lock_timeout: "{{ deepops_package_lock_timeout }}"
@@ -90,6 +93,9 @@
         update_only: true
         nobest: "{{ maintenance_dnf_nobest | bool }}"
   always:
+    - name: Start the stateful databases again (RHEL family)
+      ansible.builtin.include_tasks: stateful_after.yml
+
     - name: Find out whether the upgrade needs a reboot (RHEL family)
       ansible.builtin.include_tasks: reboot_marker_rhel.yml
 

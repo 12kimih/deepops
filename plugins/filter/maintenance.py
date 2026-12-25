@@ -2,8 +2,9 @@
 (roles/maintenance stateful_before.yml; maintenance_stateful_packages says why).
 
     {{ maintenance_stateful_packages | maintenance_stateful_changed(simulation) }}
-        -> [{"glob", "packages", "units", "backups"}] for each glob of which apt's
-           simulation (apt-get -s) upgrades or removes an installed package
+        -> [{"glob", "packages", "units", "backups"}] for each glob of which the
+           simulation (apt-get -s output, or the dnf module's results of a check-mode run)
+           upgrades or removes an installed package
     {{ changed | maintenance_stateful_plan(states) }}
         -> {"backups": the backup units the host has, in order,
             "stop": the database units that run, in order (users first),
@@ -17,15 +18,17 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
-from apt_simulation import held_changes  # noqa: E402
+import apt_simulation  # noqa: E402
+import dnf_transaction  # noqa: E402
 
 RUNNING = ("active", "activating", "reloading")
 
 
 def maintenance_stateful_changed(packages, simulation):
+    reader = dnf_transaction if isinstance(simulation, list) else apt_simulation
     out = []
     for glob, spec in (packages or {}).items():
-        changed = held_changes(simulation, [glob])
+        changed = reader.held_changes(simulation, [glob])
         if changed:
             spec = spec or {}
             out.append({"glob": glob, "packages": changed, "units": list(spec.get("units") or []),

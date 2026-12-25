@@ -7,9 +7,10 @@
 #   upgrade    the installed server to mariadb_branch, backed up and stopped first
 #              (playbooks/slurm-cluster/mariadb-upgrade.yml)
 
-# The release series, from MariaDB's own signed repository on Ubuntu, whose archive has
-# MariaDB in universe, without the security support main has. "" takes the distribution's:
-# always so on the RHEL family, whose vendor supports it (AppStream). A long-term series;
+# The release series, from MariaDB's own signed repository, one series on every host
+# whatever its distribution (Ubuntu's archive has MariaDB in universe, without the security
+# support main has; the RHEL family's an older series). "" takes the distribution's.
+# A long-term series;
 # its fixes come with the operating system's updates, a new series with the upgrade
 # playbook alone or a maintenance upgrade. Never older than the installed server's: a
 # server does not read a newer one's data.

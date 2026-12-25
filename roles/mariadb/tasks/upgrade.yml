@@ -2,8 +2,8 @@
 # The installed server to the newest release of mariadb_branch, the way a maintenance
 # upgrade moves a stateful database (roles/maintenance): its backup taken now, its users
 # and then the server stopped, the packages changed while nothing may start it, the server
-# started on the new version (its unit upgrades the system tables at the start,
-# /etc/mysql/debian-start) and its users after it. Ubuntu.
+# started on the new version (its unit upgrades the system tables at the start:
+# /etc/mysql/debian-start, tables.yml on the RHEL family) and its users after it.
 - name: Set the repository and read the installed server
   ansible.builtin.include_tasks: main.yml
 
@@ -24,6 +24,7 @@
         tasks_from: hold
       vars:
         quiet_install_foreign_policy: refuse
+      when: ansible_facts.os_family == 'Debian'  # an rpm package starts nothing by itself
 
     - name: Back up and stop the database the upgrade changes
       ansible.builtin.include_role:
@@ -33,15 +34,45 @@
       vars:
         maintenance_upgrade_packages: "{{ mariadb_packages }}"
 
+    # MariaDB's rpm package refuses to take the place of its own of another major version
+    # ("A manual upgrade is required ... Remove the existing MariaDB or MySQL packages"). A
+    # run stopped between the two finds no server and installs one: the data stays.
+    - name: Remove MariaDB's own older server package (RHEL family)
+      ansible.builtin.dnf:
+        name: MariaDB-server
+        state: absent
+        autoremove: false
+        disable_excludes: all
+        lock_timeout: "{{ deepops_package_lock_timeout }}"
+      when: ansible_facts.os_family == 'RedHat' and 'MariaDB-server' in mariadb_version.stdout
+
+    # In the distribution's place on the RHEL family, whose packages theirs replace
+    # (allowerasing: a plugin of the distribution's server goes with it).
     - name: Upgrade MariaDB
       repo_package:
         name: "{{ mariadb_packages }}"
         state: latest  # noqa: package-latest -- the newest release of the pinned series
+        replaces: "{{ maintenance_stateful_changed | map(attribute='packages') | flatten }}"
+        allowerasing: "{{ true if ansible_facts.os_family == 'RedHat' else omit }}"
+        disable_excludes: "{{ 'all' if ansible_facts.os_family == 'RedHat' else omit }}"
+
+    - name: Upgrade the system tables at the server's start (RHEL family)
+      ansible.builtin.include_tasks: tables.yml
+      when: mariadb_items | length > 0
+
+    # The package that goes takes the unit's enablement with it, and the new one's preset
+    # is the distribution's: disabled.
+    - name: Start the server at boot (RHEL family)
+      systemd_unit:
+        name: mariadb.service
+        enabled: true
+      when: ansible_facts.os_family == 'RedHat'
   always:
     - name: Let services start again
       ansible.builtin.include_role:
         name: quiet_install
         tasks_from: release
+      when: ansible_facts.os_family == 'Debian'
 
     - name: Start a cluster whose servers all stopped again
       ansible.builtin.include_role:

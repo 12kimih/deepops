@@ -29,20 +29,36 @@ class Repository(unittest.TestCase):
         repo = render("{{ mariadb_repo }}", values(mariadb_branch="12.3"))
         self.assertEqual((repo["state"], repo["uris"]), ("present", "https://deb.mariadb.org/12.3/ubuntu"))
         self.assertEqual(render("{{ mariadb_repo.state }}", values(mariadb_branch="")), "absent")
-        self.assertFalse(render("{{ mariadb_from_vendor }}", values(ROCKY)))
+        self.assertFalse(
+            render("{{ mariadb_from_vendor }}", values({"os_family": "Debian", "distribution": "Debian"}))
+        )
+
+    def test_the_rhel_family_takes_the_same_series_by_its_packages_names(self):
+        v = values(ROCKY, mariadb_branch="12.3")
+        repo = render("{{ mariadb_repo }}", v)
+        self.assertEqual((repo["state"], repo["uris"]),
+                         ("present", "https://rpm.mariadb.org/12.3/rhel/$releasever/$basearch"))  # fmt: skip
+        self.assertIn("MariaDB-server", render("{{ mariadb_packages }}", v))
+        self.assertEqual(
+            render("{{ mariadb_packages }}", values(ROCKY, mariadb_branch="")), ["mariadb-server"]
+        )
+        self.assertEqual(
+            render("{{ mariadb_items }}", values(mariadb_branch="12.3")), [], "Debian's unit does it"
+        )
 
 
 class Series(unittest.TestCase):
     def test_the_series_of_each_packager_s_version(self):
         for version, want in (("1:10.11.14-0ubuntu0.24.04.1", "10.11"), ("1:12.3.4+maria~ubu2404", "12.3"),
-                              ("10.11.15", "10.11")):  # fmt: skip
+                              ("10.11.15 mariadb-server", "10.11"), ("12.3.4 MariaDB-server", "12.3")):  # fmt: skip
             self.assertEqual(str(series(version)), want)
         self.assertEqual(series("", rc=1), "", "no server")
+        self.assertEqual(series(""), "", "rpm -qa finds none and says so with rc 0")
 
     def test_a_server_newer_than_the_series_is_refused(self):
         for facts, branch, installed, held in (
             (UBUNTU, "12.3", "10.11", True), (UBUNTU, "12.3", "12.3", True), (UBUNTU, "12.3", "", True),
-            (UBUNTU, "11.8", "12.3", False), (UBUNTU, "", "12.3", True), (ROCKY, "11.8", "12.3", True),
+            (UBUNTU, "11.8", "12.3", False), (UBUNTU, "", "12.3", True), (ROCKY, "11.8", "12.3", False), (ROCKY, "", "12.3", True),
         ):  # fmt: skip
             v = values(facts, mariadb_branch=branch, mariadb_installed_branch=installed)
             with self.subTest(branch=branch, installed=installed):
@@ -56,13 +72,16 @@ class Galera(unittest.TestCase):
             packages = render("{{ _galera_packages[ansible_facts.os_family] }}", v)
             self.assertEqual("mariadb-server-galera" in packages, has, installed)
             self.assertIn("galera-4", packages)
+            v = {**v, **role_variables("mariadb"), **role_variables("galera"), "ansible_facts": ROCKY}
+            packages = render("{{ _galera_packages[ansible_facts.os_family] }}", v)
+            self.assertEqual("MariaDB-server-galera" in packages, has, installed)
 
     def test_an_upgrade_installs_what_the_series_it_goes_to_needs(self):
         """A server of 12.3 without its cluster part starts alone: the packages are chosen by
         the series the step goes to, not by the one installed."""
         step = next(t for t in load("roles/galera/tasks/upgrade.yml") if "vars" in t)
         for series, has in (("11.8", False), ("12.3", True)):
-            v = {**role_variables("galera"), "ansible_facts": UBUNTU, "mariadb_installed_branch": "11.8",
+            v = {**role_variables("mariadb"), **role_variables("galera"), "ansible_facts": UBUNTU, "mariadb_installed_branch": "11.8",
                  "galera_series": series}  # fmt: skip
             packages = render(step["vars"]["mariadb_packages"], v)
             self.assertEqual(packages[0], "mariadb-server")
@@ -121,6 +140,7 @@ class Galera(unittest.TestCase):
                 for h in ("h1", "h2", "h3")
             }  # fmt: skip
             v = {
+                **role_variables("mariadb"),
                 **role_variables("galera"),
                 "ansible_facts": UBUNTU,
                 "galera_hosts": list(hosts),
@@ -159,9 +179,19 @@ class Upgrade(unittest.TestCase):
         block = next(t for t in load("roles/mariadb/tasks/upgrade.yml") if "block" in t)
 
         def steps(tasks):
-            return [t["include_role"]["tasks_from"] if "include_role" in t else "packages" for t in tasks]
+            return [t["include_role"]["tasks_from"] if "include_role" in t
+                    else t.get("include_tasks") or next(k for k in t if k in ("repo_package", "ansible.builtin.dnf", "dnf", "systemd_unit"))
+                    for t in tasks]  # fmt: skip
 
-        self.assertEqual(steps(block["block"]), ["hold", "stateful_before", "packages"])
+        def on(family):
+            return [t for t in block["block"] if condition(t.get("when") or [], {
+                "ansible_facts": {"os_family": family}, "mariadb_items": ["x"] if family == "RedHat" else [],
+                "mariadb_version": {"stdout": "10.5.29 mariadb-server"}})]  # fmt: skip
+
+        self.assertEqual(steps(on("Debian")), ["hold", "stateful_before", "repo_package"])
+        self.assertEqual(
+            steps(on("RedHat")), ["stateful_before", "repo_package", "tables.yml", "systemd_unit"]
+        )
         self.assertEqual(steps(block["always"]), ["release", "start_together", "stateful_after"])
 
 

@@ -16,7 +16,7 @@
   vars:
     mariadb_upgrade_together: true
     galera_series: "{{ mariadb_branch }}"
-    mariadb_packages: "{{ ['mariadb-server'] + _galera_packages[ansible_facts.os_family] }}"
+    mariadb_packages: "{{ mariadb_server_packages + _galera_packages[ansible_facts.os_family] }}"
 
 - name: Wait until every server is back in step
   ansible.builtin.include_tasks: in_step.yml

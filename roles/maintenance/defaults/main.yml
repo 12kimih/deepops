@@ -116,7 +116,7 @@ maintenance_ready_busy_units:
 # starts them on the new version; a database without a backup unit on the host refuses
 # unless maintenance_stateful_unbacked_ok.
 maintenance_stateful_packages:
-  "mariadb-*":
+  "[mM]aria[dD][bB]-*":  # mariadb-server, MariaDB-server (its own rpm packages)
     # The lease before its database: the one-host services, slurmdbd among them, pass to the
     # next failover host.
     units: ["{{ failover_lease_unit if slurm_dbd_on_lease | bool else 'slurmdbd.service' }}", mariadb.service]

@@ -215,10 +215,10 @@ and goes at the next deploy.
 ## The database server
 
 slurmdbd keeps all of this in MariaDB, which `roles/mariadb` installs on the hosts of the
-accounting database: on Ubuntu from MariaDB's own signed repository, the long-term series
-`mariadb_branch` names (Ubuntu's archive has MariaDB in universe, without the security
-support main has); on the RHEL family the distribution's, which its vendor supports.
-`mariadb_branch: ""` keeps the distribution's on Ubuntu too.
+accounting database from MariaDB's own signed repository, the long-term series
+`mariadb_branch` names, the same on Ubuntu (whose archive has MariaDB in universe, without
+the security support main has) and on the RHEL family. `mariadb_branch: ""` takes the
+distribution's.
 
 A deploy never moves a server that runs. This does, one database host at a time, under
 running jobs:
@@ -231,6 +231,12 @@ It takes a backup (`slurm-backup@backup.service`; without one it refuses), stops
 and MariaDB, upgrades the packages and starts both again. slurmctld keeps what it has for
 slurmdbd meanwhile, a minute or two. An older series does not read a newer one's data: the
 way back is that backup.
+
+On the RHEL family MariaDB's packages (`MariaDB-server` and its parts) take the place of the
+distribution's (`mariadb-server`), and a plugin of the distribution's server goes with it
+(`mariadb-gssapi-server`). A setting the site put in `/etc/my.cnf.d/mariadb-server.cnf`
+stays beside as `.rpmsave`; the other files there are read as before. The log goes to the
+journal (`journalctl -u mariadb`).
 
 A Galera cluster (three database hosts or more, every one of them up and in the run) goes
 the way MariaDB's guide takes one: from each long-term series to the next, a host at a time

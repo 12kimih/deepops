@@ -39,6 +39,7 @@ os_updates_held_back:
   "nfs-*": the NFS server and client under every home directory
   "rpcbind": NFS's port mapper
   "mariadb-*": a stateful database (slurmdbd's accounting store)
+  "MariaDB-*": a stateful database, by its own rpm packages' names (RHEL family)
   "slapd*": a stateful database (the directory roles/ldap_server runs)
   "389-ds-base*": a stateful database (the directory roles/ldap_server runs on the RHEL family)
   "docker-ce*": the container engine; its postinst restarts it under the containers

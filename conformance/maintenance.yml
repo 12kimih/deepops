@@ -38,12 +38,10 @@ upstreams:
         code: ["roles/maintenance/tasks/reboot_marker_rhel.yml#Ask dnf whether a reboot is needed", "roles/maintenance/tasks/reboot_marker_rhel.yml#Ask for the reboot"]
         verdict: conforms
       - id: stateful-databases
-        text: 'The RHEL family''s upgrade neither backs up nor stops the databases maintenance_stateful_packages names, as the Debian family''s does: stateful_before.yml says their packages'' scriptlets restart the server on the new version, which no document read here confirms.'
+        text: 'dnf resolves the transaction before anything is installed ("Determine dependencies and transaction"): the databases maintenance_stateful_packages names, when the transaction changes them, are backed up and stopped first and started after, on either family.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
-        code: [roles/maintenance/defaults/main.yml#maintenance_stateful_packages, roles/maintenance/tasks/stateful_before.yml]
-        verdict: open
-        finding: maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11)
-        until: 2027-01-11
+        code: [roles/maintenance/defaults/main.yml#maintenance_stateful_packages, "roles/maintenance/tasks/stateful_before.yml#Resolve the upgrade (RHEL family)"]
+        verdict: conforms
       - id: whole-versions
         text: 'package_facts returns an rpm package''s version, release and epoch apart: hosts are compared on the whole version, or two builds of one version read as the same.'
         source: https://docs.ansible.com/projects/ansible-core/2.20/collections/ansible/builtin/package_facts_module.html
