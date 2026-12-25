@@ -1,19 +1,8 @@
 ---
-- name: Prove the last-resort login and its sudo on this host
-  ansible.builtin.command:
-    argv: "{{ [_root_access_check, '--network-fstypes', 'network' | fstype_patterns | join('|')] + people_break_glass }}"
-  register: root_access_proof
-  changed_when: false
-  failed_when: false
-  check_mode: false  # read-only
-
-- name: Refuse to take root's keys from a host without another way in
-  ansible.builtin.assert:
-    that: root_access_proof.rc == 0
-    fail_msg: >-
-      {{ inventory_hostname }}: run playbooks/generic/break-glass.yml first; the last-resort
-      login is not proven here: {{ root_access_proof.stdout | default('', true) or root_access_proof.msg | default('') }}
-    quiet: true
+- name: Require the last-resort login and its sudo on this host
+  ansible.builtin.include_role:
+    name: people_defaults
+    tasks_from: last_resort
 
 - name: Remove root's authorized keys
   ansible.builtin.file:

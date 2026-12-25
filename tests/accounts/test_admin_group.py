@@ -43,9 +43,29 @@ class AdminGroup(unittest.TestCase):
             **role_defaults("deepops_paths"),
             "ansible_facts": {"os_family": "RedHat"},
             "retire_local_files": {"results": [{}, {"ansible_facts": {"getent_group": ROCKY_GROUPS}}]},
+            "retire_local_last_resort": [],
         }
         kept = render(work["vars"]["retire_local_accounts_keep"], values)
         self.assertEqual(kept, ["admin1", "admin2"])
+
+    def test_with_a_last_resort_account_the_administrators_have_the_directorys_password_alone(self):
+        # An administrator kept in the files had a second password there: passwd changed that
+        # one and no other host's.
+        play = load(PLAYBOOK)[0]
+        for password, want in (("set", ["rescue"]), ("", [])):
+            values = {"people_break_glass": ["rescue"], "break_glass_password": password}
+            self.assertEqual(render(play["vars"]["retire_local_last_resort"], values), want)
+        kept = task("Work out what to retire")["vars"]["retire_local_accounts_keep"]
+        self.assertEqual(render(kept, {"retire_local_last_resort": ["rescue"]}), ["rescue"])
+        proof, remove = (
+            next(i for i, t in enumerate(play["tasks"]) if same_name(t.get("name"), name))
+            for name in (
+                "Require the last-resort logins, where the site has them, to work here",
+                "Remove the local accounts",
+            )
+        )
+        self.assertEqual(play["tasks"][proof]["include_role"]["tasks_from"], "last_resort")
+        self.assertLess(proof, remove)
 
     def test_a_group_the_host_lacks_or_an_empty_name_is_refused(self):
         refuse = next(

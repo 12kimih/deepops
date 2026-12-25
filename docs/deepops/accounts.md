@@ -556,9 +556,13 @@ for each name with the same number. Each step has a way back. Run each command f
 
    The playbook keeps a copy of `passwd`, `group`, `shadow` and `gshadow` under
    `/var/backups/deepops-local-accounts/<time>/`. It removes an entry only where the
-   directory answers with the same number. It keeps the break-glass administrators, the
-   members of the local administrators' group (`deepops_admin_group`: `sudo`, `wheel` on
-   the RHEL family), and the groups the directory does not serve. `userdel` takes each
+   directory answers with the same number. It keeps the way in while the directory is
+   down: the last-resort accounts (`people.yml` role `break_glass`) of a site that sets
+   `break_glass_password`, once their login is proven on the host
+   (`playbooks/generic/break-glass.yml` first), so that every administrator has one
+   password, the directory's; without them, the members of the local administrators' group
+   (`deepops_admin_group`: `sudo`, `wheel` on the RHEL family). The groups the directory
+   does not serve stay too. `userdel` takes each
    person out of every local group, so the playbook puts back every membership the
    directory does not have (a lab's or a project's group) and keeps that group local,
    except of the groups in `retire_local_groups_given_up`. To serve such a group from the

@@ -86,7 +86,7 @@
     - name: Install the check of the last-resort login
       ansible.builtin.copy:
         src: break-glass-check
-        dest: "{{ _break_glass_check }}"
+        dest: "{{ break_glass_check_command }}"
         owner: root
         group: root
         mode: "0755"
@@ -94,7 +94,7 @@
     - name: Check each last-resort login needs no network filesystem and no directory server
       ansible.builtin.command:
         argv: >-
-          {{ [_break_glass_check, '--network-fstypes', 'network' | fstype_patterns | join('|')]
+          {{ [break_glass_check_command, '--network-fstypes', 'network' | fstype_patterns | join('|')]
              + (['--door-port', sshd_door_port | int | string] if sshd_door_port | int > 0 else [])
              + (['--door-methods', sshd_door_methods | join(' ')] if sshd_door_port | int > 0 else [])
              + (break_glass_users | list) }}
@@ -150,7 +150,7 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: "{{ [_break_glass_profile_file, _break_glass_command] + ([_break_glass_check] if break_glass_users | length == 0 else []) }}"
+      loop: "{{ [_break_glass_profile_file, _break_glass_command] + ([break_glass_check_command] if break_glass_users | length == 0 else []) }}"
 
 - name: Record what this role writes
   ansible.builtin.include_role:

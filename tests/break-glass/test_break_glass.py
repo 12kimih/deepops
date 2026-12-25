@@ -150,9 +150,12 @@ class Role(unittest.TestCase):
         readers = {
             "roles/break_glass/defaults/main.yml": "break_glass",
             "roles/sshd/defaults/main.yml": "sshd",
-            "roles/root_access/tasks/absent.yml": "root_access",
             "roles/ldap_server/tasks/directory.yml": "ldap_server",
         }
+        # The one proof, for each that takes another way in away.
+        for path in ("roles/root_access/tasks/absent.yml", "playbooks/utilities/retire-local-accounts.yml"):
+            self.assertIn("tasks_from: last_resort", (ROOT / path).read_text(), path)
+            self.assertNotIn("break-glass-check", (ROOT / path).read_text(), path)
         for path, role in readers.items():
             self.assertIn("people_break_glass", (ROOT / path).read_text(), path)
             meta = (ROOT / "roles" / role / "meta/main.yml").read_text()

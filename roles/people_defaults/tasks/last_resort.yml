@@ -1,0 +1,19 @@
+---
+# For what takes another way in away (tasks_from: last_resort): stops on a host where the
+# last-resort logins and their sudo do not work without the directory and the file server
+# (roles/break_glass installs them and the check), changing nothing.
+- name: Prove the last-resort login and its sudo on this host
+  ansible.builtin.command:
+    argv: "{{ [break_glass_check_command, '--network-fstypes', 'network' | fstype_patterns | join('|')] + people_break_glass }}"
+  register: break_glass_proof
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+
+- name: Refuse to go on without another way in
+  ansible.builtin.assert:
+    that: break_glass_proof.rc == 0
+    fail_msg: >-
+      {{ inventory_hostname }}: run playbooks/generic/break-glass.yml first; the last-resort
+      login is not proven here: {{ break_glass_proof.stdout | default('', true) or break_glass_proof.msg | default('') }}
+    quiet: true
