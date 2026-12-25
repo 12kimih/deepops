@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import user_path_check as upc  # noqa: E402
 
+from ansible_yaml import render, role_defaults, role_vars  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 HOUR = 3600
@@ -105,6 +106,17 @@ class Role(unittest.TestCase):
         self.assertIn(("enroot", "vars"), calls)
         read = {f"roles/{role}/{part or 'defaults'}/main.yml" for role, part in calls}
         self.assertEqual(read - files, set())
+
+    def test_the_account_has_the_id_range_a_person_has(self):
+        """Without one its rootless podman could unpack no image, on every host with podman."""
+        variables = {
+            **role_defaults("podman"),
+            **role_vars("podman"),
+            "people": {"kim": {"uid": 10001, "status": "active"}},
+        }
+        ranges = {r["name"]: r for r in render(variables["podman_subids"], variables)}
+        self.assertEqual(set(ranges), {"kim", "user-path-check"})
+        self.assertEqual({r["count"] for r in ranges.values()}, {65536})
 
 
 if __name__ == "__main__":

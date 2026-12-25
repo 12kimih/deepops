@@ -1049,6 +1049,26 @@ class Web(unittest.TestCase):
             # who signed it and its dates are checked either way
             self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED, url)
 
+    def test_anothers_site_that_does_not_answer_is_no_fault_of_the_cluster(self):
+        """The distribution's own login message names its help pages: a 503 there raised the alert."""
+        text = Path(self.enterContext(tempfile.TemporaryDirectory()), "motd")
+        text.write_text("https://docs.example.org/a https://help.example.net/b\n")
+        info = {"docs_url": "https://docs.example.org/"}
+        for ours, theirs, fails in ((200, 503, None), (200, None, None), (200, 404, "help"), (503, 200, "docs"),
+                                    (None, 200, "docs"), (403, 200, None)):  # fmt: skip
+            answers = lambda url, ours=ours, theirs=theirs: ours if "docs." in url else theirs  # noqa: E731
+            with (
+                self.subTest(ours=ours, theirs=theirs),
+                mock.patch.object(vup, "MOTD", [text]),
+                mock.patch.object(vup.site, "info", lambda: info),
+                mock.patch.object(vup, "http_status", answers),
+            ):
+                if fails is None:
+                    self.assertIn("links", vup.docs_links(mock.Mock()))
+                else:
+                    with self.assertRaisesRegex(vup.Fail, fails):
+                        vup.docs_links(mock.Mock())
+
     def test_what_a_step_did_not_expect_is_its_failure(self):
         def broken(ctx):
             raise ssl.SSLCertVerificationError("certificate has expired")
