@@ -308,8 +308,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # alerts say what it would cycle) or off; needs each node's bmc_ipaddr and bmc_password.
 #slurm_enable_node_recovery: false
 #node_recovery_mode: enforce
-#node_recovery_after_minutes: 10
-#node_recovery_cooldown_minutes: 30
+# after_minutes is as long as a boot may take (os_updates_reboot_boot_seconds).
+#node_recovery_after_minutes: "{{ (os_updates_reboot_boot_seconds | int / 60) | round(0, 'ceil') | int }}"
+#node_recovery_cooldown_minutes: "{{ [30, node_recovery_after_minutes | int] | max }}"
 #node_recovery_max_cycles: 3
 #node_recovery_window_hours: 24
 #node_recovery_max_nodes: 3

@@ -23,10 +23,12 @@ node_recovery_state: present
 node_recovery_mode: enforce
 
 # How long Slurm must have had a node NOT_RESPONDING before it is looked at (Slurm itself
-# marks a node so after SlurmdTimeout, and DOWN after it).
-node_recovery_after_minutes: 10
+# marks a node so after SlurmdTimeout, and DOWN after it): as long as a boot may take, for
+# one still booting (all of them at once after a power cut) has its power on and answers
+# nothing yet, as a dead one does, and a shorter wait cycled it in the middle of its boot.
+node_recovery_after_minutes: "{{ (os_updates_reboot_boot_seconds | int / 60) | round(0, 'ceil') | int }}"
 # After a cycle, how long the node is left to boot before another.
-node_recovery_cooldown_minutes: 30
+node_recovery_cooldown_minutes: "{{ [30, node_recovery_after_minutes | int] | max }}"
 # A node cycled max_cycles times within window_hours is left DOWN for a person, with
 # a reason that says so, until a person resumes it or sets another reason.
 node_recovery_max_cycles: 3

@@ -7,6 +7,7 @@ dependencies:
   - role: cluster_tools_lib
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: slurm_paths  # slurm_username
+  - role: os_updates_defaults  # os_updates_reboot_boot_seconds
 
 galaxy_info:
   namespace: deepops

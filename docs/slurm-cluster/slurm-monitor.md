@@ -736,11 +736,13 @@ power-cycles a node whose operating system is gone, through its BMC, from the fi
 controller, every minute. A node is cycled only when every check holds, the cheaper first
 (`cluster_tools.node_recovery`):
 
-1. Slurm has had it `NOT_RESPONDING` (sinfo's `*`) for `node_recovery_after_minutes` (10).
+1. Slurm has had it `NOT_RESPONDING` (sinfo's `*`) for `node_recovery_after_minutes` (as long
+   as a boot may take, `os_updates_reboot_boot_seconds`).
 2. No plan or person holds it: no maintenance reservation, no reboot Slurm issued or was
    asked for, no power saving state, and no reason but Slurm's own (set by SlurmUser) or
    the tool's. A node a person or a health check drained or downed is never touched.
-3. Its last cycle was `node_recovery_cooldown_minutes` (30) ago or more.
+3. Its last cycle was `node_recovery_cooldown_minutes` (30, or longer where a boot is) ago
+   or more.
 4. It answers neither a ping nor a TCP connection to its SSH port: a node that answers is
    never cycled (slurmd down there is a person's, `SlurmNodeOutOfService`).
 5. Its BMC says the chassis power is on (`ipmitool chassis power status`).
