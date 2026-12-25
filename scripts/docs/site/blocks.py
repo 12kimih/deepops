@@ -871,7 +871,7 @@ def unrunnable_rule(data):
     )
     if r["values"].get("cluster_cancel_unrunnable_jobs") != "enforce":
         return f"{said} 요청을 바꿔 다시 제출하세요.\n"
-    return f"{said} 이런 잡은 **{_span(r['after_seconds'])}** 뒤 자동으로 취소하며, 따로 알리지 않습니다. 요청을 바꿔 다시 제출하세요.\n"
+    return f"{said} 이런 잡은 **{_span(r['after_seconds'])}** 뒤 자동으로 취소합니다. 요청을 바꿔 다시 제출하세요.\n"
 
 
 def container_cache_rule(data):
