@@ -41,6 +41,51 @@ class Exit(unittest.TestCase):
         self.assertIn("summary: skipped on this host: 2 (no docker)\n", run.stdout)
 
 
+class Beyond(unittest.TestCase):
+    """What a test asks of another host fails the run, whatever the code under test made
+    of the refusal; what the site wrote on this host is not there."""
+
+    def run_body(self, body):
+        source = "import socket, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n" + "".join(
+            f"        {line}\n" for line in body.splitlines()
+        )
+        with tempfile.TemporaryDirectory() as d:
+            tests = Path(d, "tests")
+            tests.mkdir()
+            (tests / "test_m.py").write_text(source)
+            return subprocess.run([sys.executable, str(STRICT), "-q", "test_m"], cwd=tests,
+                                  capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+
+    def test_another_host_is_refused_and_named(self):
+        for ask, said in (
+            ("s.connect(('192.0.2.1', 9090))", "it reached 192.0.2.1 port 9090"),
+            ("s.connect(('2001:db8::1', 443))", "it reached 2001:db8::1 port 443"),
+            ("socket.create_connection(('monitor.example.org', 80))", "it looked up monitor.example.org"),
+        ):
+            family = "socket.AF_INET6" if "::" in ask else "socket.AF_INET"
+            run = self.run_body(
+                f"with socket.socket({family}) as s:\n    try:\n        {ask}\n    except OSError:\n        pass"
+            )
+            self.assertEqual(run.returncode, 1, run.stderr)
+            self.assertIn(said, run.stderr)
+            self.assertIn("test_m.py:", run.stderr)
+
+    def test_loopback_and_sockets_of_its_own_are_not(self):
+        run = self.run_body(
+            "with socket.create_server(('127.0.0.1', 0)) as s:\n"
+            "    socket.create_connection(s.getsockname()).close()\n"
+            "    socket.create_connection(('localhost', s.getsockname()[1])).close()\n"
+            "a, b = socket.socketpair()\na.close(); b.close()"
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_sites_files_are_not_there(self):
+        run = self.run_body(
+            "with self.assertRaises(FileNotFoundError):\n    open('/etc/cluster-tools/cluster.json').close()"
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+
 class FilterPath(unittest.TestCase):
     """A test module that leaves plugins/filter on sys.path fails the run, however it
     built the path (tests/measures/test_timeline did it in a loop over directory names,
