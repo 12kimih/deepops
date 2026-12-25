@@ -400,6 +400,11 @@ tests:
         values: '1x40'
       - series: 'os_updates_package_info{host="n1", instance="n1:9100", package="libbar", source="repo", version="2.0"}'
         values: '1x40'
+      # Two vendors' builds of one name, each with its own versions.
+      - series: 'os_updates_package_info{host="hub", instance="hub:9100", package="libdb", source="repo", vendor="The database", version="12.3"}'
+        values: '1x40'
+      - series: 'os_updates_package_info{host="n1", instance="n1:9100", package="libdb", source="repo", vendor="The distribution", version="10.11"}'
+        values: '1x40'
       - series: 'os_updates_pending_package_info{host="n1", instance="n1:9100", package="linux-image-generic"}'
         values: '1x40'
       - series: 'os_updates_reboot_required{host="n2", instance="n2:9100"}'

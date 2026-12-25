@@ -241,10 +241,12 @@ groups:
       # (os_updates_pending_package_info): a controller upgraded in its window is ahead of
       # nodes that take the same update in their rolling round, every month, and
       # OsUpdatesOverdue and OsSecurityUpdatesPending say when that wait is too long. What
-      # is left is a difference no upgrade ends.
+      # is left is a difference no upgrade ends. One vendor's builds are compared: a host
+      # that takes its database from the vendor's own repository has another build of the
+      # client library than the hosts that need it from the distribution's.
       - alert: OsPackageVersionsDiffer
         expr: |
-          count by (package, source) (count by (package, version, source) (
+          count by (package, source, vendor) (count by (package, version, source, vendor) (
             os_updates_package_info
             unless on (host) deepops:node_image_behind:info
             unless on (host, package) os_updates_pending_package_info
@@ -265,9 +267,9 @@ groups:
             {{- .Labels.component }} installs it, and `ansible-playbook -K {{ .Labels.playbook }}` brings its hosts level.{{ else -}}
             no host's component record names what installed it (a package installed by hand?).{{ end }}
             {{- else }}No host behind has the newer version pending, so no upgrade levels them: a package held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), a pin or a repository only some hosts have (`apt-cache policy {{ $labels.package }}`; RHEL family: `dnf repoquery --location {{ $labels.package }}`), or a version installed by hand. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot.{{ end }}
-          # evidence: rows('Versions', 'max by (host, version) (os_updates_package_info{package=%q})', '{host} {version}', by='package');
+          # evidence: rows('Versions', 'max by (host, version) (os_updates_package_info{package=%q, vendor=%q})', '{host} {version}', by=('package', 'vendor'));
           #   rows('Installed by', 'max by (component) (os_updates_package_component_info{package=%q})', '{component}', by='package', none='no component record')
-          evidence: "Versions: {{ with printf `max by (host, version) (os_updates_package_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Installed by: {{ with printf `max by (component) (os_updates_package_component_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no component record{{ end }}."
+          evidence: "Versions: {{ with printf `max by (host, version) (os_updates_package_info{package=%q, vendor=%q})` $labels.package $labels.vendor | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Installed by: {{ with printf `max by (component) (os_updates_package_component_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no component record{{ end }}."
       # A component's playbook run on some of its hosts (a --limit) leaves the others at
       # the version they had; their component records say so.
       - alert: ComponentVersionsDiffer

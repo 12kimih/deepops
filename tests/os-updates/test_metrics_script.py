@@ -249,7 +249,7 @@ class PackageInfoTests(unittest.TestCase):
     def test_every_installed_package_is_one_series_and_removed_ones_are_not(self):
         with tempfile.TemporaryDirectory() as d:
             bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
-            query = "printf 'ii |libc6:amd64|2.39-0ubuntu8.6\\nrc |oldpkg|1.0\\nii |linux-image-generic|6.8.0-149.149\\n'\n"
+            query = "printf 'ii |libc6:amd64|2.39-0ubuntu8.6|Ubuntu Developers <u@example.com>\\nrc |oldpkg|1.0\\nii |linux-image-generic|6.8.0-149.149|The \"Kernel\" Team\\n'\n"
             env = environment(bin_, state, **{"dpkg-query": query})
             subprocess.run(["sh", str(SCRIPT), str(textfile)], env=env, check=True, capture_output=True)
             lines = [
@@ -260,8 +260,8 @@ class PackageInfoTests(unittest.TestCase):
             self.assertEqual(
                 lines,
                 [
-                    'os_updates_package_info{package="libc6:amd64",version="2.39-0ubuntu8.6",source="repo"} 1',
-                    'os_updates_package_info{package="linux-image-generic",version="6.8.0-149.149",source="repo"} 1',
+                    'os_updates_package_info{package="libc6:amd64",version="2.39-0ubuntu8.6",source="repo",vendor="Ubuntu Developers"} 1',
+                    'os_updates_package_info{package="linux-image-generic",version="6.8.0-149.149",source="repo",vendor="The \\"Kernel\\" Team"} 1',
                 ],
             )
 
@@ -276,7 +276,7 @@ class PackageInfoTests(unittest.TestCase):
             subprocess.run(["sh", str(SCRIPT), str(textfile)], env=env, check=True, capture_output=True)
             text = (textfile / "os-updates.prom").read_text()
             self.assertIn(
-                'os_updates_package_info{package="enroot",version="4.2.0-1",source="local"} 1', text
+                'os_updates_package_info{package="enroot",version="4.2.0-1",source="local",vendor=""} 1', text
             )
             self.assertIn('package="libc6:amd64",version="2.39-0ubuntu8.6",source="repo"', text)
 
@@ -295,7 +295,7 @@ DNF = """case " $* " in
     exit 100 ;;
 esac
 """
-RPM = """printf 'P|openssl|3.2-1\\nP|kernel-core|5.14-1\\nP|kernel-core|5.14-0\\nP|gpg-pubkey|1-1\\nP|by-hand|1-1\\n'
+RPM = """printf 'P|openssl|3.2-1|Rocky Enterprise Software Foundation\\nP|kernel-core|5.14-1\\nP|kernel-core|5.14-0\\nP|gpg-pubkey|1-1\\nP|by-hand|1-1\\n'
 """
 
 
@@ -340,8 +340,8 @@ class DnfTests(unittest.TestCase):
             self.assertEqual(
                 found,
                 [
-                    'os_updates_package_info{package="openssl",version="3.2-1",source="repo"} 1',
-                    'os_updates_package_info{package="by-hand",version="1-1",source="local"} 1',
+                    'os_updates_package_info{package="openssl",version="3.2-1",source="repo",vendor="Rocky Enterprise Software Foundation"} 1',
+                    'os_updates_package_info{package="by-hand",version="1-1",source="local",vendor=""} 1',
                 ],
             )
 

@@ -206,6 +206,7 @@ REVIEWED = {
     ): "an NFS mount point of /etc/fstab, from the configuration",
     ("roles/node_user_policy/tasks/main.yml", "name"): "user@UID.service of a lingering user",
     ("roles/os_updates/files/os-updates-metrics", "source"): "a package archive (suite) name",
+    ("roles/os_updates/files/os-updates-metrics", "vendor"): "who built a package, as it says",
     ("roles/people/tasks/purge_metric.yml", "path"): (
         "the home or scratch directory of a person whose purge is due, from a configured template "
         "with {login}: the directory itself, no path in it, and the login is a label beside it"
