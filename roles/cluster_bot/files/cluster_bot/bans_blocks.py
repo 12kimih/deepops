@@ -59,14 +59,19 @@ def addresses(n):
     return cards.counted(n, "address", "addresses")
 
 
+def _distinct(bans):
+    """How many addresses BANS hold: hosts that keep their own bans may each have one."""
+    return len({b["ip"] for b in bans})
+
+
 def _listing(bans):
     """BANS as a card (text, blocks: how many, each host's count, the newest) and the
     thread [(text, blocks)] with every ban, newest first, one bullet each, in as many
     replies as Slack's limits need (cluster_tools.slack.pages); none when the card shows
     them all. The administrators' channel: English."""
     bans = sorted(bans, key=lambda b: b["since"], reverse=True)
-    text = f"{LIST_TITLE}: {len(bans)}"
-    blocks = [cards.title(LIST_TITLE), *rich.blocks(addresses(len(bans))), *rich.blocks(_summary(bans))]
+    text = f"{LIST_TITLE}: {_distinct(bans)}"
+    blocks = [cards.title(LIST_TITLE), *rich.blocks(addresses(_distinct(bans))), *rich.blocks(_summary(bans))]
     if len(bans) < 2:
         return (text, blocks), []
     lines = rich.blocks("\n".join(f"- {_line(b)}" for b in bans))
@@ -77,7 +82,9 @@ def _logged(title, bans):
     """A day log's entry ([(text, blocks)]): TITLE, how many, and every one of BANS,
     oldest first."""
     lines = "\n".join(f"- {_line(b)}" for b in sorted(bans, key=lambda b: b["since"]))
-    return pages(f"{title}: {len(bans)}", rich.blocks(cards.sub(title, f"{addresses(len(bans))}\n{lines}")))
+    return pages(
+        f"{title}: {_distinct(bans)}", rich.blocks(cards.sub(title, f"{addresses(_distinct(bans))}\n{lines}"))
+    )
 
 
 def new_bans(bans):

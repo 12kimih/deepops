@@ -122,7 +122,9 @@ def bans_round(cfg, dms):
     if not hosts:
         return []
     feature = UnbanFeature(
-        {name: remote(cfg, address, BANS) for name, address in hosts.items()}, cfg["command"]
+        {name: remote(cfg, address, BANS) for name, address in hosts.items()},
+        cfg["command"],
+        shared=cfg["bans"].get("share", True),
     )
     errors = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
     off = {h for h, e in errors.items() if isinstance(e, Unreachable)}

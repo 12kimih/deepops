@@ -7,10 +7,11 @@ person always looks), and the ban is lifted on every host that holds it.
     round_(feature, slack, channel, path)   one round of the ban watch, its record at PATH
     watch(feature, slack, channel, seen)    the same with the record in memory
 
-Each round passes every host's bans on to the others (share): an address that failed on
-one host is out everywhere, however many hosts there are, and each keeps the bans it has
-while this one is down. Then it keeps the administrators' ban list (show), a notice:
-the bans are shared whether or not Slack answers. The rounds run in a timer of their
+Where the cluster shares its bans (the config's bans share, cluster_bot_share_bans), each
+round passes every host's on to the others (share): an address that failed on one host is
+out everywhere, however many hosts there are, and each keeps the bans it has while this one
+is down. Elsewhere each host keeps its own. Then it keeps the administrators' ban list (show), a notice:
+it is no part of the bans, which are shared whether or not Slack answers. The rounds run in a timer of their
 own (cluster_bot.rounds, cluster-bot-bans.service), not in the Socket Mode bot.
 
 Each host runs cluster_tools.bans for SERVICE: list, unban IP, ban IP...
@@ -48,10 +49,10 @@ def address(text):
 
 
 class UnbanFeature(Feature):
-    def __init__(self, hosts, command):
+    def __init__(self, hosts, command, shared=True):
         """HOSTS {name: Remote}; COMMAND the bot's slash command, which the ban list names
-        to ask for an unban with."""
-        self.hosts, self.command = hosts, command
+        to ask for an unban with; SHARED whether a ban on one host is made on every one."""
+        self.hosts, self.command, self.shared = hosts, command, shared
 
     def survey(self):
         """Every host's bans now: ({host: [ban, ...]}, {host: the Failed it could not be
@@ -138,7 +139,12 @@ def share(feature, found, seen, log):
     forgotten: banned anew, it is passed on anew. A host that does not take them is asked
     again in the next round. SEEN is updated after each request a host took, so a failure
     raised after it never loses what that host was given. The hosts that did not take
-    their bans: {host: Failed}."""
+    their bans: {host: Failed}. Nothing where the hosts keep their own bans
+    (feature.shared): what was passed before stays, and is no copy any more."""
+    if not feature.shared:
+        seen.pop("known", None)
+        seen.pop("shared", None)
+        return {}
     union = {b["ip"] for bans in made(found).values() for b in bans}
     # Of a host not read this time the bans are not known: nothing is forgotten then.
     whole = len(found) == len(feature.hosts)

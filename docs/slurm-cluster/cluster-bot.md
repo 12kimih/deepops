@@ -133,8 +133,10 @@ lifted on every such host (`fail2ban-client unban`, which also drops it from fai
 database, in every jail: the sshd jail and, with `fail2ban_web`, the web
 gateway's login). The form refuses what is not an IP address before anything is asked.
 
-Every five minutes the bot's ban round reads each such host's list and bans on every
-host what any of them bans (below). The administrators see the bans in their channel
+Every five minutes the bot's ban round reads each such host's list and, with
+`cluster_bot_share_bans` (the default), bans on every host what any of them bans (below).
+Turn it off where people log in to several hosts: each bans by its own count, and someone
+their own mistakes banned on one still gets in by another. The administrators see the bans in their channel
 without asking: the round keeps one pinned message of the bans now: the count,
 each host's count and the newest ban, with every ban, newest first, in its thread, as many
 replies as Slack's limits need, edited in place. The bans made and the bans lifted since
@@ -325,7 +327,7 @@ What the bot does on other hosts by itself is not the Socket Mode bot's
 
 | Unit | Every | What it does |
 |---|---|---|
-| `cluster-bot-bans` | 5 min | bans on every banning host what any of them bans, then keeps the ban list |
+| `cluster-bot-bans` | 5 min | bans on every banning host what any of them bans (`cluster_bot_share_bans`), then keeps the ban list |
 | `cluster-bot-shared-data` | 10 min | tells whose download ended; the shared data's cleanup notices and removals |
 | `cluster-bot-disk-increases` | 5 min | tells who the temporary disk limits' rule started, told an end or ended; keeps their list in the status channel |
 

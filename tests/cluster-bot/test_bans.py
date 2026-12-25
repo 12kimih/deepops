@@ -164,6 +164,15 @@ class Watch(unittest.TestCase):
             self.assertEqual(self.ips(host), [BAN["ip"], "198.51.100.9"], host)
         self.assertIn("New bans\n1 address", self.logged())
 
+    def test_hosts_that_keep_their_own_bans_are_passed_none_and_each_is_listed(self):
+        self.round()  # shared until now: node1 has login's
+        self.feature.shared = False
+        self.hosts["login"].banned.append({**BAN, "ip": "198.51.100.9"})
+        self.round()
+        self.assertEqual(self.ips("node1"), [BAN["ip"]], "kept, and no new one passed")
+        self.assertEqual(self.lists()[0]["text"], "Banned addresses: 2")
+        self.assertNotIn("shared", self.seen)
+
     def test_a_ban_lifted_is_not_made_again_and_a_new_one_is_shared_anew(self):
         self.round()
         for host in ("node1", "login"):  # lifted by hand: the copy, then where it failed

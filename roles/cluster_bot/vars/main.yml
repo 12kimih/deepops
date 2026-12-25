@@ -43,7 +43,7 @@ _cluster_bot_scopes_state: "{{ deepops_state_dir }}/cluster-bot-scopes.json"
 # answers, or the bot has its tokens. On while a host offers the service they use.
 _cluster_bot_rounds:
   - name: bans
-    what: Pass fail2ban's bans to every banning host and keep the ban list
+    what: Pass fail2ban's bans to every banning host, where they share them, and keep the ban list
     every: 300
     runs: "{{ _cluster_bot_ban_hosts | length > 0 }}"
   - name: shared-data
@@ -187,6 +187,7 @@ _cluster_bot_cfg:
   bans:
     hosts: "{{ dict(_cluster_bot_ban_hosts | zip(_cluster_bot_ban_hosts | map('extract', _cluster_bot_addresses))) }}"
     seen: "{{ _cluster_bot_docs.bans_seen }}"
+    share: "{{ cluster_bot_share_bans | bool }}"
   leave:
     remind_days: "{{ cluster_bot_leave_remind_days }}"
     leaving: "{{ people | people_leaving(people_leave_grace_days) }}"

@@ -82,3 +82,12 @@ cluster_bot_connect:
   docs_url: "{{ cluster_info.docs_url | default('') }}"
 # Accounts never offered to a new person (accounts without children are offered).
 cluster_bot_join_exclude: [root, admin]
+
+# Whether an address fail2ban bans on one host is banned on every host of the cluster
+# (cluster_bot.bans). For a cluster people enter by one host: what failed there has no
+# business on the others. false where people log in to several (standalone servers, two
+# login nodes): each bans by its own count within a few tries anyway, and a person whose
+# own mistakes banned them on one still gets in by another, to ask for the unban or to
+# work. What every host refuses from the start is the declared list alike
+# (fail2ban_blocklist_file).
+cluster_bot_share_bans: true
