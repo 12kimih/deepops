@@ -127,11 +127,11 @@ class Judge(unittest.TestCase):
 
     def test_multiplexer_kept_while_attached(self):
         keys = [self.h.process(20, 1, "tmux: server", exe="/usr/bin/tmux"), self.h.process(21, 20, "bash")]
-        clients = {f"{UID} tmux": NOW - 15 * 86400}
-        state = state_of(30 * 86400, 30 * 86400, keys, clients=clients)
+        clients = {f"{UID} tmux": NOW - 31 * 86400}
+        state = state_of(40 * 86400, 40 * 86400, keys, clients=clients)
         self.assertEqual(self.kinds(self.judge(state)), [("multiplexer", "tmux: server", 2)])
         self.h.process(22, 30, "tmux: client", tty=34816, exe="/usr/bin/tmux")  # attached now
-        state = state_of(30 * 86400, 30 * 86400, keys, clients=clients)
+        state = state_of(40 * 86400, 40 * 86400, keys, clients=clients)
         self.assertEqual(self.judge(state), [])
 
     def test_multiplexer_panes_are_not_idle(self):
@@ -224,7 +224,7 @@ class Config(unittest.TestCase):
     def test_defaults_filled(self):
         c = ll.config({"modes": {k: True for k in ll.KINDS}, "state": "/x", "people_uids": [1, 2]}, "f")
         self.assertEqual(c["modes"]["idle"], "enforce")
-        self.assertEqual(c["multiplexer_days"], 14)
+        self.assertEqual(c["multiplexer_days"], 30)
 
     def test_each_threshold_is_a_key_the_config_takes(self):
         self.assertLessEqual(set(ll.THRESHOLDS), set(ll.CONFIG_OPTIONAL))

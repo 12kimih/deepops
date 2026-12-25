@@ -944,10 +944,9 @@ etcd_deployment_type: kubeadm
 
 # What loads, from a login node, what every host shares (docs/slurm-cluster/login-load.md),
 # each kind "enforce" (the default: ended), "report" or "off": a program that keeps asking
-# the scheduler this often a minute for this many minutes, and a tool that weighs a tree
-# (du, ncdu, ...) on a shared file system for this long.
+# the scheduler the same question, more often than sq itself may, for this many minutes,
+# and a tool that weighs a tree (du, ncdu, ...) on a shared file system for this long.
 #login_load_polling_mode: enforce
-#login_load_polling_per_minute: 20
 #login_load_polling_minutes: 10
 #login_load_tree_size_mode: enforce
 #login_load_tree_size_seconds: 60

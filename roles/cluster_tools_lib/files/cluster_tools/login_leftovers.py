@@ -90,7 +90,7 @@ RULE = "login-leftovers"
 KINDS = ("former", "stopped", "ide", "multiplexer", "idle", "zombie")
 # What a site sets for each kind beside its mode (roles/host_evidence), and the default.
 THRESHOLDS = {"zombie_minutes": 60, "stuck_minutes": 30, "stopped_hours": 72, "ide_hours": 12,
-              "idle_hours": 24, "multiplexer_days": 14, "cpu_percent": 1.0}  # fmt: skip
+              "idle_hours": 24, "multiplexer_days": 30, "cpu_percent": 1.0}  # fmt: skip
 CONFIG_KEYS = {"modes": dict, "state": str, "people_uids": list}
 NUMBER = (int, float)
 CONFIG_OPTIONAL = {"zombie_minutes": NUMBER, "stuck_minutes": NUMBER, "stopped_hours": NUMBER, "ide_hours": NUMBER,

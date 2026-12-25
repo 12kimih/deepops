@@ -50,7 +50,7 @@ ENDED = "Your membership ended on"
 # How a disk hold's reason begins (the user docs quote both, scripts/docs/site_facts.py).
 DISK_HELD = "Your disk use on"
 FRESH = 3600  # seconds: DiskQuotaMetricsStale's own (roles/prometheus rules disk-quota.yml)
-MAX_AGE = 3600  # how long kept disk holds stand under a config written before max_age
+MAX_AGE = 1800  # submit_holds_max_age's default (roles/deploy_defaults): how long kept disk holds stand under a config written before max_age
 
 
 def load_config(path):

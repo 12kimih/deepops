@@ -1638,8 +1638,9 @@ def monthly(cfg, args):
     month_message(client(cfg, args), cfg, args, *last_month())
 
 
-# How long a week's or a month's query may take: a month of minutes, joined.
-PERIOD_TIMEOUT = 120
+# How long a week's or a month's query may take: Prometheus ends every query at its own
+# bound (prometheus_query_timeout, 1m) and says so, a little before this.
+PERIOD_TIMEOUT = 70
 
 
 def post_period(slack, cfg, args, key, card, rows, missing):
