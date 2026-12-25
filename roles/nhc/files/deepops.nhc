@@ -227,6 +227,13 @@ check_shared_mount() {
     check_file_test -d "$mountpoint/." && check_fs_mount_rw -f "$mountpoint"
 }
 
+# The seconds left of NHC's own bound on the run (nhc_timeout), less a few to report in: past
+# that bound the node is drained with "Script timed out", which names no check.
+nhc_seconds_left() {
+    local left=$((${TIMEOUT:-30} - SECONDS - 5))
+    echo "$((left > 1 ? left : 1))"
+}
+
 # The units the node kept up before a rolling update's upgrade run on the new boot
 # (roles/os_updates deepops-reboot took the snapshot; cluster_tools.units_kept). No
 # snapshot: no upgrade waits to be judged, and the program, which a node os_updates has
@@ -235,7 +242,7 @@ check_shared_mount() {
 check_units_kept() {
     local out
     [ -e "$2" ] || return 0
-    if ! out="$(timeout 60 "$1" verify "$2" 2>&1)"; then
+    if ! out="$(timeout "$(nhc_seconds_left)" "$1" verify "$2" 2>&1)"; then
         out="${out:-$1 verify failed}"
         out="${out//$'\n'/, }"
         die 1 "${FUNCNAME[0]}: ${out//\'/}"
@@ -250,7 +257,7 @@ check_units_kept() {
 check_gres_topology() {
     local found
     command -v "$1" >/dev/null || return 0
-    if ! found="$(timeout 60 "$1" check --node "$2" --slurm-dir "$3" 2>&1)"; then
+    if ! found="$(timeout "$(nhc_seconds_left)" "$1" check --node "$2" --slurm-dir "$3" 2>&1)"; then
         found="${found:-$1 check failed}"
         found="${found//$'\n'/, }"
         die 1 "${FUNCNAME[0]}: ${found//\'/}"

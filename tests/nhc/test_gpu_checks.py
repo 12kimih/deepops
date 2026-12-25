@@ -134,6 +134,14 @@ class Xid(unittest.TestCase):
 
 
 class RemappedRows(unittest.TestCase):
+    def test_a_check_is_given_what_is_left_of_the_whole_run(self):
+        """timeout 60 in a run of 55 s: a hung check drained the node as "Script timed out"."""
+        said = subprocess.run(
+            ["bash", "-c", f"source {ROOT}/roles/nhc/files/deepops.nhc; TIMEOUT=55; SECONDS=20; nhc_seconds_left; "
+             "SECONDS=80; nhc_seconds_left"], capture_output=True, text=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+        self.assertEqual(said.stdout.split(), ["30", "1"], said.stderr)
+
     def test_healthy_and_unsupported_pass(self):
         out = "00000000:3B:00.0, No, No\n00000000:5A:00.0, [N/A], [N/A]\n"
         self.assertEqual(run("check_nv_remapped_rows", remapped=out), (0, ""))
