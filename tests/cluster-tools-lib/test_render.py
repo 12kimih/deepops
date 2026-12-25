@@ -137,6 +137,23 @@ class GridTests(unittest.TestCase):
         self.assertEqual(lines[3], "  3/8 ##--")  # 1.5 of 4 rounds up
         self.assertEqual(lines[4], "  12/16")
 
+    def test_each_boundary_has_one_line(self):
+        """usage drew the headers' rule and its first group's divider under each other; sq
+        had to ask for no headers' rule. The table keeps it now (2026-12-26)."""
+        for cols in (40, 9):  # a table, and records where none fits
+            with self.subTest(cols=cols):
+                g = render.Grid(render.Theme(color=False, ascii=True, cols=cols), ["NAME", "VALUE"])
+                for group in ("One", "Two"):
+                    g.divider(group, "acc")
+                    g.row([(group * 2, ""), ("12", "")])
+                    g.rule()
+                g.rule()
+                g.row([("total", ""), ("24", "")])
+                lines = g.render("T").splitlines()[1:]
+                ruled = [set(x.strip()) <= {"-"} or "--" in x for x in lines]
+                self.assertFalse([x for x, (a, b) in zip(lines, zip(ruled, ruled[1:])) if a and b], lines)
+                self.assertEqual(sum(ruled), 3, lines)
+
     def test_heading_widens_a_narrow_table(self):
         t = render.Theme(color=False, ascii=True)
         g = render.Grid(t, ["A"])

@@ -932,7 +932,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
 
     cols = [c for c in range(len(heads)) if show[c]]
     headers = [short.get(c, heads[c]) if width(heads[c]) > w[c] else heads[c] for c in cols]
-    g = Grid(t, headers, align=[align[c] for c in cols], maxw=[w[c] for c in cols], header_rule=not group)
+    g = Grid(t, headers, align=[align[c] for c in cols], maxw=[w[c] for c in cols])
     counts, order, mine_count = {}, [], 0
     prev = None
     for j, cells, role, reason_role in rows:

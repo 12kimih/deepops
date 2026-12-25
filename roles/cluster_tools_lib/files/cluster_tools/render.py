@@ -575,7 +575,9 @@ class Grid:
     for a cell built of differently styled pieces (a figure and its bar); GUTTER is a
     one-column mark ("" for none, or a (text, style) pair); PREFIX tree glyphs before
     the first cell; TAIL a rendered string of tail_width columns after the last.
-    rule() and divider() separate groups of rows. Free text has no place between rows:
+    rule() and divider() separate groups of rows, and a rule stands under the headers: one
+    line at each boundary, so a rule right before a divider, or before another rule, is
+    not drawn (_ruled). Free text has no place between rows:
     it breaks the tree lines and the columns a reader follows. Explanations belong in a
     column, a heading's tally, or the command's --help.
     Only single-piece cells are capped by maxw.
@@ -595,15 +597,14 @@ class Grid:
     # better as records.
     WRAP_MIN, WORD_MAX, TALL = 8, 20, 2
 
-    def __init__(self, theme, headers, align=None, maxw=None, tail_header="", tail_width=0, header_rule=True,
-                 groups=(), wrap=()):  # fmt: skip
+    def __init__(self, theme, headers, align=None, maxw=None, tail_header="", tail_width=0, groups=(),
+                 wrap=()):  # fmt: skip
         self.t, self.headers = theme, list(headers)
         self.wrap = sorted(set(wrap))
         self.groups = [(label, a, b) for label, a, b in groups]
         self.align = list(align or [])
         self.maxw = list(maxw or [])
         self.tail_header, self.tail_width = tail_header, tail_width
-        self.header_rule = header_rule
         self.rows = []
 
     def row(self, cells, gutter="", prefix="", tail=""):
@@ -615,6 +616,16 @@ class Grid:
     def divider(self, label, style):
         """A rule with a label in it, heading a group of rows: ── LABEL ─────."""
         self.rows.append(("divider", label, style))
+
+    def _ruled(self):
+        """The rows under the headers' rule, each boundary with one line: the divider
+        where a rule meets one, one rule where two meet."""
+        rows = [("rule",), *self.rows]
+        return [
+            r
+            for r, after in zip(rows, [*rows[1:], ("",)])
+            if r[0] != "rule" or after[0] not in ("rule", "divider")
+        ]
 
     def _pieces(self, cell, col):
         pieces = list(cell) if isinstance(cell, list) else [cell]
@@ -741,9 +752,7 @@ class Grid:
         if self.tail_header:
             head += " " + self.tail_header
         out.append(t.paint("head", head.rstrip()))
-        if self.header_rule:
-            out.append(t.rule(total))
-        for r in self.rows:
+        for r in self._ruled():
             if r[0] == "rule":
                 out.append(t.rule(total))
                 continue
@@ -777,8 +786,8 @@ class Grid:
         group = {c: label for label, a, b in self.groups for c in range(a, b + 1)}
         keys = [f"{group[c]} {h}" if c in group else h for c, h in enumerate(self.headers)]
         keyw = max([width(k) for k in keys[1:]] + [width(self.tail_header)])
-        out = [t.section(title, cols, tally), t.rule(cols)]
-        for r in self.rows:
+        out = [t.section(title, cols, tally)]
+        for r in self._ruled():
             if r[0] == "rule":
                 out.append(t.rule(cols))
                 continue
