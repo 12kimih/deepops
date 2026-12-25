@@ -3092,7 +3092,7 @@ tests:
               dashboard: "d/gpu-nodes?var-hostname=g2&"
               summary: "DCGM diagnostics on g2 failed (pcie), then passed on the rerun"
               description: >-
-                The node stays in service. A repeat next week points at the hardware: the raw
+                The node stays in service. A repeat at its next diagnosis points at the hardware: the raw
                 result is /var/lib/gpu-diag-idle/raw/g2.json on m1.
       - eval_time: 1m
         alertname: GpuDiagError
@@ -3101,10 +3101,11 @@ tests:
             exp_annotations:
               evidence: "Last pass: never. Slurm state: no data. Units: no data."
               dashboard: "d/gpu-nodes?var-hostname=g3&"
-              summary: "The weekly DCGM diagnostics could not run on g3"
+              summary: "The DCGM diagnostics could not run on g3"
               description: >-
                 A problem of the tool (the host engine, a timeout, output it cannot read), not a
-                GPU verdict, so the node was not drained: `journalctl -u gpu-diag-idle` on m1.
+                GPU verdict, so the node was not drained; it is tried again after a day:
+                `journalctl -u gpu-diag-idle` on m1.
 
   - name: I/O usage that stopped counting warns after 10 minutes; one that never counted after 30
     interval: 1m

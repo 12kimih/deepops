@@ -500,7 +500,7 @@ class SlurmJson(unittest.TestCase):
                 "end_time": {"set": True, "infinite": True, "number": 0},
             },
         ]
-        self.assertEqual(ru.job_ends(jobs),
+        self.assertEqual(slurm.job_ends(jobs),
                          {"g1": NOW + 300, "g2": NOW + 500, "g4": math.inf, "g5": math.inf})  # fmt: skip
 
     def test_the_reboot_is_slurms_own_with_the_rounds_reason(self):

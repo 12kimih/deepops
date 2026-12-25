@@ -21,7 +21,7 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html, title: "nv-hostengine (options, transport and client addresses, daemon and systemd mode, state and restarts)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html, title: "DCGM User Guide, Getting Started (the former installation page, still served)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: DCGM User Guide (Diagnostics), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: DCGM User Guide (Diagnostics), read: 2026-12-26}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html, title: "DCGM release notes (4.8.0 back to 4.6.0)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Driver release notes 620.70.10 (the DCGM it needs), read: 2026-12-10}
     requirements:
@@ -55,6 +55,11 @@ upstreams:
         text: 'The power test "will fail if we cannot reach at least target_power_min_ratio (75% by default) of the target_power (TDP - 1 by default)". For one model DCGM 1:4.8.0-2 took the limit itself (450 W) and refused it ("too low to attempt to achieve target power 450.0"); with 449 W given the test passed on the same GPUs (2026-12-24). The wrapper gives one watt under the lowest enforced limit from level 3 on.'
         source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html
         code: [roles/cluster_tools_lib/files/cluster_tools/dcgm_diag.py#POWER_LEVEL]
+        verdict: conforms
+      - id: run-levels
+        text: 'Level 1 is "a readiness metric", level 2 "an epilogue on failure", 3 and 4 are "run by an administrator as post-mortem"; level 2 (PCIe and NVLink, GPU memory, memory bandwidth) takes "< 2.5 mins on 4 GPU systems, < 10.5 mins on 8 GPU systems", level 3 10 and 35 minutes, level 4 45 minutes and 2.25 hours (Hopper). The diagnostics between jobs run level 2, the longest a node can be kept from its next job for; the burn-in of a drained node runs level 3. The time limits are above each figure for 8 GPUs.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html
+        code: [roles/gpu_diag_idle/defaults/main.yml#gpu_diag_idle_level, roles/slurm_paths/defaults/main.yml#dcgm_diag_timeout, playbooks/utilities/gpu-diag.yml]
         verdict: conforms
       - id: recommends
         text: '"Install the runtime package for the selected CUDA major version and its recommended packages"; "Installing the recommended packages provides additional DCGM functionality which is not present in the DCGM opensource product" (the proprietary packages, the diagnostics among them).'

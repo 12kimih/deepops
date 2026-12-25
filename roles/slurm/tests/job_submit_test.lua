@@ -710,7 +710,7 @@ do
     check("R5 an interactive CPU session is not concerned", submit(t), slurm.SUCCESS)
     t = {num_tasks = 1, ntasks_per_tres = 1}
     check("R5b srun --ntasks-per-gpu is no way round it", submit(t), slurm.ERROR)
-    -- The weekly GPU diagnostics as srun sends them (cluster_tools.gpu_diag_idle
+    -- The GPU diagnostics as srun sends them (cluster_tools.gpu_diag_idle
     -- diag_args): root, no batch script, no --qos, a node's every GPU, exclusive.
     local function diagnosis()
         return {gres = "gpu:a100:7", min_nodes = 1, num_tasks = 1, shared = 0,

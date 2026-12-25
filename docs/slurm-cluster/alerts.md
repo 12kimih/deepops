@@ -474,37 +474,37 @@ The node is drained. The raw result is /var/lib/gpu-diag-idle/raw/{node}.json on
 
 Evidence: Failed tests, Last pass, Slurm state.
 
-Why: The weekly DCGM diagnostics on idle GPU nodes (roles/gpu_diag_idle). A failure is confirmed by a rerun before it counts; with gpu_diag_idle_drain_on_failure the node is drained with the reason "gpu-diag: <tests>", which only an administrator lifts.
+Why: The DCGM diagnostics of each GPU node between its jobs (roles/gpu_diag_idle). A failure is confirmed by a rerun before it counts; with gpu_diag_idle_drain_on_failure the node is drained with the reason "gpu-diag: <tests>", which only an administrator lifts.
 
 ### GpuDiagFlaky
 
 DCGM diagnostics on {node} failed ({tests}), then passed on the rerun (severity `warning`)
 
-The node stays in service. A repeat next week points at the hardware: the raw result is /var/lib/gpu-diag-idle/raw/{node}.json on {host}.
+The node stays in service. A repeat at its next diagnosis points at the hardware: the raw result is /var/lib/gpu-diag-idle/raw/{node}.json on {host}.
 
 Evidence: Failed tests, Last pass, Slurm state.
 
 ### GpuDiagError
 
-The weekly DCGM diagnostics could not run on {node} (severity `warning`)
+The DCGM diagnostics could not run on {node} (severity `warning`)
 
-A problem of the tool (the host engine, a timeout, output it cannot read), not a GPU verdict, so the node was not drained: `journalctl -u gpu-diag-idle` on {host}.
+A problem of the tool (the host engine, a timeout, output it cannot read), not a GPU verdict, so the node was not drained; it is tried again after a day: `journalctl -u gpu-diag-idle` on {host}.
 
 Evidence: Last pass, Slurm state, Units.
 
 ### GpuDiagOverdue
 
-{node}'s GPUs have not been diagnosed for four weeks (severity `warning`)
+{node}'s GPUs have not been diagnosed for {value} (severity `warning`)
 
-No weekly pass found it idle. Run the diagnostics in a quiet hour (playbooks/utilities/gpu-diag.yml -e hostlist={node} drains it first).
+Neither idle nor reserved in all that time: out of service, busy with jobs that have no time limit, its diagnosis failing to run, gpu_diag_idle_reserved_nodes 0, or too many nodes waiting their turn for it. `sudo gpu-diag-idle run /etc/gpu-diag-idle.json --node {node}` on {host} says what keeps it, and puts it first.
 
-Evidence: Last pass, Nodes the last pass found idle and due, Slurm state, Jobs holding its GPUs.
+Evidence: Last pass, Reserved from, Slurm state, Jobs holding its GPUs.
 
-Why: A GPU node no pass found idle for four weeks, counted once the diagnostics have run that long: from the first pass, not from the deploy.
+Why: A GPU node past gpu_diag_idle_overdue_days (roles/gpu_diag_idle, published beside it) since its last diagnosis, or since the diagnostics first saw it.
 
 ### GpuDiagNotRunning
 
-The weekly DCGM diagnostics have not run for 8 days on {host} (severity `warning`)
+The DCGM diagnostics have looked at no GPU node for a day on {host} (severity `warning`)
 
 `systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on {host}.
 

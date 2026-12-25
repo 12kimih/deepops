@@ -29,6 +29,7 @@ upstreams:
       - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/reservations.html, title: "Advanced Resource Reservation Guide (26.11, doc/html/reservations.shtml of the release)", read: 2026-12-26}
       - {url: https://slurm.schedmd.com/news.html, title: News (current releases), read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_listfile/pam_listfile.c, title: Linux-PAM pam_listfile.c (onerr default), read: 2026-12-06}
     requirements:
@@ -418,6 +419,37 @@ upstreams:
         code: [plugins/module_utils/slurm_accounting_spec.py#FIELDS, roles/slurm/library/slurm_accounting.py#QOS_FIELDS]
         verdict: conforms
     assumptions:
+      - id: reservation-never-over-a-job
+        kind: other
+        text: >-
+          "After the reservation is created, only jobs that can complete before the
+          reservation's start time will be started" (reservations.html). A reservation is
+          neither created nor moved over a running job whose end by its time limit is after
+          the start, unless IGNORE_JOBS is set: create_resv and update_resv
+          (src/slurmctld/reservation.c) both end in _job_overlap and answer
+          ESLURM_NODES_BUSY, a job ending exactly at the start being no overlap; one that has
+          begun keeps its start (ESLURM_RSV_ALREADY_STARTED). A new StartTime keeps the
+          Duration. The GPU diagnostics reserve a busy node from its last job's end so, and
+          move it up as jobs end early.
+        source: https://slurm.schedmd.com/reservations.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/gpu_diag_idle.py#def reserve(", "roles/cluster_tools_lib/files/cluster_tools/gpu_diag_idle.py#def move_up", "roles/cluster_tools_lib/files/cluster_tools/slurm.py#def job_ends"]
+      - id: maint-overlaps-unrefused
+        kind: other
+        text: >-
+          A MAINT reservation "overlaps existing reservations" (reservations.html): _resv_overlap
+          refuses it nothing, and its jobs may use any other reservation's nodes. The GPU
+          diagnostics read the reservations and keep clear of them themselves.
+        source: https://slurm.schedmd.com/reservations.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/gpu_diag_idle.py#def clash"]
+      - id: purge-comp-frees-an-unused-hold
+        kind: other
+        text: >-
+          PURGE_COMP: "Once the reservation has started, it must be populated within the
+          allowed idle time or it will be purged before any jobs have been run"
+          (reservations.html); a reservation not begun is not counted idle (job_resv_check). A
+          node the GPU diagnostics hold is free again after that time should they be gone.
+        source: https://slurm.schedmd.com/reservations.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/gpu_diag_idle.py#PURGE_MINUTES"]
       - id: slurmd-keeps-the-reserve
         kind: other
         text: >-

@@ -697,37 +697,107 @@ host alone (`alertmanager_listen_address`), with the password of
 (`monitoring_scope: host`) the Alertmanagers are one cluster: see
 [Multiple clusters](../deepops/multi-cluster.md#kinds-of-clusters).
 
-## Weekly GPU diagnostics
+## GPU diagnostics
 
 `roles/gpu_diag_idle` (on with `slurm_enable_gpu_diag_idle` wherever DCGM is) runs NVIDIA's
-DCGM diagnostics on the GPU nodes no job is using, once a week from the first controller
-(`gpu_diag_idle_schedule`, Sunday 04:00). It takes the nodes that are exactly idle in Slurm
-and in no reservation, oldest diagnosis first, one at a time, within a time budget:
+DCGM diagnostics on every GPU node, from the first controller. Only a node without a job is
+diagnosed, and no job is ever stopped or cut short for it. Every five minutes
+(`gpu_diag_idle_interval`) it looks at the GPU nodes and diagnoses at most one:
 
-1. A MAINT reservation holds the node. Slurm refuses it when a job has landed in the
-   meantime, and the node is skipped, so no user job shares a node with the diagnostics.
+- A node is due `gpu_diag_idle_period_days` (7) after its last diagnosis. An idle one is
+  taken as it is.
+- A cluster kept busy has no idle node for months. A node that jobs keep busy is therefore
+  reserved from the moment the last of its jobs ends by its time limit. Jobs that end before then still start
+  on it; longer ones go to other nodes or wait. As jobs end early the reservation is moved
+  up, and the node is diagnosed at the first look that finds it empty.
+- At most `gpu_diag_idle_reserved_nodes` (1; 0 for none) are reserved at once: first the one
+  whose jobs end soonest, each day it has gone without a diagnosis counting as a day
+  sooner, so that a node with long jobs gets its turn too.
+- A node that has booted since its last diagnosis (an image's first boot, a power cycle), or
+  is back after a failed one, is due at once. It is not kept from jobs until then.
+
+A node that is drained, down, rebooting or in another reservation is left alone, and one
+already reserved that becomes so is freed. A job without a time limit has no end to reserve
+from: its node is never reserved, and `GpuDiagOverdue` names it.
+
+A node is diagnosed so:
+
+1. A MAINT reservation holds it. Slurm refuses to make it, or to move it up, over a job
+   that may still run, so a job that has landed in the meantime keeps its node.
 2. `dcgm-diag -r 2 -j` runs as a Slurm job holding all of the node's GPUs (sq and
    accounting show them used; root's jobs may take any count, a node with 7 GPUs too).
    It runs `dcgmi diag` once per GPU model, as DCGM runs on GPUs of one model only.
 3. A failed test is rerun once in the same reservation. Failed twice, the node is drained
    with the reason `gpu-diag: <tests>`, which neither NHC nor the maintenance resume lifts
    (`gpu_diag_idle_drain_on_failure`); failed then passed, it stays in service as flaky.
-   A problem of the tool (the host engine, a timeout, output it cannot read) never drains.
-4. The reservation is deleted; the node is back after a few minutes.
+   A problem of the tool (the host engine, a timeout, output it cannot read) never drains,
+   and the node is tried again after a day.
+4. The reservation is deleted.
 
-A busy cluster has no idle node for months. The nodes' monthly update
-([rolling updates](../deepops/update-deepops.md)) therefore diagnoses each GPU node too, by
-steps 2 to 4: a reservation holds the node from before its reboot, so no job lands on it
-until its diagnosis is done. A node that fails there is drained and stops the round, since
-what the update installed may be the cause (`rolling_updates_gpu_diagnosis: false` turns it
-off).
+The reservation lives in Slurm, so a restart of the controller loses nothing: the next look
+finds it. If the looks stop, Slurm ends it 15 minutes after it begins (`PURGE_COMP`).
+
+### What it costs
+
+- The diagnosis: NVIDIA gives level 2 under 2.5 minutes for 4 GPUs and under 10.5 for 8, at
+  most 1.4 GPU hours a node each time. A diagnosis that hangs is ended at 20 minutes
+  (`dcgm_diag_timeout`), 2.7 GPU hours, and a failure's rerun can double either.
+- The wait: up to five minutes between a node emptying and the next look (0.7 GPU hours with
+  8 GPUs), and, on a node several jobs share, the GPUs whose jobs ended first while no
+  waiting job is short enough to fit before the last one ends. At worst that is the longest
+  time limit on nearly all of the node's GPUs; short jobs in the queue bring it near nothing.
+- Jobs that wait: a job longer than what is left before the reservation cannot start on that
+  one node. A job that needs that very node, or every node of its partition, waits for the
+  reservation's end. A job of a preempting QoS cannot take that node either when its time
+  limit runs into the reservation.
+
+How long a node goes without a diagnosis depends on the number of GPU nodes, the longest time
+limit and `gpu_diag_idle_reserved_nodes`: at the very worst the longest limit once for every
+node in the line and once more, divided by the nodes reserved at once. A simulation with the
+program itself (16 nodes of 8 GPUs that are never idle, jobs that end after 10 to 100 % of a
+time limit of one hour to the longest, 11 weeks) gives what to expect:
+
+| Jobs | Longest limit | Reserved at once | Longest time without a diagnosis | GPU hours idle per diagnosis | Of all GPU hours |
+|---|---|---|---|---|---|
+| whole nodes | 3 days | 1 | 14 days | 2 | 0.1 % |
+| whole nodes | 7 days | 1 | 28 days | 2 | 0.1 % |
+| 1 to 8 GPUs | 3 days | 1 | 30 days | 14 | 0.3 % |
+| 1 to 8 GPUs | 3 days | 2 | 16 days | 12 | 0.6 % |
+| 1 to 8 GPUs | 7 days | 1 | 57 days | 24 | 0.3 % |
+| 1 to 8 GPUs | 7 days | 4 | 21 days | 16 | 0.7 % |
+| 1 to 8 GPUs, all asking for the longest limit | 3 days | 1 | 31 days | 127 | 2.6 % |
+| 1 to 8 GPUs, all asking for the longest limit | 7 days | 1 | 64 days | 219 | 2.2 % |
+
+Where `GpuDiagOverdue` names nodes that are only waiting their turn, raise
+`gpu_diag_idle_reserved_nodes`; time limits close to what jobs need shorten the line and cost
+nothing.
+
+### The monthly update
+
+The nodes' monthly update ([rolling updates](../deepops/update-deepops.md)) empties each node
+anyway and diagnoses it too, by steps 2 to 4: a reservation holds the node from before its
+reboot, so no job lands on it until its diagnosis is done. A node that fails there is
+drained and stops the round, since what the update installed may be the cause
+(`rolling_updates_gpu_diagnosis: false` turns it off). Nodes that boot an image
+([Warewulf](warewulf.md)) have no such update: the looks alone reach them.
+
+### Using it
+
+```bash
+# what the next look would do; changes nothing
+sudo gpu-diag-idle run /etc/gpu-diag-idle.json --dry-run
+# one node, whenever it was last diagnosed: now if it is idle, else reserved for when its jobs end
+sudo gpu-diag-idle run /etc/gpu-diag-idle.json --node gpu01
+# the reservation waiting for a node's jobs, and to give it up (with the setting at 0, for good)
+scontrol show reservation gpu-diag-gpu01
+sudo scontrol delete ReservationName=gpu-diag-gpu01
+journalctl -u gpu-diag-idle
+```
 
 The results are `gpu_diag_idle_*` textfile metrics, alerted as `GpuDiagFailed` (critical, says
 whether the node was drained and how to resume it), `GpuDiagFlaky`, `GpuDiagError`,
-`GpuDiagOverdue` (a node not diagnosed for four weeks) and `GpuDiagNotRunning`. Preview a
-pass with `sudo gpu-diag-idle run /etc/gpu-diag-idle.json --dry-run`; run one with
-`sudo systemctl start gpu-diag-idle.service`. Each node's last raw output is kept in
-`/var/lib/gpu-diag-idle/raw/`.
+`GpuDiagOverdue` (a node not diagnosed for `gpu_diag_idle_overdue_days`, 28) and
+`GpuDiagNotRunning`. Each node's last raw output is kept in `/var/lib/gpu-diag-idle/raw/`.
 
 ## Node recovery
 
@@ -776,7 +846,7 @@ allocated CPUs and GPUs (gres/gpu) times its elapsed time within the period, by 
 by group: a roster attribute (`slurm_usage_report_bill_group_attribute`, a lab for one) or
 each job's Slurm account. A run of the administrators' maintenance is in no person's or
 group's figure: one in a reservation with the MAINT flag (the maintenance window's, the
-weekly GPU diagnostics') or in a partition only root or `deepops_admin_group` may use
+GPU diagnostics') or in a partition only root or `deepops_admin_group` may use
 (RootOnly, or AllowGroups of administrators alone). The bill shows its hours on their own
 line, so the totals add up (`cluster_tools.accounting.is_maintenance`, the one rule for
 every usage count). The rates weigh CPU-hours and GPU-hours into one figure per group:

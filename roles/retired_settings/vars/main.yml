@@ -283,6 +283,8 @@ retired_settings:
   os_updates_metrics_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
   slurm_backup_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
   slurm_metrics_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
+  gpu_diag_idle_schedule: gpu_diag_idle_interval in roles/gpu_diag_idle; the diagnostics look every few minutes for a node that is due, and gpu_diag_idle_period_days says when one is
+  gpu_diag_idle_budget_seconds: nothing; a look diagnoses one node at most
   maintenance_verify_dcgm_timeout: dcgm_diag_timeout in roles/slurm_paths (shared with roles/gpu_diag_idle)
   maintenance_reboot_method: "bmc_cold_reboot: true in the host's host_vars (roles/bmc): every reboot then ends in a BMC power cycle"
   package_repos_ubuntu_mirror: package_repos_ubuntu_mirrors in roles/package_repos, a list apt tries in order (each mirror gets a priority) and falls back along

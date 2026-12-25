@@ -246,6 +246,7 @@ FIXTURE_FILE = {
     # The same sacct reply over a time window instead of job ids: one capture holds both.
     "usage": "accounting",
     "clusters": "clusters",
+    "reservations": "reservations",
 }
 
 

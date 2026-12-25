@@ -11,6 +11,7 @@ Python 3.9 or newer, standard library only.
 """
 
 import json
+import math
 import os
 import re
 import socket
@@ -116,6 +117,8 @@ QUERIES = {
     "partitions": (("scontrol", "--all", "--json", "show", "partitions"), "partitions"),
     "jobs": (("scontrol", "--all", "--json", "show", "jobs"), "jobs"),
     "jobs_detail": (("scontrol", "--all", "-d", "--json", "show", "jobs"), "jobs"),
+    # Those of every partition and person, begun or to begin (--all).
+    "reservations": (("scontrol", "--all", "--json", "show", "reservations"), "reservations"),
     "qos": (("sacctmgr", "--json", "show", "qos"), "qos"),
     # slurm.conf as slurmctld holds it: one record, not a list.
     "config": (("scontrol", "--json", "show", "config"), "slurm_conf"),
@@ -192,6 +195,7 @@ FIELDS = {
     "partitions": ("name", "partition", "nodes", "qos", "maximums"),
     "jobs": _JOB_FIELDS,
     "jobs_detail": (*_JOB_FIELDS, "gres_detail"),
+    "reservations": ("name", "node_list", "start_time", "end_time"),
     "qos": ("name", "description", "priority", "preempt", "flags", "limits"),
     "config": ("SelectTypeParameters", "PreemptType", "PreemptMode"),
     "associations": ("cluster", "account", "parent_account", "user", "qos", "default", "is_default"),
@@ -327,6 +331,19 @@ def num(value):
     if isinstance(value, dict):
         return value.get("number") if value.get("set") and not value.get("infinite") else None
     return value
+
+
+def job_ends(jobs):
+    """{node: when the last of the JOBS that hold it (vocab.job_holds) ends, by their time
+    limits}; inf for a job with no end. A node without a job is not in it."""
+    out = {}
+    for job in jobs:
+        if not vocab.job_holds(job["job_state"]):
+            continue
+        end = num(job.get("end_time")) or math.inf
+        for node in hostnames(job["nodes"]):
+            out[node] = max(out.get(node, 0), end)
+    return out
 
 
 def seconds(value):

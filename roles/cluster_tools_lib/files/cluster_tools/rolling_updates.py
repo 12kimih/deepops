@@ -38,10 +38,9 @@ round goes on only after `start` for the next month.
 
 Where the config names the GPU diagnostics' own (diag_config, cluster_tools.gpu_diag_idle),
 each GPU node is diagnosed once it is back, before anyone's job: a reservation holds it
-from before its reboot, and frees it after. The weekly pass takes idle nodes alone, which
-a busy cluster has none of for months. A diagnosis failed twice drains the node and stops
-the round, since what the update installed may have caused it; one that could not run is
-said, and the round goes on.
+from before its reboot, and frees it after: the node is empty then anyway. A diagnosis
+failed twice drains the node and stops the round, since what the update installed may have
+caused it; one that could not run is said, and the round goes on.
 
 Armed only on the reboot program it was made for. With any other RebootProgram (Slurm's
 own `/bin/systemctl reboot`) each node would reboot without upgrading, and the round
@@ -195,9 +194,8 @@ class Slurm:
         return {n["name"]: node_of(n) for n in slurm.load("nodes")["nodes"]}
 
     def ends(self):
-        """{node: when the last of the jobs holding it ends, by their time limits}; inf
-        for a job with no end. A node without a job is not in it."""
-        return job_ends(slurm.load("jobs")["jobs"])
+        """When each node's last job ends (slurm.job_ends)."""
+        return slurm.job_ends(slurm.load("jobs")["jobs"])
 
     def reboot(self, name, reason):
         slurm.run("scontrol", "reboot", "ASAP", "nextstate=RESUME", f"reason={reason}", name)
@@ -253,18 +251,6 @@ def node_of(record):
         )
     return {"state": list(record["state"] or []), "reason": record["reason"] or "",
             "boot": slurm.num(record["boot_time"]) or 0}  # fmt: skip
-
-
-def job_ends(jobs):
-    """{node: the latest end time of the JOBS that hold it (vocab.job_holds)}."""
-    out = {}
-    for job in jobs:
-        if not vocab.job_holds(job["job_state"]):
-            continue
-        end = slurm.num(job.get("end_time")) or math.inf
-        for node in slurm.hostnames(job["nodes"]):
-            out[node] = max(out.get(node, 0), end)
-    return out
 
 
 def round_of(now):
@@ -331,7 +317,7 @@ class Diagnosis:
             return False, ""
         wait = HELD_NO_END if end == math.inf else max(end - now, 0)
         try:
-            node = gpu_diag_idle.look(name)
+            node = gpu_diag_idle.read_node(name)
             if node is None or not gpu_diag_idle.node_gres(node):
                 return False, ""
             gpu_diag_idle.hold_for_reboot(name, self.cfg, wait + self.resume_timeout + HELD_MARGIN)
@@ -344,7 +330,7 @@ class Diagnosis:
         return gpu_diag_idle.diagnose_held(name, self.cfg)
 
     def release(self, name):
-        gpu_diag_idle.release(name, self.cfg)
+        gpu_diag_idle.release(gpu_diag_idle.update_reservation_of(self.cfg, name))
 
 
 def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None,

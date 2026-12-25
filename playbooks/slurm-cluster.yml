@@ -209,7 +209,7 @@
   tags:
     - slurm-backup
 
-- name: Diagnose the idle GPU nodes weekly
+- name: Diagnose the GPU nodes between their jobs
   import_playbook: slurm-cluster/gpu-diag-idle.yml
   vars:
     deepops_phase: install
@@ -735,7 +735,7 @@
   tags:
     - status-mail
 
-- name: Remove the weekly GPU diagnostics where they are no longer wanted
+- name: Remove the GPU diagnostics where they are no longer wanted
   import_playbook: slurm-cluster/gpu-diag-idle.yml
   vars:
     deepops_phase: remove
