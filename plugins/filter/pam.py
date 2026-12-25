@@ -2,6 +2,7 @@
 authselect profile deepops composes from the same profile files.
 
     {{ debconf_show_output | pam_profiles_recorded }}         ["unix", "systemd", ...]
+    {{ profile_text | pam_profile_held(stacks) }}             whether STACKS have its lines
     {{ base_files | authselect_profile(profiles, takes) }}    {file: template text}
     {{ 'deepops-break-glass' | authselect_feature }}          with-deepops-break-glass
     {{ 'systemd' | authselect_feature('session pam_systemd.so') }}  without-session-pam_systemd
@@ -35,6 +36,31 @@ def pam_profiles_recorded(text):
         if line.startswith(KEY):
             return [p.strip() for p in line[len(KEY) :].split(",") if p.strip()]
     return []
+
+
+def pam_profile_held(profile, stacks):
+    """Whether each line of PROFILE (a profile's text in pam-auth-update's format) is in
+    STACKS ({stack: its common-* file's text}) as the profile has it now: pam-auth-update
+    writes a profile's lines when it runs, so a changed profile is not the host's until it
+    runs again. True for no profile, and for one with a Primary stack (the distribution's
+    own, whose lines are written with the jumps of the stack they land in)."""
+    try:
+        wanted = parse_profile(profile)
+    except ValueError:
+        return True
+    held = {
+        stack: {
+            (m.group(3), " ".join((m.group(4) + m.group(5)).split()))
+            for m in map(LINE.match, (text or "").splitlines())
+            if m
+        }
+        for stack, text in (stacks or {}).items()
+    }
+    return all(
+        (control, " ".join(rest.split())) in held.get(stack, ())
+        for stack, lines in wanted.items()
+        for control, rest in lines
+    )
 
 
 def _module(name):
@@ -140,6 +166,7 @@ class FilterModule:
     def filters(self):
         return {
             "pam_profiles_recorded": pam_profiles_recorded,
+            "pam_profile_held": pam_profile_held,
             "authselect_feature": authselect_feature,
             "authselect_profile": authselect_profile,
             "authselect_deepops_features": authselect_deepops_features,

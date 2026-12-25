@@ -8,6 +8,15 @@
         name: pam_profile
         tasks_from: prepare
 
+    # A fresh Ubuntu host has no /usr/local/libexec.
+    - name: Make the session command's directory
+      ansible.builtin.file:
+        path: "{{ _break_glass_command | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
     # The command before the profile: PAM runs it at the first session after.
     - name: Install the session command
       ansible.builtin.template:
@@ -33,6 +42,24 @@
         pam_profile_enabled: true
         pam_profile_module: "{{ _break_glass_command }}"
         pam_profile_stack: session
+
+    - name: Install cron where the hook's heartbeat needs a job of its own
+      repo_package:
+        name: cronie
+        state: present
+      when: _break_glass_heartbeat_file | length > 0
+
+    - name: Open root's hourly session where cron opens none
+      ansible.builtin.copy:
+        dest: "{{ _break_glass_heartbeat_file }}"
+        content: |
+          # Managed by roles/break_glass: a session of root's through PAM each hour, whose hook
+          # says it still runs (alert BreakGlassHookStale).
+          7 * * * * root su root -c true
+        owner: root
+        group: root
+        mode: "0644"
+      when: _break_glass_heartbeat_file | length > 0
 
 - name: Keep each local last-resort account's home where its login needs no network
   when: break_glass_users | length > 0
@@ -87,6 +114,14 @@
     - name: Set the recovery password
       ansible.builtin.include_tasks: password.yml
       when: break_glass_password | length > 0
+
+    - name: Make the check's directory
+      ansible.builtin.file:
+        path: "{{ break_glass_check_command | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
 
     - name: Install the check of the last-resort login
       ansible.builtin.copy:
@@ -155,7 +190,7 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: "{{ [_break_glass_profile_file, _break_glass_command] + ([break_glass_check_command] if break_glass_users | length == 0 else []) }}"
+      loop: "{{ [_break_glass_profile_file, _break_glass_command] + _break_glass_heartbeat_files + ([break_glass_check_command] if break_glass_users | length == 0 else []) }}"
 
 - name: Record what this role writes
   ansible.builtin.include_role:

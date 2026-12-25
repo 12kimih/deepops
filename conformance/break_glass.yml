@@ -1,0 +1,72 @@
+---
+# The PAM hooks deepops writes into the hosts' stacks: roles/break_glass (each session of a
+# last-resort account), roles/ssh_rate (the gate on new SSH sessions), through
+# roles/pam_profile, which drives each family's own writer of the stacks. One record for
+# the three (roles/fail2ban's mark goes the same way; conformance/fail2ban.yml). Read on
+# 2026-12-26: Linux-PAM 1.5.3 (Ubuntu 24.04), 1.7.0 (26.04), 1.5.1 (Rocky Linux 9) and 1.6.1
+# (10), authselect 1.2.7 (9) and 1.5.3 (10).
+upstreams:
+  - name: pam_exec, pam-auth-update and authselect
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [pam_profile, break_glass, ssh_rate]
+    release_notes: https://github.com/linux-pam/linux-pam/blob/v1.7.0/NEWS
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/pam_exec.8.html, title: "pam_exec(8), libpam-runtime 1.7.0 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_exec/pam_exec.8.xml, title: "pam_exec(8), Linux-PAM 1.5.3 (the same options)", read: 2026-12-26}
+      - {url: https://github.com/linux-pam/linux-pam/blob/v1.7.0/NEWS, title: "Linux-PAM NEWS, 1.5.3 to 1.7.0", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/pam-auth-update.8.html, title: "pam-auth-update(8), libpam-runtime 1.7.0 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "man:authselect(8)", title: "authselect(8), authselect 1.5.3-1.el10 (Rocky Linux 10.3)", read: 2026-12-26}
+      - {url: https://github.com/cronie-crond/cronie/blob/cronie-1.7.0/src/security.c, title: "cronie 1.7.0 and 1.5.7, src/security.c (cron_set_job_security_context)", read: 2026-12-26}
+    requirements:
+      - id: exec-as-root
+        text: 'pam_exec(8): "Per default pam_exec.so will execute the external command with the real user ID of the calling process. Specifying [seteuid] means the command is run with the effective user ID." su and sudo open a session with the caller''s real user ID, so without it a su to a last-resort account ran the report as the person who typed it, who may not write the metric.'
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/pam_exec.8.html
+        code: [roles/break_glass/templates/pam-profile.j2#seteuid]
+        verdict: conforms
+      - id: exec-environment
+        text: '"Commands called by pam_exec need to be aware of that the user can have control over the environment": the report sets its own PATH and reads the PAM_ items alone; the gate acts on PAM_SERVICE and PAM_USER, which PAM sets.'
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/pam_exec.8.html
+        code: ["roles/break_glass/templates/break-glass-session.j2#PATH={{ deepops_system_path }}", "roles/ssh_rate/templates/ssh-rate-gate.j2#PAM_SERVICE"]
+        verdict: conforms
+      - id: exec-type
+        text: 'type: "Only run the command if the module type matches the given type"; a session line is called at its open and its close, so both hooks name open_session. stdout: "the stdout output of the executed command is redirected to the calling application", which shows a password login why it was refused.'
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/pam_exec.8.html
+        code: [roles/break_glass/templates/pam-profile.j2, roles/ssh_rate/templates/pam-profile.j2]
+        verdict: conforms
+      - id: debian-profiles
+        text: 'pam-auth-update(8): the common-* files are written from "Profiles shipped in the /usr/share/pam-configs/ directory"; --enable is "used to enable profiles that are not on by default", and --force "is intended for use by administrators only". It writes when it is run, so a profile changed since is written again by the role.'
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/pam-auth-update.8.html
+        code: ["roles/pam_profile/tasks/pam-auth-update.yml#Turn the PAM profile on or off as wanted {{ pam_profile_name }}", plugins/filter/pam.py#pam_profile_held]
+        verdict: conforms
+      - id: authselect-custom
+        text: 'authselect(8): "If the provided profile set is not sufficient, the administrator may create a custom profile by putting it in a special profile directory (/etc/authselect/custom)"; check tells whether the configuration is authselect''s own.'
+        source: "man:authselect(8)"
+        code: [roles/pam_profile/tasks/authselect.yml#Select custom/deepops with its features, "roles/pam_profile/tasks/authselect.yml#Check authselect's files are its own"]
+        verdict: conforms
+      - id: heartbeat-session
+        text: 'cronie asks PAM only for some jobs ("PAM is called only for non-root users or non-system crontab"), so no root job of /etc/crontab or /etc/cron.d opens a session on the RHEL family, where Debian''s cron opens one for each: the hook''s hourly heartbeat there is a job of the role''s own that goes through su, whose stack includes system-auth.'
+        source: https://github.com/cronie-crond/cronie/blob/cronie-1.7.0/src/security.c
+        code: [roles/break_glass/vars/main.yml#_break_glass_heartbeat_file, "roles/break_glass/tasks/main.yml#Open root's hourly session where cron opens none"]
+        verdict: conforms
+    assumptions:
+      - id: checked-by-module
+        kind: other
+        text: pam-auth-update exits 0 also when it leaves the files alone (locally modified files without --force), so whether a profile is in its stack is read from the file, by the module or command its line names.
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/pam-auth-update.8.html
+        code: [roles/pam_profile/defaults/main.yml#pam_profile_module, "roles/pam_profile/tasks/pam-auth-update.yml#Require the PAM profile in the wanted state {{ pam_profile_name }}"]
+      - id: exec-no-timeout
+        kind: other
+        text: pam_exec waits for its command without a limit (1.5.3 and 1.7.0, pam_exec.c waitpid), so the gate bounds the decision itself and stands on local disk with it.
+        source: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_exec/pam_exec.8.xml
+        code: [roles/ssh_rate/templates/ssh-rate-gate.j2#timeout -k 1 2, roles/ssh_rate/tasks/present.yml#Check they are all on local disk]
+      - id: sudo-rs-session
+        kind: other
+        text: sudo-rs opens a PAM session as the original sudo does, with PAM_USER the target and PAM_RUSER the person, so a sudo to a last-resort account is reported and traced on Ubuntu 26.04 too.
+        source: "observed: roles/break_glass in containers of the four platforms, then su and sudo to the account by another (2026-12-26)"
+        code: [roles/break_glass/templates/break-glass-session.j2]
+    commands: []
+    own_settings:
+      pam_profile_enabled: "the caller's: the profile on or off (pam-auth-update --enable, --disable)"
+      break_glass_report_sessions: deepops' switch whether a last-resort account's sessions are reported, no PAM capability

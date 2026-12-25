@@ -1,28 +1,34 @@
 #!/bin/sh
 # {{ ansible_managed }}
-# PAM runs this when a session opens (pam_exec, type=open_session). For a last-resort
-# account ({{ break_glass_users | join(', ') }}) it writes the session's time, service,
-# terminal and how it was let in to node_exporter's textfile directory. It always exits
-# 0: a write that fails never blocks the login.
+# PAM runs this when a session opens (pam_exec, type=open_session), as root also where a
+# person's own su or sudo opens it (seteuid): pam_exec otherwise runs a command as the
+# caller, who may not write here, and a su to the account went unreported.
+# For a last-resort account ({{ break_glass_users | join(', ') }}) it writes the session's
+# time, service, terminal and how it was let in to node_exporter's textfile directory. It
+# always exits 0: a write that fails never blocks the login.
 # A session is traced (a record, no alert) when the person behind it is on record: opened
 # by someone's own sudo, whose log names them, or by host-based login, which only a
 # session of the same account on another cluster host can open, itself reported there.
 # BreakGlassLogin alerts on any other: a shared password, a key, a console. Each kind has
 # its own file: a traced session never hides one that is not.
-# root's cron sessions, which open on every host each hour (/etc/crontab), run it through
-# the same PAM line: each writes when it did, so a hook that no longer runs or cannot
-# write is told from no login (BreakGlassHookStale).
+# root's own session, which cron opens on every host each hour (Debian's for /etc/crontab,
+# the RHEL family's by a su of this role's in /etc/cron.d), runs it through the same PAM
+# line: each writes when it did, so a hook that no longer runs or cannot write is told
+# from no login (BreakGlassHookStale).
+PATH={{ deepops_system_path }}
 dir={{ node_exporter_prom_dir | quote }}
-if [ "${PAM_SERVICE:-} ${PAM_USER:-}" = "cron root" ]; then
+case "${PAM_SERVICE:-} ${PAM_USER:-}" in
+"cron root" | "su root")
     file="$dir/break-glass-hook.prom"
     {
-        echo '# HELP break_glass_hook_last_success_timestamp_seconds When PAM last ran the last-resort login hook (a cron session of root).'
+        echo '# HELP break_glass_hook_last_success_timestamp_seconds When PAM last ran the last-resort login hook (a session of root by cron).'
         echo '# TYPE break_glass_hook_last_success_timestamp_seconds gauge'
         echo "break_glass_hook_last_success_timestamp_seconds $(date +%s)"
     } > "$file.$$" 2>/dev/null && mv -f "$file.$$" "$file" 2>/dev/null
     rm -f "$file.$$" 2>/dev/null
     exit 0
-fi
+    ;;
+esac
 case " {{ break_glass_users | join(' ') }} " in
 *" ${PAM_USER:-} "*) ;;
 *) exit 0 ;;

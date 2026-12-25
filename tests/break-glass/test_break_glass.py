@@ -32,7 +32,7 @@ class Session(unittest.TestCase):
         self.prom = self.tmp / "prom"
         self.prom.mkdir()
         self.cmd = self.tmp / "break-glass-session"
-        self.cmd.write_text(render("break-glass-session.j2", break_glass_users=["user", "spare"],
+        self.cmd.write_text(render("break-glass-session.j2", break_glass_users=["user", "spare"], deepops_system_path=os.environ["PATH"],
                                    node_exporter_prom_dir=str(self.prom), sshd_door_keys_dir=str(self.tmp)))  # fmt: skip
         (self.tmp / "user").write_text("ssh-rsa AAAAone kim@laptop\nssh-rsa AAAAtwo lee@desk 2026\n")
         self.cmd.chmod(0o755)
@@ -90,10 +90,12 @@ class Session(unittest.TestCase):
     def test_roots_cron_session_says_the_hook_runs(self):
         """No login and a hook that no longer runs looked the same: root's hourly cron
         session, through the same PAM line, writes the heartbeat and no session."""
-        self.assertEqual(self.run_as("root", PAM_SERVICE="cron").returncode, 0)
-        self.assertEqual([p.name for p in self.prom.iterdir()], ["break-glass-hook.prom"])
-        text = (self.prom / "break-glass-hook.prom").read_text()
-        self.assertRegex(text, r"(?m)^break_glass_hook_last_success_timestamp_seconds \d+$")
+        for service in ("cron", "su"):  # Debian's cron, and the RHEL family's job by su
+            (self.prom / "break-glass-hook.prom").unlink(missing_ok=True)
+            self.assertEqual(self.run_as("root", PAM_SERVICE=service).returncode, 0)
+            self.assertEqual([p.name for p in self.prom.iterdir()], ["break-glass-hook.prom"], service)
+            text = (self.prom / "break-glass-hook.prom").read_text()
+            self.assertRegex(text, r"(?m)^break_glass_hook_last_success_timestamp_seconds \d+$")
         for user, service in (("root", "sshd"), ("alice", "cron")):
             (self.prom / "break-glass-hook.prom").unlink(missing_ok=True)
             self.run_as(user, PAM_SERVICE=service)
@@ -117,6 +119,9 @@ class Role(unittest.TestCase):
         [line] = [li for li in profile.splitlines() if "pam_exec" in li]
         self.assertTrue(line.strip().startswith("optional"), line)
         self.assertIn("type=open_session", line)
+        self.assertIn(
+            " seteuid ", line, "su and sudo open a session as the caller, who may not write the metric"
+        )
         self.assertIn("|| exit 0", line)
 
     def test_the_accounts_come_from_the_roster_role(self):

@@ -3,4 +3,4 @@ Default: no
 Priority: 0
 Session-Type: Additional
 Session:
-	optional	pam_exec.so quiet type=open_session /bin/sh -c [test -x {{ _break_glass_command }} || exit 0; exec {{ _break_glass_command }}]
+	optional	pam_exec.so quiet seteuid type=open_session /bin/sh -c [test -x {{ _break_glass_command }} || exit 0; exec {{ _break_glass_command }}]

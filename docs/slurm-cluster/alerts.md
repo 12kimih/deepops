@@ -56,11 +56,11 @@ Evidence: Last-resort sessions in the last day.
 
 A last-resort login on {host} would not be reported (severity `warning`, after `3h`)
 
-PAM has not run the login hook, or it could not write, for three hours: `grep break-glass /etc/pam.d/common-session*` and `systemctl status cron` on the host; playbooks/generic/break-glass.yml puts the hook back.
+PAM has not run the login hook, or it could not write, for three hours: `grep -r break-glass /etc/pam.d` and `systemctl status cron` (crond on Rocky Linux) on the host; playbooks/generic/break-glass.yml puts the hook back.
 
 Evidence: Last ran, Units, Host up for.
 
-Why: The hook's own heartbeat: no session of a last-resort account and a hook that no longer runs look the same without it. root's hourly cron session runs the hook on every host (roles/break_glass); three hours are three of them missed. The second half is a host that should report (deepops_break_glass_expected_info, from the config) and has no heartbeat since it booted.
+Why: The hook's own heartbeat: no session of a last-resort account and a hook that no longer runs look the same without it. root's hourly session by cron runs the hook on every host (roles/break_glass); three hours are three of them missed. The second half is a host that should report (deepops_break_glass_expected_info, from the config) and has no heartbeat since it booted.
 
 ## cluster-bot.yml
 

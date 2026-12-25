@@ -39,7 +39,8 @@ PLAY = """
         pam_profile_module: pam_systemd.so
         pam_profile_stack: session
         _pam_profile_writer: pam-auth-update
-        _pam_profile_file: {file}
+        _pam_profile_file: {dir}/common-session
+        deepops_pam_configs_dir: {dir}/configs
 """
 
 FAKE_SHOW = """#!/bin/sh
@@ -62,6 +63,28 @@ class Recorded(unittest.TestCase):
         self.assertEqual(pam.pam_profiles_recorded(SHOWN), ["unix", "sss", "systemd", "capability"])
         self.assertEqual(pam.pam_profiles_recorded("  libpam-runtime/override: false\n"), [])
         self.assertEqual(pam.pam_profiles_recorded(""), [])
+
+
+class Held(unittest.TestCase):
+    PROFILE = ("Name: x\nAccount-Type: Additional\nAccount:\n\t[success=ok default=bad]\tpam_exec.so quiet /g account\n"
+               "Session-Type: Additional\nSession:\n\toptional\tpam_exec.so quiet /g session\n")  # fmt: skip
+    ACCOUNT = "account\t[success=1 new_authtok_reqd=done default=ignore]\tpam_unix.so \naccount\t[success=ok default=bad]\tpam_exec.so quiet /g account\n"
+    SESSION = "# a comment\nsession\toptional\t\t\tpam_exec.so quiet /g session \n"
+
+    def test_every_line_in_its_stack(self):
+        held = {"account": self.ACCOUNT, "session": self.SESSION}
+        self.assertTrue(pam.pam_profile_held(self.PROFILE, held))
+        self.assertFalse(
+            pam.pam_profile_held(self.PROFILE, {**held, "session": self.SESSION.replace("quiet ", "")})
+        )
+        self.assertFalse(pam.pam_profile_held(self.PROFILE, {"account": self.ACCOUNT}))
+
+    def test_the_distributions_own_stacks_are_not_judged(self):
+        primary = (
+            "Name: Unix\nAuth-Type: Primary\nAuth:\n\t[success=end default=ignore]\tpam_unix.so nullok\n"
+        )
+        self.assertTrue(pam.pam_profile_held(primary, {}))
+        self.assertTrue(pam.pam_profile_held("", {}))
 
 
 # authselect's sssd profile, its stacks' lines as it ships them (1.2.6), shortened.
@@ -164,17 +187,20 @@ class BaseSwitch(unittest.TestCase):
 
 
 class Role(unittest.TestCase):
-    def run_role(self, record, file_line, enabled):
+    def run_role(self, record, file_line, enabled, profile=None):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
         (d / "record").write_text(record)
         (d / "common-session").write_text(file_line + "\n")
+        (d / "configs").mkdir()
+        if profile:
+            (d / "configs/systemd").write_text(profile)
         bin_dir = d / "bin"
         bin_dir.mkdir()
         for name, body in (("debconf-show", FAKE_SHOW), ("pam-auth-update", FAKE_UPDATE)):
             (bin_dir / name).write_text(body)
             (bin_dir / name).chmod(0o755)
-        (d / "play.yml").write_text(PLAY.format(enabled=str(enabled).lower(), file=d / "common-session"))
+        (d / "play.yml").write_text(PLAY.format(enabled=str(enabled).lower(), dir=d))
         env = unrecorded.env(
             PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_DIR=str(d), ANSIBLE_CONFIG=str(ROOT / "ansible.cfg"),
             ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false",
@@ -208,6 +234,18 @@ class Role(unittest.TestCase):
             "  libpam-runtime/profiles: unix, systemd\n", "session optional pam_systemd.so", True
         )
         self.assertEqual(calls, [])
+
+    def test_a_profile_changed_since_it_was_written_is_written_again(self):
+        """2026-12-26: an option added to a profile would never have reached a host that
+        had the profile on: the module was there and the record said on."""
+        profile = "Name: x\nDefault: yes\nSession-Type: Additional\nSession:\n\toptional\tpam_systemd.so{}\n"
+        on = "  libpam-runtime/profiles: unix, systemd\n"
+        for option, expected in (("", []), (" debug", ["--force --enable systemd"])):
+            with self.subTest(option=option):
+                calls, _ = self.run_role(
+                    on, "session\toptional\tpam_systemd.so ", True, profile.format(option)
+                )
+                self.assertEqual(calls, expected)
 
 
 if __name__ == "__main__":
