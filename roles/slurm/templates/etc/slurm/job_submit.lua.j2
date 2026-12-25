@@ -107,7 +107,8 @@
 --                          with --ntasks-per-gpu none at all. Set by the role
 --                          (_slurm_gpu_defaults), not here.
 --   DEF_MEM_PER_GPU        each partition's default memory per GPU in MiB: its DefMemPerGPU,
---                          or DefCpuPerGPU times DefMemPerCPU; 0 unknown. Set by the role
+--                          or DefMemPerCPU for each CPU of its DefCpuPerGPU cores
+--                          (CORE_CPUS each); 0 unknown. Set by the role
 --                          (_slurm_gpu_defaults), not here.
 --   PARTITION_CORES        each partition's cores (slurm.conf): cpu_job_cpus, the most
 --                          CPUs a CPU-only job gets on one of its nodes, its cores but
@@ -771,6 +772,19 @@ local function pin_gpu_shape(job_desc, req, partition)
     rewrite_gpu_field(job_desc, "tres_per_node", gpu_token(req.gtype, total // nodes))
 end
 
+-- GPUs asked for per node are that many on each, so a node range (-N 1-2), or none given,
+-- leaves the job's GPUs open while its tasks are sized for the least nodes: Slurm takes
+-- the most nodes it may (node_scheduler.c), and each GPU would hold half its share there.
+-- So such a job runs on the least nodes it named, one without -N, as check_tasks counts.
+local function pin_nodes(job_desc, req)
+    if not req.per.tres_per_node and not req.per.tres_per_socket then return end
+    local nodes = gpu_nodes(job_desc)
+    if is_set(job_desc.max_nodes, slurm.NO_VAL) and job_desc.max_nodes > nodes then
+        note("-N %d-%d: a GPU job runs on a fixed number of nodes, here %d.", nodes, job_desc.max_nodes, nodes)
+    end
+    job_desc.max_nodes = nodes
+end
+
 -- The first partition of a comma-separated list that holds GPUs, or nil.
 local function gpu_partition_in(partition)
     if not is_nonempty(partition) then return nil end
@@ -832,8 +846,27 @@ local function check_tasks(job_desc, req)
                                 "Request more GPUs with --gpus-per-socket.")
         end
     end
-    -- --gpus-per-task fixes the GPU count at tasks x N, so tasks cannot outnumber it.
+    -- Every node of a job holds the same GPUs, and each task brings its GPUs' CPUs and
+    -- memory: a node with more tasks than another would need more than its GPUs bring
+    -- (3 tasks on 2 nodes), and Slurm would place such a job unevenly or never.
+    local tasks = is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks or nil
+    local on_node = is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) and job_desc.ntasks_per_node or nil
+    if nodes > 1 and tasks ~= nil and
+       (tasks % nodes ~= 0 or (on_node ~= nil and on_node * nodes ~= tasks)) then
+        slurm.log_user("%d tasks over %d nodes: every node of a GPU job runs the same number of " ..
+                       "tasks; give --ntasks-per-node alone.", tasks, nodes)
+        return slurm.ERROR
+    end
+    -- --gpus-per-task fixes the GPU count at tasks x N, so tasks cannot outnumber it; a
+    -- count per node or in total beside it has to be the same GPUs.
     if req.per.tres_per_task ~= nil then
+        tasks = tasks or (on_node ~= nil and on_node * nodes or nil)
+        if tasks ~= nil and total ~= nil and tasks * req.per.tres_per_task ~= total then
+            slurm.log_user("--gpus-per-task=%d for %d tasks is %d GPUs, but the job asks for %d; " ..
+                           "leave --gpus-per-task out, or make them the same.",
+                           req.per.tres_per_task, tasks, tasks * req.per.tres_per_task, total)
+            return slurm.ERROR
+        end
         return slurm.SUCCESS
     end
     local per_node_cap = per_node or total
@@ -1563,6 +1596,7 @@ local function job_submit(job_desc, part_list, submit_uid)
         if rc ~= slurm.SUCCESS then return rc end
         drop_cpu_sizing(job_desc, false)
         size_gpu_tasks(job_desc, req, target)
+        pin_nodes(job_desc, req)
     else
         if not admin then
             local rc = check_cpus_per_gpu(job_desc, req)

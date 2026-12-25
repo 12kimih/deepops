@@ -362,7 +362,7 @@ class Cluster(unittest.TestCase):
             {"PartitionName": "unknown", "Nodes": "z9", "DefCpuPerGPU": 4},
             {"PartitionName": "cpu", "Nodes": "a1"},
         ]
-        got = sc.slurm_partition_gpu_defaults(records, partitions, shared, {})
+        got = sc.slurm_partition_gpu_defaults(records, partitions, shared, {}, core_cpus=1)
         a, b = ((512000 - 32768) // cpus // 32 * 32 for cpus in (96 - 4, 144 - 4))
         self.assertEqual(got["a"], {"cpus": 10, "memory": 10 * a})
         self.assertEqual(got["b"], {"cpus": 16, "memory": 16 * b})
@@ -370,8 +370,16 @@ class Cluster(unittest.TestCase):
         self.assertEqual(got["node"], {"cpus": 16, "memory": 0}, "per node: unknown per GPU")
         self.assertEqual(got["unknown"], {"cpus": 4, "memory": 0}, "no record of its node")
         self.assertNotIn("cpu", got, "no DefCpuPerGPU")
+        # DefCpuPerGPU in cores of two CPUs each: memory for every CPU, DefMemPerGPU as it is.
+        whole = sc.slurm_partition_gpu_defaults(records, partitions, shared, {}, core_cpus=2)
+        self.assertEqual(whole["a"], {"cpus": 10, "memory": 20 * a})
+        self.assertEqual(whole["own"], got["own"])
         cluster = sc.slurm_partition_gpu_defaults(
-            records, [{"PartitionName": "c", "Nodes": "a1"}], [], {"DefCPUPerGPU": 8, "DefMemPerGPU": 4096}
+            records,
+            [{"PartitionName": "c", "Nodes": "a1"}],
+            [],
+            {"DefCPUPerGPU": 8, "DefMemPerGPU": 4096},
+            core_cpus=2,
         )
         self.assertEqual(cluster, {"c": {"cpus": 8, "memory": 4096}}, "slurm.conf's own, for every partition")
 

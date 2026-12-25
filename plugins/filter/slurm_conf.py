@@ -469,14 +469,17 @@ def slurm_partition_cores(records, partitions, partition_defaults=None):
     return out
 
 
-def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None):
+def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None, *, core_cpus):
     """{partition: {cpus, memory}} of each partition with a default count of CPUs per GPU:
     cpus, its DefCpuPerGPU (its own over the shared LAYERS, else CLUSTER's, slurm.conf's
     own settings); memory, what Slurm gives each of a job's GPUs there by default, in MiB:
-    its DefMemPerGPU, else cpus times its DefMemPerCPU (auto worked out from RECORDS,
-    slurm_node_records, as slurm_partition_settings does), else CLUSTER's DefMemPerGPU or
-    DefMemPerCPU the same way; 0 where it cannot be known (a node without a record, a
-    DefMemPerNode). The submit policy sizes a GPU job that names its tasks by these
+    its DefMemPerGPU, else its DefMemPerCPU (auto worked out from RECORDS,
+    slurm_node_records, as slurm_partition_settings does) for each CPU the GPU brings, else
+    CLUSTER's DefMemPerGPU or DefMemPerCPU the same way; 0 where it cannot be known (a node
+    without a record, a DefMemPerNode). CORE_CPUS (_slurm_core_cpus): the CPUs of each of
+    those DefCpuPerGPU, which Slurm counts in cores where every task takes whole ones, while
+    DefMemPerCPU is per CPU. Without it a GPU of 12 cores of two threads got half its memory
+    (2026-12), so a caller has to say it. The submit policy sizes a GPU job that names its tasks by these
     (job_submit.lua DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU)."""
     cluster = cluster or {}
     names = [str(r["NodeName"]) for r in records]
@@ -497,7 +500,7 @@ def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None):
         if per_gpu not in (None, ""):
             memory = int(per_gpu)
         elif per_cpu not in (None, ""):
-            memory = cpus * int(per_cpu)
+            memory = cpus * int(core_cpus) * int(per_cpu)
         else:
             memory = 0
         out[str(own["PartitionName"])] = {"cpus": cpus, "memory": memory}

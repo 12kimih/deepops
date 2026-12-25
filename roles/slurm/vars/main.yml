@@ -192,7 +192,8 @@ _slurm_gpu_defaults: >-
                                    slurm_nodes_local | default({}), complete=false,
                                    reserve=_slurm_node_reserve)
      | slurm_partition_gpu_defaults(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
-                                    [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')) }}
+                                    [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf'),
+                                    core_cpus=_slurm_core_cpus | int) }}
 # slurm.conf's settings, the later over the earlier: deepops', the site's and, while an
 # upgrade changes a host, the timeouts it runs under (upgrades.html): of any cluster in
 # the run, whose controllers all stop together (playbooks/slurm-cluster/slurm-upgrade.yml).
