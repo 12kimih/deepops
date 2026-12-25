@@ -1,0 +1,3422 @@
+{
+ "jobs": [
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358897,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358997,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job1",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798247379,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Resources",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797766148,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 300,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358898,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358900,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job2",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797660349,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 55,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 6,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 6,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358899,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job3",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797660349,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=6,mem=25920M,node=1,billing=6",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358898,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358898,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 96
+       },
+       "name": "node23"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "COMPLETED"
+   ],
+   "licenses": "",
+   "name": "job4",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node23",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10010,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1797704708,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797660349,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 55,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358975,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358979,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job5",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798255791,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "JobArrayTaskLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797768008,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 300,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358975,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358975,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job6",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798267393,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Priority",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797815609,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 300,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [
+    "gpu:a30:4(IDX:0-3)"
+   ],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359168,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 96
+       },
+       "name": "node28"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "RUNNING"
+   ],
+   "licenses": "",
+   "name": "job7",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node28",
+   "partition": "a30",
+   "priority": {
+    "infinite": false,
+    "number": 10064,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798230603,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798205327,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a30=4",
+   "tres_per_node": "gres/gpu:a30:4",
+   "tres_req_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a30=4",
+   "user_name": "user314"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359433,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "0-1%1",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359433,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job8",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798266600,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Priority",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797782299,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 405,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359458,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "high:1",
+   "name": "job9",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x8",
+   "priority": {
+    "infinite": false,
+    "number": 20002,
+    "set": true
+   },
+   "qos": "high",
+   "start_time": {
+    "infinite": false,
+    "number": 1798408800,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Priority",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797814192,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:8",
+   "tres_req_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
+   "user_name": "user124"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359854,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "high:1",
+   "name": "job10",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x8",
+   "priority": {
+    "infinite": false,
+    "number": 20014,
+    "set": true
+   },
+   "qos": "high",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797857127,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:8",
+   "tres_req_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
+   "user_name": "user210"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [
+    "gpu:a10:8(IDX:0-7)"
+   ],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 360745,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 192
+       },
+       "name": "node22"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "RUNNING"
+   ],
+   "licenses": "high:1",
+   "name": "job11",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node22",
+   "partition": "a10x8",
+   "priority": {
+    "infinite": false,
+    "number": 20026,
+    "set": true
+   },
+   "qos": "high",
+   "start_time": {
+    "infinite": false,
+    "number": 1798159616,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798149558,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
+   "tres_per_node": "gres/gpu:a10:8",
+   "tres_req_str": "cpu=192,mem=1740G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
+   "user_name": "user273"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 360965,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "high:1",
+   "name": "job12",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "qos": "high",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "JobHeldUser",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798044532,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 720,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4,license/high=1",
+   "user_name": "user95"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 192,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 361077,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "high:1",
+   "name": "job13",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x8",
+   "priority": {
+    "infinite": false,
+    "number": 20030,
+    "set": true
+   },
+   "qos": "high",
+   "start_time": {
+    "infinite": false,
+    "number": 1798246016,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Resources",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798235055,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:8",
+   "tres_req_str": "cpu=192,mem=870G,node=1,billing=192,gres/gpu=8,gres/gpu:a10=8,license/high=1",
+   "user_name": "user304"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 361313,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 2
+       },
+       "name": "node01"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "RUNNING"
+   ],
+   "licenses": "",
+   "name": "job14",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node01",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 20498,
+    "set": true
+   },
+   "qos": "medium",
+   "start_time": {
+    "infinite": false,
+    "number": 1798107537,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798107536,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 10080,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=2,mem=8640M,node=1,billing=2",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=2,mem=8640M,node=1,billing=2",
+   "user_name": "user59"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 361608,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 2
+       },
+       "name": "node02"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "RUNNING"
+   ],
+   "licenses": "",
+   "name": "job15",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node02",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 1798164556,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798164556,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=2,mem=8640M,node=1,billing=2",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=2,mem=8640M,node=1,billing=2",
+   "user_name": "user274"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 361636,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 56,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 104,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 104,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362079,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 104
+       },
+       "name": "node09"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "RUNNING"
+   ],
+   "licenses": "",
+   "name": "job16",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node09",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 10498,
+    "set": true
+   },
+   "qos": "qos347",
+   "start_time": {
+    "infinite": false,
+    "number": 1798223692,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798172663,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 2880,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=104,mem=449280M,node=1,billing=104",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=104,mem=449280M,node=1,billing=104",
+   "user_name": "user80"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 360987,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "8-26%1",
+   "cpus": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 24,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 360987,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "high:1",
+   "name": "job17",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 20035,
+    "set": true
+   },
+   "qos": "high",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "JobArrayTaskLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798076052,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 480,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4,license/high=1",
+   "user_name": "user63"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 8,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 8,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362266,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 8
+       },
+       "name": "node01"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "COMPLETED"
+   ],
+   "licenses": "",
+   "name": "job18",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node01",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30508,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 1798234060,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798234060,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 40,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=8,mem=34560M,node=1,billing=8",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=8,mem=34560M,node=1,billing=8",
+   "user_name": "user114"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362292,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 16
+       },
+       "name": "node03"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "COMPLETED"
+   ],
+   "licenses": "",
+   "name": "job19",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node03",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 20508,
+    "set": true
+   },
+   "qos": "medium",
+   "start_time": {
+    "infinite": false,
+    "number": 1798234485,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798234485,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 60,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=67.50G,node=1,billing=16",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=16,mem=67.50G,node=1,billing=16",
+   "user_name": "user114"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 48,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 48,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362340,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job20",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30507,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "QOSMaxCpuPerUserLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798235104,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 30,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=48,mem=202.50G,node=1,billing=48",
+   "user_name": "user114"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 24,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 24,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362345,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 24
+       },
+       "name": "node03"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "FAILED"
+   ],
+   "licenses": "",
+   "name": "job21",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node03",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30508,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 1798235170,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "NonZeroExitCode",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798235170,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 90,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=24,mem=103680M,node=1,billing=24",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=24,mem=103680M,node=1,billing=24",
+   "user_name": "user114"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 100,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 100,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362360,
+   "job_resources": null,
+   "job_state": [
+    "CANCELLED"
+   ],
+   "licenses": "",
+   "name": "job22",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30507,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 1798235636,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "QOSMaxCpuPerUserLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798235413,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 20,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=100,mem=432000M,node=1,billing=100",
+   "user_name": "user114"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 362361,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "3%2",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 362361,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job23",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30507,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "JobArrayTaskLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1798235426,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 60,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user114"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358976,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358980,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job24",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797681456,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 55,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358977,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job25",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797681456,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358976,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358976,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job26",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797681456,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 55,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 358897,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 358897,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 96
+       },
+       "name": "node23"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "COMPLETED"
+   ],
+   "licenses": "",
+   "name": "job27",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node23",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10011,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1797687320,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797660349,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 300,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359017,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359196,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job28",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798257251,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "JobArrayTaskLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797772928,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 480,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359018,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job29",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797686139,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359105,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359105,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job30",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798267839,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Priority",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797817838,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 100,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359106,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job31",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797728111,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359107,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job32",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797728111,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359109,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359565,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job33",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "JobArrayTaskLimit",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797828279,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 315,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359110,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359112,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job34",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797728314,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 135,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359111,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job35",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797728314,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359110,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359110,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job36",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797728314,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 135,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359017,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359017,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job37",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10027,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798273800,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Priority",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797820628,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 480,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "cpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "cpus_per_tres": "",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359434,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job38",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "cpu",
+   "priority": {
+    "infinite": false,
+    "number": 30514,
+    "set": true
+   },
+   "qos": "qos348",
+   "start_time": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Dependency",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797782299,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=17280M,node=1,billing=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 359109,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [
+    "gpu:a10:4(IDX:4-7)"
+   ],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359109,
+   "job_resources": {
+    "nodes": {
+     "allocation": [
+      {
+       "cpus": {
+        "count": 96
+       },
+       "name": "node24"
+      }
+     ]
+    }
+   },
+   "job_state": [
+    "RUNNING"
+   ],
+   "licenses": "",
+   "name": "job39",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node24",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10029,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798228479,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797728314,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 315,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=96,mem=870G,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user132"
+  },
+  {
+   "account": "gpu",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "gpu:12",
+   "gres_detail": [],
+   "het_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "het_job_offset": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "job_id": 359728,
+   "job_resources": null,
+   "job_state": [
+    "PENDING"
+   ],
+   "licenses": "",
+   "name": "job40",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "",
+   "partition": "a10x4",
+   "priority": {
+    "infinite": false,
+    "number": 10013,
+    "set": true
+   },
+   "qos": "low",
+   "start_time": {
+    "infinite": false,
+    "number": 1798275600,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "Priority",
+   "submit_time": {
+    "infinite": false,
+    "number": 1797839169,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 60,
+    "set": true
+   },
+   "tres_alloc_str": "",
+   "tres_per_node": "gres/gpu:a10:4",
+   "tres_req_str": "cpu=1,mem=9280M,node=1,billing=96,gres/gpu=4,gres/gpu:a10=4",
+   "user_name": "user220"
+  }
+ ],
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ }
+}

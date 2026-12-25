@@ -1,0 +1,54 @@
+//! Written by `tools/shared_tables.py` from the Python package's render and live. Never edited by hand.
+
+use crate::palette::Role;
+
+/// The place of the default among [`FLAVOURS`].
+pub const DEFAULT_FLAVOUR: usize = 0;
+
+/// The flavours, <https://catppuccin.com/palette>.
+pub const FLAVOURS: &[&str] = &["mocha", "macchiato", "frappe", "latte"];
+
+/// The colour of each role in each of the flavours.
+pub const COLOURS: &[(Role, [u32; 4])] = &[
+    (Role::Text, [0xcdd6f4, 0xcad3f5, 0xc6d0f5, 0x4c4f69]),
+    (Role::Sub, [0xa6adc8, 0xa5adcb, 0xa5adce, 0x6c6f85]),
+    (Role::Head, [0xbac2de, 0xb8c0e0, 0xb5bfe2, 0x5c5f77]),
+    (Role::Muted, [0x7f849c, 0x8087a2, 0x838ba7, 0x8c8fa1]),
+    (Role::Faint, [0x6c7086, 0x6e738d, 0x737994, 0x9ca0b0]),
+    (Role::Rule, [0x45475a, 0x494d64, 0x51576d, 0xbcc0cc]),
+    (Role::Acc, [0xcba6f7, 0xc6a0f6, 0xca9ee6, 0x8839ef]),
+    (Role::Part, [0x89b4fa, 0x8aadf4, 0x8caaee, 0x1e66f5]),
+    (Role::Node, [0xbac2de, 0xb8c0e0, 0xb5bfe2, 0x5c5f77]),
+    (Role::Own, [0xb4befe, 0xb7bdf8, 0xbabbf1, 0x7287fd]),
+    (Role::Ok, [0xa6e3a1, 0xa6da95, 0xa6d189, 0x40a02b]),
+    (Role::Warn, [0xf9e2af, 0xeed49f, 0xe5c890, 0xdf8e1d]),
+    (Role::Hot, [0xfab387, 0xf5a97f, 0xef9f76, 0xfe640b]),
+    (Role::Crit, [0xf38ba8, 0xed8796, 0xe78284, 0xd20f39]),
+    (Role::Info, [0x89dceb, 0x91d7e3, 0x99d1db, 0x04a5e5]),
+    (Role::Done, [0x94e2d5, 0x8bd5ca, 0x81c8be, 0x179299]),
+];
+
+/// What a key does in the live view, by the bytes a terminal sends for it.
+pub const KEYS: &[(&[u8], &str)] = &[
+    (&[0x1b, 0x5b, 0x41], "up"),
+    (&[0x1b, 0x4f, 0x41], "up"),
+    (&[0x6b], "up"),
+    (&[0x1b, 0x5b, 0x42], "down"),
+    (&[0x1b, 0x4f, 0x42], "down"),
+    (&[0x6a], "down"),
+    (&[0x0d], "down"),
+    (&[0x1b, 0x5b, 0x35, 0x7e], "page up"),
+    (&[0x62], "page up"),
+    (&[0x1b, 0x5b, 0x36, 0x7e], "page down"),
+    (&[0x20], "page down"),
+    (&[0x66], "page down"),
+    (&[0x1b, 0x5b, 0x48], "top"),
+    (&[0x1b, 0x4f, 0x48], "top"),
+    (&[0x1b, 0x5b, 0x31, 0x7e], "top"),
+    (&[0x67], "top"),
+    (&[0x1b, 0x5b, 0x46], "bottom"),
+    (&[0x1b, 0x4f, 0x46], "bottom"),
+    (&[0x1b, 0x5b, 0x34, 0x7e], "bottom"),
+    (&[0x47], "bottom"),
+    (&[0x71], "quit"),
+];

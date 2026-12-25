@@ -1,0 +1,16 @@
+[package]
+name = "ct-state"
+description = "Small JSON documents replaced at once, in files or a database"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct-sys.workspace = true
+ct-text.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

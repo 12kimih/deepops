@@ -1,0 +1,14 @@
+//! The host a program runs on: exit statuses, processes, files, accounts, time and output.
+
+pub mod accounts;
+pub mod blockdev;
+pub mod exits;
+pub mod files;
+pub mod output;
+pub mod proc;
+pub mod signals;
+#[expect(unreachable_pub, reason = "written by a tool that does not know which of them the crate shows")]
+#[allow(clippy::unreadable_literal, clippy::doc_markdown, reason = "written by a tool, from the Python")]
+#[rustfmt::skip]
+mod tables;
+pub mod time;

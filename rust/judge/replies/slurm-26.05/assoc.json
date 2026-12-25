@@ -1,0 +1,519 @@
+{
+ "associations": [
+  {
+   "account": "root",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "qos347",
+    "low",
+    "medium",
+    "qos348",
+    "qos349"
+   ],
+   "user": ""
+  },
+  {
+   "account": "acct1",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": true,
+   "parent_account": "root",
+   "partition": "",
+   "qos": [
+    "high",
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": ""
+  },
+  {
+   "account": "acct1",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "qos347",
+    "low",
+    "medium",
+    "qos348",
+    "qos349"
+   ],
+   "user": "user114"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": false,
+   "parent_account": "root",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": ""
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user59"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user63"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user80"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user95"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user114"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user124"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user132"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user210"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user220"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user273"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user274"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user304"
+  },
+  {
+   "account": "cpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "qos348"
+   },
+   "is_default": true,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "qos347",
+    "low",
+    "medium",
+    "qos348"
+   ],
+   "user": "user314"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": true,
+   "parent_account": "root",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": ""
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user59"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user63"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user80"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user95"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user114"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user124"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user132"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user210"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user220"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user273"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user274"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user304"
+  },
+  {
+   "account": "gpu",
+   "cluster": "testcluster",
+   "default": {
+    "qos": "low"
+   },
+   "is_default": false,
+   "parent_account": "",
+   "partition": "",
+   "qos": [
+    "high",
+    "low"
+   ],
+   "user": "user314"
+  }
+ ],
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ }
+}

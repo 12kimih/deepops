@@ -23,6 +23,7 @@ handling.
 | `docs/` | Topic documentation: `deepops/`, `slurm-cluster/`, `k8s-cluster/`, `container/`, `airgap/`. |
 | `skills/` | Reusable agent procedures with preconditions, commands, expected output, and failure branches. |
 | `conformance/` | Per external component: the official documents read for its pinned version, the requirements and assumptions taken from them, and the code that meets each (`docs/deepops/conformance.md`). |
+| `rust/` | deepops' own programs as they move from Python to Rust, and the judge that proves each equal (`rust/PORTING.md`). Nothing deployed uses it yet. |
 
 ## First-time setup (once per provisioning machine)
 

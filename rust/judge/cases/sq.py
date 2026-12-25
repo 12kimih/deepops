@@ -1,0 +1,570 @@
+"""sq on recorded and made-up clusters."""
+
+import atexit
+import json
+import random
+import shutil
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import scenario
+import stub
+from common import FIXTURES
+from judge import NOW, Case
+
+from cluster_tools import gpu_live
+
+REPLIES = Path(__file__).resolve().parents[1] / "replies"
+SIGTERM, SIGINT = 15, 2
+_holder = tempfile.TemporaryDirectory(prefix="judge-sq-")
+atexit.register(_holder.cleanup)
+TOP = Path(_holder.name)
+scenario.time = SimpleNamespace(time=lambda: NOW)  # its jobs start by the judge's clock
+
+# Each option by itself, and what people type together.
+ARGS = [
+    (), ("-h",), ("--help",), ("--completion", "bash"), ("--themes",), ("--json",), ("-a",), ("-a", "--json"),
+    ("-m",), ("--me", "-t", "R"), ("-u", "user4"), ("-u", "user*,nobody"), ("-u", "user?"), ("-p", "a10*"), ("-p", "debug", "-W"),
+    ("-w", "gpu[1-2,8]"), ("-w", "gpu8", "-N"), ("-w", "node[01-03,20]"), ("-w", "none"), ("-t", "all"), ("-t", "running,PD"), ("-t", "cg"), ("-j", "90011,90013"),
+    ("-j", "84151_2"), ("-j", "84151_7"), ("-A", "acct1"), ("-q", "high*"), ("-n", "toobig"),
+    ("-n", "x UserId=root(0) JobState=RUNNING Partition=evil"), ("--queue", "mine"), ("--queue=none",), ("--no-queue",),
+    ("-Q", "-T"), ("--no-users",), ("-U", "--no-teams"), ("-W",), ("-W", "-d"), ("-Wd", "--wide"), ("--no-resources",), ("-d", "-N"), ("-dN",),
+    ("--no-group",), ("--start",), ("--start", "-a", "--wide"), ("-S", "user,id"), ("--sort=-prio,id", "--no-group"),
+    ("--sort=-limit,start", "-a"), ("--sort=nodes,-cpu,gres,time,qos,partition,name,state",), ("-r", "-a"), ("-ra", "--wide"), ("--split",), ("--split", "-a", "--ascii"),
+    ("--no-cpu-nodes",), ("--view", "partitions"), ("-P",), ("--show-partitions",), ("-N",), ("--show-nodes",), ("-G",), ("-G", "-d"),
+    ("--view=gpus", "--no-queue"), ("--gres", "gpu"), ("--gres", "nothing"), ("--gres", ""), ("--ascii",), ("--ascii", "-W"), ("--wide",),
+    ("--color", "always"), ("--color", "always", "-W", "-d", "-G"), ("--color=always", "--theme", "latte", "-a"), ("--theme", "Frappé", "--color", "yes"),
+    ("--theme", "nosuch"), ("--no-color", "--color", "always"), ("--themes", "--color", "always", "--theme", "macchiato"), ("--colour", "never"),
+    ("--json", "-u", "user4", "--color", "always"), ("--json", "-w", "gpu6", "--view", "nodes"), ("--json", "-p", "debug"),
+]  # fmt: skip
+WRONG = [
+    ("--bogus",), ("-z",), ("stray",), ("--", "stray"), ("-u",), ("-u", "-m"), ("--me=1",), ("-m1",), ("-mz",), ("-i", "1"), ("-i", "x"), ("-i", "-5"),
+    ("--view", "table"), ("--queue", "Mine"), ("--sort", "colour"), ("--sort", "-prio"), ("--sort", ","), ("-o", "%i"), ("-o%i",), ("--format=%i",),
+    ("-l",), ("--noheader",), ("--no-jobs",), ("--completion", "zsh"), ("--color", "maybe"), ("-ux", "--us", "y"), ("--json", "--us"), ("-5",), ("two words",),
+    ("--no-queue=1",), ("-Q", "--totals", "--bogus"), ("--theme",), ("-S",), ("-aQz",), ("a", "-m", "b"),
+]  # fmt: skip
+
+
+def scene(name, make):
+    """The directory of a cluster's replies that MAKE(directory) writes."""
+    path = TOP / name
+    if not path.exists():
+        path.mkdir()
+        make(path)
+    return path
+
+
+def edited(base, **edits):
+    """A copy of the replies in BASE with EDITS, {file: function of its data or a text}."""
+
+    def make(path):
+        shutil.copytree(base, path, dirs_exist_ok=True)
+        for name, edit in edits.items():
+            file = path / f"{name}.json"
+            if isinstance(edit, str):
+                file.write_text(edit)
+            elif edit is None:
+                file.unlink(missing_ok=True)
+            else:
+                data = json.loads(file.read_text())
+                edit(data)
+                file.write_text(json.dumps(data))
+
+    return make
+
+
+def value(n):
+    return {"set": True, "infinite": False, "number": n}
+
+
+UNSET = {"set": False, "infinite": False, "number": 0}
+ENDLESS = {"set": False, "infinite": True, "number": 0}
+NAMES = (
+    "run",
+    "학습 작업",
+    "a\tb\x1b]0;x\x07",
+    "é e\u0301 café",
+    "x" * 60,
+    "한글이름이아주아주긴작업이름",
+    "日本語 job",
+    "🙂 job",
+    "",
+    "a,b;c",
+    "-n",
+    "=",
+)
+STATES = (["RUNNING"],) * 6 + (["PENDING"],) * 6 + (
+    ["RUNNING", "COMPLETING"], ["RUNNING", "CONFIGURING"], ["COMPLETED"], ["FAILED"], ["SUSPENDED"], ["CANCELLED"], ["TIMEOUT"], ["OUT_OF_MEMORY"],
+    ["PREEMPTED"], ["STOPPED"], ["STAGE_OUT"], ["NEWSTATE"], ["running"], [])  # fmt: skip
+NODE_STATES = (["IDLE"],) * 4 + (["MIXED"],) * 6 + (["ALLOCATED"],) * 3 + (
+    ["MIXED", "DRAIN"], ["DOWN"], ["IDLE", "NOT_RESPONDING"], ["IDLE", "MAINTENANCE"], ["IDLE", "DRAIN", "MAINTENANCE"], ["IDLE", "POWERED_DOWN"],
+    ["MIXED", "PLANNED"], ["ALLOCATED", "COMPLETING"], ["UNKNOWN"], ["FUTURE"], ["STRANGE"], [], ["IDLE", "REBOOT_REQUESTED"], ["DOWN", "REBOOT_ISSUED"])  # fmt: skip
+REASONS = ("Priority", "Resources", "QOSGrpGRES", "QOSMaxGRESPerJob", "AssocMaxJobsLimit", "ReqNodeNotAvail", "Dependency", "JobHeldUser",
+           "BadConstraints", "DependencyNeverSatisfied", "BeginTime", "None", "", "SomethingNew", "ReservationDeleted", "MaxCpuPerAccount")  # fmt: skip
+
+
+def made_up(seed):
+    """The replies of a cluster nobody has, in the shapes Slurm prints."""
+
+    def make(path):
+        r = random.Random(seed)
+        types = r.sample(
+            ["a10", "a30", "h100", "b200", "2080_ti", "rtx_8000", "odd-gpu", "T4", "l4"], r.randint(0, 4)
+        )
+        users = [f"user{i}" for i in range(1, r.randint(2, 12))] + r.choice(
+            ([], ["김철수"], ["a.very-long.login-name"])
+        )
+        groups = r.sample(
+            [
+                "a",
+                "b-short",
+                "b-long",
+                "gpu-1",
+                "gpu-2",
+                "gpu-big",
+                "gpu-big-bf",
+                "한글",
+                "x-1-2",
+                "-3",
+                "cpu",
+            ],
+            r.randint(1, 7),
+        )
+        qos = r.sample(
+            ["high_a", "high_b", "high", "medium", "low", "normal", "lab1", "urgent"], r.randint(1, 6)
+        )
+        hosts, nodes = [], []
+        for i in range(r.choice((0, 1, 3, 8, 20))):
+            host = r.choice(("gpu{}", "n{:02d}", "rack1-n{}", "node{}")).format(i + 1)
+            if host in hosts:
+                continue
+            hosts.append(host)
+            threads, cores = r.choice((1, 1, 2, 2, 4)), r.choice((8, 32, 56))
+            cpus = threads * cores
+            kind = r.choice([*types, None]) if types else None
+            gpus = r.choice((1, 4, 7, 8)) if kind else 0
+            used_gpus, used = r.randint(0, gpus), r.randint(0, cpus)
+            nodes.append({
+                "name": host, "state": r.choice(NODE_STATES), "partitions": r.sample(groups, r.randint(0, min(3, len(groups)))),
+                "cpus": cpus, "effective_cpus": r.choice((cpus, cpus - threads, 0)), "alloc_cpus": used, "real_memory": r.choice((64000, 515072, 2063000)),
+                "alloc_memory": r.randint(0, 64000), "specialized_memory": r.choice((0, 0, 8192)), "threads": threads,
+                "res_cores_per_gpu": r.choice((0, 0, 3)), "gpu_spec": r.choice(("", "", "0-3,8", "junk")),
+                "gres": f"gpu:{kind}:{gpus}(S:0-1)" if kind else r.choice(("", "shard:4")),
+                "gres_used": f"gpu:{kind}:{used_gpus}(IDX:{f'0-{used_gpus - 1}' if used_gpus else 'N/A'})" if kind else "",
+                "tres": f"cpu={cpus},mem=500G" + (f",gres/gpu={gpus},gres/gpu:{kind}={gpus}" if kind else ""),
+                "tres_used": f"cpu={used},mem=1G" + (f",gres/gpu={used_gpus},gres/gpu:{kind}={used_gpus}" if kind and used_gpus else ""),
+                "reason": "", "reason_set_by_user": "", "reason_changed_at": value(0),
+            })  # fmt: skip
+        r.shuffle(nodes)
+        jobs, now = [], NOW
+        for i in range(r.choice((0, 1, 5, 40))):
+            state = r.choice(STATES)
+            on = r.sample(nodes, min(len(nodes), r.choice((1, 1, 1, 2)))) if nodes else []
+            cpu, gpu, kind = (
+                r.choice((1, 4, 7, 96)),
+                r.choice((0, 0, 1, 2, 8)),
+                r.choice([*types, ""]) if types else "",
+            )
+            pending, array = "PENDING" in state, r.random() < 0.25
+            asked = f"cpu={cpu},mem={r.choice(('4G', '1.50T', '900M', '512', '0'))},node={max(len(on), 1)},billing={cpu}"
+            asked += (f",gres/gpu={gpu}" + (f",gres/gpu:{kind}={gpu}" if kind else "")) if gpu else ""
+            spec = r.choice(("0-3", "1-100:7%4", "5,9,12-14", "0-9,...", "7")) if array and pending else ""
+            jobs.append({
+                "job_id": 100 + r.randint(0, 9) * 100 + i, "name": r.choice(NAMES), "user_name": r.choice(users), "account": r.choice(("lab", "lab-sub", "")),
+                "partition": ",".join(r.sample(groups, r.randint(1, min(3, len(groups))))), "qos": r.choice([*qos, ""]), "job_state": state,
+                "state_reason": r.choice(REASONS), "state_description": r.choice(("", "", "Reserved for maintenance, 유지 보수", "QOS x limit\nreached")),
+                "nodes": "" if pending else ",".join(n["name"] for n in on), "node_count": value(max(len(on), 1)), "cpus": value(cpu),
+                "tres_req_str": asked, "tres_alloc_str": "" if pending else asked, "tres_per_node": "",
+                "array_job_id": value(100 + i if array else 0), "array_task_id": value(r.randint(0, 5)) if array and not pending else UNSET,
+                "array_task_string": spec, "het_job_id": value(0), "het_job_offset": value(0),
+                "time_limit": r.choice((value(60), value(4320), value(0), ENDLESS, UNSET)),
+                "start_time": value(r.choice((0, now - 5000, now - 400000, now + 7200))), "submit_time": value(now - 9999),
+                "priority": value(r.choice((0, 1, 500, 500, 4294901760))), "tasks": value(r.choice((1, 1, 3))), "cpus_per_task": value(r.choice((1, 2, 5))),
+                "cpus_per_tres": r.choice(("", "", "gpu:3", "gres/gpu:12", "gpu:x")), "licenses": "",
+                "job_resources": r.choice((None, {"nodes": {"allocation": [{"name": n["name"], "cpus": {"count": cpu}} for n in on]}})),
+                "gres_detail": [],
+            })  # fmt: skip
+        parts = [{
+            "name": g, "partition": {"state": r.choice((["UP"], ["UP"], ["UP"], ["INACTIVE"], ["DRAIN"], ["DOWN"]))}, "nodes": {"configured": ""},
+            "qos": {"allowed": "", "assigned": ""}, "maximums": {"time": value(60)}, "flags": r.choice(([], [], ["DEFAULT"], ["HIDDEN"])),
+            "groups": {"allowed": r.choice(("", "", "ALL", "nobody-has-this"))},
+        } for g in groups if r.random() < 0.9]  # fmt: skip
+
+        def limits():
+            total = [
+                {"type": "gres", "name": f"gpu:{t}", "count": r.choice((0, 2, 8))}
+                for t in types
+                if r.random() < 0.6
+            ]
+            total += [{"type": "gres", "name": "gpu", "count": 12}] if r.random() < 0.2 else []
+            return {"max": {"tres": {"total": total}}}
+
+        qoses = [
+            {
+                "name": q,
+                "description": q,
+                "priority": value(r.choice((0, 0, 10, 100))),
+                "preempt": {},
+                "flags": [],
+                "limits": limits(),
+            }
+            for q in qos
+        ]
+        chain = [("root", ""), ("lab", "root"), ("lab-sub", "lab"), ("other", "root")]
+        assoc = [{"cluster": "made", "account": a, "parent_account": p, "user": "", "qos": r.sample(qos, r.randint(0, len(qos))), "default": {},
+                  "is_default": False} for a, p in chain]  # fmt: skip
+        assoc += [{"cluster": r.choice(("made", "made", "old")), "account": r.choice(chain)[0], "parent_account": "", "user": u, "qos": qos, "default": {},
+                   "is_default": True} for u in users]  # fmt: skip
+        select = r.choice(
+            (
+                ["CR_CORE_MEMORY"],
+                ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"],
+                ["CR_CPU"],
+                [],
+                "CR_Socket",
+                ["CR_CORE_DEFAULT_DIST_BLOCK"],
+            )
+        )
+        meta = {"slurm": {"release": "26.05.6", "cluster": "made"}}
+        replies = {"nodes": {"nodes": nodes}, "partitions": {"partitions": parts}, "jobs": {"jobs": jobs}, "qos": {"qos": qoses},
+                   "assoc": {"associations": assoc},
+                   "config": {"slurm_conf": {"SelectTypeParameters": select, "PreemptType": "", "PreemptMode": []}}}  # fmt: skip
+        for name, data in replies.items():
+            (path / f"{name}.json").write_text(
+                json.dumps({"meta": meta, "errors": [], **data}, ensure_ascii=seed % 2 == 0)
+            )
+
+    return make
+
+
+def clusters(path):
+    """The busy cluster with three more in its accounting database: one that answers, one that
+    does not, one no controller serves."""
+    busy = scene("busy", scenario.write)
+    shutil.copytree(busy, path, dirs_exist_ok=True)
+    here = json.loads((busy / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
+    served = {"host": "ctl", "port": 6817}
+    listed = [(here, served), ("other", served), ("retired", {"host": "", "port": 0}), ("gone", served)]
+    data = {"clusters": [{"name": n, "controller": c} for n, c in listed], "errors": [], "meta": {}}
+    (path / "clusters.json").write_text(json.dumps(data))
+    other = path / "clusters/other"
+    shutil.copytree(REPLIES / "slurm-26.05", other)
+    (path / "clusters/gone").mkdir()
+
+
+def live_series(replies, seed):
+    """What a monitoring stack says of the GPUs of the nodes in REPLIES."""
+    r = random.Random(seed)
+    nodes = json.loads((replies / "nodes.json").read_text())["nodes"]
+    series = {q: [] for q in (*gpu_live.SERIES.values(), gpu_live.OUTSIDE)}
+    figures = {"busy": (0, 0.004, 0.005, 0.42, 0.995, 1), "memory": (0, 5e8, 2.5e10, 7.7e10), "capacity": (0, 8.5e10, 2.4e10), "power": (0, 71.5, 402.123, 700),
+               "temperature": (30, 61.5, 72, 83, 95), "slowdown": (87, 0, 90)}  # fmt: skip
+    for node in nodes:
+        for i in range(9):
+            labels = {"host": node["name"], "device": f"nvidia{i}"}
+            for name, query in gpu_live.SERIES.items():
+                if r.random() < 0.85:
+                    series[query].append(stub.sample(str(r.choice(figures[name])), **labels))
+            for _ in range(r.choice((0, 0, 0, 1, 3))):
+                who = {
+                    "user": r.choice(("user1", "user2", "", "이영희")),
+                    "process": r.choice(("python", "vllm serve", "", "a\x1b[31mb")),
+                }
+                series[gpu_live.OUTSIDE].append(
+                    stub.sample(str(r.choice((1e6, 3.2e9, 3.2e9))), **labels, **who)
+                )
+    series[gpu_live.OUTSIDE] += [
+        stub.sample("1", host="x"),
+        stub.sample("nonsense", host="gpu1", device="nvidia0"),
+        {"metric": {}},
+    ]
+    return series
+
+
+def cases():
+    busy = scene("busy", scenario.write)
+    drained, recorded = FIXTURES, REPLIES / "slurm-26.05"
+    several = scene("several", clusters)
+    out = []
+
+    def add(name, args, replies=busy, files=None, **kw):
+        env = {"FIXTURES": "{dir}/slurm", **kw.pop("env", {})}
+        out.append(Case(name, "sq", tuple(args), env, {"slurm": replies, **(files or {})}, **kw))
+
+    for args in ARGS:
+        said = " ".join(args) or "plain"
+        add(f"busy {said}", args)
+        add(f"recorded {said}", args, recorded)
+        add(f"drained {said}", args, drained, env={"COLUMNS": "120"})
+    for args in WRONG:
+        add(f"refused {' '.join(args)}", args)
+    for cols in (1, 10, 30, 45, 60, 72, 80, 90, 100, 110, 130, 160, 250):
+        for args in ((), ("-a", "-W", "-d", "--split"), ("-G", "--start"), ("--bogus",)):
+            add(f"{cols} columns {' '.join(args)}", args, env={"COLUMNS": str(cols)})
+            add(f"recorded {cols} columns {' '.join(args)}", args, recorded, env={"COLUMNS": str(cols)})
+    for name, env in {
+        "C locale": {"LANG": "C"}, "LC_ALL over LANG": {"LC_ALL": "C", "LANG": "ko_KR.UTF-8"}, "no locale": {"LANG": None}, "Korean": {"LANG": "ko_KR.utf8", "LANGUAGE": "ko"},
+        "no USER": {"USER": None}, "another USER": {"USER": "user2"}, "bad COLUMNS": {"COLUMNS": "wide"}, "COLUMNS 0": {"COLUMNS": "0"}, "COLUMNS -4": {"COLUMNS": "-4"},
+        "options": {"SQ_OPTIONS": "--no-users -W"}, "quoted options": {"SQ_OPTIONS": "-n 'x y' --ascii"}, "broken options": {"SQ_OPTIONS": "-n 'x"},
+        "escaped end": {"SQ_OPTIONS": "-n x\\"}, "wrong options": {"SQ_OPTIONS": "--nope"}, "theme": {"CLUSTER_THEME": "latte", "SQUEUE_THEME": "frappe"},
+        "own theme": {"SQUEUE_THEME": "FRAPPE"}, "unknown theme": {"CLUSTER_THEME": "x'y\""}, "true colour": {"COLORTERM": "truecolor"},
+        "sixteen": {"TERM": "xterm"}, "no colour": {"NO_COLOR": "1"}, "vt100": {"TERM": "vt100"}, "unknown terminal": {"TERM": "nosuch-term"},
+        "bad timeout": {"CLUSTER_TOOLS_TIMEOUT": "soon"}, "timeout 0": {"CLUSTER_TOOLS_TIMEOUT": "0"}, "timeout 9": {"CLUSTER_TOOLS_TIMEOUT": " 9 "},
+        "UTC": {"TZ": "UTC"}, "New York": {"TZ": "America/New_York"}, "failing": {"FAKE_FAIL": "slurm_load_jobs error: Unable to contact slurm controller"},
+        "failing in lines": {"FAKE_FAIL": "\n first\rsecond\nthird"}, "failing in Korean": {"FAKE_FAIL": "제어기 응답 없음"}, "no Slurm share": {"CLUSTER_TOOLS_SLURM_SHARE": "{dir}/none.sock"},
+        "a file for a share": {"CLUSTER_TOOLS_SLURM_SHARE": "{dir}/slurm/nodes.json"},
+    }.items():  # fmt: skip
+        for args in ((), ("--color", "always", "-a", "--start"), ("--json", "-m")):
+            add(f"{name} {' '.join(args)}", args, env=env)
+    add("silent Slurm", (), env={"FAKE_SLURM_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
+    add("silent Slurm --json", ("--json",), env={"FAKE_SLURM_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
+    add("silent database", (), env={"FAKE_DBD_SLEEP": "3", "CLUSTER_TOOLS_TIMEOUT": "1"})
+    for args in ((), ("--json",), ("--help",), ("-i", "2")):
+        add(f"no Slurm client {' '.join(args)}", args, fakes="")
+    broken_replies(add)
+    site_cases(add, several, recorded)
+    live_cases(add, busy, recorded, several)
+    terminal_cases(add)
+    for seed in range(120):
+        r = random.Random(1000 + seed)
+        replies = scene(f"made-{seed}", made_up(seed))
+        for turn in range(4):
+            args = tuple(
+                a
+                for one in r.sample(ARGS[5:], r.randint(0, 3))
+                for a in one
+                if a not in ("--json", "--completion", "bash") or turn == 3
+            )
+            args = (
+                ("--json", "-a") if turn == 0 else ("-a", "-W", "-d", "-r", "--split") if turn == 1 else args
+            )
+            env = {
+                "COLUMNS": str(r.choice((50, 80, 100, 140, 220))),
+                "USER": r.choice(("user1", "user2", "김철수")),
+            }
+            add(f"made up {seed}.{turn} {' '.join(args)}", args, replies, env=env)
+    return out
+
+
+def broken_replies(add):
+    """Replies cut short, of another shape, or with an error in them."""
+    busy = TOP / "busy"
+
+    def without(kind, field):
+        def edit(data):
+            for record in data[kind][1:]:
+                record.pop(field, None)
+
+        return edit
+
+    def put(**fields):
+        return lambda data: data.update(fields)
+
+    def names(data):
+        for job, name in zip(data["jobs"], NAMES):
+            job["name"] = name
+
+    whole = (busy / "nodes.json").read_text()
+    edits = {
+        "no JSON": {"nodes": "{not json"}, "an empty reply": {"nodes": ""}, "a list": {"nodes": "[]"}, "cut short": {"nodes": whole[: len(whole) // 2]},
+        "more after it": {"jobs": '{"jobs": []} x'}, "a trailing comma": {"jobs": '{"jobs": [],}'}, "a control character": {"jobs": '{"jobs": "a\tb"}'},
+        "a wrong escape": {"jobs": '{"jobs": "\\x"}'}, "a word": {"partitions": "nil"}, "no quotes": {"partitions": "{a: 1}"},
+        "Korean before the mistake": {"partitions": '{"파티션": "가\n'}, "a wrong number": {"partitions": '{"a": 1.}'},
+        "NaN": {"config": '{"slurm_conf": {"SelectTypeParameters": [], "PreemptType": NaN, "PreemptMode": Infinity}}'},
+        "no nodes": {"nodes": put(nodes=[])}, "no jobs": {"jobs": put(jobs=[])}, "no partitions": {"partitions": put(partitions=[])},
+        "nodes null": {"nodes": put(nodes=None)}, "nodes an object": {"nodes": put(nodes={})}, "a node no object": {"nodes": put(nodes=[1])},
+        "an error": {"nodes": put(errors=[{"description": "Unable to contact", "error": "down"}])},
+        "an error's code": {"jobs": put(errors=[{"error": "Invalid \x1b[31mjob"}])}, "an error of nothing": {"jobs": put(errors=[{}])},
+        "a missing field": {"nodes": without("nodes", "tres")}, "missing fields": {"jobs": lambda d: [j.pop(f) for j in d["jobs"] for f in ("qos", "cpus")]},
+        "a partition's missing field": {"partitions": without("partitions", "qos")}, "no meta": {"nodes": put(meta=None)}, "odd names": {"jobs": names},
+        "no gres_used": {"nodes": without("nodes", "gres_used")}, "no qos": {"qos": "{"}, "no associations": {"assoc": "[]"},
+        "no database": {"qos": None, "assoc": None},
+        "a job's GRES beside its nodes": {"jobs": lambda d: d["jobs"][0].update(gres_detail=["gpu:a10:1(IDX:0)", "gpu:a10:1(IDX:1)"])},
+        "big numbers": {"jobs": lambda d: d["jobs"][0].update(priority=value(2**40), cpus=value(2**33))},
+        "a whole-number field plain": {"jobs": lambda d: [j.update(priority=7, time_limit=90) for j in d["jobs"]]},
+        "a repeated key": {"config": '{"slurm_conf": {}, "slurm_conf": {"SelectTypeParameters": ["CR_CORE"], "PreemptType": "", "PreemptMode": []}}'},
+        "all partitions inactive": {"partitions": lambda d: [p["partition"].update(state=["INACTIVE"]) for p in d["partitions"]]},
+        "hidden partitions": {"partitions": lambda d: [p.update(flags=["HIDDEN"]) for p in d["partitions"][::2]]},
+        "closed partitions": {"partitions": lambda d: [p.update(groups={"allowed": "nobody-has-this,neither"}) for p in d["partitions"][1:]]},
+        "jobs hidden": {"jobs": lambda d: d.update(jobs=d["jobs"][:1])},
+        "gres of two kinds": {"nodes": lambda d: [n.update(tres=n["tres"] + ",gres/shard=8", gres=n["gres"] + ",shard:8") for n in d["nodes"][:3]]},
+    }  # fmt: skip
+    for name, edit in edits.items():
+        replies = scene(f"broken-{name.replace(' ', '-').replace(chr(39), '')}", edited(busy, **edit))
+        for args in ((), ("--json",), ("-a", "-W", "-G", "-p", "a10*,debug")):
+            add(f"{name}: {' '.join(args)}", args, replies)
+
+
+def site_cases(add, several, recorded):
+    """The site facts, the cluster's own defaults, the rules file and other clusters."""
+    here = json.loads((several / "nodes.json").read_text())["meta"]["slurm"]["cluster"]
+
+    def site(name, args, facts, replies=TOP / "busy", rules=None, **env):
+        files = {"site.json": facts if isinstance(facts, str) else json.dumps(facts)}
+        env = {"CLUSTER_TOOLS_SITE": "{dir}/site.json", **env}
+        if rules is not None:
+            files["rules.json"] = rules if isinstance(rules, str) else json.dumps(rules)
+            env["CLUSTER_TOOLS_USAGE_CONFIG"] = "{dir}/rules.json"
+        add(f"site: {name} {' '.join(args)}", args, replies, files, env=env)
+
+    own = {"queue": "mine", "users": False, "teams": False, "cpu_nodes": False, "view": "nodes"}
+    for args in (
+        (),
+        ("-a",),
+        ("--help",),
+        ("-h",),
+        ("-a", "--no-users"),
+        ("--queue", "all"),
+        ("--view", "grouped"),
+        ("--teams", "-U"),
+    ):
+        site("own defaults", args, {"command_defaults": {"sq": own}, "title": "Lab cluster"})
+    for wrong in ("everyone", True, 3, None, ["mine"], {"a": 1.5}):
+        site(f"a default refused {wrong}", (), {"command_defaults": {"sq": {"queue": wrong, "users": "yes"}}})
+    site("no JSON", (), "{")
+    site("a list", (), "[1]")
+    site("hosts in order", ("-N",), {"hosts": ["gpu8", "gpu3", "gpu10"], "title": "김 cluster"})
+    site("hosts in order", ("--json",), {"hosts": ["gpu8", "gpu3", "gpu10"]})
+    order = {
+        "prometheus_url": "",
+        "qos_order": ["low", "high_t3", "high_t1"],
+        "account_order": ["acct5", "t1"],
+    }
+    for name, rules in {
+        "an order": order, "an unknown key": {**order, "x": 1}, "a retired key": {**order, "submit_policy": {}, "_comment": "x"}, "no url": {"qos_order": ["low"]},
+        "a wrong kind": {**order, "qos_order": "low"}, "a flag for a number": {**order, "warn_fraction": True}, "no JSON": "{",
+    }.items():  # fmt: skip
+        site(f"rules, {name}", (), {}, rules=rules)
+        site(f"rules, {name}, recorded", ("--json",), {}, replies=recorded, rules=rules)
+    listed = [
+        {"name": "other", "prometheus_url": ""},
+        {"name": "elsewhere"},
+        {"name": here, "prometheus_url": ""},
+    ]
+    for args in (
+        ("-a",),
+        ("-a", "--json"),
+        ("-a", "--color", "always", "--no-users"),
+        ("-a", "--ascii", "-G"),
+        ("--json",),
+        (),
+    ):
+        add(f"several clusters {' '.join(args)}", args, several)
+        site("several clusters in order", args, {"clusters": listed}, replies=several)
+
+
+def live_cases(add, busy, recorded, several):
+    """The GPUs with the figures of a monitoring stack, and one that fails."""
+
+    def live(name, args, url, replies=busy, **env):
+        facts = {"site.json": json.dumps({"prometheus_url": url})}
+        add(
+            f"live: {name} {' '.join(args)}",
+            args,
+            replies,
+            facts,
+            env={"CLUSTER_TOOLS_SITE": "{dir}/site.json", **env},
+        )
+
+    for replies, name in ((busy, "busy"), (recorded, "recorded")):
+        for seed in range(3):
+            url = stub.url(f"{name}{seed}", series=live_series(replies, seed))
+            for args in (
+                ("-G",),
+                ("-G", "--no-queue", "--color", "always"),
+                ("--json",),
+                ("-G", "--ascii", "-d"),
+            ):
+                for cols in (60, 90, 120, 160, 220):
+                    live(f"{name} {seed} at {cols}", args, url, replies, COLUMNS=str(cols))
+    answers = {
+        "a refusal": {"status": 400, "body": '{"status": "error", "error": "parse error: x"}'}, "a refusal in words": {"status": 502, "body": "bad gateway"},
+        "not found": {"status": 404, "body": ""}, "an error of 200": {"body": '{"status": "error", "error": "too many\\nseries"}'}, "a text": {"body": "OK then"},
+        "broken JSON": {"body": '{"status": '}, "cut short": {"body": '{"status": "success"', "short": 50}, "no series": {"series": {}}, "slow": {"delay": 7, "series": {}},
+    }  # fmt: skip
+    for name, answer in answers.items():
+        live(name, ("-G",), stub.url(name.replace(" ", "-"), **answer))
+        live(name, ("--json", "-u", "user1"), stub.url(name.replace(" ", "-"), **answer))
+    live("nobody there", ("-G",), "http://127.0.0.1:9/x")
+    live("no such host", ("-G",), "http://no-such-host.invalid:9090")
+    listed = [{"name": "other", "prometheus_url": "http://127.0.0.1:9/other"}]
+    facts = {"site.json": json.dumps({"prometheus_url": "http://127.0.0.1:9/here", "clusters": listed})}
+    for args in (("-a", "-G", "--ascii"), ("-a", "--json")):
+        add(
+            f"live: of each cluster {' '.join(args)}",
+            args,
+            several,
+            facts,
+            env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"},
+        )
+
+
+def terminal_cases(add):
+    """On a terminal: its width and colours, and the view kept up to date."""
+    for term in (
+        "xterm-256color",
+        "xterm",
+        "linux",
+        "screen",
+        "tmux-256color",
+        "vt100",
+        "dumb",
+        "nosuch-term",
+        "xterm-direct",
+        "",
+        "../x",
+    ):
+        add(f"terminal {term}", (), tty=(110, 40), env={"TERM": term})
+    add("terminal, no TERM", (), tty=(110, 40), env={"TERM": None})
+    add("terminal, true colour", ("-a",), tty=(90, 40), env={"COLORTERM": "24bit"})
+    add("terminal, NO_COLOR", (), tty=(90, 40), env={"NO_COLOR": "x"})
+    add("terminal, wide", ("--wide",), tty=(90, 40))
+    add("terminal, refused", ("--bogus",), tty=(64, 40))
+    redraw = r"q to stop"
+    keys = [
+        ("quit", (120, 200), [(redraw, "q")]), ("paged", (100, 12), [(redraw, " "), (redraw, "\x1b[6~"), (redraw, "k"), (redraw, "G"), (redraw, "g"), (redraw, "\x1b[Bq")]),
+        ("ended by Ctrl-C", (100, 20), [(redraw, "\x03")]), ("ended from outside", (100, 20), [(redraw, SIGTERM)]), ("hung up", (100, 20), [(redraw, 1)]),
+        ("drawn again", (100, 20), [(redraw, "x"), (redraw, "q")]),
+    ]  # fmt: skip
+    for name, size, typed in keys:
+        add(f"watch, {name}", ("-i", "2"), tty=size, keys=tuple(typed))
+    add("watch, Slurm fails", ("-i", "2"), tty=(100, 20), keys=((redraw, "q"),), env={"FAKE_FAIL": "down"})
+    add("watch, no client", ("-i", "2"), tty=(100, 20), fakes="")
+    add(
+        "watch to a pipe",
+        ("-i", "2", "-P", "--no-queue"),
+        signal=(r"(?s)Ctrl-C to stop.*Ctrl-C to stop", SIGINT),
+    )
+    add(
+        "watch to a pipe, Slurm fails",
+        ("-i", "2"),
+        signal=(r"next try in 4s", SIGINT),
+        env={"FAKE_FAIL": "down"},
+    )
+
+
+# Where the proof breaks the Python: (module, what stands there once, what is put instead).
+BREAKS = [
+    ("sq", 'return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0', 'return max(0, n["gres_total"] - n["gres_used"])'),
+    ("sq", "(-u[\"gres\"], -len(u[\"nodes\"]), -u[\"cpu\"], -u[\"pending\"], u[\"user\"])", "(-u[\"gres\"], -len(u[\"nodes\"]), u[\"cpu\"], -u[\"pending\"], u[\"user\"])"),
+    ("sq", "occ = max(occ, 1000 * n[\"gres_used\"] // n[\"gres_total\"])", "occ = 1000 * n[\"gres_used\"] // n[\"gres_total\"]"),
+    ("sq", "MAX_BACKOFF = 60", "MAX_BACKOFF = 3"),
+    ("sq", "return OK if model[\"nodes\"] else UNKNOWN", "return OK"),
+    ("sq", 'return "crit" if margin <= TEMP_CRIT', 'return "crit" if margin < TEMP_CRIT - 1'),
+    ("render", 'w += 2 if unicodedata.east_asian_width(c) in ("W", "F") else 1', "w += 1"),
+    ("render", 'text = f"{n:.3g}"', 'text = f"{n:.4g}"'),
+    ("render", "if pct >= 80:", "if pct > 80:"),
+    ("render", 'return value\n        return "".join(c if c.isprintable() else " " if c.isspace() else "?" for c in value)', "return value\n        return value"),
+    ("cli", "raise SystemExit(0)\n        missing = [", "raise SystemExit(1)\n        missing = ["),
+    ("cli", 'print(f"{self.name}: {old} is now {new}", file=sys.stderr)', 'print(f"{self.name}: {old} is now {new}")'),
+    ("slurm", "int(m.group(3) or 1) or 1", "1"),
+    ("slurm", "cpus = max(cpus, tasks * -(-per_task // threads) * threads)", "cpus = max(cpus, tasks * per_task)"),
+    ("slurm", 'cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])', 'cmd = (cmd[0], *cmd[1:], f"--clusters={cluster}")'),
+    ("vocab", 'for flag in ("COMPLETING", "CONFIGURING"):', 'for flag in ("CONFIGURING",):'),
+    ("vocab", '"over",\n        (\n            "*PerJob*",', '"over",\n        ('),
+    ("qos", 'r["high"] = r["priority"] > floor', 'r["high"] = r["priority"] >= floor'),
+    ("gpu_live", 'g["outside"].sort(key=lambda p: (-p["bytes"], p["user"], p["process"]))', "pass"),
+    ("live", '"page down": rows', '"page down": rows - 1'),
+    ("site", "return (0, order.index(name), []) if name in order else", "return (0, 0, []) if name in order else"),
+]  # fmt: skip
