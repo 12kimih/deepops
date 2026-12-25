@@ -1,7 +1,7 @@
 """roles/fail2ban under a real sshd, PAM and fail2ban, in a throwaway container
 (unprivileged, bound to 127.0.0.1, removed after): the role's PAM profile as
 pam-auth-update writes it, its mark, its jail drop-in, and fail2ban's own package at the
-role's pin, reading sshd's log through rsyslog. Opt in with DEEPOPS_CONTAINER_TESTS=1 (it
+role's pin, reading sshd's log through rsyslog, on each Ubuntu deepops deploys to. Opt in with DEEPOPS_CONTAINER_TESTS=1 (it
 needs Docker and downloads Ubuntu's packages and fail2ban's).
 
 Proven here: logins refused by PAM's account stage after the right password (pam_nologin
@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 import bounds  # noqa: E402
 import containers  # noqa: E402
 import host_guard  # noqa: E402
+import platform_images  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
 
 ROLE = ROOT / "roles/fail2ban"
@@ -33,8 +34,7 @@ NAME = "deepops-fail2ban-pam-test"
 PORT = 22923
 PASSWORD = "pw-kim-1"
 MAXRETRY = 5
-DOCKERFILE = """FROM ubuntu:24.04
-COPY fail2ban.deb /tmp/fail2ban.deb
+DOCKERFILE = """COPY fail2ban.deb /tmp/fail2ban.deb
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
     openssh-server rsyslog /tmp/fail2ban.deb >/dev/null && rm -rf /var/lib/apt/lists/* /tmp/fail2ban.deb
 RUN useradd -m -u 2001 -s /bin/bash kim && echo 'kim:{password}' | chpasswd && mkdir -p /run/sshd /usr/local/libexec
@@ -44,12 +44,16 @@ COPY deepops.local zz-test.local /etc/fail2ban/jail.d/
 RUN chmod 0755 /usr/local/libexec/fail2ban-authenticated \\
     && pam-auth-update --force --enable deepops-fail2ban \\
     && printf 'PasswordAuthentication yes\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/test.conf \\
+    && { ! /usr/sbin/sshd -T | grep -q '^persourcepenalties' || echo 'PerSourcePenalties no' >> /etc/ssh/sshd_config.d/test.conf; } \\
     && touch /var/log/auth.log && chown syslog:adm /var/log/auth.log
 CMD ["sh", "-c", "rsyslogd && fail2ban-client start >/dev/null && exec /usr/sbin/sshd -D"]
 """.replace("{password}", PASSWORD)
 # The container has no journal, nor the right to change its firewall: sshd's log is
 # rsyslog's file, and a ban is fail2ban's record alone (the dummy action).
+# The engine's port forwarding may show a client by the container's own address, which
+# fail2ban ignores unless told.
 TEST_LOCAL = """[DEFAULT]
+ignoreself = false
 banaction = dummy
 banaction_all = dummy
 [sshd]
@@ -72,7 +76,11 @@ def fetch_package(dest):
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
-class Pam(unittest.TestCase):
+class Pam:
+    """The tests, run on each Ubuntu (PLATFORM, a key of deepops_platforms) below."""
+
+    PLATFORM = ""
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="fail2ban-pam-")
@@ -86,7 +94,9 @@ class Pam(unittest.TestCase):
                                ("pam-profile.j2", "deepops-fail2ban"), ("deepops.local.j2", "deepops.local")):  # fmt: skip
             (ctx / name).write_text(render((ROLE / "templates" / template).read_text(), variables))
         (ctx / "zz-test.local").write_text(TEST_LOCAL)
-        (ctx / "Dockerfile").write_text(DOCKERFILE)
+        (ctx / "Dockerfile").write_text(
+            f"FROM {platform_images.PLATFORMS[cls.PLATFORM]['image']}\n{DOCKERFILE}"
+        )
         askpass = ctx / "askpass"
         askpass.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_PASSWORD"\n')
         askpass.chmod(0o700)
@@ -159,6 +169,9 @@ class Pam(unittest.TestCase):
         failed, banned = self.settle(lambda state: len(state[1]) > 0)
         self.assertEqual(failed, MAXRETRY)
         self.assertEqual(len(banned), 1, "the address the wrong passwords came from")
+
+
+platform_images.each(globals(), Pam, "Debian")
 
 
 if __name__ == "__main__":

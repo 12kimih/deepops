@@ -1,11 +1,11 @@
 """roles/egress_policy's table in a real kernel, in a throwaway container (its own network
 namespace through NET_ADMIN, never privileged, removed after): reject mode refuses a user's
-connection to a port outside the policy at once; audit mode lets it through and counts it
+connection to a port it denies (mail submission, UDP outside the list); audit mode lets it through and counts it
 per user, protocol and port, and cluster_tools.egress_metrics reports the counts.
-roles/dns_resolver's unbound (Ubuntu 24.04's) follows the same mode: a blocked name's
+roles/dns_resolver's unbound (each platform's) follows the same mode: a blocked name's
 address is the one the table refuses, or, in audit, the name is looked up as usual and
-logged. Opt in with
-DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's nftables and
+logged. On every platform deepops deploys to. Opt in with
+DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads each one's nftables and
 unbound); the rendering itself is test_egress_policy.py.
 
 Proven here before the first audit deploy (2026-12-01)."""
@@ -22,24 +22,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
+import platform_images  # noqa: E402
 import test_egress_policy as rendering  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
 NAME = "deepops-egress-policy-test"
-DOCKERFILE = """FROM ubuntu:24.04
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
-    nftables python3 unbound >/dev/null && rm -rf /var/lib/apt/lists/* && useradd -m -u 2001 kim
+PACKAGES = {
+    "Debian": ["nftables", "python3", "unbound", "procps"],
+    "RedHat": ["nftables", "python3", "unbound", "procps-ng", "util-linux"],
+}
+DOCKERFILE = """RUN useradd -m -u 2001 kim
 COPY lib /opt/lib
 COPY probe.py metrics.py config.json /opt/
 CMD ["sleep", "infinity"]
 """
-# A user's connection attempts outside the cluster: TCP to a port no rule allows, UDP
+# A user's connection attempts outside the cluster: TCP to the denied port (25), UDP
 # likewise, DNS to a resolver other than the host's own. 192.0.2.0/24 is TEST-NET-1.
 PROBE = """import errno, socket
 s = socket.socket()
-s.settimeout(1)
+s.settimeout(3)  # the refusal is told at the first retransmission, after a second
 try:
-    s.connect(("192.0.2.1", 9))
+    s.connect(("192.0.2.1", 25))
     print("tcp ok")
 except OSError as e:
     print("tcp", errno.errorcode.get(e.errno, "timeout") if e.errno else "timeout")
@@ -63,7 +66,11 @@ CONFIG = '{"table": "egress_policy", "inbound_table": "ingress_policy", "user_ui
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
-class Kernel(unittest.TestCase):
+class Kernel:
+    """The tests, run on each platform (PLATFORM, a key of deepops_platforms) below."""
+
+    PLATFORM = ""
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="egress-policy-")
@@ -71,7 +78,7 @@ class Kernel(unittest.TestCase):
         shutil.copytree(ROOT / "roles/cluster_tools_lib/files/cluster_tools", ctx / "lib/cluster_tools",
                         ignore=shutil.ignore_patterns("__pycache__"))  # fmt: skip
         for name, text in (("probe.py", PROBE), ("metrics.py", METRICS), ("config.json", CONFIG),
-                           ("Dockerfile", DOCKERFILE)):  # fmt: skip
+                           ("Dockerfile", platform_images.dockerfile(cls.PLATFORM, PACKAGES) + DOCKERFILE)):  # fmt: skip
             (ctx / name).write_text(text)
         containers.docker("build", "-q", "-t", NAME, str(ctx), check=True, capture_output=True)
         containers.docker("run", "-d", "--rm", "--name", NAME, "--cap-add", "NET_ADMIN", NAME,
@@ -108,7 +115,7 @@ class Kernel(unittest.TestCase):
         values = prom.parse(self.inside("python3", "-I", "/opt/metrics.py"))
         counted = {tuple(dict(labels)[k] for k in ("reason", "user", "proto", "port"))
                    for (name, labels), v in values.items() if name == "egress_policy_audit_packets_total" and int(v) > 0}  # fmt: skip
-        self.assertEqual(counted, {("port", "kim", "tcp", "9"), ("port", "kim", "udp", "5000"),
+        self.assertEqual(counted, {("port", "kim", "tcp", "25"), ("port", "kim", "udp", "5000"),
                                    ("dns", "kim", "udp", "53")})  # fmt: skip
         self.assertFalse([k for k in values if k[0] == "egress_policy_rejected_packets_total"])
 
@@ -144,7 +151,8 @@ class Kernel(unittest.TestCase):
         no network needed: the answers are local, and inform logs before it looks up."""
         conf = rendering.render(rendering.RESOLVER, "unbound.conf.j2", egress_policy_mode=mode,
                                 deepops_components={"egress_policy": "present"})  # fmt: skip
-        conf += "server:\n    use-syslog: no\n    logfile: /tmp/unbound.log\n    do-daemonize: no\n"
+        # chroot: as both families' own unbound.conf or build has it, which this one file lacks.
+        conf += 'server:\n    chroot: ""\n    use-syslog: no\n    logfile: /tmp/unbound.log\n    do-daemonize: no\n'
         self.inside(
             "sh", "-c", "pkill -x unbound; rm -f /tmp/unbound.log; cat > /tmp/unbound.conf", stdin=conf
         )
@@ -167,6 +175,9 @@ class Kernel(unittest.TestCase):
         self.assertEqual(answers, ["0 1 192.0.2.53", "3 0 -"], "the sinkhole, and NXDOMAIN")
         _, log = self.resolver("audit")
         self.assertRegex(log, r"ngrok\.io\. inform 127\.0\.0\.1@\d+ www\.ngrok\.io\. A IN")
+
+
+platform_images.each(globals(), Kernel)
 
 
 if __name__ == "__main__":
