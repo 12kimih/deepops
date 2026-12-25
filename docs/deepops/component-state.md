@@ -178,7 +178,8 @@ or a run from another operator's machine.
   `scripts/deepops/deploy.py` brings every host level in one command: it reads what is
   behind here, orders the playbooks as the site's deploy does and runs each by itself on
   the hosts that lack it, so a failure stops no other (`--list`, `-l`, `--only`, `--skip`).
-  With `--check` each run is a preview (`--check --diff`) and changes nothing. `--only X`
+  With `--check` each run is a preview (`--check --diff`) and changes nothing, so after the
+  first they run eight at a time, each one's output shown whole in the same order. `--only X`
   brings `cluster-tools.yml` first where that package is behind on X's hosts: the other
   playbooks refuse to run on another package than the checkout's.
   It says what the site holds back, with the reason, every time, and the hosts that export

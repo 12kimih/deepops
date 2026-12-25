@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -488,6 +489,45 @@ class Runs(unittest.TestCase):
         left = [("one", "not run"), ("two", "not run")]
         self.assertEqual(self.go({"tools": 4}, first=()), ([("tools", "exit 4"), *left], ["tools"]))
         self.assertEqual(self.go({"tools": 2}), ([("tools", "exit 2"), *left], ["tools"]))
+
+    def preview(self, codes=(), at_once=8):
+        """deploy() over previews(): (what failed, the playbooks run, how many at once at
+        most, what was shown)."""
+        codes, ran, now, most = dict(codes), [], set(), []
+        lock, together = threading.Lock(), threading.Barrier(2)
+
+        def run(playbook, hosts, password, check, out):
+            self.assertTrue(check)
+            with lock:
+                ran.append(playbook)
+                now.add(playbook)
+                most.append(len(now))
+            if playbook != "tools":
+                together.wait(30)  # each waits for the other: they must run side by side
+            out.write(f"output of {playbook}\n".encode())
+            with lock:
+                now.discard(playbook)
+            return codes.get(playbook, 0), set(hosts)
+
+        shown = io.TextIOWrapper(io.BytesIO())
+        with mock.patch.object(deploy, "run", run), mock.patch.object(sys, "stdout", shown):
+            left = deploy.previews(self.RUNS, "x", at_once)
+            failed = deploy.deploy(self.RUNS, "x", first=("tools",), run=lambda *_: next(left))
+            left.close()
+        shown.flush()
+        return failed, ran, max(most), shown.buffer.getvalue().decode()
+
+    def test_previews_run_side_by_side_after_the_first_and_are_shown_in_order(self):
+        failed, ran, most, shown = self.preview({"one": 2})
+        self.assertEqual(
+            (failed, ran[0], sorted(ran[1:]), most), ([("one", "exit 2")], "tools", ["one", "two"], 2)
+        )
+        self.assertEqual(re.findall(r"output of (\w+)", shown), ["tools", "one", "two"])
+
+    def test_a_first_preview_that_fails_ends_the_rest(self):
+        failed, ran, _, _ = self.preview({"tools": 4})
+        self.assertEqual(ran, ["tools"])
+        self.assertEqual(failed, [("tools", "exit 4"), ("one", "not run"), ("two", "not run")])
 
     def sudo(self, password):
         """What sudo got: (exit code, its arguments, the password it read)."""

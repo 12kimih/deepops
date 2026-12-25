@@ -24,7 +24,7 @@ Warewulf cluster: deepops:image_component_behind:info, the alert NodeImageBehind
 said and never built with the rest: the next node to reboot boots what was built, a new
 kernel or driver in it too, so when is a person's decision. --images builds those and
 deploys nothing else. With --check each run is a preview
-(ansible-playbook --check --diff): nothing on a host changes. The sudo password
+(ansible-playbook --check --diff), several at a time: nothing on a host changes. The sudo password
 is asked once and handed to each run on its standard input, never in a file or an
 argument; left empty, the runs give sudo none (hosts whose sudo asks for none). Without a
 terminal (a pipe, a scheduler) it is the first line of standard input, and none there is
@@ -41,10 +41,11 @@ Usage (from the deepops directory, as yourself):
 """
 
 import base64
+import concurrent.futures
 import datetime
 import difflib
-import functools
 import getpass
+import io
 import json
 import os
 import re
@@ -167,9 +168,10 @@ def environment(**more):
     return {"DEEPOPS_RUN_WAIT": str(RUN_WAIT), **os.environ, **more}
 
 
-def run(playbook, hosts, password, check=False):
-    """Run PLAYBOOK on HOSTS (CHECK: a preview), its output passed on as it comes: (exit code, the hosts its
-    PLAY RECAP names, that is the hosts some play of it ran on)."""
+def run(playbook, hosts, password, check=False, out=None):
+    """Run PLAYBOOK on HOSTS (CHECK: a preview), its output passed on as it comes, or kept
+    in OUT (a binary file): (exit code, the hosts its PLAY RECAP names, that is the hosts
+    some play of it ran on)."""
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
     argv = [tool, *command(playbook, hosts, check)]
     if password:  # ansible-playbook refuses an empty password file
@@ -182,7 +184,7 @@ def run(playbook, hosts, password, check=False):
         p.stdin.write(password.encode() + b"\n" if password else b"")
         p.stdin.close()
         for line in p.stdout:
-            sys.stdout.buffer.write(line)
+            (out or sys.stdout.buffer).write(line)
             sys.stdout.flush()
             if m := RECAP.match(COLOUR.sub("", line.decode(errors="replace"))):
                 reached.add(m.group(1))
@@ -214,6 +216,37 @@ def images_behind(samples):
     for s in samples:
         out.setdefault(s["image"], set()).add(s["component"])
     return {image: sorted(components) for image, components in sorted(out.items())}
+
+
+# Previews that run at once. Each asks mostly one session at a time of a host, over the one
+# connection the first run opened (ansible.cfg ControlPersist), and sshd gives a connection
+# ten (sshd_config(5) MaxSessions); ssh opens another connection for one more.
+PREVIEWS = 8
+
+
+def previews(runs, password, at_once=PREVIEWS):
+    """What run() gives for each of RUNS, previewed, in their order; its output is shown
+    whole when its turn comes. A preview changes nothing, so none needs another's end:
+    sixty-five in a row took an hour, four fifths of it waiting on a host (2026-12-26).
+    The first runs alone: it opens the connections, and one that finds a refused password
+    or no host ends the rest."""
+
+    def one(playbook, hosts, _):
+        out = io.BytesIO()
+        return run(playbook, hosts, password, True, out), out.getvalue()
+
+    pool = concurrent.futures.ThreadPoolExecutor(at_once)
+    try:
+        started = [pool.submit(one, *r) for r in runs[:1]]
+        for i in range(len(runs)):
+            result, output = started[i].result()
+            sys.stdout.buffer.write(output)
+            sys.stdout.flush()
+            yield result
+            if i == 0:
+                started += [pool.submit(one, *r) for r in runs[1:]]
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
 def deploy(runs, password, first=(), run=run, say=print):
@@ -667,7 +700,12 @@ def main(argv):
         return 0
     password = become_password(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
     started = time.time()
-    failed = deploy(runs, password, first=first, run=functools.partial(run, check=args.check))
+    if args.check:
+        ran = previews(runs, password)
+        failed = deploy(runs, password, first=first, run=lambda *_: next(ran))
+        ran.close()
+    else:
+        failed = deploy(runs, password, first=first)
     print(
         f"\n{len(runs) - len(failed)} of {len(runs)} playbooks {'previewed' if args.check else 'done'} in {(time.time() - started) / 60:.0f} min"
     )
