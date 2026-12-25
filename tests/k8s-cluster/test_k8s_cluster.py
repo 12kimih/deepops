@@ -1,5 +1,6 @@
 """playbooks/k8s-cluster.yml's own tasks around kubespray: the runtime packages it
-un-holds must stay installed, and the swap it takes out of /etc/fstab must be swap."""
+un-holds must stay installed, and the swap it takes out of /etc/fstab must be swap; and
+how the roles for the cluster call its clients."""
 
 import re
 import subprocess
@@ -13,6 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
+from repo_files import tracked  # noqa: E402
 
 PLAYBOOK = ROOT / "playbooks" / "k8s-cluster.yml"
 
@@ -77,6 +79,20 @@ class Unhold(unittest.TestCase):
     def test_the_packages_stay_installed(self):
         unhold = task("Un-hold container runtime packages on Ubuntu")["ansible.builtin.dpkg_selections"]
         self.assertEqual(unhold["selection"], "install")
+
+
+class Clients(unittest.TestCase):
+    def test_the_roles_call_kubectl_by_its_path(self):
+        """Kubespray puts kubectl in /usr/local/bin, which sudo's secure_path leaves out on
+        Rocky Linux: a root task that names it alone finds no such command (2026-12-26)."""
+        by_name = re.compile(r"(?:argv: \[|cmd: |[|&]\s*)(?:kubectl|helm)\b")
+        found = [
+            f"{path.relative_to(ROOT)}:{n}"
+            for path in tracked("roles/*/tasks/*.yml")
+            for n, line in enumerate(path.read_text().splitlines(), 1)
+            if not line.lstrip().startswith("#") and by_name.search(line)
+        ]
+        self.assertEqual(found, [], "use kubectl_bin or helm_bin (roles/deepops_paths)")
 
 
 if __name__ == "__main__":

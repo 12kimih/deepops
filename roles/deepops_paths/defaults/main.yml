@@ -132,9 +132,11 @@ apparmor_userns_items: "{{ ['file:' ~ apparmor_userns_sysctl_file] if ansible_fa
 # unit's name): a container without it on a node is someone's own, outside Slurm, and
 # the daily container storage cleanup counts it (roles/container_storage_gc).
 deepops_container_label: deepops.unit
-# The Helm client every role drives (roles/helm_release, roles/runai); Kubespray puts
-# it in its bin_dir, /usr/local/bin.
+# The Helm and Kubernetes clients every role drives (roles/helm_release, roles/runai);
+# Kubespray puts both in its bin_dir, /usr/local/bin. By path: sudo's secure_path on
+# Rocky Linux 9 leaves that directory out, so root's tasks do not find them by name.
 helm_bin: /usr/local/bin/helm
+kubectl_bin: /usr/local/bin/kubectl
 # One file per role waiting for a reboot (roles/maintenance reboot_request); the reboot
 # step runs those roles again, and a component removed meanwhile takes its file along
 # (roles/component_record).

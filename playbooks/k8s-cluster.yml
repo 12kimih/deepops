@@ -157,6 +157,16 @@
       repo_package:
         name: sshpass
         state: present
+    # "Both Kube Proxy and CNI rely on this package", which the release's cloud image leaves
+    # out (Kubespray's Rocky Linux 10 notes, submodules/kubespray/docs/operating_systems/
+    # rhel.md); the -matched package keeps one for each installed kernel.
+    - name: Install the kernel modules kube-proxy and the CNI use (Rocky Linux 10)
+      repo_package:
+        name: kernel-modules-extra-matched
+        state: present
+      when:
+        - ansible_facts.os_family == "RedHat"
+        - ansible_facts.distribution_major_version | int >= 10
   environment: "{{ proxy_env }}"
   tags:
     - bootstrap
