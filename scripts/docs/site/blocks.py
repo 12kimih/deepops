@@ -1098,6 +1098,7 @@ def window(span):
 # title where its form differs by cluster (grafana_dashboard_forms).
 # tests/docs-site/test_blocks.py holds every form of every exported uid to a line.
 DASHBOARDS = {
+    "cluster-overview": "클러스터 전체를 한 화면에: 호스트, 열린 알림, GPU 할당률과 사용률, 잡, 디스크 사용률.",
     "slurm-gpu-allocation": "GPU별 현재 사용자와 잡(**Allocations now**), 잡별 GPU 사용률과 메모리, "
     "사용자별, 팀별 할당. 내 잡이 실행 중인 노드와 GPU도 여기서 확인할 수 있습니다.",
     "gpu-nodes": "GPU 노드 한 대의 GPU(사용률, 메모리, 온도, 전력), CPU, 메모리, 디스크, 네트워크. "

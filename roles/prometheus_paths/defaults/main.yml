@@ -143,6 +143,7 @@ grafana_dashboards_dir: "{{ grafana_config_dir }}/dashboards"
 # Grafana's folders, by subject and the same on every cluster: UID (also the directory
 # under grafana_dashboards_dir its provider reads) -> title. The address names the cluster.
 grafana_dashboard_folders:
+  cluster: Cluster
   nodes: Nodes
   slurm: Slurm
   storage: Storage
@@ -163,8 +164,9 @@ grafana_dashboard_sets:
   fs_usage:
     storage: [shared-filesystems.json]
   # roles/slurm_metrics, on a cluster that runs Slurm; slurm-scheduler reads slurmctld's
-  # own metrics (prometheus_slurmctld_metrics)
+  # own metrics (prometheus_slurmctld_metrics), cluster-overview those beside every host's
   slurm_metrics:
+    cluster: [cluster-overview.json]
     slurm: [slurm-scheduler.json, slurm-gpu-allocation.json]
 # The form each dashboard takes on this cluster: a file of grafana_dashboard_sets -> the
 # file of src/dashboards installed under its name in its place (the same UID, so each

@@ -107,6 +107,7 @@ dashboard best practices):
 <!-- BEGIN GENERATED: dashboards -->
 | Folder | Dashboard | UID | Shows | Installed by |
 |---|---|---|---|---|
+| Cluster | Cluster overview | `cluster-overview` | The whole cluster on one screen: hosts, open alerts, GPUs, jobs and disks. | `slurm_metrics` |
 | Nodes | GPU node | `gpu-nodes` | One GPU node: GPUs (DCGM), host resources (node-exporter) and system power (BMC). | `grafana` |
 | Nodes | Node details | `node-exporter-hosts` | Every host in depth. Upstream "Node Exporter Full" (grafana.com dashboard 1860); panels for collectors or sensors a host lacks stay empty. | `grafana` |
 | Slurm | Slurm scheduler | `slurm-scheduler` | Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics). | `slurm_metrics` |

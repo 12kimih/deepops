@@ -8,6 +8,7 @@ Usage: build.py [--check]   (--check reports stale files and exits 1)
 import sys
 from pathlib import Path
 
+import cluster_overview
 import gpu_nodes
 import shared_filesystems
 import slurm_gpu_allocation
@@ -21,6 +22,7 @@ import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARDS = [
+    cluster_overview,
     gpu_nodes,
     slurm_scheduler,
     slurm_gpu_allocation,
