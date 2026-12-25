@@ -2,8 +2,10 @@
 which only roles/facts tasks_from: mounts sets) runs after that read, in every role: from
 tasks/main.yml down each included file, in order. 2026-12-15: host_baseline's access-time
 default came to ask deepops_root_in_memory, and every host's run stopped at the first
-task that asked it."""
+task that asked it. A template asks as much as a task does (2026-12-26: a unit's
+directories followed where / is, and its template stopped the run)."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -16,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import settings  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
+MOUNTS = re.compile(r"\bmount_points\b")  # the fact, not a name that ends in it
 INCLUDES = ("ansible.builtin.include_tasks", "ansible.builtin.import_tasks", "include_tasks", "import_tasks")
 ROLE_INCLUDES = ("ansible.builtin.include_role", "ansible.builtin.import_role", "include_role", "import_role")
 
@@ -35,7 +38,7 @@ def mount_values():
         for name, value in (data or {}).items() if isinstance(data, dict) else ():
             values.setdefault(name, []).append(value)
     found = {
-        n for n, vs in values.items() if any("mount_points" in t for v in vs for t in settings.templates(v))
+        n for n, vs in values.items() if any(MOUNTS.search(t) for v in vs for t in settings.templates(v))
     }
     grown = True
     while grown:
@@ -49,13 +52,30 @@ def mount_values():
     return found
 
 
-def reads(task, names):
-    """Whether TASK itself (its own keys, not a block's tasks) evaluates the mounts."""
+def templates_of(task, role_dir):
+    """The role's templates TASK writes: those its source, or its loop, names."""
+    if not any(key in task for key in ("ansible.builtin.template", "template")):
+        return []
+    said = yaml.safe_dump(task, allow_unicode=True)
+    return [
+        p
+        for p in tracked(f"{role_dir.relative_to(ROOT)}/templates/*.j2")
+        if p.name.removesuffix(".j2") in said
+    ]
+
+
+def reads(task, names, role_dir):
+    """Whether TASK itself (its own keys, not a block's tasks), or a template it writes,
+    evaluates the mounts."""
+    for path in templates_of(task, role_dir):
+        text = path.read_text()
+        if MOUNTS.search(text) or settings.names_read(text) & names:
+            return True
     own = {k: v for k, v in task.items() if k not in ("block", "rescue", "always")}
     when = own.pop("when", None)
     texts = settings.templates(own) + [f"{{{{ {w} }}}}" for w in ([when] if isinstance(when, str) else when or [])
                                        if isinstance(w, str)]  # fmt: skip
-    return any("mount_points" in t or settings.names_read(t) & names for t in texts)
+    return any(MOUNTS.search(t) or settings.names_read(t) & names for t in texts)
 
 
 def is_mounts_read(task):
@@ -64,6 +84,14 @@ def is_mounts_read(task):
         if isinstance(spec, dict) and spec.get("name") == "facts" and spec.get("tasks_from") == "mounts":
             return True
     return False
+
+
+def included(role_dir, target):
+    """The task files TARGET names: one, or each a variable in it may ({{ x_state }}.yml:
+    present.yml, absent.yml)."""
+    if "{{" not in target:
+        return [role_dir / "tasks" / target]
+    return sorted((role_dir / "tasks").glob(re.sub(r"\{\{.*?\}\}", "*", target)))
 
 
 def walk(role_dir, path, names, seen, out, stack=()):
@@ -82,7 +110,7 @@ def walk_list(role_dir, path, tasks, names, seen, out, stack):
         if is_mounts_read(task):
             seen = True
             continue
-        if reads(task, names) and not seen:
+        if not seen and reads(task, names, role_dir):
             out.append(f"{path.relative_to(ROOT)}: {task.get('name')}")
         for key in ("block", "rescue", "always"):
             if task.get(key):
@@ -90,8 +118,11 @@ def walk_list(role_dir, path, tasks, names, seen, out, stack):
         for key in INCLUDES:
             target = task.get(key)
             target = target.get("file") if isinstance(target, dict) else target
-            if isinstance(target, str) and "{{" not in target and (role_dir / "tasks" / target) not in stack:
-                seen = walk(role_dir, role_dir / "tasks" / target, names, seen, out, stack)
+            after = []
+            for file in included(role_dir, target) if isinstance(target, str) else ():
+                if file not in stack:
+                    after.append(walk(role_dir, file, names, seen, out, stack))
+            seen = seen or (bool(after) and all(after))
     return seen
 
 

@@ -69,6 +69,12 @@
   vars:
     cluster_tools_lib_config: {role: user_path_check, module: cluster_tools.user_path_check, file: "{{ user_path_check_config }}", playbook: playbooks/generic/user-path-check.yml}
 
+# Where a container's cache goes follows the root filesystem (roles/enroot_defaults).
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 - name: Install the service and its timer
   ansible.builtin.template:
     src: "{{ item }}.j2"
