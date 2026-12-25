@@ -7,6 +7,7 @@
 - hosts: slurm-master
   gather_facts: false
   roles:
+    - role: deploy_defaults  # deepops_deploy_holds, where the whole deploy imports this
     - role: slurm_paths
   tasks:
     - name: Group the primary controller of each Slurm cluster

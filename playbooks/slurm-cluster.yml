@@ -197,10 +197,14 @@
     - enroot
     - pyxis
 
+# Not where the site holds Slurm back (deepops_deploy_holds), as deploy.py leaves it: this
+# deploy also runs in each node image, which then keeps the Slurm its cluster runs. A node
+# booted with a newer slurmd than its slurmctld joins no cluster.
 - name: Install Slurm
   import_playbook: slurm-cluster/slurm.yml
   vars:
     deepops_phase: install
+  when: "'slurm' not in deepops_deploy_holds"
 
 - name: Back up the Slurm controller daily, with a monthly restore test
   import_playbook: slurm-cluster/slurm-backup.yml
