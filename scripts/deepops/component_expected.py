@@ -408,7 +408,8 @@ def deployed(tree, config, owner_map, playbooks, registry):
         values = Values.of(config, host, owner_map, inventory_hostname=host)
         for component, playbook in row.items():
             if component == component_source.ROSTER:
-                playbook = repo_files.imports(tree.text, playbook)[-1]
+                # none in a commit from before roster.yml imported any
+                playbook = (repo_files.imports(tree.text, playbook) or [playbook])[-1]
             if component in registry or not any(playbook in reach[group] for group in kinds):
                 continue
             plays = [
