@@ -1,11 +1,12 @@
 ---
 # Crashes to systemd-coredump (roles/coredump): the distribution's systemd-coredump. From
-# the upstream conformance audit of 2026-12-06 (monitoring group, core dumps section).
+# the upstream conformance audit of 2026-12-06 (monitoring group, core dumps section), read
+# on 2026-12-26 for Ubuntu 26.04 (systemd 259).
 upstreams:
   - name: systemd-coredump
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux package is the record below.
     roles: [coredump]
@@ -14,6 +15,10 @@ upstreams:
       - {url: https://www.freedesktop.org/software/systemd/man/255/coredump.conf.html, title: coredump.conf(5) (systemd 255), read: 2026-12-06}
       - {url: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html, title: systemd-coredump(8) (systemd 255), read: 2026-12-06}
       - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/coredump.conf.html, title: coredump.conf(5) (systemd 259), read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-coredump.html, title: systemd-coredump(8) (systemd 259), read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-system.conf.html, title: "systemd-system.conf(5) (systemd 259: DefaultLimitCORE=, drop-ins)", read: 2026-12-26}
+      - {url: http://changelogs.ubuntu.com/changelogs/pool/main/s/systemd/systemd_259.9-0ubuntu0.1/changelog, title: "changelog of Ubuntu 26.04's systemd (the core limit drop-ins)", read: 2026-12-26}
     requirements:
       - id: stored-cores-age
         text: 'Ubuntu''s /usr/lib/tmpfiles.d/systemd.conf has "d /var/lib/systemd/coredump 0755 root root 2w", so stored cores stay two weeks, not the three days the role''s comment says (aged by atime too, so a core someone reads stays longer).'
@@ -28,11 +33,17 @@ upstreams:
         code: [roles/coredump/defaults/main.yml#coredump_settings, roles/coredump/tasks/present.yml#Configure systemd-coredump]
         verdict: conforms
       - id: core-pattern-limit
-        text: '"the core dump will only be processed when the related resource limits are sufficient"; the package''s 50-coredump.conf passes the largest number where the role passes %c.'
+        text: '"the core dump will only be processed when the related resource limits are sufficient"; Ubuntu 24.04''s 50-coredump.conf passes the largest number where the role passes %c, 26.04''s passes %c itself (%P %u %g %s %t %c %h %d %F). The pattern is the installed package''s own with %c.'
         source: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html
         code: [roles/coredump/vars/main.yml#coredump_core_pattern, roles/coredump/tasks/present.yml#Hand crashes to systemd-coredump within the core size limit]
         verdict: deviates
         reason: '%c passes the crashing process''s own core size limit, so the user''s ulimit -c decides again, as core(5) has it; written in vars/main.yml.'
+      - id: default-core-limit
+        text: 'Ubuntu 26.04''s systemd package sets the soft core size limit to 0 (DefaultLimitCORE=0:infinity for both managers, "* soft core 0" for logins, 10-coredump-debian.conf) and its systemd-coredump package raises it to infinity over that (20-coredump-debian.conf): every crash of every process then stores its whole memory. "To disable a configuration file supplied by the vendor, the recommended way is to place a symlink to /dev/null in the configuration directory in /etc/, with the same filename": the managers'' two are held off so, and a later limits.d file sets the logins'' to 0 again, so a core is stored for whoever raises the limit, as on every other platform.'
+        source: https://www.freedesktop.org/software/systemd/man/259/systemd-system.conf.html
+        code: [roles/coredump/vars/main.yml#coredump_limits_raised, roles/coredump/vars/main.yml#coredump_limit_dropins, "roles/coredump/tasks/present.yml#Hold the package's unlimited default off the system managers", "roles/coredump/tasks/present.yml#Set the logins' core size limit"]
+        verdict: deviates
+        reason: A GPU job's process holds up to hundreds of GiB, and a job takes its submitter's limit; cores nobody asked for would fill the root disk of a node up to MaxUse. The role's contract is the same on every platform, no core unless its owner raises ulimit -c.
       - id: job-core-limit
         text: 'The role''s claim that the limit is "ulimit -c, which a Slurm job takes from where it was submitted" holds only with PropagateResourceLimits that includes CORE (the repository default); with PropagateResourceLimits=NONE a job gets slurmd''s limits and a user must raise ulimit -c inside the job.'
         source: "observed: scontrol show config on a cluster with PropagateResourceLimits=NONE, Slurm 26.05.6"

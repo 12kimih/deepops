@@ -12,8 +12,8 @@
 # default, and the user raises it inside the job (`ulimit -c unlimited` in the batch
 # script, up to slurmd's hard limit). Stored cores are readable by their owner
 # (coredumpctl list, coredumpctl debug) and leave after two weeks (the distribution's
-# tmpfiles rule for /var/lib/systemd/coredump: 2w on Ubuntu 24.04 and Rocky Linux 9.9
-# and 10.3, 3d on 9.4; reading a core counts as use there), or earlier when MaxUse or
+# tmpfiles rule for /var/lib/systemd/coredump: 2w on Ubuntu and Rocky Linux 9.9 and
+# 10.3, 3d on 9.4; reading a core counts as use there), or earlier when MaxUse or
 # KeepFree below is reached. absent removes the handler and its settings and gives the core pattern back
 # at once to what boot sets without the component: on Ubuntu the kernel's own (a core
 # file in the working directory, within the core size limit); on Rocky Linux, whose

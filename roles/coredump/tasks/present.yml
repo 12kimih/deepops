@@ -17,7 +17,6 @@
     src: "{{ coredump_package_sysctl_file }}"
   register: coredump_package_sysctl
   failed_when: false  # judged below
-  when: ansible_facts.os_family not in _coredump_core_patterns
 
 # A preview before the package is installed has no pattern to read yet.
 - name: Check the pattern hands each crash to systemd-coredump within the core size limit
@@ -38,6 +37,47 @@
     host_baseline_sysctls:
       kernel.core_pattern: "{{ coredump_core_pattern }}"
     host_baseline_sysctl_file: "{{ coredump_sysctl_file }}"
+  when: coredump_core_pattern | length > 0  # none in the preview above
+
+- name: Keep the core size limit at 0 until its owner raises it
+  when: coredump_limits_raised | bool
+  block:
+    - name: Create the system managers' drop-in directories
+      ansible.builtin.file:
+        path: "{{ item | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ coredump_limit_dropins }}"
+
+    - name: Hold the package's unlimited default off the system managers
+      ansible.builtin.file:
+        path: "{{ item }}"
+        src: /dev/null
+        state: link
+        force: true
+      loop: "{{ coredump_limit_dropins }}"
+      register: coredump_limits_held
+
+    # As the systemd package's own 10-coredump-debian.conf has them.
+    - name: Set the logins' core size limit
+      ansible.builtin.copy:
+        dest: "{{ coredump_limits_file }}"
+        content: |
+          # Managed by DeepOps (roles/coredump): a core is stored for whoever raises the
+          # limit (ulimit -c), nobody else.
+          *    soft core 0
+          root soft core 0
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Services started from now on have it; one that runs keeps its own until its restart.
+    - name: Have the system manager read its limits again
+      systemd_unit:
+        daemon_reload: true
+      when: coredump_limits_held is changed
 
 - name: Apply the core pattern again after each package operation
   ansible.builtin.copy:
