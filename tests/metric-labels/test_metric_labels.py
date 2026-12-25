@@ -117,6 +117,7 @@ PLAIN = {
     "window": "a maintenance window name",
     "work": "a fixed work word",
     "write": "a RAID write policy word",
+    "what": "cpu or memory",
 }
 
 # (writer, label): why the value is no command line and no path under a home directory.

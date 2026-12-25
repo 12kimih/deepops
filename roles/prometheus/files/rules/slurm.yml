@@ -339,6 +339,30 @@ groups:
           #   slurm_node()
           evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # A job whose CPUs or memory are not what its partition's defaults bring for its GPUs
+      # (its CPUs, for a CPU job), where the submit policy leaves neither to people
+      # (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged
+      # on what Slurm says of its partitions and allocated, never on what the policy was
+      # told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy
+      # working out a wrong share is seen at its first job. Only jobs submitted since
+      # slurm.conf and the policy were last written count: the older hold what held then.
+      - alert: SlurmJobSizeOffDefault
+        expr: count by (instance, host, what) (slurm_job_off_default)
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} Slurm jobs have another {{ $labels.what }} than their GPUs or CPUs should bring"
+          description: >-
+            The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an
+            administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and
+            CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition`
+            (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE).
+            A waiting job is put right with `scontrol update JobId=<id>
+            MinMemoryCPU=<MiB>`; a running one keeps what it has.
+          # dashboard: none()
+          # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
+          evidence: "Share of the default: {{ with printf `topk(10, slurm_job_off_default{host=%q, what=%q})` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" (sortByLabel \"partition\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # The textfile error counts only on the host that writes the allocation data. Stale
       # past the age the writer publishes with it (its interval's, roles/slurm_metrics).
       - alert: SlurmGpuMetricsStale

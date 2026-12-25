@@ -2764,19 +2764,6 @@ def node_free(node, jobs, gpu_type=""):
     return len(cores) * threads, mem, gpus
 
 
-def partition_defaults(text):
-    """{partition: {DefCpuPerGPU, DefMemPerCPU, DefMemPerGPU: int}} from
-    `scontrol show partition -o` (the JobDefaults and DefMemPer* fields)."""
-    out = {}
-    for line in text.splitlines():
-        name = re.search(r"PartitionName=(\S+)", line)
-        if name:
-            out[name.group(1)] = {
-                k: int(v) for k, v in re.findall(r"\b(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=(\d+)", line)
-            }
-    return out
-
-
 def node_cpus(node, cpus, whole_cores):
     """The CPUs CPUS asked for take on NODE: in whole cores of its threads where every task
     takes whole cores (WHOLE_CORES, SelectTypeParameters CR_ONE_TASK_PER_CORE)."""
@@ -3001,7 +2988,7 @@ def _job_gpu(ctx, ran):
             raise Skip("no typed GPU in Slurm (--gpu-type)")
         policy = submit_policy(ctx)
         count = gpu_job_count(policy, gpu_type, ctx.args.qos)
-        defaults = partition_defaults(ctx.run(["scontrol", "show", "partition", "-o"], timeout=60)[1])
+        defaults = slurm.partition_defaults(ctx.run(["scontrol", "show", "partition", "-o"], timeout=60)[1])
         node, how = choose_node(
             nodes,
             jobs,

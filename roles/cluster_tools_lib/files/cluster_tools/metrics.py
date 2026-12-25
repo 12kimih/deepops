@@ -4,6 +4,9 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
   slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id} 1 per allocated GPU
   slurm_job_unrunnable{user,account,partition,qos,job_id}   since when (its submit time) a
                                        job Slurm judged never to run waits (slurm.job_unrunnable)
+  slurm_job_off_default{user,account,partition,qos,job_id,what}   the share of its default
+                                       CPUs or memory (what) a job has whose GPUs or CPUs
+                                       should bring exactly that (slurm.off_default)
   slurm_waiting_jobs, slurm_waiting_gpus   the jobs waiting (each task of an array) and the
                                        GPUs they ask for (slurm.job_waiting)
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
@@ -34,11 +37,13 @@ file's mtime, so they hold whatever the file is called. Python 3.9 or newer, sta
 library only.
 """
 
+import contextlib
+import os
 import re
 import sys
 import time
 
-from . import gres_topology, slurm, vocab
+from . import gres_topology, site, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic
@@ -103,6 +108,46 @@ def read_gres_conf():
         return ""
 
 
+def policy_since(folder=None):
+    """When the sizes jobs get last changed: the later of slurm.conf's and the submit
+    policy's writing, 0 without either. A job from before has what held then."""
+    folder = folder or gres_topology.SLURM_DIR
+    times = [0]
+    for name in ("slurm.conf", "job_submit.lua"):
+        with contextlib.suppress(OSError):
+            times.append(os.stat(os.path.join(folder, name)).st_mtime)
+    return max(times)
+
+
+def off_default(jobs_data, nodes_data, partitions, config, policy, since=0):
+    """The slurm_job_off_default series of the jobs submitted from SINCE on, where the
+    submit POLICY (site.info's submit_policy) sizes them by the partitions' defaults;
+    PARTITIONS: `scontrol show partition -o`."""
+    lines = [
+        "# HELP slurm_job_off_default The share of its default CPUs or memory a job has, where not all of it.",
+        "# TYPE slurm_job_off_default gauge",
+    ]
+    rules = {
+        "gpu_jobs": bool(policy.get("gpu_jobs_use_defaults")),
+        "cpu_jobs": bool(policy.get("cpu_jobs_use_default_memory")),
+    }
+    defaults = slurm.partition_defaults(partitions)
+    for job in jobs_data["jobs"]:
+        if (slurm.num(job.get("submit_time")) or 0) < since:
+            continue
+        for what, share in slurm.off_default(job, defaults, nodes_data, config, **rules).items():
+            lines.append(series("slurm_job_off_default", {**job_labels(job), "what": what}, share))
+    return "\n".join(lines) + "\n"
+
+
+def job_labels(job):
+    """The labels of a series of one job."""
+    return {
+        "user": job["user_name"], "account": job.get("account") or "", "partition": job.get("partition") or "",
+        "qos": job.get("qos") or "", "job_id": slurm.job_label(job),
+    }  # fmt: skip
+
+
 def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
     """The metrics for a `scontrol -d --json show jobs` and a `show nodes` reply, read
     at NOW (default: the current time), stale once MAX_AGE seconds old; GRES_CONF is
@@ -134,11 +179,9 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
     ]
     for job in jobs_data["jobs"]:
         if slurm.job_unrunnable(job):
-            labels = {
-                "user": job["user_name"], "account": job.get("account") or "",
-                "partition": job.get("partition") or "", "qos": job.get("qos") or "", "job_id": slurm.job_label(job),
-            }  # fmt: skip
-            lines.append(series("slurm_job_unrunnable", labels, int(slurm.num(job.get("submit_time")) or 0)))
+            lines.append(
+                series("slurm_job_unrunnable", job_labels(job), int(slurm.num(job.get("submit_time")) or 0))
+            )
     waiting = [w for w in map(slurm.job_waiting, jobs_data["jobs"]) if w]
     for name, what, value in (
         ("slurm_waiting_jobs", "Jobs waiting, each task of an array one.", sum(w[0] for w in waiting)),
@@ -189,6 +232,17 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
 USAGE = "usage: metrics [--max-age SECONDS] PATH  (a node_exporter textfile, e.g. .../slurm-gpu.prom)"
 
 
+def measured(max_age):
+    """The whole file, from what Slurm says now."""
+    jobs, nodes = slurm.load("jobs_detail"), slurm.load("nodes")
+    text = textfile(jobs, nodes, max_age=max_age, gres_conf=read_gres_conf())
+    policy = site.info().get("submit_policy") or {}
+    if not (policy.get("gpu_jobs_use_defaults") or policy.get("cpu_jobs_use_default_memory")):
+        return text  # people size their jobs themselves
+    partitions = slurm.run("scontrol", "--all", "show", "partition", "-o")
+    return text + off_default(jobs, nodes, partitions, slurm.load("config"), policy, policy_since())
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     max_age = MAX_AGE
@@ -200,15 +254,7 @@ def main(argv=None):
     if len(argv) != 1 or argv[0].startswith("-"):
         print(USAGE, file=sys.stderr)
         return CANNOT_RUN
-    return run_main(
-        "metrics",
-        lambda: write_atomic(
-            argv[0],
-            textfile(
-                slurm.load("jobs_detail"), slurm.load("nodes"), max_age=max_age, gres_conf=read_gres_conf()
-            ),
-        ),
-    )
+    return run_main("metrics", lambda: write_atomic(argv[0], measured(max_age)))
 
 
 if __name__ == "__main__":

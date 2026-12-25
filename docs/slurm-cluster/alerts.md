@@ -2162,6 +2162,16 @@ Evidence: Busy, Memory in use, Power, Last held by, Slurm state.
 
 Why: A hung GPU: fully busy with no job holding it and no memory in use (no process has a context on it), as after a crashed job; it needs a reset or a reboot. NHC drains a node on the XIDs NVIDIA lists, but this one may log none.
 
+### SlurmJobSizeOffDefault
+
+{value} Slurm jobs have another {what} than their GPUs or CPUs should bring (severity `warning`, after `5m`)
+
+The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has.
+
+Evidence: Share of the default.
+
+Why: A job whose CPUs or memory are not what its partition's defaults bring for its GPUs (its CPUs, for a CPU job), where the submit policy leaves neither to people (slurm_job_submit_policy gpu_jobs_use_defaults, cpu_jobs_use_default_memory). Judged on what Slurm says of its partitions and allocated, never on what the policy was told (cluster_tools.metrics slurm_job_off_default, slurm.off_default), so a policy working out a wrong share is seen at its first job. Only jobs submitted since slurm.conf and the policy were last written count: the older hold what held then.
+
 ### SlurmGpuMetricsStale
 
 Slurm GPU allocation data on {host} is stale or unreadable (severity `warning`, after `5m`)

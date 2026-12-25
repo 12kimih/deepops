@@ -157,6 +157,79 @@ class TextfileTests(unittest.TestCase):
         self.assertIn("# TYPE slurm_job_unrunnable gauge", text)
 
 
+class OffDefault(unittest.TestCase):
+    """slurm_job_off_default: what a job holds against what its partition's defaults bring,
+    on nodes of two threads a core whose tasks take whole ones, then of one."""
+
+    TEXT = (
+        "PartitionName=big Nodes=n1 TotalNodes=1 JobDefaults=DefCpuPerGPU=12 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED\n"
+        "PartitionName=small Nodes=n2 TotalNodes=1 JobDefaults=DefCpuPerGPU=8 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED\n"
+        "PartitionName=whole Nodes=n4 TotalNodes=1 JobDefaults=DefCpuPerGPU=4,DefMemPerGPU=64000 MaxMemPerNode=UNLIMITED\n"
+        "PartitionName=cpu Nodes=n3 TotalNodes=1 JobDefaults=(null) DefMemPerCPU=4320 MaxMemPerNode=UNLIMITED\n"
+    )
+    POLICY = {"gpu_jobs_use_defaults": True, "cpu_jobs_use_default_memory": True}
+    CORES = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"]}}
+
+    def job(self, partition, tres, state="RUNNING", **extra):
+        return {"job_id": 1, "user_name": "alice", "account": "a", "partition": partition, "qos": "q",
+                "job_state": [state], "tres_alloc_str": tres if state == "RUNNING" else "", "tres_req_str": tres,
+                "tasks": value(1), "cpus_per_tres": "", "submit_time": value(100), "array_job_id": value(0),
+                "array_task_id": {"set": False}, "array_task_string": "", **extra}  # fmt: skip
+
+    def shares(self, *job, threads=2, config=None, policy=None, since=0, **extra):
+        nodes = {"nodes": [{"name": f"n{i}", "partitions": [p], "gres": g, "threads": threads} for i, (p, g) in
+                           enumerate((("big", "gpu:x:8"), ("small", "gpu:x:8"), ("whole", "gpu:y:8"), ("cpu", "")), 1)]}  # fmt: skip
+        text = metrics.off_default({"jobs": [self.job(*job, **extra)]}, nodes, self.TEXT, config or self.CORES,
+                                   self.POLICY if policy is None else policy, since)  # fmt: skip
+        return {
+            what: float(n)
+            for what, n in re.findall(r'^slurm_job_off_default\{.*what="(\w+)"\} (\S+)$', text, re.M)
+        }
+
+    def test_a_job_with_its_whole_share_has_no_series(self):
+        for job in (("big", "cpu=96,mem=870G,node=1,gres/gpu=4,gres/gpu:x=4"),
+                    ("big", "cpu=192,mem=1740G,node=1,gres/gpu=8,gres/gpu:x=8"),
+                    ("big", "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4"),  # the least of its type's partitions
+                    ("big,small", "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4", "PENDING"),
+                    ("whole", "cpu=16,mem=128000M,node=1,gres/gpu=2,gres/gpu:y=2"),
+                    ("cpu", "cpu=6,mem=25920M,node=1,billing=6"),
+                    ("cpu", "cpu=2,mem=8640M,node=1,billing=2", "PENDING")):  # fmt: skip
+            with self.subTest(job=job):
+                self.assertEqual(self.shares(*job), {})
+        # Three tasks of whole cores leave some of 96 CPUs, with all the memory.
+        self.assertEqual(
+            self.shares("big", "cpu=90,mem=870G,node=1,gres/gpu=4,gres/gpu:x=4", tasks=value(5)), {}
+        )
+
+    def test_the_faults_of_december_are_seen(self):
+        halved = "cpu=96,mem=435G,node=1,gres/gpu=4,gres/gpu:x=4"
+        for state in ("RUNNING", "PENDING"):
+            self.assertEqual(
+                self.shares("whole", halved.replace(":x", ":z"), state), {"cpu": 3.0, "memory": 1.74}
+            )
+            self.assertEqual(self.shares("big", "cpu=32,mem=290G,node=1,gres/gpu=4,gres/gpu:x=4", state),
+                             {"cpu": 0.5, "memory": 0.5})  # fmt: skip
+            self.assertEqual(self.shares("big", "cpu=192,mem=870G,node=1,gres/gpu=8,gres/gpu:x=8", state),
+                             {"memory": 0.75})  # fmt: skip
+        self.assertEqual(self.shares("cpu", "cpu=4,mem=100G,node=1,billing=4"), {"memory": 5.926})
+
+    def test_one_thread_a_core_counts_cpus(self):
+        plain = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY"]}}
+        job = ("big", "cpu=48,mem=435G,node=1,gres/gpu=4,gres/gpu:x=4")
+        self.assertEqual(self.shares(*job, threads=1, config=plain), {})
+        self.assertEqual(self.shares(*job, threads=1), {})
+
+    def test_what_cannot_be_judged_is_left_out(self):
+        halved = "cpu=16,mem=145G,node=1,gres/gpu=4,gres/gpu:x=4"
+        self.assertNotEqual(self.shares("big", halved), {})
+        self.assertEqual(
+            self.shares("big", halved, "PENDING", cpus_per_tres="gpu:12"), {}
+        )  # Slurm will size it
+        self.assertEqual(self.shares("big", halved, "COMPLETED"), {})
+        self.assertEqual(self.shares("big", halved, since=101), {})  # from before the policy of today
+        self.assertEqual(self.shares("big", halved, policy={"cpu_jobs_use_default_memory": True}), {})
+
+
 class WriteTests(unittest.TestCase):
     def test_command_writes_and_keeps_the_old_file_on_failure(self):
         with tempfile.TemporaryDirectory() as d:

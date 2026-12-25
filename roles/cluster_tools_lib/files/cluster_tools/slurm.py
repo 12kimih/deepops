@@ -777,6 +777,84 @@ def expected_cpus(job, threads, config):
     return max(cpus, gpus * per_gpu)
 
 
+# --- What a job's GPUs and CPUs bring --------------------------------------------------
+# Read from Slurm alone, never from what the submit policy was told: the policy sizes the
+# jobs that name tasks and Slurm the others, and only a judge apart from both sees them
+# differ (2026-12: such jobs held half their GPUs' memory for three days, unseen).
+
+
+def partition_defaults(text):
+    """{partition: {DefCpuPerGPU, DefMemPerCPU, DefMemPerGPU: int}} from `scontrol show
+    partition -o` (JobDefaults and DefMemPer*; Slurm 26.05's JSON leaves JobDefaults empty)."""
+    out = {}
+    for line in text.splitlines():
+        name = re.search(r"PartitionName=(\S+)", line)
+        if name:
+            out[name.group(1)] = {
+                k: int(v) for k, v in re.findall(r"\b(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=(\d+)", line)
+            }
+    return out
+
+
+def _gpu_types(tres):
+    """The GPU types of TRES (tres_str): {"h100"} of gres/gpu:h100=4."""
+    return {key.split(":", 1)[1] for key in tres if key.startswith("gres/gpu:")}
+
+
+def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
+    """{"cpu" or "memory": the share held of the default} of JOB where it is not its
+    partition's (DEFAULTS, partition_defaults; NODES and CONFIG the replies of those
+    queries); {} for a job sized right, or that cannot be told. A GPU job's CPUs and memory
+    follow from its GPUs (GPU_JOBS), a CPU job's memory from its CPUs (CPU_JOBS). A job
+    waiting for several partitions is sized for the least of them, so the default of any
+    partition with its GPU type is right. A waiting job Slurm itself will size
+    (cpus_per_tres) has nothing to judge yet."""
+    holds = vocab.job_holds(job["job_state"])
+    if not holds and ("PENDING" not in {f.upper() for f in job["job_state"]} or _per_gpu(job)):
+        return {}
+    tres = tres_str(job.get("tres_alloc_str" if holds else "tres_req_str"))
+    cpus, memory, gpus = int(tres.get("cpu") or 0), mem_mib(tres.get("mem")), int(tres.get("gres/gpu") or 0)
+    if not cpus or not memory:
+        return {}
+    named = {p for p in (job.get("partition") or "").split(",") if p}
+    if not gpus:
+        wants = [cpus * d["DefMemPerCPU"] for p in named if (d := defaults.get(p, {})).get("DefMemPerCPU")]
+        return _off("memory", memory, wants) if cpu_jobs else {}
+    if not gpu_jobs:
+        return {}
+    kinds, most = {}, {}
+    for node in nodes["nodes"]:
+        for part in node.get("partitions") or []:
+            kinds.setdefault(part, set()).update(node_gpus(node.get("gres")))
+            most[part] = max(most.get(part, 1), int(node.get("threads") or 1))
+    types = _gpu_types(tres) or set().union(*(kinds.get(p, set()) for p in named))
+    all_cpus, all_memory, threads = [], [], 1
+    for part, d in defaults.items():
+        if not d.get("DefCpuPerGPU") or not (part in named or types & kinds.get(part, set())):
+            continue
+        core = most.get(part, 1) if task_per_core(config) else 1
+        threads = max(threads, core)
+        want = d["DefCpuPerGPU"] * core * gpus
+        all_cpus.append(want)
+        if d.get("DefMemPerGPU") or d.get("DefMemPerCPU"):
+            all_memory.append(d["DefMemPerGPU"] * gpus if d.get("DefMemPerGPU") else want * d["DefMemPerCPU"])
+    # Tasks that do not divide the CPUs leave the rest, in whole cores each.
+    spare = (num(job.get("tasks")) or 1) * threads
+    return {
+        **({} if any(w - spare < cpus <= w for w in all_cpus) else _off("cpu", cpus, all_cpus)),
+        **_off("memory", memory, all_memory),
+    }
+
+
+def _off(what, got, wants):
+    """{WHAT: GOT's share of the nearest of WANTS} unless it is one of them to 1 % (Slurm
+    prints memory rounded); {} without any."""
+    if not wants:
+        return {}
+    near = min(wants, key=lambda w: abs(got - w))
+    return {} if abs(got - near) <= near * 0.01 else {what: round(got / near, 3)}
+
+
 # --- Trackable resources (TRES) -----------------------------------------------------
 
 

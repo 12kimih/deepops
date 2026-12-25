@@ -39,7 +39,7 @@ PARTITIONS = "\n".join(
     f"PartitionName={p} AllowGroups=ALL State=UP JobDefaults=DefCpuPerGPU=10 DefMemPerCPU=5504 MaxMemPerNode=UNLIMITED"
     for p in ("a100-1", "a100-2", "h100-1", "h100-2")
 )
-DEFAULTS = vup.partition_defaults(PARTITIONS)
+DEFAULTS = vup.slurm.partition_defaults(PARTITIONS)
 
 
 def args(*argv):

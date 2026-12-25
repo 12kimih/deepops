@@ -1837,6 +1837,27 @@ tests:
               summary: "Job 88 of kim can never run as asked"
               description: "Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to kim. `scontrol show job 88` shows the request."
 
+  # One alert for the cluster and what is off, however many jobs: the policy is the fault.
+  - name: jobs of another size than their partition's defaults
+    interval: 1m
+    input_series:
+      - series: 'slurm_job_off_default{host="m", instance="m:9100", user="kim", account="a", partition="p", qos="normal", job_id="88", what="memory"}'
+        values: '0.5x30'
+      - series: 'slurm_job_off_default{host="m", instance="m:9100", user="lee", account="a", partition="p", qos="normal", job_id="89", what="memory"}'
+        values: '0.5x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SlurmJobSizeOffDefault
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SlurmJobSizeOffDefault
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", what: memory}
+            exp_annotations:
+              evidence: "Share of the default: job 88 of kim on p 50%, job 89 of lee on p 50%."
+              summary: "2 Slurm jobs have another memory than their GPUs or CPUs should bring"
+              description: "The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has."
+
   - name: no allowed counts published, no GPUs-per-node alert
     interval: 1m
     input_series:
