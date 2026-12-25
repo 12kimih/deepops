@@ -110,10 +110,10 @@ class AdminGroup(unittest.TestCase):
         # A group with such a member stays in the files: its going would end the membership.
         self.assertIn("retire_local_memberships", task("Remove the local groups")["loop"])
 
-    def test_a_password_is_locked_only_when_asked(self):
-        lock = task("Lock the local passwords of the accounts still logged in")
-        self.assertEqual(lock["when"], "retire_local_lock_busy | bool")
-        self.assertIs(load(PLAYBOOK)[0]["vars"]["retire_local_lock_busy"], False)
+    def test_people_logged_in_are_retired_and_no_home_is_taken(self):
+        # Those with a tmux of months never logged out, and their passwd kept failing.
+        argv = task("Remove the local accounts")["change_command"]["argv"]
+        self.assertEqual(argv, ["userdel", "-f", "{{ item }}"])
 
     def test_the_refusals_come_before_anything_is_removed(self):
         names = [t.get("name") for t in load(PLAYBOOK)[0]["tasks"]]

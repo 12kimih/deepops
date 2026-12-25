@@ -565,10 +565,8 @@ for each name with the same number. Each step has a way back. Run each command f
    directory, declare it in `directory_groups` (`people.py import --groups` drafts it).
    `userdel` also drops a user's subordinate ID ranges (`/etc/subuid`,
    `/etc/subgid`), which the directory does not serve; the playbook copies them first
-   and puts them back. A person still logged in keeps the local copy until a later run; once
-   the directory owns the passwords (`ldap_server_password_source: ldap`),
-   `-e retire_local_lock_busy=true` locks its password meanwhile, so the directory's
-   counts for everyone at once.
+   and puts them back. People stay logged in through it: the directory names the owner of
+   their processes from then on.
 
    Back: copy the four files of the newest set back to `/etc` (each is the whole file:
    check with `diff` that nothing else changed since); with

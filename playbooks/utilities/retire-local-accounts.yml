@@ -16,11 +16,8 @@
 # of the local group the stock sudoers rule grants (deepops_admin_group, roles/
 # deepops_paths: sudo, wheel on the RHEL family; roles/cluster_sudoers keeps it), and
 # every host keeps directory_local_groups (the
-# Docker socket's group: a unit resolves it at boot). An account still logged in stays and
-# is reported: run it again later. With retire_local_lock_busy its local password is locked
-# meanwhile, so the directory's counts for everyone at once; only once the directory owns
-# the passwords (ldap_server_password_source: ldap), as a mirrored one that is locked is
-# taken out of the directory too (cluster_tools.shadow_mirror).
+# Docker socket's group: a unit resolves it at boot). People stay logged in through it: the
+# directory answers for them with the number their processes run as.
 #
 # userdel also takes each person out of every other local group (a lab's, the one a
 # shared folder belongs to). A membership the directory does not have is put back after it,
@@ -36,10 +33,6 @@
   vars:
     retire_local_accounts_backup: /var/backups/deepops-local-accounts
     retire_local_groups_given_up: []
-    retire_local_lock_busy: false
-    retire_local_busy: >-
-      {{ retire_local_userdel.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'eq', 8)
-         | map(attribute='item') | list }}
     retire_local_subid_files: >-
       {{ retire_local_subid.results | default([]) | selectattr('stat.exists', 'defined')
          | selectattr('stat.exists') | map(attribute='item') | list }}
@@ -145,16 +138,16 @@
       when: retire_local.users | length + retire_local.groups | length > 0
       register: retire_local_backup
 
-    # userdel never takes the home (no -r); it refuses (8) while the user is logged in.
+    # -f: also a user with running processes, which userdel refuses otherwise (8). They keep
+    # running, and the directory names their owner from then on. Waiting for a logout never
+    # ended where people keep a tmux for months, and their `passwd` failed on the local copy
+    # until then. The home and the mail spool stay (only -r takes them; tested on
+    # shadow 4.9 and 4.13).
     - name: Remove the local accounts
       change_command:
-        argv: [userdel, "{{ item }}"]
+        argv: [userdel, -f, "{{ item }}"]
       loop: "{{ retire_local.users }}"
       register: retire_local_userdel
-      changed_when: >-
-        ansible_check_mode or (retire_local_userdel.rc == 0)
-      failed_when: >-
-        not ansible_check_mode and (retire_local_userdel.rc not in [0, 8])
 
     - name: Put back the subordinate ID ranges userdel dropped
       ansible.builtin.copy:
@@ -172,18 +165,11 @@
       loop: "{{ retire_local_memberships | subelements('value') }}"
       loop_control:
         label: "{{ item.0.key }}"
-      when: item.1 not in retire_local_busy
-
-    - name: Lock the local passwords of the accounts still logged in
-      change_command:
-        argv: [usermod, --lock, "{{ item }}"]
-      loop: "{{ retire_local_busy }}"
-      when: retire_local_lock_busy | bool
 
     # userdel takes a per-user group with its user; groupdel would still find that name
-    # through the directory and fail on the local file, so the files are read again. A
-    # user still logged in keeps its account, so its primary group stays too (groupdel
-    # refuses it, 2026-11-23: 21 people logged in on the controller).
+    # through the directory and fail on the local file, so the files are read again. The
+    # primary group of an account that stays (one with another number in the directory)
+    # stays too: groupdel refuses it.
     - name: Read the local accounts left
       ansible.builtin.getent:
         database: passwd
@@ -204,8 +190,3 @@
                           | selectattr('value.1', 'in', ansible_facts.getent_passwd.values() | map(attribute=2) | list)
                           | map(attribute='key') | list)
            | list }}
-
-    - name: Report accounts still logged in
-      ansible.builtin.debug:
-        msg: "Still logged in, kept with their groups for now (run this again once they have logged out): {{ retire_local_busy }}"
-      when: retire_local_busy | length > 0
