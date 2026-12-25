@@ -96,11 +96,11 @@ Why: Slack not answering, or the daily check not running: the alert above is bli
 
 The cluster bot's {round} round on {host} has not succeeded for 3 hours (severity `warning`)
 
-What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told; for channel guides, a channel has no canvas, purpose or topic of its own (its docs site has no slack/ page for it, or Slack refused). `journalctl -u cluster-bot-{round}` (bans, shared-data) or `journalctl -u cluster-bot` (the bot's own rounds) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused.
+What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told; for channel-guides, a channel has no canvas, purpose or topic of its own (its docs site has no slack/ page for it, or Slack refused: a channel whose tabs only its managers may change); for docs-notices, the announcement channel is not the docs site's notices. `journalctl -u cluster-bot-{round}` (a round with a timer of its own) or `journalctl -u cluster-bot` (reminders, join-teams, account-notices, project-notices) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused.
 
 Evidence: Units, Host up for.
 
-Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed to every banning host, the shared data's removals due, and the Socket Mode bot's own rounds (reminders, notices, channel guides). A round that keeps failing said so only in the journal before; one whose bot or timer stopped too.
+Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed to every banning host, the shared data's removals due, the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). A round that keeps failing said so only in the journal before; one whose bot or timer stopped too. A deploy drops the figure of a round that runs there no more.
 
 ## cluster-tools.yml
 

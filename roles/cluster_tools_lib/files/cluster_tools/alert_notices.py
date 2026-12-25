@@ -48,7 +48,7 @@ alertmanager_url with its auth_file and ca_file (cluster_tools.alert_acknowledge
 no list). The token needs chat:write, pins:write,
 channels:history and groups:history (the channel's messages and threads), users:read
 (bots.info: which messages are the token's own) and, for a #name only, channels:read
-and groups:read (cluster_bot.commands POST_SCOPES). Python 3.9 or newer, standard
+and groups:read (cluster_bot.commands SHAPES: posts). Python 3.9 or newer, standard
 library only.
 """
 

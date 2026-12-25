@@ -26,6 +26,15 @@
       right one (scripts/deepops/vault_set.py).
     quiet: true
 
+# A member's ID where a channel's belongs would send every alert and record to one person.
+- name: Refuse a channel that is a person
+  ansible.builtin.assert:
+    that: _slack_not_channels | length == 0
+    fail_msg: >-
+      {{ _slack_not_channels | join(', ') }}: a channel is its ID (C... or G..., at the foot of
+      its details in Slack) or its #name, never a person or a DM.
+    quiet: true
+
 - name: Decide whether to look the group up
   ansible.builtin.set_fact:
     _slack_admin_group_lookup: >-
@@ -67,6 +76,6 @@
       ansible.builtin.debug:
         msg: >-
           [WARNING] Slack did not name {{ slack_admin_group }}'s ID ({{ (_slack_usergroups.json | default({})).get('error', _slack_usergroups.msg | default('no answer')) }}):
-          notices to administrators mention no one. Give the app usergroups:read (its manifest
-          has it), or set slack_admin_group_id.
+          notices to administrators mention no one. Set slack_admin_group_id, or give the app
+          usergroups:read (in the manifest of a bot that serves people, cluster_bot_people).
       when: slack_admin_group_id | length == 0

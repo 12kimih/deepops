@@ -15,6 +15,9 @@ upstreams:
       - {url: https://docs.slack.dev/tools/bolt-python/concepts/socket-mode/, title: "Bolt for Python: Using Socket Mode", read: 2026-12-15}
       - {url: https://docs.slack.dev/tools/bolt-python/concepts/acknowledge/, title: "Bolt for Python: Acknowledging requests", read: 2026-12-15}
       - {url: https://docs.slack.dev/apis/events-api/using-socket-mode/, title: Using Socket Mode, read: 2026-12-15}
+      - {url: https://docs.slack.dev/reference/methods/conversations.canvases.create, title: "conversations.canvases.create: scopes, errors", read: 2026-12-26}
+      - {url: https://docs.slack.dev/reference/methods/conversations.open, title: "conversations.open: scopes", read: 2026-12-26}
+      - {url: https://slack.com/help/articles/205239997, title: "Slack Help: tabs in channels (who may add, remove and reorder them)", read: 2026-12-26}
       - {url: https://github.com/slackapi/bolt-python/releases/tag/v1.31.1, title: "slack-bolt 1.31.1 release notes (token rotation with OAuth settings: not used here)", read: 2026-12-15}
     requirements:
       - id: socket-mode-builtin
@@ -28,6 +31,16 @@ upstreams:
         code: ['roles/cluster_bot/files/cluster_bot/app.py#ack(response_action="errors"']
         verdict: conforms
     assumptions:
+      - id: channel-tabs-closed
+        kind: other
+        text: 'A channel''s canvas needs the canvases:write scope and, in a private channel, the app invited; "restricted_action" is "User does not have permission to perform this action". A channel whose managers "restrict editing to only Channel Managers" (its Settings, "Choose who can add, remove, and reorder tabs"; everyone by default) answers it to the bot, while canvases.delete still works there (observed 2026-12-26, conversations.info properties.who_can_manage_tabs "managers"): a canvas is never deleted to be made again in one.'
+        source: https://docs.slack.dev/reference/methods/conversations.canvases.create
+        code: [roles/cluster_bot/files/cluster_bot/channels.py#restricted_action, roles/cluster_bot/files/cluster_bot/channels.py#who_can_manage_tabs, tests/cluster-bot/test_channels.py]
+      - id: a-dm-needs-its-scope
+        kind: other
+        text: 'conversations.open, the one way to a DM channel the tools use, takes channels:manage, groups:write, im:write or mpim:write for a bot token, none of which the app of a cluster that tells nobody is given; the client refuses the call, and a message to a DM or a member, before Slack is asked.'
+        source: https://docs.slack.dev/reference/methods/conversations.open
+        code: ['roles/cluster_bot/files/cluster_bot/commands.py#"im:write": Scope("dms"', roles/cluster_tools_lib/files/cluster_tools/slack.py#def reaches_person, tests/slack/test_tells_no_one.py]
       - id: unhandled-requests
         kind: other
         text: 'A listener''s name matches a request only when equal, a compiled pattern when its search finds it (listener_matcher.builtins._matches); the first listener that matches runs. A request none matches gets "the built-in handler, which pints warning logs and returns 404 to Slack", unless App(raise_error_for_unhandled_request=True) hands it to the @app.error listener as BoltUnhandledRequestError; a listener''s exception reaches the same listener (500). In Socket Mode only this app''s requests arrive, so its slash command under a name Slack''s copy of the app still has is matched by a pattern.'
@@ -50,6 +63,11 @@ upstreams:
         text: 'Socket Mode needs "a new App-Level Token with the connections:write scope", "the app-level token that starts with xapp-", used "only for establishing a connection"; the Web API calls take the bot token. The bot reads the two from two vaulted settings and the role says which scope the app token needs.'
         source: https://docs.slack.dev/tools/python-slack-sdk/socket-mode/
         code: [roles/slack_defaults/defaults/main.yml#slack_app_token, docs/slurm-cluster/cluster-bot.md#connections:write]
+        verdict: conforms
+      - id: a-bot-token-alone-listens-to-nobody
+        text: 'A connection needs "the app-level token"; the Web API methods the bot''s rounds call take the bot token alone. So people''s side (cluster_bot_people) alone needs the second token, and an app without that side has "socket_mode_enabled" false and none of the settings that make Slack send it anything.'
+        source: https://docs.slack.dev/tools/python-slack-sdk/socket-mode/
+        code: [roles/slack_defaults/defaults/main.yml#cluster_bot_people, roles/cluster_bot/vars/main.yml#_cluster_bot_ready, 'roles/cluster_bot/files/cluster_bot/commands.py#"socket_mode_enabled": False']
         verdict: conforms
       - id: hashes-wheels-only
         text: 'Hash-checking mode ("--require-hashes", "when at least one requirement has hashes, hashes become required for all requirements"), sha256 the recommended algorithm; pip "fetches only the preferred archive for each package". With --only-binary :all: that archive is the one wheel of each version, whose PyPI sha256 the role pins; the three libraries need no other package (their required dependencies are each other or none, the rest are optional extras).'

@@ -308,7 +308,8 @@ slurm_enable_slack_apps: false
 #          alerts and reports keep their channels (slack_alert_channel,
 #          slack_channels.admin) wherever a bot token is set, and so does their record of
 #          what people are told (slack_dm_log_channel), where each notice and each cancel
-#          is then written with nobody sent it
+#          is then written with nobody sent it. The cluster bot keeps the channels and
+#          serves nobody (cluster_bot_people)
 #   email  no role sends it yet: the usage report refuses it until one does
 #          (docs/deepops/multi-cluster.md)
 # Only a removal waits on a notice, one that reached its person (scratch, shared data;

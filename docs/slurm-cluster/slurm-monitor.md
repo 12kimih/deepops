@@ -649,14 +649,15 @@ The token needs `chat:write` (Alertmanager posts and edits; the service keeps th
 notice), `channels:history` and `groups:history` (the channel's notices and threads, public
 or private), `users:read` (`bots.info`: which notices are the token's own) and, for a
 channel given by `#name`, `channels:read` and `groups:read`; the status reports add
-`pins:write`, for the day's pinned message (`cluster_bot.commands` `POST_SCOPES`). The
-cluster bot's manifest holds them all. For a cluster whose Slack app only posts, alerts and
-reports, the manifest of exactly those, with no slash command, events or Socket
+`pins:write`, for the day's pinned message (the shape `posts` of `cluster_bot.commands`). The
+cluster bot's manifest holds them all, whether or not the bot serves people
+([cluster-bot.md](cluster-bot.md#turning-it-on)). For a cluster that runs no cluster bot, the
+manifest of exactly those, with no slash command, events or Socket
 Mode (nothing listens, so no app-level token):
 
 ```bash
 cd roles/cluster_bot/files
-PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest --posts-only <cluster>-bot
+PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest posts <cluster>-bot
 ```
 
 Create the app from it (or import it into the existing one), install it, set its bot
@@ -990,7 +991,8 @@ the cluster bot's deploy generates (`cluster_bot/commands.py`, `API_SCOPES`). Sl
 users map to Slack members through the people roster (`slack_members`, each person's
 `slack`), and anyone it lacks by email at `slack_email_domain` when that is set; nothing
 to set here. Preview a report without notifying anyone, either
-printed or posted to one person's DM (or any channel):
+printed or posted to one person's DM (or any channel; only a channel where the cluster tells
+nobody):
 
 ```bash
 sudo /usr/local/libexec/slurm-usage-report --dry-run

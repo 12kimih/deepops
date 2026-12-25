@@ -18,12 +18,10 @@ requires_notice, seen} (shared data requests, cluster_bot.data; no host leaves t
 log in, the account notice), dm_log {channel, metrics} (where the notices the bot sends a
 person by DM are logged for the administrators, cluster_tools.slack.DmLog; no channel
 logs none), requests {metrics} (what Slack sent that the bot did not answer as asked,
-counted, cluster_bot.unanswered; none counts nothing), notices {url, channel, mention, seen, pinned} (the announcement channel kept like
-the user docs' notices: each posted on its date, edited when reworded, deleted when
-dropped, the newest pinned, cluster_bot.notices; no url posts none), guides {url, channels {role: name}, state} (each channel's purpose, topic,
-canvas and bookmarks, cluster_bot.channels; no url keeps none), notify_medium (whom it
-tells of its own accord, the cluster's cluster_person_notices: none sends no welcome,
-reminder, project or shared data DM; slack by default).
+counted, cluster_bot.unanswered; none counts nothing), notify_medium (whether the cluster
+tells a person anything, its cluster_person_notices; slack by default). This is people's
+side of the bot: where the cluster tells nobody (none) it does not start, and nothing of
+the rest needs it.
 
 Every DM goes through cluster_tools.slack.Slack.dm (the bot's own client posts only to
 channels): a notice (a decision on a request, a reminder, the account notice, a
@@ -31,8 +29,9 @@ project's change, the shared data's cleanup, a request held for its approver) is
 logged; the answer to what a person just did is not.
 
 The rounds that act on other hosts (the ban watch's sharing, the shared data's cleanup)
-are not the bot's: each runs in a timer of its own (cluster_bot.rounds), so a token
-Slack refuses or Slack unreachable stops the bot alone, never them.
+and those that keep the channels (the docs notices, the channels' guides) are not here:
+each runs in a timer of its own (cluster_bot.rounds), so a token Slack refuses or Slack
+unreachable stops the bot alone, never them.
 """
 
 import re
@@ -40,7 +39,6 @@ import sys
 import threading
 import time
 import traceback
-from datetime import date
 from pathlib import Path
 
 from cluster_tools import config, dates, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -63,12 +61,6 @@ from . import (
     unanswered,
 )
 from . import blocks as shared
-from . import (
-    channels as guides,
-)
-from . import (
-    notices as docs_notices,
-)
 from .accounts import JoinFeature, LeaveFeature, leaving_deadlines, leaving_events
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature, address
@@ -88,8 +80,6 @@ from .sender import messenger, tells
 REMIND_EVERY = 3600
 # How often the teams the join form offers are read from GitHub (JoinFeature.read_teams).
 TEAMS_EVERY = 600
-NOTICES_EVERY = 900
-GUIDES_EVERY = 900
 # The answer to a command from a Slack member the roster lacks: an administrator adds them.
 NOT_IN_ROSTER = "명부에 등록되지 않은 Slack 계정입니다."
 
@@ -119,7 +109,7 @@ def load(path):
     for key, kind in CONFIG_KEYS.items():
         if not isinstance(cfg.get(key), kind):
             raise config.ConfigError(f"{path}: {key} is missing or not a {kind.__name__}")
-    notice_channel(cfg.get("notify_medium", SLACK), "notify_medium", path)  # checked here, read by tells()
+    notice_channel(cfg.get("notify_medium", SLACK), "notify_medium", path)
     # Where the state documents live: the database the failover hosts share, once the role
     # names one (cluster_tools.state).
     try:
@@ -750,12 +740,15 @@ def main(argv=None):
     except state.StateError as e:  # the database is still starting: the unit starts it again
         print(f"cluster-bot: cannot start yet: {e}", file=sys.stderr)
         return e.status
+    if not tells(cfg):  # every answer here is a message to a person
+        print("cluster-bot: cannot start: the cluster tells no one (notify_medium none)", file=sys.stderr)
+        return EX_CONFIG
     dms = messenger(cfg)
     refused = refused_token(dms)
     if refused:
         print(f"cluster-bot: cannot start: Slack refuses the bot token: {refused}", file=sys.stderr)
         return EX_CONFIG
-    ssh, channels = cfg["ssh"], cfg["channels"]
+    ssh = cfg["ssh"]
 
     def remote(host, service):
         return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
@@ -800,13 +793,7 @@ def main(argv=None):
     done = (lambda name: succeeded(metrics, name)) if metrics else None
     start = (lambda name: begun(metrics, name)) if metrics else None
 
-    # Nobody is told (tells): the rounds that only tell a person do nothing and still
-    # succeed, so their last success says the bot runs (cluster_bot.rounds METRIC).
-    told = tells(cfg)
-
     def remind_round():
-        if not told:
-            return
         with state.locked(cfg["reminders"], {}) as sent:
             reminders.remind(sources, dms, slack_of, sent, time.time())
             reminders.tell_done(events, dms, slack_of, sent.setdefault("done", {}), time.time())
@@ -816,8 +803,6 @@ def main(argv=None):
     if join is not None:  # the account notice: once the roster's account exists here
 
         def welcome_round():
-            if not told:
-                return
             onboarding.welcome_round(cfg["members"], cfg["welcomed"], _account_exists, dms,
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
@@ -827,45 +812,10 @@ def main(argv=None):
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 
         def project_round():
-            if not told:
-                return
             p = cfg["projects"]
             notify_deployed(p["deployed"], p["seen"], p["root"], slack_of, dms, projects_blocks.notice)
 
         every(REMIND_EVERY, "project notices", project_round, done, start)
-    docs = cfg.get("notices") or {}
-    if docs.get("url") and docs.get("channel"):
-
-        def notices_round():
-            docs_notices.round_(
-                lambda: docs_notices.fetch_json(docs["url"]),
-                dms,
-                docs["channel"],
-                docs["seen"],
-                docs["pinned"],
-                dates.day(date.today()),
-                lambda line: print(f"cluster-bot: docs notices: {line}", file=sys.stderr),
-                remove.log(channels["admin"]),
-                mention=docs.get("mention", ""),
-            )
-
-        every(NOTICES_EVERY, "docs notices", notices_round, done, start)
-    kept = cfg.get("guides") or {}
-    if kept.get("url"):
-
-        def guides_round():
-            guides.round_(
-                lambda: docs_notices.fetch_json(kept["url"]),
-                dms,
-                kept["channels"],
-                kept["state"],
-                dates.day(date.today()),
-                lambda line: print(f"cluster-bot: channel guides: {line}", file=sys.stderr),
-                guides.service_urls(cfg.get("connect") or {}),
-                kept.get("ids"),
-            )
-
-        every(GUIDES_EVERY, "channel guides", guides_round, done, start)
     SocketModeHandler(app, cfg["app_token"]).start()
 
 

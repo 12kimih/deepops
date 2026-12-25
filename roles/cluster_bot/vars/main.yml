@@ -29,7 +29,12 @@ _cluster_bot_known_hosts: "{{ _cluster_bot_etc }}/known_hosts"
 # The Slack app manifest, generated at deploy from the subcommand table
 # (cluster_bot.commands): what the owner imports into the app (docs: cluster-bot.md).
 _cluster_bot_manifest: "{{ _cluster_bot_etc }}/slack-app-manifest.json"
-_cluster_bot_ready: "{{ slack_bot_token | length > 0 and slack_app_token | length > 0 }}"
+# People's side, the Socket Mode bot, needs both tokens; the rest the bot token at most.
+_cluster_bot_token: "{{ slack_bot_token | length > 0 }}"
+_cluster_bot_ready: "{{ cluster_bot_people | bool and _cluster_bot_token | bool and slack_app_token | length > 0 }}"
+# What the cluster's Slack app is for (cluster_bot.commands SHAPES), which decides its
+# manifest and the scopes its token needs.
+_cluster_bot_shape: "{{ 'people' if cluster_bot_people | bool else 'dms' if cluster_notify_medium == 'slack' else 'channels' }}"
 # Whether the one-host services run on this host now (roles/failover_lease), so the bot
 # does (present.yml reads it).
 _cluster_bot_here: "{{ cluster_bot_primary.stdout | default('') == 'active' }}"
@@ -37,10 +42,12 @@ _cluster_bot_here: "{{ cluster_bot_primary.stdout | default('') == 'active' }}"
 # administrators.
 _cluster_bot_scopes_unit: cluster-bot-scopes
 _cluster_bot_scopes_state: "{{ deepops_state_dir }}/cluster-bot-scopes.json"
-# The rounds that act on other hosts (cluster_bot.rounds), each a oneshot of its own,
-# cluster-bot-<name>, on a timer every EVERY seconds, run as the bot's user with the
-# bot's config and key, never in the Socket Mode bot: they act whether or not Slack
-# answers, or the bot has its tokens. On while a host offers the service they use.
+# The rounds that act on other hosts and those that keep the channels (cluster_bot.rounds),
+# each a oneshot of its own, cluster-bot-<name>, on a timer every EVERY seconds, run as
+# the bot's user with the bot's config and key, never in the Socket Mode bot: they act
+# whether or not that runs. One that acts on hosts is on while a host offers the service it
+# uses, whether or not Slack answers or the bot has its tokens; one that keeps channels
+# while there is a bot token, and a docs site to keep them by.
 _cluster_bot_rounds:
   - name: bans
     what: Pass fail2ban's bans to every banning host, where they share them, and keep the ban list
@@ -54,6 +61,22 @@ _cluster_bot_rounds:
     what: Tell what the temporary disk limits' rule did and keep their list
     every: 300
     runs: "{{ _cluster_bot_increase_hosts | length > 0 }}"
+  - name: docs-notices
+    what: Keep the announcement channel like the docs site's notices
+    every: 900
+    runs: "{{ _cluster_bot_token | bool and _cluster_bot_docs_url | length > 0 and slack_channel_targets.announce | length > 0 }}"
+  - name: channel-guides
+    what: Keep each channel's purpose, topic, canvas and bookmarks
+    every: 900
+    runs: "{{ _cluster_bot_token | bool and _cluster_bot_docs_url | length > 0 }}"
+_cluster_bot_docs_url: "{{ cluster_bot_connect.docs_url | regex_replace('/+$', '') }}"
+# The rounds that do not run here, whose last success their staleness alert would go by
+# for good: the timers off, and without people's side the bot's own (cluster_bot.app
+# main, every()).
+_cluster_bot_rounds_off: >-
+  {%- set off = [] -%}
+  {%- for r in _cluster_bot_rounds if not r.runs | bool -%}{%- set _ = off.append(r.name) -%}{%- endfor -%}
+  {{ off + ([] if cluster_bot_people | bool else ['reminders', 'account-notices', 'join-teams', 'project-notices']) }}
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # What Slack sent that the bot did not answer as asked (cluster_bot.unanswered METRIC).
@@ -109,7 +132,10 @@ _cluster_bot_cfg:
   channels: {help: "{{ slack_channel_targets.help }}", admin: "{{ slack_channel_targets.admin }}"}
   # The help channel as people read it, in the help and on the Home tab.
   help_channel: "{{ slack_channels.help | default('') }}"
-  command: "{{ cluster_bot_command }}"
+  # Its slash command; "" where it serves nobody, so no message names one.
+  command: "{{ cluster_bot_command if cluster_bot_people | bool else '' }}"
+  # What its app is for: the scopes its token needs (cluster_bot.scopes).
+  shape: "{{ _cluster_bot_shape }}"
   # What the owner imports into the Slack app when a scope is missing (cluster_bot.scopes).
   manifest: "{{ _cluster_bot_manifest }}"
   # The cluster commands the help and the Home tab list, each with its own definition's
@@ -126,8 +152,8 @@ _cluster_bot_cfg:
   pending: "{{ _cluster_bot_docs.pending }}"
   reminders: "{{ _cluster_bot_docs.reminders }}"
   welcomed: "{{ _cluster_bot_docs.welcomed }}"
-  # Whether the bot tells a person anything of its own accord (cluster_person_notices,
-  # roles/deploy_defaults): none sends no welcome, reminder, project or shared data DM.
+  # Whether the bot tells a person anything (cluster_person_notices,
+  # roles/deploy_defaults): none sends nobody a DM, and people's side does not start.
   notify_medium: "{{ 'slack' if cluster_person_notices | bool else 'none' }}"
   # Alertmanager's notices in the alert channel (each group's first one copied into its
   # thread by roles/alertmanager, cluster_tools.alert_notices), in whose threads
@@ -142,7 +168,7 @@ _cluster_bot_cfg:
   # The user docs' notices, posted in the announcement channel on their date
   # (cluster_bot.notices): the docs site publishes them as notices.json.
   notices:
-    url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/notices.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
+    url: "{{ (_cluster_bot_docs_url ~ '/notices.json') if _cluster_bot_docs_url | length > 0 else '' }}"
     channel: "{{ slack_channel_targets.announce }}"
     mention: "{{ slack_announce_mention }}"
     seen: "{{ _cluster_bot_docs.notices_seen }}"
@@ -157,7 +183,7 @@ _cluster_bot_cfg:
   # from the docs site's channels.json, for the channels slack_channels names (what their text shows), each
   # found by its ID where the site gives it.
   guides:
-    url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/channels.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
+    url: "{{ (_cluster_bot_docs_url ~ '/channels.json') if _cluster_bot_docs_url | length > 0 else '' }}"
     channels: "{{ slack_channels }}"
     ids: "{{ slack_channel_ids }}"
     state: "{{ _cluster_bot_docs.guides }}"
@@ -219,17 +245,13 @@ _cluster_bot_cfg:
 # What its DMs came to, for Prometheus (cluster_tools.slack.DmCounts); with the component.
 _cluster_bot_dm_metrics: "{{ node_exporter_unprivileged_dir }}/slack-dm-cluster-bot.prom"
 cluster_bot_items:
-  - "unit:{{ _cluster_bot_unit }}"
   - "file:{{ _cluster_bot_dm_metrics }}"
   - "file:{{ _cluster_bot_dm_metrics }}.lock"
-  - "file:/etc/systemd/system/{{ _cluster_bot_unit }}"
   - "file:{{ _cluster_bot_admin_command }}"
   - "file:{{ _cluster_bot_config }}"
   - "file:{{ _cluster_bot_manifest }}"
   - "file:{{ _cluster_bot_tokens.bot }}"
-  - "file:{{ _cluster_bot_tokens.app }}"
   - "file:{{ _cluster_bot_known_hosts }}"
-  - "file:{{ _cluster_bot_github_key }}"
   - "unit:{{ _cluster_bot_scopes_unit }}.timer"
   - "unit:{{ _cluster_bot_scopes_unit }}.service"
   - "file:/etc/systemd/system/{{ _cluster_bot_scopes_unit }}.service"
@@ -238,10 +260,16 @@ cluster_bot_items:
   - "file:{{ node_exporter_prom_dir }}/cluster-bot-scopes.prom"
   - "file:{{ _cluster_bot_rounds_metrics }}"
   - "file:{{ _cluster_bot_rounds_metrics }}.lock"
-  - "file:{{ _cluster_bot_requests_metrics }}"
-  - "file:{{ _cluster_bot_requests_metrics }}.lock"
   - "dir:{{ _cluster_bot_etc }}"
   - "dir:{{ _cluster_bot_prefix }}"
+# People's side alone: off, each goes with the next deploy (roles/component_record).
+_cluster_bot_people_items:
+  - "unit:{{ _cluster_bot_unit }}"
+  - "file:/etc/systemd/system/{{ _cluster_bot_unit }}"
+  - "file:{{ _cluster_bot_tokens.app }}"
+  - "file:{{ _cluster_bot_github_key }}"
+  - "file:{{ _cluster_bot_requests_metrics }}"
+  - "file:{{ _cluster_bot_requests_metrics }}.lock"
 # The rounds' units and their files, from the same names tasks/present.yml installs, so
 # a round added to _cluster_bot_rounds is in the record with it.
 _cluster_bot_round_items: >-
@@ -250,4 +278,5 @@ _cluster_bot_round_items: >-
      | map('join') | list }}
 # With the OS packages its venv needs (roles/python_venv).
 cluster_bot_record_items: >-
-  {{ cluster_bot_items + _cluster_bot_round_items + ('python3' | python_venv_items(ansible_facts.os_family)) }}
+  {{ (_cluster_bot_people_items if cluster_bot_people | bool or cluster_bot_state != 'present' else [])
+     + cluster_bot_items + _cluster_bot_round_items + ('python3' | python_venv_items(ansible_facts.os_family)) }}

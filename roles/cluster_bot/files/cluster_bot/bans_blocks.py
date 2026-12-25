@@ -119,7 +119,8 @@ def ban_list(bans, errors, command, read=True, declared=0):
     up, the thread [(text, blocks)] lists every one, newest first. ERRORS ({host: Failed})
     are the hosts not read this time, by reason with what to do; their bans stay as last
     seen. READ: any host was read. DECLARED: how many more the site's configuration bans,
-    counted only. COMMAND is the bot's. The administrators' channel: English."""
+    counted only. COMMAND is the bot's, "" where it answers nobody (an administrator then
+    lifts a ban with the hosts' own `cluster-bot unban`). The administrators' channel: English."""
     if bans:
         (text, blocks), thread = _listing(bans)
     else:
@@ -136,7 +137,11 @@ def ban_list(bans, errors, command, read=True, declared=0):
         blocks.append(cards.note("Their bans are as last read."))
     if declared:
         blocks.append(cards.note(f"The configuration bans {addresses(declared)} more (the blocklist jail)."))
-    note = f"An unban is asked with `{command} unban` and approved here."
+    note = (
+        f"An unban is asked with `{command} unban` and approved here."
+        if command
+        else "`sudo cluster-bot unban ADDRESS` on the cluster's controller lifts a ban on every host."
+    )
     if thread:
         note = f"Every ban is in this message's thread. {note}"
     blocks.append(cards.note(note))

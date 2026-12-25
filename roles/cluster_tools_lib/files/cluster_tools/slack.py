@@ -4,8 +4,8 @@
     slack.post("#infra-status", text, blocks=None, thread_ts=None) -> the message's ts
     slack.dm("U0123ABCD", text, kind="disk", login="kim")         -> (DM channel, ts) once
                                                Slack confirmed it; NotDelivered when it
-                                               reached no one (no member, a dry run); with
-                                               Slack(tells=False) the record alone
+                                               reached no one (no member, a dry run); without
+                                               Slack(tells=True) the record alone
     slack.dm(..., events=[(rule, key)])     -> the same, the actions it is of kept for the
                                                person first, whatever came of it
                                                (Slack(ledger=...), cluster_tools.actions)
@@ -82,6 +82,10 @@ reports) shares one day message and one count.
 A cluster that tells no one (cluster_tools.notices: medium none) makes the same notices
 through the same dm(), on a client with TELLS false: no DM goes, the log's entry is the
 notice, word for word what a person would have read, and says it was not sent. One log, one look and one caller's code on every cluster.
+A client tells nobody unless its maker says the cluster does (TELLS, from its medium), and
+one that tells nobody cannot reach a person at all: call(), the one way to Slack, refuses
+to open a DM or to post or edit in one (reaches_person), whoever asks, so a new tool that
+forgets the medium is refused, never heard.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError,
 NoAnswer the Error of a call Slack gave no answer to (a timeout, a reset, HTTP 5xx).
@@ -189,6 +193,8 @@ ACTION_KNOWN = 60 * 86400
 # group or everyone (only an administrators' action may), as text and as rich text.
 PERSON = re.compile(r"<@[UW][A-Z0-9]+")
 GROUP = re.compile(r"<!(?:subteam\^|here\b|channel\b|everyone\b)")
+# A place only one person reads: a member (U..., W...), a DM (D...) or a person by @name.
+PRIVATE = re.compile(r"[DUW][A-Z0-9]+|@.+")
 # The bot's top-level posts in one channel within an hour past which the rest are folded
 # into one message's thread (post()); the budget alert fires at the same count.
 POST_BUDGET = 20
@@ -225,6 +231,18 @@ class Error(RuntimeError):
 class NoAnswer(Error):
     """Slack gave no answer (a timeout, a reset, an answer cut short, HTTP 5xx): the call
     may or may not have taken effect. CODE is None."""
+
+
+def reaches_person(method, params):
+    """Whether the Web API call METHOD with PARAMS may reach a person rather than a channel: a
+    DM opened, a view shown to one, a message posted or edited in a DM, and every other way
+    of Slack's to send one (a message only one member sees, one for later), which no tool
+    here uses."""
+    if method in ("chat.postMessage", "chat.update"):
+        return PRIVATE.fullmatch(params.get("channel") or "") is not None
+    if method in ("chat.delete", "chat.getPermalink"):
+        return False
+    return method == "conversations.open" or method.startswith(("chat.", "views."))
 
 
 class NotDelivered(Error):
@@ -377,13 +395,13 @@ class DmCounts:
 class Slack:
     def __init__(
         self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None,
-        tells=True, ledger=None,
+        tells=False, ledger=None,
     ):  # fmt: skip
         self.token, self.dry_run, self.timeout, self.dm_log = token, dry_run, timeout, dm_log
         # Each person's actions, the ones dm() is told of (cluster_tools.actions.Ledger), or None.
         self.ledger = ledger
-        # Whether people are told: False on a cluster that tells no one, where dm() logs the
-        # notice and sends none (cluster_tools.notices: tells(medium)).
+        # Whether people are told (cluster_tools.notices: tells(medium)): where not, dm() logs
+        # the notice and sends none, and call() refuses whatever would reach a person.
         self.tells = tells
         self.counts = counts  # DmCounts, or None
         self.places = dict(places or {})  # {channel name or ID: role (slack_channels' key)}
@@ -401,6 +419,8 @@ class Slack:
         return min(self.timeout, left)
 
     def call(self, method, **params):
+        if not self.tells and reaches_person(method, params):
+            raise Error(f"Slack {method} not sent: this cluster tells no one", code="tells_no_one")
         if self.dry_run and method != "users.lookupByEmail":
             self._print(method, params)
             return {"ok": True, "ts": "dry-run", "channel": {"id": "dry-run"}}
@@ -858,8 +878,11 @@ def member(slack, user, user_map, email_domain, cache):
     """A cluster user's Slack member ID: from user_map (an ID, or an email to look up),
     else <user>@<email_domain>; "" when unknown. CACHE (a dict the caller keeps)
     holds each answer for MEMBER_TTL seconds, but never over an ID user_map now gives:
-    a person linked since an answer of none is found at once."""
+    a person linked since an answer of none is found at once. A client that tells no one
+    looks nobody up."""
     target = user_map.get(user) or (f"{user}@{email_domain}" if email_domain else "")
+    if not slack.tells and not MEMBER.fullmatch(target):
+        return ""
     hit = cache.get(user)
     if (
         hit

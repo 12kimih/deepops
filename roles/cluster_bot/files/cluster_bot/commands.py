@@ -9,10 +9,13 @@
                                    the bot host's cluster_tools_commands), each with what
                                    its own definition says (COMMAND.summary_ko)
     manifest(command, name)        -> the Slack app manifest (python -m cluster_bot.commands)
-    posts_manifest(name)          -> the manifest of an app that only posts alerts
-    SCOPES, API_SCOPES             the bot token's scopes, each with why, from the Web API
-                                   methods the repository calls (a test scans for them)
-    POST_SCOPES                    the scopes of a post-only app (posts_manifest)
+    quiet_manifest(shape, name)    -> the manifest of an app nobody talks to: every SHAPE
+                                   but people
+    SHAPES                         what an app is for, each shape the ones before it and more
+    SCOPES, API_SCOPES             the bot token's scopes, each with the first shape that
+                                   needs it and why, from the Web API methods the
+                                   repository calls (a test scans for them)
+    needed(shape)                  -> the scopes the app of a shape needs
     doc_lines(command)             -> one Markdown line per subcommand, for the docs
 
 Slack slash commands are not namespaced: the most recently installed app's wins, and
@@ -102,44 +105,61 @@ API_SCOPES = {
     "views.open": None,  # forms: the interactivity of a slash command, no scope
     "views.publish": None,  # the Home tab: no scope
 }
+# What an app is for, each shape all that the ones before it do and more:
+#   posts     it posts, edits and pins, and reads its own messages: the alerts, by
+#             Alertmanager through the bot token (alertmanager_slack_bot), their first
+#             notices and the pinned open alerts (cluster_tools.alert_notices), and the
+#             status reports (cluster_tools.usage_report). A cluster without this bot
+#   channels  this bot on a cluster that tells nobody (cluster_bot_people false): it also
+#             keeps each channel's purpose, topic, canvas and bookmarks (.channels); the
+#             ban list needs no more than posting. It cannot open a DM: no im:write
+#   dms       the same where people are told by DM (cluster_notify_medium slack) and ask
+#             nothing in Slack
+#   people    all of it: people's commands, forms, Home tab and DMs, over Socket Mode
+SHAPES = ("posts", "channels", "dms", "people")
+Scope = namedtuple("Scope", "shape why")
+# Each scope with the first shape that needs it. The read scopes cover a public or a
+# private channel, given by ID or by #name.
 SCOPES = {
-    "chat:write": "post: reports, notices, the bot's replies and requests",
-    "chat:write.public": "post in a channel the app was not invited to (the report channels)",
-    "commands": f"the one slash command ({'/'.join(NAMES)})",
-    "im:write": "open a DM to a person (notices, the bot's answers)",
-    "pins:write": "pin the live ban list in the administrators' channel, and the latest notice",
-    "channels:read": "find each guided channel's ID by its name, and its topic and canvas",
-    "groups:read": "the same for a private channel (the administrators')",
-    "channels:history": "find the bot's notice posts in the announcement channel, to edit or remove them",
-    "groups:history": "the same for a private channel",
-    "channels:write.topic": "set each guided channel's purpose and topic (narrower than channels:manage)",
-    "groups:write.topic": "the same for a private channel",
-    "canvases:write": "each guided channel's canvas: create, replace, make again under a new title, keep read-only",
-    "bookmarks:read": "see which of the bot's own bookmarks are still there",
-    "bookmarks:write": "keep each guided channel's bookmarks, the bot's own only",
-    "users:read": "users.lookupByEmail needs it beside users:read.email; the bot's own app (bots.info)",
-    "users:read.email": "find a person's Slack member by <login>@<domain> when the roster has no ID",
-    "usergroups:read": "find the administrators' user group's ID by its handle (roles/slack_defaults)",
+    "chat:write": Scope("posts", "post, edit and delete the bot's own: alerts, reports, notices, requests"),
+    "pins:write": Scope("posts", "pin the open alerts, the day's reports, the ban list, the latest notice"),
+    "channels:read": Scope("posts", "find a channel's ID by its name, and read its topic and canvas"),
+    "groups:read": Scope("posts", "the same for a private channel (the administrators')"),
+    "channels:history": Scope(
+        "posts", "find the bot's own messages and threads again, to edit or remove them"
+    ),
+    "groups:history": Scope("posts", "the same for a private channel"),
+    "users:read": Scope("posts", "the bot's own app (bots.info): which messages are its own"),
+    "channels:write.topic": Scope(
+        "channels", "set each guided channel's purpose and topic (narrower than channels:manage)"
+    ),
+    "groups:write.topic": Scope("channels", "the same for a private channel"),
+    "canvases:write": Scope(
+        "channels",
+        "each guided channel's canvas: create, replace, make again under a new title, keep read-only",
+    ),
+    "bookmarks:read": Scope("channels", "see which of the bot's own bookmarks are still there"),
+    "bookmarks:write": Scope("channels", "keep each guided channel's bookmarks, the bot's own only"),
+    "im:write": Scope("dms", "open a DM to a person (notices, the bot's answers)"),
+    "users:read.email": Scope(
+        "dms", "find a person's Slack member by <login>@<domain> when the roster has no ID (with users:read)"
+    ),
+    "commands": Scope("people", f"the one slash command ({'/'.join(NAMES)})"),
+    "chat:write.public": Scope(
+        "people", "post in a channel the app was not invited to (the report channels)"
+    ),
+    "usergroups:read": Scope(
+        "people",
+        "find the administrators' user group's ID by its handle (roles/slack_defaults); "
+        "elsewhere the site gives the ID (slack_admin_group_id)",
+    ),
 }
 
 
-# An app that only posts (a cluster that runs no cluster bot and tells no person by DM):
-# the administrators' alerts, by Alertmanager through the bot token
-# (alertmanager_slack_bot) and the first notices' keeper beside it
-# (cluster_tools.alert_notices, roles/alertmanager), and the status reports
-# (cluster_tools.usage_report: a day's one message, kept and pinned). Each scope is one of
-# SCOPES, for the methods those call (a test runs them and maps the methods through
-# API_SCOPES). The read scopes cover a public or a private channel, given by ID or by
-# #name; with an ID, channels:read and groups:read go unused.
-POST_SCOPES = {
-    "chat:write": "post the alerts and reports, and edit each group's and each day's message",
-    "pins:write": "pin the day's report in the status channel",
-    "channels:history": "read the channels' own messages and threads: each first notice, each day's report",
-    "groups:history": "the same for a private channel",
-    "users:read": "the bot's own app (bots.info): which messages are the token's",
-    "channels:read": "find a channel's ID by its #name (unused with an ID)",
-    "groups:read": "the same for a private channel",
-}
+def needed(shape):
+    """The scopes an app of SHAPE needs (SCOPES): its own and every earlier shape's."""
+    upto = SHAPES[: SHAPES.index(shape) + 1]
+    return {scope for scope, s in SCOPES.items() if s.shape in upto}
 
 
 def parse(text):
@@ -265,15 +285,29 @@ def manifest(command, name=APP_NAME, extra_scopes=()):
     }
 
 
-def posts_manifest(name=APP_NAME):
-    """The manifest of an app that only posts (POST_SCOPES): a bot user and its
-    scopes, no slash command, shortcut, events, interactivity or Socket Mode (nothing
-    listens); every other setting as Slack creates an app, stated, so an import changes
-    none. One app per cluster: the notices' records and the tidy's keys name no cluster."""
+def quiet_manifest(shape, name=APP_NAME, extra_scopes=()):
+    """The manifest of an app of SHAPE that nobody talks to (any but people): a bot user and
+    its scopes (needed(), and EXTRA_SCOPES as manifest() has them), no slash command,
+    shortcut, events, interactivity or Socket Mode (nothing listens), and no Home or
+    Messages tab, where a person could write to it and never be answered; every other
+    setting as Slack creates an app, stated, so an import changes none. One app per
+    cluster: the notices' records and the tidy's keys name no cluster."""
+    if shape not in SHAPES[:-1]:
+        raise ValueError(f"{shape!r} is not one of {', '.join(SHAPES[:-1])}")
     return {
         "display_information": {"name": name},
-        "features": {"bot_user": {"display_name": name, "always_online": False}},
-        "oauth_config": {"scopes": {"bot": sorted(POST_SCOPES)}, "pkce_enabled": False},
+        "features": {
+            "app_home": {
+                "home_tab_enabled": False,
+                "messages_tab_enabled": False,
+                "messages_tab_read_only_enabled": True,
+            },
+            "bot_user": {"display_name": name, "always_online": False},
+        },
+        "oauth_config": {
+            "scopes": {"bot": sorted(needed(shape) | set(extra_scopes))},
+            "pkce_enabled": False,
+        },
         "settings": {
             "org_deploy_enabled": False,
             "socket_mode_enabled": False,
@@ -290,27 +324,25 @@ def doc_lines(command):
 
 USAGE = (
     "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]]"
-    " | manifest --posts-only [APP NAME] | docs /COMMAND"
+    f" | manifest {'|'.join(SHAPES[:-1])} [APP NAME [EXTRA SCOPE ...]] | docs /COMMAND"
 )
 
 
 def main(argv=None):
-    """python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]] |
-    manifest --posts-only [APP NAME] | docs /COMMAND: the manifest (JSON, which Slack's
-    manifest editor takes), the post-only app's (posts_manifest), or the doc lines."""
+    """USAGE: the manifest of an app people talk to, or of another SHAPE (quiet_manifest), as
+    JSON, which Slack's manifest editor takes; or the doc lines."""
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:2] == ["manifest", "--posts-only"] and len(argv) <= 3:
-        print(json.dumps(posts_manifest(*argv[2:]), indent=2))
+    what, of, rest = (argv + ["", ""])[0], (argv + ["", ""])[1], argv[2:]
+    if what == "manifest" and (of.startswith("/") or of in SHAPES[:-1]):
+        name = rest[0] if rest else APP_NAME
+        make = manifest if of.startswith("/") else quiet_manifest
+        print(json.dumps(make(of, name, rest[1:]), indent=2))
         return 0
-    if len(argv) < 2 or argv[0] not in ("manifest", "docs") or not argv[1].startswith("/"):
-        print(USAGE, file=sys.stderr)
-        return 2
-    if argv[0] == "manifest":
-        name = argv[2] if len(argv) > 2 else APP_NAME
-        print(json.dumps(manifest(argv[1], name, argv[3:]), indent=2))
-    else:
-        print("\n".join(doc_lines(argv[1])))
-    return 0
+    if what == "docs" and of.startswith("/"):
+        print("\n".join(doc_lines(of)))
+        return 0
+    print(USAGE, file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

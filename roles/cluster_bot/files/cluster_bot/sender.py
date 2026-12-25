@@ -1,6 +1,6 @@
 """The bot's one sender of every DM and channel post, for the Socket Mode bot
-(cluster_bot.app) and the rounds that run beside it (cluster_bot.rounds) alike, and
-whether it tells a person anything of its own accord (tells)."""
+(cluster_bot.app) and the rounds that run beside it or without it (cluster_bot.rounds)
+alike, and whether it tells a person anything of its own accord (tells)."""
 
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
@@ -12,7 +12,8 @@ def tells(cfg):
     """Whether the bot tells a person anything of its own accord (notify_medium, the
     cluster's cluster_person_notices; slack by default): none sends no welcome, reminder,
     project or shared data DM; a removal waiting for its notice then never comes
-    (data.watch requires_notice). What a person asks for in Slack is still answered."""
+    (data.watch requires_notice). Nor does the bot answer anyone then: it does not start
+    (cluster_bot.app load), and the sender refuses every DM (cluster_tools.slack)."""
     return notices_tell(notice_channel(cfg.get("notify_medium", SLACK)))
 
 
@@ -29,4 +30,4 @@ def messenger(cfg):
         places[cfg["notices"]["channel"]] = "announce"
     return Slack(cfg["bot_token"], dm_log=DmLog(log["channel"]) if log["channel"] else None,
                  counts=DmCounts(log["metrics"], "cluster-bot") if log.get("metrics") else None,
-                 places=places)  # fmt: skip
+                 places=places, tells=tells(cfg))  # fmt: skip

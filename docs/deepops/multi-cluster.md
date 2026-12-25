@@ -258,19 +258,25 @@ through an app of its own.
   notices' `alert-first <ts>`, the day logs', the tidy's) name no cluster: two clusters
   sharing an app would read, copy and tidy each other's messages. A cluster that runs no
   cluster bot and only posts, alerts and reports, takes an app with those scopes alone
-  (`python3 -m cluster_bot.commands manifest --posts-only <cluster>-bot`,
+  (`python3 -m cluster_bot.commands manifest posts <cluster>-bot`,
   [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#alertmanager)); its first notices
   are kept by `alert-notices.service` beside Alertmanager, not by the bot. Name each
   app `<cluster>-bot` (`cluster_bot_app_name`), the same whatever it does, so
   its posts show whose they are and a post-only app keeps its name when it takes the
   bot's scopes.
+- **Every cluster's channels alike.** Each cluster's bot keeps its own channels in one form:
+  purpose, topic, canvas and bookmarks from its docs site's `slack/` guides, the pinned
+  open alerts and bans, each alert's first notice and its thread, the status messages, and
+  the administrators' group mentioned on a critical alert. A cluster that tells nobody has
+  the same from the bot without its side for people
+  ([cluster-bot.md](../slurm-cluster/cluster-bot.md#two-sides)).
 - **An app holds the tokens it uses, named by their use.** The app's name already says
   whose a token is, so a token's says what it is for, the same in every app:
 
   | App | Socket Mode | App-level token (xapp-) | Bot token (xoxb-) |
   |-----|-------------|-------------------------|-------------------|
-  | `<cluster>-bot` that takes requests (`slurm_enable_cluster_bot`) | on | one, `socket-mode` (`connections:write`) | one |
-  | `<cluster>-bot` that only posts | off | none | one |
+  | `<cluster>-bot` that takes requests (`slurm_enable_cluster_bot`, `cluster_bot_people`) | on | one, `socket-mode` (`connections:write`) | one |
+  | `<cluster>-bot` that only keeps the channels (`cluster_bot_people` false) or only posts | off | none | one |
   | `<cluster>-login` | off | none | none: a client ID and secret |
 
   Slack makes a "Default ... App Token" of its own for some apps; one no setting holds is

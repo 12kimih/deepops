@@ -2,7 +2,8 @@
 
     python -m cluster_bot.scopes CONFIG TEXTFILE_DIR STATE
 
-The scopes the bot needs are its manifest's (cluster_bot.commands SCOPES), but the app's
+The scopes the bot needs are its manifest's (cluster_bot.commands needed(), by the app's
+shape here, CONFIG's shape), but the app's
 settings in Slack decide what the token has, and they change only when the owner
 imports the manifest again: a feature added since fails with missing_scope at the first
 person who uses it (2026-11-27). This reads what the token was granted (auth.test's
@@ -74,7 +75,7 @@ def message(lacking, before, manifest):
 
 def run(cfg, slack, out_dir, state_path, now):
     """Ask, write the metrics, tell the administrators of a change; the scopes missing."""
-    lacking = missing(commands.SCOPES, slack.granted_scopes())
+    lacking = missing(commands.needed(cfg.get("shape", commands.SHAPES[-1])), slack.granted_scopes())
     write_atomic(Path(out_dir) / TEXTFILE, textfile(lacking, now), mode=0o644)
     state = Path(state_path)
     try:

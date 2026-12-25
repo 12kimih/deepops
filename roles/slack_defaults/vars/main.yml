@@ -30,6 +30,16 @@ _slack_tokens_misplaced: >-
 # slack_channels.
 slack_channel_targets: >-
   {{ {'status': '', 'admin': '', 'help': '', 'announce': ''} | combine(slack_channels, slack_channel_ids) }}
+# The settings that name a place to post and hold no channel: a person, a DM.
+_slack_not_channels: >-
+  {%- set wrong = [] -%}
+  {%- for name, value in (slack_channel_targets | dict2items | map(attribute='key') | map('regex_replace', '^', 'slack_channels.')
+                          | zip(slack_channel_targets.values()) | list)
+                         + [('slack_alert_channel', slack_alert_channel), ('slack_dm_log_channel', slack_dm_log_channel)]
+        if value | string is not match('^(#.+|[CG][A-Z0-9]+)?$') -%}
+  {%-   set _ = wrong.append(name) -%}
+  {%- endfor -%}
+  {{ wrong }}
 # Whether a person's notices are made at all: someone is told (cluster_person_notices,
 # roles/deploy_defaults), or the administrators keep the record of them
 # (slack_dm_log_channel with a bot token), which a cluster that tells nobody keeps too:

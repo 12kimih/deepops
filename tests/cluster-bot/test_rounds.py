@@ -9,6 +9,7 @@ import configparser
 import io
 import json
 import os
+import re
 import shlex
 import signal
 import sys
@@ -105,6 +106,11 @@ class Rounds(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.last_success("bans"), 1000, "the list is a notice, not the round's work")
         self.assertIn("not posted", err)
+
+    def test_hosts_that_keep_their_own_bans_are_passed_none_by_the_round(self):
+        self.cfg["bans"]["share"] = False
+        self.assertEqual(self.run_round("bans", FakeChannel())[0], 0)
+        self.assertEqual((self.ips("login"), self.ips("node1")), ([BAN["ip"]], []))
 
     def test_what_a_host_was_given_survives_any_failure_of_the_list(self):
         """A failure of the list that is no Slack error lost the round's whole record: a
@@ -222,6 +228,59 @@ class Rounds(unittest.TestCase):
         for name in rounds.ROUNDS:
             self.assertEqual(self.run_round(name, Down(AssertionError("no Slack call")))[0], 0, name)
 
+    def test_a_round_by_the_docs_site_fails_no_unit_and_records_no_success(self):
+        """The way to a site on the internet fails for a moment now and then: a failed unit
+        is told within minutes, the age of the last success after three hours. It is watched
+        from its first run."""
+        self.cfg["guides"] = {"url": "https://docs.example/channels.json", "channels": {"admin": "#admin"},
+                              "ids": {"admin": "C0ADMIN"}, "state": f"{self.d}/guides.json"}  # fmt: skip
+        with mock.patch.object(rounds.docs_notices, "fetch_json", side_effect=OSError("no route")):
+            code, err = self.run_round("channel-guides", Down(AssertionError("no Slack call")))
+        self.assertEqual((code, self.last_success("channel-guides")), (0, 1000), err)
+        self.assertIn("no route", err)
+        with mock.patch.object(rounds.docs_notices, "fetch_json", side_effect=OSError("no route")):
+            self.run_round("channel-guides", FakeChannel(), now=9000)
+        self.assertEqual(self.last_success("channel-guides"), 1000, "no success since")
+        with mock.patch.object(rounds.docs_notices, "fetch_json", return_value={"channels": {}}), \
+                mock.patch.object(rounds.channels, "round_") as kept:  # fmt: skip
+            self.run_round("channel-guides", FakeChannel(), now=9900)
+        self.assertEqual(self.last_success("channel-guides"), 9900)
+        self.assertEqual(kept.call_args.args[2:4], ({"admin": "#admin"}, f"{self.d}/guides.json"))
+
+    def test_the_notices_round_keeps_the_announcement_channel(self):
+        self.cfg["notices"] = {"url": "https://docs.example/notices.json", "channel": "#news",
+                               "seen": f"{self.d}/n.json", "pinned": f"{self.d}/p.json", "mention": "<!here>"}  # fmt: skip
+        with mock.patch.object(rounds.docs_notices, "round_") as kept:
+            self.assertEqual(self.run_round("docs-notices", FakeChannel())[0], 0)
+        self.assertEqual(kept.call_args.args[2:5], ("#news", f"{self.d}/n.json", f"{self.d}/p.json"))
+        self.assertEqual(kept.call_args.kwargs, {"mention": "<!here>"})
+        self.cfg["notices"]["channel"] = ""
+        with mock.patch.object(rounds.docs_notices, "round_", side_effect=AssertionError("no channel")):
+            self.assertEqual(self.run_round("docs-notices", FakeChannel())[0], 0)
+
+    def test_a_round_that_runs_here_no_more_is_forgotten(self):
+        """Its last success stayed in the textfile, and the staleness alert went by it."""
+        for name in ("bans", "reminders"):
+            rounds.succeeded(self.metrics, name, now=100)
+        Path(self.d, "config.json").write_text(json.dumps({"rounds": {"metrics": self.metrics}}))
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            argv = [f"{self.d}/config.json", "--forget", "reminders", "join-teams"]
+            self.assertEqual(rounds.main(argv), 0)
+            self.assertEqual(rounds.main(argv), 0)
+        self.assertEqual(out.getvalue().count("\n"), 1, "said once, for the one that was there")
+        self.assertEqual((self.last_success("bans"), self.last_success("reminders")), (100, None))
+
+    def test_an_administrator_lifts_a_ban_everywhere_without_slack(self):
+        self.hosts["node1"].banned = [BAN]
+        Path(self.d, "config.json").write_text(json.dumps({**self.cfg, "bot_token_file": f"{self.d}/none"}))
+        with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(rounds.bans.main([f"{self.d}/config.json", BAN["ip"]]), 0)
+            self.assertEqual(rounds.bans.main([f"{self.d}/config.json", BAN["ip"]]), 0)
+            self.assertEqual(rounds.bans.main([f"{self.d}/config.json", "nonsense"]), 2)
+        self.assertEqual((self.ips("login"), self.ips("node1")), ([], []))
+        self.assertIn("ban lifted on", out.getvalue())
+        self.assertIn("banned on no host", out.getvalue())
+
     def test_main_needs_no_slack_token_nor_its_libraries(self):
         cfg = {**self.cfg, "bot_token_file": f"{self.d}/missing.token"}
         cfg.pop("bot_token")
@@ -244,7 +303,14 @@ class TheBot(unittest.TestCase):
         """Its threads ran them: a token Slack refused (exit 78), Slack unreachable at its
         start or a slack_bolt that would not import stopped the bans and the cleanup."""
         source = Path(app.__file__).read_text()
-        for gone in ("bans.watch", "data_watch", "data_rounds", "watch(unban"):
+        for gone in (
+            "bans.watch",
+            "data_watch",
+            "data_rounds",
+            "watch(unban",
+            "docs_notices",
+            "guides_round",
+        ):
             self.assertNotIn(gone, source)
         self.assertNotIn(
             "slack_bolt", Path(rounds.__file__).read_text(), "the rounds never import Slack's libraries"
@@ -313,6 +379,53 @@ class Units(unittest.TestCase):
                     self.assertIn(f"unit:cluster-bot-{r['name']}.{kind}", items)
                     self.assertIn(f"file:/etc/systemd/system/cluster-bot-{r['name']}.{kind}", items)
         self.assertIn("rounds", self.VARS["_cluster_bot_cfg"])
+
+    SITE = {"cluster_bot_state": "present", "slack_bot_token": "xoxb-x", "slack_app_token": "xapp-x",
+            "slack_channel_targets": {"status": "C1", "admin": "C2", "help": "", "announce": ""},
+            "cluster_bot_connect": {"docs_url": "https://docs.example/"}, "_cluster_bot_ban_hosts": ["n1"],
+            "_cluster_bot_data_hosts": [], "_cluster_bot_increase_hosts": [], "cluster_notify_medium": "none"}  # fmt: skip
+
+    def site(self, name, **values):
+        return render(
+            self.VARS[name], {**self.VARS, **SITE, **self.SITE, "cluster_bot_people": False, **values}
+        )
+
+    def on(self, **values):
+        return [r["name"] for r in self.site("_cluster_bot_rounds", **values) if r["runs"]]
+
+    def test_the_channels_are_kept_with_the_bot_token_alone(self):
+        """A cluster that tells nobody has no app-level token; the ban round needs none."""
+        self.assertEqual(self.on(slack_app_token=""), ["bans", "channel-guides"])
+        everything = {**self.SITE["slack_channel_targets"], "announce": "C3"}
+        self.assertEqual(
+            self.on(slack_channel_targets=everything), ["bans", "docs-notices", "channel-guides"]
+        )
+        self.assertEqual(self.on(slack_bot_token=""), ["bans"])
+        self.assertEqual(
+            self.on(cluster_bot_connect={"docs_url": ""}), ["bans"], "no docs site to keep them by"
+        )
+
+    def test_a_round_off_is_forgotten_the_bots_own_with_peoples_side(self):
+        source = Path(app.__file__).read_text()
+        own = {m.replace(" ", "-") for m in re.findall(r'every\(\w+, "([^"]+)"', source)}
+        self.assertEqual(set(self.site("_cluster_bot_rounds_off")),
+                         {"shared-data", "disk-increases", "docs-notices"} | own)  # fmt: skip
+        self.assertFalse(own & set(self.site("_cluster_bot_rounds_off", cluster_bot_people=True)))
+
+    def test_peoples_side_alone_is_left_out_where_the_bot_serves_nobody(self):
+        found = {"ansible_facts": {"os_family": "RedHat"}, "_cluster_bot_round_items": [],
+                 "deepops_state_dir": "/s", "node_exporter_prom_dir": "/p"}  # fmt: skip
+        people = set(self.site("_cluster_bot_people_items"))
+        self.assertIn("unit:cluster-bot.service", people)
+        self.assertIn("file:/etc/cluster-bot/app.token", people)
+        record = self.VARS["cluster_bot_record_items"].replace("('python3' | python_venv_items(ansible_facts.os_family))", "[]")  # fmt: skip
+        with mock.patch.dict(self.VARS, cluster_bot_record_items=record):
+            self.assertFalse(people & set(self.site("cluster_bot_record_items", **found)))
+            self.assertLess(
+                people, set(self.site("cluster_bot_record_items", **found, cluster_bot_people=True))
+            )
+            gone = self.site("cluster_bot_record_items", **found, cluster_bot_state="absent")
+            self.assertLess(people, set(gone), "a removal takes an earlier deploy's too")
 
 
 if __name__ == "__main__":

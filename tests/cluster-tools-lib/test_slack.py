@@ -22,7 +22,7 @@ from fake_slack import FakeChannel  # noqa: E402
 
 class Fake(slack.Slack):
     def __init__(self, answers):
-        super().__init__("xoxb-test")
+        super().__init__("xoxb-test", tells=True)
         self.answers, self.calls = answers, []
 
     def call(self, method, **params):
@@ -98,7 +98,7 @@ class SlackTests(unittest.TestCase):
         no_ts = Fake({**self.ANSWERS, "chat.postMessage": {"ok": True}})
         with mock.patch("sys.stdout", io.StringIO()), self.assertRaises(slack.Error):
             no_ts.dm("U1", "x", kind="idle", login="kim")
-        dry = slack.Slack("", dry_run=True)
+        dry = slack.Slack("", dry_run=True, tells=True)
         with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch("urllib.request.urlopen") as urlopen:
             with self.assertRaises(slack.NotDelivered) as cm:
                 dry.dm("U1", "hello", kind="idle", login="kim")
@@ -479,7 +479,9 @@ class DmCountTests(unittest.TestCase):
         self.assertIn('sender="cluster-bot"', Path(self.path).read_text())
 
     def test_a_dry_run_counts_nothing_and_a_run_is_stamped(self):
-        client = slack.Slack("", dry_run=True, counts=slack.DmCounts(self.path, "slurm-usage-report"))
+        client = slack.Slack(
+            "", dry_run=True, tells=True, counts=slack.DmCounts(self.path, "slurm-usage-report")
+        )
         with mock.patch("urllib.request.urlopen"), self.assertRaises(slack.NotDelivered):
             client.dm("U1", "x", kind="io", login="kim")
         with self.assertRaises(slack.NotDelivered):

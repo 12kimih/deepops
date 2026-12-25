@@ -14,6 +14,9 @@ is down. Elsewhere each host keeps its own. Then it keeps the administrators' ba
 it is no part of the bans, which are shared whether or not Slack answers. The rounds run in a timer of their
 own (cluster_bot.rounds, cluster-bot-bans.service), not in the Socket Mode bot.
 
+    python -m cluster_bot.bans CONFIG ADDRESS     lift ADDRESS's ban on every host now, as an
+                                                  approved request does (sudo cluster-bot unban)
+
 Each host runs cluster_tools.bans for SERVICE: list, unban IP, ban IP...
 req: user, ip (as address() writes it), reason.
 """
@@ -51,7 +54,8 @@ def address(text):
 class UnbanFeature(Feature):
     def __init__(self, hosts, command, shared=True):
         """HOSTS {name: Remote}; COMMAND the bot's slash command, which the ban list names
-        to ask for an unban with; SHARED whether a ban on one host is made on every one."""
+        to ask for an unban with, "" where the bot answers nobody; SHARED whether a ban on
+        one host is made on every one."""
         self.hosts, self.command, self.shared = hosts, command, shared
 
     def survey(self):
@@ -254,3 +258,31 @@ def show(feature, found, errors, slack, channel, seen, log):
         log(f"the list or its changes were not posted: {e}")
         return
     seen["bans"] = now
+
+
+def main(argv=None):
+    """USAGE: ADDRESS's ban lifted on every banning host, for an administrator at the host,
+    where nobody asks in Slack or it does not answer. The exit status."""
+    argv = sys.argv[1:] if argv is None else argv
+    ip = address(argv[1]) if len(argv) == 2 else None
+    if ip is None:
+        print("usage: cluster-bot unban ADDRESS (an IP address)", file=sys.stderr)
+        return 2
+    from .rounds import ban_feature, load  # which imports this module
+
+    feature = ban_feature(load(argv[0]))
+    try:
+        found = feature.where(ip)
+        if not found:
+            print(f"{ip} is banned on no host")
+            return 0
+        lifted = feature.apply({"ip": ip})[1]["hosts"]
+    except Failed as e:
+        print(f"cluster-bot unban: {e}", file=sys.stderr)
+        return 1
+    print(f"{ip}: ban lifted on {bans_blocks.hosts_text(lifted)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

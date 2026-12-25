@@ -8,6 +8,8 @@ import json
 
 
 class FakeDM:
+    tells = True  # a cluster that tells people (cluster_tools.slack.Slack TELLS)
+
     def dm_channel(self, member):
         return member
 

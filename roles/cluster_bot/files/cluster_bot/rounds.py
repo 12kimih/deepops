@@ -1,9 +1,11 @@
-"""rounds: the bot's rounds that act on the cluster, each run by a timer of its own
-(roles/cluster_bot: cluster-bot-bans, cluster-bot-shared-data), never inside the Socket
-Mode bot (cluster_bot.app): a token Slack refuses, Slack unreachable at its start or its
-libraries missing stop the bot, never a ban passed on or an unused entry removed.
+"""rounds: the bot's rounds that act on the cluster or keep its channels, each run by a
+timer of its own (roles/cluster_bot: cluster-bot-<round>), never inside the Socket Mode
+bot (cluster_bot.app): a token Slack refuses, Slack unreachable at its start or its
+libraries missing stop the bot, never a ban passed on or an unused entry removed; and a
+cluster that tells nobody runs them with no Socket Mode bot at all.
 
     python -m cluster_bot.rounds CONFIG ROUND
+    python -m cluster_bot.rounds CONFIG --forget ROUND...
 
 ROUND is one of
 
@@ -14,10 +16,15 @@ ROUND is one of
   disk-increases
                 who the temporary larger disk limits' rule started, told an end or
                 ended is told, and the list kept (cluster_bot.increase.round_)
+  docs-notices  the announcement channel made what the docs site's notices.json says
+                (cluster_bot.notices.round_)
+  channel-guides
+                each channel's purpose, topic, canvas and bookmarks made what the docs
+                site's channels.json says (cluster_bot.channels.round_)
 
 CONFIG is the bot's (roles/cluster_bot); a round with no host to act on (no bans hosts,
-no data host) does nothing and succeeds. Neither needs Socket Mode, nor asks Slack
-anything first: the bot token, read when it can be, sends the notices (a requester's
+no data host, no docs site) does nothing and succeeds. None needs Socket Mode, nor asks
+Slack anything first: the bot token, read when it can be, sends the notices (a requester's
 DM, the administrators' channel), each best effort; where the cluster tells nobody
 (notify_medium none, cluster_bot.sender.tells) no requester's DM is sent at all. One not delivered is logged and
 counted (cluster_tools.slack.DmCounts: slack_dm_messages_total{result="failed"}), and
@@ -32,7 +39,12 @@ each removal due done. A banning host that is off is said and fails nothing whil
 answers (HostDown tells of it; it gets the bans once it is back). The bot's own rounds (cluster_bot.app every: reminders, notices)
 write theirs there too, each that raised nothing. Its staleness alert (roles/prometheus
 rules cluster-bot.yml) is what says a round stopped. Exit 0 then, 1 when the round
-failed (each failure a line), 2 for a config it cannot use.
+failed (each failure a line), 2 for a config it cannot use. The two that read the docs
+site (KEPT_BY_AGE) exit 0 all the same, their failure a line and no success: the way to a
+site on the internet fails for a moment now and then, and a failed unit is told within
+minutes; such a round is watched from its first run (begun). --forget drops the last
+success of each ROUND that runs here no more (the deploy names them), which its
+staleness alert would go by for good.
 
 A SIGTERM (systemctl stop, or the unit's TimeoutStartSec) ends the round as Stopped: the
 records already record what was done (state.locked partial), no success is written, and
@@ -45,15 +57,17 @@ import os
 import signal
 import sys
 import time
+from datetime import date
 
-from cluster_tools import config, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import config, dates, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.files import count_in_textfile
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
 from cluster_tools.prom import key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
-from . import bans, data_blocks, increase
+from . import bans, channels, data_blocks, increase, remove
+from . import notices as docs_notices
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature
 from .data import SERVICE as SHARED_DATA
@@ -70,7 +84,6 @@ CONFIG_KEYS = {
     "bot_token_file": str, "channels": dict, "command": str, "members": dict, "admin_mention": str,
     "dm_log": dict, "ssh": dict, "bans": dict, "rounds": dict,
 }  # fmt: skip
-USAGE = "usage: python -m cluster_bot.rounds CONFIG bans|shared-data|disk-increases"
 
 
 class Stopped(BaseException):
@@ -115,17 +128,19 @@ def remote(cfg, host, service):
     return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
 
 
+def ban_feature(cfg):
+    """Every banning host's bans, through its service, shared as the config says."""
+    hosts = {name: remote(cfg, address, BANS) for name, address in cfg["bans"]["hosts"].items()}
+    return UnbanFeature(hosts, cfg["command"], shared=cfg["bans"].get("share", True))
+
+
 def bans_round(cfg, dms):
     """The ban watch's round; its failures, one line each. A host with no connection is
     said alone, unless none has one: the bot's own network is out then."""
     hosts = cfg["bans"]["hosts"]
     if not hosts:
         return []
-    feature = UnbanFeature(
-        {name: remote(cfg, address, BANS) for name, address in hosts.items()},
-        cfg["command"],
-        shared=cfg["bans"].get("share", True),
-    )
+    feature = ban_feature(cfg)
     errors = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
     off = {h for h, e in errors.items() if isinstance(e, Unreachable)}
     if len(off) == len(hosts):
@@ -224,7 +239,51 @@ def increase_round(cfg, dms):
         return [f"the increases could not be read: {e}"]
 
 
-ROUNDS = {"bans": bans_round, "shared-data": data_round, "disk-increases": increase_round}
+def docs_notices_round(cfg, dms):
+    """The announcement channel's round; it raises what failed."""
+    docs = cfg.get("notices") or {}
+    if docs.get("url") and docs.get("channel"):
+        docs_notices.round_(
+            lambda: docs_notices.fetch_json(docs["url"]),
+            dms,
+            docs["channel"],
+            docs["seen"],
+            docs["pinned"],
+            dates.day(date.today()),
+            lambda line: print(f"cluster-bot docs-notices: {line}", file=sys.stderr),
+            remove.log(cfg["channels"]["admin"]),
+            mention=docs.get("mention", ""),
+        )
+    return []
+
+
+def guides_round(cfg, dms):
+    """The channels' guides' round; it raises what failed."""
+    kept = cfg.get("guides") or {}
+    if kept.get("url"):
+        channels.round_(
+            lambda: docs_notices.fetch_json(kept["url"]),
+            dms,
+            kept["channels"],
+            kept["state"],
+            dates.day(date.today()),
+            lambda line: print(f"cluster-bot channel-guides: {line}", file=sys.stderr),
+            channels.service_urls(cfg.get("connect") or {}),
+            kept.get("ids"),
+        )
+    return []
+
+
+ROUNDS = {
+    "bans": bans_round,
+    "shared-data": data_round,
+    "disk-increases": increase_round,
+    "docs-notices": docs_notices_round,
+    "channel-guides": guides_round,
+}
+# The rounds whose failure is told by their last success's age alone (the module).
+KEPT_BY_AGE = ("docs-notices", "channel-guides")
+USAGE = f"usage: python -m cluster_bot.rounds CONFIG {'|'.join(ROUNDS)} | CONFIG --forget ROUND..."
 
 
 def succeeded(textfile, name, now=None):
@@ -235,28 +294,48 @@ def succeeded(textfile, name, now=None):
 def begun(textfile, name, now=None):
     """Round NAME starts being watched now, where TEXTFILE knows no success of it yet: one
     that never succeeded had no figure, so no alert said it had stopped. For the bot's own
-    rounds: a round of a timer fails its unit, which is told."""
+    rounds and those KEPT_BY_AGE: any other round of a timer fails its unit, which is told."""
     count_in_textfile(textfile, first={key(METRIC, round=name): int(time.time() if now is None else now)})
+
+
+def forget(textfile, names):
+    """The last success of each of NAMES, rounds that run here no more, taken out of
+    TEXTFILE; those that were there."""
+    gone = {key(METRIC, round=name): name for name in names}
+    return sorted(gone[k] for k in count_in_textfile(textfile, drop=gone))
 
 
 def run(name, cfg, dms, now=None):
     """Round NAME once; its last success (cfg rounds metrics) when it did all it had to.
     The exit status."""
-    problems = ROUNDS[name](cfg, dms)
+    aged = name in KEPT_BY_AGE
+    if aged:
+        begun(cfg["rounds"]["metrics"], name, now)
+    try:
+        problems = ROUNDS[name](cfg, dms)
+    except Exception as e:
+        if not aged:
+            raise
+        problems = [str(e)]
     for line in problems:
         print(f"cluster-bot {name}: {line}", file=sys.stderr)
     if problems:
-        return 1
+        return 0 if aged else 1
     succeeded(cfg["rounds"]["metrics"], name, now)
     return 0
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 2 or argv[1] not in ROUNDS:
+    forgets = argv[1:2] == ["--forget"]
+    if not forgets and (len(argv) != 2 or argv[1] not in ROUNDS):
         print(USAGE, file=sys.stderr)
         return 2
     try:
+        if forgets:
+            for name in forget(config.read(argv[0])["rounds"]["metrics"], argv[2:]):
+                print(f"{name}: runs here no more, its last success forgotten")
+            return 0
         cfg = load(argv[0])
     except config.ConfigError as e:
         print(f"cluster-bot {argv[1]}: {e}", file=sys.stderr)

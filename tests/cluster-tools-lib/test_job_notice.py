@@ -22,8 +22,8 @@ ENV = {"SLURM_JOB_ID": "42", "SLURM_JOB_NAME": "train", "SLURM_JOB_STATE": "COMP
 class FakeSlack(FakeDM):
     calls = []
 
-    def __init__(self, token, dry_run=False, counts=None):
-        self.token, self.counts = token, counts
+    def __init__(self, token, dry_run=False, counts=None, tells=False):
+        self.token, self.counts, self.tells = token, counts, tells
 
     def dm_channel(self, member):
         return "D" + member

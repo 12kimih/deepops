@@ -20,12 +20,12 @@ describes and the config names:
   again at that replace (its ID forgotten), and so is one whose title changed: Slack
   names a canvas's tab when it is made and a rename leaves the tab as it was (2026-12).
   Not in a channel whose tabs only its managers may change: Slack lets the bot delete the
-  canvas there and refuses the new one (restricted_action), so it stays, and the log says
-  what to change;
+  canvas there and refuses any new one (restricted_action), so it stays, and one that was
+  never made is a failure that says what to change;
 - the bookmarks the bot made (their IDs kept): added, edited or removed to match; a
   bookmark a person added is never touched.
-A site that cannot be read changes nothing; one channel's failure is logged and the
-others still converge. The round fails when a channel did, and when the site describes no
+A site that cannot be read changes nothing; the failure of one part of a channel's guide is
+logged and its other parts and the other channels still converge. The round fails when a channel did, and when the site describes no
 guide for one the config names: a cluster whose docs had none kept its channels bare and
 every round a success. Its staleness alert then says so (cluster_bot.rounds).
 """
@@ -103,6 +103,13 @@ def _tabs_closed(info):
     return (info.get("properties") or {}).get("who_can_manage_tabs") == "managers"
 
 
+# What a manager of a channel whose tabs are closed (_tabs_closed) has to do.
+OPEN_TABS = (
+    "only the channel's managers may manage its tabs: one of them opens the channel's details in Slack, "
+    'Settings, and lets everyone "add, remove, and reorder tabs"'
+)
+
+
 def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone=None):
     """The channel's canvas, made now or, when the channel has one the bot did not record,
     taken over: {id, hash, day}. GONE: the ID Slack said is gone, never taken over."""
@@ -113,6 +120,8 @@ def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone
         log(f"{role}: canvas {canvas_id} created")
         return {"id": canvas_id, "hash": digest, "day": today, "title": title}
     except Exception as e:
+        if _failed(e, "restricted_action"):
+            raise RuntimeError(f"no canvas ({e}): {OPEN_TABS}") from e
         if not _failed(e, "channel_canvas_already_exists"):
             raise
     canvas_id = _canvas_of(info)
@@ -145,8 +154,7 @@ def _canvas(slack, cid, info, spec, names, ids, path, role, today, log, urls):
         # the docs' in full, so nothing is lost.
         stale = held and held.get("title") != title and _tab_label(info, held["id"]) not in (None, "", title)
         if stale and _tabs_closed(info):
-            log(f"{role}: canvas {held['id']} keeps its old title on its tab: only the channel's managers may "
-                "manage its tabs (its settings in Slack)")  # fmt: skip
+            log(f"{role}: canvas {held['id']} keeps its old title on its tab: {OPEN_TABS}")
         elif stale:
             log(f"{role}: canvas {held['id']} has its old title on its tab; making it again")
             try:
@@ -241,18 +249,29 @@ def round_(fetch, slack, names, state_path, today, log, urls=None, pinned=None):
             if cid is None:
                 raise RuntimeError(f"{name}: no such channel the bot can see (invite it)")
             info = slack.call("conversations.info", channel=cid)["channel"]
-            for field, method in (
-                ("purpose", "conversations.setPurpose"),
-                ("topic", "conversations.setTopic"),
-            ):
-                value = _text(spec[field], names, urls=urls)
-                if (info.get(field) or {}).get("value", "") != value:
-                    slack.call(method, channel=cid, **{field: value})
-            _canvas(slack, cid, info, spec["canvas"], names, ids, state_path, role, today, log, urls or {})
-            _bookmarks(slack, cid, spec.get("bookmarks") or [], state_path, role, urls or {})
         except Exception as e:  # noqa: BLE001 - one channel's failure leaves the others
             log(f"{role}: {e}")
             failed.append(role)
+            continue
+
+        def line(field, method):
+            value = _text(spec[field], names, urls=urls)
+            if (info.get(field) or {}).get("value", "") != value:
+                slack.call(method, channel=cid, **{field: value})
+
+        for part in (
+            lambda: line("purpose", "conversations.setPurpose"),
+            lambda: line("topic", "conversations.setTopic"),
+            lambda: _canvas(
+                slack, cid, info, spec["canvas"], names, ids, state_path, role, today, log, urls or {}
+            ),
+            lambda: _bookmarks(slack, cid, spec.get("bookmarks") or [], state_path, role, urls or {}),
+        ):
+            try:
+                part()
+            except Exception as e:  # noqa: BLE001 - one part's failure leaves the others
+                log(f"{role}: {e}")
+                failed.append(role)
     if bare := sorted(role for role, name in names.items() if name and role not in guides):
         log(f"the docs site describes no guide for {', '.join(bare)} (its slack/ pages)")
     if failed or bare:

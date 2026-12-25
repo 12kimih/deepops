@@ -224,7 +224,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | chrony | chrony | `ubuntu-24.04` | 10 requirements |  |
 | chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 15 requirements |  |
 | cluster_bot | slack-bolt | `1.31.1` | 2 requirements |  |
-| cluster_bot | slack-sdk | `3.53.0` | 2 requirements |  |
+| cluster_bot | slack-sdk | `3.53.0` | 3 requirements |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | 1 requirements |  |
 | cluster_sudoers | sudo | `ubuntu-24.04` | 6 requirements |  |
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 8 requirements |  |

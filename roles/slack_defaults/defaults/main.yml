@@ -91,7 +91,8 @@ slack_apps_dir: /etc/slack-apps
 slack_apps_config: "{{ slack_apps_dir }}/config.json"
 
 # The Socket Mode app-level token (xapp-, vault it): the cluster bot's connection to
-# Slack, opened from inside (no port to open). Empty keeps the bot off.
+# Slack, opened from inside (no port to open). Only people's side of the bot connects
+# (cluster_bot_people); empty keeps that side off.
 slack_app_token: ""
 
 # The cluster bot (roles/cluster_bot): its local account on every host it runs on or
@@ -100,6 +101,12 @@ slack_app_token: ""
 # cluster_bot_host), and its SSH key on each, whose public half the hosts it acts on
 # authorize for one forced command (roles/cluster_bot_access).
 cluster_bot_user: cluster-bot
+# People's side of the bot: its slash command, forms, buttons, Home tab and DMs, over
+# Socket Mode (slack_app_token). On where the cluster tells people (cluster_notify_medium
+# slack), and refused on where it tells nobody: every answer is a message to a person. Off,
+# the bot still keeps the channels and acts on the hosts, by rounds that need the bot token
+# alone (docs/slurm-cluster/cluster-bot.md, Two sides).
+cluster_bot_people: "{{ cluster_notify_medium == 'slack' }}"
 cluster_bot_hosts: >-
   {{ deepops_component_registry | component_hosts(groups, 'cluster_bot', deepops_component_removals, clusters=slurm_clusters)
      | failover_order(groups) }}
