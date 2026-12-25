@@ -1,0 +1,69 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    conf: "{{ '/etc/chrony/chrony.conf' if ansible_facts.os_family == 'Debian' else '/etc/chrony.conf' }}"
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    # chronyd -p prints every directive it read, confdir's and sourcedir's files included.
+    - name: Have chronyd read its configuration
+      ansible.builtin.command:
+        argv: [chronyd, -p, -f, "{{ conf }}"]
+      register: chrony_test_read
+      changed_when: false
+
+    - name: Look for other time sources in the directories the configuration reads
+      ansible.builtin.find:
+        paths: [/etc/chrony/sources.d, /etc/chrony/conf.d]
+        patterns: ["*.sources", "*.conf"]
+        contains: '\s*(pool|server|peer)\s.*'
+      register: chrony_test_sources
+
+    - name: Check chrony is the one time daemon, on the role's sources alone
+      ansible.builtin.assert:
+        that:
+          - "'chrony' in ansible_facts.packages"
+          - "'systemd-timesyncd' not in ansible_facts.packages"
+          - chrony_test_read.stdout is search('(?m)^server 192[.]0[.]2[.]123 iburst$')
+          - chrony_test_sources.files | length == 0
+        fail_msg: "{{ chrony_test_read.stdout_lines }} {{ chrony_test_sources.files | map(attribute='path') | list }}"
+
+    # The time zone database's list or zone the configuration names is there to be read.
+    - name: Look for the leap seconds the configuration names
+      ansible.builtin.stat:
+        path: "{{ leap[1] if leap[0] == 'leapseclist' else '/usr/share/zoneinfo/' ~ leap[1] }}"
+      register: chrony_test_leap
+      vars:
+        leap: "{{ (chrony_test_read.stdout | regex_search('(?m)^leapsec(?:tz|list) .*$')).split() }}"
+
+    - name: Check they are
+      ansible.builtin.assert:
+        that: chrony_test_leap.stat.exists
+
+    # Removed only where it took the place of the system's own time daemon.
+    - name: Remove the component
+      block:
+        - name: Ask for its removal
+          ansible.builtin.include_role:
+            name: deepops_chrony
+          vars:
+            chrony_state: absent
+
+        - name: Read the packages again
+          ansible.builtin.package_facts:
+
+        - name: Check systemd-timesyncd took over
+          ansible.builtin.assert:
+            that:
+              - ansible_facts.distribution_version == '24.04'
+              - "'chrony' not in ansible_facts.packages"
+              - "'systemd-timesyncd' in ansible_facts.packages"
+      rescue:
+        - name: Check the refusal was for the system's own time service
+          ansible.builtin.assert:
+            that:
+              - ansible_facts.distribution_version != '24.04'
+              - "'own time service' in ansible_failed_result.msg"

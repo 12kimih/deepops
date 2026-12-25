@@ -223,7 +223,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04` | 4 requirements |  |
 | bubblewrap | bubblewrap (Rocky Linux package) | `rocky-9` | 2 requirements |  |
-| chrony | chrony | `ubuntu-24.04` | 10 requirements |  |
+| chrony | chrony | `ubuntu-24.04, ubuntu-26.04` | 13 requirements |  |
 | chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 15 requirements |  |
 | cluster_bot | slack-bolt | `1.31.1` | 2 requirements |  |
 | cluster_bot | slack-sdk | `3.53.0` | 3 requirements |  |

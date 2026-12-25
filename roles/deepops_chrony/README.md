@@ -2,8 +2,9 @@
 # deepops_chrony
 
 Time sync with chrony (chrony.conf(5)), as a deepops component: `chrony_install` in
-roles/deploy_defaults switches it, `deepops_component_removals` removes it (the OS's
-own time service takes over; docs/deepops/component-state.md).
+roles/deploy_defaults switches it, `deepops_component_removals` removes it on Ubuntu 24.04
+(the OS's own time service takes over; docs/deepops/component-state.md). On Ubuntu 26.04
+and Rocky Linux chrony is the OS's own time service, and its removal is refused.
 
 Every host takes time from `chrony_upstream`, or, with `chrony_serve_hosts` set, only
 those hosts do and serve it to `chrony_serve_networks`; every other host then takes
@@ -25,8 +26,10 @@ explains them).
 
 The configuration keeps the distribution's drop-in directories (`confdir` and
 `sourcedir` on Ubuntu; Rocky Linux's chrony.conf has none), its key file where it names
-one, and the leap seconds from the time zone database (`leapsectz right/UTC`, on Rocky
-Linux 10 `leapseclist`). The NTP servers DHCP hands out (`sourcedir /run/chrony-dhcp`)
+one, and the leap seconds from the time zone database (`leapsectz right/UTC`, on Ubuntu
+26.04 and Rocky Linux 10 `leapseclist`). The time servers Ubuntu 26.04's package would add
+in `sources.d` (Ubuntu's own, over NTS) are left out by the package's own question; a site
+that wants them names them in `chrony_upstream`. The NTP servers DHCP hands out (`sourcedir /run/chrony-dhcp`)
 are read where a host takes time from `chrony_upstream`, never by a host that takes it
 from `chrony_serve_hosts`. A serving host opens firewalld's `ntp` service where firewalld
 is installed. On Rocky Linux ntpsec's `ntpd` and `systemd-timesyncd`, where installed,

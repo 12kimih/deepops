@@ -1,0 +1,12 @@
+---
+# A host as its installer left it: the distribution's own time daemon installed, which on
+# Ubuntu 26.04 is chrony with the package's own pools in sources.d.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the distribution's own time daemon
+      ansible.builtin.package:
+        name: "{{ 'systemd-timesyncd' if ansible_facts.distribution_version == '24.04' else 'chrony' }}"
+        state: present
+        update_cache: true
