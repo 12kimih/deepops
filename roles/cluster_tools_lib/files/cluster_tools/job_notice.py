@@ -25,7 +25,8 @@ told its owner (one fact, one notice). The mark is read from
 slurmctld only for a cancelled job, and a read that fails sends the notice.
 
 CONFIG: token_file, members {login: Slack ID or email}, email_domain, state_file,
-coalesce_seconds, prefs_file (optional; {"muted": [login, ...]}), dry_run.
+coalesce_seconds, prefs_file (optional; {"muted": [login, ...]}), dry_run, notify_medium
+(cluster_tools.notices: none, a cluster that tells no one, sends nothing).
 Without a token it exits 0 and sends nothing: a notice is never worth a failed job.
 """
 
@@ -37,7 +38,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config, slurm
+from . import config, notices, slurm
 from .files import write_atomic
 from .slack import Error as SlackError
 from .slack import DmCounts, NotDelivered, Slack, escape, member
@@ -177,7 +178,9 @@ CONFIG_KEYS = {"token_file": str, "members": dict, "email_domain": str, "state_f
                "coalesce_seconds": int, "prefs_file": str}  # fmt: skip
 # dm_metrics: the textfile its DMs are counted in (cluster_tools.slack.DmCounts); none,
 # not counted. Optional: a config written before it still loads.
-CONFIG_OPTIONAL = {"dry_run": bool, "dm_metrics": str}
+# notify_medium: whether the cluster tells a person anything (cluster_tools.notices); none
+# sends nothing.
+CONFIG_OPTIONAL = {"dry_run": bool, "dm_metrics": str, "notify_medium": str}
 
 
 def load_config(path):
@@ -193,16 +196,17 @@ def main(argv=None, env=None, now=None):
         return 2
     try:
         cfg = load_config(args[0])
+        tells = notices.tells(notices.channel(cfg.get("notify_medium", notices.SLACK), where=args[0]))
     except config.ConfigError as e:
         print(f"job-notice: {e}", file=sys.stderr)
         return 2
     token = Path(cfg["token_file"]).read_text().strip() if cfg.get("token_file") else ""
     # The job's own user: --mail-user (the recipient argument) may name anyone.
     login = env.get("SLURM_JOB_USER") or recipient_login(args[-1], cfg.get("email_domain", ""))
-    if not token or not login or muted(cfg, login) or told_by_a_rule(env):
+    if not tells or not token or not login or muted(cfg, login) or told_by_a_rule(env):
         return 0
     counts = DmCounts(cfg["dm_metrics"], "job-notice") if cfg.get("dm_metrics") else None
-    slack = Slack(token, dry_run=cfg.get("dry_run", False), counts=counts)
+    slack = Slack(token, dry_run=cfg.get("dry_run", False), counts=counts, tells=tells)
     now = time.time() if now is None else now
     try:
         with locked_state(cfg["state_file"]) as state:

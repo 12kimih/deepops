@@ -1,12 +1,18 @@
 ---
 # present, absent or kept (docs/deepops/component-state.md): the cluster's Slack app
-# (cluster_bot): slash commands, forms and buttons through Socket Mode, an outbound
-# connection, so no port is opened. A deploy sets it from deepops_components
-# (slurm_enable_cluster_bot, on the first slurm-master). It runs as cluster_bot_user
-# (roles/system_accounts) and needs slack_bot_token and slack_app_token (roles/
-# slack_defaults); without them it is installed but not started.
+# (cluster_bot). A deploy sets it from deepops_components (slurm_enable_cluster_bot, on
+# the first slurm-master). It runs as cluster_bot_user (roles/system_accounts), and has
+# two sides:
+#   - what it does by itself, rounds on timers of their own (cluster_bot.rounds): each
+#     channel's purpose, topic, canvas and bookmarks, the docs notices, the bans passed
+#     between the hosts and their pinned list. They need slack_bot_token at most (roles/
+#     slack_defaults).
+#   - people's side (cluster_bot_people, roles/slack_defaults): slash commands, forms,
+#     buttons, the Home tab and DMs through Socket Mode, an outbound connection, so no
+#     port is opened. It needs slack_app_token too; without both tokens it is installed
+#     but not started, and where the cluster tells nobody it is not installed.
 #
-# Its features are subcommands of one slash command (cluster_bot_command; Slack commands
+# People's features are subcommands of one slash command (cluster_bot_command; Slack commands
 # are not namespaced, and /leave is Slack's own), listed once in cluster_bot.commands
 # SUBCOMMANDS; besides them, reminders before a person's last day (the roster's `ends`),
 # a DM once their new jobs are held and once their login stops, and the Home tab. It acts on other hosts through the services they offer it

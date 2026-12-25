@@ -703,6 +703,26 @@ class OnlyWhatRuns(unittest.TestCase):
         self.assertNotIn("scratch", json.dumps(storage, ensure_ascii=False))
         self.assertNotIn("/scratch", storage["summary_ko"])
 
+    def test_the_channels_the_bot_keeps_where_nobody_is_told_go_by_purpose_alone(self):
+        """The bot without its side for people: no bot for the pages, no Slack, and the
+        purposes of the channels its guides are of, never a name."""
+        quiet = ("cluster_notify_medium: none\nslurm_enable_cluster_bot: true\n"
+                 "slack_channels: {admin: '#private-alerts', status: '#private-status'}\n")  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = sf.public(sf.facts(site(tmp, quiet)))
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = (
+                "cluster_info: {name: lab-cluster, title: Lab cluster, docs_url: 'https://docs.example/'}\n"
+            )
+            every = sf.public(sf.facts(site(tmp, quiet + docs)))
+        self.assertEqual(bare["chat"], {}, "no docs site to keep them by")
+        self.assertEqual(
+            (every["services"]["slack"], every["services"]["bot"], every["bot"]), (False, False, {})
+        )
+        self.assertEqual(every["chat"], {"kept": ["admin", "status"]})
+        self.assertNotIn("private-", json.dumps(every))
+        self.assertTrue(every["reports"] and every["report_titles"] and every["events"], "the guides' values")
+
     def test_a_cluster_that_runs_them_all(self):
         on = "slurm_enable_cluster_bot: true\nslurm_enable_shared_space: true\nslurm_enable_scratch_space: true\n"
         with tempfile.TemporaryDirectory() as tmp:
@@ -1248,7 +1268,9 @@ class PublicAllowList(unittest.TestCase):
 
     def test_the_allow_list_holds_nothing_private(self):
         self.assertFalse({"slack", "quotas"} & set(sf.PUBLIC), "limits stay in the private file")
-        self.assertEqual(sf.PUBLIC["chat"], {"channels", "admin_group"}, "the group's ID stays private")
+        self.assertEqual(
+            sf.PUBLIC["chat"], {"channels", "admin_group", "kept"}, "the group's ID stays private"
+        )
 
 
 class Check(unittest.TestCase):

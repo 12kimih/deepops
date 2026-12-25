@@ -85,6 +85,19 @@ class Scopes(unittest.TestCase):
             scopes.run(CFG, FakeSlack(error="Slack auth.test failed: timed out"), self.dir, self.state, 5000)
         self.assertIn("cluster_bot_scopes_last_success_timestamp_seconds 1000", self.metrics(), "as it was")
 
+    def test_a_bot_that_serves_nobody_is_held_to_its_own_scopes(self):
+        """im:write and the like are not missing where the app is not to have them; a scope
+        that keeps the channels is."""
+        cfg = {**CFG, "shape": "channels"}
+        granted = commands.needed("channels")
+        self.assertEqual(scopes.run(cfg, FakeSlack(granted), self.dir, self.state, 1000), [])
+        slack = FakeSlack(commands.needed("posts"))
+        self.assertEqual(
+            scopes.run(cfg, slack, self.dir, self.state, 2000),
+            sorted(commands.needed("channels") - commands.needed("posts")),
+        )
+        self.assertEqual(len(slack.posts), 1)
+
     def test_the_needed_scopes_are_the_manifests(self):
         manifest = commands.manifest("/cluster")
         self.assertEqual(set(manifest["oauth_config"]["scopes"]["bot"]), set(commands.SCOPES))
@@ -112,24 +125,74 @@ class AppName(unittest.TestCase):
             with self.subTest(info=info):
                 self.assertEqual(render(template, {"cluster_info": info}), want)
 
-    def test_both_manifests_default_to_the_same_name(self):
+    def test_every_manifest_defaults_to_the_same_name(self):
         self.assertEqual(commands.manifest("/c")["display_information"]["name"], commands.APP_NAME)
-        self.assertEqual(commands.posts_manifest()["display_information"]["name"], commands.APP_NAME)
+        for shape in commands.SHAPES[:-1]:
+            made = commands.quiet_manifest(shape)
+            self.assertEqual(made["display_information"]["name"], commands.APP_NAME)
 
 
-class PostsOnly(unittest.TestCase):
-    """A cluster whose Slack app only posts (the second cluster of a shared workspace): the
-    administrators' alerts, with the first notices' keeper, and the status reports;
-    nothing that listens, and no scope beyond what those call."""
+class Shapes(unittest.TestCase):
+    """What a cluster's Slack app is for: only posting (the alerts, with the first notices'
+    keeper, and the status reports), keeping the channels too, telling people by DM, or
+    serving them. Each has the scopes its work calls and no more."""
 
-    def test_the_manifest_has_the_posting_scopes_and_nothing_that_listens(self):
-        manifest = commands.posts_manifest("c1-cluster-bot")
-        self.assertEqual(manifest["display_information"]["name"], "c1-cluster-bot")
-        self.assertEqual(manifest["oauth_config"]["scopes"]["bot"], sorted(commands.POST_SCOPES))
-        self.assertEqual(set(manifest["features"]), {"bot_user"}, "no slash command, shortcut or Home tab")
-        self.assertFalse(manifest["settings"]["socket_mode_enabled"])
-        self.assertNotIn("event_subscriptions", manifest["settings"])
-        self.assertLessEqual(set(commands.POST_SCOPES), set(commands.SCOPES), "each one the bot's too")
+    def test_only_an_app_people_talk_to_has_anything_that_listens(self):
+        for shape in commands.SHAPES[:-1]:
+            with self.subTest(shape):
+                manifest = commands.quiet_manifest(shape, "c1-cluster-bot", ["incoming-webhook"])
+                self.assertEqual(manifest["display_information"]["name"], "c1-cluster-bot")
+                self.assertEqual(
+                    manifest["oauth_config"]["scopes"]["bot"],
+                    sorted(commands.needed(shape) | {"incoming-webhook"}),
+                )
+                self.assertEqual(
+                    set(manifest["features"]), {"app_home", "bot_user"}, "no slash command or shortcut"
+                )
+                home = manifest["features"]["app_home"]
+                self.assertFalse(home["home_tab_enabled"] or home["messages_tab_enabled"])
+                self.assertFalse(manifest["settings"]["socket_mode_enabled"])
+                self.assertFalse({"event_subscriptions", "interactivity"} & set(manifest["settings"]))
+        with self.assertRaises(ValueError):
+            commands.quiet_manifest("people")
+
+    def test_each_shape_needs_the_ones_before_it_and_more(self):
+        needed = [commands.needed(s) for s in commands.SHAPES]
+        for less, more in zip(needed, needed[1:]):
+            self.assertLess(less, more)
+        self.assertEqual(needed[-1], set(commands.SCOPES))
+
+    def test_an_app_that_tells_nobody_cannot_open_a_dm(self):
+        """The exact scopes of the app of a cluster that tells nobody: a new one is a
+        decision, and none of them reaches a person."""
+        self.assertEqual(
+            commands.needed("channels"),
+            {"chat:write", "pins:write", "channels:read", "groups:read", "channels:history", "groups:history",
+             "users:read", "channels:write.topic", "groups:write.topic", "canvases:write", "bookmarks:read",
+             "bookmarks:write"},
+        )  # fmt: skip
+
+    def test_the_scopes_are_what_keeping_the_channels_calls(self):
+        """Every part of a channel's guide made, changed, lost and made again, its Web API
+        methods mapped through API_SCOPES."""
+        from cluster_bot import channels
+        from test_channels import NAMES, FakeSlack, guide
+
+        slack, called = FakeSlack(), {"chat.postMessage", "chat.update", "chat.delete", "pins.add"}
+        slack.chan["C1"]["bookmarks"]["Bk0"] = {
+            "id": "Bk0", "title": "old", "link": "https://x/", "emoji": "", "last_updated_by_user_id": "UBOT"}  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            for day, made in enumerate(
+                (guide(), guide(bookmarks=[{"title": "Docs", "url": "https://y/", "emoji": ""}]))
+            ):
+                made["canvas"]["title"] = f"title {day}"
+                channels.round_(lambda made=made: {"channels": {"announce": made, "help": guide()}}, slack, NAMES,
+                                f"{tmp}/g.json", f"2026-01-0{day + 1}", lambda line: None)  # fmt: skip
+        called |= {m for m, _ in slack.calls}
+        self.assertLessEqual({"canvases.delete", "canvases.edit", "canvases.access.set", "bookmarks.edit",
+                              "bookmarks.remove", "conversations.setTopic"}, called)  # fmt: skip
+        self.assertEqual(self.scopes(called) - commands.needed("posts"),
+                         commands.needed("channels") - commands.needed("posts"))  # fmt: skip
 
     @staticmethod
     def scopes(methods):
@@ -169,7 +232,7 @@ class PostsOnly(unittest.TestCase):
             alert_notices.round_(slack, channel, 1500.0, set(), lambda line: None)
             needed = self.scopes(called)
             with self.subTest(channel=channel):
-                self.assertLessEqual(needed, set(commands.POST_SCOPES))
+                self.assertLessEqual(needed, commands.needed("posts"))
                 if channel.startswith("#"):
                     self.assertIn("conversations.list", called, "a name is looked up")
                 self.assertIn("conversations.replies", called)
@@ -195,15 +258,16 @@ class PostsOnly(unittest.TestCase):
             append(slack, kept["channel"], kept["ts"], [("hour", [])], f"gpu-day {day} 01:00")
             pin_only(slack, kept["channel"], kept["ts"], "gpu-day", 0)
         self.assertLessEqual({"chat.update", "pins.add", "pins.remove"}, called)
-        self.assertLessEqual(self.scopes(called), set(commands.POST_SCOPES))
+        self.assertLessEqual(self.scopes(called), commands.needed("posts"))
 
     def test_the_command_prints_it(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(commands.main(["manifest", "--posts-only", "c1-cluster-bot"]), 0)
-        self.assertEqual(json.loads(out.getvalue()), commands.posts_manifest("c1-cluster-bot"))
+            self.assertEqual(commands.main(["manifest", "channels", "c1-cluster-bot"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), commands.quiet_manifest("channels", "c1-cluster-bot"))
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(commands.main(["manifest", "--posts-only", "a", "b"]), 2)
+            for wrong in ([], ["manifest"], ["manifest", "people"], ["docs"], ["manifest", "nothing", "a"]):
+                self.assertEqual(commands.main(wrong), 2, wrong)
 
 
 if __name__ == "__main__":

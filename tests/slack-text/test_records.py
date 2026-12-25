@@ -18,8 +18,8 @@ EDIT = re.compile(
 # body the latest, its thread every record before; a delete logged whole).
 REVIEWED = {
     "cluster_tools/slack.py": (
-        14,
-        "the wire calls; DailyLog's title (its count) and a second day message posted with no "
+        16,
+        "the wire calls, and the two names reaches_person() judges a call by; DailyLog's title (its count) and a second day message posted with no "
         "reply yet; keep(): its card (a view whose records its owner appends: the GPU day's "
         "hours, the ban list's changes) and its own pages; a second copy or a message "
         "reposted goes with its pages only (records=False), a record never; revise(): what "

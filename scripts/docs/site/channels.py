@@ -1,7 +1,11 @@
 """The Slack channels' guides: one source per channel in a docs site's slack/<ROLE>.md,
 written to the site as channels.json, which the cluster's bot keeps each channel in step
 with (roles/cluster_bot, cluster_bot.channels: purpose, topic, canvas, bookmarks). A
-cluster without a chat (site.json chat.channels empty) has no slack/ directory.
+cluster without a chat (site.json chat empty) has no slack/ directory. Where people do not
+use the cluster's Slack (services.slack false) and its bot keeps the administrators'
+channels all the same (chat.kept, their purposes), the site holds a guide for each of
+those, and no page tells people of them: no name of one is in the data, and a guide gives
+no table line.
 
     slack/<ROLE>.md   ROLE is the channel's purpose (announce, help, status, admin); the
                       channel's name is the cluster's (data/site.json chat.channels)
@@ -30,7 +34,8 @@ Placeholders, filled from data/site.json so no fact is typed twice:
                       announcement channel, where they are; elsewhere nothing
   [[term:idle_job]]   the one name for a job with an allocated GPU that sat idle (the glossary's)
   [[#ROLE]]           that channel: left for the bot, which writes a mention in the
-                      canvas and the channel's name in a purpose or topic
+                      canvas and the channel's name in a purpose or topic; one the
+                      cluster has
 
 Standard library only.
 """
@@ -46,6 +51,8 @@ import urls  # noqa: E402
 SOURCES = "slack"
 ROLES = ("help", "announce", "status", "admin")  # the help page's table order
 LIMIT = 250
+# A channel's name where the data does not give it (chat.kept), as long as Slack lets one be.
+UNNAMED = "#" + "x" * 80
 PLACEHOLDER = re.compile(r"\[\[([^\]]+)\]\]")
 FIELDS = ("purpose", "topic", "title")
 DAYS = {"Mon": "월요일", "Tue": "화요일", "Wed": "수요일", "Thu": "목요일", "Fri": "금요일", "Sat": "토요일",
@@ -125,6 +132,17 @@ def events(data, role):
     return ""
 
 
+def used(data):
+    """Whether people use the cluster's Slack channels (site.json services.slack)."""
+    return bool(data["services"].get("slack"))
+
+
+def roles(data):
+    """The purposes of the channels a guide may be of or name: people's (chat.channels),
+    or, where people use none, those the bot keeps for the administrators (chat.kept)."""
+    return set(data["chat"].get("channels") or {}) if used(data) else set(data["chat"].get("kept") or ())
+
+
 def fill(text, data, role=""):
     """TEXT with every placeholder but [[#ROLE]] filled from DATA, as the guide of the
     channel ROLE; an unknown one raises."""
@@ -135,11 +153,13 @@ def fill(text, data, role=""):
         if name.startswith("#"):
             if name[1:] not in ROLES:
                 raise ValueError(f"[[{name}]]: no such channel role")
+            if name[1:] not in roles(data):
+                raise ValueError(f"[[{name}]]: the cluster has no such channel (site.json chat)")
             return m.group(0)
         if name == "events":
             return events(data, role)
         if name == "admins":
-            return chat["admin_group"] or "관리자"
+            return chat.get("admin_group") or "관리자"
         if name in ("/cluster", "bot.subcommands") and not data["services"].get("bot"):
             raise ValueError(f"[[{name}]]: the cluster runs no bot (site.json services.bot)")
         if name == "/cluster":
@@ -177,10 +197,10 @@ def _link(target, root, base):
 
 def channel(guide, data, root=None):
     base = urls.site_url(root)
-    names = data["chat"]["channels"]
+    names = data["chat"].get("channels") or {}
     shown = {f: fill(guide[f], data, guide["role"]) for f in ("purpose", "topic")}
     for field, value in shown.items():  # as Slack will hold it: each [[#ROLE]] a name
-        as_set = re.sub(r"\[\[#([a-z]+)\]\]", lambda m: names[m.group(1)], value)
+        as_set = re.sub(r"\[\[#([a-z]+)\]\]", lambda m: names.get(m.group(1), UNNAMED), value)
         if len(as_set) > LIMIT:
             raise ValueError(f"{guide['role']}: the {field} is {len(as_set)} characters; Slack keeps {LIMIT}")
     markdown = urls.LINK.sub(
@@ -198,13 +218,23 @@ def channel(guide, data, root=None):
 
 
 def document(data, root=None):
-    """Every channel's guide; none may exist where people do not use the cluster's Slack
-    (site.json services.slack: its channels are the administrators' alone)."""
+    """Every channel's guide. Where people do not use the cluster's Slack (site.json
+    services.slack), one for each channel its bot keeps for the administrators
+    (chat.kept) and no other, none with a line for the help page's table."""
     guides = sources(root)
-    if guides and not data["services"].get("slack"):
-        raise ValueError(
-            f"{SOURCES}/: guides of channels people do not use (site.json services.slack); remove them"
-        )
+    if not used(data):
+        kept = roles(data)
+        if extra := sorted(set(guides) - kept):
+            raise ValueError(
+                f"{SOURCES}/: guides of channels people do not use and no bot keeps "
+                f"({', '.join(extra)}; site.json services.slack, chat.kept); remove them"
+            )
+        if bare := sorted(kept - set(guides)):
+            raise ValueError(
+                f"{SOURCES}/: the bot keeps channels with no guide here ({', '.join(bare)}; site.json chat.kept)"
+            )
+        if listed := sorted(role for role, g in guides.items() if g["table"]):
+            raise ValueError(f"{SOURCES}/: table: in {', '.join(listed)}: people are told of no channel here")
     return {"channels": {role: channel(g, data, root) for role, g in guides.items()}}
 
 

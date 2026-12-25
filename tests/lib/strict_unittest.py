@@ -18,6 +18,13 @@ rich.py) shadow other modules of those names for everything imported after
 (tests/python-rules/test_filter_path, whose text rule missed a path built in a loop).
 sys.path is looked at after each test module is loaded and after the run.
 
+No test asks another host, or reads what this one's deploy wrote for the cluster's own tools
+(SITE): a test of the Slack bot read the Prometheus address there and asked the live one at
+every check on a cluster host (2026-12-26). A file under SITE is not there to a test, as on
+a host of no cluster. A connection beyond loopback and a lookup of a name that is not
+localhost are refused as they are made and fail the run, each named with the test file's
+line (sys.addaudithook). What a test starts as a process of its own is not seen here.
+
 Every test runs in one time zone, ZONE, whatever the host's: a message shows local time,
 and a test written on a host in Korea passed there and failed on the hub the day its
 deploy moved it to UTC (2026-12-13), and on CI's UTC runners. A zone with an offset also
@@ -27,7 +34,9 @@ zone handling sets its own.
 
 import collections
 import gc
+import ipaddress
 import os
+import socket
 import sys
 import time
 import unittest
@@ -79,6 +88,62 @@ def _record(message, category, filename, lineno, file=None, line=None):
 
 
 warnings.showwarning = _record
+SITE = "/etc/cluster-tools"
+reached = []  # (what, where in a test) for each thing refused
+
+
+def _of_this_host(host):
+    """Whether HOST, as a socket call takes it, is this host by its loopback."""
+    host = host.decode() if isinstance(host, bytes) else host
+    if host in (None, "", "localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host.partition("%")[0])
+    except ValueError:
+        return False
+    return (getattr(address, "ipv4_mapped", None) or address).is_loopback
+
+
+def _is_address(host):
+    try:
+        ipaddress.ip_address(host.decode() if isinstance(host, bytes) else host)
+    except ValueError:
+        return False
+    return True
+
+
+def _refuse(what, error):
+    frame, where = sys._getframe(2), "no test's line"
+    while frame:
+        if "/tests/" in frame.f_code.co_filename and not frame.f_code.co_filename.startswith(__file__):
+            where = f"{frame.f_code.co_filename}:{frame.f_lineno}"
+            break
+        frame = frame.f_back
+    if (what, where) not in reached:
+        reached.append((what, where))
+    raise error
+
+
+def _audit(event, args):
+    if event == "open":
+        path = args[0]
+        if isinstance(path, (str, bytes)) and os.fsdecode(path).startswith(SITE + "/"):
+            raise FileNotFoundError(2, "no file of the site's to a test", path)
+    elif event in ("socket.connect", "socket.sendto"):
+        address = args[1]
+        if (
+            isinstance(address, tuple)
+            and isinstance(address[0], (str, bytes))
+            and not _of_this_host(address[0])
+        ):
+            _refuse(
+                f"it reached {address[0]} port {address[1]}", ConnectionRefusedError(111, "refused to a test")
+            )
+    elif event == "socket.getaddrinfo" and not _of_this_host(args[0]) and not _is_address(args[0]):
+        _refuse(f"it looked up {args[0]}", socket.gaierror(socket.EAI_NONAME, "refused to a test"))
+
+
+sys.addaudithook(_audit)
 sys.path[0] = os.getcwd()  # as `python -m unittest` has it, not this file's directory
 program = unittest.main(
     module=None, argv=["python -m unittest", *sys.argv[1:]], exit=False, testLoader=Loader()
@@ -97,6 +162,11 @@ if seen:
     print(f"\n{len(seen)} ResourceWarning(s): close what is opened (with, or .close()):", file=sys.stderr)
     for where in seen:
         print(f"  {where}", file=sys.stderr)
+    sys.exit(1)
+if reached:
+    print("\na test reached beyond this host: give it a stand-in:", file=sys.stderr)
+    for what, where in reached:
+        print(f"  {what} ({where})", file=sys.stderr)
     sys.exit(1)
 if not program.result.testsRun:
     # unittest's own exit status for it (5, Python 3.12+); exit=False hands back a result

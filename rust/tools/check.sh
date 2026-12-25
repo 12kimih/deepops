@@ -37,7 +37,7 @@ lint)
     cargo clippy --workspace --all-targets --locked --quiet
     cargo test --workspace --locked --quiet
     if cargo deny --version >/dev/null 2>&1; then
-        # The advisories need the network: CI looks at them (.github/workflows/rust.yml).
+        # The advisories need the network: "cargo deny check advisories", by hand.
         cargo deny --offline check bans licenses sources
     else
         echo "summary: dependencies not judged, no cargo-deny on this host"

@@ -11,6 +11,7 @@
       - "{{ _cluster_bot_tokens.app }}"
       - "/etc/systemd/system/{{ _cluster_bot_unit }}"
     restart_due_handler: Restart the cluster bot
+  when: cluster_bot_people | bool
 
 - name: Record what this component installs
   ansible.builtin.include_role:
@@ -88,7 +89,7 @@
   vars:
     restart_due_unit: "{{ _cluster_bot_unit }}"
     restart_due_handler: Restart the cluster bot
-  when: python_venv_built is changed
+  when: python_venv_built is changed and cluster_bot_people | bool
 
 # The DM log's day message and count are read from Slack now (cluster_tools.slack.DmLog),
 # shared with every other sender; the bot's own copy of them goes.
@@ -113,6 +114,7 @@
     content: "{{ cluster_bot_github_app_key | trim }}\n"
   no_log: true
   notify: Restart the cluster bot
+  when: cluster_bot_people | bool
 
 # Each token in its own file the bot alone reads: never on a command line or in the unit.
 - name: Write the Slack tokens
@@ -122,7 +124,7 @@
     group: "{{ cluster_bot_user }}"
     mode: "0640"
     content: "{{ item.value }}\n"
-  loop: "{{ {'bot': slack_bot_token, 'app': slack_app_token} | dict2items }}"
+  loop: "{{ ({'bot': slack_bot_token} | combine({'app': slack_app_token} if cluster_bot_people | bool else {})) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   no_log: true
@@ -180,14 +182,15 @@
   tags: [people]
 
 # The Slack app manifest from the subcommand table (cluster_bot.commands), with the
-# app's name and every scope the cluster's Slack features need: what the owner imports
-# into the app, so its command, scopes and events always match this bot. Run on the
+# app's name and every scope the cluster's Slack features need, by what the app is for
+# (_cluster_bot_shape): what the owner imports into the app, so its command, scopes and
+# events always match this bot. Run on the
 # controller as the bot runs on its host: its package (here) and the cluster's library
 # (cluster_tools_lib_source, roles/cluster_tools_lib) on the path, with the controller's
 # own interpreter, as the library's release tool runs.
 - name: Generate the Slack app manifest
   ansible.builtin.command:
-    argv: "{{ [ansible_playbook_python, '-m', 'cluster_bot.commands', 'manifest', cluster_bot_command, cluster_bot_app_name] + cluster_bot_extra_scopes }}"
+    argv: "{{ [ansible_playbook_python, '-m', 'cluster_bot.commands', 'manifest', cluster_bot_command if _cluster_bot_shape == 'people' else _cluster_bot_shape, cluster_bot_app_name] + cluster_bot_extra_scopes }}"
     chdir: "{{ role_path }}/files"
   environment:
     PYTHONPATH: "{{ cluster_tools_lib_source }}"
@@ -228,9 +231,10 @@
   vars:
     _missing: >-
       {{ (['slack_bot_token (the app\'s xoxb- bot token, vaulted)'] if slack_bot_token | length == 0 else [])
-         + (['slack_app_token (a Socket Mode xapp- app-level token with connections:write, vaulted)'] if slack_app_token | length == 0 else [])
+         + (['slack_app_token (a Socket Mode xapp- app-level token with connections:write, vaulted)']
+            if cluster_bot_people | bool and slack_app_token | length == 0 else [])
          + (['cluster_bot_github_app_id, cluster_bot_github_installation_id and cluster_bot_github_app_key (vaulted) for account requests on ' ~ cluster_bot_github_repo]
-            if cluster_bot_github_repo | length > 0 and (cluster_bot_github_app_id | string | length == 0
+            if cluster_bot_people | bool and cluster_bot_github_repo | length > 0 and (cluster_bot_github_app_id | string | length == 0
               or cluster_bot_github_installation_id | string | length == 0 or cluster_bot_github_app_key | length == 0) else [])
          + (['slack_admin_group_id (the administrators\' user group S... ID) for their mentions'] if slack_admin_group_id | length == 0 else []) }}
   when: _missing | length > 0
@@ -243,6 +247,7 @@
     group: root
     mode: "0644"
   notify: Restart the cluster bot
+  when: cluster_bot_people | bool
 
 - name: Remove the program's earlier place
   ansible.builtin.file:
@@ -293,18 +298,21 @@
        + _cluster_bot_rounds | map(attribute='name') | map('regex_replace', '^', '/etc/systemd/system/timers.target.wants/cluster-bot-')
          | map('regex_replace', '$', '.timer') | list }}
 
-# Without both tokens there is nothing to connect with: installed, not running.
+# Without both tokens there is nothing to connect with: installed, not running. Without
+# people's side it is not there at all: an earlier deploy's goes with the record, below.
 - name: Run the cluster bot where the one-host services run, or keep it stopped without both tokens
   systemd_unit:
     name: "{{ _cluster_bot_unit }}"
     enabled: "{{ _cluster_bot_ready }}"
     state: "{{ 'started' if _cluster_bot_ready and _cluster_bot_here else 'stopped' }}"
     daemon_reload: true
+  when: cluster_bot_people | bool
 
 # The rounds that act on other hosts (cluster_bot.rounds: the bans shared, the shared
-# data's cleanup), each a timer of its own, so that a token Slack refuses or Slack
-# unreachable stops the Socket Mode bot alone. On while a host offers the service a round
-# uses, tokens or none: its notices are best effort.
+# data's cleanup) and those that keep the channels (the docs notices, the guides), each a
+# timer of its own, so that a token Slack refuses or Slack unreachable stops the Socket
+# Mode bot alone, and a cluster without people's side has them all the same
+# (_cluster_bot_rounds: when each is on).
 - name: Install the rounds' units
   ansible.builtin.template:
     src: "cluster-bot-round.{{ item.1 }}.j2"
@@ -318,7 +326,7 @@
   vars:
     _cluster_bot_round: "{{ item.0 }}"
 
-- name: Run each round on its timer while a host offers what it uses
+- name: Run each round on its timer while there is what it uses
   systemd_unit:
     name: "cluster-bot-{{ item.name }}.timer"
     enabled: "{{ item.runs | bool }}"
@@ -327,6 +335,18 @@
   loop: "{{ _cluster_bot_rounds }}"
   loop_control:
     label: "cluster-bot-{{ item.name }}.timer"
+
+# A round's staleness alert goes by its last success, so one that runs here no more would
+# alert for good. Nothing to do while none of them has one.
+- name: Forget the last success of the rounds that do not run here
+  change_command:
+    argv: "{{ [_cluster_bot_python, '-m', 'cluster_bot.rounds', _cluster_bot_config, '--forget'] + _cluster_bot_rounds_off }}"
+    unless: [sh, -c, '! grep -qsE "$1" "$2"', sh, 'round="({{ _cluster_bot_rounds_off | join("|") }})"', "{{ _cluster_bot_rounds_metrics }}"]
+  environment:
+    PYTHONPATH: "{{ _cluster_bot_pythonpath }}"
+  become: true
+  become_user: "{{ cluster_bot_user }}"
+  when: _cluster_bot_rounds_off | length > 0
 
 # Whether Slack granted the token every scope the bot needs (cluster_bot.scopes): daily,
 # and now, so a scope a new feature needs and the app lacks shows with this deploy.
@@ -342,8 +362,8 @@
 - name: Check the token's scopes daily, or not without a bot token
   systemd_unit:
     name: "{{ _cluster_bot_scopes_unit }}.timer"
-    enabled: "{{ _cluster_bot_ready }}"
-    state: "{{ 'started' if _cluster_bot_ready and _cluster_bot_here else 'stopped' }}"
+    enabled: "{{ _cluster_bot_token | bool }}"
+    state: "{{ 'started' if _cluster_bot_token | bool and _cluster_bot_here else 'stopped' }}"
     daemon_reload: true
 
 - name: Check the token's scopes now
@@ -352,7 +372,7 @@
     tasks_from: refresh
   vars:
     textfile_keep_producers: [{name: "{{ _cluster_bot_scopes_unit }}.service", textfile: cluster-bot-scopes.prom}]
-  when: _cluster_bot_ready and _cluster_bot_here
+  when: _cluster_bot_token | bool and _cluster_bot_here
 
 - name: Record the component as present
   ansible.builtin.include_role:

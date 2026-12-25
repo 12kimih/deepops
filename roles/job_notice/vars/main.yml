@@ -10,6 +10,7 @@ _job_notice_cfg:
   coalesce_seconds: "{{ job_notice_coalesce_seconds | int }}"
   prefs_file: "{{ cluster_bot_prefs_file }}"
   dm_metrics: "{{ _job_notice_dm_metrics }}"
+  notify_medium: "{{ cluster_notify_medium }}"
 # What its DMs came to, for Prometheus (cluster_tools.slack.DmCounts), written as
 # SlurmUser, a member of node_exporter_unprivileged_group (roles/system_accounts).
 _job_notice_dm_metrics: "{{ node_exporter_unprivileged_dir }}/slack-dm-job-notice.prom"

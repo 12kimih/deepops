@@ -205,7 +205,10 @@ def typed_forms(data):
     forms |= {v for v in ((data.get("chat") or {}).get("channels") or {}).values() if v}
     if (data.get("bot") or {}).get("command"):
         forms |= {data["bot"]["command"]}
-    forms |= {channels.when(v) for v in (data.get("reports") or {}).values() if v}
+    # Where people use no channel the data has them for its guides alone, and no block gives a
+    # page one to write instead.
+    if (data.get("services") or {}).get("slack", True):
+        forms |= {channels.when(v) for v in (data.get("reports") or {}).values() if v}
     forms |= {f"{v}초" for k, v in s.items() if k.endswith("_seconds")}
     for e in data.get("environment", []):
         forms |= {v for v in (e["login"], e["job"]) if v}
@@ -358,6 +361,12 @@ OFF_WORDS = {
 }
 
 
+# In a channel's guide (slack/), which the channel's own members read there: Slack itself and
+# the bot that keeps the channel may be named wherever the site may hold guides at all
+# (channels.document); a DM no one gets and a command no one can type may not.
+OFF_IN_GUIDES = {"slack": OFF_WORDS["slack"][-1:], "bot": ()}
+
+
 def features_off(root, data):
     """No page names what the cluster does not run (site.json services: the people's Slack,
     the bot and its command, the shared space's data and collaboration folders, job
@@ -369,10 +378,15 @@ def features_off(root, data):
     name = (data.get("names") or {}).get("name")
     if "bot" in words and name:  # the bot's command as it would be (cluster_bot_command)
         words["bot"].append(rf"(?<![\w/.-])/{re.escape(name)}(?![\w-])")
+    guides = {
+        feature: [p for p in found if p not in OFF_WORDS[feature] or p in OFF_IN_GUIDES.get(feature, found)]
+        for feature, found in words.items()
+    }
     out = []
     for path in pages(root, news=False):
         text = prose(path.read_text())
-        for feature, patterns in words.items():
+        of = guides if rel(root, path).startswith(f"{channels.SOURCES}/") else words
+        for feature, patterns in of.items():
             for m in (m for p in patterns for m in re.finditer(p, text)):
                 out.append(f"{rel(root, path)}: {m.group(0)}: the cluster does not run {feature} "
                            "(site.json services); take it off the page")  # fmt: skip
@@ -686,8 +700,10 @@ def notice_format(root, data):
 
 
 def channel_guides(root, data):
-    """Each Slack channel's guide parses, fills from the data and fits Slack's limits."""
-    if not (urls.site_root(root) / channels.SOURCES).is_dir():
+    """Each Slack channel's guide parses, fills from the data and fits Slack's limits; a
+    channel the bot keeps for the administrators has one (channels.document)."""
+    kept = not channels.used(data) and channels.roles(data)
+    if not kept and not (urls.site_root(root) / channels.SOURCES).is_dir():
         return []
     try:
         channels.document(data, root)

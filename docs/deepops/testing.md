@@ -78,7 +78,9 @@ configuration (which syntax-checks every playbook and role) and the unit suites.
 ([`scripts/deepops/lint_paths.py`](../../scripts/deepops/lint_paths.py)): side by side they
 take a minute where one run over the tree took ten, and a run lints again only the parts
 whose files changed. The commit hook's parts are the push's, so what passed at the commit
-is not linted again. The few tools it runs from
+is not linted again. [`scripts/deepops/ansible_lint.py`](../../scripts/deepops/ansible_lint.py)
+is `ansible-lint` without its own syntax check of each playbook an import names: each is a
+part that checks it. The few tools it runs from
 outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
 missing ones (`scripts/check.sh --missing-tools`). CI runs it in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
@@ -158,7 +160,8 @@ branch checked out is then no input, and a hook's tree, a push's and a checkout 
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
 (`.venv`, the collections, the interpreters, `/etc`) by size, modification time and
-inode. The command and its environment are part of the key, with
+inode, a directory by its names. A name looked up counts the host's addresses and routes,
+which `getaddrinfo` reads to order its answers. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
 the same tree, and a step that passed in one is cached in the others.
 

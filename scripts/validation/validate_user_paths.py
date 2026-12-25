@@ -61,6 +61,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -729,6 +730,8 @@ def home_links(ctx):
         cfg = json.loads(Path(PATH).read_text())
     except (ImportError, FileNotFoundError):
         raise Skip("this host keeps no home entries on a data disk") from None
+    if ctx.args.service_account:
+        raise Skip("only people's homes keep entries on a data disk")
     home, broken = os.path.expanduser("~"), []
     for entry in cfg["entries"]:
         src, dst = os.path.join(home, entry), os.path.join(cfg["root"], user(), entry)
@@ -1162,7 +1165,8 @@ MOTD = [Path("/run/motd.dynamic"), Path("/etc/motd")]
 
 @step("docs_links", "local")
 def docs_links(ctx):
-    """Every link and path the login message and the site file give users resolves."""
+    """Every link and path the login message and the site file give users resolves. Of
+    another's site (the distribution's own message) only a page that is gone is ours to fix."""
     text = "".join(p.read_text(errors="replace") for p in MOTD if p.is_file())
     text = re.sub(r"\x1b\[[0-9;]*m", "", text)
     info = site.info()
@@ -1176,10 +1180,14 @@ def docs_links(ctx):
     if not urls and not paths:
         raise Skip("the login message and the site file name no link")
     bad = []
+    own = {urllib.parse.urlsplit(info[k]).hostname for k in ("docs_url", "dashboard_url") if info.get(k)}
     for url in urls[:20]:
         status = http_status(url)
-        # 401 and 403: the page is there and asks for a login (the dashboards)
-        if status is None or (status >= 400 and status not in (401, 403)):
+        if urllib.parse.urlsplit(url).hostname not in own:
+            broken = status in (404, 410)
+        else:  # 401 and 403: the page is there and asks for a login (the dashboards)
+            broken = status is None or (status >= 400 and status not in (401, 403))
+        if broken:
             bad.append(f"{url} ({status})")
     bad += [f"{p} (missing)" for p in paths if not Path(p).exists()]
     ctx.command, ctx.output = ["GET", *urls, "stat", *paths], ""

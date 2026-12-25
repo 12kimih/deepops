@@ -40,6 +40,7 @@ from cluster_tools import (
     slurm,
     vocab,
 )  # noqa: E402, F401
+from cluster_tools.files import count_in_textfile  # noqa: E402
 
 ROUNDS = 400  # calls of each function with made-up values, beside those written down
 
@@ -155,7 +156,16 @@ def _folders(bases, files, stale, top):
     return [prom.render(values), dict(sorted(folders.under("/home/a").items()))]
 
 
+def _count(path, text, add, n, put, first, drop):
+    Path(path).write_text(text)
+    dropped = count_in_textfile(
+        path, dict.fromkeys(prom.parse(add), n), prom.parse(put), prom.parse(first), sorted(prom.parse(drop))
+    )
+    return [Path(path).read_text(), [prom.series(name, dict(labels), "") for name, labels in dropped]]
+
+
 FUNCTIONS = {
+    "count_series": _count,
     "plain": _plain,
     "cgroup": lambda text: list(job_cgroup.classify(text)),
     "job_path": job_cgroup.job_path,
@@ -468,6 +478,24 @@ class MadeUp:
 
         return "\n".join(r.choice((line(), line(), "# HELP x y", "")) for _ in range(r.randint(0, 6)))
 
+    def counting(self):
+        """A textfile of counters and what changes in it: series that are there and new ones."""
+        r = self.r
+        self.files += 1
+        some = lambda: "\n".join(  # noqa: E731
+            f'{r.choice(("a_total", "b_total"))}{{k="{r.choice("xyz")}"}} {r.choice(("0", "7", "2.5", "3e2", "NaN"))}'
+            for _ in range(r.randint(0, 4))
+        )
+        return [
+            str(Path(self.directory, f"{self.files}.prom")),
+            some(),
+            some(),
+            r.randint(0, 9),
+            some(),
+            some(),
+            some(),
+        ]
+
     def cgroup(self):
         r = self.r
         parts = ("system.slice", "slurmstepd.scope", "n1_slurmstepd.scope", "slurmstepd_x.scope", "job_7", "system", "slurm", "slurm_n1", "uid_10", "uid_x",
@@ -703,7 +731,8 @@ class MadeUp:
             "order_key": lambda: [self.hosts(), self.hosts()], "host_key": lambda: [self.hosts(), self.hosts()],
             "names": lambda: [r.choice(("", "lab-cluster", "x")), r.choice(("", "Lab cluster", "Lab", " cluster", "A-1 cluster", "김 cluster", "it's cluster"))],
             "mode": lambda: [r.choice((True, False, "enforce", "report", "off", "on", None, 1, "it's", ["x"])), r.random() < 0.5], "config": lambda: [self.file()],
-            "prom_parse": lambda: [self.metrics()], "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],
+            "prom_parse": lambda: [self.metrics()], "count_series": self.counting,
+            "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],
         }  # fmt: skip
 
 

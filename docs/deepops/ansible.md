@@ -311,6 +311,12 @@ Ansible is configured by default in DeepOps to use SSH multiplexing to speed up 
 find ~/.ssh -type s -delete
 ```
 
+A module's shell on the host reads none of the login's startup files (`SHLVL` in
+`ssh_args`, which `roles/sshd` accepts): they took most of the time a module did. A task
+that runs without `become` so has no default modules and nothing of `~/.bashrc`; one that
+needs them runs `bash -lc`. A host `playbooks/generic/sshd.yml` has not reached since, or an
+account whose shell is not bash, reads them as before and is only slower.
+
 _Facts of hosts outside the run_
 
 Every run reads its own hosts' facts, once (about 3 s for nine hosts). Between runs only what a run needs of hosts it does not contact is kept, for 24 hours in `~/.cache/deepops/ansible-facts` (`plugins/cache/inventory_facts.py`): a host's names, system and addresses, what its hardware measures, and the record of its last deploy. A run limited with `-l` and the previews that contact no host read those.

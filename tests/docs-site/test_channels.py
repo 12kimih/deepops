@@ -83,7 +83,33 @@ class Guides(unittest.TestCase):
             self.guide()
         self.data = dict(self.data, services=dict(DATA["services"], slack=False))
         with self.assertRaisesRegex(ValueError, "people do not use"):
-            self.guide(GUIDE.replace(" with [[/cluster]]", ""))
+            self.guide(GUIDE.replace(" with [[/cluster]]", "").replace("[[#help]]", "[[#announce]]"))
+
+    def test_channels_people_do_not_read_have_guides_and_no_page_tells_of_them(self):
+        """A cluster that tells nobody has its administrators' channels kept by its bot: the
+        site holds their guides, by purpose alone, a guide for each and no other."""
+        self.data = dict(self.data, services=dict(DATA["services"], bot=False, slack=False), bot={},
+                         chat={"kept": ["admin", "status"]})  # fmt: skip
+        text = (
+            GUIDE.replace(" with [[/cluster]]", "")
+            .replace("table: notices\n", "")
+            .replace("#help", "#status")
+        )
+        with self.assertRaisesRegex(ValueError, "no guide here .status;"):
+            self.guide(text, role="admin")
+        (self.root / "slack/status.md").write_text(text)
+        guide = self.guide(text, role="admin")
+        self.assertEqual(guide["topic"], "Ask in [[#status]]")
+        self.assertIn("Ask 관리자", guide["canvas"]["markdown"], "no handle in the public data")
+        with self.assertRaisesRegex(ValueError, "no such channel"):
+            self.guide(text.replace("[[#status]]", "[[#help]]"), role="admin")
+        with self.assertRaisesRegex(ValueError, "characters; Slack keeps"):  # any name Slack allows fits
+            self.guide(text.replace("Ask in", "x" * 170), role="admin")
+        with self.assertRaisesRegex(ValueError, "people are told of no channel"):
+            self.guide(text.replace("title: About", "title: About\ntable: alerts"), role="admin")
+        self.guide(text, role="admin")
+        with self.assertRaisesRegex(ValueError, "no bot keeps .help;"):
+            self.guide(text, role="help")
 
     def test_a_malformed_source_is_refused(self):
         with self.assertRaisesRegex(ValueError, "bookmark is"):

@@ -5,6 +5,16 @@
     fail_msg: "cluster_bot_state must be present, absent or kept, not {{ cluster_bot_state }}."
     quiet: true
 
+- name: Check people's side is off where the cluster tells nobody
+  ansible.builtin.assert:
+    that: not cluster_bot_people | bool or cluster_notify_medium == 'slack'
+    fail_msg: >-
+      cluster_bot_people is on and the cluster tells nobody (cluster_notify_medium is
+      {{ cluster_notify_medium }}): every answer of the bot is a message to a person. Leave
+      cluster_bot_people unset or false; the bot keeps the channels all the same.
+    quiet: true
+  when: cluster_bot_state == 'present'
+
 # The shared data's cleanup is the bot's round: where the cluster tells nobody it sends no
 # notice, so a removal that waited for one would never come.
 - name: Check a removal can get the notice it waits for

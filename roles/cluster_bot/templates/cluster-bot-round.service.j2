@@ -1,7 +1,7 @@
 {{ ansible_managed | comment }}
 # roles/cluster_bot: cluster_bot.rounds {{ _cluster_bot_round.name }}, one of the bot's
-# rounds that act on other hosts, over the bot's key, as the bot's user, with the bot's
-# config. Not the Socket Mode bot (cluster-bot.service): it acts whether or not Slack
+# rounds that act on other hosts, over the bot's key, or keep the channels, as the bot's
+# user, with the bot's config. Not the Socket Mode bot (cluster-bot.service): it acts whether or not Slack
 # answers; its notices are best effort. Run by its timer; a run that failed leaves no
 # last success (ClusterBotRoundStale).
 [Unit]

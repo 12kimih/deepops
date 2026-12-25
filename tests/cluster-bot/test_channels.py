@@ -259,6 +259,21 @@ class Guides(unittest.TestCase):
         self.assertEqual((slack.chan["C1"]["canvas"], slack.canvases[canvas]), (canvas, "# New"))
         self.assertTrue([line for line in self.log if "only the channel's managers" in line])
 
+    def test_a_channel_whose_tabs_are_closed_gets_the_rest_and_says_what_to_do(self):
+        """Its first canvas refused (restricted_action) took the channel's bookmarks with it,
+        and the journal held Slack's code alone."""
+        slack = FakeSlack()
+        slack.chan["C1"]["tabs_by"] = "managers"
+        self.round_(slack, bare="announce, help")
+        news = slack.chan["C1"]
+        self.assertIsNone(news["canvas"])
+        self.assertEqual((news["purpose"], len(news["bookmarks"])), ("Notices only", 1))
+        [line] = [line for line in self.log if "restricted_action" in line]
+        self.assertIn("one of them opens the channel's details in Slack, Settings", line)
+        slack.chan["C1"]["tabs_by"] = "everyone"
+        self.run_round(slack)
+        self.assertTrue(news["canvas"], "made the next round")
+
     def test_a_canvas_the_bot_did_not_record_is_taken_over(self):
         slack = FakeSlack(existing_canvas="F9")
         self.run_round(slack)

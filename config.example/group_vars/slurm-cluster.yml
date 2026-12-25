@@ -136,7 +136,10 @@ slurm_ha_state_save_location: "/sw/slurm"
 # The cluster bot (roles/cluster_bot, slurm_enable_cluster_bot): the Socket Mode token
 # (xapp-, vault it), its one slash command, the Slack app's name in the manifest each
 # deploy writes (/etc/cluster-bot/slack-app-manifest.json), and the scopes the app
-# keeps for other tools (incoming-webhook for Alertmanager's webhook).
+# keeps for other tools (incoming-webhook for Alertmanager's webhook). Its side for
+# people (the command, forms, Home tab and DMs) needs slack_app_token; off where the
+# cluster tells nobody, it keeps the channels with the bot token alone.
+#cluster_bot_people: "{{ cluster_notify_medium == 'slack' }}"
 #slack_app_token: ""
 # The site's Slack manager app's user token (xoxp-, vault it): the cluster keeps its apps
 # as their manifests, at each deploy and daily (roles/slack_apps,

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
+use std::io;
 use std::path::Path;
 
 use ct_sys::exits::Failure;
@@ -133,17 +134,20 @@ fn quoted(text: &str) -> Option<(String, &str)> {
 #[derive(Debug, Clone, Default)]
 pub struct Change {
     /// Added to what is there.
-    pub add: BTreeMap<Series, f64>,
+    pub add: BTreeMap<Series, i64>,
     /// Put in place of what is there.
     pub put: BTreeMap<Series, String>,
     /// Put where nothing is there yet.
     pub first: BTreeMap<Series, String>,
+    /// Taken out.
+    pub drop: Vec<Series>,
 }
 
 /// Changes the counters of a textfile, the rest kept, under a lock beside it (PATH.lock), so the
 /// runs of one producer never lose each other's counts. Counters start again from 0 after the
-/// file is gone (a reboot of a directory in memory), which Prometheus' rate allows.
-pub fn count(path: &Path, change: Change) -> Result<(), Failure> {
+/// file is gone (a reboot of a directory in memory), which Prometheus' rate allows. Returns the
+/// series taken out, those that were there.
+pub fn count(path: &Path, change: Change) -> Result<Vec<Series>, Failure> {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     let failed = |error| Failure::file(&name, error);
@@ -155,26 +159,26 @@ pub fn count(path: &Path, change: Change) -> Result<(), Failure> {
     lock.lock().map_err(failed)?;
     let mut values = parse(&files::read_textfile(path, None)?);
     for (series, n) in change.add {
-        let held = values
-            .get(&series)
-            .and_then(|value| number::parse_float(value))
-            .unwrap_or(0.0);
-        let sum = held + n;
-        let whole = sum.fract() == 0.0 && sum.is_finite();
-        values.insert(
-            series,
-            if whole {
-                number::truncate(sum).to_string()
-            } else {
-                number::float_repr(sum)
-            },
-        );
+        let held = values.get(&series).map_or("0", String::as_str);
+        let held = number::parse_float(held).ok_or_else(|| {
+            let what = format!("{held:?} is no count");
+            Failure::file(path, io::Error::new(io::ErrorKind::InvalidData, what))
+        })?;
+        let sum = if held.fract() == 0.0 {
+            (number::truncate(held) + n).to_string()
+        } else {
+            number::float_repr(held + number::float(n))
+        };
+        values.insert(series, sum);
     }
     values.extend(change.put);
     for (series, value) in change.first {
         values.entry(series).or_insert(value);
     }
-    files::write_atomic(path, &render(&values), 0o644)
+    let mut dropped = change.drop;
+    dropped.retain(|series| values.remove(series).is_some());
+    files::write_atomic(path, &render(&values), 0o644)?;
+    Ok(dropped)
 }
 
 #[cfg(test)]

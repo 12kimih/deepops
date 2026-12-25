@@ -5,7 +5,7 @@
 //! same names for the Python's functions, and the values both are asked with.
 
 use std::io::stdin;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ct_cli::Value;
@@ -22,7 +22,7 @@ use ct_slurm::order::{gpu_place, qos_place, qos_tier};
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
 use ct_slurm::{Kind, Reply, cgroup, gres, gres_conf, sizes};
-use ct_sys::{output, time};
+use ct_sys::{files, output, time};
 use ct_term::measure::{self, Clock};
 use ct_term::palette::Role;
 use ct_term::theme::{Depth, Style as Look, Theme};
@@ -374,6 +374,34 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     })
                     .collect(),
             )
+        }
+        "count_series" => {
+            // A file of its own, beside the one the Python wrote.
+            let path = PathBuf::from(format!("{}.rust", call.text(0)));
+            let read = |i| textfile::parse(call.text(i));
+            if let Err(error) = files::write_atomic(&path, call.text(1), 0o600) {
+                return Some(Err(error.to_string()));
+            }
+            let change = textfile::Change {
+                add: read(2)
+                    .into_keys()
+                    .map(|series| (series, call.int(3)))
+                    .collect(),
+                put: read(4),
+                first: read(5),
+                drop: read(6).into_keys().collect(),
+            };
+            let dropped = match textfile::count(&path, change) {
+                Ok(dropped) => dropped,
+                Err(error) => return Some(Err(error.to_string())),
+            };
+            let line = |series: textfile::Series| {
+                Json::from(textfile::line(&series.name, &series.labels, ""))
+            };
+            Json::List(vec![
+                std::fs::read_to_string(&path).unwrap_or_default().into(),
+                Json::List(dropped.into_iter().map(line).collect()),
+            ])
         }
         "prom_render" => textfile::render(&textfile::parse(call.text(0))).into(),
         "label_value" => textfile::label_value(call.text(0)).into(),
