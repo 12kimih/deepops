@@ -609,8 +609,36 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(ids, [j["id"] for j in model()["jobs"]])
         self.assertGreater(len(ids), 1)
 
+    def test_start_lists_the_waiting_jobs_by_when_slurm_expects_them(self):
+        text = ANSI.sub("", out("--start", "-a", "--no-users", "--no-resources", "--wide"))
+        self.assertIn("START", text)
+        self.assertNotIn("RUNNING", text)
+        waiting = [j for j in model("-a")["jobs"] if j["state"] == "PD"]
+        self.assertTrue(all("expected_start" in j for j in waiting))
+        rows = sorted(waiting, key=lambda j: (j["expected_start"] or float("inf"), -j["priority"]))
+        places = [text.index(str(j["label"])) for j in rows]
+        self.assertEqual(places, sorted(places))
+
+    def test_sort_takes_columns_and_the_largest_first(self):
+        text = ANSI.sub(
+            "", out("--no-group", "--sort=-prio,id", "-a", "--no-users", "--no-resources", "--wide")
+        )
+        jobs = sorted(model("-a")["jobs"], key=lambda j: (-j["priority"], j["id"]))
+        places = [text.index(str(j["label"])) for j in jobs]
+        self.assertEqual(places, sorted(places))
+        r = sq("--sort", "colour")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("prio", r.stderr)
+
+    def test_an_arrays_waiting_tasks_each_on_a_line(self):
+        array = next(j for j in model("-a")["jobs"] if j["state"] == "PD" and j["task_spec"])
+        text = ANSI.sub("", out("-r", "-a", "--no-users", "--no-resources", "--wide"))
+        self.assertNotIn(array["label"], text)
+        lines = [x for x in text.splitlines() if f"{array['array']}_" in x and " PD" in x]
+        self.assertEqual(len(lines), array["tasks"])
+
     def test_squeue_format_options_are_refused_with_a_reason(self):
-        for args in (["-o", "%i"], ["-o%i"], ["--format=%i"], ["-l"], ["--start"]):
+        for args in (["-o", "%i"], ["-o%i"], ["--format=%i"], ["-l"], ["--noheader"]):
             with self.subTest(args=args):
                 r = sq(*args)
                 self.assertEqual(r.returncode, 2)

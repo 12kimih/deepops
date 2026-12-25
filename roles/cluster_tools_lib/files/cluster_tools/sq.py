@@ -18,7 +18,7 @@ from fnmatch import fnmatchcase
 
 from . import gpu_live
 from . import qos as quota
-from . import render, site, slurm, vocab
+from . import dates, render, site, slurm, vocab
 from . import cli
 from .exits import OK, UNKNOWN
 from .live import Live
@@ -53,6 +53,28 @@ def _interval(text):
 
 
 _interval.__name__ = f"whole number of seconds, at least {MIN_INTERVAL}"
+
+
+# The columns --sort takes, each with the job's value it goes by (a job of the model).
+SORT = {
+    "id": lambda j: j["id"], "name": lambda j: j["name"], "user": lambda j: j["user"],
+    "state": lambda j: vocab.job_rank(j["state"]), "partition": lambda j: j["partition"],
+    "qos": lambda j: j["qos"], "nodes": lambda j: j["node_count"], "cpu": lambda j: j["cpus"],
+    "gres": lambda j: j["gres_count"], "time": lambda j: j["elapsed"],
+    "limit": lambda j: float("inf") if j["limit_unlimited"] else j["limit_minutes"] or 0,
+    "prio": lambda j: j["priority"], "start": lambda j: j["expected_start"] or float("inf"),
+}  # fmt: skip
+
+
+def _sort_keys(text):
+    """--sort's columns as [(name, largest first)], or ValueError for one it has not."""
+    keys = [(k.strip().lstrip("+-").lower(), k.strip().startswith("-")) for k in text.split(",") if k.strip()]
+    if not keys or any(k not in SORT for k, _ in keys):
+        raise ValueError(text)
+    return keys
+
+
+_sort_keys.__name__ = "list of " + ", ".join(SORT)
 
 
 def _keys():
@@ -103,6 +125,13 @@ COMMAND = Command(
             help="full node states and reasons, and who is behind each pending reason"),
         Opt("--group", negate=True, default=True, section="Sections",
             help="pending jobs above running ones (--no-group: job ID order)"),
+        Opt("--start", brief=True, section="Sections",
+            help="only the pending jobs, with when Slurm expects each to start (empty: not worked out yet), "
+            "the first to start first"),
+        Opt("-S", "--sort", metavar="COLUMNS", type=_sort_keys, section="Sections",
+            help="the job list by these columns, a - before one for the largest first, as --sort=-prio (" + ", ".join(SORT) + ")"),
+        Opt("-r", "--array", section="Sections",
+            help="each waiting task of a job array on a line of its own"),
         Opt("--split", negate=True, default=False, section="Sections",
             help="break each pool into the partitions it is split across"),
         Opt("--cpu-nodes", negate=True, fallback=True, section="Layout",
@@ -142,8 +171,7 @@ COMMAND = Command(
     ],
     refuse={
         "-o": _SQUEUE, "--format": _SQUEUE, "-O": _SQUEUE, "--Format": _SQUEUE, "-l": _SQUEUE,
-        "--long": _SQUEUE, "-S": _SQUEUE, "--sort": _SQUEUE, "--start": _SQUEUE, "-r": _SQUEUE,
-        "--array": _SQUEUE, "--noheader": _SQUEUE, "--no-jobs": "the section switch is now --no-queue "
+        "--long": _SQUEUE, "--noheader": _SQUEUE, "--no-jobs": "the section switch is now --no-queue "
         "(-j/--jobs is squeue's job ID filter)",
     },
     summary_ko="큐, 사용자별 사용 자원, 파티션별 남은 자원",
@@ -316,6 +344,10 @@ def _read_jobs(data, gres, now, threads=None, config=None):
             "node_count": slurm.num(j["node_count"]) or 0, "cpus": cpus,
             "gres": _gres_label(alloc if holds else req, gres), "node_cpus": slurm.job_node_cpus(j) if holds else {},
             "elapsed": max(0, now - start) if holds and start else 0,
+            # When Slurm expects a waiting job to start (the backfill scheduler's plan), 0
+            # while it has worked none out.
+            "expected_start": start if start and vocab.job_code(j["job_state"]) == "PD" else 0,
+            "gres_count": _int((alloc if holds else req).get(f"gres/{gres}")),
             "limit_minutes": slurm.num(j["time_limit"]),
             "limit_unlimited": isinstance(j["time_limit"], dict) and bool(j["time_limit"].get("infinite")),
             "priority": slurm.num(j["priority"]) or 0,
@@ -785,18 +817,43 @@ JOB_STYLE = {  # squeue code -> (role, ASCII mark, mark)
 STATE_LABEL = {"R": "running", "PD": "pending", "CG": "completing", "CD": "completed", "S": "suspended"}
 
 
-def show_jobs(t, model, group=True, detail=False, scope="mine"):
+def _tasks_apart(jobs):
+    """JOBS with each record of a job array's waiting tasks as one row a task. A list Slurm
+    cut short ("...") keeps its record: its tasks are not all named."""
+    out = []
+    for j in jobs:
+        ids = slurm.array_task_ids(j["task_spec"])
+        out += [{**j, "label": f"{j['array']}_{n}", "tasks": 1} for n in ids] if ids else [j]
+    return out
+
+
+def _sorted(jobs, group, sort):
+    """JOBS as the list has them: pending above running where GROUP, then by SORT
+    (_sort_keys), or by priority (by job ID without GROUP)."""
+    if not sort:
+        by = (lambda j: (-j["priority"], j["id"])) if group else (lambda j: j["id"])
+        jobs = sorted(jobs, key=by)
+    for name, largest in reversed(sort or []):  # stable: the first column has the last word
+        jobs = sorted(jobs, key=SORT[name], reverse=largest)
+    return sorted(jobs, key=lambda j: vocab.job_rank(j["state"])) if group else jobs
+
+
+def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sort=None, tasks=False):
     """The job list. SCOPE mine shows your own jobs unless a job filter chose others;
-    the sections below it summarise everyone's."""
+    the sections below it summarise everyone's. START: the waiting jobs alone, by when
+    Slurm expects them to start; SORT: the columns the list goes by (_sort_keys); TASKS:
+    a waiting array's tasks each on a line."""
     jobs = model["jobs"]
     me, dot = model["mine"], t.g["dot"]
     only_mine = scope == "mine" and not model["node_filter"].narrows()
     if only_mine:
         jobs = [j for j in jobs if j["user"] == me]
-    if group:
-        jobs = sorted(jobs, key=lambda j: (vocab.job_rank(j["state"]), -j["priority"], j["id"]))
-    else:
-        jobs = sorted(jobs, key=lambda j: j["id"])
+    if start:
+        jobs = [j for j in jobs if j["state"] == "PD"]
+        sort = sort or [("start", False), ("prio", True)]
+    if tasks:
+        jobs = _tasks_apart(jobs)
+    jobs = _sorted(jobs, group, sort)
     # The one column order (as every table: who, state, where, resources in Slurm's TRES
     # order, then time and priority): header, align, max width (a clipped job ID says
     # nothing true), min width, want (0 always shown; else added by rank as room allows),
@@ -806,7 +863,8 @@ def show_jobs(t, model, group=True, detail=False, scope="mine"):
         ("USER", "l", 12, 6, 0, 3, 7, ""), ("ST", "l", 4, 4, 0, 0, 4, ""),
         ("PARTITION", "l", 12, 4, 0, 0, 12, ""), ("QOS", "l", 10, 4, 0, 0, 10, ""),
         ("N", "r", 3, 1, 1, 0, 3, ""), ("CPU", "r", 5, 3, 0, 0, 5, ""), ("GRES", "l", 14, 4, 0, 0, 14, ""),
-        ("NODE(REASON)", "l", 22, 8, 0, 2, 16, "NODE"), ("TIME", "r", 10, 5, 0, 0, 10, ""),
+        ("NODE(REASON)", "l", 22, 8, 0, 2, 16, "NODE"),
+        ("START", "r", 16, 5, 0, 0, 16, "") if start else ("TIME", "r", 10, 5, 0, 0, 10, ""),
         ("LIMIT", "r", 10, 5, 2, 0, 10, ""), ("PRIO", "r", 11, 4, 0, 0, 11, ""),
     ]  # fmt: skip
     heads, align, maxw, minw, want, flex, softw, shorts = (list(x) for x in zip(*columns))
@@ -832,7 +890,8 @@ def show_jobs(t, model, group=True, detail=False, scope="mine"):
         cells = [
             j["label"], j["name"], j["user"], f"{ascii_mark if t.ascii else mark} {j['state']}",
             j["partition"] or dot, j["qos"] or dot, str(j["node_count"]), str(j["cpus"]), j["gres"] or dot, where,
-            render.duration(j["elapsed"]) if j["holds"] and j["elapsed"] else dot,
+            (dates.minute(j["expected_start"]) if j["expected_start"] else dot) if start
+            else (render.duration(j["elapsed"]) if j["holds"] and j["elapsed"] else dot),
             limit, str(j["priority"]),
         ]  # fmt: skip
         rows.append(
@@ -890,7 +949,7 @@ def show_jobs(t, model, group=True, detail=False, scope="mine"):
                 style = "self" if own else base
             elif h == "NODE(REASON)":
                 style = reason_role or base
-            elif h in ("JOBID", "TIME"):
+            elif h in ("JOBID", "TIME", "START"):
                 style = base
             else:
                 style = dim
@@ -1346,7 +1405,9 @@ def privacy_note(t, model):
 def show(t, model, args):
     parts = []
     if args.queue != "none":
-        parts.append(show_jobs(t, model, args.group, args.detail, args.queue))
+        parts.append(
+            show_jobs(t, model, args.group, args.detail, args.queue, args.start, args.sort, args.array)
+        )
     if args.users:
         parts.append(show_users(t, model, args.teams))
         if args.teams:

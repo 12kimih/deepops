@@ -445,6 +445,14 @@ def array_tasks(spec):
     return max(sum((last - first) // step + 1 for first, last, step in _array_ranges(spec)), 1)
 
 
+def array_task_ids(spec):
+    """The task numbers of the array record with SPEC, in order; [] for none, or for a list
+    Slurm cut short ("...")."""
+    if not spec or "..." in spec:
+        return []
+    return [n for first, last, step in _array_ranges(spec) for n in range(first, last + 1, step)]
+
+
 def array_has(spec, task):
     """Is TASK (an int) among the tasks of the array record with SPEC?"""
     return any(
