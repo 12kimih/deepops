@@ -46,7 +46,8 @@ class FakeSlack:
         if method == "conversations.list":
             return {"channels": [{"id": i, "name": c["name"]} for i, c in self.chan.items()]}
         if method == "conversations.info":
-            props = {"canvas": {"file_id": c["canvas"]}} if c["canvas"] else {}
+            tab = {"type": "canvas", "label": c.get("tab", ""), "data": {"file_id": c["canvas"]}}
+            props = {"tabs": [tab]} if c["canvas"] else {}
             return {
                 "channel": {
                     "topic": {"value": c["topic"]},
@@ -62,8 +63,13 @@ class FakeSlack:
             if c["canvas"]:
                 raise Refused("Slack conversations.canvases.create failed: channel_canvas_already_exists")
             c["canvas"] = self._id("F")
+            c["tab"] = p["title"]  # named here for good: a rename leaves the tab as it was
             self.canvases[c["canvas"]] = json.loads(p["document_content"])["markdown"]
             return {"canvas_id": c["canvas"]}
+        elif method == "canvases.delete":
+            del self.canvases[p["canvas_id"]]
+            [held] = [x for x in self.chan.values() if x["canvas"] == p["canvas_id"]]
+            held["canvas"] = None
         elif method == "canvases.edit":
             if p["canvas_id"] not in self.canvases:
                 raise Refused("Slack canvases.edit failed: canvas_not_found")
@@ -211,6 +217,32 @@ class Guides(unittest.TestCase):
         slack.calls.clear()
         self.run_round(slack, "2026-01-02")
         self.assertEqual(slack.made("conversations.canvases.create"), [], "the new ID is kept")
+
+    def test_a_new_title_makes_the_canvas_again_and_only_once(self):
+        """Slack names a canvas's tab when it is made; a rename left one channel's tab under
+        its old title for weeks while the others read alike (2026-12-26)."""
+        slack = FakeSlack()
+        self.run_round(slack)
+        old = slack.chan["C1"]["canvas"]
+        self.doc["channels"]["announce"]["canvas"]["title"] = "The channel's guide"
+        self.run_round(slack)
+        new = slack.chan["C1"]["canvas"]
+        self.assertNotEqual(new, old)
+        self.assertEqual((list(slack.canvases), slack.chan["C1"]["tab"]), ([new], "The channel's guide"))
+        # A record from before it kept the title is judged by the tab as well.
+        state = json.loads(Path(self.state).read_text())
+        del state["canvases"]["announce"]["title"]
+        Path(self.state).write_text(json.dumps(state))
+        self.run_round(slack)
+        self.assertEqual(slack.chan["C1"]["canvas"], new, "the tab already says it")
+        slack.chan["C1"]["tab"] = "An older title"
+        self.run_round(slack)
+        self.assertEqual(slack.chan["C1"]["tab"], "The channel's guide")
+        # Slack writing a label its own way starts no loop.
+        slack.chan["C1"]["tab"] = "THE CHANNEL'S GUIDE"
+        made = len(slack.made("conversations.canvases.create"))
+        self.run_round(slack, "2026-01-02")
+        self.assertEqual(len(slack.made("conversations.canvases.create")), made)
 
     def test_a_canvas_the_bot_did_not_record_is_taken_over(self):
         slack = FakeSlack(existing_canvas="F9")

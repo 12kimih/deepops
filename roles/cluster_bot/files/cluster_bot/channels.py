@@ -17,7 +17,8 @@ describes and the config names:
 - the canvas: created once, its ID kept; replaced in full when its text changed and once
   a day (a hand edit lasts a day at most), and kept read-only for the channel's members
   (canvases.access.set; a refusal is logged, never fatal); one deleted in Slack is made
-  again at that replace (its ID forgotten);
+  again at that replace (its ID forgotten), and so is one whose title changed: Slack
+  names a canvas's tab when it is made and a rename leaves the tab as it was (2026-12);
 - the bookmarks the bot made (their IDs kept): added, edited or removed to match; a
   bookmark a person added is never touched.
 A site that cannot be read changes nothing; one channel's failure is logged and the
@@ -87,6 +88,13 @@ def _canvas_of(info):
                 (held.get("canvas") or {}).get("file_id"))  # fmt: skip
 
 
+def _tab_label(info, canvas_id):
+    """What the channel's tab of the canvas CANVAS_ID is called, or None where Slack
+    names no such tab."""
+    tabs = (info.get("properties") or {}).get("tabs") or []
+    return next((t.get("label") for t in tabs if (t.get("data") or {}).get("file_id") == canvas_id), None)
+
+
 def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone=None):
     """The channel's canvas, made now or, when the channel has one the bot did not record,
     taken over: {id, hash, day}. GONE: the ID Slack said is gone, never taken over."""
@@ -95,7 +103,7 @@ def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone
             "conversations.canvases.create", channel_id=cid, title=title, document_content=content
         )["canvas_id"]
         log(f"{role}: canvas {canvas_id} created")
-        return {"id": canvas_id, "hash": digest, "day": today}
+        return {"id": canvas_id, "hash": digest, "day": today, "title": title}
     except Exception as e:
         if not _failed(e, "channel_canvas_already_exists"):
             raise
@@ -124,6 +132,18 @@ def _canvas(slack, cid, info, spec, names, ids, path, role, today, log, urls):
     with state.locked(path, {}) as st:
         canvases = st.setdefault("canvases", {})
         held = canvases.get(role)
+        # Its tab under another title: made again, once for each title (the record says which
+        # it was made under, so a label Slack writes its own way starts no loop). The text is
+        # the docs' in full, so nothing is lost.
+        if held and held.get("title") != title and _tab_label(info, held["id"]) not in (None, "", title):
+            log(f"{role}: canvas {held['id']} has its old title on its tab; making it again")
+            try:
+                slack.call("canvases.delete", canvas_id=held["id"])
+            except Exception as e:
+                if not _failed(e, *GONE):
+                    raise
+            del canvases[role]
+            held = None
         if held is None:
             held = canvases[role] = _new_canvas(slack, cid, info, title, content, digest, role, today, log)
             _lock(slack, held["id"], cid, role, log)
