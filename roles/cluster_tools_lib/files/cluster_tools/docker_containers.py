@@ -17,16 +17,15 @@ stays until docker-prune.timer (roles/docker) removes what is stopped and old.
     remove_outside(...)         a person's running ones made before a moment, stopped and
                                 removed on the rule's mode (cluster_tools.forbidden)
     counted(...)                {(state, past, user): n}, the unowned zeros always there
-    homes(first, last)          {home directory: login} of the people's accounts
+    homes(containers, ...)      {home directory: login}: the people whose homes they mount
 
 Python 3.9 or newer, standard library only.
 """
 
 import json
 import os
-import pwd
 
-from . import forbidden, unix_http
+from . import accounts, forbidden, unix_http
 
 RULE = "container-outside-slurm"
 # How long Docker gives a container to stop before it kills it (its own default).
@@ -68,17 +67,26 @@ def remove(path, container):
     return True
 
 
-def homes(first, last, services=frozenset()):
-    """{home directory: login} of the people's accounts (uids FIRST to LAST, none of
-    deepops' SERVICES: cluster_tools.accounts)."""
-    return {
-        os.path.normpath(p.pw_dir): p.pw_name
-        for p in pwd.getpwall()
-        if first <= p.pw_uid <= last
-        and p.pw_uid not in services
-        and p.pw_dir.startswith("/")
-        and os.path.normpath(p.pw_dir) != "/"
-    }
+def bind_mounts(container):
+    """The host paths CONTAINER has bind-mounted."""
+    return [
+        os.path.normpath(m.get("Source") or "")
+        for m in container.get("Mounts") or []
+        if m.get("Type") == "bind"
+    ]
+
+
+def homes(containers, first, last, services=frozenset()):
+    """{home directory: login} of the people (uids FIRST to LAST, none of deepops'
+    SERVICES: cluster_tools.accounts, the directory's people too) whose homes hold a bind
+    mount of CONTAINERS."""
+    above = set()
+    for source in (s for c in containers for s in bind_mounts(c)):
+        while source not in above and source != os.path.dirname(source):
+            above.add(source)
+            source = os.path.dirname(source)
+    found = {path: accounts.home_owner(path, first, last, services) for path in above}
+    return {path: entry.pw_name for path, entry in found.items() if entry}
 
 
 def owner(container, homes):
@@ -86,10 +94,7 @@ def owner(container, homes):
     holds its bind mounts, "" when none of them is under a home or they are under the
     homes of several people: what it was given to work on names them."""
     found = set()
-    for mount in container.get("Mounts") or []:
-        if mount.get("Type") != "bind":
-            continue
-        source = os.path.normpath(mount.get("Source") or "")
+    for source in bind_mounts(container):
         for home, login in homes.items():
             if source == home or source.startswith(home + "/"):
                 found.add(login)

@@ -488,7 +488,7 @@ def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {
     if found is None:
         return {}
     services = accounts.service_uids(cfg.get("site_info"))
-    owners = docker_containers.homes(*map(int, cfg["people_uids"]), services)
+    owners = docker_containers.homes(found, *map(int, cfg["people_uids"]), services)
     made_before = now - OUTSIDE_AFTER
     found, removed = docker_containers.remove_outside(docker["mode"], docker["socket"], docker["label"], found,
                                                       made_before, owners, log)  # fmt: skip

@@ -7,12 +7,23 @@ dropped what slurmctld sent, and no client reached the controller. Their numbers
 in the site facts (cluster_tools.site, service_uids: roles/cluster_tools_lib publishes
 roles/system_accounts' system_account_uids where these tools run; without them, none).
 
+A directory's people are in no list: SSSD answers for a name or a number asked, and
+leaves them out of the whole passwd list (enumerate = false, its default), so
+pwd.getpwall() is the local accounts alone. home_owner() asks by the name a home's path
+ends in, and people() joins to the listed accounts the owners of the homes beside theirs.
+2026-12-25: a container's owner and the homes to link were looked up in that list, and
+no person of the directory was in it.
+
 Python 3.9 or newer, standard library only.
 """
+
+import os
+import pwd
 
 from . import site
 
 LOGIN_DEFS = "/etc/login.defs"
+HOME_ROOT = "/home"  # where homes are, with no local account to show it
 
 
 def _login_defs(name, default, path=LOGIN_DEFS):
@@ -55,3 +66,36 @@ def is_person(uid, first=None, last=None, services=None):
     first = uid_min() if first is None else first
     last = uid_max() if last is None else last
     return first <= uid <= last and uid not in (service_uids() if services is None else services)
+
+
+def home_owner(path, first=None, last=None, services=None):
+    """The passwd entry of the person (is_person, by FIRST, LAST and SERVICES) whose home
+    directory PATH is, None for any other path. The account is asked for by PATH's last
+    part, as homes are named; nothing is read at PATH, which may be on a server that does
+    not answer."""
+    path = os.path.normpath(path)
+    try:
+        entry = pwd.getpwnam(os.path.basename(path))
+    except (KeyError, ValueError):  # no such account; no name an account can have
+        return None
+    same = os.path.isabs(entry.pw_dir) and os.path.normpath(entry.pw_dir) == path
+    return entry if same and is_person(entry.pw_uid, first, last, services) else None
+
+
+def people(first=None, last=None, services=None):
+    """The passwd entries of the people (is_person, by FIRST, LAST and SERVICES) this host
+    knows, by login: the accounts its passwd list has, and those of the directory with a
+    home beside one of them or in HOME_ROOT."""
+    services = service_uids() if services is None else services
+    found = {e.pw_name: e for e in pwd.getpwall() if is_person(e.pw_uid, first, last, services)}
+    parents = {os.path.dirname(os.path.normpath(e.pw_dir)) for e in found.values() if os.path.isabs(e.pw_dir)}
+    for parent in sorted((parents | {HOME_ROOT}) - {"/"}):
+        try:
+            names = os.listdir(parent)
+        except OSError:  # none here, or not readable
+            continue
+        for name in names:
+            entry = None if name in found else home_owner(os.path.join(parent, name), first, last, services)
+            if entry:
+                found[entry.pw_name] = entry
+    return [found[name] for name in sorted(found)]

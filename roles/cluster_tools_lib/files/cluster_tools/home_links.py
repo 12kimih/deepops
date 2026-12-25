@@ -38,19 +38,17 @@ Python 3.9 or newer, standard library only.
 import argparse
 import json
 import os
-import pwd
 import stat
 import sys
 import time
 
-from . import config, proc
+from . import accounts, config, proc
 from .cleanup import Disk, mount_of, walk
 from .cli import run_main
 from .exits import CannotRun
 from .files import held as held_alone
 from .files import write_atomic
 from .fstypes import network_fstype
-from .accounts import is_person, service_uids, uid_max, uid_min
 
 PATH = "/etc/cluster-tools/home-links.json"
 # One run at a time (files.held: the lock is this path with .lock), the timer's or a person's.
@@ -104,15 +102,13 @@ def load_config(path):
 
 
 def people(first=None, last=None):
-    """[(login, uid, gid, home)]: the accounts with a person's UID (none of deepops'
-    services, cluster_tools.accounts) and a home here."""
-    first = uid_min() if first is None else first
-    last = uid_max() if last is None else last
-    services, found = service_uids(), []
-    for entry in pwd.getpwall():
-        if is_person(entry.pw_uid, first, last, services) and os.path.isdir(entry.pw_dir):
-            found.append((entry.pw_name, entry.pw_uid, entry.pw_gid, entry.pw_dir))
-    return sorted(found)
+    """[(login, uid, gid, home)]: the people (cluster_tools.accounts, the directory's too)
+    with a home here."""
+    return [
+        (e.pw_name, e.pw_uid, e.pw_gid, e.pw_dir)
+        for e in accounts.people(first, last)
+        if os.path.isdir(e.pw_dir)
+    ]
 
 
 def local(path, mounts=None):
@@ -234,11 +230,11 @@ def make_personal(root, login, uid, gid):
     os.chown(path, uid, gid, follow_symlinks=False)
 
 
-def apply(cfg, plan_only=False, accounts=None, proc_root="/proc", out=sys.stdout):
+def apply(cfg, plan_only=False, homes=None, proc_root="/proc", out=sys.stdout):
     """{state: count} over every entry of every local home; act on each unless PLAN_ONLY."""
     counts = dict.fromkeys(STATES, 0)
     holds = open_paths(proc_root)
-    for login, uid, gid, home in people() if accounts is None else accounts:
+    for login, uid, gid, home in people() if homes is None else homes:
         if not local(home):
             continue
         for entry in cfg["entries"]:
