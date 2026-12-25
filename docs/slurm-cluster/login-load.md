@@ -18,6 +18,10 @@ on `slurm-login` and `server-cluster` hosts) ends the program.
 | `polling` | a program started Slurm's query clients (`squeue`, `sinfo`, `sacct`, `sstat`, `sprio`, `sshare`, `sdiag`, `scontrol`, `sacctmgr`, `sreport`) this often a minute in every run for this long | `login_load_polling_per_minute` (20), `login_load_polling_minutes` (10) | `login_load_polling_mode` |
 | `tree-size` | `du`, `ncdu`, `dust`, `gdu`, `dua`, `diskus`, `pdu`, `dutree` or `erd` with a directory of a shared file system (`fs_usage_filesystems`) open, running this long | `login_load_tree_size_seconds` (60) | `login_load_tree_size_mode` |
 
+A `tree-size` program that a schedule started (cron, at, or a service of the person's own
+systemd) is left to finish: what started it reads its answer, and a backup whose `du` was
+ended took the missing size for an empty folder.
+
 Each mode is `enforce` (the default), `report` (published and recorded, nothing ended) or
 `off`.
 

@@ -102,6 +102,21 @@ class Rule(unittest.TestCase):
         found, _ = self.judge(cfg(self.state), sizes=(30, 31))
         self.assertEqual([(f.kind, f.top.pid) for f in found], [("tree-size", 30)])
 
+    def test_what_a_schedule_started_is_left_to_finish(self):
+        """A nightly backup's du was ended; the script read no size and passed over its own
+        safety check, three nights on (2026-12-26)."""
+        du = {"exe": "/usr/bin/du"}
+        self.h.process(60, 1, "cron", uid=0, cgroup="0::/system.slice/cron.service")
+        self.h.process(61, 60, "backup")
+        self.h.process(62, 61, "du", **du)
+        own = f"0::/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/x.service"
+        self.h.process(63, 1, "du", cgroup=own, **du)
+        self.h.process(64, 1, "du", cgroup=own, tty=34816, **du)  # a desktop's terminal
+        self.h.process(65, 1, "bash", tty=34817, exe="/usr/bin/bash")
+        self.h.process(66, 65, "du", tty=34817, **du)
+        found, _ = self.judge(cfg(self.state), sizes=(62, 63, 64, 66))
+        self.assertEqual([f.top.pid for f in found], [64, 66])
+
     def test_a_shared_directory_open_now_is_what_counts(self):
         shared, local = self.h.d / "data", self.h.d / "local"
         for i, d in enumerate((shared, local)):

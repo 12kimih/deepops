@@ -24,7 +24,10 @@ Kinds (KINDS), each with its own mode (enforce, report or off, cluster_tools.enf
              workflow manager asks a few times a minute, far below
   tree-size  a program that weighs a tree (SIZE_PROGRAMS, by its executable) with a
              directory of a shared file system open (its type one of the config's), running
-             for SIZE_SECONDS or longer: ended
+             for SIZE_SECONDS or longer: ended. Not one that a schedule started (scheduled():
+             cron, at, a systemd service of the person's): nobody waits for it, and what
+             started it reads its answer. A nightly backup compared two sizes before it
+             mirrored; its du ended, it read none and passed over that check (2026-12-26)
 
 Never ended: the shell that leads a session on a terminal (ending it ends the person's
 session): a loop typed at its prompt is published alone. Only a person's login processes
@@ -41,6 +44,7 @@ Python 3.9 or newer, standard library only.
 
 import json
 import os
+import re
 import sys
 import time
 from collections import defaultdict
@@ -165,6 +169,25 @@ def leads_a_terminal(p, procs):
     return p.tty != 0 and program(p) in INTERACTIVE and (up is None or up.tty != p.tty)
 
 
+# The daemons that start a person's scheduled commands, and a unit of the person's own
+# systemd manager (a timer's service) in a process's cgroup.
+SCHEDULERS = frozenset({"cron", "crond", "atd"})
+OWN_SERVICE = re.compile(r"/user@\d+\.service/.*\.service(/|$)")
+
+
+def scheduled(p, procs):
+    """Whether a schedule started P: a scheduler's daemon is among its ancestors, or it runs
+    in a service of the person's own on no terminal (a desktop's terminal is one too)."""
+    if p.tty == 0 and OWN_SERVICE.search(p.cgroup):
+        return True
+    hops = 0
+    while p is not None and hops < 64:
+        if p.comm in SCHEDULERS:
+            return True
+        p, hops = procs.get(p.ppid), hops + 1
+    return False
+
+
 def judge(cfg, procs, seen, sizes, state, now, uptime):
     """[Found] of PROCS ({pid: Proc}): SEEN (sample()), SIZES the pids of the size programs
     that read a shared file system, STATE ({key: {since, last}}) updated in place."""
@@ -190,7 +213,7 @@ def judge(cfg, procs, seen, sizes, state, now, uptime):
     state.update(spans)
     for p in sorted(people.values(), key=lambda p: p.pid):
         ran = uptime - int(p.start) / os.sysconf("SC_CLK_TCK")
-        if p.pid in sizes and ran >= cfg["size_seconds"]:
+        if p.pid in sizes and ran >= cfg["size_seconds"] and not scheduled(p, procs):
             found.append(
                 Found("tree-size", p.uid, p, tree(p), f"weighed a tree on shared storage for {int(ran)} s")
             )

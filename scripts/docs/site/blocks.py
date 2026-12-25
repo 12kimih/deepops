@@ -956,7 +956,7 @@ def load_rule(data):
             f"`{_command(data, 'sq')[1]} -i <초>`",
         ),
         "tree_size": (
-            "공유 스토리지에서 `du`, `ncdu`, `dust`처럼 폴더 크기를 재는 프로그램",
+            "공유 스토리지에서 `du`, `ncdu`, `dust`처럼 폴더 크기를 재는 프로그램 (cron 같은 예약 작업 제외)",
             f"**{_span(round(float(v['login_load_tree_size_seconds'])))}** 이상 실행",
             command(data, "usage:storage"),
         ),
