@@ -42,12 +42,16 @@ class Mirror(unittest.TestCase):
         self.version = "1.0"
         self.failing = set()
         self.fail_createrepo = set()
+        self.no_key = set()
         self.calls = []
 
     def reposync(self, argv, **_kw):
         """What dnf reposync leaves: one package of the current version, the metadata;
         createrepo_c rewrites the metadata of what came."""
         self.calls.append(argv)
+        if argv[0] == "rpmkeys":
+            self.assertEqual(os.listdir(argv[2]), [], "a keyring of this repository's alone")
+            return subprocess.CompletedProcess(argv, int(argv[-1] in self.no_key))
         if argv[0] == "createrepo_c":
             if argv[-1] in self.fail_createrepo:
                 return subprocess.CompletedProcess(argv, 1)
@@ -112,7 +116,7 @@ class Mirror(unittest.TestCase):
         steps = [a for a in self.calls if a[0] == "createrepo_c"]
         self.assertEqual(steps[0], ["createrepo_c", "-q", "--update", "--retain-old-md", "0", dest])
         self.assertLess(self.calls.index(steps[0]), len(self.calls))
-        self.assertEqual(self.calls[self.calls.index(steps[0]) - 1][1:4], ["-q", "-y", "reposync"])
+        self.assertIn("reposync", self.calls[self.calls.index(steps[0]) - 1])
         self.assertEqual((self.snapshot("2026-12-01") / "repodata/repomd.xml").read_text(), "tool-1.0.rpm")
         self.assertFalse(stale.exists(), "each run's metadata is its own")
 
@@ -123,6 +127,25 @@ class Mirror(unittest.TestCase):
             self.assertEqual(pm.sync(self.cfg, run=self.reposync, today="2026-12-01"), 1)
         self.assertEqual(pm.snapshots(self.cfg["root"]), [])
         self.assertIn("ohpc: createrepo_c failed (1)", err.getvalue())
+
+    def test_a_package_is_checked_against_its_repositorys_key_alone(self):
+        """reposync reads no gpgkey: it asked the host's own keyring, so a package any key
+        the host trusts had signed was kept, and a repository whose key it did not hold lost
+        every package (2026-12-26). Each fetch has a keyring of its own."""
+        self.sync("2026-12-01")
+        imports = [a for a in self.calls if a[0] == "rpmkeys"]
+        fetches = [a for a in self.calls if "reposync" in a]
+        self.assertEqual([a[3:] for a in imports], [["--import", REPO["gpgkey"]]] * 2)
+        roots = [a[2] for a in imports]
+        self.assertEqual([f"--installroot={r}" for r in roots], [a[3] for a in fetches])
+        self.assertEqual(len(set(roots)), 2)
+        self.assertFalse([r for r in roots if os.path.exists(r)], "gone with the run")
+
+    def test_a_key_that_cannot_be_read_fetches_nothing(self):
+        self.no_key = {REPO["gpgkey"]}
+        self.assertEqual(self.sync("2026-12-01"), 1)
+        self.assertFalse([a for a in self.calls if "reposync" in a])
+        self.assertEqual(pm.snapshots(self.cfg["root"]), [])
 
     def test_a_day_run_twice_replaces_its_snapshot(self):
         self.sync("2026-12-01")
@@ -139,14 +162,14 @@ class Mirror(unittest.TestCase):
         self.assertEqual(pm.snapshots(self.cfg["root"]), ["2026-12-01", "2026-12-03", "2026-12-04"])
 
     def test_reposync_reads_the_url_alone_checks_and_throttles(self):
-        argv = pm.reposync_argv(REPO, "/m/.sync/epel", "10M")
+        argv = pm.reposync_argv(REPO, "/m/.sync/epel", "/k", "10M")
         for part in ("--repofrompath=epel,https://mirror.example/epel/9/x86_64/", "--repo=epel",
-                     "--setopt=epel.gpgcheck=1", "--setopt=epel.gpgkey=https://mirror.example/KEY", "--gpgcheck",
+                     "--setopt=epel.gpgcheck=1", "--installroot=/k", "--gpgcheck",
                      "--disableexcludes=all", "--download-metadata", "--delete", "--newest-only",
                      "--setopt=throttle=10M", "--download-path=/m/.sync/epel", "--norepopath"):  # fmt: skip
             self.assertIn(part, argv)
         self.assertFalse([a for a in argv if a.startswith("--arch")], "no list: every architecture")
-        every = pm.reposync_argv(dict(REPO, newest_only=False), "/d", "", ["x86_64", "noarch"])
+        every = pm.reposync_argv(dict(REPO, newest_only=False), "/d", "/k", "", ["x86_64", "noarch"])
         self.assertNotIn("--newest-only", every)
         self.assertEqual([a for a in every if a.startswith("--arch")], ["--arch=x86_64", "--arch=noarch"])
         self.assertFalse([a for a in every if a.startswith("--setopt=throttle")])

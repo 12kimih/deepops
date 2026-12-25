@@ -1,0 +1,47 @@
+---
+# The package mirror (roles/package_mirror): dnf's reposync fetches each repository and
+# createrepo_c brings its metadata to what was fetched, both the distribution's packages.
+# Read on 2026-12-26 for Rocky Linux 9 and 10, whose dnf 4 it runs on. What it mirrors are
+# dnf repositories, which no Ubuntu host reads: the role stays pending there.
+upstreams:
+  - name: dnf reposync and createrepo_c (Rocky Linux packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    roles: [package_mirror]
+    release_notes: https://dnf-plugins-core.readthedocs.io/en/latest/release_notes.html
+    documents:
+      - {url: https://dnf-plugins-core.readthedocs.io/en/latest/reposync.html, title: "DNF reposync Plugin (Options, Examples)", read: 2026-12-26}
+      - {url: https://dnf.readthedocs.io/en/latest/conf_ref.html, title: "dnf.conf(5) (throttle, gpgcheck, module_hotfixes, skip_if_unavailable)", read: 2026-12-26}
+      - {url: "man:createrepo_c(8)", title: "createrepo_c --help, 0.20.1 (Rocky Linux 9.9) and 1.1.2 (10.3)", read: 2026-12-26}
+    requirements:
+      - id: packages
+        text: 'reposync is a plugin of dnf-plugins-core, and createrepo_c a package of its own (AppStream): both have the same names on Rocky Linux 9 (4.3.0, 0.20.1) and 10 (4.7.0, 1.1.2).'
+        source: "observed: dnf repoquery on Rocky Linux 9.9 and 10.3, 2026-12-26"
+        code: ["roles/package_mirror/tasks/present.yml#Install dnf's reposync", roles/package_mirror/vars/main.yml#_package_mirror_packages]
+        verdict: conforms
+      - id: gpgcheck
+        text: '"Remove packages that fail GPG signature checking after downloading. Exit code is 1 if at least one package was removed. Note that for repositories with gpgcheck=0 set in their configuration the GPG signature is not checked even with this option used": the repository is given with gpgcheck=1, and a run that ends 1 publishes no snapshot.'
+        source: https://dnf-plugins-core.readthedocs.io/en/latest/reposync.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/package_mirror.py#def reposync_argv"]
+        verdict: conforms
+      - id: own-keyring
+        text: 'The check looks a package''s key up in the rpm keyring of dnf''s install root and imports no gpgkey: with the host''s own keyring an EPEL package was kept in a repository given Rocky Linux''s key, and with none in it every package was removed. Each fetch therefore has an install root of its own, holding the repository''s key alone (rpmkeys --root DIR --import KEY): the EPEL package is refused, the others kept.'
+        source: "observed: dnf 4.14.0 on Rocky Linux 9.9 and 4.20.0 on 10.3 (reposync.py, package_signature_check), 2026-12-26"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/package_mirror.py#def keyring_argv", "tests/cluster-tools-lib/test_package_mirror.py#test_a_package_is_checked_against_its_repositorys_key_alone"]
+        verdict: conforms
+      - id: metadata
+        text: '"Repository synchronized with --download-metadata option can be directly used in DNF"; "When the option is used with --newest-only, only latest packages will be downloaded, but metadata will still contain older packages. It might be useful to update metadata using createrepo_c --update to remove the packages with missing RPM files from metadata."'
+        source: https://dnf-plugins-core.readthedocs.io/en/latest/reposync.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/package_mirror.py#def createrepo_argv"]
+        verdict: conforms
+      - id: architectures
+        text: '"Download only packages of given architectures (default is all architectures)": the mirror host''s own and noarch unless the site lists more.'
+        source: https://dnf-plugins-core.readthedocs.io/en/latest/reposync.html
+        code: [roles/package_mirror/defaults/main.yml#package_mirror_arches]
+        verdict: conforms
+      - id: throttle
+        text: 'throttle "Limits the downloading speed. It might be an absolute value or a percentage, relative to the value of the bandwidth option option. 0 means no throttling (the default). The absolute value is in bytes by default but can be specified with a unit of storage."'
+        source: https://dnf.readthedocs.io/en/latest/conf_ref.html
+        code: [roles/package_mirror/defaults/main.yml#package_mirror_throttle]
+        verdict: conforms
