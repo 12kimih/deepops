@@ -30,7 +30,8 @@ ones that were not there), executed or listed. What it read is kept by what it i
   the site config       (DEEPOPS_CONFIG_DIR, and the tree's config/): by content, since a
                         hook's copy of it is a fresh checkout every time
   git's own files       the index by every entry it holds (git ls-files -s), HEAD, refs
-                        and config by content; objects are content-addressed: none
+                        and config by content; objects are content-addressed: none. HEAD
+                        read only to find the repository (git ls-files): that it is one
   a submodule           by its commit, where its checkout holds just that
   /proc and /sys        by content; the mount table without the mounts containers and
                         login sessions come and go with (VOLATILE_MOUNTS), memory and
@@ -289,7 +290,7 @@ class Trace:
         self.reached = []  # (family, address, port, ok, errno) of each connect
         self.problems = []
         self.argv = {}  # pid -> the arguments of the program it runs
-        self.index_readers = {}  # a git index's path -> the processes that read it
+        self.readers = {}  # a git index's or HEAD's path -> the arguments of each program that read it
 
     def look(self, path, ok, read=False):
         if path not in self.first:
@@ -361,12 +362,13 @@ def parse(lines):
             t.problems.append(f"an unread trace line: {text[:120]}")
             continue
         name, args, result = text[:open_paren], text[open_paren + 1 : close - 1], text[result_at + 3 :]
-        # Not a program started (its arguments are kept for its process) nor an index
-        # read (who read it decides what of it counts: index_kind).
+        # Not a program started (its arguments are kept for its process) nor an index or a
+        # HEAD read (who read it decides what of it counts: index_kind, head_kind).
         if (
             name not in MOVES
             and name != "execve"
             and '/index"' not in args
+            and '/HEAD"' not in args
             and (args.startswith(('"/', "AT_FDCWD<")) or (args[:1].isdigit() and "<" in args[:12]))
         ):
             seen.add(text)
@@ -474,8 +476,8 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
         return
     if name in ("open", "openat", "openat2", "creat"):
         write = name == "creat" or any(f in args for f in OPEN_WRITE)
-        if ok and paths[0].endswith("/index"):
-            t.index_readers.setdefault(paths[0], set()).add(pid)
+        if ok and paths[0].endswith(("/index", "/HEAD")):
+            t.readers.setdefault(paths[0], set()).add(tuple(t.argv.get(pid) or ()))
         if not write:
             t.look(paths[0], ok or errno not in ("ENOENT", "ENOTDIR"), read=True)
             if ok and ret_path and ret_path != paths[0]:
@@ -764,6 +766,8 @@ class Places:
                 return "?"
             if rest == "index":
                 return self._index(label, kind)
+            if kind == "v":
+                return _head(os.path.join(top, rest))
             return _content(os.path.join(top, rest), kind)
         if label == "P":
             if rest == "/proc" and kind == "l":
@@ -821,6 +825,19 @@ class Places:
         if top is None:
             return "?"
         return "i:" + _sha(_git(top, "ls-files", "-s", "-z", check=False))
+
+
+# What git accepts as a repository's HEAD (setup.c, validate_headref).
+VALID_HEAD = re.compile(rb"ref:\s*refs/|[0-9a-f]{40}")
+
+
+def _head(path):
+    """Whether the git HEAD at PATH is one that makes its directory a repository."""
+    try:
+        with open(path, "rb") as f:
+            return "v:" + ("yes" if VALID_HEAD.match(f.read()) else "no")
+    except OSError:
+        return "-"
 
 
 def _under(path, top):
@@ -1003,7 +1020,11 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
                 problems.append(f"it changed {path} after reading it")
             # else only looked up, then written: its output, no input
             continue
-        kind = index_kind(trace, path) if label in ("GT", "GTC") and rest == "index" else "s"
+        kind = "s"
+        if label in ("GT", "GTC") and rest == "index":
+            kind = index_kind(trace, path)
+        elif label.startswith("G") and rest == "HEAD":
+            kind = head_kind(trace, path)
         state = places.state(label, rest, kind)
         if first == "absent" and not _absent(state):
             problems.append(f"{path} appeared while it ran")
@@ -1041,16 +1062,22 @@ LS_FILES_NAMES = {"-z", "--cached", "-c", "--full-name", "--error-unmatch", "--e
 GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 
 
-def _names_only(argv):
-    """Whether ARGV is a git ls-files that reads only the index's names."""
+def _subcommand(argv):
+    """Of ARGV, a git command, its subcommand and what follows; [] for another program."""
     if not argv or os.path.basename(argv[0]) != "git":
-        return False
+        return []
     i = 1
     while i < len(argv) and argv[i].startswith("-"):
         i += 2 if argv[i] in GIT_GLOBAL_WITH_VALUE else 1
-    if i >= len(argv) or argv[i] != "ls-files":
+    return list(argv[i:])
+
+
+def _names_only(argv):
+    """Whether ARGV is a git ls-files that reads only the index's names."""
+    rest = _subcommand(argv)
+    if rest[:1] != ["ls-files"]:
         return False
-    rest = argv[i + 1 :]
+    rest = rest[1:]
     flags = rest[: rest.index("--")] if "--" in rest else rest
     return all(a in LS_FILES_NAMES or not a.startswith("-") for a in flags) and not any(
         a.endswith("...") for a in argv
@@ -1061,8 +1088,32 @@ def index_kind(trace, path):
     """How a step read the git index PATH: "n" when every process that read it was a git
     ls-files of names (repo_files.tracked), so only the names it holds count; else "s",
     every entry (git diff --cached, ls-files -s: blob ids)."""
-    readers = trace.index_readers.get(path, set())
-    return "n" if readers and all(_names_only(trace.argv.get(pid)) for pid in readers) else "s"
+    readers = trace.readers.get(path, set())
+    return "n" if readers and all(_names_only(argv) for argv in readers) else "s"
+
+
+# What `git rev-parse` prints of where the repository is, not of a commit.
+REV_PARSE_PLACES = {"--show-toplevel", "--git-dir", "--absolute-git-dir", "--git-common-dir",
+                    "--is-inside-work-tree", "--path-format=absolute"}  # fmt: skip
+
+
+def _finds_repository(argv):
+    """Whether ARGV is a git command that reads HEAD only to see that a repository is there:
+    ls-files of names, or rev-parse of the repository's own paths."""
+    if _names_only(argv):
+        return True
+    rest = _subcommand(argv)
+    return rest[:1] == ["rev-parse"] and len(rest) > 1 and set(rest[1:]) <= REV_PARSE_PLACES
+
+
+def head_kind(trace, path):
+    """How a step read the git HEAD PATH: "v" when every process that opened it only looked
+    for the repository (git takes a directory for one when its HEAD is a valid one), so
+    the branch checked out, and its name, are no input; else "s", what it holds. A third
+    of the steps list the tracked files and nothing else of git's: each ran again in
+    every worktree, a commit hook's tree and a push's, whose branches are their own."""
+    readers = trace.readers.get(path, set())
+    return "v" if readers and all(_finds_repository(argv) for argv in readers) else "s"
 
 
 def _links_above(places, rel):

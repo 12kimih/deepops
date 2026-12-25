@@ -151,7 +151,8 @@ listed, so no step declares its inputs and none can forget one. They are kept by
 they are: a tracked file by its blob in the index (a hook's copy of the tree is never
 hashed), an untracked one by what stood there when the run began, a listed directory by
 its names, the site config by content, git's index by its entries and its refs by
-content, a submodule by its commit, `/proc` and `/sys` by content (the mount table without
+content, `HEAD` too unless it was read only to find the repository (`git ls-files`: the
+branch checked out is then no input, and a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
 (`.venv`, the collections, the interpreters, `/etc`) by size, modification time and

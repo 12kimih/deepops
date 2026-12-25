@@ -245,6 +245,21 @@ class Steps(unittest.TestCase):
         git(self.tree, "add", "-A")
         self.assertEqual(self.plan(names)[0], "trace")
 
+    def test_the_branch_checked_out_is_no_input_of_a_list_of_the_tracked_names(self):
+        # The commit hook's tree is detached, a push's is on a branch of its own.
+        git(self.tree, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "c")
+        names = "git ls-files -z >/dev/null; git rev-parse --show-toplevel >/dev/null; cat a.txt"
+        branch = "git rev-parse --abbrev-ref HEAD"
+        both = "git ls-files -z >/dev/null; cat .git/HEAD"
+        for command in (names, branch, both):
+            self.assertKept(command)
+        git(self.tree, "checkout", "-q", "-b", "another")
+        self.assertEqual([self.plan(c)[0] for c in (names, branch, both)], ["cached", "trace", "trace"])
+        git(self.tree, "checkout", "-q", "--detach")
+        self.assertEqual(self.plan(names)[0], "cached")
+        (self.tree / ".git" / "HEAD").write_text("nothing\n")  # no repository to git
+        self.assertEqual(cc._head(self.tree / ".git" / "HEAD"), "v:no")
+
     def test_a_pass_ends_at_the_next_midnight(self):
         self.assertKept("cat a.txt")
         self.assertEqual(self.plan("cat a.txt", now=time.time() + 86400)[0], "trace")
