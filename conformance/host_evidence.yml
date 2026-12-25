@@ -1,14 +1,14 @@
 ---
 # The facts of a host its alerts state (roles/host_evidence): what it reads of the
 # memory of the kernel's cgroup v2 hierarchy and of /proc/meminfo: Linux 6.8 of Ubuntu
-# 24.04, 5.14 of Rocky 9, 6.12 of Rocky 10. The requirements come from the kernel's own
+# 24.04, 7.0 of Ubuntu 26.04 (read 2026-12-26), 5.14 of Rocky 9, 6.12 of Rocky 10. The requirements come from the kernel's own
 # documentation of those releases and its memory controller's source (mm/memcontrol.c),
 # read for this record.
 upstreams:
   - name: Linux cgroup v2 memory
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, rocky-10, ubuntu-24.04]
+    version: [rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04]
     roles: [host_evidence]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -18,11 +18,19 @@ upstreams:
       - {url: https://www.kernel.org/doc/html/v5.14/admin-guide/cgroup-v2.html, title: "Control Group v2, Memory (Linux 5.14)", read: 2026-12-15}
       - {url: https://www.kernel.org/doc/html/v6.12/admin-guide/cgroup-v2.html, title: "Control Group v2, Memory (Linux 6.12)", read: 2026-12-15}
       - {url: https://github.com/torvalds/linux/blob/v6.12/mm/memcontrol.c, title: "mm/memcontrol.c at v6.12", read: 2026-12-15}
+      - {url: https://github.com/torvalds/linux/blob/v7.0/Documentation/admin-guide/cgroup-v2.rst, title: "Control Group v2, Memory (Linux 7.0)", read: 2026-12-26}
+      - {url: https://github.com/torvalds/linux/blob/v7.0/mm/memcontrol.c, title: "mm/memcontrol.c at v7.0 (memory_stats)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/, title: "Ubuntu 26.04 LTS changes since 25.10 (Linux 7.0: the cgroupfs mount options)", read: 2026-12-26}
     requirements:
       - id: held-memory
         text: 'memory.stat: anon is "memory used in anonymous mappings", shmem "cached filesystem data that is swap-backed, such as tmpfs, shm segments, shared anonymous mmap()s", kernel "total kernel memory, including (kernel_stack, pagetables, percpu, vmalloc, slab)", slab_reclaimable "Part of slab that might be reclaimed, such as dentries and inodes". sock is MEMCG_SOCK, counted apart from kernel (MEMCG_KMEM) in memcontrol.c (v6.8, v6.12). So what a cgroup holds that the kernel cannot drop is anon, shmem, kernel less slab_reclaimable, and sock; the page cache (file) it frees. Linux 5.14 has no kernel (first in 5.18) and no vmalloc: there its parts that it lists (kernel_stack, pagetables, percpu, slab_unreclaimable) are summed.'
         source: https://www.kernel.org/doc/html/v6.8/admin-guide/cgroup-v2.html
         code: [roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#HELD, "roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#def held"]
+        verdict: conforms
+      - id: held-huge-pages
+        text: 'memory.stat: hugetlb is the "Amount of memory used by hugetlb pages. This metric only shows up if hugetlb usage is accounted for in memory.current (i.e. cgroup is mounted with the memory_hugetlb_accounting option)", which Ubuntu 26.04 does ("cgroupfs is now mounted with nsdelegate,memory_recursiveprot,memory_hugetlb_accounting"). The kernel cannot drop them, and MemAvailable never has them, so they are held where listed.'
+        source: https://github.com/torvalds/linux/blob/v7.0/Documentation/admin-guide/cgroup-v2.rst
+        code: ["roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#def held"]
         verdict: conforms
       - id: not-available
         text: 'MemAvailable: "An estimate of how much memory is available for starting new applications, without swapping. Calculated from MemFree, SReclaimable, the size of the file LRU lists". What is not available (MemTotal less MemAvailable) is the measure that leaves out what the kernel frees, as held does per cgroup.'
@@ -34,3 +42,9 @@ upstreams:
         source: https://www.kernel.org/doc/html/v6.8/admin-guide/cgroup-v2.html
         code: ["roles/cluster_tools_lib/files/cluster_tools/job_cgroup.py#def job_dirs"]
         verdict: conforms
+    assumptions:
+      - id: stack-functions
+        kind: other
+        text: What a journal or NFS server thread waits on is told by the kernel functions in its stack (JOURNAL_WAITS, HOLDS, NFSD_WAITS), written for Linux 6.8; each name is still a function there in 6.12 and 7.0 (wait_on_page_writeback is Linux 5.14's, Rocky Linux 9).
+        source: "observed: fs/ext4, fs/jbd2, mm, block and kernel/sched of Linux v6.8, v6.12 and v7.0 searched for each name (2026-12-26)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#JOURNAL_WAITS, roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#HOLDS]

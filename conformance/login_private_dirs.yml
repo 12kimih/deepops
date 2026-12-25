@@ -3,12 +3,13 @@
 # pam_namespace from Ubuntu's libpam-modules and the RHEL family's pam, unpinned. From
 # the upstream conformance audit (storage group, section 8). Ubuntu's man pages are the
 # installed ones of the audited package; Rocky Linux's are Linux-PAM's own for the
-# release each ships (pam 1.5.1 on 9, 1.6.1 on 10), read 2026-12-13.
+# release each ships (pam 1.5.1 on 9, 1.6.1 on 10), read 2026-12-13; Ubuntu 26.04's
+# (pam 1.7.0) read 2026-12-26.
 upstreams:
   - name: pam_namespace (libpam-modules, pam)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [login_private_dirs]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -18,9 +19,12 @@ upstreams:
       - {url: "https://github.com/linux-pam/linux-pam/blob/v1.5.1/modules/pam_namespace/pam_namespace.8.xml", title: "pam_namespace(8), Linux-PAM 1.5.1 (Rocky Linux 9's pam)", read: 2026-12-13}
       - {url: "https://github.com/linux-pam/linux-pam/blob/v1.6.1/modules/pam_namespace/namespace.conf.5.xml", title: "namespace.conf(5), Linux-PAM 1.6.1 (Rocky Linux 10's pam)", read: 2026-12-13}
       - {url: "https://github.com/linux-pam/linux-pam/blob/v1.6.1/modules/pam_namespace/pam_namespace.8.xml", title: "pam_namespace(8), Linux-PAM 1.6.1 (Rocky Linux 10's pam)", read: 2026-12-13}
+      - {url: "https://manpages.ubuntu.com/manpages/resolute/man5/namespace.conf.5.html", title: "namespace.conf(5), libpam-modules 1.7.0 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "https://manpages.ubuntu.com/manpages/resolute/man8/pam_namespace.8.html", title: "pam_namespace(8), libpam-modules 1.7.0 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/", title: "Ubuntu 26.04 LTS summary for LTS users (tmp.mount: /tmp is a tmpfs)", read: 2026-12-26}
     requirements:
       - id: line-format
-        text: A line is "polydir instance_prefix method list_of_uids"; with method user the instance is the prefix and the user name.
+        text: A line is "polydir instance_prefix method list_of_uids"; with method user the instance is the prefix and the user name. The prefix "must end in a trailing slash, or in a directory prefix used to build the full per-instance path" (1.7.0).
         source: "man:namespace.conf(5)"
         code: [roles/login_private_dirs/templates/namespace.conf.j2, roles/login_private_dirs/defaults/main.yml#login_private_dirs_paths, roles/login_private_dirs/defaults/main.yml#login_private_dirs_excluded]
         verdict: conforms
@@ -55,6 +59,11 @@ upstreams:
         text: Services started outside the login's PAM session see the shared /tmp (the role says so for the user's systemd manager, sudo and cron).
         source: "man:pam_namespace(8)"
         code: [roles/login_private_dirs/defaults/main.yml#login_private_dirs_state]
+        verdict: conforms
+      - id: tmpfs-tmp
+        text: 'On Ubuntu 26.04 "the /tmp directory is now a tmpfs file system by default" (tmp.mount), aged after 10 days, and /var/tmp after 30. The instances of /tmp stand on the root filesystem beside it and are aged by the same rule, so what a person leaves in their own /tmp there outlives a reboot, up to that age, and takes disk, not memory.'
+        source: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+        code: [roles/login_private_dirs/templates/tmpfiles.conf.j2]
         verdict: conforms
     commands:
       - {command: "echo x > /tmp/f (in an SSH login: another person's login does not see it)", needs: [line-format, instance-parent, last-in-session, shared-root]}

@@ -311,6 +311,15 @@ class Memory(unittest.TestCase):
         )
         self.assertEqual(he.held(str(d)), 128)
 
+    def test_held_has_the_huge_pages_where_the_cgroup_counts_them(self):
+        """memory.stat lists hugetlb only under the memory_hugetlb_accounting mount option;
+        a job's huge pages are not available to the host either."""
+        h = Host(self)
+        h.memory("/a", anon=100, shmem=10)
+        with (h.d / "cgroup/a/memory.stat").open("a") as f:
+            f.write("hugetlb 2048\n")
+        self.assertEqual(he.held(str(h.d / "cgroup/a")), 2158)
+
     def test_outside_jobs_is_what_is_not_available_less_what_every_job_holds(self):
         """Both read in one run; a job with no process left still holds its memory."""
         h = Host(self)

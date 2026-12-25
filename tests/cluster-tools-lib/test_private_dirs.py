@@ -1,8 +1,11 @@
 """cluster_tools.private_dirs: what the way back finds of each login's instance, and a
 move that never takes another's entry (the rest: test_maintenance_window, Works)."""
 
+import errno
 import os
 import pwd
+import socket
+import stat
 import sys
 import tempfile
 import unittest
@@ -119,6 +122,79 @@ class Moves(unittest.TestCase):
         self.assertEqual(out["failed"], [[str(tmp / "x"), private_dirs.CHANGED]])
         self.assertEqual((tmp / "x").read_text(), "another's", "put back in the shared directory")
         self.assertEqual(os.listdir(private_dirs.instance(str(tmp), pwd.getpwuid(ME).pw_name)), [])
+
+    def across(self, work):
+        """WORK() where every rename crosses filesystems, as from a /tmp in memory."""
+        apart = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+        with mock.patch.object(os, "rename", side_effect=apart):
+            return work()
+
+    def tree(self, top):
+        """What a person may leave: a directory with a hidden file, a link out of it, a
+        pipe and a file only they read, beside a plain file."""
+        (top / "work").mkdir(mode=0o750)
+        (top / "work").chmod(0o750)
+        (top / "work/.hidden").write_text("h")
+        (top / "work/secret").write_text("s")
+        (top / "work/secret").chmod(0o600)
+        (top / "work/link").symlink_to("/etc/passwd")
+        os.mkfifo(top / "work/pipe")
+        (top / "note").write_text("n")
+        os.utime(top / "note", (1000, 1000))
+
+    def assertCarried(self, top):
+        self.assertEqual(stat.S_IMODE((top / "work").stat().st_mode), 0o750)
+        self.assertEqual(sorted(os.listdir(top / "work")), [".hidden", "link", "pipe", "secret"])
+        self.assertEqual(os.readlink(top / "work/link"), "/etc/passwd", "a link stays one")
+        self.assertTrue(stat.S_ISFIFO((top / "work/pipe").lstat().st_mode))
+        self.assertEqual(stat.S_IMODE((top / "work/secret").stat().st_mode), 0o600)
+        self.assertEqual(((top / "note").read_text(), (top / "note").stat().st_mtime), ("n", 1000))
+
+    def test_files_are_carried_into_an_instance_on_another_filesystem(self):
+        """Ubuntu 26.04's /tmp is in memory and its instances are on the disk."""
+        tmp, inst = self.dir / "tmp", self.dir / "tmp-inst"
+        tmp.mkdir()
+        inst.mkdir(mode=0o755)
+        os.chmod(inst, 0o755)
+        self.tree(tmp)
+        with socket.socket(socket.AF_UNIX) as s:
+            s.bind(str(tmp / "agent"))
+            out = self.across(lambda: private_dirs.migrate([str(tmp)], [], first_uid=0, owned=(ME, 0o755)))
+        mine = Path(private_dirs.instance(str(tmp), pwd.getpwuid(ME).pw_name))
+        self.assertEqual(sorted(os.listdir(tmp)), ["agent"], "only the socket stays")
+        self.assertEqual(out["failed"], [[str(tmp / "agent"), private_dirs.SOCKET]])
+        self.assertEqual(len(out["moved"]), 2)
+        self.assertCarried(mine)
+
+    def test_files_are_given_back_to_another_filesystem(self):
+        tmp, inst = self.dir / "tmp", self.dir / "tmp-inst"
+        login = pwd.getpwuid(ME).pw_name
+        (inst / login).mkdir(parents=True)
+        os.chmod(inst, 0o755)
+        tmp.mkdir()
+        self.tree(inst / login)
+        out = self.across(
+            lambda: private_dirs.give_back(
+                [str(tmp)], [login], owned=(ME, 0o755), looking=lambda *a: [], take_off=None
+            )
+        )
+        self.assertEqual((out["failed"], (inst / login).exists()), ([], False))
+        self.assertCarried(tmp)
+
+    @unittest.skipIf(ME == 0, "root reads every file")
+    def test_an_entry_that_cannot_be_carried_stays_whole(self):
+        tmp, inst = self.dir / "tmp", self.dir / "tmp-inst"
+        tmp.mkdir()
+        inst.mkdir(mode=0o755)
+        os.chmod(inst, 0o755)
+        self.tree(tmp)
+        (tmp / "work/shut").write_text("x")
+        (tmp / "work/shut").chmod(0)
+        out = self.across(lambda: private_dirs.migrate([str(tmp)], [], first_uid=0, owned=(ME, 0o755)))
+        self.assertEqual([entry for entry, _ in out["failed"]], [str(tmp / "work")])
+        self.assertEqual(len(os.listdir(tmp / "work")), 5)
+        mine = Path(private_dirs.instance(str(tmp), pwd.getpwuid(ME).pw_name))
+        self.assertEqual(os.listdir(mine), ["note"], "nothing half copied is left")
 
     def test_move_to_owners_never_moves_an_entry_that_changed_hands(self):
         data, home = self.dir / "data", self.dir / "home"

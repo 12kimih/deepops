@@ -239,8 +239,9 @@ LOGIN_RULE = "login-limits"
 OOM_KILLS = "host_evidence_user_oom_kills"
 # memory.stat's counts of what cannot be dropped under pressure (Linux cgroup v2,
 # conformance/host_evidence.yml): anonymous and shared memory, and the kernel's own
-# memory less its reclaimable slab, with the socket buffers, charged apart from it;
-# before "kernel" (Linux 5.18), the parts it sums.
+# memory less its reclaimable slab, with the socket buffers, charged apart from it, and
+# huge pages, listed where the hierarchy counts them (memory_hugetlb_accounting, as
+# Ubuntu 26.04's systemd mounts it); before "kernel" (Linux 5.18), the parts it sums.
 HELD = ("anon", "shmem")
 KERNEL_PARTS = ("kernel_stack", "pagetables", "percpu", "vmalloc", "slab_unreclaimable")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
@@ -669,7 +670,7 @@ def held(cgroup):
         kernel = count["kernel"] - count.get("slab_reclaimable", 0)
     else:
         kernel = sum(count.get(k, 0) for k in KERNEL_PARTS)
-    return sum(count[k] for k in HELD) + max(kernel, 0) + count.get("sock", 0)
+    return sum(count[k] for k in HELD) + max(kernel, 0) + count.get("sock", 0) + count.get("hugetlb", 0)
 
 
 def meminfo(proc_root):

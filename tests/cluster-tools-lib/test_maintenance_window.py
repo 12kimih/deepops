@@ -1236,7 +1236,7 @@ class Works(Base):
 
         def renames(src, dst, **kw):
             if str(src).endswith("a.sock"):
-                os.unlink(src)
+                os.unlink(src, dir_fd=kw["src_dir_fd"])
             if str(src).endswith("held"):
                 raise OSError(errno.EBUSY, "Device or resource busy")
             return rename(src, dst, **kw)

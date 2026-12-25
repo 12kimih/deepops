@@ -89,6 +89,12 @@ at a moment the login sessions were ended, moving each person's own entries of t
 shared `/tmp` and `/var/tmp` into their instance: the paths they use stay, and nobody
 finds an empty `/tmp`. The role keeps the settings once they are there.
 
+Where `/tmp` is in memory (Ubuntu 26.04 mounts it as a tmpfs), the instances stand on
+the disk beside it: what a person leaves in their own `/tmp` then takes disk, not memory,
+and stays over a reboot until the age rule removes it (10 days unused). The work copies
+each entry there as its owner's own account and removes it from the shared directory; a
+socket cannot be copied and is listed as staying.
+
 `absent` turns the profile off and removes its files; logins open then keep their
 instances until they end. The instance directories stay, with people's files in them;
 an administrator moves what anyone still needs.

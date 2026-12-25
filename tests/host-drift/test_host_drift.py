@@ -235,6 +235,11 @@ class Run(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def test_the_first_run_on_a_host_makes_the_state_directory(self):
+        state = self.tmp / "deepops" / "host-drift.json"
+        hd.run({**self.cfg, "state": str(state)}, now=1000)
+        self.assertTrue(state.is_file())
+
     def test_what_deepops_wrote_or_records_is_no_hand_change_and_the_slow_kinds_wait(self):
         hd.run(self.cfg, now=1000)
         state = json.loads(Path(self.cfg["state"]).read_text())

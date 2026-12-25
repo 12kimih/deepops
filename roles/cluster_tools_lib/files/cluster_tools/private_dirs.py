@@ -23,8 +23,10 @@ directory's owner and mode; instance name: the login, method user), and one it m
 already is used as it is. What stays in the shared directory: entries of root and the
 system's accounts (below UID_MIN, above UID_MAX, deepops' services, or without a login shell: their
 processes keep the shared directory), of the excluded accounts, of a UID no account has,
-and one whose name the instance holds already (listed). Within one filesystem, so each
-move is a rename. Each entry stands for itself: one gone by its turn (a process that
+and one whose name the instance holds already (listed). Within one filesystem a move is
+a rename; into another (a /tmp in memory, Ubuntu 26.04's, whose instances stand on the
+disk) the entry is copied by its owner's own account, so root never follows what a person
+put there, and then removed (_carry). Each entry stands for itself: one gone by its turn (a process that
 ended took its socket along) is nothing to move, and one that cannot be read or renamed
 (a dead FUSE mount, a mount point) stays and is listed while the rest move. Each move
 is checked once made (files.rename_seen): an entry whose name another took in the
@@ -53,6 +55,7 @@ shared directories are covered. CONFIG ("-": standard input) is {"paths": [...],
 Python 3.9 or newer, standard library only.
 """
 
+import errno
 import json
 import os
 import pwd
@@ -68,9 +71,13 @@ from .files import held_open, rename_seen, write_atomic
 from .accounts import service_uids, uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # Why an entry stays that another took the name of between the look and the move
 # (files.rename_seen): it is put back, never moved into the wrong person's instance.
 CHANGED = "it changed hands while it was moved"
+# Why a socket stays where a move would copy: a copy is not the one its process listens on.
+SOCKET = "a socket cannot move to another filesystem"
+CARRY_TIMEOUT = 3600
 # The interactive session stack a login passes (Debian's pam-auth-update writes it).
 SESSION_STACK = "/etc/pam.d/common-session"
 
@@ -125,12 +132,12 @@ def instance(path, login):
 
 def check_parents(paths, owned=None):
     """Error when a directory of PATHS has no instance parent pam_namespace takes: a
-    directory of root's with mode 0000 (OWNED: PARENT; a test's stand-in is its own) on
-    the directory's own filesystem, so each move is a rename."""
+    directory of root's with mode 0000 (OWNED: PARENT; a test's stand-in is its own)."""
     for path in paths:
         parent = instance_parent(path)
         try:
-            have, shared = os.lstat(parent), os.lstat(path)
+            os.lstat(path)
+            have = os.lstat(parent)
         except OSError as e:
             raise Error(f"{e.filename}: {e.strerror}") from None
         if not stat.S_ISDIR(have.st_mode) or (have.st_uid, stat.S_IMODE(have.st_mode)) != tuple(
@@ -139,8 +146,6 @@ def check_parents(paths, owned=None):
             raise Error(
                 f"{parent} must be a directory of root's with mode 0000 (pam_namespace refuses another)"
             )
-        if have.st_dev != shared.st_dev:
-            raise Error(f"{parent} is on another filesystem than {path}: a move would copy")
 
 
 # The shells of an account nobody logs in with: it never gets an instance of its own.
@@ -181,6 +186,81 @@ def _made_like(path, like):
     os.mkdir(path, 0o700)
     os.chown(path, like.st_uid, like.st_gid)
     os.chmod(path, stat.S_IMODE(like.st_mode))
+
+
+def _as_owner(seen, argv, fds):
+    """Run ARGV as the account that owns SEEN, with the open directories FDS; OSError with
+    what it said when it fails. Only root changes account (a test runs as itself)."""
+    if os.geteuid() == 0 and seen.st_uid != 0:
+        group = pwd.getpwuid(seen.st_uid).pw_gid
+        argv = ["setpriv", f"--reuid={seen.st_uid}", f"--regid={group}", "--init-groups", "--", *argv]
+    done = proc.run(
+        argv, timeout=CARRY_TIMEOUT, check=False, capture_output=True, text=True, pass_fds=fds, cwd="/"
+    )
+    if done.returncode != 0:
+        said = done.stderr.strip().splitlines()
+        raise OSError(errno.EXDEV, said[-1] if said else f"{argv[0]} exited {done.returncode}")
+
+
+def _empty(seen, fd):
+    """Remove what is in the directory FD, as its owner."""
+    _as_owner(seen, ["find", f"/proc/self/fd/{fd}/", "-mindepth", "1", "-delete"], (fd,))
+
+
+def _carry(name, to, seen, source, target):
+    """NAME of the directory SOURCE, the entry SEEN, copied to TO in TARGET (open
+    directories on two filesystems) and removed; whether it was SEEN. The copy is made by
+    its owner's account through the directories root opened: it reads only what the owner
+    may, whatever links are in it. OSError, and nothing left at TO, when it cannot be."""
+    if stat.S_ISSOCK(seen.st_mode):
+        raise OSError(errno.EXDEV, SOCKET)
+
+    def same(st):
+        return (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid)
+
+    if not stat.S_ISDIR(seen.st_mode):
+        here, there = f"/proc/self/fd/{source}/{name}", f"/proc/self/fd/{target}/{to}"
+        _as_owner(seen, ["cp", "-a", "-T", "--", here, there], (source, target))
+        if not same(os.lstat(name, dir_fd=source)):
+            os.unlink(to, dir_fd=target)
+            return False
+        os.unlink(name, dir_fd=source)
+        return True
+    old = os.open(name, _DIR, dir_fd=source)
+    try:
+        if not same(os.fstat(old)):
+            return False
+        os.mkdir(to, 0o700, dir_fd=target)
+        new = os.open(to, _DIR, dir_fd=target)
+        try:
+            os.fchown(new, seen.st_uid, seen.st_gid)
+            try:
+                _as_owner(
+                    seen, ["cp", "-a", "--", f"/proc/self/fd/{old}/.", f"/proc/self/fd/{new}/"], (old, new)
+                )
+            except OSError:
+                _empty(seen, new)
+                os.rmdir(to, dir_fd=target)
+                raise
+        finally:
+            os.close(new)
+        _empty(seen, old)
+    finally:
+        os.close(old)
+    os.rmdir(name, dir_fd=source)
+    return True
+
+
+def _move(name, to, seen, source, target):
+    """NAME of the directory SOURCE, the entry SEEN, as TO in TARGET (open directories):
+    renamed (files.rename_seen), or carried over where a rename cannot reach. Whether it
+    was SEEN that moved."""
+    try:
+        return rename_seen(name, to, seen, src_dir_fd=source, dst_dir_fd=target)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    return _carry(name, to, seen, source, target)
 
 
 def _instance_of(path, login, shared):
@@ -243,7 +323,7 @@ def _migrate_nested(holder, path, shared, who, out):
                 return
             except FileNotFoundError:
                 pass
-            if not rename_seen(name, name, st, src_dir_fd=src, dst_dir_fd=dst):
+            if not _move(name, name, st, src, dst):
                 out["failed"].append([entry, CHANGED])
                 return
             out["moved"].append([entry, os.path.join(there, name)])
@@ -277,13 +357,19 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested
         login = who(st.st_uid)
         if login is None:
             return
-        to = os.path.join(_instance_of(path, login, shared), name)
+        theirs = _instance_of(path, login, shared)
+        to = os.path.join(theirs, name)
         if os.path.lexists(to):
             out["blocked"].append(entry)
             return
-        if not rename_seen(entry, to, st):
-            out["failed"].append([entry, CHANGED])
-            return
+        source, target = os.open(path, _DIR), os.open(theirs, _DIR)
+        try:
+            if not _move(name, name, st, source, target):
+                out["failed"].append([entry, CHANGED])
+                return
+        finally:
+            os.close(source)
+            os.close(target)
         out["moved"].append([entry, to])
 
     for path in paths:
@@ -296,9 +382,6 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested
         for holder in sorted(h for h in holders if os.path.dirname(h) == path.rstrip("/")):
             _migrate_nested(holder, path, shared, who, out)
     return out
-
-
-_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def _lstat(name, fd):
@@ -332,7 +415,12 @@ def _merge(source, target, src, dst, out, skip=()):
         while _lstat(to, target):
             to = f"{name}.private" + (f".{n}" if n > 1 else "")
             n += 1
-        os.rename(name, to, src_dir_fd=source, dst_dir_fd=target)
+        try:
+            os.rename(name, to, src_dir_fd=source, dst_dir_fd=target)
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
+            _carry(name, to, st, source, target)
         out["moved"].append([entry, os.path.join(dst, to)])
 
     for name in sorted(set(os.listdir(source)) - set(skip)):
