@@ -100,8 +100,11 @@ class Role(unittest.TestCase):
         beside = {p.stem for p in tracked("scripts/validation/*.py")}
         used = {m for t in texts for m in re.findall(r"^\s*(?:import|from) (\w+)", t, re.M)} & beside
         self.assertEqual(used - {Path(f).stem for f in files}, set())
-        roles = {m for t in texts for m in re.findall(r'role_\w+\(\s*"(\w+)"', t)}
-        self.assertEqual({r for r in roles if f"roles/{r}/defaults/main.yml" not in files}, set())
+        # role_default("ROLE", "NAME"[, PART]): PART is defaults unless named (role_defaults.py)
+        calls = {m for t in texts for m in re.findall(r'role_\w+\(\s*"(\w+)",\s*"\w+"(?:,\s*"(\w+)")?', t)}
+        self.assertIn(("enroot", "vars"), calls)
+        read = {f"roles/{role}/{part or 'defaults'}/main.yml" for role, part in calls}
+        self.assertEqual(read - files, set())
 
 
 if __name__ == "__main__":
