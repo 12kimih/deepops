@@ -1,16 +1,20 @@
 """scripts/deepops/lint_paths.py: the parts of ansible-lint's work lint what one run lints."""
 
 import collections
+import inspect
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import ansible_lint  # noqa: E402
 import lint_paths  # noqa: E402
 import repo_files  # noqa: E402
+import unrecorded  # noqa: E402
 
 TOOL = str(ROOT / "scripts/deepops/lint_paths.py")
 # What ansible-lint itself finds in the tree it stands in, run as a program: its
@@ -84,6 +88,51 @@ class Parts(unittest.TestCase):
         self.assertEqual([p[0] for p in parts], ["roles/slurm"])
         whole = {p[0]: p for p in self.run_tool("steps")}
         self.assertEqual(parts[0], whole["roles/slurm"], "the hook's part is the full check's")
+
+
+class Once(unittest.TestCase):
+    """scripts/deepops/ansible_lint.py: a playbook that is a part of its own is not checked
+    again by each playbook that imports it."""
+
+    def lint(self, tree, *names):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/deepops/ansible_lint.py"), *names],
+            cwd=tree, capture_output=True, text=True, env=unrecorded.env(),
+        )  # fmt: skip
+
+    def test_only_a_playbook_of_no_part_is_asked_about(self):
+        asked = []
+
+        class Runtime:
+            def has_playbook(self, playbook, *, basedir=None):
+                asked.append(playbook)
+                return False
+
+        own = ansible_lint.own_parts()
+        self.assertIn(ROOT / "playbooks/slurm-cluster/slurm.yml", own)
+        ansible_lint.ask_once(Runtime, own)
+        here = str(ROOT / "playbooks/slurm-cluster/../slurm-cluster/slurm.yml")
+        self.assertTrue(Runtime().has_playbook(here))
+        self.assertTrue(Runtime().has_playbook("slurm.yml", basedir=ROOT / "playbooks/slurm-cluster"))
+        self.assertFalse(Runtime().has_playbook("submodules/kubespray/cluster.yml"))
+        self.assertEqual(asked, ["submodules/kubespray/cluster.yml"])
+
+    def test_ansible_lint_still_asks_through_what_is_replaced(self):
+        from ansible_compat.runtime import Runtime
+        from ansiblelint.utils import HandleChildren
+
+        self.assertIn("runtime.has_playbook(", inspect.getsource(HandleChildren))
+        self.assertIn("basedir", inspect.signature(Runtime.has_playbook).parameters)
+
+    def test_what_it_finds_fails_as_ansible_lints_own_run_does(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "playbooks") as d:
+            Path(d, "child.yml").write_text("---\n- name: Child\n  hosts: all\n  nonsense: 1\n")
+            Path(d, "parent.yml").write_text(
+                "---\n- name: Import it\n  ansible.builtin.import_playbook: child.yml\n"
+            )
+            got = self.lint(ROOT, str(Path(d, "parent.yml").relative_to(ROOT)))
+            self.assertNotEqual(got.returncode, 0)
+            self.assertIn("syntax-check", got.stdout)
 
 
 if __name__ == "__main__":
