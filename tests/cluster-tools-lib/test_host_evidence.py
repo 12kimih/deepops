@@ -3,6 +3,8 @@ nvidia-smi and systemctl answering as the real ones print: the facts an alert st
 that no exporter gave (a GPU busy with no job named no process, a
 host out of memory no person, a failed unit no result)."""
 
+import contextlib
+import io
 import os
 import stat
 import subprocess
@@ -10,6 +12,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -205,6 +208,23 @@ class Gpu(unittest.TestCase):
         self.assertEqual(sorted(signalled), [100, 103], "an administrator's too")
         self.assertEqual(sorted(e["user"] for e in ended), sorted([he.name_of(2001), he.name_of(2002)]))
         self.assertEqual([r["pid"] for r in left], [101, 104])
+
+    def test_the_commands_of_a_run_share_one_budget(self):
+        """What hangs costs its own part: the unit's bound ended the run before it wrote."""
+        he.PARTS.clear()
+        self.addCleanup(he.PARTS.clear)
+        self.addCleanup(he.SPENT.__setitem__, 0, 0.0)
+        he.SPENT[0] = 0.0
+        with mock.patch.object(he, "TIMEOUT", 0.4), mock.patch.object(he, "BUDGET", 0.5):
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertIsNone(he.answer(["sleep", "5"], "one"))
+                self.assertIsNone(he.answer(["sleep", "5"], "two"))
+                began = time.monotonic()
+                self.assertIsNone(he.answer(["true"], "three"), "not started")
+        self.assertLess(time.monotonic() - began, 0.1)
+        self.assertLess(he.SPENT[0], 2)
+        self.assertEqual(he.PARTS, {"one": False, "two": False, "three": False})
+        self.assertIn("three", said.getvalue())
 
     def test_a_part_that_keeps_failing_keeps_the_time_it_last_answered(self):
         """nvidia-smi refused one query every minute on every node: a line in the journal,

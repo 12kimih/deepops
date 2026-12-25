@@ -243,7 +243,13 @@ HELD = ("anon", "shmem")
 KERNEL_PARTS = ("kernel_stack", "pagetables", "percpu", "vmalloc", "slab_unreclaimable")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
 ENDED = {"1": "status", "2": "signal", "3": "signal"}
+# How long one command may take, and all of a run's together: past it the commands left are
+# not started and their parts said unanswered. The textfile is written at the run's end,
+# so what hangs costs its own part, never the unit's bound (host-evidence.service
+# TimeoutStartSec) and with it every rule this run enforces.
 TIMEOUT = 15
+BUDGET = 25
+SPENT = [0.0]
 # How long a unit must have run for its stop to be one: a job of the boot runs seconds.
 STOPPED_AFTER = 600
 STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,ExecStop,ExecStopPost,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic,NRestarts"
@@ -335,11 +341,15 @@ PARTS = {}
 def answer(argv, what):
     """ARGV's output, or None (said on stderr) when it fails or hangs; noted in PARTS as
     the part WHAT."""
+    began, left = time.monotonic(), BUDGET - SPENT[0]
     try:
-        out = proc.run(argv, timeout=TIMEOUT, capture_output=True, text=True).stdout
+        if left <= 0:
+            raise proc.TimeoutExpired(argv, BUDGET)
+        out = proc.run(argv, timeout=min(TIMEOUT, left), capture_output=True, text=True).stdout
     except (OSError, proc.CalledProcessError, proc.TimeoutExpired) as e:
         print(f"host-evidence: {what}: {e}", file=sys.stderr)
         out = None
+    SPENT[0] += time.monotonic() - began
     PARTS[what] = PARTS.get(what, True) and out is not None
     return out
 
@@ -1093,6 +1103,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     """{series: value} of this host."""
     values = {}
     PARTS.clear()
+    SPENT[0] = 0.0
     names = threads(cfg["proc_root"])
     waits, held_by = journal_waits(cfg["proc_root"], names, looks, sleep)
     for (user, command), share in held_by.items():

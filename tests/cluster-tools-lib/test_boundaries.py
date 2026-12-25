@@ -9,11 +9,14 @@ without a timeout; cluster_tools.slurm.run is the one way to call Slurm.
 import ast
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
 import unittest
+import warnings
 from pathlib import Path
+from unittest import mock
 
 ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
@@ -45,6 +48,18 @@ class BoundaryTests(unittest.TestCase):
             )
         ]
         self.assertEqual(offenders, [], "start processes with cluster_tools.proc.run, which is bounded")
+
+    def test_a_process_no_signal_ends_never_holds_the_caller(self):
+        """One stuck in the kernel (nvidia-smi on a dead card): run() waited for it for ever."""
+        ends, child = os.killpg, []
+        with mock.patch.object(proc.os, "killpg", lambda pid, sig: child.append(pid)):
+            with mock.patch.object(proc, "REAP_TIMEOUT", 0.2):
+                began = time.monotonic()
+                with warnings.catch_warnings(), self.assertRaises(proc.TimeoutExpired):
+                    warnings.simplefilter("ignore", ResourceWarning)
+                    proc.run(["sleep", "20"], timeout=0.2, capture_output=True)
+        self.addCleanup(ends, child[0], signal.SIGKILL)
+        self.assertLess(time.monotonic() - began, 5)
 
     def test_a_timeout_kills_what_the_process_started(self):
         # subprocess.run kills only its own child: a pipeline's members (a dump and its

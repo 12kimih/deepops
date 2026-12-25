@@ -70,19 +70,23 @@ def run(argv, *, timeout, check=True, input=None, capture_output=False, **kwargs
     if capture_output:
         kwargs.setdefault("stdout", subprocess.PIPE)
         kwargs.setdefault("stderr", subprocess.PIPE)
-    with subprocess.Popen(argv, start_new_session=True, **kwargs) as child:
+    # Not Popen's own context manager: its end waits for the process with no bound, so one
+    # stuck in the kernel (nvidia-smi on a dead card), which no signal ends, held the caller.
+    child = subprocess.Popen(argv, start_new_session=True, **kwargs)
+    try:
+        out, err = child.communicate(input, timeout=timeout)
+    except BaseException:  # the timeout, or an interrupt: nothing it started survives
         try:
-            out, err = child.communicate(input, timeout=timeout)
-        except BaseException:  # the timeout, or an interrupt: nothing it started survives
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:  # bounded too: a process that left the session may still hold the pipes
-                child.communicate(timeout=REAP_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                pass
-            raise
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:  # bounded too: a process that left the session may still hold the pipes
+            child.communicate(timeout=REAP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            for pipe in (child.stdin, child.stdout, child.stderr):
+                if pipe is not None:
+                    pipe.close()
+        raise
     if check and child.returncode:
         raise CalledProcessError(child.returncode, argv, out, err)
     return subprocess.CompletedProcess(argv, child.returncode, out, err)
