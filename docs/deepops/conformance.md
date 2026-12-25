@@ -315,17 +315,20 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
 | openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |
+| openhpc_software | OpenHPC 4.x development components (Rocky Linux 10) | `4.2.1` | 5 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 4 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |
 | os_updates | unattended-upgrades | `ubuntu-24.04, ubuntu-26.04` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05 other)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05 other)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
 | os_updates | needrestart | `ubuntu-24.04, ubuntu-26.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | os_updates | Rocky Linux repositories (dnf) | `rocky-9, rocky-10` | 2 requirements |  |
 | os_updates | dnf-automatic | `rocky-9, rocky-10` | 6 requirements |  |
+| package_mirror | dnf reposync and createrepo_c (Rocky Linux packages) | `rocky-9, rocky-10` | 6 requirements |  |
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | package_repos | apt sources, keys and pins (package_repos) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | people | shadow-utils (Rocky Linux package) | `rocky-9, rocky-10` | 5 requirements |  |
-| podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05 other)<br>`short-names` (containers M1, 2026-12-31 user)<br>`apparmor-runtime` (containers M3 unverified claim, 2026-12-31 user) |
-| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 9 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
+| podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements |  |
+| podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 7 requirements |  |
+| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
 | prometheus | Prometheus | `v3.17.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05 other)<br>`run-size` (containers P3 unverified claim, 2027-01-05 other)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05 other) |

@@ -13,13 +13,14 @@
 podman_state: present
 
 # The distribution packages, by platform (roles/platforms), each part named: podman 4.9
-# on Ubuntu 24.04, 5.6 on Rocky Linux 9.7, 6.1 on Rocky Linux 10. Debian installs
-# without recommends, which once left the choice of network backend to apt (it took CNI,
-# which podman 4 deprecates: "Netavark is now advised and is the default", podman 4.4.0
-# release notes) and left out catatonit (`podman run --init`).
+# on Ubuntu 24.04, 5.7 on Ubuntu 26.04, 5.6 on Rocky Linux 9.7, 6.1 on Rocky Linux 10.
+# Debian installs without recommends, which once left the choice of network backend to
+# apt (it took CNI, which podman 4 deprecates: "Netavark is now advised and is the
+# default", podman 4.4.0 release notes) and left out catatonit (`podman run --init`).
 #   crun          the OCI runtime (podman_runtime)
 #   uidmap        newuidmap and newgidmap (shadow-utils on the RHEL family)
-#   slirp4netns   the rootless network of podman 4 (default_rootless_network_cmd)
+#   slirp4netns   the rootless network of podman 4 (default_rootless_network_cmd), and on
+#                 Ubuntu 26.04 too (podman_rootless_network_cmd)
 #   passt         pasta, the rootless network since podman 5 ("pasta is the default
 #                 since Podman 5.0", the rootless tutorial)
 #   netavark, aardvark-dns   the network backend and its DNS, for networks a user makes
@@ -29,6 +30,7 @@ podman_state: present
 #                 namespaces under Ubuntu's restriction (podman does not depend on it)
 podman_packages:
   ubuntu-24.04: [podman, crun, uidmap, slirp4netns, netavark, aardvark-dns, catatonit, apparmor]
+  ubuntu-26.04: [podman, crun, uidmap, slirp4netns, netavark, aardvark-dns, catatonit, apparmor]
   rocky-9: [podman, crun, shadow-utils, passt, netavark, aardvark-dns]
   rocky-10: [podman, crun, shadow-utils, passt, netavark, aardvark-dns, catatonit]
 
@@ -40,6 +42,17 @@ podman_packages:
 # would get no capabilities under the restriction. crun is the distribution's, has the
 # profile, and is podman's own first choice.
 podman_runtime: crun
+
+# The rootless network tool, by platform, where it is not podman's own default
+# (containers.conf default_rootless_network_cmd: slirp4netns in podman 4, pasta since 5.0;
+# the rootless tutorial lets either be chosen, podman 6 has pasta alone). Ubuntu 26.04's
+# passt package confines pasta to namespaces under /run/user/<UID>
+# (/etc/apparmor.d/abstractions/pasta), and a job's podman keeps them under its
+# XDG_RUNTIME_DIR, slurm_user_runtime_root/<UID> (roles/slurm): pasta could open none, and
+# no container or build would have a network. slirp4netns has the apparmor package's
+# profile that only grants user namespaces, as on 24.04.
+podman_rootless_network_cmd:
+  ubuntu-26.04: slirp4netns
 
 # Short image names (FROM pytorch/pytorch) are looked up on these registries, in order
 # (registries.conf unqualified-search-registries, a drop-in of this role's). Ubuntu's

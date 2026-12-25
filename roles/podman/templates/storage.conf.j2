@@ -1,8 +1,10 @@
 # {{ ansible_managed }}
 # Rootless image storage on local disk, one directory per user (roles/podman).
-# The rootful values are podman's defaults.
 [storage]
 driver = "overlay"
+{% if _podman_storage_conf_rootful %}
+# The rootful values are podman's defaults.
 runroot = "{{ _podman_runroot }}"
 graphroot = "{{ _podman_graphroot }}"
+{% endif %}
 rootless_storage_path = "{{ podman_storage_root }}/$UID"

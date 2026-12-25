@@ -2,6 +2,8 @@
 # This host's packages (podman_packages, by platform; none where the role is not ported,
 # which roles/platforms refuses).
 _podman_packages: "{{ podman_packages[ansible_facts | platform(deepops_platforms)] | default([]) }}"
+# Its rootless network tool where not podman's default (podman_rootless_network_cmd).
+_podman_rootless_network_cmd: "{{ podman_rootless_network_cmd[ansible_facts | platform(deepops_platforms)] | default('') }}"
 # The users' subordinate ranges, computed from the roster alone, and that of the account
 # which proves their commands (roles/user_path_check): what it runs, a person can.
 podman_subids: >-
@@ -10,12 +12,19 @@ podman_subids: >-
 # Root's podman storage (storage.conf runroot, graphroot): podman's defaults, kept.
 _podman_runroot: /run/containers/storage
 _podman_graphroot: /var/lib/containers/storage
+# Whether storage.conf names them. Podman before 6 refuses a file without them ("runroot
+# must be set") and ignores both for a rootless user. Podman 6 (Rocky Linux 10) has them
+# by default and takes them from the file for every user, graphroot over
+# rootless_storage_path, so root's paths there sent every user to root's store
+# (containers/container-libs storage/types/options.go, LoadStoreOptions).
+_podman_storage_conf_rootful: "{{ ansible_facts | platform(deepops_platforms) != 'rocky-10' }}"
 # Root's podman database under the graph root: sqlite (podman 4.8 and newer) or BoltDB.
 _podman_root_databases: [db.sql, libpod/bolt_state.db]
 # The apparmor package's profiles that grant rootless podman user namespaces: podman
 # makes the rootless one, the runtime (podman_runtime) one a container asks for, and
-# slirp4netns joins podman's. Each attaches to the distribution's path (/usr/bin/<name>).
-podman_apparmor_profiles: [podman, "{{ podman_runtime }}", slirp4netns]
+# slirp4netns, where it is the network (podman_packages), joins podman's. Each attaches to
+# the distribution's path (/usr/bin/<name>).
+podman_apparmor_profiles: "{{ ['podman', podman_runtime] + (['slirp4netns'] if 'slirp4netns' in _podman_packages else []) }}"
 # The short-name drop-in (registries.conf.d is read in name order; Ubuntu's own file
 # there, shortnames.conf, sets only aliases).
 _podman_registries_dropin: /etc/containers/registries.conf.d/50-deepops-short-names.conf
