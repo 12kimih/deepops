@@ -13,7 +13,7 @@ and switched to on each host (roles/cluster_tools_lib, tasks/release.yml).
     release.py switch LIVE RELEASE_DIR KEEP  LIVE -> RELEASE_DIR/cluster_tools, atomically
     release.py consumers UNIT_DIR...         the services that import the package
     release.py stale LIVE < SHOW             of those, the active ones on an older package
-    release.py restart UNIT SECONDS          restart UNIT; exit 1 unless it stays up that long
+    release.py restart SECONDS UNIT...       restart each UNIT; exit 1 unless all stay up that long
 
 Copying the package's modules one by one cost every run minutes on nine hosts even
 when nothing changed (ARA 285: 3m28s for the config check's copy, 2m14s for the
@@ -224,24 +224,32 @@ def state_of(proc, unit):
     return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
 
 
-def restart(unit, seconds):
-    """Restart UNIT and watch it for SECONDS: up all along, as the same process. A service
-    that fails after it started is restarted by systemd and looks active again and again."""
+def restart(units, seconds):
+    """Restart UNITS and watch them together for SECONDS from the last one's start: each up
+    all along, as the same process. A service that fails after it started is restarted by
+    systemd and looks active again and again. One watched after another took a play a
+    minute for three services (2026-12-26)."""
     proc = proc_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), PACKAGE))
-    proc.outcome(["systemctl", "reset-failed", "--", unit], timeout=60)
-    if proc.outcome(["systemctl", "restart", "--", unit], timeout=300)[0] != 0:
-        print(f"{unit} did not start", file=sys.stderr)
-        return 1
-    first = state_of(proc, unit)
+    failed, first = [], {}
+    for unit in units:
+        proc.outcome(["systemctl", "reset-failed", "--", unit], timeout=60)
+        if proc.outcome(["systemctl", "restart", "--", unit], timeout=300)[0] != 0:
+            failed.append(f"{unit} did not start")
+        else:
+            first[unit] = state_of(proc, unit).get("MainPID")
     end = time.monotonic() + seconds
-    while True:
-        now = state_of(proc, unit)
-        if now.get("ActiveState") != "active" or now.get("MainPID") != first.get("MainPID"):
-            print(f"{unit} did not stay up ({now.get('ActiveState', 'unknown')})", file=sys.stderr)
-            return 1
+    while first:
+        for unit, pid in list(first.items()):
+            now = state_of(proc, unit)
+            if now.get("ActiveState") != "active" or now.get("MainPID") != pid:
+                failed.append(f"{unit} did not stay up ({now.get('ActiveState', 'unknown')})")
+                del first[unit]
         if time.monotonic() >= end:
-            return 0
+            break
         time.sleep(1)
+    for line in failed:
+        print(line, file=sys.stderr)
+    return 1 if failed else 0
 
 
 def consumers(unit_dirs):
@@ -301,8 +309,8 @@ def main(argv):
         problems = preflight(argv[1], argv[2:])
         print("\n".join(problems), end="\n" if problems else "")
         return 1 if problems else 0
-    if len(argv) == 3 and argv[0] == "restart":
-        return restart(argv[1], int(argv[2]))
+    if len(argv) >= 3 and argv[0] == "restart":
+        return restart(argv[2:], int(argv[1]))
     if len(argv) >= 2 and argv[0] == "consumers":
         print("\n".join(consumers(argv[1:])))
         return 0

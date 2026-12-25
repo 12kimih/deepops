@@ -138,9 +138,8 @@
   block:
     - name: Restart each service still running an older cluster_tools package
       change_command:
-        argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", restart,
-               "{{ item }}", "{{ _cluster_tools_lib_up_seconds }}"]
-      loop: "{{ _stale }}"
+        argv: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'restart', _cluster_tools_lib_up_seconds] + _stale }}"
+      when: _stale | length > 0
   rescue:
     - name: Put the release before this one back
       change_command:
@@ -150,9 +149,7 @@
 
     - name: Restart the services on it
       change_command:
-        argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", restart,
-               "{{ item }}", "{{ _cluster_tools_lib_up_seconds }}"]
-      loop: "{{ _stale }}"
+        argv: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'restart', _cluster_tools_lib_up_seconds] + _stale }}"
       register: cluster_tools_lib_back
       failed_when: false  # said below
       when: cluster_tools_lib_switched is changed and _before | length > 0
@@ -160,12 +157,10 @@
     - name: Say which service did not stay up
       ansible.builtin.fail:
         msg: >-
-          {{ inventory_hostname }}: {{ ansible_failed_result.results | default([ansible_failed_result])
-             | selectattr('stderr', 'defined') | map(attribute='stderr') | map('trim') | select | join('; ') }}
+          {{ inventory_hostname }}: {{ ansible_failed_result.stderr_lines | default([]) | join('; ') }}
           on this checkout's cluster_tools package (journalctl -u {{ _stale | join(' -u ') }}).
           {{ 'The package before it is live again and '
-             ~ ('its services run.' if cluster_tools_lib_back.results | default([]) | selectattr('rc', 'defined')
-                                       | rejectattr('rc', 'equalto', 0) | list | length == 0
+             ~ ('its services run.' if cluster_tools_lib_back.rc | default(0) == 0
                 else 'a service did not stay up on it either.')
              if cluster_tools_lib_switched is changed and _before | length > 0
              else 'There is no package before it to put back.' }}

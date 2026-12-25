@@ -254,7 +254,6 @@ class Closure:
                 self._role_files.setdefault(parts[1], []).append(p)
         self.shared = shared_roles(tree)
         self._reached, self._pulls, self._whole = {}, {}, {}
-        self.filters = self._filter_names()
         self.actions = {
             PurePosixPath(p).stem for p in self.files if p.startswith(ACTIONS + "/") and p.endswith(".py")
         }
@@ -325,7 +324,8 @@ class Closure:
             return found
         return set(IDENTIFIER.findall(COMMENT.sub("", self.text(rel))))
 
-    def _filter_names(self):
+    @functools.cached_property
+    def filters(self):
         """{filter name: its plugin file}, from each file's filters() mapping."""
         out = {}
         for rel in self.files:

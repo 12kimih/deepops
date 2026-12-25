@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
 import tool_modules  # noqa: E402
 import unrecorded  # noqa: E402
 import yaml_load  # noqa: E402
@@ -81,6 +82,24 @@ class Used(unittest.TestCase):
         self.assertEqual(without, self.LOOKED_AT_BY_THE_RUN)
         steps = yaml_load.load((ROOT / "roles/maintenance/tasks/run.yml").read_text())
         self.assertEqual(steps[0]["ansible.builtin.include_role"]["name"], "cluster_tools_lib")
+
+
+class Compared(unittest.TestCase):
+    """plugins/filter/live_package.py: what the host said against what the play needs."""
+
+    LIVE = ["a1  cli.py", "b1  slurm.py", "c1  ../cluster_bot/app.py"]
+
+    def test_what_differs_or_is_missing_is_named_and_the_whole_is_seen(self):
+        compared = in_tree.load("plugins/filter/live_package.py").live_package
+        needs = {"cli.py": "a1", "slurm.py": "b1"}
+        whole = {**needs, "../cluster_bot/app.py": "c1"}
+        self.assertEqual(compared(self.LIVE, needs, whole),
+                         {"other": [], "whole": True, "same": sorted(whole)})  # fmt: skip
+        self.assertEqual(compared(self.LIVE, needs, {**whole, "new.py": "d1"}),
+                         {"other": [], "whole": False, "same": sorted(needs)})  # fmt: skip
+        got = compared(self.LIVE, {**needs, "slurm.py": "b2", "new.py": "d1"})
+        self.assertEqual((got["other"], got["whole"]), (["new.py", "slurm.py"], False))
+        self.assertEqual(compared([], needs, whole)["other"], sorted(needs))
 
 
 class Package(unittest.TestCase):

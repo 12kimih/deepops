@@ -7,6 +7,7 @@ the Slack bot, whose own older program called the new package as the old one was
 the old package here are the real ones, from the commit before that call changed.
 """
 
+import contextlib
 import io
 import json
 import os
@@ -16,8 +17,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
@@ -217,6 +220,48 @@ class Importers(unittest.TestCase):
         restarts = (self.dir / "restarts").read_text()
         self.assertTrue(self.move(deepops_site_run="slurm-cluster"), self.said)
         self.assertEqual((self.dir / "restarts").read_text(), restarts)
+
+
+class Restart(unittest.TestCase):
+    """release.restart over a systemctl of this test's: each unit's states in turn."""
+
+    def go(self, units, seconds=20):
+        now, looks = [0.0], []
+
+        def outcome(argv, timeout):
+            return (1 if argv[1] == "restart" and units[argv[-1]] is None else 0), "", ""
+
+        def state_of(proc, unit):
+            looks.append(unit)
+            states = units[unit]
+            state, pid = states[min(int(now[0]), len(states) - 1)]
+            return {"ActiveState": state, "MainPID": pid}
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        clock = types.SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
+        said = io.StringIO()
+        with mock.patch.multiple(release, proc_of=lambda path: types.SimpleNamespace(outcome=outcome),
+                                 state_of=state_of, time=clock), contextlib.redirect_stderr(said):  # fmt: skip
+            code = release.restart(list(units), seconds)
+        return code, said.getvalue().splitlines(), now[0]
+
+    def test_all_are_watched_in_the_time_of_one(self):
+        up = [("active", "7")]
+        self.assertEqual(self.go({"a": up, "b": up, "c": up}), (0, [], 20.0))
+
+    def test_each_that_does_not_start_stay_or_keep_its_process_is_named(self):
+        code, said, _ = self.go({
+            "a": [("active", "1")],
+            "b": None,
+            "c": [("active", "3"), ("active", "3"), ("failed", "0")],
+            "d": [("active", "4")] * 5 + [("active", "5")],
+        })  # fmt: skip
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            said, ["b did not start", "c did not stay up (failed)", "d did not stay up (active)"]
+        )
 
 
 class Preflight(unittest.TestCase):

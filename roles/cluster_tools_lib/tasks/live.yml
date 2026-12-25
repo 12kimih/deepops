@@ -5,16 +5,19 @@
 # from any other, it changed sq, qos, every timer and the SSH login gate under a name that
 # said one service. There a missing package is published, and a live one is kept where
 # what the play's roles use of it is the same, and refused where it is not.
-- name: Look for the live package
-  ansible.builtin.stat:
-    path: "{{ cluster_tools_lib_dir }}/cluster_tools/__init__.py"
-    get_checksum: false
-  register: cluster_tools_lib_package
+# Each file's digest, in one look: none where there is no package.
+- name: Read the live package's modules
+  ansible.builtin.command:
+    argv: [sh, -c, 'test ! -e "$1/__init__.py" || { cd -P "$1" && { sha256sum -- *.py ../cluster_bot/*.py || :; }; }',
+           sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
+  register: cluster_tools_lib_live_modules
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
 
 - name: Note whether this run applies cluster_tools_lib here
   ansible.builtin.set_fact:
     component_record_left: >-
-      {{ component_record_left | default([]) | difference(['cluster_tools_lib']) + (['cluster_tools_lib'] if not (cluster_tools_lib_move | bool or deepops_site_run is defined or not cluster_tools_lib_package.stat.exists) else []) }}
+      {{ component_record_left | default([]) | difference(['cluster_tools_lib']) + (['cluster_tools_lib'] if not (cluster_tools_lib_move | bool or deepops_site_run is defined or cluster_tools_lib_live_modules.stdout_lines | length == 0) else []) }}
 
 # Once a run on each host: the checkout does not change within it, and every later role
 # that depends on this one would publish the same release again (54 times, about 1,100
