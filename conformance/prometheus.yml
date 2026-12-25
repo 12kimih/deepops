@@ -96,23 +96,24 @@ upstreams:
     own_settings:
       prometheus_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
 
-  # The host's side of the same containers on the RHEL family, Prometheus's and
+  # The host's side of the same containers, Prometheus's and
   # Alertmanager's, which run alike (a read-only configuration bind, a named volume, host
-  # networking): what makes the volume, what SELinux does to the container and what
-  # firewalld does to its port. Read on 2026-12-11 for Rocky Linux 9.9 and 10.3 (the
+  # networking): what makes the volume, what SELinux (the RHEL family) or
+  # AppArmor (Ubuntu, read 2026-12-26) does to the container and what firewalld does to
+  # its port. Read on 2026-12-11 for Rocky Linux 9.9 and 10.3 (the
   # volume and Alertmanager 2026-12-12); images, flags and Docker are each role's own
   # record, the same on each platform.
-  - name: Prometheus's and Alertmanager's containers on the host (their volume, SELinux, host firewall)
+  - name: Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: Ubuntu's host side is each role's first record's audit (Docker's default AppArmor profile).
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [prometheus, alertmanager]
     release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
     documents:
       - {url: https://docs.docker.com/engine/storage/volumes/, title: "Volumes (Start a container with a volume: one that does not exist yet is created)", read: 2026-12-12}
       - {url: https://docs.docker.com/engine/storage/bind-mounts/, title: "Bind mounts (Configure the SELinux label: z, Z; --mount cannot relabel)", read: 2026-12-11}
+      - {url: https://docs.docker.com/engine/security/apparmor/, title: "AppArmor security profiles for Docker (docker-default, --security-opt apparmor=)", read: 2026-12-26}
+      - {url: https://docs.docker.com/engine/install/ubuntu/, title: "Install Docker Engine on Ubuntu (OS requirements: Resolute 26.04, Noble 24.04)", read: 2026-12-26}
       - {url: https://docs.docker.com/reference/cli/dockerd/, title: "dockerd (--selinux-enabled; the daemon.json example, selinux-enabled false)", read: 2026-12-11}
       - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: "Packet filtering and firewalls (no rules for host networking)", read: 2026-12-11}
       - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone)", read: 2026-12-11}
@@ -127,6 +128,11 @@ upstreams:
         text: '"Bind-mounting a system directory such as /home or /usr with the Z option renders your host machine inoperable", and "It is not possible to modify the SELinux label using the --mount flag": the configuration directory is bound read-only with --mount and the TSDB is a named volume; SELinux stays enforcing and nothing is relabelled.'
         source: https://docs.docker.com/engine/storage/bind-mounts/
         code: [roles/prometheus/tasks/present.yml#Run Prometheus, roles/alertmanager/tasks/present.yml#Run Alertmanager, roles/container_service/templates/container.service.j2]
+        verdict: conforms
+      - id: apparmor-default
+        text: '"When you run a container, it uses the docker-default policy unless you override it with the security-opt option", a profile "moderately protective while providing wide application compatibility" that Docker generates and loads itself: on Ubuntu 24.04 and 26.04, both on Docker''s list of supported releases, each of the two runs under it, with no option of its own.'
+        source: https://docs.docker.com/engine/security/apparmor/
+        code: [roles/prometheus/tasks/present.yml#Run Prometheus, roles/alertmanager/tasks/present.yml#Run Alertmanager]
         verdict: conforms
       - id: firewall-scope
         text: 'firewalld "is the recommended and included firewall with Rocky Linux", and its public zone "accepts only selected incoming connections"; Docker adds no rule for host networking, so prometheus_port (firewalld''s prometheus service, 9090/tcp, observed) is closed to other hosts until opened. The role opens no port; the monitoring docs open the service to the cluster''s networks alone (a rich rule''s source address, Example 3). Prometheus''s scrapes are its own outgoing connections. Alertmanager listens on 127.0.0.1 (alertmanager_listen_address), where its callers are, and is not reachable from other hosts whatever the firewall.'
@@ -147,5 +153,5 @@ upstreams:
       - id: nobody-group
         kind: other
         text: The secrets Prometheus and Alertmanager read (Prometheus's sign-in passwords, Alertmanager's configuration with its Slack credential and its API password) are group 65534, the containers' user nobody's; Rocky Linux names gid 65534 nobody (Ubuntu nogroup), the same number on each.
-        source: "observed: getent group on Rocky Linux 9.9 and 10.3 (nobody:x:65534:)"
+        source: "observed: getent group on Rocky Linux 9.9 and 10.3 (nobody:x:65534:), Ubuntu 26.04 (nogroup:x:65534:, 2026-12-26)"
         code: [roles/prometheus/tasks/present.yml#Install the passwords Prometheus signs in with, roles/alertmanager/tasks/present.yml#Install config file, roles/alertmanager/tasks/present.yml#Require basic authentication on the API]

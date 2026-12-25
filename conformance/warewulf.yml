@@ -326,16 +326,15 @@ upstreams:
 
   # The services the Warewulf package requires from the distribution (DHCP, TFTP, NFS,
   # iPXE), installed with it by dnf, and dnsmasq's own settings file the role edits.
-  # Read for rocky-9 and rocky-10, where the role stays pending until its tests have run
-  # there: version names them once they are taken off the pending lists.
   - name: The distribution's DHCP, TFTP and iPXE packages under Warewulf
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: >-
       Warewulf publishes no Ubuntu package and documents no Ubuntu install (its Debian
-      quickstart builds from source on Debian 12): the role refuses present on Ubuntu
+      quickstart builds from source on Debian 12; the same at v4.7.3, whose release has EL
+      and SUSE RPMs alone, read 2026-12-26): the role refuses present on Ubuntu
       before it changes the host, and its absent finds nothing there.
     roles: [warewulf]
     release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/

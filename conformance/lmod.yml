@@ -3,7 +3,8 @@
 # of 2026-12-06 (user environment group, section 1; E3 from section 2). The docs were read
 # from the pinned tag's release archive, which is the source of lmod.readthedocs.io; read
 # again for 9.5.1 on 2026-12-10 (the install docs, init files and configure.ac are unchanged
-# from 9.4.5).
+# from 9.4.5), and on 2026-12-26 for Ubuntu 26.04 (Installing Lmod) and OpenHPC 4.2 on
+# Rocky Linux 10 (its lmod-ohpc).
 upstreams:
   - name: "Lmod"
     pin: "roles/lmod/defaults/main.yml#lmod_version"
@@ -12,7 +13,7 @@ upstreams:
     roles: [lmod]
     release_notes: https://github.com/TACC/Lmod/releases
     documents:
-      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.5.1 docs/source/030_installing.rst), read: 2026-12-15}
+      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.5.1 docs/source/030_installing.rst; main's is the same), read: 2026-12-26}
       - {url: https://lmod.readthedocs.io/en/latest/070_standard_modules.html, title: Providing a standard set of modules for all users (9.5.1 docs/source/070_standard_modules.rst), read: 2026-12-12}
       - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (9.5.1 docs/source/130_spider_cache.rst), read: 2026-12-10}
       - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (9.0 to 9.5.1; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-10}
@@ -50,7 +51,7 @@ upstreams:
         code: [roles/lmod/tasks/present.yml#Build and install Lmod, roles/lmod/defaults/main.yml#lmod_install_prefix]
         verdict: conforms
       - id: ubuntu-packages
-        text: 'Ubuntu packages lua5.3, lua-bit32, lua-posix, lua-posix-dev, liblua5.3-0, liblua5.3-dev, tcl, tcl-dev, tcl8.6, tcl8.6-dev, libtcl8.6; configure.ac also checks lfs 1.9 or newer, needs bc, and checks posix.unistd ("Your luaposix is too old, please use luaposix version 33 or newer"). 9.5 "Update Lmod to use new luaposix interface" (posix.unistd, posix.stdlib, posix.sys.stat, posix.sys.time), all in luaposix 33; Ubuntu 24.04''s lua-posix is 36.2.1.'
+        text: 'Ubuntu packages lua5.3, lua-bit32, lua-posix, lua-posix-dev, liblua5.3-0, liblua5.3-dev, tcl, tcl-dev, tcl8.6, tcl8.6-dev, libtcl8.6; configure.ac also checks lfs 1.9 or newer, needs bc, and checks posix.unistd ("Your luaposix is too old, please use luaposix version 33 or newer"). 9.5 "Update Lmod to use new luaposix interface" (posix.unistd, posix.stdlib, posix.sys.stat, posix.sys.time), all in luaposix 33; Ubuntu 24.04''s lua-posix is 36.2.1, 26.04''s 36.3 (lfs 1.9.0, Tcl 8.6.17). Every package has the same name on 26.04, and the role installed, passed its shell check and changed nothing on a second run there (a container of 26.04.1, 2026-12-26).'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
         code: [roles/lmod/vars/debian.yml#lmod_build_deps, roles/lmod/tasks/present.yml#Install Lmod's prerequisites (Debian)]
         verdict: conforms
@@ -147,8 +148,8 @@ upstreams:
         code: [roles/lmod/defaults/main.yml#lmod_version]
       - id: distro-lmod
         kind: other
-        text: Ubuntu 24.04's lmod package is 8.6.19, which the role removes and replaces with the release build.
-        source: "observed: apt-cache policy lmod, Ubuntu 24.04 (candidate 8.6.19-1)"
+        text: Ubuntu's lmod package is 8.6.19 on 24.04 and 8.7.60 on 26.04, both before the 9.4 fix, which the role removes and replaces with the release build.
+        source: "observed: apt-cache policy lmod, Ubuntu 24.04 (candidate 8.6.19-1) and 26.04 (8.7.60-1.1)"
         code: [roles/lmod/tasks/present.yml#Remove the distribution's Lmod]
       - id: ohpc-requires-lmod
         kind: other

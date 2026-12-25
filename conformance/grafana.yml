@@ -107,20 +107,21 @@ upstreams:
     own_settings:
       grafana_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
 
-  # The host's side of the same container on the RHEL family: what SELinux does to it,
-  # what firewalld does to its port, and the host's Python the reconcile runs on. Read on
-  # 2026-12-11 for Rocky Linux 9.9 and 10.3; image, settings and Docker are the first
+  # The host's side of the same container: what SELinux (the RHEL family) or AppArmor
+  # (Ubuntu) does to it, what firewalld does to its port, and the host's Python the
+  # reconcile runs on. Read on 2026-12-11 for Rocky Linux 9.9 and 10.3, on 2026-12-26
+  # for Ubuntu; image, settings and Docker are the first
   # record's, the same on each platform.
-  - name: Grafana's container on the host (SELinux, host firewall, the host's Python)
+  - name: Grafana's container on the host (SELinux, AppArmor, host firewall, the host's Python)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: Ubuntu's host side is the first record's audit (Docker's default AppArmor profile, Ubuntu's python3).
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [grafana]
     release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
     documents:
       - {url: https://docs.docker.com/engine/storage/bind-mounts/, title: "Bind mounts (Configure the SELinux label: z, Z; --mount cannot relabel)", read: 2026-12-11}
+      - {url: https://docs.docker.com/engine/security/apparmor/, title: "AppArmor security profiles for Docker (docker-default, --security-opt apparmor=)", read: 2026-12-26}
+      - {url: https://docs.docker.com/engine/install/ubuntu/, title: "Install Docker Engine on Ubuntu (OS requirements: Resolute 26.04, Noble 24.04)", read: 2026-12-26}
       - {url: https://docs.docker.com/reference/cli/dockerd/, title: "dockerd (--selinux-enabled; the daemon.json example, selinux-enabled false)", read: 2026-12-11}
       - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: "Packet filtering and firewalls (no rules for host networking)", read: 2026-12-11}
       - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone)", read: 2026-12-11}
@@ -130,6 +131,11 @@ upstreams:
         text: '"Bind-mounting a system directory such as /home or /usr with the Z option renders your host machine inoperable", and "It is not possible to modify the SELinux label using the --mount flag": the configuration and the data directory are bound with --mount; SELinux stays enforcing and nothing is relabelled.'
         source: https://docs.docker.com/engine/storage/bind-mounts/
         code: [roles/grafana/tasks/present.yml#Run Grafana, roles/container_service/templates/container.service.j2]
+        verdict: conforms
+      - id: apparmor-default
+        text: '"When you run a container, it uses the docker-default policy unless you override it with the security-opt option", a profile "moderately protective while providing wide application compatibility" that Docker generates and loads itself: on Ubuntu 24.04 and 26.04, both on Docker''s list of supported releases, Grafana runs under it, with no option of its own.'
+        source: https://docs.docker.com/engine/security/apparmor/
+        code: [roles/grafana/tasks/present.yml#Run Grafana]
         verdict: conforms
       - id: firewall-scope
         text: 'firewalld "is the recommended and included firewall with Rocky Linux", and its public zone "accepts only selected incoming connections"; Docker adds no rule for host networking, so grafana_port (firewalld''s grafana service, 3000/tcp, observed) is closed to other hosts until opened. The role opens no port; the monitoring docs open the service to the cluster''s networks alone (a rich rule''s source address, Example 3), where people reach Grafana on its port rather than through the web gateway.'
@@ -149,6 +155,6 @@ upstreams:
         code: [roles/grafana/tasks/present.yml#Run Grafana, roles/prometheus_paths/defaults/main.yml#grafana_port]
       - id: host-python
         kind: other
-        text: The reconcile runs on the host's python3 (3.9 on Rocky Linux 9, 3.12 on 10); its tests pass on 3.9, the oldest.
-        source: "observed: tests/grafana-reconcile under Python 3.9.18 of Rocky Linux 9"
+        text: The reconcile runs on the host's python3 (3.9 on Rocky Linux 9, 3.12 on 10 and on Ubuntu 24.04, 3.14 on 26.04); its tests pass on the oldest and the newest.
+        source: "observed: tests/grafana-reconcile under Python 3.9.18 of Rocky Linux 9, and 3.14.4 of Ubuntu 26.04, 2026-12-26"
         code: ["roles/grafana/tasks/present.yml#Reconcile dashboards, folders and who is signed in"]

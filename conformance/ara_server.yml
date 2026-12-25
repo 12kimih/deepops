@@ -13,17 +13,14 @@ upstreams:
     documents:
       - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-configuration.rst, title: API configuration, read: 2026-12-06}
       - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-security.rst, title: API server authentication and security, read: 2026-12-06}
-      - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst, title: Troubleshooting, read: 2026-12-06}
+      - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst, title: Troubleshooting, read: 2026-12-26}
       - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/getting-started.rst, title: Getting started, read: 2026-12-06}
     requirements:
       - id: migrate-before-start
-        text: '"Attempting to start the server process ... before running these SQL migrations can result in exceptions"; "SQL migrations can be run manually by executing ara-manage migrate". The unit runs no migration before gunicorn, the offline client that would migrate never runs while the server answers, and a uv sync that changes ARA does not restart the unit.'
+        text: '"Attempting to start the server process ... before running these SQL migrations can result in exceptions"; "SQL migrations can be run manually by executing ara-manage migrate". The unit runs it before every start of gunicorn, and a changed ARA is a new build, whose path in the unit restarts the server on it.'
         source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst
         code: [roles/ara_server/templates/deepops-ara.service.j2#ExecStartPre, roles/ara_server/handlers/main.yml#Restart the ARA servers]
-        verdict: open
-        finding: monitoring ARA RISK (no SQL migration before the server starts)
-        class: risk
-        until: 2027-01-05
+        verdict: conforms
       - id: sqlite-scale
         text: '"While SQLite is good and fast enough at a small scale, it has been reported to run into concurrency and locking issues that can make MySQL or PostgreSQL a better option at a larger scale".'
         source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst

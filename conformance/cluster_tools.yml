@@ -4,17 +4,20 @@
 # service-budget.service on a Slurm compute node; the slice every unit of deepops' names,
 # deepops_services_slice). systemd's resource control as the distributions ship it, read
 # on 2026-12-15: systemd 252 installed on Rocky Linux 9.7 (its manual pages), 257 and 255
-# (Ubuntu 24.04) on freedesktop.org. docs/deepops/service-budget.md
+# (Ubuntu 24.04) on freedesktop.org, and on 2026-12-26 259 (Ubuntu 26.04) there with its
+# NEWS. docs/deepops/service-budget.md
 upstreams:
   - name: systemd resource control (slices, set-property)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, rocky-10, ubuntu-24.04]
+    version: [rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04]
     roles: [cluster_tools]
     release_notes: https://github.com/systemd/systemd/blob/main/NEWS
     documents:
       - {url: "man:systemd.resource-control(5)", title: "systemd.resource-control(5), systemd 252-55.el9_7 (Rocky Linux 9.7)", read: 2026-12-15}
       - {url: https://www.freedesktop.org/software/systemd/man/257/systemd.resource-control.html, title: "systemd.resource-control(5), systemd 257 (CPUWeight=, AllowedCPUs=, MemoryMax=, Slice=: the same text as 252)", read: 2026-12-15}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd.resource-control.html, title: "systemd.resource-control(5), systemd 259 (the same text for MemoryMax=, AllowedCPUs=, CPUWeight=, Slice=)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v259/NEWS, title: "systemd's NEWS from 256 to 259 (cgroup v1 removed in 258; cgroup2 mounted with memory_hugetlb_accounting in 259, so huge pages count in MemoryMax=; set-property unchanged)", read: 2026-12-26}
       - {url: "man:systemd.slice(5)", title: "systemd.slice(5), systemd 252-55.el9_7", read: 2026-12-15}
       - {url: "man:systemctl(1)", title: "systemctl(1), systemd 252-55.el9_7 (set-property)", read: 2026-12-15}
       - {url: "man:systemd.exec(5)", title: "systemd.exec(5), systemd 252-55.el9_7 (Nice=)", read: 2026-12-15}

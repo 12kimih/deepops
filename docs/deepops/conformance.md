@@ -218,7 +218,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 |---|---|---|---|---|
 | alertmanager | Alertmanager | `v0.35.0` | 12 requirements | `idle-timeout-fix` (monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix), 2027-01-05 other)<br>`api-auth` (monitoring Alertmanager RISK (unauthenticated API open to users), 2026-12-31 risk)<br>`reload` (monitoring Alertmanager DEVIATION (restart instead of reload), 2027-01-05 other) |
 | apptainer | Apptainer | `rocky-9, rocky-10, ubuntu-24.04` | 3 requirements |  |
-| ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements | `migrate-before-start` (monitoring ARA RISK (no SQL migration before the server starts), 2026-12-31 risk) |
+| ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements |  |
 | bmc | ipmitool | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 13 requirements | `fan-mode` (Supermicro publishes no reference of its raw fan mode command, 2027-01-05 other)<br>`cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05 other)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04` | 4 requirements |  |
@@ -230,7 +230,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_bot | ruamel.yaml | `0.19.1` | 1 requirements |  |
 | cluster_sudoers | sudo | `ubuntu-24.04` | 6 requirements |  |
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 8 requirements |  |
-| cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04` | 4 requirements |  |
+| cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
 | crash_restart | Linux and systemd (restart after a crash) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
@@ -253,7 +253,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9` | 2 requirements |  |
 | docker | Docker Engine | `29.10.0` | 15 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
-| easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), parked other)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), parked other) |
+| easybuild | EasyBuild | `5.4.2` | 11 requirements |  |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, rocky-9` | 12 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
@@ -264,7 +264,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | grafana | Grafana | `13.4.0` | 10 requirements | `provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other) |
-| grafana | Grafana's container on the host (SELinux, host firewall, the host's Python) | `rocky-9, rocky-10` | 2 requirements |  |
+| grafana | Grafana's container on the host (SELinux, AppArmor, host firewall, the host's Python) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 3 requirements |  |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04, ubuntu-26.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05 other)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05 other)<br>`guard-scope` (os-base HB-3, 2027-01-05 other)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05 other)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05 other) |
 | host_baseline | dnf and rpm (package removal) | `rocky-9, rocky-10` | 11 requirements | `no-purge` (rpm scriptlets are not judged before a removal (EL port, 2026-12-10), 2027-01-05 other) |
 | host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `key-syntax` (os-base sysctl key normalisation, 2027-01-05 other)<br>`coredump-postinst` (os-base sysctl core_pattern reset by systemd-coredump upgrade, 2027-01-05 other) |
@@ -302,7 +302,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |
 | nhc | LBNL Node Health Check | `1.5.1` | 5 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
-| node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, rocky-9, rocky-10` | 6 requirements |  |
+| node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements |  |
 | node_recovery | ipmitool | `rocky-9, ubuntu-24.04` | 4 requirements |  |
 | node_user_policy | cronie, at, polkit and systemd user managers (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
@@ -327,13 +327,13 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05 other)<br>`short-names` (containers M1, 2026-12-31 user)<br>`apparmor-runtime` (containers M3 unverified claim, 2026-12-31 user) |
 | podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 9 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
 | prometheus | Prometheus | `v3.17.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |
-| prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, host firewall) | `rocky-9, rocky-10` | 3 requirements |  |
+| prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05 other)<br>`run-size` (containers P3 unverified claim, 2027-01-05 other)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05 other) |
 | raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
 | rdma_core | rdma-core (distribution packages) | `rocky-9, rocky-10, ubuntu-24.04` | 4 requirements |  |
 | root_access | OpenSSH server, root's authorized_keys (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
-| rsyslog_client | rsyslog (client) | `ubuntu-24.04, rocky-9, rocky-10` | 6 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05 other) |
-| rsyslog_server | rsyslog (server) | `ubuntu-24.04, rocky-9, rocky-10` | 12 requirements | `retention` (monitoring rsyslog RISK (client log retention not taking effect), 2026-12-31 risk)<br>`udp-listener` (monitoring rsyslog DEVIATION (unused UDP listener), 2027-01-05 other)<br>`rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
+| rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
+| rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 12 requirements | `rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
 | runai | KAI Scheduler chart | `v0.18.11` | pending |  |
 | runai | Run:ai control plane chart | `3.0.33` | pending |  |
 | runai | HAProxy kubernetes-ingress chart | `1.58.3` | pending |  |
