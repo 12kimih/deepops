@@ -61,6 +61,7 @@ from pathlib import Path
 from . import alert_acknowledged, cards, config, dates, emoji, rich
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
+from .site import host_key
 from .slack import (
     Slack,
     append,
@@ -165,7 +166,7 @@ def _row(group):
     alerts = group["alerts"]
     labels = [a.get("labels") or {} for a in alerts]
     critical = any(x.get("severity") == "critical" for x in labels)
-    hosts = sorted({x.get("host") or x.get("peer") or "" for x in labels} - {""})
+    hosts = sorted({x.get("host") or x.get("peer") or "" for x in labels} - {""}, key=host_key)
     named = ", ".join(escape(h) for h in hosts[:OPEN_HOSTS])
     if len(hosts) > OPEN_HOSTS:
         named += f" and {len(hosts) - OPEN_HOSTS} more"

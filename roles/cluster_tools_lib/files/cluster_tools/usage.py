@@ -2,7 +2,8 @@
 numbers the enforcers use (cluster_tools.rules: each rule measured by its enforcer's own
 code, against the thresholds the cluster_tools role renders for this node).
 
-    usage                  every rule, one line each (this module)
+    usage                  every rule that has something of yours, and what the others
+                           are (--all: every rule, one line each; this module)
     usage gpu [JOB]        what your jobs' GPUs did (cluster_tools.gpu_usage)
     usage storage          your space and files against the limits, folders worth
                            cleaning, scratch files due to go (cluster_tools.disk_usage)
@@ -28,7 +29,7 @@ import sys
 import time
 
 from . import config, rules
-from .cli import Command, Group, me, opt_json, opt_user, run_main, said
+from .cli import Command, Group, me, opt_all, opt_json, opt_user, run_main, said
 from .exits import CannotRun
 from .prometheus import Prometheus
 from .render import Grid
@@ -80,8 +81,7 @@ def states_note():
             f"shown ({acts}); ?: its source did not answer (Slurm,\n"
             "Prometheus",
             ("scratch", ", the scratch space"),
-            "). A rule this cluster does not run is left out\n"
-            "(--json lists it, state off). Each line names the subcommand that shows its detail.",
+            "). A rule this cluster does not run is left out\n(--json lists it, state off).",
         )
     )
 
@@ -97,9 +97,10 @@ COMMAND = Command(
     "where you stand against every rule that warns, limits or cancels",
     [
         opt_user("someone else's figures instead of yours", metavar="NAME"),
+        opt_all("every rule on a line of its own, those with nothing of yours too"),
         opt_json("one object, schema 1 (below)"),
     ],
-    usage="usage [gpu|storage|io|submit|login-node] [OPTIONS]",
+    usage="usage [gpu|storage|io|submit|login-node|actions] [OPTIONS]",
     machine="--json",
     notes=NOTES,
     summary_ko="모든 규칙과 한도별 내 현황",
@@ -128,29 +129,73 @@ def context(user=None, timeout=None):
     return user, uid, cfg, Prometheus(url, **wait) if url else None
 
 
-def table(rows, theme, title):
-    """The rules' rows as a table under TITLE; a rule this cluster does not run is left out,
-    and a table of none says so."""
-    if all(r.state == "off" for r in rows):
-        return theme.note([(f"{title}: no rule of these runs on this cluster", "")], indent=0) + "\n"
-    # Every column but the state and the command is free text: it wraps to fit the width.
-    grid = Grid(
-        theme, ["RULE", "MINE", "LIMIT", "STATE", "WHEN", "CHECK"], align=["l"] * 6, wrap=[0, 1, 2, 4]
+def tally(rows):
+    """How ROWS stand together, the pressing first: what a reader looks for before any row."""
+    said = (
+        ("act", "crit", "{n} acting on you now"),
+        ("warn", "warn", "{n} near a limit"),
+        ("?", "warn", "{n} unknown"),
     )
+    counts = [(text.format(n=sum(r.state == state for r in rows)), style) for state, style, text in said
+              if any(r.state == state for r in rows)]  # fmt: skip
+    return counts or [("all ok", "ok")]
+
+
+def state_cell(state, when):
+    """The last column: the state, and what follows wherever something does (a rule in no
+    risk shows what follows alone: a full quota's next job waits)."""
+    if state in ("ok", "elsewhere"):
+        return (when or state, "text" if when else STYLE[state])
+    return (f"{state}: {when}" if when else state, STYLE[state])
+
+
+def table(rows, theme, title, every=True):
+    """The rules' rows as a table under TITLE, by what the rules are about; a rule this
+    cluster does not run is left out, and a table of none says so. Without EVERY, the rules
+    that have nothing of the person's to show are named in one line under it."""
+    shown = [r for r in rows if r.state != "off"]
+    if not shown:
+        return theme.note([(f"{title}: no rule of these runs on this cluster", "")], indent=0) + "\n"
+    folded = [] if every else [r for r in shown if rules.quiet(r)]
+    # Every column is free text: it wraps to fit the width.
+    grid = Grid(theme, ["RULE", "NOW", "LIMIT", "STATE"], align=["l"] * 4, wrap=[0, 1, 2, 3])
+    groups = rules.grouped([r for r in shown if r not in folded])
+    for group, found in groups:
+        if len(groups) > 1:
+            grid.divider(group, "acc")
+        for r in found:
+            parts = r.parts
+            if not parts:
+                grid.row(
+                    [(r.title, "text"), (r.mine, "text"), (r.limit, "muted"), state_cell(r.state, r.when)]
+                )
+                continue
+            if len(parts) > 1:  # the rule, then every place under it
+                grid.row([(r.title, "text")])
+            for p in parts:
+                name = f"  {p.name}" if len(parts) > 1 else f"{r.title} ({p.name})"
+                grid.row([(name, "text"), (p.mine, "text"), (p.limit, "muted"), state_cell(p.state, p.when)])
+    out = [grid.render(title, tally(shown))]
+    if folded:
+        names = ", ".join(r.title for _, found in rules.grouped(folded) for r in found)
+        out.append(theme.note([("Nothing of yours under the other rules: ", "part"), (names, "muted"),
+                               (" (--all lists them).", "muted")]))  # fmt: skip
+    return "\n".join(out) + "\n"
+
+
+def more(rows, theme):
+    """The lines under every rule's table: the command that shows more of each rule at risk
+    or unknown, then every subcommand (the one place that names them, not a column)."""
+    out = []
+    pressing = {}
     for r in rows:
-        if r.state == "off":  # not run here: left out, as in Slack (rules.lines)
-            continue
-        check = r.check
-        if r.parts:  # a rule measured at places: the rule, then every place under it
-            grid.row([(r.title, "text"), ("", "text"), ("", "muted"), (r.state, STYLE[r.state]), ("", "muted"),
-                      (check, "muted")])  # fmt: skip
-            for p in r.parts:
-                grid.row([(f"  {p.name}", "text"), (p.mine, "text"), (p.limit, "muted"), (p.state, STYLE[p.state]),
-                          (p.when, STYLE[p.state] if p.state != "ok" else "muted"), ("", "muted")])  # fmt: skip
-            continue
-        grid.row([(r.title, "text"), (r.mine, "text"), (r.limit, "muted"), (r.state, STYLE[r.state]),
-                  (r.when, STYLE[r.state] if r.state != "ok" else "muted"), (check, "muted")])  # fmt: skip
-    return grid.render(title, [("the numbers the rules act on", "sub")]) + "\n"
+        if r.state in (*rules.RISKY, "?") and r.check != "usage":
+            pressing.setdefault(r.check, []).append(r.title)
+    for check, titles in pressing.items():
+        out.append(theme.note([(f"{check}: ", "part"), (f"more on {', '.join(titles)}", "sub")]))
+    names = ", ".join(sub for sub, _ in GROUP.commands()[1:])
+    out.append(theme.note([("Details: ", "part"), (f"usage {names}", "sub")]))
+    return "\n".join(out) + "\n"
 
 
 def emit(command, user, rows, args, theme, text, **figures):
@@ -172,7 +217,14 @@ def overview_main(argv=None):
     def body():
         user, uid, cfg, prom = context(args.user)
         rows = rules.overview(user, cfg, uid=uid, prom=prom)
-        return emit("usage", user, rows, args, theme, table(rows, theme, f"usage of {user}"))
+        return emit(
+            "usage",
+            user,
+            rows,
+            args,
+            theme,
+            table(rows, theme, f"Usage of {user}", every=args.all) + more(rows, theme),
+        )
 
     return run_main("usage", body)
 

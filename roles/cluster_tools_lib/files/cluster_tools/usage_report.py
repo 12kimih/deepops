@@ -229,7 +229,7 @@ def parse_jobs(data, now):
                     "qos": job.get("qos", ""),
                     "runtime": max(0, now - (num(job.get("start_time")) or now)),
                     "gpus": gpus,
-                    "gpu_type": ",".join(sorted({t for t in types.values() if t})),
+                    "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=vocab.gpu_order)),
                 }
             )
         elif job_waiting(job):

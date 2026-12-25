@@ -1,6 +1,6 @@
 """usage actions: what the cluster's rules did to you lately: each rule that acted on you
 within the window its record keeps (cluster_tools.actions, kept by the tool that told
-you), how many times, when last, and the command that shows where you stand.
+you), how many times and when last, then where the user docs state each.
 
 With --brief, the lines a login prints (roles/cluster_tools): nothing when no rule acted,
 and nothing either, with exit status 0, when Prometheus does not answer within
@@ -75,20 +75,17 @@ def text(user, window, got, theme, now, brief):
         said = (f"no rule acted on {user} in the last {days} days" if window
                 else "no record of what the rules did is kept on this cluster yet (its usage report keeps it)")  # fmt: skip
         return theme.note([(said, "text")], indent=0) + "\n"
-    grid = Grid(theme, ["RULE", "TIMES", "LAST", "CHECK"], align=["l", "r", "l", "l"], wrap=[0])
+    grid = Grid(theme, ["RULE", "TIMES", "LAST"], align=["l", "r", "l"], wrap=[0])
     for rule, n, last in got:
-        title, check = described(rule)
-        grid.row([(title, "text"), (str(n), "warn"), (dates.moment(last, now), "text"), (check, "muted")])
+        grid.row([(described(rule)[0], "text"), (str(n), "warn"), (dates.moment(last, now), "text")])
     if brief:
-        return (
-            grid.render(f"automatic actions on you, last {days} days", [("why: usage actions", "sub")]) + "\n"
-        )
-    return (
-        grid.render(
-            f"automatic actions on {user}, last {days} days", [("each rule's notice says why", "sub")]
-        )
-        + "\n"
-    )
+        return grid.render(f"Automatic actions on you, last {days} days", [("usage actions", "sub")]) + "\n"
+    out = [grid.render(f"Automatic actions on {user}, last {days} days", [("the latest first", "sub")])]
+    for rule, _, _ in got:  # what each rule is, where the site publishes it
+        link = rules.doc_link(rule) if rule in rules.BY_ID else ""
+        if link:
+            out.append(theme.note([(f"{described(rule)[0]}: ", "part"), (link, "sub")]))
+    return "\n".join(out) + "\n"
 
 
 def document(user, window, got, now):

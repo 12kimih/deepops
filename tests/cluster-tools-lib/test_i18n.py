@@ -109,7 +109,7 @@ class Language(unittest.TestCase):
         self.assertEqual(rules.login_limits(cfg["login"]), "메모리 16G, 프로세스 4,096개, CPU 8개")
         with i18n.language(i18n.EN_LANG):
             self.assertEqual(rules.login_limits(cfg["login"]), "memory 16G, 4,096 processes, 8 CPUs")
-            self.assertEqual(rules.row("gpu-idle", "", "", "off").title, "Jobs leaving GPUs idle")
+            self.assertEqual(rules.row("gpu-idle", "", "", "off").title, "Idle GPU jobs")
 
 
 if __name__ == "__main__":

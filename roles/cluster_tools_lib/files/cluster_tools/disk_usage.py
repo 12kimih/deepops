@@ -338,7 +338,7 @@ def render(data, theme, now=None):
                 (_count(r["file_hard"]) + (start if r["file_hard"] else ""), "muted"),
             ]
         )
-    title = f"disk usage of {who}"
+    title = f"Disk usage of {who}"
     notes = [(t, "warn") for r in data["space"] for t in (exception_text(r, now), increase_text(r)) if t]
     if data["space"]:
         out.append(grid.render(title, [("warn: a notice   limit: writes refused", "sub"), *notes]))
@@ -350,7 +350,7 @@ def render(data, theme, now=None):
             grid.row([(c["path"], "text"), (size(c["bytes"]), "text"),
                       (f"{c['unused_days']}d", "text"), (c["where"], "muted")])  # fmt: skip
         tally = [("unused the longest and largest first", "sub"), *_scanned(data, data["folders"])]
-        out.append(grid.render("folders worth cleaning", tally))
+        out.append(grid.render("Folders worth cleaning", tally))
     if data.get("sizes"):
         grid = Grid(theme, ["FOLDER", "SIZE", "FILES", "WHERE"], align=["l", "r", "r", "l"], wrap=[0, 3])
         for c in data["sizes"]:
@@ -358,13 +358,13 @@ def render(data, theme, now=None):
             grid.row([(name, "text" if c["path"] else "muted"), (size(c["bytes"]), "text"),
                       (_count(c["files"]), "text"), (c["where"], "muted")])  # fmt: skip
         tally = [("the largest first, as of the scan: no du needed", "sub"), *_scanned(data, data["sizes"])]
-        out.append(grid.render("your folders by size", tally))
+        out.append(grid.render("Your folders by size", tally))
     if data.get("shared"):
         grid = Grid(theme, ["FOLDER", "SIZE", "PROJECT", "WHERE"], align=["l", "r", "l", "l"], wrap=[0, 2, 3])
         for p in data["shared"]:
             grid.row([(p["part"], "text"), (size(p["bytes"]), "text"),
                       (p["project"], "text"), (p["where"], "muted")])  # fmt: skip
-        out.append(grid.render("shared data of yours", [("what you asked for, the largest first", "sub")]))
+        out.append(grid.render("Shared data of yours", [("what you asked for, the largest first", "sub")]))
     return "\n".join(out) + "\n"
 
 
@@ -401,7 +401,7 @@ def main(argv=None):
         data = collect(api, user, args.top)
         rows = [rules.disk(user, cfg, api, now), rules.scratch(user, cfg, api, now)]
         text = (
-            table(rows, theme, f"space of {user}")
+            table(rows, theme, f"Storage of {user}")
             + render(data, theme, now)
             + scratch(user, cfg, args.top, now)
         )

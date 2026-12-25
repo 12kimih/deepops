@@ -705,7 +705,8 @@ class Grid:
         needs, any other cell on one."""
         if c in self.wrap and len(pieces) == 1 and width(pieces[0][0]) > room:
             text, style = pieces[0]
-            return [[(line, style)] for line in balanced(text, room)]
+            under = " " * (len(text) - len(text.lstrip()))  # a row under another keeps its indent
+            return [[(under + line, style)] for line in balanced(text.lstrip(), max(1, room - len(under)))]
         return [pieces]
 
     def _lines(self, c, cols):

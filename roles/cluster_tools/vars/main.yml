@@ -266,6 +266,10 @@ _cluster_tools_usage_cfg:
   qos_order: >-
     {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true) | qos_by_priority
        if slurm_accounting_file | length > 0 else [] }}
+  # The accounts, a team's before the next one's, as the site's accounting file lists them.
+  account_order: >-
+    {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).accounts | default({}, true) | list
+       if slurm_accounting_file | length > 0 else [] }}
   # The accounts job_submit.lua charges people's jobs to (slurm_job_submit_policy
   # accounts cpu and gpu; not the kept ones): `qos` and `usage` tell the limits of these;
   # [] where it sets none.

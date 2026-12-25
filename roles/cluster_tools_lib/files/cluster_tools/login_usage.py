@@ -34,7 +34,7 @@ def main(argv=None):
         user, uid, cfg, _ = context(args.user)
         found = [rules.login(user, cfg, uid)]
         return emit(
-            "usage login-node", user, found, args, theme, table(found, theme, f"{user} on this login node")
+            "usage login-node", user, found, args, theme, table(found, theme, f"Login node use of {user}")
         )
 
     return run_main("usage login-node", body)

@@ -66,6 +66,13 @@ def natural(name):
     return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", str(name)) if t]
 
 
+def order_key(name, order=()):
+    """A sort key that lists NAMEs as ORDER does (the site's accounts, its QoS), one it does
+    not name after them, in natural order."""
+    order = list(order or ())
+    return (order.index(name), []) if name in order else (len(order), natural(name))
+
+
 def host_key(name, path=None):
     """A sort key that lists hosts in the site's order (the site facts' hosts: the failover
     order, then the inventory's), so every message and command shows them alike; a host it does not name comes after them,

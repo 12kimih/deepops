@@ -197,7 +197,7 @@ class TableTests(unittest.TestCase):
 
     def test_users_by_default_and_no_legends(self):
         text = out()
-        self.assertIn("USERS", text)
+        self.assertIn("Users", text)
         self.assertNotRegex(text, "closed to new jobs|count nodes|shares nodes")
 
     def test_pending_array_counts_tasks(self):
@@ -388,7 +388,7 @@ class GpuUserTests(unittest.TestCase):
 
     def test_teams_rows_line_up_and_add_up(self):
         text = self.table()
-        block = text[text.index("TEAMS") :]
+        block = text[text.index("Teams") :]
         rows = [line for line in block.splitlines() if re.match(r"  (t\d|total) ", line)]
         self.assertEqual([r.split()[0] for r in rows], ["t1", "t2", "t3", "t4", "t5", "total"])
         # Every quota cell has one shape: its bar starts in the same column on every row.
@@ -466,8 +466,8 @@ class QueueTests(unittest.TestCase):
         text = out("--queue", "mine", "--no-users", "--no-resources", env={"USER": "nobody"})
         self.assertIn("none of yours", text)
         self.assertNotIn("JOBID", text)
-        self.assertNotIn("JOBS", out("--queue", "none", "--no-users", "--no-resources"))
-        self.assertNotIn("JOBS", out("--no-queue", "--no-users", "--no-resources"))
+        self.assertNotIn("Jobs", out("--queue", "none", "--no-users", "--no-resources"))
+        self.assertNotIn("Jobs", out("--no-queue", "--no-users", "--no-resources"))
 
     def test_each_gpu_shows_its_holder_and_the_node_says_which_are_used(self):
         """--view gpus: a row a GPU, held by the job whose gres_detail names its index;
@@ -600,9 +600,9 @@ class FilterTests(unittest.TestCase):
 class OptionTests(unittest.TestCase):
     def test_sq_options_and_the_last_word(self):
         text = out(env={"SQ_OPTIONS": "--no-users --no-queue"})
-        self.assertNotIn("USERS", text)
-        self.assertIn("RESOURCES", text)
-        self.assertIn("USERS", out("--users", env={"SQ_OPTIONS": "--no-users"}))
+        self.assertNotIn("Users", text)
+        self.assertIn("Resources", text)
+        self.assertIn("Users", out("--users", env={"SQ_OPTIONS": "--no-users"}))
 
     def test_json_ignores_sq_options(self):
         ids = [j["id"] for j in model(env={"SQ_OPTIONS": "-u user4"})["jobs"]]
@@ -730,12 +730,12 @@ class SiteDefaultsTests(unittest.TestCase):
         self.assertEqual(
             ids(self, self.text()), ids(self, out("-a", "--ascii", "--no-users", "--no-resources"))
         )
-        self.assertNotIn("USERS", self.text())
+        self.assertNotIn("Users", self.text())
         self.assertEqual(ids(self, self.text("--queue", "mine")), {"90010", "90012"})
         everything = self.text("-a")
-        self.assertIn("USERS", everything)
+        self.assertIn("Users", everything)
         self.assertNotIn("TEAM", everything, "no teams here, -a or not")
-        self.assertNotIn("USERS", self.text("-a", "--no-users"))
+        self.assertNotIn("Users", self.text("-a", "--no-users"))
         said = out("--help", site=self.site)
         self.assertRegex(said, r"--queue WHICH .+, or none \(all here\)")
         self.assertRegex(said, r"--users, --no-users .+ \(off here\)")
@@ -851,7 +851,7 @@ class OtherClusters(unittest.TestCase):
         return path
 
     # A cluster's banner (render.Theme.banner): its name in a band of = across the width.
-    BANNER = r"(?m)^ *=+ CLUSTER (\S+) =+$"
+    BANNER = r"(?m)^ *=+ Cluster (\S+) =+$"
 
     def heads(self, text):
         return re.findall(self.BANNER, text)
@@ -864,7 +864,7 @@ class OtherClusters(unittest.TestCase):
         )
         self.assertNotIn("retired", text, "a name no controller serves is history only")
         self.assertIn("scontrol:", text.split("gone", 1)[1], "why the cluster that failed was not read")
-        self.assertEqual(text.count("JOBS"), 2, "this cluster's jobs and the other's")
+        self.assertEqual(text.count("Jobs"), 2, "this cluster's jobs and the other's")
 
     def test_the_site_orders_them_wherever_it_is_run(self):
         """In the site's order (the failover order), this cluster where that puts it; one

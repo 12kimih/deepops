@@ -601,7 +601,10 @@ class Agreement(unittest.TestCase):
 
         def told(*accounts):
             jobs = [{"user_name": "kim", "account": a, "job_state": ["RUNNING"]} for a in accounts]
-            return [p.name for p in rules.queued("kim", {"jobs": jobs}, assoc, job_accounts=["cpu"]).parts]
+            return [
+                p.name
+                for p in rules.queued("kim", {"jobs": jobs}, assoc, cfg={"job_accounts": ["cpu"]}).parts
+            ]
 
         self.assertEqual(told(), ["cpu"])
         self.assertEqual(told("staff"), ["cpu", "staff"])

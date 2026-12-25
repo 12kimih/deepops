@@ -191,7 +191,7 @@ def render(data, theme, share):
         tally = [(f"last {data['minutes']}m, the rule's level {share:.0%}", "sub")] + (
             [] if data["disks"] else [("none", "muted")]
         )
-        out.append(grid.render("your share of the shared storage's disk time", tally))
+        out.append(grid.render("Your share of the shared storage's disk time", tally))
     if data["nodes"]:
         grid = Grid(
             theme, ["NODE", "EXPORT", "WAY", "NOW", "DISK TIME"], align=["l", "l", "l", "r", "r"], wrap=[1]
@@ -199,7 +199,7 @@ def render(data, theme, share):
         for n in data["nodes"]:
             grid.row([(n["host"], "text"), (n["mount"], "muted"), (n["direction"], "muted"), (f"{size(n['rate'])}/s", "text"),
                       (percent(n["share"]), "text")])  # fmt: skip
-        out.append(grid.render("your nodes on the shared storage", [("everyone's on them, now", "sub")]))
+        out.append(grid.render("Your nodes on the shared storage", [("everyone's on them, now", "sub")]))
     return "\n".join(out) + "\n"
 
 
@@ -228,7 +228,7 @@ def main(argv=None):
         )
         row = rules.io(user, cfg, api)
         judged = io_report.judged(api) or {"share": 1}  # the rule's share, Prometheus'
-        text = table([row], theme, f"shared storage load of {user}") + render(data, theme, judged["share"])
+        text = table([row], theme, f"Shared storage load of {user}") + render(data, theme, judged["share"])
         return emit("usage io", user, [row], args, theme, text, **data)
 
     return run_main("usage io", body)

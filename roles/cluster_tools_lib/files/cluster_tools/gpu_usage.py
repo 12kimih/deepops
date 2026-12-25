@@ -281,7 +281,7 @@ def render(reports, theme):
                 "sub",
             ),
         ]
-        title = f"job {r['job']} on {r['cluster']}"
+        title = f"Job {r['job']} on {r['cluster']}"
         out.append(grid.render(title, tally) if r["rows"] else theme.section(title, theme.cols, tally))
         out.append(theme.note([(cpu_line(r), "sub")]))
         out += [theme.note([(note, "muted")]) for note in r["notes"]]
@@ -337,7 +337,7 @@ def main(argv=None):
         # The rule off (not run here) reads nothing more: no Slurm, no Prometheus.
         detail = slurm.load("jobs_detail") if cfg.get("gpu_idle") and api else None
         row = rules.gpu_idle(user, cfg, detail, api, now)
-        text = table([row], theme, f"idle GPUs of {user}") + (render(reports, theme) if reports else "")
+        text = table([row], theme, f"Idle GPUs of {user}") + (render(reports, theme) if reports else "")
         text += "".join(theme.note([(note, "muted")]) + "\n" for note in skipped)
         return emit("usage gpu", user, [row], args, theme, text, jobs=reports, skipped=missing)
 

@@ -173,7 +173,7 @@ class UsageActionsTests(unittest.TestCase):
             status, text = self.run_brief(FakeProm(7 * DAY, {"gpu-idle": 2}, {"gpu-idle": NOW - 60}))
         self.assertEqual(status, 0)
         self.assertIn("usage actions", text)
-        self.assertIn("Jobs leaving GPUs idle", text)
+        self.assertIn("Idle GPU jobs", text)
 
     def test_the_terminal_says_every_rule_in_english(self):
         """2026-12-23: the login screen and `usage actions` named the rules in Korean."""

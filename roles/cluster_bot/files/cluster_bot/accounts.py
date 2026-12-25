@@ -101,12 +101,11 @@ class JoinFeature(RosterFeature):
 
     def read_teams(self):
         """Read the accounts a new person may pick from GitHub now (cluster_bot.app reads
-        them on a round of their own): those without children, but the excluded."""
+        them on a round of their own): those without children, but the
+        excluded, as the accounting file lists them (the order every list has)."""
         accounts = self._accounts()
         parents = {(a or {}).get("parent") for a in accounts.values()}
-        self._teams = sorted(
-            n for n in accounts if n not in parents and n not in set(self.s.get("exclude", []))
-        )
+        self._teams = [n for n in accounts if n not in parents and n not in set(self.s.get("exclude", []))]
         return self._teams
 
     def teams(self):

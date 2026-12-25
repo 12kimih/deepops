@@ -49,7 +49,7 @@ class IoTests(unittest.TestCase):
                                           "outside": [{"host": "gpu2", "share": 0.05}]}])  # fmt: skip
         text = io_load.render(data, render.Theme(color=False, cols=100), 0.4)
         self.assertRegex(
-            text, r"your share of the shared storage's disk time\s+last 15m, the rule's level 40%"
+            text, r"Your share of the shared storage's disk time\s+last 15m, the rule's level 40%"
         )
         self.assertRegex(text, r"/home\s+all\s+50%")
         self.assertRegex(text, r"job 11\s+gpu1\s+30%")

@@ -221,8 +221,8 @@ class CommandTests(unittest.TestCase):
         old["cluster"], new["cluster"] = "oldname", "newname"
         done = self.run_on([old, new], "123")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(f"job {old['job_id']} on oldname", done.stdout)
-        self.assertIn(f"job {new['job_id']} on newname", done.stdout)
+        self.assertIn(f"Job {old['job_id']} on oldname", done.stdout)
+        self.assertIn(f"Job {new['job_id']} on newname", done.stdout)
 
     def test_a_job_without_gpus_or_unknown_is_one_line(self):
         cpu = gpu_job()

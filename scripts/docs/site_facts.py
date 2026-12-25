@@ -100,7 +100,7 @@ Facts:
             gpu_types, cpus and memory_mb (the most a node declares, as slurm.conf
             counts them: CPUs are hardware threads), preemptible, qos (AllowQos; [] any)}, from the site's slurm.conf (public;
             blocks.py partitions:table)
-  qos       the QoS people's jobs run on (the accounting file's, each a partition's
+  qos       the QoS people's jobs run on (the accounting file's, the first to be served first, each a partition's
             AllowQos or an account's names; a partition's own QOS= left out), each {name,
             partitions, tier (1 the lowest priority), preempt, max_wall_seconds,
             max_cpus_per_person, own (granted to people one by one, on no account),
@@ -166,7 +166,7 @@ from deepops_machines import machines  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
 import sizes  # noqa: E402  (plugins/module_utils)
-from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm  # noqa: E402
+from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm, vocab  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
 import yaml_load  # noqa: E402
@@ -190,6 +190,7 @@ def _filter(name):
 # The one function each reader of the users' environment, and of the cluster, uses.
 _user_env = _filter("user_environment")
 _slurm_conf = _filter("slurm_conf")
+_accounts = _filter("accounts")
 
 # The submit policy's switches (slurm_job_submit_policy, roles/slurm's job_submit.lua),
 # each a policy fact of its name: what the job rules on the user pages say holds.
@@ -479,7 +480,7 @@ _JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool
 # Ansible's own, for the mappings a site completes.
 _JINJA.filters["combine"] = ansible_combine
 # The system accounts with the site's numbers (roles/system_accounts), the plugin's.
-_JINJA.filters["with_site_numbers"] = _filter("accounts").with_site_numbers
+_JINJA.filters["with_site_numbers"] = _accounts.with_site_numbers
 # The web gateway's URL formula (roles/web_gateway_defaults web_gateway_url), the plugin's.
 _JINJA.filters["web_url"] = _filter("web_gateway").web_url
 
@@ -1029,13 +1030,15 @@ def partitions(config):
 
     def gpu_types(hosts):
         return sorted(
-            {t for h in hosts for t in GPU_TYPE.findall(str((nodes.get(h) or {}).get("gres") or ""))}
+            {t for h in hosts for t in GPU_TYPE.findall(str((nodes.get(h) or {}).get("gres") or ""))},
+            key=vocab.gpu_order,
         )
 
     def most(hosts, key):
         return max((int((nodes.get(h) or {}).get(key) or 0) for h in hosts), default=0)
 
     every, hidden = [], admins_qos(config)
+    ranked = _accounts.qos_by_priority((accounting_spec(config) or {}).get("qos") or {})
     for i, name in enumerate(names):
         value = {key: found[key][i] for key in PARTITION_KEYS}
         listed = str(value["Nodes"] or "")
@@ -1054,7 +1057,8 @@ def partitions(config):
             "cpus": most(hosts, "cpus"),
             "memory_mb": most(hosts, "memory_mb"),
             "off": never or str(value["PreemptMode"] or "").upper().startswith("OFF"),
-            "qos": [q for q in _names_of(value["AllowQos"]) if q.upper() != "ALL" and q not in hidden],
+            "qos": sorted((q for q in _names_of(value["AllowQos"]) if q.upper() != "ALL" and q not in hidden),
+                          key=lambda q: ranked.index(q) if q in ranked else len(ranked)),
             "hosts": hosts,
         })  # fmt: skip
     return [
@@ -1450,8 +1454,8 @@ def admins_qos(config):
 
 
 def qos_table(config, parts, policy):
-    """The QoS people's jobs run on (facts qos), in the accounting file's order: those a
-    partition people see allows (PARTS, partitions()) or an account lists, so a partition's
+    """The QoS people's jobs run on (facts qos), the first to be served first
+    (qos_by_priority, as every list of them): those a partition people see allows (PARTS, partitions()) or an account lists, so a partition's
     own QOS= and root's are left out, as is one the administrators alone hold (admins_qos()). Each one's tier is its rank among their priorities;
     `own` where only a person's own association grants it; the QoS the submit POLICY's
     qos_licenses puts on one license together, and that license's limit a person where a
@@ -1470,7 +1474,7 @@ def qos_table(config, parts, policy):
         q for name, a in accounts.items() if name != accounting.ROOT for q in _names_of((a or {}).get("qos"))
     }
     hidden = admins_qos(config)
-    shown = [n for n in every if (n in allowed or n in listed) and n not in hidden]
+    shown = [n for n in _accounts.qos_by_priority(every) if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
     licenses = policy.get("qos_licenses") or {}
     ladder = [str(t["qos"]) for t in policy.get("time_qos") or []]
@@ -1489,7 +1493,7 @@ def qos_table(config, parts, policy):
             "name": name,
             "partitions": allowed.get(name, []),
             "tier": ranks.index(int(q.get("priority") or 0)) + 1,
-            "preempt": [n for n in _names_of(accounting.preempts(every, name)) if n in shown],
+            "preempt": sorted((n for n in _names_of(accounting.preempts(every, name)) if n in shown), key=shown.index),
             "max_wall_seconds": accounting.seconds(q["max_wall"]) if q.get("max_wall") else None,
             "max_cpus_per_person": int(cpus) if cpus is not None else None,
             "own": name not in listed,

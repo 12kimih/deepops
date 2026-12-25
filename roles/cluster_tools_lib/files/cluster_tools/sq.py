@@ -24,7 +24,7 @@ from .exits import OK, UNKNOWN
 from .live import Live
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
-from .site import host_key, natural
+from .site import host_key, natural, order_key
 
 MIN_INTERVAL = 2  # slurmctld's per-user rate limit enforces; this only guards
 MAX_BACKOFF = 60  # the longest wait while Slurm fails or does not answer
@@ -314,7 +314,7 @@ def _gres_label(tres, gres):
     total = _int(tres.get(f"gres/{gres}"))
     if not total:
         return ""
-    kinds = sorted(_typed(tres, gres), key=natural)
+    kinds = sorted(_typed(tres, gres), key=vocab.gpu_order)
     return f"{gres}:{','.join(kinds)}:{total}" if kinds else f"{gres}:{total}"
 
 
@@ -371,7 +371,8 @@ def _family(partition):
 
 
 def _pools(partitions, members):
-    """{pool name: [partition, ...]} in slurm.conf order: the partitions differing only by
+    """{pool name: [partition, ...]} in slurm.conf order (_newest_first then puts them in
+    the one order): the partitions differing only by
     an index (FAMILY), and those over the very same nodes (short, standard and long queues
     of one machine set), are one pool. A pool of several is named by what its partitions'
     names share (cpu-day and cpu-week: cpu), each group of them by its first word."""
@@ -386,6 +387,17 @@ def _pools(partitions, members):
     for fams in by_nodes.values():
         out[_pool_name(fams)] = [p for f in fams for p in families[f]]
     return out
+
+
+def _newest_first(families, members, by_name):
+    """The pools FAMILIES by their GPUs, the newest type first (vocab.gpu_order, the one
+    order every table has), those without a GPU after them, each as slurm.conf lists it."""
+
+    def key(name):
+        types = {t for p in families[name] for n in members[p] for t in by_name[n]["gres_types"]}
+        return min((vocab.gpu_order(t) for t in types), default=vocab.gpu_order(""))
+
+    return {name: families[name] for name in sorted(families, key=key)}
 
 
 def _pool_name(names):
@@ -433,7 +445,8 @@ def _user_teams(assoc_data, classes):
     for a in rows:
         if a.get("user") and in_team(a["account"]):
             out.setdefault(a["user"], set()).add(a["account"])
-    return {u: sorted(accounts, key=natural) for u, accounts in out.items()}
+    order = quota.site_config().get("account_order")
+    return {u: sorted(accounts, key=lambda a: order_key(a, order)) for u, accounts in out.items()}
 
 
 def _team_quotas(assoc_data, classes, jobs_data):
@@ -645,7 +658,7 @@ def build(
         exclusive[f"p/{p}"] = all(by_name[n]["partitions"] == [p] for n in members[p])
         for n in members[p]:
             add(f"p/{p}", by_name[n])
-    families = _pools(partitions, members)
+    families = _newest_first(_pools(partitions, members), members, by_name)
     family_members = {}
     for fam, parts in families.items():
         names = sorted({n for p in parts for n in members[p]}, key=host_key)
@@ -966,8 +979,8 @@ def show_jobs(t, model, group=True, detail=False, scope="mine", start=False, sor
     if mine_count and not only_mine:
         tally.append((f"{mine_count} yours", "self"))
     if not rows:
-        return t.section("JOBS", 40, tally) + "\n"
-    return g.render("JOBS", tally) + "\n"
+        return t.section("Jobs", 40, tally) + "\n"
+    return g.render("Jobs", tally) + "\n"
 
 
 def _type_label(kind):
@@ -989,7 +1002,7 @@ def show_users(t, model, teams=True):
     held under), the share bar last."""
     users, gl = model["users"], model["gres"].upper()
     if not users:
-        return t.section("USERS", 40, [("nobody", "faint")]) + "\n"
+        return t.section("Users", 40, [("nobody", "faint")]) + "\n"
     kinds = _gpu_kinds(model)
     s = t.c["sub"] + t.bold
 
@@ -1060,7 +1073,7 @@ def show_users(t, model, teams=True):
     tally = [(f"{len(users)} user{'s' * (len(users) != 1)}", "sub")]
     if kinds and not model["qos_read"]:
         tally.append(("QoS unread: all shown as low", "warn"))
-    return g.render("USERS", tally) + "\n"
+    return g.render("Users", tally) + "\n"
 
 
 def show_teams(t, model):
@@ -1096,7 +1109,7 @@ def show_teams(t, model):
     while g.total() > t.cols and bar >= BAR_MIN:
         bar = bar - 1 if bar > BAR_MIN else 0
         g = table(bar)
-    return g.render("TEAMS", [("high QoS quota in use", "sub")]) + "\n"
+    return g.render("Teams", [("high QoS quota in use", "sub")]) + "\n"
 
 
 def show_why(t, model, detail=False):
@@ -1106,7 +1119,7 @@ def show_why(t, model, detail=False):
     means is in `sq --help`."""
     rows = model["why"]
     if not rows:
-        return t.section("WHY", 40, [("nothing pending", "faint")]) + "\n"
+        return t.section("Why", 40, [("nothing pending", "faint")]) + "\n"
     gl, has_gres = model["gres"].upper(), model["has_gres"]
     figures = ("jobs", "nodes", "cpu") + (("gres",) if has_gres else ())
 
@@ -1171,7 +1184,7 @@ def show_why(t, model, detail=False):
     tally = [(f"{sums['jobs']} job{'s' * (sums['jobs'] != 1)} waiting", "warn")]
     if has_gres and sums["gres"]:
         tally.append((f"{sums['gres']} {model['gres']} requested", "sub"))
-    return grid(width).render("WHY", tally) + "\n"
+    return grid(width).render("Why", tally) + "\n"
 
 
 GPU_ROLE = {"free": "ok", "used": "sub", "off": "hot", vocab.OUTSIDE_SLURM: "warn"}
@@ -1296,7 +1309,7 @@ def show_gpus(t, model, detail=False):
             tally.append((_watts(sum(power)), "muted"))
     if model.get("live_read") not in (True, None):
         tally.append((f"no live figures: {model['live_read']}", "faint"))
-    return grid(barw).render("RESOURCES", tally) + "\n"
+    return grid(barw).render("Resources", tally) + "\n"
 
 
 def show_resources(t, model, view="grouped", split=False, detail=False, cpu_nodes=True):
@@ -1379,7 +1392,7 @@ def show_resources(t, model, view="grouped", split=False, detail=False, cpu_node
             + t.paint("warn", f"no node advertises gres/{model['gres']}; FREE counts CPUs alone.")
             + "\n\n"
         )
-    return out + grid(barw).render("RESOURCES", tally) + "\n"
+    return out + grid(barw).render("Resources", tally) + "\n"
 
 
 def privacy_note(t, model):
@@ -1562,7 +1575,7 @@ def frame(theme, args):
 
 
 def _cluster_part(theme, name, body):
-    return theme.banner(f"CLUSTER {name}", theme.cols) + "\n\n" + body
+    return theme.banner(f"Cluster {name}", theme.cols) + "\n\n" + body
 
 
 def watch(theme, args):

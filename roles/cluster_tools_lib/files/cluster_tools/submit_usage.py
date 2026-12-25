@@ -39,8 +39,7 @@ def rows(user, cfg, prom, now, load=slurm.load):
         try:
             jobs = load("jobs_detail")
             out.append(rules.running(user, cfg, jobs, load))
-            out.append(rules.queued(user, jobs, load("associations"), rules.near(cfg), load("qos"),
-                                    cfg.get("job_accounts", ())))  # fmt: skip
+            out.append(rules.queued(user, jobs, load("associations"), rules.near(cfg), load("qos"), cfg))
         except slurm.Error as e:
             out = [rules.unknown(r, str(e)) for r in ("running-limits", "queued-jobs")]
     disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", rules.NO_PROMETHEUS)
@@ -58,7 +57,7 @@ def main(argv=None):
     def body():
         user, _, cfg, prom = context(args.user)
         found = rows(user, cfg, prom, time.time())
-        return emit("usage submit", user, found, args, theme, table(found, theme, f"submitting as {user}"))
+        return emit("usage submit", user, found, args, theme, table(found, theme, f"Submissions of {user}"))
 
     return run_main("usage submit", body)
 

@@ -175,10 +175,10 @@ class CollectTests(unittest.TestCase):
         )
         self.assertEqual(data["sizes"][-1]["folders"], 120)
         text = disk_usage.render(data, render.Theme(color=False, cols=100))
-        self.assertIn("your folders by size", text)
+        self.assertIn("Your folders by size", text)
         self.assertRegex(text, r"/home/kim/runs +3T +4,000,000 +nfs1:/home")
         self.assertRegex(text, r"120 smaller folders +1G +700 +nfs1:/home")
-        self.assertRegex(text, r"your folders by size\s.*scanned nfs1:/home 20")
+        self.assertRegex(text, r"Your folders by size\s.*scanned nfs1:/home 20")
         self.assertNotIn("scratch1:/scratch 20", text, "only the filesystems whose folders are shown")
         self.assertNotIn("/home/lee/x", text)
 

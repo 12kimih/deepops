@@ -11,6 +11,7 @@ import sys
 from . import config, rules, slurm, vocab
 from .cli import Command, Opt, me, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, duration, width
+from .site import order_key
 
 BAR = 6  # quota bar width; shrinks to fit, then goes
 BAR_MIN = 3
@@ -149,13 +150,15 @@ def _dig(d, *path):
     return d
 
 
-def account_limits(assoc_data, jobs_data, who, job_accounts=()):
+def account_limits(assoc_data, jobs_data, who, cfg=None):
     """[{account, running_limit, submit_limit, running}] for each account WHO submits as
     that holds a job cap: MaxJobs (max.jobs.active) and MaxSubmitJobs (max.jobs.total),
     WHO's own association's where set, else the nearest account's above it, as Slurm
     applies them (sacctmgr(1): a limit unset is inherited from the parent); RUNNING the
-    jobs WHO runs as that account now, None where jobs were not read. Only JOB_ACCOUNTS
-    (rules.job_account) where the site names them."""
+    jobs WHO runs as that account now, None where jobs were not read. Only CFG's
+    job_accounts (rules.job_account) where the site names them, in its account_order."""
+    cfg = cfg or {}
+    job_accounts = cfg.get("job_accounts", ())
     records = assoc_data.get("associations", [])
     accounts = {a.get("account"): a for a in records if not a.get("user")}
 
@@ -180,7 +183,14 @@ def account_limits(assoc_data, jobs_data, who, job_accounts=()):
         if any(v is not None for v in caps.values()):
             out.append({"account": a["account"], **caps,
                         "running": running.get(a["account"], 0) if jobs_data is not None else None})  # fmt: skip
-    return sorted(out, key=lambda x: x["account"])
+    return sorted(out, key=lambda x: order_key(x["account"], cfg.get("account_order")))
+
+
+def _in_order(tres):
+    """The items of TRES ({key: n}) by kind (cpu, GPUs, memory), its GPU types in the one
+    order every table has (vocab.gpu_order)."""
+    return sorted(tres.items(), key=lambda kv: (kv[0].partition(":")[0], vocab.gpu_order(kv[0].partition(":")[2])
+                                                if ":" in kv[0] else (), kv[0]))  # fmt: skip
 
 
 def _tres_count(key, value):
@@ -201,9 +211,9 @@ def person_limits(who, jobs_data, load, cfg):
     the partitions' own QoS's and each account's MaxJobs. A license the submit filter puts on
     a QoS's jobs (CFG's qos_licenses) is a count of those QoS's jobs together. LOAD reads
     Slurm (slurm.load), JOBS_DATA its jobs."""
-    accounts = cfg.get("job_accounts", ())
-    model = build(load("qos"), load("associations"), jobs_data, who, True, True, False, cfg.get("qos_order", []),
-                  load("partitions"), None, accounts)  # fmt: skip
+    model = build(
+        load("qos"), load("associations"), jobs_data, who, True, True, False, load("partitions"), None, cfg
+    )
     held = [j for j in (jobs_data or {}).get("jobs", [])
             if j.get("user_name") == who and vocab.job_holds(j.get("job_state"))]  # fmt: skip
     licensed = {}
@@ -216,7 +226,7 @@ def person_limits(who, jobs_data, load, cfg):
         out.append({"where": where, "what": what, "used": used, "everyone": everyone, "limit": limit})
 
     def tres(where, limits, jobs):
-        for key, limit in sorted(limits.items()):
+        for key, limit in _in_order(limits):
             used = sum(_tres_count(key, slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
             if key.startswith("license/"):
                 group = [n for n in licensed.get(key, []) if n in names]
@@ -284,7 +294,7 @@ def tres_words(tres, threads=1):
     """A per-person TRES limit in words: 256 CPUs (128 cores), 4 GPUs, 2 h100 GPUs, 512G
     memory; any other TRES as Slurm names it."""
     out = []
-    for key, n in sorted(tres.items()):
+    for key, n in _in_order(tres):
         if key == "cpu":
             cores = f" ({n // threads} cores)" if threads > 1 and n % threads == 0 else ""
             out.append(f"{n} CPU{'s' * (n != 1)}{cores}")
@@ -316,12 +326,15 @@ def ordered(qos_list, order=()):
     return sorted(qos_list, key=lambda q: rank.get(q.get("name"), len(rank)))
 
 
-def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, show_all=False, order=(),
-          parts_data=None, nodes_data=None, job_accounts=()):  # fmt: skip
+def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, show_all=False,
+          parts_data=None, nodes_data=None, cfg=None):  # fmt: skip
     """The model: one entry per QoS shown, with what WHO may use and live usage, in the
-    site's ORDER; the partitions that take each (PARTS_DATA), its per-person CPUs in cores
-    (NODES_DATA) and WHO's caps in JOB_ACCOUNTS. A partition's own QoS is no
+    site's order (CFG, site_config: its qos_order, account_order and job_accounts); the
+    partitions that take each (PARTS_DATA), its per-person CPUs in cores (NODES_DATA) and
+    WHO's caps in its accounts. A partition's own QoS is no
     row: it is not submitted against, and its limits are listed with its partitions."""
+    cfg = cfg or {}
+    order = cfg.get("qos_order", [])
     mine, granted, defaults = set(), set(), {}
     for a in assoc_data.get("associations", []):
         names = set(a.get("qos") or [])
@@ -338,11 +351,16 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     used = gpu_used(jobs_data) if usage else {}  # (qos, gpu column) -> GPUs held by its jobs
 
     qos_list = ordered(qos_data.get("qos", []), order)
+    rank = {q["name"]: i for i, q in enumerate(qos_list)}
+
+    def _ranked(names):
+        return sorted(names, key=lambda n: (rank.get(n, len(rank)), n))
+
     preempted_by = {}
     for q in qos_list:
         for victim in (q.get("preempt") or {}).get("list") or []:
             preempted_by.setdefault(victim, []).append(q["name"])
-    types = sorted({t for q in qos_list for t in gpu_limits(q)})
+    types = sorted({t for q in qos_list for t in gpu_limits(q)}, key=vocab.gpu_order)
 
     allowed, assigned, max_time = _partition_qos(parts_data, show_all)
     threads = partition_threads(nodes_data)
@@ -383,8 +401,8 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
                 "threads": max((threads.get(p, 1) for p in parts), default=1),
                 "over_partition_time": over,
                 "priority": slurm.num(q.get("priority")) or 0,
-                "preempts": sorted((q.get("preempt") or {}).get("list") or []),
-                "preempted_by": sorted(preempted_by.get(name, [])),
+                "preempts": _ranked((q.get("preempt") or {}).get("list") or []),
+                "preempted_by": _ranked(preempted_by.get(name, [])),
                 "mine": name in mine,
                 "gpu": gpu,
                 "max_wall_seconds": wall * 60 if wall else None,
@@ -400,7 +418,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         )
     return {
         "user": who,
-        "accounts": account_limits(assoc_data, jobs_data if usage else None, who, job_accounts),
+        "accounts": account_limits(assoc_data, jobs_data if usage else None, who, cfg),
         "default_qos": defaults,
         "gpu_types": types,
         "usage": usage,
@@ -522,7 +540,8 @@ def facts(model):
 
 def site_config():
     """What the cluster_tools role renders for qos (the rules file): qos_order, the QoS
-    the first to be served first, and job_accounts, the accounts its jobs are charged to;
+    the first to be served first, account_order, its accounts in the order every list has,
+    and job_accounts, those its jobs are charged to;
     {} where the file is not there or cannot be read (Slurm's order then, every account)."""
     try:
         return rules.load_config()
@@ -553,8 +572,9 @@ def main(argv=None):
             parts = nodes = None
         usage = args.usage and not usage_error
         cfg = site_config()
-        model = build(qos_data, assoc_data, jobs, args.user or me(), usage, args.me, args.all,
-                      cfg.get("qos_order", []), parts, nodes, cfg.get("job_accounts", ()))  # fmt: skip
+        model = build(
+            qos_data, assoc_data, jobs, args.user or me(), usage, args.me, args.all, parts, nodes, cfg
+        )
         model["usage_error"] = usage_error
         if args.json:
             json.dump(model, sys.stdout, indent=1)

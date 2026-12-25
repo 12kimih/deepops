@@ -20,7 +20,8 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, login_tmp, ssh, queued, qos_licenses, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
-qos_order is the site's QoS, the first to be served first, as every list shows them;
+qos_order is the site's QoS, the first to be served first, and account_order its Slurm
+accounts, as its accounting file lists them: every list shows both so;
 job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
@@ -46,9 +47,10 @@ from datetime import date, timedelta
 
 from . import dates, emoji, notices, render, sizes, slurm, user_quota
 from .config import require
-from .i18n import tr
 from .exits import AT_RISK, OK, UNKNOWN
-from .vocab import IO_OVER, IO_SHARE
+from .i18n import tr
+from .site import order_key
+from .vocab import IO_OVER, IO_SHARE, qos_order
 
 PATH = "/etc/cluster-tools/usage.json"
 # A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences,
@@ -75,6 +77,7 @@ CONFIG_OPTIONAL = {
     "warn_fraction": (int, float),
     "notify_medium": str,
     "qos_order": list,
+    "account_order": list,
     "job_accounts": list,
 }
 CONFIG_RETIRED = {"submit_policy": "2026-12-16"}
@@ -108,6 +111,7 @@ class Rule:
     settings: tuple  # the settings its thresholds come from
     check: str  # the command that shows the detail
     anchor: str  # its place in the user docs
+    group: str  # what it is about, one of GROUPS
 
 
 @dataclass
@@ -139,68 +143,70 @@ RULES = (
     Rule("gpu-idle", IDLE_JOB, "cancel", "usage_report",
          ("slurm_usage_report_idle_hours", "slurm_usage_report_idle_util_threshold",
           "cluster_cancel_idle_gpus"),
-         "usage gpu", "policy/rules/#gpu-idle"),
+         "usage gpu", "policy/rules/#gpu-idle", "Jobs"),
     Rule("disk", "스토리지 한도", "notice, hold", "disk_report",
          ("cluster_user_warn_fraction", "disk_quota_filesystems", "submit_holds_disk"),
-         "usage storage", "policy/rules/#disk"),
+         "usage storage", "policy/rules/#disk", "Storage"),
     Rule("scratch-purge", "/scratch 정리", "purge", "scratch_space",
          ("scratch_space_stale_days", "scratch_space_grace_days", "scratch_space_purge_above_fill",
-          "scratch_space_purge_down_to_fill", "scratch_space_projects_kept"), "usage storage", "policy/rules/#scratch"),
+          "scratch_space_purge_down_to_fill", "scratch_space_projects_kept"), "usage storage", "policy/rules/#scratch", "Storage"),
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",
           "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
-         "usage io", "policy/rules/#io"),
+         "usage io", "policy/rules/#io", "Storage"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
          ("cluster_tools_user_slice_limits_defaults", "cluster_tools_user_slice_limits", "cluster_tools_user_slice_role_limits"),
-         "usage login-node", "policy/rules/#login"),
+         "usage login-node", "policy/rules/#login", "Login nodes"),
     Rule("ssh-rate", "SSH 접속 빈도", "notice, refuse", "ssh_rate",
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_factor", "ssh_rate_repeat_hours", "ssh_rate_block_max_minutes", "ssh_rate_mode",
           "cluster_user_warn_fraction"),
-         "usage", "policy/rules/#ssh-rate"),
+         "usage", "policy/rules/#ssh-rate", "Login nodes"),
     Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice, end", "person_alerts",
-         ("cluster_remove_containers",), "usage", "policy/rules/#containers"),
+         ("cluster_remove_containers",), "usage", "policy/rules/#containers", "Outside jobs"),
     # What can be pulled or built again goes without a notice: the rules state it
     # (cluster_user_cache_days).
     Rule("container-cache", "컨테이너 이미지 정리", "purge", "container_gc",
          ("container_storage_gc_unused_days", "container_storage_gc_max_used_percent"), "usage",
-         "policy/rules/#container-cache"),
+         "policy/rules/#container-cache", "Storage"),
     Rule("tunnel", "터널 프로그램", "notice, end, refuse", "person_alerts",
          ("egress_policy_mode", "egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed",
           "cluster_end_tunnels"),
-         "usage", "policy/rules/#tunnel"),
+         "usage", "policy/rules/#tunnel", "Network"),
     Rule("gpu-outside-job", "Slurm 잡 밖 GPU 프로세스", "notice, end", "person_alerts",
-         ("cluster_end_gpu_processes",), "usage", "policy/rules/#gpu-outside-job"),
+         ("cluster_end_gpu_processes",), "usage", "policy/rules/#gpu-outside-job", "Outside jobs"),
     Rule("process-outside-job", "컴퓨팅 노드의 Slurm 잡 밖 프로세스", "notice, end", "person_alerts",
          ("node_user_policy_jobs_only", "cluster_end_processes_outside_jobs"), "usage",
-         "policy/rules/#process-outside-job"),
+         "policy/rules/#process-outside-job", "Outside jobs"),
     Rule("login-leftovers", "로그인 노드 잔여 프로세스", "notice, end", "person_alerts",
          ("login_leftovers_former_mode", "login_leftovers_stopped_mode", "login_leftovers_stopped_hours",
           "login_leftovers_ide_mode", "login_leftovers_ide_hours", "login_leftovers_multiplexer_mode",
           "login_leftovers_multiplexer_days", "login_leftovers_idle_mode", "login_leftovers_idle_hours",
           "login_leftovers_zombie_mode", "login_leftovers_zombie_minutes", "login_leftovers_cpu_percent"),
-         "usage", "policy/rules/#login-leftovers"),
+         "usage", "policy/rules/#login-leftovers", "Login nodes"),
     Rule("login-load", "로그인 노드 과부하 프로그램", "notice, end", "person_alerts",
          ("login_load_polling_mode", "login_load_polling_per_minute", "login_load_polling_minutes",
           "login_load_tree_size_mode", "login_load_tree_size_seconds"),
-         "usage", "policy/rules/#login-load"),
+         "usage", "policy/rules/#login-load", "Login nodes"),
     Rule("outbound-connections", "외부 새 접속 빈도", "notice, refuse", "person_alerts",
          ("egress_policy_connection_rate", "egress_policy_connection_burst", "egress_policy_denied_tcp_ports"), "usage",
-         "policy/rules/#outbound-connections"),
+         "policy/rules/#outbound-connections", "Network"),
     Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
-         ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
+         ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node", "Jobs"),
     Rule("unrunnable-job", UNRUNNABLE_JOB, "cancel", "person_alerts", ("cluster_cancel_unrunnable_jobs",), "usage",
-         "policy/rules/#unrunnable-job"),
+         "policy/rules/#unrunnable-job", "Jobs"),
     Rule("running-limits", "실행 자원 한도", "limit", "slurm",
          ("max_tres_per_user, max_jobs_per_user, grp_tres (accounting.yml)", "MaxTRESPerUser, MaxJobsPerUser, GrpTRES (a QoS)"),
-         "usage submit", "policy/rules/#running"),
+         "usage submit", "policy/rules/#running", "Jobs"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
-         ("max_submit_jobs (accounting.yml)", "MaxSubmitJobsPerUser (a QoS)"), "usage submit", "policy/rules/#submit"),
+         ("max_submit_jobs (accounting.yml)", "MaxSubmitJobsPerUser (a QoS)"), "usage submit", "policy/rules/#submit", "Jobs"),
     Rule("membership-end", "계정 종료", "hold", "submit_holds",
-         ("people (ends)", "people_leave_grace_days"), "usage submit", "policy/rules/#leave"),
+         ("people (ends)", "people_leave_grace_days"), "usage submit", "policy/rules/#leave", "Account"),
 )  # fmt: skip
 BY_ID = {r.id: r for r in RULES}
+# What the rules are about, in the order a person reads them (grouped()): the jobs first.
+GROUPS = ("Jobs", "Storage", "Login nodes", "Outside jobs", "Network", "Account")
 # What a thing a rule forbids is for the person, in its row's level (BARRED), as the next
 # step while it still runs (MUST_STOP), and after RULE in the line its DM ends with. A rule forbids a thing or limits an
 # amount; none only tells.
@@ -314,6 +320,21 @@ def places(rule_id, parts, **detail):
     r = row(rule_id, f"{worst.name} {worst.mine}".strip(), worst.limit, worst.state, worst.when, **detail)
     r.parts = list(parts)
     return r
+
+
+def grouped(rows):
+    """[(group, [row])] of ROWS by what their rules are about (GROUPS), in the order every
+    list of them has: the terminal's (cluster_tools.usage) and Slack's (lines)."""
+    found = {}
+    for r in rows:
+        found.setdefault(BY_ID[r.rule].group, []).append(r)
+    return [(g, found[g]) for g in GROUPS if g in found]
+
+
+def quiet(row):
+    """Whether ROW has nothing of the person's to show: all is well, and neither a figure
+    nor a place of theirs is in it."""
+    return row.state == "ok" and not row.parts and not row.when and row.mine in ("", tr("해당 없음"))
 
 
 def unknown(rule_id, why):
@@ -919,22 +940,24 @@ def running(user, cfg, jobs_data, load):
     parts = []
     for limit in qos.person_limits(user, jobs_data, load, cfg):
         figure = _mebibytes if limit["what"] == qos.WHAT["mem"] else _pieces
-        used = figure(limit["used"])
-        if limit["everyone"] is not None:
-            used = tr("{mine} (전체 {all})").format(mine=used, all=figure(limit["everyone"]))
+        used, cap = figure(limit["used"]), figure(limit["limit"])
+        if limit["everyone"] is not None:  # a QoS's own quota: all its jobs share it
+            cap = tr("QoS 전체 {limit}, 사용 중 {all}").format(limit=cap, all=figure(limit["everyone"]))
         full = (limit["used"] if limit["everyone"] is None else limit["everyone"]) >= limit["limit"]
-        parts.append(Part(f"{limit['where']} {tr(limit['what'])}", used, figure(limit["limit"]), "ok",
+        parts.append(Part(f"{limit['where']} {tr(limit['what'])}", used, cap, "ok",
                           tr("한도 도달: 다음 잡 대기") if full else ""))  # fmt: skip
     return places("running-limits", parts) if parts else row("running-limits", "", "", "off")
 
 
-def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, job_accounts=()):
+def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, cfg=None):
     """The caller's queued and running jobs against each cap Slurm refuses a submission
     at: an association's MaxSubmitJobs (max.jobs.total), per account, and a QoS's
     MaxSubmitJobsPerUser (max.jobs.per.user in QOS_DATA), per QoS; array tasks count one
-    each, as Slurm counts them. An account outside JOB_ACCOUNTS (job_account) only while
-    the caller has jobs in it. A cluster whose accounting deepops does not write holds
+    each, as Slurm counts them. An account outside CFG's job_accounts (job_account) only
+    while the caller has jobs in it. A cluster whose accounting deepops does not write holds
     its caps on the QoS only (one cluster's 200 was shown as no limit, 2026-12-14)."""
+    cfg = cfg or {}
+    job_accounts = cfg.get("job_accounts", ())
     counts, by_qos = {}, {}
     for job in jobs_data.get("jobs", []):
         if job.get("user_name") != user:
@@ -963,8 +986,12 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, job_accoun
     if not limits and not qos_caps:
         return row("queued-jobs", tr("{n}개").format(n=sum(counts.values())), tr("제한 없음"), "ok")
     parts = []
-    for name, n, cap in [(a, counts.get(a, 0), limits[a]) for a in sorted(limits)] + [
-        (f"QoS {q}", by_qos.get(q, 0), qos_caps[q]) for q in sorted(qos_caps)
+    for name, n, cap in [
+        (a, counts.get(a, 0), limits[a])
+        for a in sorted(limits, key=lambda a: order_key(a, cfg.get("account_order")))
+    ] + [
+        (f"QoS {q}", by_qos.get(q, 0), qos_caps[q])
+        for q in sorted(qos_caps, key=lambda q: qos_order(q, cfg.get("qos_order", ())))
     ]:
         state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
         when = {"act": tr("새 잡 제출 거부"), "warn": tr("한도 근접")}.get(state, "")
@@ -1066,7 +1093,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
         ("unrunnable-job", lambda: person_alert("unrunnable-job", user, cfg, prom)),
         ("running-limits", lambda: running(user, cfg, jobs, load)),
-        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"), cfg.get("job_accounts", ()))),
+        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"), cfg)),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip
         if rule_id in on and not on[rule_id]:
@@ -1112,7 +1139,7 @@ def lines(rows):
     The cluster bot's /<cluster> usage and Home tab show these, from the rows the CLI
     prints."""
     out = []
-    for r in rows:
+    for r in (r for _, found in grouped(rows) for r in found):
         if r.state == "off":
             continue
         if r.parts:

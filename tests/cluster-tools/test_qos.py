@@ -83,7 +83,7 @@ class BuildTests(unittest.TestCase):
     def test_rows_follow_the_sites_declared_order_the_rest_after(self):
         names = [q["name"] for q in load("qos")["qos"]]
         declared = list(reversed(names))[:-1]
-        rows = model(show_all=True, order=declared)["qos"]
+        rows = model(show_all=True, cfg={"qos_order": declared})["qos"]
         self.assertEqual([r["name"] for r in rows], declared + names[:1])
         self.assertEqual([r["name"] for r in model(show_all=True)["qos"]], names)
 
@@ -106,7 +106,7 @@ class BuildTests(unittest.TestCase):
         rows = {r["name"]: r for r in model()["qos"]}
         self.assertEqual(rows["low"]["max_wall_seconds"], 86400)
         self.assertEqual(qos.duration(86400, short=False), "1-00:00:00")
-        self.assertEqual(model()["gpu_types"], ["a10", "a30"])
+        self.assertEqual(model()["gpu_types"], ["a30", "a10"])
 
 
 def _cap(n):
@@ -183,7 +183,7 @@ class TieredTests(unittest.TestCase):
         """What a job gets when it names none, the license and the GPUs a node gives are told
         by the user pages instead."""
         text = ANSI.sub(
-            "", qos.show(render.Theme(color=True, cols=200), self.model(job_accounts=["cpu", "gpu"]))
+            "", qos.show(render.Theme(color=True, cols=200), self.model(cfg={"job_accounts": ["cpu", "gpu"]}))
         )
         self.assertEqual([x.strip() for x in text.split("\n\n")[1].splitlines()], [
             "short: at most 256 CPUs (128 cores) per person.",
