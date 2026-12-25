@@ -30,6 +30,7 @@ host_baseline_protected_packages:
   - apt
   - dpkg
   - sudo
+  - sudo-rs  # Ubuntu's default sudo from 25.10 on, beside sudo's own (sudo.ws)
   - systemd
   - systemd-sysv
   - openssh-server
@@ -46,6 +47,7 @@ host_baseline_protected_packages:
   - efibootmgr
   - linux-image-*
   - linux-modules-*
+  - linux-main-modules-*  # the kernel's ZFS and other modules of their own, from Ubuntu 26.04 on
   - slurm-smd*
   - munge
   # The vendor-neutral GL, EGL and Vulkan loaders (glvnd, the Vulkan loader). Jobs load
@@ -235,19 +237,20 @@ host_baseline_server_sets:
     'deja-dup', 'rhythmbox*', 'totem*', 'shotwell*', 'transmission-*', 'remmina*', 'seahorse',
     'yelp*', 'nautilus-sendto', 'im-config', 'brltty', 'orca', 'speech-dispatcher*', 'espeak-ng',
     'gamemode', 'pipewire*', 'wireplumber', 'pulseaudio', 'xdg-desktop-portal*', 'flatpak',
+    'papers', 'loupe', 'showtime', 'ptyxis', 'resources', 'sysprof', 'gst-*-thumbnailer', 'xdg-terminal-exec',
     'snapd-desktop-integration', 'gstreamer1.0-packagekit', 'ubuntu-advantage-desktop-daemon',
     'accountsservice', 'policykit-desktop-privileges', 'spice-vdagent', 'upower', 'udisks2', 'bluez*',
     'snapd']
   display_manager: [gdm3, 'lightdm*']
   oom_killer: [systemd-oomd]
   printing: ['cups*', 'bluez-cups', 'printer-driver-*', 'foomatic-*', 'system-config-printer*', 'sane-utils',
-    'sane-airscan', 'simple-scan', 'hplip*']
-  mobile: ['modemmanager', 'wpasupplicant', 'wireless-tools', 'rfkill', 'pcmciautils', 'laptop-detect',
+    'sane-airscan', 'simple-scan', 'hplip*', 'legacy-printer-app']
+  mobile: ['modemmanager', 'wpasupplicant', 'wireless-tools', 'iw', 'rfkill', 'pcmciautils', 'laptop-detect',
     'inputattach', 'ppp', 'pptp-linux', 'mobile-broadband-provider-info']
   remote_desktop: [xrdp, x11vnc, websockify, python3-websockify]
   vnc: ['tigervnc*']
-  discovery: [avahi-daemon, avahi-autoipd]
-  reporters: [whoopsie, kerneloops, ubuntu-report, apport-gtk, update-notifier, popularity-contest]
+  discovery: [avahi-daemon, avahi-autoipd, wsdd]
+  reporters: [whoopsie, kerneloops, ubuntu-report, 'ubuntu-insights*', apport-gtk, update-notifier, popularity-contest]
   cloud: [cloud-init]
   networking: [openvpn, 'openvswitch-*', networkd-dispatcher]
   monitors: [vnstat, lm-sensors, openipmi]
