@@ -6,8 +6,11 @@ After=slurmctld.service
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
-# Every question to Slurm ends by itself (cluster_tools.slurm), and a node's GPU diagnosis
-# at its level's limit (dcgm_diag_timeout), hours at the long levels.
-TimeoutStartSec=infinity
+# Every question to Slurm ends by itself (cluster_tools.slurm). A step diagnoses one node,
+# twice at most, each run ended at its level's limit (dcgm_diag_timeout): the longest
+# level's, and ten minutes for the rest, bound a hang neither sees.
+TimeoutStartSec={{ 2 * (dcgm_diag_timeout.values() | map('int') | max) + 600 }}
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _rolling_updates_command }} {{ _rolling_updates_config }} step
