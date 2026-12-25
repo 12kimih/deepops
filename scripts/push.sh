@@ -144,6 +144,12 @@ check_commit() {
     else
         git worktree add -q --lock --reason "$(scratch_worktree_reason)" -b "push-check-$$" "${check_tree}" "${commit}"
     fi || { drop_check_tree; return 1; }
+    # Its config/ is the config it is checked with, as in a commit hook's tree: linked to
+    # the clone's, a step that reads config/ judged another one, and no pass of the hook's
+    # was found.
+    if [[ -L "${check_tree}/config" && -d "${config_tree_dir:-}" ]]; then
+        ln -sfn "${config_tree_dir}" "${check_tree}/config"
+    fi
     (cd "${check_tree}" && "$@") || rc=$?
     drop_check_tree
     return "${rc}"
