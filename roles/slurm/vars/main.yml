@@ -185,8 +185,9 @@ _slurm_partition_cores: >-
 # Each partition's defaults for a job's GPUs, as slurm.conf gives them: its CPUs per GPU
 # (DefCpuPerGPU) and memory per GPU (slurm_partition_gpu_defaults); a partition with no
 # DefCpuPerGPU, its own or slurm.conf's, is left out. The submit policy sizes a GPU job
-# of more than one task a node by them (job_submit.lua DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU),
-# as Slurm then counts DefCpuPerGPU in CPUs, not cores.
+# that names its tasks by them (job_submit.lua DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU) where a
+# core holds several CPUs (_slurm_core_cpus), as Slurm then counts DefCpuPerGPU in CPUs,
+# not cores; elsewhere Slurm gives every GPU job its partition's itself.
 _slurm_gpu_defaults: >-
   {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
                                    slurm_nodes_local | default({}), complete=false,

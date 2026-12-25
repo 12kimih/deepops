@@ -8,6 +8,7 @@ containerized step failed "slurm task_prolog can not be executed")."""
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import host_guard  # noqa: E402
+
 TEMPLATES = ROOT / "roles/slurm/templates/etc/slurm"
 SHEBANG = "#!{{ slurm_task_shell }} sh\n"
 
@@ -33,6 +37,53 @@ class TaskPrologShell(unittest.TestCase):
         for needed in ('/bin/scontrol", show, config', "slurm_task_prolog", "task-prolog.d", "#!", "ldd"):
             self.assertIn(needed, tasks)
         self.assertIn("task-prolog.yml", (ROOT / "roles/pyxis/tasks/present.yml").read_text())
+
+
+class Parts(unittest.TestCase):
+    """The task prolog hands each part what the earlier ones set: the thread counts
+    (65-thread-counts) follow the CPUs of a rank (40-rank-cpus), which the batch step's
+    environment does not hold yet."""
+
+    def run_prolog(self, parts, **env):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "task-prolog.d").mkdir()
+            path = host_guard.path("/usr/bin:/bin")
+            shell = f"{shutil.which('busybox') or '/usr/bin/env'} sh"
+            text = (TEMPLATES / "task-prolog.sh").read_text()
+            for name, value in {
+                "{{ slurm_task_shell }} sh": shell,
+                "{{ deepops_system_path }}": path,
+                "{{ slurm_config_dir }}": tmp,
+            }.items():
+                text = text.replace(name, value)
+            for name, body in {"../task-prolog.sh": text, **parts}.items():
+                script = Path(tmp) / "task-prolog.d" / name
+                script.write_text(body if body.startswith("#!") else f"#!{shell}\n{body}")
+                script.chmod(0o755)
+            done = subprocess.run([f"{tmp}/task-prolog.sh"], env={"PATH": path, **env},
+                                  capture_output=True, text=True, check=True)  # fmt: skip
+        self.assertEqual(done.stderr, "")
+        return done.stdout.splitlines()
+
+    def test_a_part_sees_what_an_earlier_one_set_and_unset(self):
+        out = self.run_prolog(
+            {
+                "10-set": "echo 'export CPUS=8 a=b $HOME'\necho 'unset GONE'\necho 'print said'\necho noise",
+                "20-fails": "exit 3",
+                "30-path": "echo 'export PATH=/nowhere'",
+                "40-read": 'echo "export SEEN=$CPUS/${GONE-none}/$(basename /x/y)"',
+            },
+            GONE="1",
+        )
+        self.assertEqual(
+            out,
+            ["export CPUS=8 a=b $HOME", "unset GONE", "print said", "export PATH=/nowhere",
+             "export SEEN=8 a=b $HOME/none/y"],
+        )  # fmt: skip
+
+    def test_the_ranks_cpus_come_before_the_thread_counts(self):
+        names = sorted(p.name for p in (TEMPLATES / "task-prolog.d").iterdir())
+        self.assertLess(names.index("40-rank-cpus"), names.index("65-thread-counts"))
 
 
 class ImageRdma(unittest.TestCase):

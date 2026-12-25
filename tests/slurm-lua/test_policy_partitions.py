@@ -21,7 +21,7 @@ POLICY = {
 }
 
 
-def check(slurm_conf=None, **policy):
+def check(slurm_conf=None, variables=None, **policy):
     return role_tasks.run(
         "roles/slurm/tasks/job_submit.yml",
         ["Check the submit policy against the partitions"],
@@ -30,6 +30,7 @@ def check(slurm_conf=None, **policy):
             "slurm_partitions": PARTITIONS,
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
+            **(variables or {}),
         },
     )
 
@@ -58,6 +59,35 @@ class PolicyPartitions(unittest.TestCase):
     def test_a_partition_may_hold_several_types(self):
         code, out = check(gpu_partitions={"a100": ["a100", "h100"], "h100": ["h100", "h100-long"]})
         self.assertEqual(code, 0, out)
+
+    def test_a_types_partitions_bring_the_same_where_a_job_is_sized_once(self):
+        def shares(core, long, **policy):
+            return check(
+                variables={
+                    "_slurm_core_cpus": core,
+                    "_slurm_gpu_defaults": {
+                        "a100": {"cpus": 4, "memory": 1},
+                        "h100": {"cpus": 8, "memory": 2},
+                        **long,
+                    },
+                },
+                **{"gpu_jobs_use_defaults": True, **policy},
+            )
+
+        same, other = {"h100-long": {"cpus": 8, "memory": 2}}, {"h100-long": {"cpus": 10, "memory": 2}}
+        for core, long, policy in (
+            (2, same, {}),
+            (1, other, {}),  # Slurm gives each partition's own
+            (2, other, {"gpu_jobs_use_defaults": False}),
+            (2, other, {"named_partitions": ["h100-long"]}),  # no job is offered both
+        ):
+            with self.subTest(core=core, long=long, policy=policy):
+                code, out = shares(core, long, **policy)
+                self.assertEqual(code, 0, out)
+        for long in (other, {"h100-long": {"cpus": 8, "memory": 3}}):
+            code, out = shares(2, long)
+            self.assertNotEqual(code, 0, out)
+            self.assertRegex(out, r"different CPUs or memory.*named_partitions: h100\.")
 
     def test_the_named_and_the_approved_partitions_must_exist(self):
         code, out = check(named_partitions=["h100-long"], partition_access={"a100": [{"user": "alice"}]})

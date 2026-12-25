@@ -189,8 +189,7 @@ class OffDefault(unittest.TestCase):
     def test_a_job_with_its_whole_share_has_no_series(self):
         for job in (("big", "cpu=96,mem=870G,node=1,gres/gpu=4,gres/gpu:x=4"),
                     ("big", "cpu=192,mem=1740G,node=1,gres/gpu=8,gres/gpu:x=8"),
-                    ("big", "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4"),  # the least of its type's partitions
-                    ("big,small", "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4", "PENDING"),
+                    ("small", "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4"),
                     ("whole", "cpu=16,mem=128000M,node=1,gres/gpu=2,gres/gpu:y=2"),
                     ("cpu", "cpu=6,mem=25920M,node=1,billing=6"),
                     ("cpu", "cpu=2,mem=8640M,node=1,billing=2", "PENDING")):  # fmt: skip
@@ -202,15 +201,30 @@ class OffDefault(unittest.TestCase):
         )
 
     def test_the_faults_of_december_are_seen(self):
-        halved = "cpu=96,mem=435G,node=1,gres/gpu=4,gres/gpu:x=4"
-        for state in ("RUNNING", "PENDING"):
-            self.assertEqual(
-                self.shares("whole", halved.replace(":x", ":z"), state), {"cpu": 3.0, "memory": 1.74}
-            )
-            self.assertEqual(self.shares("big", "cpu=32,mem=290G,node=1,gres/gpu=4,gres/gpu:x=4", state),
-                             {"cpu": 0.5, "memory": 0.5})  # fmt: skip
-            self.assertEqual(self.shares("big", "cpu=192,mem=870G,node=1,gres/gpu=8,gres/gpu:x=8", state),
-                             {"memory": 0.75})  # fmt: skip
+        for job, share in (
+            (("whole", "cpu=96,mem=435G,node=1,gres/gpu=4,gres/gpu:z=4"), {"cpu": 3.0, "memory": 1.74}),
+            (("big", "cpu=48,mem=435G,node=1,gres/gpu=4,gres/gpu:x=4"), {"cpu": 0.5, "memory": 0.5}),
+            (("big", "cpu=192,mem=870G,node=1,gres/gpu=8,gres/gpu:x=8"), {"memory": 0.5}),
+        ):
+            with self.subTest(job=job):
+                self.assertEqual(self.shares(*job), share)
+
+    def test_a_gpu_job_is_judged_by_its_own_partition_alone(self):
+        """2026-12-26: a job offered to both partitions of its type held the least of them in
+        either (8 CPUs a GPU where the partition gives 12), and passed for right."""
+        least = "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4"
+        self.assertEqual(self.shares("small", least), {})
+        self.assertEqual(self.shares("big", least), {"cpu": 0.667, "memory": 0.667})
+        plain = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY"]}}
+        for cpus, share in (
+            (48, {}),
+            (47, {"cpu": 0.979, "memory": 0.979}),
+            (32, {"cpu": 0.667, "memory": 0.667}),
+        ):
+            job = ("big", f"cpu={cpus},mem={cpus * 9280}M,node=1,gres/gpu=4,gres/gpu:x=4")
+            self.assertEqual(self.shares(*job, threads=1, config=plain, tasks=value(3)), share, cpus)
+        # One that waits has no partition yet, nor its CPUs: whatever it was asked for with.
+        self.assertEqual(self.shares("big,small", "cpu=1,mem=9280M,node=1,gres/gpu=4", "PENDING"), {})
         self.assertEqual(self.shares("cpu", "cpu=4,mem=100G,node=1,billing=4"), {"memory": 5.926})
 
     def test_one_thread_a_core_counts_cpus(self):
@@ -222,9 +236,6 @@ class OffDefault(unittest.TestCase):
     def test_what_cannot_be_judged_is_left_out(self):
         halved = "cpu=16,mem=145G,node=1,gres/gpu=4,gres/gpu:x=4"
         self.assertNotEqual(self.shares("big", halved), {})
-        self.assertEqual(
-            self.shares("big", halved, "PENDING", cpus_per_tres="gpu:12"), {}
-        )  # Slurm will size it
         self.assertEqual(self.shares("big", halved, "COMPLETED"), {})
         self.assertEqual(self.shares("big", halved, since=101), {})  # from before the policy of today
         self.assertEqual(self.shares("big", halved, policy={"cpu_jobs_use_default_memory": True}), {})
