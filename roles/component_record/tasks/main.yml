@@ -7,14 +7,12 @@
     fail_msg: component_record needs a name and an action (begin, present or absent).
     quiet: true
 
-- name: Check the run acts on the host itself
-  ansible.builtin.include_tasks: host_view.yml
-  when: not component_record_host_view | default(false) | bool
-
-# The record and its orphans, worked out without writing: the record is written after
-# the orphans are gone (the last task), so a removal that fails midway leaves it as it
-# was and the next run finds the same orphans again.
-- name: "Work out the record of {{ component_record_name ~ ' (' ~ component_record_action ~ ')' }}"
+# With orphans nothing is written yet: the record is written after they are gone (the last
+# task), so a removal that fails midway leaves it as it was and the next run finds the
+# same orphans again. Without any, as in nearly every run, this call writes it. A login
+# with mounts of its own is refused first (library/component_record, host_view;
+# component_record_host_view: true leaves that out).
+- name: "Record the component {{ component_record_name ~ ' (' ~ component_record_action ~ ')' }}"
   component_record:
     path: "{{ component_record_path }}"
     name: "{{ component_record_name }}"
@@ -24,9 +22,11 @@
     exclusive_packages: "{{ component_record_exclusive_packages }}"
     legacy: "{{ component_record_legacy }}"
     role: "{{ component_record_role }}"
-    write: false
+    defer: true
+    host_view: "{{ not component_record_host_view | bool }}"
+    host: "{{ inventory_hostname }}"
   register: component_record_result
-  changed_when: false
+  changed_when: component_record_result is changed and not component_record_result.deferred
 
 # An item the record held that names nothing real (written before items were checked)
 # leaves it with its last owner; nothing is removed for it (library/component_record).
@@ -56,12 +56,12 @@
   ansible.builtin.include_tasks: orphans.yml
   vars:
     component_record_orphans: "{{ component_record_result.orphans }}"
-  when: component_record_result.orphans.values() | map('length') | sum > 0
+  when: component_record_result.deferred
 
 # The source digest (what decides the component on the host) is no business of this
 # call: the play that applied the component records it at its very end, after the
 # handlers (tasks_from: sources), the one path every managed role records through.
-- name: "Record the component {{ component_record_name ~ ' (' ~ component_record_action ~ ')' }}"
+- name: "Record without its orphans the component {{ component_record_name ~ ' (' ~ component_record_action ~ ')' }}"
   component_record:
     path: "{{ component_record_path }}"
     name: "{{ component_record_name }}"
@@ -72,6 +72,7 @@
     legacy: "{{ component_record_legacy }}"
     role: "{{ component_record_role }}"
   register: component_record_recorded
+  when: component_record_result.deferred
 
 # Exported once, at the play's end (tasks_from: sources), with everything the play wrote.
 - name: Note that this play wrote the record
@@ -79,4 +80,4 @@
     component_record_play_wrote: true
   when:
     - component_record_action != 'begin'  # what is there until the deploy ends stays shown
-    - component_record_recorded.written | default(false)
+    - component_record_result.written or component_record_recorded.written | default(false)

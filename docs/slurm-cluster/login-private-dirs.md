@@ -36,7 +36,7 @@ remount changes there never reaches the host, and the services' `/tmp` is out of
 So everyone who administers the host or deploys to it keeps the shared ones: the roster's
 administrators by default (`login_private_dirs_admins`).
 A deploy whose login has mounts of its own is refused (`roles/component_record`,
-`tasks/host_view.yml`). Who is added to the list gets back what is in their instance,
+`host_view` of its module). Who is added to the list gets back what is in their instance,
 under the same paths, and their open logins see the shared directories from then on
 (`/usr/local/libexec/login-private-dirs`); log in again before a mount by hand. The first
 time, from a login that still has its own:

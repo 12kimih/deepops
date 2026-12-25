@@ -52,3 +52,7 @@ component_record_whole_run: >-
   {{ ansible_run_tags | list == ['all'] and ansible_skip_tags | default([]) | length == 0 and not ansible_check_mode }}
 # The roles a play's tasks include whole (tasks_from: sources), beside its roles.
 component_record_sources_also: []
+# A login that has mounts of its own is refused: it would not act on the host
+# (library/component_record, host_view). true, on the command line alone, for the run that
+# gives such a login the host's back (docs/slurm-cluster/login-private-dirs.md).
+component_record_host_view: false

@@ -100,7 +100,7 @@ options:
     description: For C(play), where the readers write (C(node_exporter_prom_dir)).
     type: path
   host:
-    description: For C(play), the host's name, for a reader's warning.
+    description: The host's name, for a reader's warning (C(play)) and I(host_view)'s refusal.
     type: str
     default: ""
   managed:
@@ -130,13 +130,22 @@ options:
     description: The role that writes the component's files ("# Managed by roles/ROLE").
     type: str
     default: ""
-  write:
+  defer:
     description:
-      - False computes the record and the orphans without writing it. The role calls it
-        so first, removes the orphans, then writes: a removal that fails midway leaves
-        the record as it was, so the next run finds the same orphans again.
+      - With orphans, write nothing (C(deferred) is returned true). The role calls it so
+        first, removes the orphans, then calls again without it - a removal that fails
+        midway leaves the record as it was, so the next run finds the same orphans again.
+        Without orphans, as nearly always, the one call is the whole of it.
     type: bool
-    default: true
+    default: false
+  host_view:
+    description:
+      - Refuse a login that has mounts of its own (pam_namespace, a Slurm job's /tmp),
+        before anything else. From there the services' /tmp is out of sight and a mount
+        never reaches the host, so a package whose /var/tmp directory was "missing" was
+        about to be reinstalled (2026-12-09).
+    type: bool
+    default: false
   version:
     description: The component's version, for C(begin) and C(present).
     type: str
@@ -452,6 +461,16 @@ def apply(
     return record, grouped, before
 
 
+def own_mounts(proc="/proc"):
+    """Whether this process sees other mounts than the host's services (PID 1); False where
+    only root could tell, and in a node image, which has no /proc."""
+    try:
+        host, here = (os.stat(f"{proc}/{pid}/ns/mnt") for pid in ("1", "self"))
+    except OSError:
+        return False
+    return (host.st_dev, host.st_ino) != (here.st_dev, here.st_ino)
+
+
 def main():
     module = AnsibleModule(
         argument_spec={
@@ -470,7 +489,8 @@ def main():
             "version": {"type": "str", "default": ""},
             "exclusive_packages": {"type": "list", "elements": "str", "default": []},
             "legacy": {"type": "dict", "default": {}},
-            "write": {"type": "bool", "default": True},
+            "defer": {"type": "bool", "default": False},
+            "host_view": {"type": "bool", "default": False},
             "role": {"type": "str", "default": ""},
             "source": {"type": "str", "default": ""},
             "record_source": {"type": "raw", "default": ""},
@@ -482,6 +502,12 @@ def main():
         supports_check_mode=True,
     )
     p = module.params
+    if p["host_view"] and own_mounts():
+        module.fail_json(
+            msg=f"This run's login on {p['host']} has mounts of its own, so this run would not act on the "
+            "host. Name the account in login_private_dirs_admins and run "
+            "playbooks/generic/login-private-dirs.yml with -e component_record_host_view=true."
+        )
     if (p["action"] == "play") == bool(p["name"]):
         module.fail_json(msg="name is required, except with action play, which takes none")
     try:
@@ -563,7 +589,8 @@ def main():
     orphans["file"] = [f for f in orphans["file"] if not a_directory(f)]
     changed = bookkeeping(record) != bookkeeping(data)
     # Written, a source digest alone too: what exports the record runs again (its readers).
-    written = record != data and p["write"] and not module.check_mode
+    deferred = p["defer"] and any(orphans.values())
+    written = record != data and not deferred and not module.check_mode
     if written:
         os.makedirs(os.path.dirname(p["path"]), mode=0o755, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p["path"]))
@@ -577,6 +604,7 @@ def main():
     module.exit_json(
         changed=changed,
         written=written,
+        deferred=deferred,
         orphans=orphans,
         dropped=dropped,
         before=before,
