@@ -270,6 +270,23 @@ def people_table(mounts, tops, top=None):
     return cards.grid(("user", "total", *map(cards.Name, mounts)), body) if body else ""
 
 
+def shared_note(each):
+    """Why the users of a mount add up to more than is used on it, where they do (EACH:
+    servers' rows): files made by copying share their blocks (XFS reflinks, which cp makes
+    by default), and the quota counts them whole for each. "" where none does."""
+    places = [
+        f"{name}:{d['mount']}"
+        for name, mine, tops in each
+        for d in mine
+        if sum(used for _, used in tops.get(d["mount"], ())) > d["used"] > 0
+    ]
+    if not places:
+        return ""
+    return (
+        f"{', '.join(places)}: copies of a file share its space there, but each counts in full for its owner."
+    )
+
+
 def servers(names, disks, people):
     """[(server, its DISKS' rows, {mount: its people})] of every one of NAMES, in order."""
     out = []
@@ -314,5 +331,6 @@ def disk_message(now, sources, disks, people=None, failures=()):
         blocks += cards.part(name, mounts_table(mine), cards.sub(cards.TOP_TITLE, first) if first else "")
         if everyone:
             thread.append((f"{name} {stamp}", cards.part(cards.titled("per_user", name), everyone)))
-    blocks.append(cards.note(f"{cards.TITLES['per_user']} in the thread." if thread else stamp))
+    notes = [f"{cards.TITLES['per_user']} in the thread." if thread else stamp, shared_note(each)]
+    blocks.append(cards.note("\n".join(n for n in notes if n)))
     return (text, blocks), thread

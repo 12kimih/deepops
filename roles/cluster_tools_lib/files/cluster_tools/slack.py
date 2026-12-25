@@ -881,10 +881,13 @@ def member(slack, user, user_map, email_domain, cache):
 
 def bar(pct, width=BAR_WIDTH):
     """PCT (0 to 100, None unknown) as a gauge of WIDTH blocks and the percent; the same
-    width either way, so a table's columns line up."""
+    width either way, so a table's columns line up. Drawn full at 100% alone: 95% rounded up
+    to a full gauge looked like a disk with no room."""
     if pct is None:
         return "-".ljust(width + 5)
     filled = round(max(0.0, min(pct, 100.0)) / 100 * width)
+    if filled == width and round(pct) < 100:
+        filled -= 1
     return "█" * filled + "░" * (width - filled) + f" {pct:3.0f}%"
 
 

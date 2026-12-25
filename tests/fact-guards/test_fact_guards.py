@@ -21,6 +21,13 @@ from repo_scan import Scan  # noqa: E402
 
 # (file, fact): why the name is defined at every read the check reports.
 ACCEPTED = {
+    ("roles/maintenance/tasks/stateful_before.yml", "maintenance_stateful_changed"): (
+        "set by the task above it in the same file, on both families; upgrade.yml includes the file "
+        "once in each family's block, and the check holds a read to the first's condition"
+    ),
+    ("roles/maintenance/tasks/stateful_before.yml", "maintenance_stateful_state"): (
+        "registered by the task above it in the same block, on both families, as above"
+    ),
     ("roles/host_baseline/tasks/sysctl_distribution.yml", "host_baseline_sysctl_dropped"): (
         "set in a loop over the results of two loops over host_baseline_sysctl_changed.stdout_lines, "
         "which the enclosing block's when holds non-empty"

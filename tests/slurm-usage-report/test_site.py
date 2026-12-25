@@ -242,6 +242,13 @@ class EveryMount(unittest.TestCase):
             [t.split()[0] for t, _ in thread], ["zeta"], "a server nobody is counted on has none"
         )
 
+    def test_copies_that_share_blocks_are_said_where_people_add_up_to_more_than_is_used(self):
+        """One person's use was shown above the whole disk's (XFS reflinks, 2026-12-26)."""
+        disk = {"source": "node1", "mount": "/data", "kind": "SSD", "size": 100.0, "used": 60.0}
+        for held, said in ((90.0, True), (50.0, False)):
+            note = site_usage.shared_note([("node1", [disk], {"/data": [("kim", held)]})])
+            self.assertEqual(note.startswith("node1:/data: copies of a file"), said)
+
     def test_the_one_filling_a_small_disk_is_named_beside_the_largest_of_all(self):
         tops = {"/big": [(f"u{i}", 1000.0 - i) for i in range(20)], "/": [("small", 9.0), ("u1", 1.0)]}
         table = site_usage.people_table(["/", "/big"], tops, 5)

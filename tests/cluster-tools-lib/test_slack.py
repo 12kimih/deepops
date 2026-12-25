@@ -562,6 +562,7 @@ class BlockTests(unittest.TestCase):
 
     def test_bar(self):
         self.assertEqual(slack.bar(100), "█" * 10 + " 100%")
+        self.assertEqual(slack.bar(96), "█" * 9 + "░  96%", "full at 100% alone")
         self.assertEqual(slack.bar(0), "░" * 10 + "   0%")
         self.assertTrue(slack.bar(None).startswith("-"))
 

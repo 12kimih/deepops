@@ -156,6 +156,11 @@ class Inhibition(unittest.TestCase):
             ["host", "mountpoint"],
         )
         self.assertEqual(
+            rules[(('alertname="GpuSlowdown"',), ('alertname="GpuTemperatureHigh"',))],
+            ["host", "gpu"],
+            "one GPU's bad cooling was said again at each crossing of its temperature",
+        )
+        self.assertEqual(
             rules[
                 (
                     ('alertname="SharedFilesystemFull"',),
