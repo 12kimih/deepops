@@ -1,8 +1,8 @@
 """login_load: what a person runs on a login node that loads what every host shares: the
 scheduler, asked over and over, and the shared storage, weighed file by file.
 
-    seen = sample(proc_root)                      Slurm's query clients started within SAMPLE
-                                                  seconds, by the program that keeps starting them
+    seen = sample(proc_root)                      how often each program asked Slurm the same
+                                                  question within SAMPLE seconds
     found = judge(cfg, procs, seen, sizes, state, now)
                                                   [login_leftovers.Found], STATE carried to the next run
     values = run(cfg, kept, now, log)             one run of the rule: the series it publishes
@@ -16,12 +16,14 @@ to an administrator only as an alert; this ends the program.
 
 Kinds (KINDS), each with its own mode (enforce, report or off, cluster_tools.enforcement):
 
-  polling    a program that started Slurm's query clients (CLIENTS) at POLLING_PER_MINUTE
-             or more, in every run for POLLING_MINUTES: it and what it started are ended.
-             Counted by what happens, never by a name: `watch`, a shell script and a Python
-             loop alike. The program is the nearest ancestor of the clients that was there
-             before the sample, the same person's; the clients' own shells come and go. A
-             workflow manager asks a few times a minute, far below
+  polling    a program that asks Slurm the same question (question(): one of CLIENTS and its
+             arguments) more often than every slurm.ASK_SECONDS, in every run for
+             POLLING_MINUTES: it and what it started are ended. Counted by what happens,
+             never by a name: `watch`, a shell script and a Python loop alike. The program is
+             the nearest ancestor of the clients that was there before the sample, the same
+             person's; the clients' own shells come and go. By the question, not the client:
+             one redraw of `sq` asks several things of each cluster it shows, and counted by
+             the client the rule ended an `sq -i` at an interval sq itself offers
   tree-size  a program that weighs a tree (SIZE_PROGRAMS, by its executable) with a
              directory of a shared file system open (its type one of the config's), running
              for SIZE_SECONDS or longer: ended. Not one that a schedule started (scheduled():
@@ -47,10 +49,10 @@ import os
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
-from . import enforcement, files, forbidden, job_cgroup, prom
-from .config import ConfigError
+from . import enforcement, files, forbidden, job_cgroup, prom, slurm
+from .config import ConfigError, without
 from .login_leftovers import USER_SLICE, Found, end_login, name_of, program, read, tree
 
 RULE = "login-load"
@@ -60,11 +62,18 @@ CLIENTS = frozenset(
     {"squeue", "sinfo", "sacct", "sstat", "sprio", "sshare", "sdiag", "scontrol", "sacctmgr", "sreport"}
 )
 SIZE_PROGRAMS = frozenset({"du", "ncdu", "dust", "gdu", "dua", "diskus", "pdu", "dutree", "erd"})
-THRESHOLDS = {"polling_per_minute": 20, "polling_minutes": 10, "size_seconds": 60}
+THRESHOLDS = {"polling_minutes": 10, "size_seconds": 60}
+RETIRED = {"polling_per_minute": "2026-12-26"}  # slurm.ASK_SECONDS, what sq keeps to as well
 CONFIG_KEYS = {"modes": dict, "state": str, "people_uids": list, "filesystems": list}
 SERIES = "host_evidence_login_load_processes"
 SAMPLE = 10.0  # seconds one sample watches, and how often it looks
 STEP = 0.2
+# How often a program that keeps to slurm.ASK_SECONDS may ask within one sample: its first
+# question falls anywhere in it.
+ALLOWED = int(SAMPLE / slurm.ASK_SECONDS) + 1
+# An argument that only numbers one thing of many (a job's id, a time): a loop over the
+# jobs asks the same question of each.
+NUMBER = re.compile(r"^(-\w|[\w-]+=)?\d[\d_.,:T+-]*$")
 GAP = 150.0  # seconds between two runs that found it, at most, for one span
 INTERACTIVE = frozenset({"bash", "zsh", "sh", "dash", "fish", "tcsh", "csh", "ksh"})
 
@@ -72,6 +81,7 @@ INTERACTIVE = frozenset({"bash", "zsh", "sh", "dash", "fish", "tcsh", "csh", "ks
 def config(cfg, where=""):
     """CFG (the login_load part of host_evidence's config) checked: each kind's mode, the
     thresholds with their defaults filled in."""
+    cfg = without(cfg, RETIRED)
     for key_, kind in CONFIG_KEYS.items():
         if not isinstance(cfg.get(key_), kind):
             raise ConfigError(f"{where}: login_load.{key_} is needed ({kind.__name__})")
@@ -100,10 +110,22 @@ def _stat(proc_root, pid):
     return text[text.index("(") + 1 : text.rindex(")")], int(rest[1]), rest[19]
 
 
+def question(proc_root, pid, comm):
+    """What the client PID (COMM) asks Slurm: its name and arguments, a number in them as
+    any number; COMM alone once it is gone."""
+    try:
+        with open(os.path.join(proc_root, str(pid), "cmdline"), encoding="utf-8", errors="replace") as f:
+            words = f.read().split("\0")[1:]
+    except OSError:
+        words = []
+    return " ".join([comm, *(NUMBER.sub(r"\1#", w) for w in words if w)])
+
+
 def sample(proc_root="/proc", seconds=SAMPLE, step=STEP, clock=time.monotonic, sleep=time.sleep):
-    """{"pid:start" of a program that was there before the sample: how many of CLIENTS it
-    started within SECONDS, itself or through children of its own}. Only what started
-    meanwhile is looked at each STEP: a process takes the client's name when it runs it."""
+    """{"pid:start" of a program that was there before the sample: how often it asked the
+    question it asked most (question(), of CLIENTS) within SECONDS, itself or through
+    children of its own}. Only what started meanwhile is looked at each STEP: a process
+    takes the client's name when it runs it."""
 
     def pids():
         return {int(n) for n in os.listdir(proc_root) if n.isdigit()}
@@ -118,20 +140,20 @@ def sample(proc_root="/proc", seconds=SAMPLE, step=STEP, clock=time.monotonic, s
             got = _stat(proc_root, pid)
             if got is None:
                 continue
-            comm, parent, start = got
+            comm, parent, _ = got
             parents[pid] = parent
             if comm in CLIENTS:
-                clients[pid] = start
+                clients[pid] = question(proc_root, pid, comm)
         sleep(step)
-    out = defaultdict(int)
-    for pid in clients:
+    out = defaultdict(Counter)
+    for pid, asked in clients.items():
         up, hops = parents.get(pid), 0
         while up and up not in there and hops < 64:  # its shells, which came and went
             up, hops = parents.get(up), hops + 1
         got = _stat(proc_root, up) if up else None
         if got:
-            out[f"{up}:{got[2]}"] += 1
-    return dict(out)
+            out[f"{up}:{got[2]}"][asked] += 1
+    return {key: max(asked.values()) for key, asked in out.items()}
 
 
 def shared_mounts(filesystems, mounts="/proc/self/mounts"):
@@ -196,16 +218,15 @@ def judge(cfg, procs, seen, sizes, state, now, uptime):
               and job_cgroup.classify(p.cgroup)[0] == "none"}  # fmt: skip
     found, spans = [], {}
     for key, count in sorted(seen.items()):
-        rate = count * 60 / SAMPLE
-        if key not in people or rate < cfg["polling_per_minute"]:
+        if key not in people or count <= ALLOWED:
             continue
         before = state.get(key) or {}
         since = before["since"] if now - before.get("last", 0) <= GAP else now
         spans[key] = {"since": since, "last": now}
         if now - since >= cfg["polling_minutes"] * 60:
             p = people[key]
-            found.append(Found("polling", p.uid, p, tree(p), f"asked the scheduler {rate:.0f} times a minute "
-                               f"for {int((now - since) // 60)} minutes"))  # fmt: skip
+            found.append(Found("polling", p.uid, p, tree(p), f"asked the scheduler the same {count * 60 / SAMPLE:.0f} times "
+                               f"a minute for {int((now - since) // 60)} minutes"))  # fmt: skip
     for key, span in state.items():  # missed once: kept until GAP has passed
         if key not in spans and key in people and now - span.get("last", 0) <= GAP:
             spans[key] = span

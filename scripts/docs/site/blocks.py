@@ -511,7 +511,9 @@ def _hours(hours):
 
 
 def _span(seconds):
-    """SECONDS as the pages say a span: whole days in days (하루, 7일), else hours."""
+    """SECONDS as the pages say a span: whole days in days (하루, 7일), under a minute in seconds, else hours."""
+    if seconds < 60:
+        return f"{seconds}초"
     days, rest = divmod(seconds, 86400)
     if days and not rest:
         return "하루" if days == 1 else f"{days}일"
@@ -951,7 +953,7 @@ def load_rule(data):
     kinds = {
         "polling": (
             "Slurm 명령(`squeue`, `sinfo`, `sacct` 등)을 계속 실행하는 프로그램",
-            f"1분에 **{float(v['login_load_polling_per_minute']):g}번** 이상, "
+            f"같은 조회를 **{_span(v['login_load_ask_seconds'])}**에 한 번보다 자주, "
             f"**{_span(round(float(v['login_load_polling_minutes']) * 60))}** 동안 계속",
             f"`{_command(data, 'sq')[1]} -i <초>`",
         ),

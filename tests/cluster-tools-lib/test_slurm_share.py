@@ -161,9 +161,7 @@ class Settings(unittest.TestCase):
         role_vars = yaml.safe_load((role / "vars/main.yml").read_text())
         defaults = yaml.safe_load((role / "defaults/main.yml").read_text())
         self.assertEqual(role_vars["_cluster_tools_share_socket"], slurm.SHARE_SOCKET)
-        from cluster_tools import sq
-
-        self.assertEqual(defaults["cluster_tools_slurm_share_max_age"], sq.MIN_INTERVAL)
+        self.assertEqual(defaults["cluster_tools_slurm_share_max_age"], slurm.ASK_SECONDS)
 
 
 if __name__ == "__main__":

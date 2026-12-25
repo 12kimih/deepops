@@ -26,7 +26,6 @@ from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
 from .site import host_key, natural, order_key
 
-MIN_INTERVAL = 2  # slurmctld's per-user rate limit enforces; this only guards
 MAX_BACKOFF = 60  # the longest wait while Slurm fails or does not answer
 NAME_MAX = 30  # cap for pool and node names
 STATE_MAX = 22  # cap for STATE, which --detail can make long
@@ -47,12 +46,12 @@ FAMILY = re.compile(r"^(.+)-[0-9]+$")  # partitions differing only by this index
 
 def _interval(text):
     seconds = int(text)
-    if seconds < MIN_INTERVAL:
+    if seconds < slurm.ASK_SECONDS:
         raise ValueError
     return seconds
 
 
-_interval.__name__ = f"whole number of seconds, at least {MIN_INTERVAL}"
+_interval.__name__ = f"whole number of seconds, at least {slurm.ASK_SECONDS}"
 
 
 # The columns --sort takes, each with the job's value it goes by (a job of the model).
@@ -149,7 +148,7 @@ COMMAND = Command(
         Opt("--gres", metavar="NAME", section="Layout",
             help="the generic resource to count (default: the one most nodes have)"),
         Opt("-i", "--interval", "--iterate", metavar="SEC", type=_interval, brief=True, section="Layout",
-            help=f"redraw in place every SEC seconds (at least {MIN_INTERVAL}): arrows and PgUp/PgDn "
+            help=f"redraw in place every SEC seconds (at least {slurm.ASK_SECONDS}): arrows and PgUp/PgDn "
             f"move, q stops; while Slurm fails or does not answer, the wait doubles, up to "
             f"{MAX_BACKOFF}s or SEC if longer"),
         opt_json("the model as JSON, for scripts (ignores $SQ_OPTIONS)"),

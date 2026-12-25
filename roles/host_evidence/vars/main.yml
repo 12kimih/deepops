@@ -57,7 +57,6 @@ _host_evidence_cfg:
         'state': _host_evidence_load_state,
         'people_uids': [people_uid_min | int, people_uid_max | int],
         'filesystems': fs_usage_filesystems,
-        'polling_per_minute': login_load_polling_per_minute | float,
         'polling_minutes': login_load_polling_minutes | float,
         'size_seconds': login_load_tree_size_seconds | float}
        if host_evidence_login_load | bool else {} }}

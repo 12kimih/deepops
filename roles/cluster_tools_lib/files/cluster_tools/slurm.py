@@ -95,6 +95,12 @@ def failure(error):
     return text.splitlines()[0] if text else f"{error.cmd[0]} exited with status {error.returncode}"
 
 
+# How often one program may ask Slurm the same question, in seconds: what `sq -i` takes at
+# the least, how old an answer the host's share gives (cluster_tools_slurm_share_max_age)
+# and past what the login-load rule ends a loop (cluster_tools.login_load). One figure, so
+# no rule ends what another offers.
+ASK_SECONDS = 2
+
 # --- What the tools read --------------------------------------------------------
 # Every Slurm read the tools make, and the fields they rely on in it. One list, so a
 # Slurm upgrade is checked in one place: a release that renames a field fails load() with

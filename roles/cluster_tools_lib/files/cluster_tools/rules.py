@@ -186,7 +186,7 @@ RULES = (
           "login_leftovers_zombie_mode", "login_leftovers_zombie_minutes", "login_leftovers_cpu_percent"),
          "usage", "policy/rules/#login-leftovers", "Login nodes"),
     Rule("login-load", "로그인 노드 과부하 프로그램", "notice, end", "person_alerts",
-         ("login_load_polling_mode", "login_load_polling_per_minute", "login_load_polling_minutes",
+         ("login_load_polling_mode", "login_load_polling_minutes",
           "login_load_tree_size_mode", "login_load_tree_size_seconds"),
          "usage", "policy/rules/#login-load", "Login nodes"),
     Rule("outbound-connections", "외부 새 접속 빈도", "notice, refuse", "person_alerts",
@@ -248,7 +248,9 @@ def figures(rule_id, settings):
     (tunnel_programs, of TUNNEL_EXAMPLES) and those of its list the site lets people run
     (tunnel_programs_allowed). The SSH rule's: the sessions at which a person is warned
     (ssh_rate_warn_sessions, ssh_rate.warn_sessions). The outbound rule's: the TCP ports
-    outside the cluster no one reaches (egress_policy_denied_tcp_ports).
+    outside the cluster no one reaches (egress_policy_denied_tcp_ports). The login load
+    rule's: how often a program may ask Slurm the same question (login_load_ask_seconds,
+    slurm.ASK_SECONDS).
 
     What an enforcer spares or matches by name (login_procs.NEVER and EDITOR_DIRS, the
     whole tunnel list) is never a figure: the data is public, and a list of the names a
@@ -262,6 +264,8 @@ def figures(rule_id, settings):
         )
         numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (refuse, fraction))
         return {"ssh_rate_warn_sessions": warn_sessions(refuse, fraction)} if numbers else {}
+    if rule_id == "login-load":
+        return {"login_load_ask_seconds": slurm.ASK_SECONDS}
     if rule_id == "tunnel":
         programs = settings.get("egress_policy_tunnel_programs") or []
         allowed = settings.get("egress_policy_tunnel_programs_allowed") or []

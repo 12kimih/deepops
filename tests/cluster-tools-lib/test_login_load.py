@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/cluster-tools-lib")]
 from cluster_tools import login_load as load  # noqa: E402
 from cluster_tools import login_leftovers as ll  # noqa: E402
+from cluster_tools import slurm  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
 from test_login_leftovers import HZ, NOW, OTHER, UID, Host, scope  # noqa: E402
@@ -49,6 +50,14 @@ class Sample(unittest.TestCase):
         self.assertEqual(len(mine), 1, seen)
         self.assertGreaterEqual(mine[0], 5)
 
+    def test_what_counts_is_the_same_question_asked_again(self):
+        """One redraw of `sq` asks several things of each cluster: it is one asking of each."""
+        p = self.loop("while :; do for q in nodes jobs parts; do {squeue} show $q & done; wait; done")
+        many = self.loop("i=0; while :; do {squeue} -j $i; i=$((i+1)); done")
+        seen = {int(k.split(":")[0]): n for k, n in load.sample(seconds=3, step=0.05).items()}
+        self.assertLessEqual(seen[p.pid], 11)  # three clients every 0.3 s, one of each question
+        self.assertGreaterEqual(seen[many.pid], 5, "a loop over the jobs asks one question")
+
     def test_a_program_that_asks_nothing_is_not_counted(self):
         p = self.loop("while :; do sleep 0.1; done")
         self.assertFalse([k for k in load.sample(seconds=1, step=0.05) if k.startswith(f"{p.pid}:")])
@@ -72,13 +81,16 @@ class Rule(unittest.TestCase):
             self.assertEqual(found, [], minute)
         found, _ = self.judge(c, {key: 10}, state=state, now=NOW + 600)
         self.assertEqual([(f.kind, f.top.comm) for f in found], [("polling", "watch")])
-        self.assertIn("60 times a minute for 10 minutes", found[0].reason)
+        self.assertIn("the same 60 times a minute for 10 minutes", found[0].reason)
 
     def test_a_slow_asker_never_and_a_pause_starts_the_span_again(self):
         key = self.h.process(10, 1, "nextflow")
         c = cfg(self.state)
         old = {key: {"since": NOW - 3600, "last": NOW - 60}}
-        self.assertEqual(self.judge(c, {key: 3}, state=dict(old))[0], [], "18 a minute")
+        every = int(load.SAMPLE / slurm.ASK_SECONDS)
+        for count in (3, every, every + 1):  # every + 1: a sample that begins with a question
+            self.assertEqual(self.judge(c, {key: count}, state=dict(old))[0], [], count)
+        self.assertTrue(self.judge(c, {key: every + 2}, state=dict(old))[0])
         _, state = self.judge(c, {}, state=dict(old))
         self.assertIn(key, state, "missed once: forgiven")
         _, state = self.judge(c, {key: 10}, state={key: {"since": NOW - 3600, "last": NOW - 300}})

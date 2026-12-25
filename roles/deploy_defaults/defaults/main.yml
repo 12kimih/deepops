@@ -402,10 +402,10 @@ login_leftovers_stuck_minutes: 30
 login_leftovers_cpu_percent: 1
 # What loads, from a login node, what every host shares (roles/host_evidence,
 # cluster_tools.login_load, docs/slurm-cluster/login-load.md), each kind's mode as above.
-# A program that keeps asking the scheduler (squeue, sinfo, sacct, ... started by a watch,
-# a script or any loop) this often a minute, in every run for this long.
+# A program that keeps asking the scheduler the same question (squeue, sinfo, sacct, ...
+# started by a watch, a script or any loop) more often than sq itself refreshes at the most
+# (cluster_tools.slurm ASK_SECONDS), in every run for this long.
 login_load_polling_mode: enforce
-login_load_polling_per_minute: 20
 login_load_polling_minutes: 10
 # A tool that weighs a tree entry by entry (du, ncdu, dust, ...) on a shared file system,
 # running this long: `usage storage` gives a person's own figures at once.

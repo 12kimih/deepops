@@ -288,7 +288,7 @@ class Blocks(unittest.TestCase):
         self.assertIn("\n자동으로 종료합니다.", said("none", login_leftovers_idle_mode="enforce"))
 
     def test_the_login_load_rule_says_each_threshold_and_what_to_use_instead(self):
-        values = {"login_load_polling_per_minute": 20, "login_load_polling_minutes": 10, "login_load_tree_size_seconds": 60,
+        values = {"login_load_ask_seconds": 2, "login_load_polling_minutes": 10, "login_load_tree_size_seconds": 60,
                   "login_load_polling_mode": "enforce", "login_load_tree_size_mode": "report"}  # fmt: skip
 
         def said(services="none", **modes):
@@ -300,7 +300,7 @@ class Blocks(unittest.TestCase):
             return blocks.body(data, "rule:login-load")
 
         text = said()
-        self.assertIn("1분에 **20번** 이상, **10분** 동안 계속 | 자동 종료 |", text)
+        self.assertIn("같은 조회를 **2초**에 한 번보다 자주, **10분** 동안 계속 | 자동 종료 |", text)
         self.assertIn("**1분** 이상 실행 | 기록만 |", text)
         self.assertIn("usage storage", text)
         self.assertTrue(text.endswith("\n자동으로 종료합니다.\n"))
