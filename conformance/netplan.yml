@@ -1,20 +1,26 @@
 ---
 # netplan (roles/netplan; also the BMC leg roles/bmc writes through it), Ubuntu 24.04's
-# netplan.io. From the upstream conformance audit of 2026-12-06 (os-base group,
+# (1.1.2) and 26.04's (1.2) netplan.io. From the upstream conformance audit of 2026-12-06 (os-base group,
 # "netplan"). The man pages were read installed; their noble pages are the same text.
+# Read on 2026-12-26 for Ubuntu 26.04, whose generator was split in two.
 upstreams:
   - name: netplan.io
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     roles: [netplan]
-    packages: {ubuntu-24.04: netplan.io}
+    packages: {ubuntu-24.04: netplan.io, ubuntu-26.04: netplan.io}
     upstream: 'git https://github.com/canonical/netplan (\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html, title: netplan-try(8), read: 2026-12-06}
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html, title: netplan-apply(8), read: 2026-12-06}
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-generate.8.html, title: netplan-generate(8), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/netplan-generate.md, title: netplan-generate(8) (netplan 1.2), read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/doc/netplan-apply.md, title: "netplan-apply(8) (netplan 1.2: --state, the same known issue)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/netplan_cli/cli/commands/generate.py, title: "netplan 1.2 generate.py (the systemd generator, then configure)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/canonical/netplan/1.2/netplan_cli/cli/commands/apply.py, title: "netplan 1.2 apply.py (configure in place of generate)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (Netplan 1.2)", read: 2026-12-26}
     requirements:
       - id: try-rollback
         text: 'A remote change uses netplan try so a bad configuration rolls back, to "prevent an administrator being permanently locked out"; the role re-implements it (copy aside, a systemd-run timer that restores and applies, then disarm), with the reason that try "waits for a key press", while netplan-try(8) says a configuration "can be confirmed or rejected interactively or by sending the SIGUSR1 or SIGINT signals".'
@@ -46,6 +52,11 @@ upstreams:
         text: netplan generate exits non-zero on a parse error; the role runs it before applying and puts the copy back when it is refused.
         source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-generate.8.html
         code: ["roles/netplan/tasks/apply.yml", "roles/netplan/tasks/apply.yml#Put the previous configuration back and disarm the way back"]
+        verdict: conforms
+      - id: validate-split
+        text: 'netplan 1.2 writes the back ends'' files by /usr/libexec/netplan/configure and leaves generate the systemd generator; "when called as a systemd.generator(7), all the parsing and validation errors will be ignored by default". generate --root-dir aborts on a valid configuration (gen-openvswitch.c: assertion generator_dir != NULL, exit 134), so every change would be refused; configure --root-dir exits 0 on a valid one and 1 on a bad value, bad YAML or an unknown interface, writing under the root alone. The role runs configure where it is there, else generate (1.1.2, which has no configure).'
+        source: "observed: netplan-generator 1.2-1ubuntu5.1 (Ubuntu 26.04) and 1.1.2 (Ubuntu 24.04), both programs on four configurations under a private root (2026-12-26)"
+        code: [roles/netplan/vars/main.yml#netplan_checkers, "roles/netplan/tasks/apply.yml#Find netplan's program that checks a configuration", "roles/netplan/tasks/apply.yml#Check netplan accepts the staged configuration"]
         verdict: conforms
       - id: one-manager
         text: Do not run two network managers on the links netplan renders; netplan apply restarts NetworkManager when its files change.
