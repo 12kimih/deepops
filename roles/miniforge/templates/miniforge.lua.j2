@@ -26,7 +26,7 @@ if (myShellType() == "sh") then
     'export CONDA_SHLVL="${CONDA_SHLVL:-0}"', -- unset, conda.sh would add to PATH itself
     '. "' .. prefix .. '/etc/profile.d/conda.sh"',
     'export MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-' .. prefix .. '}"',
-    '[ ! -r "' .. prefix .. '/etc/profile.d/mamba.sh" ] || . "' .. prefix .. '/etc/profile.d/mamba.sh"',
+    '. "' .. prefix .. '/etc/profile.d/mamba-hook.sh"', -- what its mamba.sh evaluates (tasks/mamba_hook.yml)
   }, "; "), modeA = {"load", "refresh"}}
   -- A person's own conda, set up after this one, keeps its function and variables.
   execute{cmd = 'case "${CONDA_EXE:-}" in "' .. prefix .. '"/*) ' .. table.concat({

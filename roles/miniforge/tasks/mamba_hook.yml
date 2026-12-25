@@ -1,0 +1,17 @@
+---
+# What the release's etc/profile.d/mamba.sh evaluates, `mamba shell hook --shell posix`,
+# saved: it prints the same text at every load, and asking took each shell of everyone
+# that loads the module 26 ms (2026-12-26). Asked again at every run, so the file is what
+# the installed release prints.
+- name: Read what mamba gives a shell
+  ansible.builtin.command:
+    argv: ["{{ miniforge_prefix }}/bin/mamba", shell, hook, --shell, posix]
+  register: miniforge_mamba_hook
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Save it for the module
+  ansible.builtin.copy:
+    content: "{{ miniforge_mamba_hook.stdout }}\n"
+    dest: "{{ miniforge_prefix }}/etc/profile.d/mamba-hook.sh"
+    mode: "0644"
