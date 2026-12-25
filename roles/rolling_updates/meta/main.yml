@@ -6,7 +6,7 @@ dependencies:
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: os_updates_defaults  # os_updates_rolling_reason
   - role: deepops_paths  # deepops_state_dir
-  - role: slurm_paths  # slurm_cluster_hosts
+  - role: slurm_paths  # slurm_cluster_hosts, gpu_diag_idle_config
 
 galaxy_info:
   namespace: deepops

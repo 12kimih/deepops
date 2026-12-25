@@ -6,6 +6,8 @@ After=slurmctld.service
 [Service]
 Slice={{ deepops_services_slice }}
 Type=oneshot
-TimeoutStartSec=10min
+# Every question to Slurm ends by itself (cluster_tools.slurm), and a node's GPU diagnosis
+# at its level's limit (dcgm_diag_timeout), hours at the long levels.
+TimeoutStartSec=infinity
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _rolling_updates_command }} {{ _rolling_updates_config }} step

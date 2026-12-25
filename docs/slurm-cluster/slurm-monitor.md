@@ -713,6 +713,13 @@ and in no reservation, oldest diagnosis first, one at a time, within a time budg
    A problem of the tool (the host engine, a timeout, output it cannot read) never drains.
 4. The reservation is deleted; the node is back after a few minutes.
 
+A busy cluster has no idle node for months. The nodes' monthly update
+([rolling updates](../deepops/update-deepops.md)) therefore diagnoses each GPU node too, by
+steps 2 to 4: a reservation holds the node from before its reboot, so no job lands on it
+until its diagnosis is done. A node that fails there is drained and stops the round, since
+what the update installed may be the cause (`rolling_updates_gpu_diagnosis: false` turns it
+off).
+
 The results are `gpu_diag_idle_*` textfile metrics, alerted as `GpuDiagFailed` (critical, says
 whether the node was drained and how to resume it), `GpuDiagFlaky`, `GpuDiagError`,
 `GpuDiagOverdue` (a node not diagnosed for four weeks) and `GpuDiagNotRunning`. Preview a

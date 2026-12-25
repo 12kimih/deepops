@@ -36,6 +36,13 @@ A node that comes back drained or down for another reason (NHC found a GPU missi
 whose reboot Slurm gave up on, stops the round: it stays as it is for an admin, and the
 round goes on only after `start` for the next month.
 
+Where the config names the GPU diagnostics' own (diag_config, cluster_tools.gpu_diag_idle),
+each GPU node is diagnosed once it is back, before anyone's job: a reservation holds it
+from before its reboot, and frees it after. The weekly pass takes idle nodes alone, which
+a busy cluster has none of for months. A diagnosis failed twice drains the node and stops
+the round, since what the update installed may have caused it; one that could not run is
+said, and the round goes on.
+
 Armed only on the reboot program it was made for. With any other RebootProgram (Slurm's
 own `/bin/systemctl reboot`) each node would reboot without upgrading, and the round
 would count it done. So `check` (the role, before it enables the timers), `start` and
@@ -69,7 +76,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import config, slurm, vocab
+from . import config, gpu_diag_idle, slurm, vocab
 from .cli import run_main
 from .disk_report import host_of
 from .exits import CANNOT_RUN
@@ -104,6 +111,10 @@ FACTS_QUERY = f'{{__name__=~"{"|".join(FACTS)}", kind=~"all|"}}'
 # A measurement older than this says nothing of today: os_updates measures daily, at
 # every boot and after every dpkg run.
 FRESH = 2 * 86400
+# How long a node is held for its diagnosis past the end of its jobs and its reboot: a
+# step comes each hour. A job without an end is waited for this long at most.
+HELD_MARGIN = 3 * 3600
+HELD_NO_END = 30 * 86400
 
 
 def flags(node):
@@ -304,14 +315,47 @@ def gone_wrong(node, booted, reason):
     return node["reason"] or vocab.node_state(node["state"])
 
 
-def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None):
+class Diagnosis:
+    """The GPU diagnosis of the node in the round (cluster_tools.gpu_diag_idle), by the
+    config at PATH; none where PATH is empty or its component is not deployed."""
+
+    def __init__(self, path, resume_timeout=0):
+        self.cfg = gpu_diag_idle.load_config(path) if path and Path(path).exists() else None
+        self.resume_timeout = resume_timeout
+
+    def hold(self, name, end, now):
+        """Hold NAME, whose jobs end at END (0: none), from now to its diagnosis. Returns
+        (held, why not: "" when there is nothing to diagnose)."""
+        if self.cfg is None:
+            return False, ""
+        wait = HELD_NO_END if end == math.inf else max(end - now, 0)
+        try:
+            node = gpu_diag_idle.look(name)
+            if node is None or not gpu_diag_idle.node_gres(node):
+                return False, ""
+            gpu_diag_idle.hold_for_reboot(name, self.cfg, wait + self.resume_timeout + HELD_MARGIN)
+        except slurm.Error as e:
+            return False, str(e)
+        return True, ""
+
+    def run(self, name):
+        """The record of NAME, held since before its reboot (gpu_diag_idle.diagnose_held)."""
+        return gpu_diag_idle.diagnose_held(name, self.cfg)
+
+    def release(self, name):
+        gpu_diag_idle.release(name, self.cfg)
+
+
+def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None,
+         diagnosis=None):  # fmt: skip
     """STATE moved on once: the node in progress read (back, still going, or failed), then
     the next node asked for, if none is in progress and slurmctld runs the reboot program
     CFG names (unarmed). CLUSTER is a Slurm; FACTS() gives the nodes' update facts
     (read_facts), asked only when a node is to be picked. KEEP(state) saves the state
     before a node is asked for ("asking"): slurmctld may take a request whose answer never
     came, and that node is then found in progress, not out of service with another asked
-    for beside it. Returns (state, [what it did], [why no node may be asked for])."""
+    for beside it. DIAGNOSIS (a Diagnosis; None: none) holds the node before its reboot and
+    judges its GPUs once it is back. Returns (state, [what it did], [why no node may be asked for])."""
     said = []
     if not state.get("round") or state.get("failed"):
         return state, said, []
@@ -336,10 +380,25 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
         if wrong:
             state["failed"] = {"node": current["node"], "reason": wrong}
             state["current"] = None
+            if current.get("held") and diagnosis:
+                diagnosis.release(current["node"])
             said.append(f"{current['node']}: did not come back ({wrong}): the round stops")
             return state, said, []
         if not booted or flags(node) & (NOT_BACK | REBOOTING):
             return state, said, []
+        if current.get("held") and diagnosis:
+            rec = diagnosis.run(current["node"])
+            detail = ", ".join(x for x in (",".join(rec["failed"]), rec["why"]) if x)
+            said.append(
+                f"{current['node']}: GPU diagnosis: {rec['result']}{f' ({detail})' if detail else ''}"
+            )
+            if rec["result"] == "fail":
+                state["failed"] = {
+                    "node": current["node"],
+                    "reason": f"its GPUs failed their diagnosis ({detail})",
+                }
+                state["current"] = None
+                return state, said, []
         state["done"].append(current["node"])
         state["current"] = None
         said.append(f"{current['node']}: updated and back")
@@ -367,6 +426,10 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
     ends = cluster.ends()
     name = min(take, key=lambda n: (ends.get(n, 0), state["pending"].index(n)))
     asked = {"node": name, "issued": now, "why": take[name]}
+    if diagnosis:
+        asked["held"], why = diagnosis.hold(name, ends.get(name, 0), now)
+        if why:
+            said.append(f"{name}: not held for its GPU diagnosis: {why}")
     keep({**state, "asking": asked})
     cluster.reboot(name, f"{reason} {state['round']}")
     state["pending"].remove(name)
@@ -409,7 +472,8 @@ def metrics(state, now):
 CONFIG_KEYS = {"nodes": list, "reason": str, "state": str, "textfile": str}
 # reboot_program and resume_timeout: the round is armed only where slurmctld runs that
 # program with at least that ResumeTimeout (unarmed); a config without them arms nothing.
-CONFIG_OPTIONAL = {"textfile_kept": str, "prometheus_url": str, "reboot_program": str, "resume_timeout": int}
+CONFIG_OPTIONAL = {"textfile_kept": str, "prometheus_url": str, "reboot_program": str, "resume_timeout": int,
+                   "diag_config": str}  # fmt: skip
 CONFIG_RETIRED = {"scontrol": "2026-12-06"}  # Slurm is read through cluster_tools.slurm
 USAGE = "usage: rolling-updates CONFIG.json start|step|status|check"
 
@@ -459,7 +523,8 @@ def main(argv=None, cluster=None, now=None, facts=None):
         else:
             state, said, refused = step(state, cluster_, cfg["reason"], at,
                                         facts or (lambda: read_facts(cfg.get("prometheus_url", ""))), cfg,
-                                        keep=lambda s: save(cfg["state"], s))  # fmt: skip
+                                        keep=lambda s: save(cfg["state"], s),
+                                        diagnosis=Diagnosis(cfg.get("diag_config", ""), cfg.get("resume_timeout", 0)))  # fmt: skip
         save(cfg["state"], state)
         for line in said:
             print(f"rolling-updates: {line}")

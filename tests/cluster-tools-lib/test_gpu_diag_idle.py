@@ -273,6 +273,37 @@ class Pass(unittest.TestCase):
             self.assertEqual(state["pass_started"], 0, "the pass itself is recorded only once it ends")
             self.assertIn('node="bad",result="fail"', Path(f"{d}/prom/gpu-diag.prom").read_text())
 
+    def test_a_node_held_since_before_its_reboot_is_diagnosed_and_kept_beside_the_others(self):
+        """The monthly update's: the node is in its reservation, so it is not idle to anyone
+        else, and the weekly pass's records stay."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg = {**CFG, "textfile_dir": f"{d}/prom", "textfile": "gpu-diag.prom", "metrics_file": f"{d}/keep/gpu-diag.prom",
+                   "state_file": f"{d}/state.json", "raw_dir": f"{d}/raw"}  # fmt: skip
+            other = {
+                "result": "pass",
+                "failed": [],
+                "why": "",
+                "drained": False,
+                "attempted": 5,
+                "diagnosed": 5,
+            }
+            gd.keep(cfg, {"pass_started": 7, "first_pass": 7, "found": 0, "nodes": {"other": other}})
+            calls = []
+            with (
+                mock.patch.object(gd.slurm, "load", lambda kind, *names: {"nodes": [
+                    node("n1", ("IDLE", "MAINTENANCE", "RESERVED"), reservation="gpu-diag-n1")]}),
+                mock.patch.object(gd.slurm, "run", lambda *c: calls.append(c) or ""),
+                mock.patch.object(gd.slurm, "step", lambda *c, timeout: (0, docs_shape("Pass"), "")),
+            ):  # fmt: skip
+                gd.hold_for_reboot("n1", cfg, 3600)
+                rec = gd.diagnose_held("n1", cfg)
+            self.assertEqual(rec["result"], "pass")
+            self.assertEqual([c[1] for c in calls], ["delete", "create", "delete"])
+            self.assertIn("Flags=MAINT,IGNORE_JOBS", calls[1])
+            self.assertIn("Duration=105", calls[1], "the wait, two runs and a margin")
+            state = json.loads(Path(cfg["state_file"]).read_text())
+            self.assertEqual((sorted(state["nodes"]), state["pass_started"]), (["n1", "other"], 7))
+
     def test_a_pass_that_finds_every_node_busy_says_so(self):
         """Every node busy at each weekly pass: it ended in a second as a success, and no
         node was ever diagnosed."""

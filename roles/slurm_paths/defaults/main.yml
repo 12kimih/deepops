@@ -54,6 +54,9 @@ nhc_timeout: "{{ 2 * 2 * nhc_nvidia_smi_timeout | int + 15 }}"
 # (about half an hour), 4 extended. The maintenance verify step (roles/maintenance) and
 # the weekly diagnostics (roles/gpu_diag_idle) both stop a run there.
 dcgm_diag_timeout: {1: 600, 2: 1200, 3: 7200, 4: 28800}
+# The diagnostics' configuration, which roles/gpu_diag_idle writes and the nodes' monthly
+# update (roles/rolling_updates) diagnoses each node by.
+gpu_diag_idle_config: /etc/gpu-diag-idle.json
 
 # Directories each job sees as its own (Slurm's namespace/linux plugin, namespace.yaml):
 # empty when the job starts on a node, removed with all they hold when it ends, so jobs

@@ -32,7 +32,6 @@ gpu_diag_idle_drain_on_failure: true
 gpu_diag_idle_reservation_prefix: gpu-diag
 
 gpu_diag_idle_command: /usr/local/sbin/gpu-diag-idle
-gpu_diag_idle_config: /etc/gpu-diag-idle.json
 # Root-only state: each node's last result and its raw dcgmi output.
 gpu_diag_idle_work_dir: /var/lib/gpu-diag-idle
 # The metrics file in node_exporter_prom_dir (roles/prometheus_paths); it also goes to

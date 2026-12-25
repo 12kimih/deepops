@@ -53,6 +53,25 @@ class FakeSlurm:
 DAY = 86400
 
 
+class FakeDiagnosis:
+    """The nodes held, diagnosed and freed; RESULTS {node: its record}, REFUSED: why no
+    node can be held."""
+
+    def __init__(self, results=None, refused=""):
+        self.results, self.refused, self.calls = results or {}, refused, []
+
+    def hold(self, name, end, now):
+        self.calls.append(("hold", name, end))
+        return not self.refused, self.refused
+
+    def run(self, name):
+        self.calls.append(("run", name))
+        return self.results.get(name) or {"result": "pass", "failed": [], "why": ""}
+
+    def release(self, name):
+        self.calls.append(("release", name))
+
+
 def measured(pending=0, reboot=0, apt_ok=1, at=NOW - HOUR, lists=NOW - 6 * HOUR, lists_max_age=3 * DAY):
     return {"pending": pending, "reboot": reboot, "apt_ok": apt_ok, "measured": at,
             "lists": lists, "lists_max_age": lists_max_age}  # fmt: skip
@@ -65,11 +84,13 @@ class Round(unittest.TestCase):
         self.slurm = FakeSlurm({n: {"state": ["MIXED"], "boot": NOW - 86400} for n in ("g1", "g2", "g3")})
         self.state = ru.start({}, ["g1", "g2", "g3"], NOW)
         self.facts = None  # {host: facts}; None: Prometheus gave no answer
+        self.diagnosis = None
 
     def move(self, at=NOW):
         self.state, said, self.refused = ru.step(
-            self.state, self.slurm, REASON, at, lambda: (self.facts, "no answer"), ARMED
-        )
+            self.state, self.slurm, REASON, at, lambda: (self.facts, "no answer"), ARMED,
+            diagnosis=self.diagnosis,
+        )  # fmt: skip
         return said
 
     def back(self, name, at, **node):
@@ -130,6 +151,56 @@ class Round(unittest.TestCase):
         self.move(NOW + 7200)
         self.assertEqual(self.taken(), ["g1"], "nothing more this round")
         self.assertIn('rolling_updates_failed{node="g1"', ru.metrics(self.state, NOW))
+
+    def test_a_node_is_held_before_its_reboot_and_diagnosed_once_it_is_back(self):
+        """No node was idle at the weekly pass for months, so none was ever diagnosed."""
+        self.diagnosis = FakeDiagnosis()
+        self.slurm.job_ends = {"g1": NOW + 60, "g2": NOW + 120, "g3": NOW + 180}
+        self.move()
+        self.assertEqual(self.diagnosis.calls, [("hold", "g1", NOW + 60)])
+        self.move(NOW + 3600)
+        self.assertEqual(len(self.diagnosis.calls), 1, "nothing while it is away")
+        self.back("g1", NOW + 4000)
+        said = self.move(NOW + 7200)
+        self.assertEqual(self.diagnosis.calls[1:], [("run", "g1"), ("hold", "g2", NOW + 120)])
+        self.assertIn("g1: GPU diagnosis: pass", said)
+        self.assertEqual(self.state["done"], ["g1"])
+
+    def test_gpus_that_fail_after_the_update_stop_the_round(self):
+        # What the update installed may be the cause: the next node would fail the same way.
+        self.diagnosis = FakeDiagnosis({"g1": {"result": "fail", "failed": ["memory"], "why": ""}})
+        self.move()
+        self.back("g1", NOW + 600)
+        self.move(NOW + 3600)
+        self.assertEqual(
+            self.state["failed"], {"node": "g1", "reason": "its GPUs failed their diagnosis (memory)"}
+        )
+        self.assertEqual(self.taken(), ["g1"])
+
+    def test_a_node_that_cannot_be_held_or_diagnosed_goes_on(self):
+        self.diagnosis = FakeDiagnosis(refused="Requested nodes are busy")
+        said = self.move()
+        self.assertIn("g1: not held for its GPU diagnosis: Requested nodes are busy", said)
+        self.back("g1", NOW + 600)
+        self.move(NOW + 3600)
+        self.assertNotIn(("run", "g1"), self.diagnosis.calls)
+        self.diagnosis = FakeDiagnosis({"g2": {"result": "error", "failed": [], "why": "no host engine"}})
+        self.state["current"]["held"] = True
+        self.back("g2", NOW + 4000)
+        said = self.move(NOW + 7200)
+        self.assertIn("g2: GPU diagnosis: error (no host engine)", said)
+        self.assertEqual(self.state["done"], ["g1", "g2"])
+
+    def test_a_node_that_does_not_come_back_is_freed(self):
+        self.diagnosis = FakeDiagnosis()
+        self.move()
+        self.back("g1", NOW + 600, state=["DOWN"], reason="Not responding")
+        self.move(NOW + 3600)
+        self.assertEqual(self.diagnosis.calls[1:], [("release", "g1")])
+
+    def test_no_diagnosis_where_its_component_is_not_deployed(self):
+        for path in ("", "/nonexistent/gpu-diag-idle.json"):
+            self.assertEqual(ru.Diagnosis(path).hold("g1", 0, NOW), (False, ""))
 
     def test_a_reboot_slurm_gave_up_on_stops_the_round(self):
         # slurmctld appends to the round's reason (set_node_reason) and keeps the drain.

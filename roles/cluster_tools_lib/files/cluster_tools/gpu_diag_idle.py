@@ -24,6 +24,11 @@ one would not fit in budget_seconds. For each node it:
      in service and is reported as flaky;
   5. deletes the reservation.
 
+A busy cluster has no idle node for months, so the monthly update of the nodes
+(cluster_tools.rolling_updates) diagnoses each one too: it holds the node before its
+reboot (hold_for_reboot) and has it diagnosed once it is back (diagnose_held), by steps 2
+to 5.
+
 The result of each node goes to node_exporter textfile metrics (gpu_diag_idle_*), which the
 alerts read, and to a state file, written as soon as the node is done (a pass cut short
 loses no node's record); the last raw output of each node is kept beside it.
@@ -39,7 +44,7 @@ import time
 from . import config, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import write_atomic
+from .files import held, write_atomic
 from .prom import series
 
 CONFIG_KEYS = {
@@ -230,12 +235,59 @@ def run_diag(node, reservation, gres, cfg):
 # --- One node ------------------------------------------------------------------------
 
 
-def reservation_args(name, node, minutes):
+def reservation_args(name, node, minutes, flags="MAINT"):
     """scontrol's arguments for the reservation that holds NODE."""
     return [
         "create", "reservation", f"ReservationName={name}", f"Nodes={node}",
-        "StartTime=now", f"Duration={minutes}", "Users=root", "Flags=MAINT",
+        "StartTime=now", f"Duration={minutes}", "Users=root", f"Flags={flags}",
     ]  # fmt: skip
+
+
+def reservation_of(cfg, name):
+    """The reservation that holds the node NAME."""
+    return f"{cfg['reservation_prefix']}-{name}"
+
+
+def hold_for_reboot(name, cfg, seconds):
+    """Hold the node NAME, whose jobs still run (IGNORE_JOBS), for its diagnosis after the
+    reboot it is asked for (cluster_tools.rolling_updates): no job lands on it between
+    Slurm's resume and the diagnosis. It ends by itself after SECONDS and two runs. One
+    left from an earlier try goes first (Slurm keeps one a job is running in). Raises
+    slurm.Error where Slurm refuses it."""
+    reservation = reservation_of(cfg, name)
+    try:
+        slurm.run("scontrol", "delete", f"ReservationName={reservation}")
+    except slurm.Error:
+        pass  # none, as it should be
+    minutes = math.ceil((seconds + 2 * timeout_of(cfg) + 300) / 60)
+    slurm.run("scontrol", *reservation_args(reservation, name, minutes, "MAINT,IGNORE_JOBS"))
+
+
+def release(name, cfg, log=print):
+    """Free the node NAME."""
+    reservation = reservation_of(cfg, name)
+    try:
+        slurm.run("scontrol", "delete", f"ReservationName={reservation}")
+    except slurm.Error as e:  # it ends by itself at its Duration
+        log(f"gpu-diag-idle: {reservation} stays until it ends: {e}", file=sys.stderr)
+
+
+def diagnose_held(name, cfg, log=print):
+    """The record of the node NAME, held already (hold_for_reboot), diagnosed and freed;
+    kept with the weekly pass's."""
+    node = look(name)
+    if node is None:
+        release(name, cfg, log)
+        return {
+            "result": "error",
+            "failed": [],
+            "why": "Slurm no longer knows the node",
+            "drained": False,
+            "raw": "",
+        }
+    rec = diagnose(node, cfg, log=log, is_held=True)
+    note(cfg, name, rec)
+    return rec
 
 
 def look(name):
@@ -249,13 +301,14 @@ def own_reason(reason):
     return not reason or reason.startswith(REASON)
 
 
-def diagnose(node, cfg, dry_run=False, log=print):
+def diagnose(node, cfg, dry_run=False, log=print, is_held=False):
     """The record of one node: hold it, run (and confirm a failure), free it, drain it
     on a confirmed failure. Every Slurm call that fails is the tool's error, never the
     node's. The node is read again just before it is held (the pass's list is minutes
     old: a node drained or reserved meanwhile is skipped untouched) and before it is
-    drained (a reason someone else set since is never written over)."""
-    name, gres, timeout = f"{cfg['reservation_prefix']}-{node['name']}", node_gres(node), timeout_of(cfg)
+    drained (a reason someone else set since is never written over). IS_HELD: the node is in
+    its reservation already (hold_for_reboot), with no job of anyone's on it."""
+    name, gres, timeout = reservation_of(cfg, node["name"]), node_gres(node), timeout_of(cfg)
     hold = reservation_args(name, node["name"], math.ceil((2 * timeout + 300) / 60))
     record = {"result": "error", "failed": [], "why": "", "drained": False, "raw": ""}
     if dry_run:
@@ -265,18 +318,23 @@ def diagnose(node, cfg, dry_run=False, log=print):
             + " ".join(diag_args(node["name"], name, gres, cfg["level"], timeout, cfg.get("hostengine", "")))
         )
         return {**record, "result": "skipped", "why": "dry run"}
-    try:
-        fresh = look(node["name"])
-    except slurm.Error as e:
-        return {**record, "result": "skipped", "why": f"not read again before its hold: {e}"}
-    if fresh is None or not idle(fresh):
-        state = "unknown to Slurm" if fresh is None else vocab.node_state(fresh["state"])
-        why = (fresh or {}).get("reason") or (fresh or {}).get("reservation") or ""
-        return {**record, "result": "skipped", "why": f"no longer idle ({state}{': ' + why if why else ''})"}
-    try:
-        slurm.run("scontrol", *hold)
-    except slurm.Error as e:  # a job landed, or an overlapping reservation: not ours to take
-        return {**record, "result": "skipped", "why": str(e)}
+    if not is_held:
+        try:
+            fresh = look(node["name"])
+        except slurm.Error as e:
+            return {**record, "result": "skipped", "why": f"not read again before its hold: {e}"}
+        if fresh is None or not idle(fresh):
+            state = "unknown to Slurm" if fresh is None else vocab.node_state(fresh["state"])
+            why = (fresh or {}).get("reason") or (fresh or {}).get("reservation") or ""
+            return {
+                **record,
+                "result": "skipped",
+                "why": f"no longer idle ({state}{': ' + why if why else ''})",
+            }
+        try:
+            slurm.run("scontrol", *hold)
+        except slurm.Error as e:  # a job landed, or an overlapping reservation: not ours to take
+            return {**record, "result": "skipped", "why": str(e)}
     try:
         result, failed, why, raw = run_diag(node["name"], name, gres, cfg)
         if result == "fail":
@@ -287,10 +345,7 @@ def diagnose(node, cfg, dry_run=False, log=print):
                 why = f"failed ({', '.join(failed)}), then the rerun could not run: {why}"
         record.update(result=result, failed=failed, why=why, raw=raw)
     finally:
-        try:
-            slurm.run("scontrol", "delete", f"ReservationName={name}")
-        except slurm.Error as e:  # it ends by itself at its Duration
-            log(f"gpu-diag-idle: {name} stays until it ends: {e}", file=sys.stderr)
+        release(node["name"], cfg, log)
     if record["result"] == "fail" and cfg["drain_on_failure"]:
         reason = REASON + ",".join(record["failed"])
         try:
@@ -394,25 +449,35 @@ def run_pass(cfg, dry_run=False, now=None, log=print):
         log(f"gpu-diag-idle: {node['name']}: {rec['result']} {','.join(rec['failed'])} {rec['why']}".rstrip())
         if dry_run:
             continue
-        previous = kept["nodes"].get(node["name"], {})
-        if rec["raw"]:
-            os.makedirs(cfg["raw_dir"], exist_ok=True)
-            write_atomic(os.path.join(cfg["raw_dir"], f"{node['name']}.json"), rec["raw"])
-        kept["nodes"][node["name"]] = {
+        # Each node's record is kept as soon as it is known: a pass that ends early (an
+        # error, a stop) loses none, a drain done in Slurm least of all. The pass itself
+        # (its start, how many it found) is recorded only once it ends.
+        note(cfg, node["name"], rec)
+    if dry_run:
+        return 0
+    with held(cfg["state_file"], "gpu-diag-idle"):
+        kept = read_state(cfg)
+        kept["pass_started"], kept["found"] = int(started), len(nodes)
+        kept["first_pass"] = kept["first_pass"] or int(started)
+        keep(cfg, kept)
+    return 0
+
+
+def note(cfg, name, rec):
+    """The record REC (diagnose) of the node NAME kept beside the others': the weekly pass
+    and the monthly update's diagnosis (cluster_tools.rolling_updates) both write here."""
+    if rec["raw"]:
+        os.makedirs(cfg["raw_dir"], exist_ok=True)
+        write_atomic(os.path.join(cfg["raw_dir"], f"{name}.json"), rec["raw"])
+    with held(cfg["state_file"], "gpu-diag-idle"):
+        kept = read_state(cfg)
+        previous = kept["nodes"].get(name, {})
+        kept["nodes"][name] = {
             "result": rec["result"], "failed": rec["failed"], "why": rec["why"], "drained": rec["drained"],
             "attempted": int(time.time()),
             "diagnosed": int(time.time()) if rec["result"] in DIAGNOSED else previous.get("diagnosed", 0),
         }  # fmt: skip
-        # Each node's record is kept as soon as it is known: a pass that ends early (an
-        # error, a stop) loses none, a drain done in Slurm least of all. The pass itself
-        # (its start, how many it found) is recorded only once it ends.
         keep(cfg, kept)
-    if dry_run:
-        return 0
-    kept["pass_started"], kept["found"] = int(started), len(nodes)
-    kept["first_pass"] = kept["first_pass"] or int(started)
-    keep(cfg, kept)
-    return 0
 
 
 def keep(cfg, kept):
