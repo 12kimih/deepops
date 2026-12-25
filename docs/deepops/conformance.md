@@ -281,7 +281,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 16 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 18 requirements |  |
 | lmod | Lmod | `9.5.1` | 21 requirements |  |
-| local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements |  |
+| local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |

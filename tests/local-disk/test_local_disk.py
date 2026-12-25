@@ -42,6 +42,7 @@ def values(components=None, **settings):
     out = {
         **DEFAULTS,
         "deepops_image_build": False,
+        "deepops_warewulf_booted": settings.get("deepops_image_build", False),
         "deepops_components": components if components is not None else {"local_tmp": "present"},
         "local_disk_use": "local_tmp",
         **settings,
@@ -271,7 +272,11 @@ class LocalTmp(unittest.TestCase):
 
     def test_nothing_is_mounted_without_disks_or_in_an_image(self):
         self.assertFalse(values()["_local_tmp_on_disks"])
-        self.assertEqual(values()["local_tmp_items"], self.DROPINS, "no mount of its own")
+        # Ubuntu 26.04's systemd mounts a tmpfs on /tmp by its own tmp.mount: a drop-in of
+        # that name would keep it off a host whose /tmp is to stay where it is.
+        self.assertEqual(values()["local_tmp_items"], self.DROPINS[2:], "no mount, no drop-in")
+        node = values(deepops_warewulf_booted=True)
+        self.assertEqual(node["local_tmp_items"], self.DROPINS, "its image's, for its own disks")
         image = values(local_disk_devices=TWO, deepops_image_build=True)
         self.assertFalse(image["_local_tmp_on_disks"])
         self.assertEqual(
@@ -289,7 +294,7 @@ class LocalTmp(unittest.TestCase):
         )
         drop = task("Mount each directory only while the filesystem holds it", TMP)
         self.assertEqual(render(drop["loop"], v)[3][0]["path"], "/var/tmp-inst")
-        self.assertNotIn("when", drop, "on every host and image of the component")
+        self.assertEqual(render(drop["loop"], values()), [], "none on a host that names no disk")
 
     def test_each_condition_is_a_line_of_its_own(self):
         # systemd reads one condition per line: written joined with an escape that YAML

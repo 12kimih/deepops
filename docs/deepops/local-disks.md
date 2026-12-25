@@ -62,9 +62,12 @@ local_tmp makes the filesystem and mounts it at `/var/lib/local-tmp` at once, an
 the binds for the next boot: a bind over the live `/tmp` would hide what runs now keeps
 there (sockets, tmux sessions, each service's private directories). The run asks for the
 reboot (`/var/run/reboot-required`, `roles/maintenance`). What is on the disk survives a
-reboot; the host's own systemd-tmpfiles rule cleans it daily by age (Rocky Linux: 10 days
-in `/tmp`, 30 in `/var/tmp`; Ubuntu: `/tmp` emptied at boot too, `/var/tmp` never), and
-roles/login_private_dirs keeps each person's instances by the same rule.
+reboot; the host's own systemd-tmpfiles rule cleans it daily by age (Rocky Linux and Ubuntu
+26.04: 10 days in `/tmp`, 30 in `/var/tmp`; Ubuntu 24.04: `/tmp` emptied at boot too,
+`/var/tmp` never), and roles/login_private_dirs keeps each person's instances by the same
+rule. On Ubuntu 26.04 `/tmp` is otherwise in memory, a tmpfs systemd's own `tmp.mount`
+puts there: the bind's entry in `/etc/fstab` takes its place on a host that names a disk,
+and a host that names none keeps it.
 
 ### A limit for each person
 

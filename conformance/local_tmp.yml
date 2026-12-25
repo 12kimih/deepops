@@ -3,12 +3,13 @@
 # through roles/local_disk, which roles/job_scratch shares: systemd's fstab mounts and
 # util-linux's wipefs, the distributions' own, unpinned. Read 2026-12-15 at the versions
 # each platform ships (systemd 252 on Rocky Linux 9, 255 on Ubuntu 24.04, 257 on Rocky
-# Linux 10; util-linux 2.37.4, 2.39.3, 2.40.2), the same text on each point below.
+# Linux 10; util-linux 2.37.4, 2.39.3, 2.40.2), the same text on each point below; on
+# 2026-12-26 for Ubuntu 26.04 (systemd 259, util-linux 2.41.3, xfsprogs 6.18.0).
 upstreams:
   - name: systemd mounts and util-linux wipefs (systemd, util-linux)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [local_tmp]
     release_notes: https://github.com/systemd/systemd/blob/main/NEWS
     documents:
@@ -16,7 +17,17 @@ upstreams:
       - {url: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.8.adoc, title: "wipefs(8), util-linux 2.37.4 (2.39.3 and 2.40.2 the same on erasing and BLKRRPART)", read: 2026-12-15}
       - {url: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.c, title: "wipefs.c, util-linux 2.37.4 (O_EXCL unless --force; BLKRRPART after a partition table is erased)", read: 2026-12-15}
       - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/tree/man/man8/xfs_quota.8?h=v6.4.0", title: "xfs_quota(8), xfsprogs 6.4.0 (Rocky Linux 9's; limit -d, quotas turned on at the mount)", read: 2026-12-16}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd.mount.html, title: "systemd.mount(5), systemd 259", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/wipefs.8.html, title: "wipefs(8), util-linux 2.41.3 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/xfs_quota.8.html, title: "xfs_quota(8), xfsprogs 6.18.0 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-fstab-generator.html, title: "systemd-fstab-generator(8), systemd 259", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary (systemd: tmp.mount by default)", read: 2026-12-26}
     requirements:
+      - id: distribution-tmp-mount
+        text: '"Ubuntu now comes with the upstream tmp.mount unit by default. As a result, the /tmp directory is now a tmpfs file system by default" (from 24.10 on). The bind''s /etc/fstab entry makes a unit of the same name under /run/systemd/generator, which goes before /usr/lib''s, so /tmp is the disk''s where the host names one; elsewhere the role writes no drop-in for tmp.mount, whose condition would keep the tmpfs off.'
+        source: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/
+        code: [roles/local_tmp/vars/main.yml#_local_tmp_bind_conditions, "roles/local_tmp/tasks/present.yml#Mount each directory only while the filesystem holds it"]
+        verdict: conforms
       - id: nofail
         text: 'nofail: "this mount will be only wanted, not required, by local-fs.target ... Moreover the mount unit is not ordered before these target units. This means that the boot will continue without waiting for the mount unit". Every entry of a use is nofail, so a boot without the disk goes on.'
         source: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml

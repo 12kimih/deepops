@@ -14,8 +14,8 @@
     name: local_disk
     tasks_from: tools
 
-# On every host and image of the component, disks or none: a node image's nodes name
-# their own, and a host whose disk is missing at boot skips the binds by these.
+# A host whose disk is missing at boot skips the binds by these; none on a host that names
+# no disk (vars/main.yml).
 - name: Mount each directory only while the filesystem holds it
   systemd_dropin:
     path: "{{ item.1 }}"
