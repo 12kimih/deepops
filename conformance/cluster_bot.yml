@@ -33,6 +33,8 @@ upstreams:
         text: 'A listener''s name matches a request only when equal, a compiled pattern when its search finds it (listener_matcher.builtins._matches); the first listener that matches runs. A request none matches gets "the built-in handler, which pints warning logs and returns 404 to Slack", unless App(raise_error_for_unhandled_request=True) hands it to the @app.error listener as BoltUnhandledRequestError; a listener''s exception reaches the same listener (500). In Socket Mode only this app''s requests arrive, so its slash command under a name Slack''s copy of the app still has is matched by a pattern.'
         source: "observed: slack_bolt 1.31.1 app/app.py App.__init__ docstring and dispatch, listener_matcher/builtins.py _matches; tests/cluster-bot/test_bolt.py dispatches through it"
         code: ['roles/cluster_bot/files/cluster_bot/app.py#raise_error_for_unhandled_request=True', 'roles/cluster_bot/files/cluster_bot/app.py#@app.command(re.compile(r"^/"))', tests/cluster-bot/test_bolt.py]
+    own_settings:
+      cluster_bot_share_bans: deepops' own policy (whether a ban on one host is made on every one); no Slack capability.
   - name: "slack-sdk"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_sdk_version"
     scheme: semver

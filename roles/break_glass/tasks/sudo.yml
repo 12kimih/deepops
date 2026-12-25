@@ -1,0 +1,18 @@
+---
+# Each last-resort account's sudo from the host's own files: a member of the local group
+# the stock sudoers rule grants (deepops_admin_group), which the proof of its login
+# (files/break-glass-check) asks for. This role's own step, as roles/cluster_sudoers
+# comes in a later playbook: on a host given the account the first time, the proof
+# refused the run every time.
+- name: Read the local groups and accounts
+  ansible.builtin.getent:
+    database: "{{ item }}"
+    service: files
+  loop: [group, passwd]
+
+- name: Put each last-resort account in the administrators' local group
+  change_command:
+    argv: [gpasswd, --add, "{{ item }}", "{{ deepops_admin_group }}"]
+  loop: >-
+    {{ break_glass_users | list | select('in', ansible_facts.getent_passwd) | list
+       | difference((ansible_facts.getent_group[deepops_admin_group] | default(['', '', '']))[2] | split(',')) }}
