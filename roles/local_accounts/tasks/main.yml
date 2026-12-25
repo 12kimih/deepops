@@ -32,6 +32,21 @@
   loop_control:
     label: "{{ item.key }}"
 
+# A node Warewulf boots has its server's accounts and its image's: the runtime overlay
+# writes both into its /etc/passwd and /etc/group every minute (roles/warewulf), so one
+# made here is gone before the play has used it ("Group ... does not exist", 2026-12-26).
+# One the image has reaches the booted node within that minute, without a reboot.
+- name: Refuse an account a node's image does not have yet
+  ansible.builtin.assert:
+    that: item in ansible_facts.getent_passwd and item in ansible_facts.getent_group
+    fail_msg: >-
+      {{ inventory_hostname }} takes its accounts from its node image, which has no
+      {{ item }} yet: build the images first (deploy.py --images).
+      The node has the account a minute later, without a reboot; then run this again.
+    quiet: true
+  loop: "{{ local_accounts_wanted | list }}"
+  when: deepops_warewulf_booted | bool and not deepops_image_build | bool and not ansible_check_mode
+
 # A group several accounts share (system_groups: one writer group of a directory), with
 # its fixed GID, made before the accounts that join it; never renumbered either.
 - name: Refuse to renumber a group the accounts join
