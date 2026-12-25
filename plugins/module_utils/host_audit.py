@@ -390,7 +390,13 @@ def changed_conffiles():
         # dpkg --verify: "??5?????? c /etc/x" for a conffile whose checksum differs; it
         # exits 1 when one does, 2 when it could not check.
         lines = run_lines(["dpkg", "--verify"], codes=(0, 1))
-        return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5" and " c " in ln})
+        found = sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5" and " c " in ln})
+        # It holds a file to every package that lists it, one removed but not purged too:
+        # fuse's old checksum of /etc/fuse.conf, which fuse3 ships now. The installed
+        # package's word counts, as in still_changed: judged two ways, such a file left
+        # the kept list and was new again at each full read (2026-12-26).
+        shipped = package_files.shipped_checksums() if found else {}
+        return [p for p in found if not (os.path.isfile(p) and shipped_as(p, shipped.get(p)))]
     # rpm -V exits with the number of packages that differ: only its error: tells a
     # database that did not answer.
     lines = run_lines(["rpm", "-Va", "--configfiles"], codes=None)

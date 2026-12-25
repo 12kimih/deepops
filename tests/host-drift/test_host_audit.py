@@ -245,6 +245,22 @@ class Audit(unittest.TestCase):
                     ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"]
                 )
 
+    def test_a_file_a_removed_package_listed_is_judged_by_the_installed_one(self):
+        """dpkg --verify holds a file to the old checksum of a package removed but not
+        purged: every full read called it a new hand change (2026-12-26)."""
+        taken = self.put("etc/fuse.conf", "as fuse3 ships it\n")
+        edited = self.put("etc/default/x", "edited\n")
+        verify = [f"??5?????? c {taken}", f"??5?????? c {edited}", "??5?????? c /etc/no-such-file"]
+        shipped = {taken: ha._digest(taken, "md5"), edited: "0" * 32}
+        with (
+            mock.patch.object(ha, "run_lines", return_value=verify),
+            mock.patch.object(ha.package_files, "shipped_checksums", return_value=shipped),
+            dpkg_here(True),
+        ):
+            full = ha.changed_conffiles()
+            self.assertEqual(full, sorted([edited, "/etc/no-such-file"]))
+            self.assertEqual(ha.still_changed([taken, edited]), [edited], "both reads say the same")
+
     def test_an_edit_a_record_claims_is_no_changed_conffile_in_either_reader(self):
         # 2026-12-14: the stale_files report listed bash.bashrc and motd-news, which the
         # record claims as edit: items, while the drift check left them out; both read
