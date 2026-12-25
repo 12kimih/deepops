@@ -2,12 +2,20 @@
 # The package, the same name in Ubuntu and EL, and the program it installs.
 bubblewrap_packages: [bubblewrap]
 bubblewrap_program: /usr/bin/bwrap
-_bubblewrap_profiles: [{file: bwrap, program: "{{ bubblewrap_program }}"}]
+# The program's user namespace profile (roles/apparmor_userns), by platform where the
+# apparmor package ships one: it is named bwrap and attached to that path, so one this
+# role wrote beside it would be a second profile of the same name. Elsewhere this role
+# writes it.
+_bubblewrap_shipped_profile: >-
+  {{ {'ubuntu-26.04': 'bwrap-userns-restrict'}[ansible_facts | platform(deepops_platforms)] | default('') }}
+_bubblewrap_profiles: >-
+  {{ [{'file': _bubblewrap_shipped_profile}] if _bubblewrap_shipped_profile
+     else [{'file': 'bwrap', 'program': bubblewrap_program}] }}
 # What this component installs, for its record (roles/component_record). The AppArmor
 # profile, like the restriction it answers (apparmor_userns_items), only on the Debian
-# family: EL has no AppArmor, and its user namespaces are open to every user
-# (user.max_user_namespaces), so bwrap needs nothing there.
+# family, where this role writes it: EL has no AppArmor, and its user namespaces are open
+# to every user (user.max_user_namespaces), so bwrap needs nothing there.
 bubblewrap_items: >-
   {{ bubblewrap_packages | map('regex_replace', '^', 'package:') | list
-     + (['file:/etc/apparmor.d/bwrap'] if ansible_facts.os_family == 'Debian' else [])
+     + (['file:/etc/apparmor.d/bwrap'] if ansible_facts.os_family == 'Debian' and not _bubblewrap_shipped_profile else [])
      + apparmor_userns_items }}

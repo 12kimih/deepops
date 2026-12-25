@@ -3,16 +3,16 @@
 # the distribution's cron (cronie), at, polkit and systemd's logind and user managers.
 # Read on 2026-12-11 for Rocky Linux 9.9 (cronie 1.5.7, at 3.1.23, polkit 0.117, systemd
 # 252) and 10.3 (cronie 1.7.0, at 3.2.5, polkit 125, systemd 257), from the installed
-# manual pages and unit files.
+# manual pages and unit files; on 2026-12-26 for Ubuntu 24.04 (Debian's cron 3.0pl1-184, at
+# 3.2.5, polkitd 124, systemd 255) and 26.04 (cron 3.0pl1-200, at 3.2.5, polkitd 127,
+# systemd 259), from the packages' own.
 upstreams:
   - name: cronie, at, polkit and systemd user managers (Rocky Linux packages)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      The role's Ubuntu path (Debian's cron, polkitd) came before the records and was not
-      read for this one, which was written in the Rocky Linux port.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: Ubuntu's packages are the record below.
     roles: [node_user_policy]
     release_notes: https://github.com/cronie-crond/cronie/releases
     documents:
@@ -99,6 +99,61 @@ upstreams:
           added in 249) needs systemd built with its BPF framework; Ubuntu 24.04's is not,
           and ignores it, so the role keeps people off the ports with nftables instead.
         source: "observed: systemctl --version of systemd 255.4-1ubuntu8 on Ubuntu 24.04 prints -BPF_FRAMEWORK (2026-12-14)"
+        code: [roles/node_user_policy/tasks/main.yml#Keep people's processes off deepops' service ports]
+    commands: []
+    own_settings:
+      node_user_policy_manage_linger: deepops' switch whether lingering is restricted (a polkit rule and disable-linger), no capability of a package
+      node_user_policy_jobs_only: deepops' switch that makes a host one where people run only inside Slurm jobs
+  - name: cron, at, polkitd and systemd user managers (Ubuntu packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: Rocky Linux's packages are the record above.
+    roles: [node_user_policy]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "man:crontab(1)", title: "crontab(1), cron 3.0pl1-184ubuntu2 (Ubuntu 24.04) and 3.0pl1-200ubuntu1 (26.04)", read: 2026-12-26}
+      - {url: "man:cron(8)", title: "cron(8), the same packages", read: 2026-12-26}
+      - {url: "man:at.allow(5)", title: "at.allow(5), at 3.2.5-2.1ubuntu3 and 3.2.5-2.2ubuntu2", read: 2026-12-26}
+      - {url: "https://manpages.ubuntu.com/manpages/resolute/man8/polkit.8.html", title: "polkit(8), polkitd 127 (Ubuntu 26.04; AUTHORIZATION RULES)", read: 2026-12-26}
+      - {url: "file:/usr/lib/systemd/system/user@.service", title: "user@.service and its user@.service.d of systemd 255.4-1ubuntu8.19 and 259.9-0ubuntu0.1", read: 2026-12-26}
+    requirements:
+      - id: ubuntu-cron-allow
+        text: 'crontab(1): "If the /etc/cron.allow file exists, then you must be listed (one user per line) therein in order to be allowed to use this command"; it governs the command alone, and cron(8) runs every crontab it finds.'
+        source: "man:crontab(1)"
+        code: [roles/node_user_policy/tasks/main.yml#Limit crontabs to the allowed users, roles/node_user_policy/tasks/main.yml#Move the crontabs of users not allowed one out of the spool]
+        verdict: conforms
+      - id: ubuntu-cron-spool
+        text: 'cron(8): it "searches its spool area (/var/spool/cron/crontabs) for crontab files".'
+        source: "man:cron(8)"
+        code: [roles/node_user_policy/vars/main.yml#_node_user_policy_cron_spool]
+        verdict: conforms
+      - id: ubuntu-at-allow
+        text: 'at.allow(5): "If the file /etc/at.allow exists, only usernames mentioned in it are allowed to use at"; one name a line.'
+        source: "man:at.allow(5)"
+        code: [roles/node_user_policy/tasks/main.yml#Limit at jobs to the allowed users]
+        verdict: conforms
+      - id: ubuntu-polkit-rules
+        text: polkitd reads .rules files from /etc/polkit-1/rules.d, a directory its package ships on both releases, beside /usr/share/polkit-1/rules.d.
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/polkit.8.html
+        code: [roles/node_user_policy/tasks/main.yml#Allow only root to enable lingering]
+        verdict: conforms
+    assumptions:
+      - id: ubuntu-refusals
+        kind: other
+        text: With the role's lists, crontab and at refuse an account not on them ("You (NAME) are not allowed to use this program (crontab)", "You do not have permission to use at."), and the user manager check lets root and refuses a person not listed.
+        source: "observed: the role run in containers of Ubuntu 24.04 and 26.04, then crontab, at and the check as an unlisted account (2026-12-26)"
+        code: [roles/node_user_policy/tasks/main.yml, roles/node_user_policy/templates/user-manager-allowed.j2]
+      - id: ubuntu-stop-timeout
+        kind: service
+        text: user@.service.d/timeout.conf gives a manager 5 s to stop on both releases; one left failed by the role's stop is reset.
+        source: "file:/usr/lib/systemd/system/user@.service"
+        code: [roles/node_user_policy/tasks/main.yml#Clear what the stop left failed]
+      - id: ubuntu-bpf-framework
+        kind: other
+        text: Ubuntu 26.04's systemd is built with the BPF framework (+BPF_FRAMEWORK), 24.04's is not; the reserved ports stay nftables' on every platform, which a Slurm job's processes meet too.
+        source: "observed: systemctl --version of systemd 255.4-1ubuntu8.19 and 259.9-0ubuntu0.1 (2026-12-26)"
         code: [roles/node_user_policy/tasks/main.yml#Keep people's processes off deepops' service ports]
     commands: []
     own_settings:

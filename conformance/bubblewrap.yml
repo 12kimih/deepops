@@ -1,17 +1,17 @@
 ---
-# bubblewrap (roles/bubblewrap), Ubuntu 24.04's package (0.9.0), and the AppArmor
-# profile that lets it create user namespaces under Ubuntu's restriction
+# bubblewrap (roles/bubblewrap), Ubuntu's package (24.04: 0.9.0; 26.04: 0.11.1), and the
+# AppArmor profile that lets it create user namespaces under Ubuntu's restriction
 # (roles/apparmor_userns). Read 2026-12-06 for the owner's decision to offer it on every
 # host (AI coding agents' sandboxes depend on it).
 upstreams:
   - name: bubblewrap (Ubuntu package)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
-    unaudited: [rocky-9]
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux package is the record below.
     roles: [bubblewrap, apparmor_userns]
-    packages: {ubuntu-24.04: bubblewrap}
+    packages: {ubuntu-24.04: bubblewrap, ubuntu-26.04: bubblewrap}
     upstream: 'git https://github.com/containers/bubblewrap v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
@@ -19,6 +19,9 @@ upstreams:
       - {url: https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890, title: Ubuntu 24.04 LTS release notes (unprivileged user namespace restrictions), read: 2026-12-06}
       - {url: https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces, title: Restricted unprivileged user namespaces are coming to Ubuntu 23.10, read: 2026-12-06}
       - {url: https://code.claude.com/docs/en/sandboxing, title: Claude Code sandboxing, read: 2026-12-06}
+      - {url: https://documentation.ubuntu.com/release-notes/25.04/, title: "Ubuntu 25.04 release notes (AppArmor profile for bwrap)", read: 2026-12-26}
+      - {url: https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/, title: "Ubuntu 26.04 LTS summary for LTS users (New AppArmor sandboxing profiles)", read: 2026-12-26}
+      - {url: "file:/etc/apparmor.d/bwrap-userns-restrict", title: "bwrap-userns-restrict of apparmor 5.0.2-0ubuntu1~26.04.1 (Ubuntu 26.04)", read: 2026-12-26}
     requirements:
       - id: distro-package
         text: '"bubblewrap is available in the package repositories of the most Linux distributions and can be installed from there."'
@@ -32,6 +35,11 @@ upstreams:
           - roles/bubblewrap/vars/main.yml#_bubblewrap_profiles
           - roles/apparmor_userns/templates/profile.j2
           - roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed
+        verdict: conforms
+      - id: userns-profile-shipped
+        text: '"AppArmor now comes with a bwrap profile (bwrap-userns-restrict) that allows it to create user namespaces and set up sandboxing, before transitioning to a tighter profile that denies capabilities for the processes running inside the bwrap sandbox" (since 25.04). It is a profile named bwrap on /usr/bin/bwrap, the name and the path of the one the role writes on 24.04, so on 26.04 the role writes none and checks that the package''s is there and loaded.'
+        source: https://documentation.ubuntu.com/release-notes/25.04/
+        code: [roles/bubblewrap/vars/main.yml#_bubblewrap_shipped_profile, roles/apparmor_userns/tasks/present.yml#Fail without a profile its package ships, roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed]
         verdict: conforms
       - id: restriction-kept
         text: 'Lifting the restriction for every program (kernel.apparmor_restrict_unprivileged_userns=0) "does not mitigate against kernel exploits that abuse the unprivileged user namespaces feature"; Claude Code names the sysctl only for a bwrap at another path than /usr/bin/bwrap. The restriction stays on and bwrap alone gets the permission.'
@@ -49,7 +57,7 @@ upstreams:
       - id: program-path
         kind: path
         text: The package installs the program at /usr/bin/bwrap, the path the profile attaches to.
-        source: "observed: dpkg -L bubblewrap, bubblewrap 0.9.0-1ubuntu0.3, Ubuntu 24.04"
+        source: "observed: dpkg -L bubblewrap, bubblewrap 0.9.0-1ubuntu0.3 (Ubuntu 24.04) and 0.11.1-1ubuntu0.3 (Ubuntu 26.04, 2026-12-26)"
         code: [roles/bubblewrap/vars/main.yml#bubblewrap_program]
       - id: no-setuid
         kind: file-capability
@@ -69,11 +77,11 @@ upstreams:
   - name: bubblewrap (Rocky Linux package)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9]
-    unaudited: [ubuntu-24.04]
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [bubblewrap]
-    packages: {rocky-9: bubblewrap}
+    packages: {rocky-9: bubblewrap, rocky-10: bubblewrap}
     upstream: 'git https://github.com/containers/bubblewrap v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
@@ -81,12 +89,12 @@ upstreams:
       - {url: https://man7.org/linux/man-pages/man7/user_namespaces.7.html, title: user_namespaces(7), read: 2026-12-14}
     requirements:
       - id: distro-package
-        text: '"bubblewrap is available in the package repositories of the most Linux distributions and can be installed from there." Rocky Linux 9 has it in its own repositories (bubblewrap 0.6.3).'
+        text: '"bubblewrap is available in the package repositories of the most Linux distributions and can be installed from there." Rocky Linux has it in its own BaseOS (9: bubblewrap 0.6.3; 10: 0.10.0).'
         source: https://github.com/containers/bubblewrap/blob/main/README.md
         code: [roles/bubblewrap/vars/main.yml#bubblewrap_packages, roles/bubblewrap/tasks/present.yml#Install bubblewrap]
         verdict: conforms
       - id: userns-open
-        text: '"Since Linux 3.8, unprivileged processes can create user namespaces"; Rocky Linux 9 neither runs AppArmor nor restricts them (user.max_user_namespaces 65536), so bwrap needs no profile and none is written or recorded.'
+        text: '"Since Linux 3.8, unprivileged processes can create user namespaces"; Rocky Linux neither runs AppArmor nor restricts them (user.max_user_namespaces 65536 on 9), so bwrap needs no profile and none is written or recorded.'
         source: https://man7.org/linux/man-pages/man7/user_namespaces.7.html
         code: [roles/bubblewrap/vars/main.yml#bubblewrap_items]
         verdict: conforms
@@ -94,7 +102,7 @@ upstreams:
       - id: program-path
         kind: path
         text: The package installs the program at /usr/bin/bwrap.
-        source: "observed: rpm -ql bubblewrap, bubblewrap 0.6.3-1.el9, Rocky Linux 9.7"
+        source: "observed: rpm -ql bubblewrap, bubblewrap 0.6.3-1.el9 (Rocky Linux 9.7) and 0.10.0-5.el10_2 (Rocky Linux 10.3, 2026-12-26)"
         code: [roles/bubblewrap/vars/main.yml#bubblewrap_program]
       - id: userns-limit
         kind: other

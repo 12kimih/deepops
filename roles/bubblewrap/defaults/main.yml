@@ -9,7 +9,9 @@
 # profile that denies it every capability in its namespace and stops at "bwrap: setting
 # up uid map: Permission denied". It gets the profile Ubuntu's release notes and Claude
 # Code's sandboxing guide give for such a program (roles/apparmor_userns): unconfined,
-# with `userns`, attached to the installed path only. What a user can do with it, a
+# with `userns`, attached to the installed path only; on Ubuntu 26.04 the apparmor
+# package ships that program's profile itself (bwrap-userns-restrict: what runs in the
+# sandbox gets no capabilities), which is used as it is. What a user can do with it, a
 # user can already do with rootless podman (its own profiles grant the same); bwrap
 # turns setuid programs off inside (PR_SET_NO_NEW_PRIVS) and reaches the filesystem as
 # the user who runs it.
