@@ -48,7 +48,7 @@
 
     - name: Upgrade every package
       change_command:
-        argv: ["{{ _os_updates_upgrade_command }}"]
+        argv: ["{{ _os_updates_upgrade_command }}", --refreshed]  # stateful_before.yml did
       environment: "{{ proxy_env }}"
       register: maintenance_apt_upgrade
       changed_when: >-

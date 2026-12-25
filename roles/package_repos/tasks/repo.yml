@@ -279,23 +279,9 @@
           register: package_repos_key_installed
 
         - name: Add the repository file, checked against that key (dnf)
-          ansible.builtin.yum_repository:
-            name: "{{ package_repos_r.name }}"
-            description: "{{ package_repos_r.name }}"
-            baseurl: "{{ [package_mirror_read[package_repos_r.name]] if package_repos_r.name in package_mirror_read else package_repos_r.uris }}"
-            gpgcheck: "{{ 'packages' in _signed }}"
-            repo_gpgcheck: "{{ 'metadata' in _signed }}"
-            gpgkey: "file://{{ package_repos_rpm_key }}"
-            module_hotfixes: "{{ package_repos_r.module_hotfixes | default(omit) }}"
-            priority: "{{ package_repos_r.priority | default(omit) }}"
-            includepkgs: "{{ package_repos_r.includepkgs | default(omit) }}"
-            # Read from the site's mirror, a host whose mount of it is down still installs
-            # from its other repositories (dnf.conf(5) skip_if_unavailable).
-            skip_if_unavailable: "{{ true if package_repos_r.name in package_mirror_read else omit }}"
-            state: present
+          ansible.builtin.include_tasks: rpm_source.yml
           vars:
-            _signed: "{{ [package_repos_r.signed | default('packages')] | flatten }}"
-          register: package_repos_source
+            package_repos_dir: /etc/yum.repos.d
 
         - name: Note whether the repository changed
           ansible.builtin.set_fact:

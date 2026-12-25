@@ -12,7 +12,11 @@ from ansible_yaml import condition, load, render, role_variables  # noqa: E402
 
 NOTE, REFUSE = load("roles/mariadb/tasks/version.yml")[1:]
 UBUNTU = {"os_family": "Debian", "distribution": "Ubuntu"}
-ROCKY = {"os_family": "RedHat", "distribution": "Rocky"}
+ROCKY = {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "9"}
+
+
+def _flat(tasks):
+    return [t for task in tasks for t in (task.get("block") or [task])]
 
 
 def values(facts=UBUNTU, **own):
@@ -27,7 +31,8 @@ def series(version, rc=0):
 class Repository(unittest.TestCase):
     def test_ubuntu_takes_the_vendor_s_unless_the_site_names_no_series(self):
         repo = render("{{ mariadb_repo }}", values(mariadb_branch="12.3"))
-        self.assertEqual((repo["state"], repo["uris"]), ("present", "https://deb.mariadb.org/12.3/ubuntu"))
+        self.assertEqual((repo["state"], repo["uris"]),
+                         ("present", "https://dlm.mariadb.com/repo/mariadb-server/12.3/repo/ubuntu"))  # fmt: skip
         self.assertEqual(render("{{ mariadb_repo.state }}", values(mariadb_branch="")), "absent")
         self.assertFalse(
             render("{{ mariadb_from_vendor }}", values({"os_family": "Debian", "distribution": "Debian"}))
@@ -37,7 +42,7 @@ class Repository(unittest.TestCase):
         v = values(ROCKY, mariadb_branch="12.3")
         repo = render("{{ mariadb_repo }}", v)
         self.assertEqual((repo["state"], repo["uris"]),
-                         ("present", "https://rpm.mariadb.org/12.3/rhel/$releasever/$basearch"))  # fmt: skip
+                         ("present", "https://dlm.mariadb.com/repo/mariadb-server/12.3/yum/rhel/9/$basearch"))  # fmt: skip
         self.assertIn("MariaDB-server", render("{{ mariadb_packages }}", v))
         self.assertEqual(
             render("{{ mariadb_packages }}", values(ROCKY, mariadb_branch="")), ["mariadb-server"]
@@ -175,6 +180,39 @@ class Upgrade(unittest.TestCase):
         self.assertTrue(installs("12.3"))
         self.assertTrue(installs("10.11", vendor=False, want=""), "the distribution's own")
 
+    def test_a_server_whose_data_the_vendor_s_would_not_read_is_refused_first(self):
+        """MariaDB's server started empty beside Ubuntu 26.04's data (2026-12-26)."""
+        tasks = load("roles/mariadb/tasks/main.yml")
+        check = next(t for t in tasks if "assert" in t)
+        added = next(i for i, t in enumerate(tasks) if t.get("include_role", {}).get("tasks_from") == "repo")
+        self.assertLess(tasks.index(check), added, "nor may a maintenance upgrade find the repository")
+
+        def refused(version, facts=UBUNTU, vendor=True):
+            v = values(facts, mariadb_from_vendor=vendor, mariadb_version={"rc": 0, "stdout": version},
+                       mariadb_installed_branch=str(series(version)))  # fmt: skip
+            return condition(check["when"], v) and not condition(check["assert"]["that"], v)
+
+        self.assertTrue(refused("1:11.8.6-5ubuntu0.1"))
+        self.assertFalse(refused("1:10.11.14-0ubuntu0.24.04.1"), "Ubuntu 24.04's: its data is taken over")
+        self.assertFalse(refused("1:11.8.10+maria~ubu2604"), "MariaDB's own")
+        self.assertFalse(refused("1:11.8.6-5ubuntu0.1", vendor=False))
+        self.assertFalse(refused("10.5.29 mariadb-server", ROCKY))
+        self.assertFalse(refused(""), "a new host")
+
+    def test_a_database_gone_after_the_upgrade_fails_it(self):
+        check = load("roles/mariadb/tasks/upgrade.yml")[-1]
+
+        def held(before, after):
+            v = values(
+                mariadb_databases_before={"stdout_lines": before},
+                mariadb_databases_after={"stdout_lines": after},
+            )
+            return condition(check["assert"]["that"], {**v, **check["vars"]})
+
+        self.assertTrue(held(["mysql", "acct"], ["mysql", "acct", "sys"]))
+        self.assertFalse(held(["mysql", "acct"], ["mysql"]))
+        self.assertTrue(held([], ["mysql"]), "a server that did not run")
+
     def test_nothing_starts_until_the_packages_are_done_and_everything_starts_again_after(self):
         block = next(t for t in load("roles/mariadb/tasks/upgrade.yml") if "block" in t)
 
@@ -186,18 +224,58 @@ class Upgrade(unittest.TestCase):
         def on(family, have="10.5.29 mariadb-server"):
             return [t for t in block["block"] if condition(t.get("when") or [], {
                 "ansible_facts": {"os_family": family}, "mariadb_items": ["x"] if family == "RedHat" else [],
-                "mariadb_version": {"stdout": have}})]  # fmt: skip
+                "mariadb_version": {"stdout": have}, "mariadb_branch": "12.3",
+                "mariadb_installed_branch": ".".join(have.split(".")[:2])})]  # fmt: skip
 
-        self.assertEqual(steps(on("Debian")), ["hold", "stateful_before", "repo_package"])
+        self.assertEqual(steps(on("Debian")), ["preview", "hold", "stateful_before", "repo_package"])
         self.assertEqual(
-            steps(on("RedHat")), ["stateful_before", "repo_package", "tables.yml", "systemd_unit"]
+            steps(on("RedHat")), ["preview", "stateful_before", "repo_package", "tables.yml", "systemd_unit"]
         )
         self.assertEqual(
             steps(on("RedHat", "11.8.6 MariaDB-server")),
-            ["stateful_before", "absent", "repo_package", "tables.yml", "systemd_unit"],
+            ["preview", "stateful_before", "absent", "repo_package", "tables.yml", "systemd_unit"],
             "MariaDB's package refuses to take the place of its own of another major version",
         )
-        self.assertEqual(steps(block["always"]), ["release", "start_together", "stateful_after"])
+        self.assertNotIn(
+            "absent", steps(on("RedHat", "12.3.4 MariaDB-server")), "a second run removes no server"
+        )
+        self.assertEqual(
+            steps(block["always"]), ["preview_end", "release", "start_together", "stateful_after"]
+        )
+
+    def test_all_is_downloaded_before_the_backup_and_the_stop(self):
+        """A slow mirror lengthened the outage: the packages came after the stop (2026-12-26)."""
+        block = next(t for t in load("roles/maintenance/tasks/stateful_before.yml") if "block" in t)["block"]
+
+        def on(family):
+            return [
+                t for t in block if condition(t.get("when") or [], {"ansible_facts": {"os_family": family}})
+            ]
+
+        for family in ("Debian", "RedHat"):
+            names = [t["name"] for t in on(family)]
+            fetch = next(i for i, n in enumerate(names) if n.startswith("Download the upgrade"))
+            self.assertLess(fetch, names.index("Back up each database first"), family)
+            self.assertLess(fetch, names.index("Stop the databases' users, then the databases"), family)
+
+    def test_the_download_is_the_transaction_the_upgrade_makes(self):
+        v = role_variables("maintenance")
+        argv = lambda name: next(  # noqa: E731
+            t["command"]["argv"]
+            for t in _flat(load("roles/maintenance/tasks/stateful_before.yml"))
+            if t.get("name") == name
+        )
+        for names, want in ((["mariadb-server"], ["install", "mariadb-server"]), ([], ["dist-upgrade"])):
+            values = {**v, "maintenance_upgrade_packages": names}
+            simulated = render(argv("Simulate the upgrade"), values)
+            fetched = render(argv("Download the upgrade while the databases serve (Debian)"), values)
+            self.assertEqual(simulated[-len(want) :], want)
+            self.assertEqual(fetched[-len(want) :], want)
+            self.assertIn("--download-only", fetched)
+        resolved, fetched = (
+            t["dnf"] for t in _flat(load("roles/maintenance/tasks/stateful_before.yml")) if "dnf" in t
+        )
+        self.assertEqual(fetched, {**resolved, "download_only": True})
 
 
 if __name__ == "__main__":

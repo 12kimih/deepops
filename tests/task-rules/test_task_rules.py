@@ -2047,6 +2047,8 @@ class TaskRules(unittest.TestCase):
                 name, args = module(task)
                 if task.get("check_mode") is True:  # always a preview: it installs nothing
                     continue
+                if (args or {}).get("download_only") is True:  # into the package manager's cache alone
+                    continue
                 if name in INSTALLERS and installs(args):
                     direct.append(f"{rel(path)}: {task.get('name')}")
                 if name == "repo_package" and installs(args):
