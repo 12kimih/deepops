@@ -10,8 +10,12 @@ cuda_toolkit_gxx_package: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 
 # --toolkitpath placing each in the shared tree), the rest is NVIDIA's repository of the
 # platform.
 #   shipped_in       the repository whose toolkits bound what is offered (a catalog
-#                    entry's `shipped`); empty: the catalog reads no availability for
-#                    the family, every release is offered
+#                    entry's `shipped`); empty: every release is offered. A toolkit older
+#                    than the platform can fail on its C library, whatever GCC it is given:
+#                    glibc 2.43 (Ubuntu 26.04) declares cospi, sinpi and rsqrt, as the
+#                    headers of every CUDA before 13.2 do, and no C++ program compiles.
+#                    Ubuntu 24.04 takes every release: a deploy builds a program with
+#                    each module there (cuda-compile-check.py)
 #   compat_repo      the repository the forward compatibility packages come from (the
 #                    catalog's `compat`; under cuda_toolkit_repos_url): one for every
 #                    Ubuntu release, each RHEL release its own
@@ -23,7 +27,9 @@ cuda_toolkit_gxx_package: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 
 # https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
 cuda_toolkit_platforms:
   Debian:
-    shipped_in: ""
+    shipped_in: >-
+      {{ '' if ansible_facts.distribution_version == '24.04'
+         else 'ubuntu' ~ (ansible_facts.distribution_version | replace('.', '')) }}
     compat_repo: ubuntu2404
     unpack: dpkg-deb -x "$package" "$into"
     unpack_packages: []

@@ -135,6 +135,16 @@ class Rhel(unittest.TestCase):
             "rocky-9": {"facts": {"distribution": "Rocky", "distribution_major_version": "9"}},
         }
         self.assertEqual(cr.rhel_dirs(table), ["rhel9", "rhel10"])
+        self.assertEqual(cr.ubuntu_dirs(table), ["ubuntu2404"])
+
+    def test_the_toolkits_an_ubuntu_repository_ships(self):
+        index = (
+            "Package: cuda-toolkit-13-5\nArchitecture: amd64\nVersion: 13.5.1-1\n\n"
+            "Package: cuda-toolkit-13-5-config-common\nVersion: 13.5.76-1\n\n"
+            "Package: cuda-toolkit-13\nVersion: 13.5.1-1\n\n"
+            "Package: cuda-toolkit-13-3\nVersion: 13.3.1-1\n"
+        )
+        self.assertEqual(cr.toolkits_in(index), {(13, 5, 1), (13, 3, 1)})
 
 
 class Catalog(unittest.TestCase):
@@ -160,6 +170,12 @@ class Catalog(unittest.TestCase):
                 self.assertEqual("rhel10" in r["shipped"], version >= (13, 0))
                 if version[:2] >= (11, 8):
                     self.assertIn("rhel9", r["shipped"])
+
+    def test_ubuntu_26_04_ships_from_13_3(self):
+        for r in self.releases:
+            with self.subTest(version=r["version"]):
+                version = tuple(map(int, r["version"].split(".")))
+                self.assertEqual("ubuntu2604" in r["shipped"], version >= (13, 3))
 
     def test_the_default_range_starts_inside_the_catalog(self):
         minors = {r["version"].rsplit(".", 1)[0] for r in self.releases}

@@ -13,10 +13,10 @@ and verified; this script only regenerates it from NVIDIA's own listings:
              driver for an older kernel driver) with its sha256 and the driver version it
              carries; the Debian family's from DEBIAN_REPO (Packages.gz), the RHEL
              family's from each RHEL release's own (rhel<N>, repodata's primary index)
-  shipped    the RHEL releases whose repository ships the release's toolkit
-             (cuda-toolkit-<X>-<Y> at its version; RHEL 10's starts at 13.0), for every
-             Enterprise Linux major of the platforms table (roles/platforms): the role
-             offers a toolkit on the RHEL family only where NVIDIA ships it
+  shipped    the repositories that ship the release's toolkit (cuda-toolkit-<X>-<Y> at its
+             version; Ubuntu 26.04's starts at 13.3, RHEL 10's at 13.0), for every
+             platform of the platforms table (roles/platforms): the role offers a toolkit
+             only where NVIDIA ships it, but on Ubuntu 24.04 (cuda_toolkit_platforms)
 
 The runfile name cannot be derived from the version: up to 13.3 it carries the bundled
 driver version (cuda_13.3.1_610.43.02_linux.run), from 13.4 it does not.
@@ -104,6 +104,19 @@ def compat_in(packages_text):
     return {k: (name, sha, version.partition("-")[0]) for k, (version, name, sha) in best.items()}
 
 
+def toolkits_in(packages_text):
+    """The (X, Y, Z) of every cuda-toolkit-X-Y a Packages index lists."""
+    found = re.findall(r"^Package: cuda-toolkit-\d+-\d+\n(?:.+\n)*?Version: ([\d.]+)", packages_text, re.M)
+    return {tuple(map(int, version.split("."))) for version in found}
+
+
+def ubuntu_dirs(table):
+    """The repository directory (ubuntu<YYMM>) of every Ubuntu release in the platforms
+    table, oldest first."""
+    entries = [e["facts"] for e in table.values() if e["facts"].get("distribution") == "Ubuntu"]
+    return [f"ubuntu{v.replace('.', '')}" for v in sorted(f["distribution_version"] for f in entries)]
+
+
 def rhel_dirs(table):
     """The RHEL repository directory (rhel<N>) of every Enterprise Linux major in the
     platforms table (deepops_platforms), oldest first."""
@@ -147,8 +160,8 @@ def rhel_in(primary_xml):
 
 def render(entries, compat=None, shipped=None):
     """The generated block: ENTRIES [(version, runfile, md5)]; COMPAT {repository
-    directory: compat_in's mapping}; SHIPPED {RHEL repository directory: the versions
-    whose toolkit it ships}."""
+    directory: compat_in's mapping}; SHIPPED {repository directory: the versions whose
+    toolkit it ships}."""
     lines = [BEGIN, "cuda_releases:"]
     for version, runfile, md5 in entries:
         lines += [
@@ -186,8 +199,9 @@ def main(argv):
         runfile, md5 = runfile_in(fetch(f"{BASE}/{'.'.join(map(str, v))}/docs/sidebar/md5sum.txt"), v)
         entries.append((v, runfile, md5))
     text = DEFAULTS.read_text()
-    compat = {DEBIAN_REPO: compat_in(fetch(f"{REPOS}/{DEBIAN_REPO}/x86_64/Packages.gz"))}
-    shipped = {}
+    indexes = {d: fetch(f"{REPOS}/{d}/x86_64/Packages.gz") for d in ubuntu_dirs(platforms.table())}
+    compat = {DEBIAN_REPO: compat_in(indexes[DEBIAN_REPO])}
+    shipped = {directory: toolkits_in(index) for directory, index in indexes.items()}
     for directory in rhel_dirs(platforms.table()):
         repo = f"{REPOS}/{directory}/x86_64"
         shipped[directory], compat[directory] = rhel_in(

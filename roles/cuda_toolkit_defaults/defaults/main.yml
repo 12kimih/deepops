@@ -15,9 +15,10 @@
 # marked in `module avail` and says so when loaded. Raising the driver branch moves the
 # marks and the libraries by itself.
 # https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html
-# On the RHEL family only the releases NVIDIA ships for the install host's RHEL release
-# are offered (the catalog's `shipped`: RHEL 10's start at 13.0), and a site's own
-# cuda_versions holding another is refused.
+# Only the releases NVIDIA ships for the install host's platform are offered (the
+# catalog's `shipped`: RHEL 10's start at 13.0, Ubuntu 26.04's at 13.3), and a site's own
+# cuda_versions holding another is refused; Ubuntu 24.04 is offered every one
+# (cuda_toolkit_platforms). An older CUDA there comes in a container.
 cuda_toolkit_oldest: "11.8"
 cuda_versions: >-
   {{ cuda_releases | cuda_toolkits_offered(cuda_toolkit_oldest, nvidia_driver_cuda_release,
@@ -83,7 +84,7 @@ cuda_toolkit_host_gcc:
 
 # Every CUDA minor release NVIDIA publishes (newest patch), its x86_64 runfile and
 # NVIDIA's checksum for it (docs/sidebar/md5sum.txt, the only one published for
-# runfiles); the RHEL repositories that ship its toolkit (shipped); and the forward
+# runfiles); the repositories that ship its toolkit (shipped); and the forward
 # compatibility package of its minor in each repository that has one (compat: the
 # package's file, its sha256 from that repository's own index, the driver it carries).
 # Regenerate with scripts/deepops/cuda_releases.py; never edit by hand.
@@ -163,35 +164,35 @@ cuda_releases:
   - version: "12.5.1"
     runfile: "cuda_12.5.1_555.42.06_linux.run"
     checksum: "md5:6521c4c2f3872e40e2c18ddf685b62bf"
-    shipped: [rhel9]
+    shipped: [ubuntu2404, rhel9]
     compat:
       ubuntu2404: {package: "cuda-compat-12-5_555.42.06-1_amd64.deb", checksum: "sha256:39a8c24f7df653c3a07e24073656233b78c463997cc5e92c343c2c5c1cf89cb9", driver: "555.42.06"}
       rhel9: {package: "cuda-compat-12-5-555.42.06-1.x86_64.rpm", checksum: "sha256:57e9c59e45245c249e4438ccd195a9e96317bae813b5cac78cbb43ab293b7744", driver: "555.42.06"}
   - version: "12.6.3"
     runfile: "cuda_12.6.3_560.35.05_linux.run"
     checksum: "md5:29d297908c72b810c9ceaa5177142abd"
-    shipped: [rhel9]
+    shipped: [ubuntu2404, rhel9]
     compat:
       ubuntu2404: {package: "cuda-compat-12-6_560.35.05-0ubuntu1_amd64.deb", checksum: "sha256:bdd89d12cf194736916af2ae58632021f24d960b2aed0be2f96b439cc7b1838e", driver: "560.35.05"}
       rhel9: {package: "cuda-compat-12-6-560.35.05-1.el9.x86_64.rpm", checksum: "sha256:65b3d550cdf4cc596dcf252501006032eba802adc67cbd0e8b503d95fbcd8440", driver: "560.35.05"}
   - version: "12.8.2"
     runfile: "cuda_12.8.2_570.211.01_linux.run"
     checksum: "md5:82a348acc1271169ce3d2126f941f65f"
-    shipped: [rhel9]
+    shipped: [ubuntu2404, rhel9]
     compat:
       ubuntu2404: {package: "cuda-compat-12-8_570.211.01-0ubuntu1_amd64.deb", checksum: "sha256:e980bf55b8d1f6390f07968df46644c971a52f4e4129067d33d1445fac716893", driver: "570.211.01"}
       rhel9: {package: "cuda-compat-12-8-570.211.01-1.el9.x86_64.rpm", checksum: "sha256:4cda964d77bd092bf26d31b424b73c3fda1ec59b467caec6b02f3966e2e4dd1f", driver: "570.211.01"}
   - version: "12.9.2"
     runfile: "cuda_12.9.2_575.57.08_linux.run"
     checksum: "md5:9b91ed7b1fb15f2ba42b94135dbc95b8"
-    shipped: [rhel9]
+    shipped: [ubuntu2404, rhel9]
     compat:
       ubuntu2404: {package: "cuda-compat-12-9_575.57.08-0ubuntu1_amd64.deb", checksum: "sha256:d6571727935e52731a415e22df4d0f0a8717f35c9937d4c4a9fe286297dceaab", driver: "575.57.08"}
       rhel9: {package: "cuda-compat-12-9-575.57.08-1.el9.x86_64.rpm", checksum: "sha256:ddcef137bf6d7d4e125b9bb7feb6686709c0c08ab76bb14b8e37417e88130d26", driver: "575.57.08"}
   - version: "13.0.3"
     runfile: "cuda_13.0.3_580.126.20_linux.run"
     checksum: "md5:13acdcabcb9e939f716c29eff8c12181"
-    shipped: [rhel9, rhel10]
+    shipped: [ubuntu2404, rhel9, rhel10]
     compat:
       ubuntu2404: {package: "cuda-compat-13-0_580.196.11-1ubuntu1_amd64.deb", checksum: "sha256:c0b46764a398c80fee02b6d7befec4f943e76b8b94f58cdac7b02bf4709efab7", driver: "580.196.11"}
       rhel9: {package: "cuda-compat-13-0-580.196.11-1.el9.x86_64.rpm", checksum: "sha256:a2f20984565c5936c8e919491adb3607c8594e53283ce5129bc046b2b9e059ff", driver: "580.196.11"}
@@ -199,7 +200,7 @@ cuda_releases:
   - version: "13.1.2"
     runfile: "cuda_13.1.2_590.48.01_linux.run"
     checksum: "md5:30335614adb11ca310c61ba1105de4fc"
-    shipped: [rhel9, rhel10]
+    shipped: [ubuntu2404, rhel9, rhel10]
     compat:
       ubuntu2404: {package: "cuda-compat-13-1_590.48.01-0ubuntu1_amd64.deb", checksum: "sha256:5d63a1fd4806c60b82d3f93bdcb6eb8e2b56b4ee4900c1ce5a98e8312d5bcf98", driver: "590.48.01"}
       rhel9: {package: "cuda-compat-13-1-590.48.01-1.el9.x86_64.rpm", checksum: "sha256:e6de7d6eb3ebaa06af6030c05ff8d9a8f6152d8901a6c186378f5fd22341157d", driver: "590.48.01"}
@@ -207,7 +208,7 @@ cuda_releases:
   - version: "13.2.2"
     runfile: "cuda_13.2.2_595.71.05_linux.run"
     checksum: "md5:5d7a0bc1f719655f2083fc711cacf7cf"
-    shipped: [rhel9, rhel10]
+    shipped: [ubuntu2404, rhel9, rhel10]
     compat:
       ubuntu2404: {package: "cuda-compat-13-2_595.112.13-1ubuntu1_amd64.deb", checksum: "sha256:4f9da9a375d81919a7013ea0281d0c12318566e0470285783e741cde61916dee", driver: "595.112.13"}
       rhel9: {package: "cuda-compat-13-2-595.112.13-1.el9.x86_64.rpm", checksum: "sha256:f625a327ba1d9be3abbab124a4df47e92289ca3d1032c14a4d03482d3b085138", driver: "595.112.13"}
@@ -215,7 +216,7 @@ cuda_releases:
   - version: "13.3.1"
     runfile: "cuda_13.3.1_610.43.02_linux.run"
     checksum: "md5:7c8d3eca60ee10d2c290bdc045f88f09"
-    shipped: [rhel9, rhel10]
+    shipped: [ubuntu2404, ubuntu2604, rhel9, rhel10]
     compat:
       ubuntu2404: {package: "cuda-compat-13-3_610.57.04-1ubuntu1_amd64.deb", checksum: "sha256:5150dbbe6376c29a53ec01730aa1b335f192d5965e95be71a448a719f10044a4", driver: "610.57.04"}
       rhel9: {package: "cuda-compat-13-3-610.57.04-1.el9.x86_64.rpm", checksum: "sha256:65b16dd6d558f97fe202c3e1e6358c851be56aa930439dcaac4fd76648b3b5e3", driver: "610.57.04"}
@@ -223,7 +224,7 @@ cuda_releases:
   - version: "13.4.3"
     runfile: "cuda_13.4.3_linux.run"
     checksum: "md5:d79b49d3ab39f5d45d48d91b31275de4"
-    shipped: [rhel9, rhel10]
+    shipped: [ubuntu2404, ubuntu2604, rhel9, rhel10]
     compat:
       ubuntu2404: {package: "cuda-compat-13-4_615.71.10-1ubuntu1_amd64.deb", checksum: "sha256:f62ed0d30d8939bba3a7b55727e3fd70d657ae4973fa2875e775068a2c305f30", driver: "615.71.10"}
       rhel9: {package: "cuda-compat-13-4-615.71.10-1.el9.x86_64.rpm", checksum: "sha256:2c5b5f9198c4e6ff74234348df05116fe30ae6a0d13e9085c2e6bbdafb4e3e1f", driver: "615.71.10"}
@@ -231,7 +232,7 @@ cuda_releases:
   - version: "13.5.1"
     runfile: "cuda_13.5.1_linux.run"
     checksum: "md5:326d8ebb21a29b281d78361b08d51987"
-    shipped: [rhel9, rhel10]
+    shipped: [ubuntu2404, ubuntu2604, rhel9, rhel10]
     compat:
       ubuntu2404: {package: "cuda-compat-13-5_620.70.10-1ubuntu1_amd64.deb", checksum: "sha256:d492fd9012688107c3593effaa07d62a4ab246158aaff67d1ef905a69eed342a", driver: "620.70.10"}
       rhel9: {package: "cuda-compat-13-5-620.70.10-1.el9.x86_64.rpm", checksum: "sha256:bfe9128f11e3659883141246f4e2208fc4a524c358be1cefc93d6c0241d5b4e2", driver: "620.70.10"}

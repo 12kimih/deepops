@@ -14,7 +14,7 @@ upstreams:
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
     documents:
       - {url: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html, title: CUDA Toolkit release notes (13.5; CUDA Toolkit and Corresponding Driver Branch; 13.5 R620), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5; the FAQ and appendix tail not read), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5; 2.1 supported distributions, 4.2 Rocky Linux and 4.7 Ubuntu read again for every platform; the FAQ and appendix tail not read), read: 2026-12-26}
       - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (system requirements and compilers; an archived edition not tied to the branch), read: 2026-12-06}
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/index.html, title: CUDA Compatibility, read: 2026-12-10}
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-10}
@@ -22,9 +22,14 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide 620 (Version locking; the repository's driver packages), read: 2026-12-10}
     requirements:
       - id: network-repo
-        text: 'Network repository on Ubuntu: install cuda-keyring, apt update, install the packages.'
+        text: 'Network repository on Ubuntu (22.04, 24.04 and 26.04, a directory each: ubuntu2604): install that directory''s cuda-keyring, apt update, install the packages. Each directory''s keyring package is a build of its own, pinned by its sha256.'
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
         code: [roles/package_repos/tasks/cuda.yml#Install the CUDA keyring, roles/package_repos/tasks/cuda.yml#Point the CUDA repository source at package_repos_cuda_url, roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_checksums]
+        verdict: conforms
+      - id: network-repo-rhel
+        text: 'Rocky Linux (4.2): "Satisfy third-party package dependencies by enabling optional repositories": on 9 "dnf config-manager --set-enabled crb", on 10 none; then dnf config-manager --add-repo .../cuda-<distro>.repo (rhel9, rhel10) and dnf install the toolkit. The role enables CRB with EPEL (roles/package_repos) and writes the repository that .repo file defines.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda/tasks/install-redhat.yml, "roles/package_repos/tasks/cuda.yml#Add the CUDA repository (RHEL family)", roles/package_repos/tasks/crb.yml]
         verdict: conforms
       - id: environment
         text: PATH includes <toolkit>/bin; a runfile install also needs LD_LIBRARY_PATH with <toolkit>/lib64.
@@ -52,6 +57,6 @@ upstreams:
         code: [roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_file, roles/package_repos/defaults/main.yml#package_repos_cuda_source_file]
       - id: toolkit-metapackage
         kind: other
-        text: cuda-toolkit-13 depends on the newest cuda-toolkit-13-<minor> (13.5.1-1 now); cuda-toolkit-13-5, R620's release, is in the repository for Ubuntu 24.04 and RHEL 9.
-        source: "observed: the CUDA repository indexes (ubuntu2404 Packages, rhel9 primary), 2026-12-10"
+        text: cuda-toolkit-13 depends on the newest cuda-toolkit-13-<minor> (13.5.1-1 now); cuda-toolkit-13-5, R620's release, is in the repositories for Ubuntu 24.04 and 26.04, RHEL 9 and RHEL 10. Ubuntu 26.04's starts at 13.3, RHEL 10's at 13.0; cuda-toolkit-13-0, R580's, is in every one but Ubuntu 26.04's.
+        source: "observed: the CUDA repository indexes (ubuntu2404 and ubuntu2604 Packages, rhel9 and rhel10 primary), 2026-12-26"
         code: [roles/nvidia_cuda/defaults/main.yml#cuda_version]
