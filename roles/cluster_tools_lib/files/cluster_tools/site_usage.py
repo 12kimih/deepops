@@ -33,7 +33,8 @@ SOURCE_KEYS = {"name": str, "url": str, "token": str, "match": str, "qos": dict}
 SOURCE_RETIRED = {"mounts": "2026-12-24"}  # every mount is shown now
 # A label match as PromQL writes one inside braces: account=~"t1|t1[0-9]+", user!="root".
 MATCH = re.compile(r'^\s*(?:[a-zA-Z_]\w*\s*(?:=|!=|=~|!~)\s*"(?:[^"\\]|\\.)*"\s*(?:,\s*|$))*$')
-# What a mount that holds data is on, by the disk's own flag (node_disk_info rotational).
+# What a mount that holds data is on, by the disk's own flag (node_disk_info rotational),
+# or by the drives behind a RAID controller's volume (raid_media).
 KINDS = {"0": "SSD", "1": "HDD"}
 OTHER_KIND = "other"
 # The partition a filesystem is on, to its disk: nvme0n1p1 -> nvme0n1, sda1 -> sda.
@@ -179,11 +180,28 @@ def disk_of(device):
     return m.group(1) if m else device
 
 
+def raid_media(prom, at=None):
+    """{device: SSD or HDD} of each volume of a RAID controller, by its drives
+    (cluster_tools.raid_metrics): Linux sees the volume as one disk and calls it
+    rotational whatever it is made of. HDD where one drive is."""
+    drives = {}
+    for r in prom.query("max by (controller, dg, media) (raid_pd_info)", at=at):
+        m = r["metric"]
+        drives.setdefault((m.get("controller"), m.get("dg")), set()).add(m.get("media"))
+    out = {}
+    for r in prom.query("max by (controller, dg, device) (raid_vd_info)", at=at):
+        m = r["metric"]
+        media = drives.get((m.get("controller"), m.get("dg")), set())
+        if m.get("device") and media and media <= set(KINDS.values()):
+            out[m["device"].rpartition("/")[2]] = "HDD" if "HDD" in media else "SSD"
+    return out
+
+
 def collect_disks(sources, mounts, failures, at=None):
     """[{source, mount, kind, size, used}] of every own source's filesystems whose mount
     point MOUNTS (a regex) matches, one row a device (the first mount point by name: a
-    bind mount of the same is not counted twice); kind SSD or HDD by the disk's flag. AT:
-    as of that time (default now)."""
+    bind mount of the same is not counted twice); kind SSD or HDD by the disk's flag, a RAID
+    volume's by its drives. AT: as of that time (default now)."""
     rows = []
     sel = f'{{mountpoint=~"{mounts}", fstype!~"{PSEUDO}"}}'
     for s in own(sources):
@@ -192,12 +210,14 @@ def collect_disks(sources, mounts, failures, at=None):
             sizes = prom.query(f"max by (device, mountpoint) (node_filesystem_size_bytes{sel})", at=at)
             avail = prom.query(f"max by (device, mountpoint) (node_filesystem_avail_bytes{sel})", at=at)
             disks = prom.query("max by (device, rotational) (node_disk_info)", at=at)
+            volumes = raid_media(prom, at)
         except (RuntimeError, OSError, ValueError) as e:
             failures.append(f"{s.name}: {e}")
             continue
         kind = {
             d["metric"].get("device"): KINDS.get(d["metric"].get("rotational"), OTHER_KIND) for d in disks
         }
+        kind.update(volumes)
         free = {(r["metric"]["device"], r["metric"]["mountpoint"]): float(r["value"][1]) for r in avail}
         seen = set()
         for r in sorted(sizes, key=lambda r: r["metric"]["mountpoint"]):

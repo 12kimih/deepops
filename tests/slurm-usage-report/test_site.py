@@ -210,6 +210,21 @@ class Disks(unittest.TestCase):
         self.assertIn("s1 /media/hdd 80%, s2 /media/hdd 80%", card[0], "the fullest of each server")
         self.assertEqual(thread, [], "nobody is counted")
 
+    def test_a_raid_volume_is_what_its_drives_are(self):
+        """A controller's volume of SSDs read HDD, the controller's own rotational flag
+        (2026-12-26)."""
+
+        def drives(controller, dg, *media):
+            return [series(1, controller=controller, dg=dg, media=m) for m in media]
+
+        prom = Prom({
+            "raid_pd_info": [*drives("0", "0", "SSD"), *drives("0", "1", "HDD"), *drives("0", "2", "HDD", "SSD"),
+                             *drives("0", "3", "")],
+            "raid_vd_info": [series(1, controller="0", dg=dg, device=device)
+                             for dg, device in (("0", "/dev/sda"), ("1", "/dev/sdb"), ("2", "/dev/sdc"),
+                                                ("3", "/dev/sdd"), ("4", "/dev/sde"), ("1", ""))]})  # fmt: skip
+        self.assertEqual(site_usage.raid_media(prom), {"sda": "SSD", "sdb": "HDD", "sdc": "HDD"})
+
 
 class EveryMount(unittest.TestCase):
     """Each server's every mount and its largest users on each, the servers in the sources'
