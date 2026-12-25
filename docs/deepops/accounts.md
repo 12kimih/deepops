@@ -6,7 +6,7 @@ every node reads:
 
 | | NIS | LDAP |
 |---|---|---|
-| Server | `roles/nis_server` on the `[nis-master]` host | `roles/ldap_server` (OpenLDAP on Ubuntu, 389 Directory Server on Rocky Linux) on the `[ldap-server]` host, or on several ([More than one server](#more-than-one-server)) |
+| Server | `roles/nis_server` on the `[nis-master]` host; Ubuntu alone, server and clients: the RHEL family has no NIS from its release 9 on | `roles/ldap_server` (OpenLDAP on Ubuntu, 389 Directory Server on Rocky Linux) on the `[ldap-server]` host, or on several ([More than one server](#more-than-one-server)) |
 | Accounts | the server's local files, made by `roles/people` | entries made from the roster on every run |
 | Client | `roles/nis_client` (ypbind) | `roles/sssd_client` (SSSD) |
 | Passwords | the server's `/etc/shadow` | the directory (`passwd` on any node changes it) |

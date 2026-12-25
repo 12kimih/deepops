@@ -25,9 +25,9 @@
     component_record_action: begin
     component_record_items: "{{ nis_client_items }}"
 
-# Install the CLIENT packages directly, not the `nis` meta-package: on Ubuntu 20.04+ /
-# Debian 11+ `nis` pulls in ypserv (the NIS *server*) too, which a client must not run.
-# ypbind-mt provides the ypbind.service client daemon; yp-tools gives ypwhich/ypcat.
+# Install the CLIENT packages directly, not the `nis` meta-package, which pulls in ypserv
+# (the NIS *server*) too: a client must not run it. ypbind-mt provides the ypbind.service
+# client daemon, libnss-nis the lookups, yp-tools ypwhich and ypcat.
 # https://wiki.debian.org/BullseyeNis
 - name: Install the NIS client packages without starting their daemons yet
   ansible.builtin.include_role:
@@ -79,10 +79,9 @@
 - name: Apply a pending ypbind restart
   ansible.builtin.meta: flush_handlers
 
-# The NIS client daemon is ypbind.service on BOTH families: ypbind-mt on Debian/
-# Ubuntu (there is no nis.service since Debian bullseye / Ubuntu 20.04) and ypbind on
-# the RHEL family. ypbind will not bind without a reachable NIS server, so the start
-# is skipped under molecule (no server in the container).
+# The NIS client daemon is ypbind.service, of ypbind-mt (there is no nis.service since
+# Debian bullseye). ypbind will not bind without a reachable NIS server, so the start is
+# skipped under molecule (no server in the container).
 # https://wiki.debian.org/BullseyeNis
 - name: Make sure the NIS client (ypbind) is running
   systemd_unit:
@@ -118,7 +117,6 @@
     nsswitch_source: nis
     nsswitch_databases: "{{ nis_client_databases }}"
     nsswitch_replaces: [sss]
-
 
 - name: Record the component as present
   ansible.builtin.include_role:

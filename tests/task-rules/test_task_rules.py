@@ -338,7 +338,7 @@ PACKAGE_DIRS = {
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/fail2ban": "fail2ban", "/etc/fail2ban/fail2ban.d": "fail2ban",
     "/etc/dnf/plugins/post-transaction-actions.d": "python3-dnf-plugin-post-transaction-actions",
-    "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
+    "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure",
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules",
     "/etc/rpm": "rpm", "/etc/tigervnc": "tigervncserver", "/etc/warewulf": "warewulf", "/var/lib/warewulf": "warewulf",
