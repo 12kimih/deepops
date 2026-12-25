@@ -11,13 +11,16 @@ lmod_build_deps: [lua, lua-devel, lua-posix, lua-filesystem, lua-term, tcl, tcl-
 # (lmod_profile_alternative). conformance/lmod.yml.
 lmod_distro_packages: [lmod-ohpc]
 # Where an installed package requires a packaged Lmod (every OpenHPC library and tool
-# package requires lmod-ohpc: the host that installs them into the shared tree,
-# roles/openhpc_software, keeps it), the package stays as that dependency and none of
-# its own files are on disk: its init, which would define `module` before this one, its
-# Lmod and its modulecmd, never its share of the OpenHPC tree (its doc and the os
-# module). rpm installs no file under a path of %_netsharedpath, and removes none there
+# package requires lmod-ohpc, or since OpenHPC 4.2 the environment(modules)-ohpc it
+# provides: the host that installs them into the shared tree, roles/openhpc_software,
+# keeps it), the package stays as that dependency and none of its own files are on disk:
+# its init, which would define `module` before this one, its Lmod and its modulecmd,
+# never its share of the OpenHPC tree (its doc and the os module). rpm installs no file under a path of %_netsharedpath, and removes none there
 # ("A colon separated list of paths where files should *not* be installed", rpm's
 # macros), so a reinstall or an upgrade records them as not installed (rpm -V passes
 # over them) and leaves the copies an earlier install put there for this role to remove.
+# On Rocky Linux 10 (OpenHPC 4.2) the package has no /etc/profile.d/lmod.sh: it registers
+# /etc/lmod-ohpc/profile.sh as an alternative of modules.sh (priority 50) with modulecmd
+# as its slave, which stays unread while this Lmod's init is the selected one.
 lmod_packaged_kept_paths:
   lmod-ohpc: [/etc/profile.d/lmod.sh, /etc/profile.d/lmod.csh, /opt/ohpc/admin/lmod, /usr/bin/modulecmd]

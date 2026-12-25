@@ -234,9 +234,10 @@ names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` mo
 - `openhpc_software_absent`: shell patterns of the installed packages the site retires
   (an older compiler family's stack). They go once the list is installed, through
   `roles/host_baseline`, which names everything it removes; programs built against them
-  stop running. A default environment package (`lmod-defaults-*`) installs after them:
-  each ships the same `ohpc` module.
-- Every OpenHPC package requires `lmod-ohpc`. On that host it stays installed as their
+  stop running. A default environment package (`lmod-defaults-*` on Rocky Linux 9,
+  `modules-defaults-*` on 10) installs after them: each ships the same `ohpc` module.
+- Every OpenHPC package requires `lmod-ohpc` (on Rocky Linux 10 the module tool it
+  provides, `environment(modules)-ohpc`). On that host it stays installed as their
   dependency, but `roles/lmod` keeps its own files off disk (rpm's `%_netsharedpath`,
   `lmod_packaged_kept_paths`), so deepops' Lmod is the host's `module` as on the nodes.
 

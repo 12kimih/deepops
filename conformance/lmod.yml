@@ -156,6 +156,11 @@ upstreams:
         text: 'Every OpenHPC 3.x library and tool package requires lmod-ohpc (543 packages of the 3.x repository, ohpc-base and the gnu16 stack among them), and lmod-ohpc alone owns /etc/profile.d/lmod.sh and lmod.csh, /opt/ohpc/admin/lmod and /usr/bin/modulecmd, besides its doc and the os module under /opt/ohpc/pub, which stay.'
         source: "observed: dnf repoquery --whatrequires lmod-ohpc and rpm -ql lmod-ohpc (8.7.37 installed, 9.5.1 in the repository) over OpenHPC-3 Base and Updates, Rocky Linux 9, 2026-12-15"
         code: [roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths]
+      - id: ohpc4-lmod
+        kind: other
+        text: 'OpenHPC 4.2''s lmod-ohpc (9.4.5) registers /etc/lmod-ohpc/profile.sh as an alternative of /etc/profile.d/modules.sh at priority 50, with /usr/bin/modulecmd as its follower, and its packages require environment(modules)-ohpc, which it provides. With this Lmod''s init selected (priority 100) neither is linked, its Lmod is off disk, and a second run changes nothing.'
+        source: "observed: alternatives --display modules.sh and the roles openhpc_software and lmod on Rocky Linux 10.3 (a container), 2026-12-26; the spec at https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/lmod/SPECS/lmod.spec"
+        code: [roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths, roles/lmod/vars/main.yml#lmod_profile_alternative]
       - id: modulespath-file
         kind: config-path
         text: Lmod reads /etc/lmod/.modulespath when a shell starts, and module reset returns to it.

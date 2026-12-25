@@ -20,9 +20,9 @@
 # version without openhpc_software_upgrade).
 - name: Install the packages
   repo_package:
-    name: "{{ openhpc_software_packages | difference(_openhpc_software_defaults) }}"
+    name: "{{ _openhpc_software_first }}"
     state: "{{ 'latest' if openhpc_software_upgrade | bool else 'present' }}"
-  when: openhpc_software_packages | difference(_openhpc_software_defaults) | length > 0
+  when: _openhpc_software_first | length > 0
 
 # Only now: what they replace is in place.
 - name: Remove the retired packages
