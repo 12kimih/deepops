@@ -131,5 +131,24 @@ class ArchivePin(unittest.TestCase):
             self.assertLess(f"{name}.pref", pin.name, name)
 
 
+class NvidiaRepository(unittest.TestCase):
+    def test_what_dkms_builds_with_is_installed_before_the_driver(self):
+        # The driver's packages depend on neither, and apt 3 met dkms' "gcc | c-compiler"
+        # with pcc, whose build fails.
+        names = [t["name"] for t in load("roles/nvidia_driver/tasks/ubuntu.yml")]
+        driver = names.index("Install the NVIDIA driver from the NVIDIA repo (Ubuntu, nvidia_repo)")
+        for before in (
+            "Install the headers of the kernel the host boots (Ubuntu, nvidia_repo)",
+            "Install the compiler DKMS builds the modules with (Ubuntu, nvidia_repo)",
+        ):
+            self.assertLess(names.index(before), driver)
+
+    def test_the_archive_s_prebuilt_modules_bring_no_compiler(self):
+        for t in load("roles/nvidia_driver/tasks/ubuntu.yml"):
+            if t["name"].startswith(("Install the headers", "Install the compiler")):
+                for method, runs in (("ubuntu_repo", False), ("nvidia_repo", True)):
+                    self.assertEqual(condition(t["when"], {"nvidia_driver_install_method": method}), runs)
+
+
 if __name__ == "__main__":
     unittest.main()

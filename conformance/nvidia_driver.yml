@@ -8,6 +8,9 @@
 # Rocky Linux (9 and 10) read 2026-12-10, with the 580.196.11 packages of NVIDIA's rhel9
 # and rhel10 repositories: the observed RPM sources below are 580's until a 620 install
 # on Rocky reads them again.
+# Ubuntu 26.04 read and measured 2026-12-26 (kernel 7.0.0-56-generic, in a container: the
+# packages, the modules on disk for that kernel, a DKMS build; loading them and what the
+# driver does with a GPU need a GPU host of it).
 # Not in requirements: the deployed point release behind the branch's newest (F2, held
 # by design until the maintenance upgrade; the Ubuntu archive has 620.70.06, NVIDIA's
 # newest is 620.70.10).
@@ -25,12 +28,12 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-615-71-10/index.html, title: Release notes 615.71.10 (the GPU and API support lists only), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/index.html, title: Driver Installation Guide (the 620 edition; for branch 620), read: 2026-12-10}
       - {url: https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.70.06/kernel-open/nvidia/nv-vm.c, title: "nv-vm.c of the open kernel modules, 620.70.06 (the tags 615.78.08, 610.43.02, 595.112.13 and 580.178.04 read beside it)", read: 2026-12-16}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/introduction.html, title: Driver Installation Guide (Introduction), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/pre-installation-actions.html, title: Driver Installation Guide (Pre-installation actions), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/introduction.html, title: Driver Installation Guide (Introduction), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/pre-installation-actions.html, title: Driver Installation Guide (Pre-installation actions), read: 2026-12-26}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/choose-an-installation-method.html, title: Driver Installation Guide (Choose an installation method), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/recent-updates.html, title: Driver Installation Guide (Recent updates), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html, title: Driver Installation Guide (Kernel modules), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html, title: Driver Installation Guide (Ubuntu), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/recent-updates.html, title: Driver Installation Guide (Recent updates), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html, title: Driver Installation Guide (Kernel modules), read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html, title: Driver Installation Guide (Ubuntu), read: 2026-12-26}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide (Version locking (APT; DNF read 2026-12-10)), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/compute-only-and-desktop-installation.html, title: Driver Installation Guide (Compute-only and desktop installation), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/post-installation-actions.html, title: Driver Installation Guide (Post-installation actions), read: 2026-12-10}
@@ -38,10 +41,10 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/additional-considerations.html, title: Driver Installation Guide (Additional considerations), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/frequently-asked-questions.html, title: Driver Installation Guide (FAQ), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/red-hat-enterprise-linux.html, title: Driver Installation Guide (Red Hat Enterprise Linux), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide (Optional components), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide (Optional components), read: 2026-12-26}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/versions1.json, title: Driver Installation Guide editions (620 preferred; 615; 610), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html, title: Fabric Manager User Guide (installation; versioning from 620; NVSwitch generations), read: 2026-12-10}
-      - {url: https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/, title: Ubuntu Server (NVIDIA drivers installation), read: 2026-12-10}
+      - {url: https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/, title: Ubuntu Server (NVIDIA drivers installation), read: 2026-12-26}
       - {url: https://docs.nvidia.com/datacenter/tesla/drivers/releases.json, title: Data center driver releases (620 an LTS branch; newest 620.70.10), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/drivers/latest/supported-drivers-and-cuda-toolkit-versions.html, title: Supported drivers and CUDA toolkit versions (branch lifecycles), read: 2026-12-10}
       - {url: https://developer.nvidia.com/nvidia-development-tools-solutions-err_nvgpuctrperm-permission-issue-performance-counters, title: ERR_NVGPUCTRPERM (access to GPU performance counters), read: 2026-12-10}
@@ -59,7 +62,7 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/drivers/latest/supported-drivers-and-cuda-toolkit-versions.html, title: Supported drivers and CUDA toolkit versions (branch lifecycles), read: 2026-12-06}
       - {url: https://developer.nvidia.com/nvidia-development-tools-solutions-err_nvgpuctrperm-permission-issue-performance-counters, title: ERR_NVGPUCTRPERM (access to GPU performance counters), read: 2026-12-06}
     requirements:
-      # Ubuntu 24.04, Canonical archive, open modules (the default path).
+      # Ubuntu 24.04 and 26.04, Canonical archive, open modules (the default path).
       - id: server-branch
         text: 'Servers and compute use the ERD "-server" packages ("recommended on servers and for computing tasks").'
         source: https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/
@@ -158,12 +161,10 @@ upstreams:
         verdict: conforms
       # Other paths (not the default; judged against the documents only).
       - id: repo-headers
-        text: 'NVIDIA repository path: apt install linux-headers-$(uname -r) before the driver; "it is best to manually ensure the correct version of the kernel headers and development packages are installed prior to installing the NVIDIA driver".'
+        text: 'NVIDIA repository path: apt install linux-headers-$(uname -r) before the driver; "it is best to manually ensure the correct version of the kernel headers and development packages are installed prior to installing the NVIDIA driver". The headers of the kernel the host boots, and the flavour''s metapackage for the kernels an upgrade brings, go on before it.'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/pre-installation-actions.html
-        code: [roles/nvidia_driver/tasks/ubuntu.yml]
-        verdict: open
-        finding: nvidia F7
-        until: 2027-01-05
+        code: ["roles/nvidia_driver/tasks/ubuntu.yml#Install the headers of the kernel the host boots (Ubuntu, nvidia_repo)", roles/host_baseline/tasks/kernel_packages.yml]
+        verdict: conforms
       - id: pinning-first
         text: '"we suggest installing the pinning package prior to installing the driver" (nvidia-driver-pinning-<branch>).'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html
@@ -247,12 +248,6 @@ upstreams:
         source: https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
         code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_fabricmanager, roles/facts/files/gpus.fact, plugins/filter/components.py#nodes_hardware, roles/nvidia_driver/tasks/present.yml#Start Fabric Manager only where the driver lists an NVSwitch]
         verdict: conforms
-      - id: rhel-fabricmanager-620
-        text: 'RHEL 8/9, "For driver branches 620 and later": dnf install nvidia-fabricmanager-direct libnvidia-nscq nvidia-imex-direct, and libnvsdm (x86_64 only); through 615, the stream''s /fm profile.'
-        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
-        code: [roles/nvidia_driver/tasks/redhat.yml#Install NVIDIA Fabric Manager and NSCQ (RHEL family)]
-        verdict: deviates
-        reason: The role installs Fabric Manager and NSCQ only. IMEX serves multi-node NVLink domains and libnvsdm the NVLink5 (fourth-generation NVSwitch) systems, whose NVLSM the role does not set up on any branch or distribution; for NVSwitch HGX baseboards before NVLink5 (HGX A100, H100, H200) the Fabric Manager User Guide says of the core package "For bare metal, you can install just this package".
       # From the claims, the lifecycle and section 5.
       - id: lts-branch
         text: The pin is "the newest long-term support branch"; NVIDIA lists R580 (EOL June 2028) and R620 (EOL September 2029) as long-term support branches, R595 as a production branch (EOL March 2027), and Ubuntu 24.04 and 26.04 carry nvidia-driver-620-server-open (620.70.06). nvidia F1 closed by the move to 620.
@@ -309,7 +304,7 @@ upstreams:
       - id: ubuntu-persistenced-unit
         kind: service
         text: Ubuntu's nvidia-persistenced.service runs --no-persistence-mode with StopWhenUnneeded=true and no [Install]; udev (71-nvidia.rules, SYSTEMD_WANTS) starts it on the driver's add event, whose RUN /sbin/ub-device-create (nvidia-kernel-common) makes the /dev/nvidia* files. The role owns its own unit instead, started from multi-user.target, so it runs nvidia-smi first; started before the files, the daemon registered 3 of 7 GPUs as "failed to open" and never retried them (gpu4, 2026-12-09, its journal).
-        source: "observed: unpacked nvidia-compute-utils-620-server and nvidia-kernel-common-620-server 620.70.06-0ubuntu0.24.04.1, Ubuntu 24.04"
+        source: "observed: unpacked nvidia-compute-utils-620-server and nvidia-kernel-common-620-server 620.70.06-0ubuntu0.24.04.1, Ubuntu 24.04; the same unit, rules and user in 620.70.06-0ubuntu0.26.04.1, Ubuntu 26.04 (2026-12-26)"
         code: ["roles/nvidia_driver/tasks/present.yml#Own the persistence daemon's unit, persistence mode on"]
       - id: driver-memory-charged
         kind: other
@@ -318,9 +313,14 @@ upstreams:
         code: ["docs/slurm-cluster/slurm-conf.md#host:memory_uncounted_bytes"]
       - id: modules-provide-dkms
         kind: other
-        text: linux-modules-nvidia-620-server-open-generic provides nvidia-dkms-620-server-open, so installed with the metapackage nothing is compiled on the node.
-        source: "observed: the noble-updates restricted index, linux-modules-nvidia-620-server-open-generic 6.8.0-155.155 (Provides nvidia-dkms-620-server-open (= 620.70.06-0ubuntu0.24.04.1)), 2026-12-10"
+        text: linux-modules-nvidia-620-server-open-generic provides nvidia-dkms-620-server-open, so installed with the metapackage nothing is compiled on the node. On Ubuntu 26.04 the set the role names installs the five modules for 7.0.0-56-generic (kernel/nvidia-620srv-open, signer "Canonical Ltd. Kernel Module Signing", license Dual MIT/GPL) with no dkms, headers or compiler.
+        source: "observed: the noble-updates restricted index, linux-modules-nvidia-620-server-open-generic 6.8.0-155.155 (Provides nvidia-dkms-620-server-open (= 620.70.06-0ubuntu0.24.04.1)), 2026-12-10; apt-get install of the role's packages in ubuntu:26.04 with the archive-only pin beside the CUDA repository, and modinfo, 2026-12-26"
         code: ["roles/nvidia_driver/tasks/ubuntu.yml#Determine the NVIDIA driver packages (Ubuntu, Canonical archive)"]
+      - id: dkms-compiler
+        kind: other
+        text: 'NVIDIA''s dkms (1:3.4.5-1ubuntu1) depends on make and only recommends "gcc | c-compiler"; nvidia-dkms-open depends on no compiler. Without one on the host, Ubuntu 26.04''s apt 3.2.1 installs pcc for it, and the DKMS build stops at "error: unknown option ''-std=gnu11''". With gcc (15.2.0, the compiler of kernel 7.0.0-56) installed first, dkms builds and installs the five modules.'
+        source: "observed: apt-get install nvidia-open in ubuntu:26.04 with and without gcc, and /var/lib/dkms/nvidia/620.70.10/build/make.log, 2026-12-26"
+        code: ["roles/nvidia_driver/tasks/ubuntu.yml#Install the compiler DKMS builds the modules with (Ubuntu, nvidia_repo)"]
       - id: secure-boot
         kind: other
         text: The archive's precompiled modules are signed and work under Secure Boot without MOK enrollment; DKMS modules need an enrolled key.
@@ -339,7 +339,7 @@ upstreams:
       - id: nouveau-blacklist
         kind: config-path
         text: /lib/modprobe.d/nvidia-graphics-drivers.conf from the driver packages blacklists nouveau, lbm-nouveau, nova and nova_core.
-        source: "observed: unpacked nvidia-kernel-common-620-server 620.70.06-0ubuntu0.24.04.1, Ubuntu 24.04"
+        source: "observed: unpacked nvidia-kernel-common-620-server 620.70.06-0ubuntu0.24.04.1, Ubuntu 24.04, and 620.70.06-0ubuntu0.26.04.1, Ubuntu 26.04"
         code: [roles/nvidia_driver/tasks/nouveau.yml#Read the driver package's module blacklist]
       - id: userspace-choice
         kind: other
@@ -378,8 +378,8 @@ upstreams:
         code: [roles/nvidia_driver/tasks/present.yml#Enable NVIDIA Fabric Manager at boot]
       - id: rhel10-fm-620
         kind: other
-        text: NVIDIA's rhel10 repository carries nvidia-fabricmanager up to 615 only (the 620 Fabric Manager is nvidia-fabricmanager-direct), while the guide's Rocky Linux 10 line names nvidia-fabricmanager for every branch; on 620 the lock then finds no nvidia-fabricmanager of the branch and the install fails rather than mixing branches.
-        source: "observed: the rhel10/x86_64 repository's primary metadata, 2026-12-10"
+        text: NVIDIA's rhel10 repository carries packages named nvidia-fabricmanager and nvidia-imex up to 615 only; on 620, with the branch locked, dnf resolves the guide's Rocky Linux 10 line (nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex) to nvidia-fabricmanager-direct 2.0.0 and nvidia-imex-direct 2.0.0 beside the 620 driver, never to 615's.
+        source: "observed: dnf install --assumeno nvidia-open nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex with the role's lock, Rocky Linux 10.3, 2026-12-26"
         code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_fabricmanager_packages]
     commands:
       - command: "nvidia-smi (inside a Slurm job)"
