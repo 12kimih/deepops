@@ -45,7 +45,7 @@ ones that were not there), executed or listed. What it read is kept by what it i
                         this cache (a step's own scratch is the run's, left out too)
   everything else       .venv, collections, the interpreters, /etc, the home directory:
                         by type, size, modification time and inode; a listed directory by
-                        its modification time
+                        its names
 
 and the step itself by its command and its environment (both with the run's own paths
 taken out, so a hook's throwaway tree and a push's are the same tree), the check's own
@@ -290,6 +290,7 @@ class Trace:
         self.pids = set()
         self.ports = set()
         self.reached = []  # (family, address, port, ok, errno) of each connect
+        self.routed = set()  # the address families whose routes it asked for (_socket)
         self.problems = []
         self.argv = {}  # pid -> the arguments of the program it runs
         self.cwd = {}  # pid -> the directory that program started in
@@ -521,6 +522,12 @@ SOCKADDR = re.compile(
 )
 
 
+NO_ROUTE = ("ENETUNREACH", "EADDRNOTAVAIL")
+# The host's addresses and routes as the kernel shows them, without the counters of
+# /proc/net/route and ipv6_route.
+ROUTES = {"AF_INET": "/proc/net/fib_trie", "AF_INET6": "/proc/net/if_inet6"}
+
+
 def _socket(t, name, args, ok, errno):
     m = SOCKADDR.search(args)
     if not m:
@@ -532,6 +539,11 @@ def _socket(t, name, args, ok, errno):
         return
     if family == "AF_UNIX":
         t.reached.append(("unix", (abstract or "") + unescape(path or ""), None, ok, errno))
+    elif family in ("AF_INET", "AF_INET6") and port == "0" and (ok or errno in NO_ROUTE):
+        # getaddrinfo(3) orders a name's addresses by the source address the kernel would
+        # use for each: it connects a datagram socket to port 0, which sends nothing and
+        # reads the host's addresses and routes.
+        t.routed.add(family)
     elif family in ("AF_INET", "AF_INET6"):
         t.reached.append(("inet", v4 or v6 or "", int(port) if port else None, ok, errno))
     elif family not in ("AF_NETLINK", "AF_UNSPEC"):
@@ -780,6 +792,8 @@ class Places:
             if rest == "/proc" and kind == "l":
                 return "n:"  # the processes of the moment
             return _content(OWN_CGROUP + rest[len(OWN) :] if _under(rest, OWN) else rest, kind)
+        if kind == "l":
+            return _content(rest, kind)
         return _meta(rest, kind)
 
     def _tree(self, rel, kind):
@@ -1015,6 +1029,8 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             problems.append(f"it reached {address} port {port}" + ("" if loopback else " (the network)"))
         else:
             problems.append(f"it reached a {family} socket")
+    for family in trace.routed:
+        trace.look(ROUTES[family], True)
     made = {path for path, first in trace.first.items() if first == "made"}
 
     def own(path):  # under a directory the step made
@@ -1067,7 +1083,7 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
     floor = started_ns - 2_000_000_000
     for (label, rest, kind), state in found.items():
         if label == "O":
-            m = _mtime(state)
+            m = _mtime(state if kind != "l" else _meta(rest, "l"))
             if m is not None and m >= floor:
                 problems.append(f"{rest} changed while it ran")
         elif label == "T" and planned_ns and kind == "s" and state not in ("-", "d"):

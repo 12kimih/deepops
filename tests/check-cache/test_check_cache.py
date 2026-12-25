@@ -190,6 +190,31 @@ class Steps(unittest.TestCase):
         (self.tree / "maybe.txt").write_text("here\n")
         self.assertEqual(self.plan("test -e maybe.txt || echo none")[0], "trace")
 
+    def test_a_directory_outside_the_tree_is_listed_by_its_names(self):
+        # A file of /etc written anew (a rename over it) moves the directory's time and no name.
+        d = self.tmp / "etc"
+        d.mkdir()
+        (d / "conf").write_text("x")
+        os.utime(d, (1000, 1000))
+        self.assertKept(f"ls {d}")
+        os.utime(d, (2000, 2000))
+        self.assertEqual(self.plan(f"ls {d}")[0], "cached")
+        os.utime(d)  # now: what it held as the step listed it is not known
+        self.assertIn("etc changed while it ran", self.run_step(f"ls {d} | cat")[1][0])
+        (d / "more").write_text("x")
+        self.assertEqual(self.plan(f"ls {d}")[0], "trace")
+
+    def test_a_name_looked_up_reads_the_hosts_routes(self):
+        ask = ("python3 -c \"import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); "
+               "s.connect(('192.0.2.1', 0)); s.close()\" || true")  # fmt: skip
+        with unittest.mock.patch.dict(cc.ROUTES, AF_INET=str(self.tmp / "routes")):
+            (self.tmp / "routes").write_text("one")
+            os.utime(self.tmp / "routes", (1000, 1000))
+            self.assertKept(ask)
+            (self.tmp / "routes").write_text("another")
+            self.assertEqual(self.plan(ask)[0], "trace")
+        self.assertTrue(cc._content(cc.ROUTES["AF_INET"], "s").startswith("c:"), "the kernel shows them")
+
     def test_a_file_outside_the_tree_that_changed_runs_it_again(self):
         self.assertKept(f"cat {self.outside}")
         os.utime(self.outside, ns=(time.time_ns(), time.time_ns() - 10**10))

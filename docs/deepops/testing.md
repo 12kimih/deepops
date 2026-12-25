@@ -160,7 +160,8 @@ branch checked out is then no input, and a hook's tree, a push's and a checkout 
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
 (`.venv`, the collections, the interpreters, `/etc`) by size, modification time and
-inode. The command and its environment are part of the key, with
+inode, a directory by its names. A name looked up counts the host's addresses and routes,
+which `getaddrinfo` reads to order its answers. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
 the same tree, and a step that passed in one is cached in the others.
 
