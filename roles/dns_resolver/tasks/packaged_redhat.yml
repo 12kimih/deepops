@@ -1,24 +1,26 @@
 ---
 # What Red Hat's unbound package sets that a resolver of one host must not have (read in
-# unbound-1.16.2-21.el9; conformance/dns_resolver.yml).
+# unbound-1.16.2-21.el9 and 1.26.3-1 for 9.9 and 10.3; conformance/dns_resolver.yml).
 
 # A copy of the root zone, fetched from the root servers, answers before any forward zone:
 # top-level names would go past dns_resolver_upstreams to servers the site may not reach.
 # The file says so itself: "Good for a network-wide resolvers, worse for a localhost
-# caching forwarder", "Use stub-zone or disable this zone". The link is what turns it on.
+# caching forwarder", "Use stub-zone or disable this zone". The link is what turns it on
+# (Rocky Linux 10's package makes none).
 - name: Turn the packaged copy of the root zone off
   ansible.builtin.file:
     path: /etc/unbound/conf.d/unbound-local-root.conf
     state: absent
   register: dns_resolver_root_zone
 
-# The packaged unit updates the DNSSEC trust anchor before every start and takes the
-# update's exit 1 for a failure, so the first start with an old anchor fails; and it asks
-# /etc/resolv.conf, which names this resolver once the host uses it. The package's own
-# switch turns that off, and the anchor is kept below, from the site's resolvers.
+# The package updates the DNSSEC trust anchor before every start (Rocky Linux 9 in
+# unbound's own unit, which takes the update's exit 1 for a failure, so the first start
+# with an old anchor fails; 10 in a unit of its own), and asks /etc/resolv.conf, which
+# names this resolver, not yet running, once the host uses it. The package's own switch
+# turns that off, and the anchor is kept below, from the site's resolvers.
 - name: Start unbound without fetching the trust anchor
   systemd_dropin:
-    path: "{{ _dns_resolver_unbound_dropin }}"
+    path: "{{ _dns_resolver_anchor_dropin }}"
     content: |
       # Managed by DeepOps (roles/dns_resolver).
       [Service]
@@ -39,8 +41,9 @@
       {% endfor %}
   when: dns_resolver_upstreams | length > 0
 
-# The package ships the root's key of 2017 alone, and the root zone is signed with the key
-# of 2024 since 2026-10-11: with that anchor every name fails validation.
+# A package older than the change of the root's key ships the key of 2017 alone
+# (unbound-1.16.2-21.el9), and the root zone is signed with the key of 2024 since
+# 2026-10-11: with that anchor every name fails validation.
 # unbound-anchor(8) brings it up to date from ICANN's signed list. It exits 0 on an error
 # too, so what it prints decides. Asked first on a copy, so a run and a preview report the
 # change only where the anchor is behind. The running unbound keeps the file current from
