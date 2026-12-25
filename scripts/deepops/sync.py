@@ -94,9 +94,8 @@ def expected_report(config: Path, revs: dict, dry_run: bool) -> list[str]:
     except ImportError as e:  # run without the repository's environment (uv run)
         return [f"components: not worked out ({e}; run it as uv run {Path(__file__).name})"]
     (old, new), (cold, cnew) = revs[ROOT], revs.get(config, (None, None))
-    before = component_expected.state(config, old, cold)
-    after = component_expected.state(
-        config, new if dry_run else None, (cnew if dry_run else None) if cold else None
+    before, after = component_expected.moved_states(
+        config, (old, cold), (new if dry_run else None, (cnew if dry_run else None) if cold else None)
     )
     playbooks = component_playbooks.playbooks()
     lines = component_expected.report(before, after, playbooks)

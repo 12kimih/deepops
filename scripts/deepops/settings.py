@@ -61,6 +61,12 @@ CALLER_CONFIG = re.compile(r"GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)")
 CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or CALLER_CONFIG.fullmatch(k)}
 
 
+def _under(path, prefix):
+    """Whether PATH is PREFIX or below it ("" and ".": everything is)."""
+    prefix = prefix.rstrip("/")
+    return prefix in ("", ".") or path == prefix or path.startswith(prefix + "/")
+
+
 class Tree:
     """A directory's files, from the working tree or from a git revision.
 
@@ -73,6 +79,7 @@ class Tree:
 
     def __init__(self, root, rev=None, tracked_only=True):
         self.root, self.rev, self.tracked_only = Path(root), rev, tracked_only
+        self._listed = self._texts = None
 
     def _git(self, *args, check=True):
         return subprocess.run(
@@ -85,11 +92,42 @@ class Tree:
             check=check,
         )
 
+    def _listing(self):
+        """{path: (kind, id)} of every entry of the revision, asked of git once: a commit
+        does not change, and a state of the fleet asks for thousands of its files."""
+        if self._listed is None:
+            self._listed = {}
+            for record in filter(None, self._git("ls-tree", "-r", "-z", self.rev).stdout.split("\0")):
+                meta, path = record.split("\t", 1)
+                self._listed[path] = tuple(meta.split()[1:3])
+        return self._listed
+
+    def _blob(self, rel):
+        """The text of the revision's file REL, or None: every blob read in one git
+        process at the first call (a process a file took most of sync.py's report)."""
+        if self._texts is None:
+            blobs = sorted({ident for kind, ident in self._listing().values() if kind == "blob"})
+            out = subprocess.run(
+                ["git", "cat-file", "--batch"], cwd=self.root, env=CLEAN_ENV, check=True, capture_output=True,
+                input="".join(f"{b}\n" for b in blobs).encode(),
+            ).stdout  # fmt: skip
+            self._texts, at = {}, 0
+            for blob in blobs:  # "<id> blob <size>\n<content>\n" each, in the order asked
+                end = out.index(b"\n", at)
+                size = int(out[at:end].rsplit(b" ", 1)[1])
+                self._texts[blob] = out[end + 1 : end + 1 + size]
+                at = end + 1 + size + 1
+        kind, ident = self._listing().get(rel, (None, None))
+        if kind != "blob":
+            return None
+        # Line ends as a file opened as text reads them.
+        text = self._texts[ident].decode("utf-8", "surrogateescape")
+        return text.replace("\r\n", "\n").replace("\r", "\n")
+
     def files(self, prefix=""):
         """Relative paths of the files under PREFIX."""
         if self.rev:
-            out = self._git("ls-tree", "-r", "-z", "--name-only", self.rev, "--", prefix or ".").stdout
-            return sorted(filter(None, out.split("\0")))
+            return sorted(p for p in self._listing() if _under(p, prefix))
         if not self.root.is_dir():
             return []
         listed = ["--cached"] if self.tracked_only else ["--cached", "--others", "--exclude-standard"]
@@ -123,14 +161,11 @@ class Tree:
         content on disk otherwise (the id git would give it), so the two agree whenever
         the content does."""
         if self.rev:
-            out = self._git("ls-tree", "-r", "-z", self.rev, "--", prefix or ".").stdout
-            found = {}
-            for record in filter(None, out.split("\0")):
-                meta, path = record.split("\t", 1)
-                kind, ident = meta.split()[1:3]
-                if kind == "blob":
-                    found[path] = ident
-            return found
+            return {
+                p: ident
+                for p, (kind, ident) in self._listing().items()
+                if kind == "blob" and _under(p, prefix)
+            }
         found = {}
         for rel in self.files(prefix):
             path = self.root / rel
@@ -141,8 +176,7 @@ class Tree:
     def text(self, rel):
         """REL's text, or None when it does not exist."""
         if self.rev:
-            out = self._git("show", f"{self.rev}:{rel}", check=False)
-            return out.stdout if out.returncode == 0 else None
+            return self._blob(rel)
         path = self.root / rel
         return path.read_text(errors="ignore") if path.is_file() else None
 

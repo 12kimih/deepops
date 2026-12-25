@@ -215,6 +215,24 @@ class Revisions(unittest.TestCase):
             self.assertIs(old["x"].value, S.AMBIGUOUS)
             self.assertEqual((new["x"].value, new["x"].roles), (1, {"a", "b"}))
 
+    def test_a_revision_reads_as_the_working_tree_it_was(self):
+        """Its files are listed and read in one git process each: every text, id and
+        prefix as the working tree gives them."""
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q")
+            write(d, {"a/x.yml": "1\n", "a/y.txt": "", "ab": "two\r\nlines\n", "a/s/z": "caf\u00e9\n"})
+            os.symlink("ab", os.path.join(d, "link"))
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "c")
+            old, new = S.Tree(d, rev="HEAD"), S.Tree(d)
+            for prefix in ("", "a", "a/", "a/x.yml", "ab", "none"):
+                self.assertEqual(old.files(prefix), new.files(prefix), prefix)
+                self.assertEqual(old.blob_ids(prefix), new.blob_ids(prefix), prefix)
+            for rel in ("a/x.yml", "a/y.txt", "ab", "a/s/z", "a", "none"):
+                self.assertEqual(old.text(rel), new.text(rel), rel)
+            write(d, {"a/x.yml": "2\n"})
+            self.assertEqual((old.text("a/x.yml"), new.text("a/x.yml")), ("1\n", "2\n"))
+
     def test_changes_between_two_states(self):
         with tempfile.TemporaryDirectory() as d:
             write(d, {"inventory": "h1\n", "group_vars/all.yml": "a: 1\n"})

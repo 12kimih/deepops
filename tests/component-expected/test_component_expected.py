@@ -179,6 +179,44 @@ class Expected(unittest.TestCase):
         self.assertEqual(component_expected.render("{{ a | regex_replace('-x$', '') }}", values), "1.2")
 
 
+class Handed(unittest.TestCase):
+    """What a template is handed: Ansible walks every variable at each template it renders,
+    so it gets the settings it can read, and gives what it gave with all of them."""
+
+    SETTINGS = {
+        "a": "{{ b }}-{{ c.d }}",
+        "b": "{{ e | default('none') }}",
+        "c": {"d": "{{ [f, 'x'] | join }}", "g": 1},
+        "e": 5,
+        "f": "y",
+        "name": "f",
+        "rest": "{{ gone }}",
+    }
+
+    def test_the_settings_it_reads_to_any_depth(self):
+        values = component_expected.Values(self.SETTINGS)
+        self.assertEqual(values.read_by("{{ a }}"), {"a", "b", "c", "e", "f"})
+        self.assertEqual(values.read_by(["x", {"k": "{{ f }}"}]), {"f"})
+        self.assertEqual(values.read_by("no template"), set())
+        self.assertEqual(component_expected.render("{{ a }}", values), "5-yx")
+
+    def test_one_that_reads_by_a_name_made_as_it_runs_is_handed_all(self):
+        values = component_expected.Values(self.SETTINGS)
+        for expr in ("{{ vars['na' ~ 'me'] }}", "{{ lookup('ansible.builtin.vars', 'na' ~ 'me') }}"):
+            self.assertEqual(values.read_by(expr), set(values), expr)
+
+    def test_a_changed_setting_is_read_again(self):
+        values = component_expected.Values(self.SETTINGS)
+        self.assertEqual(component_expected.render("{{ b }}", values), "5")
+        values["e"] = "{{ f }}"
+        self.assertEqual(component_expected.render("{{ b }}", values), "y")
+
+    def test_an_undefined_name_below_is_said_by_its_name(self):
+        got = component_expected.render("{{ rest }}", component_expected.Values(self.SETTINGS))
+        self.assertIsInstance(got, component_expected.Unchecked)
+        self.assertIn("gone", got)
+
+
 class Desired(unittest.TestCase):
     """2026-12-02: a component never deployed whole on a host went unseen (master's
     rsyslog config from June). The state each host should have is the deploy's own map

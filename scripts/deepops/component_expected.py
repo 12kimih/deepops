@@ -30,6 +30,7 @@ Nothing connects to a host and nothing is decrypted: a vaulted value is known to
 its content unknown (VAULTED).
 """
 
+import concurrent.futures
 import os
 import re
 import socket
@@ -89,12 +90,20 @@ def _trusted(value):
     return value
 
 
-class Values(dict):
-    """A host's settings ({name: value}) as a template reads them: the variables handed to
-    Ansible's Templar are made once, and made again only after the settings change. Each
-    value() made them anew from every setting, most of a state's minute (2026-12-14)."""
+# What reads a variable by a name only the template's run knows: with one of these in what
+# a template reads, it is given every setting.
+BY_NAME = {"vars", "lookup", "query", "q", "varnames"}
 
-    _templar = None  # {vaulted marker: its Templar}, VAULTED
+
+class Values(dict):
+    """A host's settings ({name: value}) as a template reads them. Ansible's Templar goes
+    through every variable it holds at each template it renders, and a host has thousands
+    of settings: most of a state's minute was that walk (2026-12-26). A template is handed
+    the settings it reads, to any depth, and no other; all of them where it may read one by
+    a name made as it runs (BY_NAME)."""
+
+    _reads = None  # {setting: the names its templates read}
+    _marked = None  # {setting: its value, trusted as a template}
 
     @classmethod
     def of(cls, config, host, owner_map, **extra):
@@ -103,57 +112,74 @@ class Values(dict):
         out.update(extra)
         return out
 
-    def vaulted(self):
-        return any(isinstance(v, settings.Vault) for v in self.values())
+    def read_by(self, expr):
+        """The settings EXPR's templates read, and those the settings they read name."""
+        if self._reads is None:
+            self._reads = {}
+        found, todo = set(), list(settings.names_read(expr))
+        while todo:
+            name = todo.pop()
+            if name in BY_NAME:
+                return set(self)
+            if name in found or name not in self:
+                continue
+            found.add(name)
+            if name not in self._reads:
+                self._reads[name] = settings.names_read(self[name])
+            todo += self._reads[name]
+        return found
 
-    def templar(self, marker=None):
-        """The Templar of these settings, a vaulted one reading as MARKER (VAULTED[0])."""
-        marker = marker or VAULTED[0]
-        if self._templar is None:
-            self._templar = {}
-        if marker not in self._templar:
-            from ansible.parsing.dataloader import DataLoader
-            from ansible.template import Templar
+    def template(self, expr, names, marker=None):
+        """EXPR rendered with the settings NAMES, a vaulted one reading as MARKER (VAULTED[0])."""
+        from ansible.parsing.dataloader import DataLoader
+        from ansible.template import Templar
 
-            variables = {
-                k: _trusted(marker if isinstance(v, settings.Vault) else v)
-                for k, v in self.items()
-                if v is not settings.MISSING and v is not settings.AMBIGUOUS
-            }
-            self._templar[marker] = Templar(loader=DataLoader(), variables=variables)
-        return self._templar[marker]
+        if self._marked is None:
+            self._marked = {}
+        variables = {}
+        for name in names:
+            given = self[name]
+            if given is settings.MISSING or given is settings.AMBIGUOUS:
+                continue
+            if isinstance(given, settings.Vault):
+                variables[name] = marker or VAULTED[0]
+                continue
+            if name not in self._marked:
+                self._marked[name] = _trusted(given)
+            variables[name] = self._marked[name]
+        return Templar(loader=DataLoader(), variables=variables).template(_trusted(expr))
 
-    # Each change of the settings drops the templar made from them.
+    # Each change of the settings drops what was worked out from them.
     def __setitem__(self, key, value):
-        self._templar = None
+        self._reads = self._marked = None
         super().__setitem__(key, value)
 
     def __delitem__(self, key):
-        self._templar = None
+        self._reads = self._marked = None
         super().__delitem__(key)
 
     def __ior__(self, other):
-        self._templar = None
+        self._reads = self._marked = None
         return super().__ior__(other)
 
     def update(self, *args, **kw):
-        self._templar = None
+        self._reads = self._marked = None
         super().update(*args, **kw)
 
     def setdefault(self, key, default=None):
-        self._templar = None
+        self._reads = self._marked = None
         return super().setdefault(key, default)
 
     def pop(self, *args):
-        self._templar = None
+        self._reads = self._marked = None
         return super().pop(*args)
 
     def popitem(self):
-        self._templar = None
+        self._reads = self._marked = None
         return super().popitem()
 
     def clear(self):
-        self._templar = None
+        self._reads = self._marked = None
         super().clear()
 
 
@@ -179,8 +205,10 @@ def value(expr, values):
 
     values = values if isinstance(values, Values) else Values(values)
     try:
-        out = values.templar().template(_trusted(expr))
-        if values.vaulted() and values.templar(VAULTED[1]).template(_trusted(expr)) != out:
+        names = values.read_by(expr)
+        out = values.template(expr, names)
+        vaulted = any(isinstance(values[name], settings.Vault) for name in names)
+        if vaulted and values.template(expr, names, VAULTED[1]) != out:
             return Unchecked("needs a vaulted value's content")
         return out
     except AnsibleUndefinedVariable as e:  # a fact or a set_fact; Ansible words the name
@@ -553,6 +581,15 @@ def state(config_dir, rev=None, config_rev=None):
     )
 
 
+def moved_states(config_dir, before, after=(None, None)):
+    """(state at BEFORE, state at AFTER), each a (rev, config rev) of state(), worked out
+    side by side: each is many seconds of one CPU, and neither needs the other."""
+    with concurrent.futures.ProcessPoolExecutor(max_workers=1) as other:
+        old = other.submit(state, config_dir, *before)
+        new = state(config_dir, *after)
+        return old.result(), new
+
+
 def _labels(**labels):
     return ",".join(
         f'{k}="{str(v).replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34)).replace(chr(10), chr(92) + "n")}"'
@@ -748,7 +785,7 @@ def main(argv):
         else:
             sys.stdout.write(text)
         return 0
-    before, after = state(args.config, args.from_rev, args.config_from), state(args.config)
+    before, after = moved_states(args.config, (args.from_rev, args.config_from))
     print("\n".join(report(before, after, playbooks)))
     return 0
 

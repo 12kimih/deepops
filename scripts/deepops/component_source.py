@@ -832,6 +832,7 @@ class Sources:
         self.components[RECORD] = RECORD
         self._code = {}
         self._config_blobs = {}
+        self._config_files = {}
         self._resolved = {}
         self._owner_roles = {n: o.roles for n, o in owner_map.items()}
         # The settings only the config sets (no role's default): a role reads them with a
@@ -895,7 +896,14 @@ class Sources:
                 value = resolved[name][0]
                 files |= {f for f in config_files(settings.templates(value)) if f.endswith(YAML_FILES)}
                 todo.extend(settings.names_read(value))
-        return {rel for rel in files if rel in self.config.tree.blob_ids(rel)}
+        return {rel for rel in files if self._in_config(rel)}
+
+    def _in_config(self, rel):
+        """Whether REL is a file of the config, asked of git once: each host's every
+        component asks for the same roster."""
+        if rel not in self._config_files:
+            self._config_files[rel] = rel in self.config.tree.blob_ids(rel)
+        return self._config_files[rel]
 
     def resolved(self, host):
         if host not in self._resolved:
