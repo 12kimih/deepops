@@ -110,6 +110,19 @@ class Scope(Tree):
             self.scope(self.change("roles/b/files/other.py"), names=(SCANNER,)), {SCANNER: "skip"}
         )
 
+    def test_a_listing_is_reached_by_a_name_it_would_hold_alone(self):
+        places = check_cache.Places.of(str(self.tree), str(self.tmp))
+        kind = 'q["", ["roles/a"]]'
+        items = [("GT", "index", kind, places.state("GT", "index", kind))]
+        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items)
+        self.assertEqual(self.scope(self.change("roles/b/files/new.py"), names=(SCANNER,)), {SCANNER: "skip"})
+        self.assertEqual(self.scope(self.change("roles/a/files/new.py"), names=(SCANNER,)), {SCANNER: "run"})
+        # Traced on the very tree of the change: the listing is another than the base's.
+        places = check_cache.Places.of(str(self.tree), str(self.tmp))
+        items = [("GT", "index", kind, places.state("GT", "index", kind))]
+        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items)
+        self.assertEqual(self.scope("roles/a/files/new.py", names=(SCANNER,)), {SCANNER: "run"})
+
     def test_a_path_it_found_absent_that_the_change_adds_reaches_it(self):
         self.record(READER, [("docs/missing.md", "s"), ("docs/page.md", "s")])
         self.assertEqual(self.scope(self.change("docs/missing.md"), names=(READER,)), {READER: "run"})

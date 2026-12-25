@@ -245,6 +245,42 @@ class Steps(unittest.TestCase):
         git(self.tree, "add", "-A")
         self.assertEqual(self.plan(names)[0], "trace")
 
+    def test_a_new_file_no_pathspec_names_is_no_input_of_a_listing(self):
+        # Most steps list some of the tracked files; each ran again for any new file.
+        (self.tree / "sub").symlink_to(self.tree / "d")
+        listings = [
+            "git ls-files -z -- '*.txt' >/dev/null",
+            "git ls-files -z -- a.txt d >/dev/null",
+            "cd d && git ls-files >/dev/null",
+            f"git -C {self.tree}/d ls-files -z --cached >/dev/null",
+        ]
+        worktree = "git ls-files -z --others --exclude-standard >/dev/null"
+        for command in (*listings, worktree):
+            self.assertKept(command)
+        (self.tree / "other.md").write_text("new\n")
+        git(self.tree, "add", "-A")
+        self.assertEqual([self.plan(c)[0] for c in listings], ["cached"] * 4)
+        self.assertEqual(self.plan(worktree)[0], "trace")
+        (self.tree / "d" / "new.txt").write_text("new\n")
+        git(self.tree, "add", "-A")
+        self.assertEqual([self.plan(c)[0] for c in listings], ["trace"] * 4)
+
+    def test_a_listing_with_more_arguments_than_the_trace_shows_counts_every_name(self):
+        for more in (" ".join(f"x{n}" for n in range(300)), "y" * 300):
+            command = f"git ls-files -z -- a.txt {more} >/dev/null"
+            self.assertKept(command)
+            (self.tree / f"{len(more)}.md").write_text("new\n")
+            git(self.tree, "add", "-A")
+            self.assertEqual(self.plan(command)[0], "trace")
+
+    def test_a_listing_is_of_the_index_the_run_began_with(self):
+        command = "git ls-files -z -- '*.txt' >/dev/null"
+        _, state = self.plan(command)
+        (self.tree / "late.txt").write_text("staged while it runs\n")
+        git(self.tree, "add", "-A")
+        places = cc.Places.from_json(json.loads((state / "state.json").read_text())["places"])
+        self.assertNotIn(b"late.txt", places.listed('q["", ["*.txt"]]'))
+
     def test_the_branch_checked_out_is_no_input_of_a_list_of_the_tracked_names(self):
         # The commit hook's tree is detached, a push's is on a branch of its own.
         git(self.tree, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "c")

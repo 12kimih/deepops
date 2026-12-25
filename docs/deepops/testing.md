@@ -150,7 +150,9 @@ workers, git, Lua, Go) and logs each file it opened, looked up (absent ones too)
 listed, so no step declares its inputs and none can forget one. They are kept by what
 they are: a tracked file by its blob in the index (a hook's copy of the tree is never
 hashed), an untracked one by what stood there when the run began, a listed directory by
-its names, the site config by content, git's index by its entries and its refs by
+its names, the site config by content, git's index by its entries (read only by a `git ls-files`
+of names: by what git answers to it, so a new file runs again the steps whose pathspecs name
+it) and its refs by
 content, `HEAD` too unless it was read only to find the repository (`git ls-files`: the
 branch checked out is then no input, and a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
 the mounts containers and login sessions bring; the counters, the free memory and the

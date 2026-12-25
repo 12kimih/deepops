@@ -31,7 +31,8 @@ ones that were not there), executed or listed. What it read is kept by what it i
                         hook's copy of it is a fresh checkout every time
   git's own files       the index by every entry it holds (git ls-files -s), HEAD, refs
                         and config by content; objects are content-addressed: none. HEAD
-                        read only to find the repository (git ls-files): that it is one
+                        read only to find the repository (git ls-files): that it is one.
+                        The index read only by a git ls-files of names: its answer
   a submodule           by its commit, where its checkout holds just that
   /proc and /sys        by content; the mount table without the mounts containers and
                         login sessions come and go with (VOLATILE_MOUNTS), memory and
@@ -107,7 +108,7 @@ import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
-FORMAT = 1
+FORMAT = 2
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
@@ -209,6 +210,7 @@ def tracer():
 # -- the trace -------------------------------------------------------------------------
 
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+ELIDED = re.compile(r'"\.\.\.|, \.\.\.\]')
 DIRFD = re.compile(r"(AT_FDCWD|-?\d+)(?:<((?:[^>\\]|\\.)*)>)?, ")
 FD = re.compile(r"^(-?\d+)<((?:[^>\\]|\\.)*)>")
 ESCAPE = re.compile(rb"\\(x[0-9a-fA-F]{2}|[0-7]{1,3}|.)")
@@ -290,7 +292,9 @@ class Trace:
         self.reached = []  # (family, address, port, ok, errno) of each connect
         self.problems = []
         self.argv = {}  # pid -> the arguments of the program it runs
-        self.readers = {}  # a git index's or HEAD's path -> the arguments of each program that read it
+        self.cwd = {}  # pid -> the directory that program started in
+        # A git index's or HEAD's path -> each program that read it: (arguments, directory).
+        self.readers = {}
 
     def look(self, path, ok, read=False):
         if path not in self.first:
@@ -363,7 +367,7 @@ def parse(lines):
             continue
         name, args, result = text[:open_paren], text[open_paren + 1 : close - 1], text[result_at + 3 :]
         # Not a program started (its arguments are kept for its process) nor an index or a
-        # HEAD read (who read it decides what of it counts: index_kind, head_kind).
+        # HEAD read (who read it decides what of it counts: index_kinds, head_kind).
         if (
             name not in MOVES
             and name != "execve"
@@ -449,7 +453,9 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
         strings = [unescape(s) for s in STRING.findall(args)]
         if name == "execve":
             if ok:
-                t.argv[pid] = strings[1:]
+                # "...": strace left out arguments, or the end of one.
+                t.argv[pid] = strings[1:] + (["..."] if ELIDED.search(args) else [])
+                t.cwd[pid] = _base(pid, cwd, parent)
             strings = strings[:1]
         elif name == "symlink":
             strings = strings[1:2]
@@ -477,7 +483,7 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
     if name in ("open", "openat", "openat2", "creat"):
         write = name == "creat" or any(f in args for f in OPEN_WRITE)
         if ok and paths[0].endswith(("/index", "/HEAD")):
-            t.readers.setdefault(paths[0], set()).add(tuple(t.argv.get(pid) or ()))
+            t.readers.setdefault(paths[0], set()).add((tuple(t.argv.get(pid) or ()), t.cwd.get(pid)))
         if not write:
             t.look(paths[0], ok or errno not in ("ENOENT", "ENOTDIR"), read=True)
             if ok and ret_path and ret_path != paths[0]:
@@ -563,9 +569,10 @@ class Places:
 
     def __init__(
         self, tree, logs, configs, cache_dirs, gitdirs, index, gitlinks, untracked, index_raw="", at=0,
-        commits=None,
+        commits=None, index_copy=None,
     ):  # fmt: skip
         self.tree = tree
+        self.index_copy = index_copy  # the tree's index file as the run began, copied
         self.index_raw = index_raw  # git ls-files -s of the tree, hashed: what record compares
         self.at = at  # when the tree's state was taken (ns)
         self.logs = logs
@@ -681,13 +688,13 @@ class Places:
             "tree": self.tree, "logs": self.logs, "configs": self.configs, "cache_dirs": self.cache_dirs,
             "gitdirs": self.gitdirs, "index": self.index, "gitlinks": sorted(self.gitlinks),
             "untracked": sorted(self.untracked), "index_raw": self.index_raw, "at": self.at,
-            "commits": self.commits,
+            "commits": self.commits, "index_copy": self.index_copy,
         }  # fmt: skip
 
     @classmethod
     def from_json(cls, d):
         return cls(d["tree"], d["logs"], d["configs"], d["cache_dirs"], [tuple(x) for x in d["gitdirs"]],
-                   d["index"], d["gitlinks"], d["untracked"], d.get("index_raw", ""), d.get("at", 0), d.get("commits"))  # fmt: skip
+                   d["index"], d["gitlinks"], d["untracked"], d.get("index_raw", ""), d.get("at", 0), d.get("commits"), d.get("index_copy"))  # fmt: skip
 
     # Where a path is.
     def place(self, path):
@@ -816,9 +823,24 @@ class Places:
         parts = rel.split("/")
         return any("/".join(parts[:i]) in tops for i in range(1, len(parts)))
 
+    def listed(self, kind, index=None):
+        """What git answers now to the listing KIND (_listing), from INDEX, by default the
+        copy of the tree's index the run began with; None when it cannot."""
+        place, specs = json.loads(kind[1:])
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
+        env["GIT_INDEX_FILE"] = index or self.index_copy or os.path.join(dict(self.gitdirs)["GT"], "index")
+        done = subprocess.run(
+            ["git", "ls-files", "-z", "--full-name", "--", *specs],
+            cwd=os.path.join(self.tree, place), env=env, capture_output=True, check=False,
+        )  # fmt: skip
+        return None if done.returncode else done.stdout
+
     def _index(self, label, kind="s"):
         if label in ("GT", "GTC"):
-            if kind == "n":  # its names alone (index_kind)
+            if kind.startswith("q"):  # the names a git ls-files listed (_listing)
+                names = self.listed(kind)
+                return "?" if names is None else "i:" + _sha(names)
+            if kind == "n":  # its names alone (index_kinds)
                 return "i:" + _sha("\0".join(sorted(self.index)).encode())
             return "i:" + _sha("\0".join(f"{k}={v}" for k, v in sorted(self.index.items())).encode())
         top = self.configs.get(label[1:2])
@@ -1020,15 +1042,18 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
                 problems.append(f"it changed {path} after reading it")
             # else only looked up, then written: its output, no input
             continue
-        kind = "s"
+        kinds = ["s"]
         if label in ("GT", "GTC") and rest == "index":
-            kind = index_kind(trace, path)
+            kinds = index_kinds(trace, path, places)
         elif label.startswith("G") and rest == "HEAD":
-            kind = head_kind(trace, path)
-        state = places.state(label, rest, kind)
-        if first == "absent" and not _absent(state):
-            problems.append(f"{path} appeared while it ran")
-        found[(label, rest, kind)] = state
+            kinds = [head_kind(trace, path)]
+        for kind in kinds:
+            state = places.state(label, rest, kind)
+            if first == "absent" and not _absent(state):
+                problems.append(f"{path} appeared while it ran")
+            if kind.startswith("q") and state == "?":
+                problems.append("git does not answer again what it listed")
+            found[(label, rest, kind)] = state
         if label == "T":
             # Named through a link in the tree: the link too (where it leads is an input).
             for link in _links_above(places, rest):
@@ -1084,12 +1109,43 @@ def _names_only(argv):
     )
 
 
-def index_kind(trace, path):
-    """How a step read the git index PATH: "n" when every process that read it was a git
-    ls-files of names (repo_files.tracked), so only the names it holds count; else "s",
-    every entry (git diff --cached, ls-files -s: blob ids)."""
+def index_kinds(trace, path, places):
+    """How a step read the git index PATH: a listing (_listing) for each git ls-files of
+    names that read it, so only the names each asked for count; "n", every name, where
+    one's question cannot be asked again; "s", every entry, where another program read it
+    (git diff --cached, ls-files -s: blob ids)."""
     readers = trace.readers.get(path, set())
-    return "n" if readers and all(_names_only(argv) for argv in readers) else "s"
+    if not readers or not all(_names_only(argv) for argv, _ in readers):
+        return ["s"]
+    asked = {_listing(argv, cwd, places) for argv, cwd in readers}
+    return ["n"] if None in asked else sorted(asked)
+
+
+# Of LS_FILES_NAMES, the options that leave the listing what the pathspecs make it.
+LISTING_SAME = {"-z", "--cached", "-c", "--full-name", "--"}
+
+
+def _listing(argv, cwd, places):
+    """The question a git ls-files of names asked of the tree's index, as a kind of input
+    ("q" and, in JSON, the directory it was asked in and its pathspecs), or None for one
+    that also looks at the worktree, or was asked from elsewhere."""
+    place = cwd
+    i = 1
+    while i < len(argv) and argv[i].startswith("-"):
+        if argv[i] != "-C" or i + 1 >= len(argv) or place is None:
+            return None
+        place = _join(place, argv[i + 1])
+        i += 2
+    rest = list(argv[i + 1 :])
+    at = rest.index("--") if "--" in rest else len(rest)
+    flags = [a for a in rest[:at] if a.startswith("-")]
+    specs = [a for a in rest[:at] if not a.startswith("-")] + rest[at + 1 :]
+    if place is None or not set(flags) <= LISTING_SAME:
+        return None
+    place = os.path.realpath(place)
+    if not _under(place, places.tree) or any(s.startswith("/") for s in specs):
+        return None
+    return "q" + json.dumps([place[len(places.tree) + 1 :], sorted(set(specs))])
 
 
 # What `git rev-parse` prints of where the repository is, not of a commit.
@@ -1113,7 +1169,7 @@ def head_kind(trace, path):
     of the steps list the tracked files and nothing else of git's: each ran again in
     every worktree, a commit hook's tree and a push's, whose branches are their own."""
     readers = trace.readers.get(path, set())
-    return "v" if readers and all(_finds_repository(argv) for argv in readers) else "s"
+    return "v" if readers and all(_finds_repository(argv) for argv, _ in readers) else "s"
 
 
 def _links_above(places, rel):
@@ -1288,6 +1344,10 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
     state_dir.mkdir(parents=True, exist_ok=True)
     logs = os.path.dirname(os.path.realpath(state_dir))
     places = Places.of(tree, logs)
+    index = os.path.join(dict(places.gitdirs).get("GT", ""), "index")
+    if os.path.exists(index):  # as places.index holds it, whatever is staged meanwhile
+        places.index_copy = str(state_dir / "index")
+        shutil.copyfile(index, places.index_copy)
     env = environment_key(places)
     runner = runner_key(places)
     today = days(now)
@@ -1404,10 +1464,13 @@ def _reads_path(cache, name):
 def _write_reads(cache, name, items):
     """Keep what step NAME read of the tree this run (passed or not kept), by name."""
     reads = [[rest, kind, state] for label, rest, kind, state in items if label == "T"]
-    kinds = {kind for label, rest, kind, _ in items if label in ("GT", "GTC") and rest == "index"}
-    if kinds:
-        # The tree's file names, as git ls-files lists them ("n"), or every entry ("s").
-        reads.append([INDEX, "s" if "s" in kinds else "n", ""])
+    # Of the tree's index: every entry ("s"), every name ("n"), or what git ls-files
+    # answered ("q...").
+    reads += sorted(
+        [INDEX, kind, state]
+        for label, rest, kind, state in items
+        if label in ("GT", "GTC") and rest == "index"
+    )
     _write(_reads_path(cache, name), json.dumps({"name": name, "reads": reads}).encode())
 
 
@@ -1421,6 +1484,11 @@ def reach(names, changed, base, tree=".", unknown=True):
     BASE, and passes as it does there. Not seen: a test that takes a file's blob id from
     the index (git ls-files -s) without reading the file. UNKNOWN=False: a step never
     traced here, or traced on another tree, is reached only by what it read then."""
+    with tempfile.TemporaryDirectory(prefix="reach-") as scratch:
+        return _reach(names, changed, base, tree, unknown, scratch)
+
+
+def _reach(names, changed, base, tree, unknown, scratch):
     places = Places.of(tree, tempfile.gettempdir())
     cache = cache_dir()
     changed = sorted(set(c.rstrip("/") for c in changed if c))
@@ -1433,6 +1501,20 @@ def reach(names, changed, base, tree=".", unknown=True):
 
     def differs(rel):  # there in one tree and not in the other
         return rel != "" and (rel in in_base) != os.path.lexists(os.path.join(places.tree, rel))
+
+    base_index = os.path.join(scratch, "index")
+    before = {}  # a listing -> what git answers to it in BASE
+
+    def listed_in_base(kind):
+        if not before:
+            env = {**os.environ, "GIT_INDEX_FILE": base_index}
+            subprocess.run(
+                ["git", "-C", places.tree, "read-tree", base], env=env, check=True, capture_output=True
+            )
+        if kind not in before:
+            names = places.listed(kind, base_index)
+            before[kind] = "?" if names is None else "i:" + _sha(names)
+        return before[kind]
 
     def under(rel):  # the changed paths in REL, as the name of REL's entry each is in
         prefix = rel + "/" if rel else ""
@@ -1450,8 +1532,12 @@ def reach(names, changed, base, tree=".", unknown=True):
         hit = False
         for rest, kind, state in reads:
             if rest == INDEX:
-                # A name git lists, added or gone; or any change, for every entry read.
-                hit = bool(changed) if kind == "s" else any(differs(c) for c in changed)
+                # A name of those it listed, added or gone; or any change, for every entry read.
+                if kind.startswith("q"):
+                    now = places.state("GT", "index", kind)
+                    hit = (unknown and now != state) or now != listed_in_base(kind)
+                else:
+                    hit = bool(changed) if kind == "s" else any(differs(c) for c in changed)
             elif unknown and places.state("T", rest, kind) != state:
                 hit = True  # read another tree: what it reads now is unknown
             elif kind == "l":
