@@ -88,7 +88,7 @@ EN = {
     "실행 잡": "running jobs",
     "{n:,}개": "{n:,}",
     "QoS 전체 {limit}, 사용 중 {all}": "{limit} for the whole QoS, {all} in use",
-    "한도 도달: 다음 잡 대기": "full: the next job waits",
+    "한도 도달: 다음 잡 대기": "full: jobs wait",
     "한도 도달: {what}": "at the limit: {what}",
     "초과한 프로세스 종료": "a process past it is killed",
     "새 프로세스 거부": "new processes refused",

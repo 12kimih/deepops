@@ -71,7 +71,7 @@ class ScreenTests(unittest.TestCase):
             rules.row("disk", "1T", "10T", "ok"),
             rules.row("tunnel", i18n.tr("해당 없음"), i18n.tr("금지"), "ok"),
             rules.places("ssh-rate", [rules.Part("n1", "2", "100", "ok")]),
-            rules.places("running-limits", [rules.Part("QoS a x", "0", "8", "ok", "full: the next job waits"),
+            rules.places("running-limits", [rules.Part("QoS a x", "0", "8", "ok", "full: jobs wait"),
                                             rules.Part("QoS b x", "0", "8", "ok")]),
             rules.row("membership-end", "x", "", "off"),
         ]  # fmt: skip
@@ -82,7 +82,7 @@ class ScreenTests(unittest.TestCase):
         self.assertRegex(text, r"(?s)Jobs ─.*Storage ─.*Login nodes ─.*Network ─")
         self.assertNotIn("usage", text.replace("Usage of kim", ""))
         self.assertIn("SSH session rate (n1)", text, "one place: one line")
-        self.assertRegex(text, r"QoS a x +0 +8 +full: the next job waits")
+        self.assertRegex(text, r"QoS a x +0 +8 +full: jobs wait")
         self.assertRegex(text.splitlines()[0], r"Usage of kim +all ok$")
         self.assertNotIn("Account", text, "a rule not run here")
 
@@ -143,7 +143,7 @@ class OrderTests(unittest.TestCase):
         ]), i18n.language(i18n.EN_LANG):  # fmt: skip
             part = rules.running("kim", {}, {}, None).parts[0]
         self.assertEqual((part.mine, part.limit, part.when),
-                         ("1", "8 for the whole QoS, 8 in use", "full: the next job waits"))  # fmt: skip
+                         ("1", "8 for the whole QoS, 8 in use", "full: jobs wait"))  # fmt: skip
 
 
 if __name__ == "__main__":
