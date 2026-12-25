@@ -64,6 +64,7 @@ file, which `status` prints; the metrics in a node_exporter textfile:
 
   rolling_updates_round_start_timestamp_seconds   when this round began (0: none yet)
   rolling_updates_nodes{state}                    done, up_to_date, skipped, pending, current
+  rolling_updates_node_info{node}                 the nodes a round updates (1 each)
   rolling_updates_node{node,state}                current, skipped (1 each)
   rolling_updates_failed{node,reason}             the node the round stopped on (1)
   rolling_updates_last_success_timestamp_seconds      the last step or start that ran
@@ -449,8 +450,8 @@ def jobs_until(end, now):
     return f"its jobs end within {max(end - now, 0) / 3600:.0f} h"
 
 
-def metrics(state, now):
-    """The textfile lines of STATE (the module's docstring)."""
+def metrics(state, now, nodes=()):
+    """The textfile lines of STATE (the module's docstring); NODES: those a round updates."""
     current = state.get("current")
     lines = [
         series("rolling_updates_round_start_timestamp_seconds", {}, int(state.get("started") or 0)),
@@ -460,6 +461,7 @@ def metrics(state, now):
               "skipped": len(state.get("skipped") or []), "pending": len(state.get("pending") or []),
               "current": 1 if current else 0}  # fmt: skip
     lines += [series("rolling_updates_nodes", {"state": k}, v) for k, v in sorted(counts.items())]
+    lines += [series("rolling_updates_node_info", {"node": n}, 1) for n in nodes]
     if current:
         lines.append(series("rolling_updates_node", {"node": current["node"], "state": "current"}, 1))
     lines += [series("rolling_updates_node", {"node": s["node"], "state": "skipped"}, 1)
@@ -528,7 +530,7 @@ def main(argv=None, cluster=None, now=None, facts=None):
         save(cfg["state"], state)
         for line in said:
             print(f"rolling-updates: {line}")
-        write_textfile(cfg["textfile"], metrics(state, at), cfg.get("textfile_kept", ""))
+        write_textfile(cfg["textfile"], metrics(state, at, cfg["nodes"]), cfg.get("textfile_kept", ""))
         return 1 if refused else 0
 
     return run_main("rolling-updates", body)

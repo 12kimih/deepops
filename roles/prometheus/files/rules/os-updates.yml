@@ -6,11 +6,18 @@
 groups:
   - name: os-updates
     rules:
+      # A node the monthly round updates (rolling_updates_node_info) waits for the next round:
+      # said only of what waited through the start of one.
       - alert: OsSecurityUpdatesPending
         expr: |
           os_updates_security_pending_since_seconds > 0
           and time() - os_updates_security_pending_since_seconds > 14 * 86400
           and on (instance) os_updates_apt_ok == 1
+          unless on (host) (
+            os_updates_security_pending_since_seconds
+            > on () group_left () max(rolling_updates_round_start_timestamp_seconds)
+            and on (host) label_replace(rolling_updates_node_info, "host", "$1", "node", "(.*)")
+          )
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
@@ -82,10 +89,17 @@ groups:
           #   rows('Threshold', 'max(deepops_os_updates_piled_up_threshold)', '{value}');
           #   slurm_node()
           evidence: "Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Pending since: {{ with printf `os_updates_pending_since_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Threshold: {{ with query `max(deepops_os_updates_piled_up_threshold)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # A node the monthly round updates (rolling_updates_node_info) waits for the next round:
+      # said only of what waited through the start of one.
       - alert: OsRebootPending
         expr: |
           time() - os_updates_reboot_required_since_seconds > 14 * 86400
           and on (instance) os_updates_reboot_required == 1
+          unless on (host) (
+            os_updates_reboot_required_since_seconds
+            > on () group_left () max(rolling_updates_round_start_timestamp_seconds)
+            and on (host) label_replace(rolling_updates_node_info, "host", "$1", "node", "(.*)")
+          )
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
