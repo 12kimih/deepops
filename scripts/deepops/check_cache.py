@@ -92,6 +92,7 @@ step; CI (the CI variable set) never reads or writes it, so CI is the uncached b
 Python 3.9 or newer, standard library only.
 """
 
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -1475,7 +1476,7 @@ def record(state_dir, index, trace_path, started, log_path=None):
         lambda: _sha(_git(places.tree, "ls-files", "-s", "-z", check=False)),
     )  # fmt: skip
     if not trace.problems:
-        _write_reads(cache_dir(), state["names"][int(index)], items)
+        _write_reads(cache_dir(), state["names"][int(index)], items, places.state("GT", "index", "n"))
     if problems:
         return problems
     if days() != state["days"]:
@@ -1515,8 +1516,9 @@ def _reads_path(cache, name):
     return cache / "reads" / h[:2] / h
 
 
-def _write_reads(cache, name, items):
-    """Keep what step NAME read of the tree this run (passed or not kept), by name."""
+def _write_reads(cache, name, items, names=""):
+    """Keep what step NAME read of the tree this run (passed or not kept), by name. NAMES:
+    every name the tree's index held, as the state "n"."""
     reads = [[rest, kind, state] for label, rest, kind, state in items if label == "T"]
     # Of the tree's index: every entry ("s"), every name ("n"), or what git ls-files
     # answered ("q...").
@@ -1525,7 +1527,7 @@ def _write_reads(cache, name, items):
         for label, rest, kind, state in items
         if label in ("GT", "GTC") and rest == "index"
     )
-    _write(_reads_path(cache, name), json.dumps({"name": name, "reads": reads}).encode())
+    _write(_reads_path(cache, name), json.dumps({"name": name, "names": names, "reads": reads}).encode())
 
 
 def reach(names, changed, base, tree=".", unknown=True):
@@ -1548,10 +1550,16 @@ def _reach(names, changed, base, tree, unknown, scratch):
     changed = sorted(set(c.rstrip("/") for c in changed if c))
     changed_set = set(changed)
     in_base = set()
-    for name in _git(tree, "ls-tree", "-r", "-z", "--name-only", base, check=False).split(b"\0"):
-        if name:
-            parts = os.fsdecode(name).split("/")
-            in_base.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+    base_names = {
+        os.fsdecode(n)
+        for n in _git(tree, "ls-tree", "-r", "-z", "--name-only", base, check=False).split(b"\0")
+        if n
+    }
+    for name in base_names:
+        parts = name.split("/")
+        in_base.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+    names_now = places.state("GT", "index", "n")
+    names_moved = base_names != set(places.index)
 
     def differs(rel):  # there in one tree and not in the other
         return rel != "" and (rel in in_base) != os.path.lexists(os.path.join(places.tree, rel))
@@ -1559,16 +1567,10 @@ def _reach(names, changed, base, tree, unknown, scratch):
     base_index = os.path.join(scratch, "index")
     before = {}  # a listing -> what git answers to it in BASE
 
-    def listed_in_base(kind):
-        if not before:
-            env = {**os.environ, "GIT_INDEX_FILE": base_index}
-            subprocess.run(
-                ["git", "-C", places.tree, "read-tree", base], env=env, check=True, capture_output=True
-            )
-        if kind not in before:
-            names = places.listed(kind, base_index)
-            before[kind] = "?" if names is None else "i:" + _sha(names)
-        return before[kind]
+    def ask(kind):  # in both trees
+        places.state("GT", "index", kind)
+        names = places.listed(kind, base_index)
+        before[kind] = "?" if names is None else "i:" + _sha(names)
 
     def under(rel):  # the changed paths in REL, as the name of REL's entry each is in
         prefix = rel + "/" if rel else ""
@@ -1576,20 +1578,45 @@ def _reach(names, changed, base, tree, unknown, scratch):
             (prefix + c[len(prefix) :].split("/")[0]) for c in changed if c.startswith(prefix) and c != rel
         }
 
-    out = []
+    records = []
     for name in names:
         try:
-            reads = json.loads(_reads_path(cache, name).read_text())["reads"]
+            record = json.loads(_reads_path(cache, name).read_text())
+            records.append((record["reads"], record.get("names") == names_now))
         except (OSError, ValueError, KeyError):
-            out.append(unknown)  # never traced here
+            records.append(None)  # never traced here
+    # The same names give the same listings: git is asked, a process each, only where a
+    # name came or went since BASE or since the record (a thousand questions took 19 s of
+    # every commit).
+    questions = {
+        kind
+        for reads, same in filter(None, records)
+        if names_moved or not same
+        for rest, kind, _ in reads
+        if rest == INDEX and kind.startswith("q")
+    }
+    if questions:
+        env = {**os.environ, "GIT_INDEX_FILE": base_index}
+        subprocess.run(
+            ["git", "-C", places.tree, "read-tree", base], env=env, check=True, capture_output=True
+        )
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            list(pool.map(ask, sorted(questions)))
+
+    out = []
+    for record in records:
+        if record is None:
+            out.append(unknown)
             continue
         hit = False
+        reads, same_names = record
         for rest, kind, state in reads:
             if rest == INDEX:
                 # A name of those it listed, added or gone; or any change, for every entry read.
                 if kind.startswith("q"):
-                    now = places.state("GT", "index", kind)
-                    hit = (unknown and now != state) or now != listed_in_base(kind)
+                    if names_moved or not same_names:
+                        now = places.state("GT", "index", kind)
+                        hit = (unknown and now != state) or now != before[kind]
                 else:
                     hit = bool(changed) if kind == "s" else any(differs(c) for c in changed)
             elif unknown and places.state("T", rest, kind) != state:
