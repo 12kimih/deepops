@@ -408,8 +408,8 @@ slurm_conf: {}
 # limit", slurm.conf(5)), so a large job is not passed over for ever by short ones.
 # A job that names no memory gets DefMemPerCPU for each CPU: auto, the memory the
 # partition's nodes give jobs (RealMemory less MemSpecLimit) shared by their usable CPUs,
-# the least over its nodes, worked out at each deploy (slurm_memory_per_cpu), so a changed
-# MemSpecLimit moves it. Slurm's own default, 0, gives such a job a whole node's memory,
+# the least over its nodes, down to a multiple of 32 MiB, worked out at each deploy
+# (slurm_memory_per_cpu), so a changed MemSpecLimit moves it. Slurm's own default, 0, gives such a job a whole node's memory,
 # so no other job fits beside it. A DefMemPerCPU, DefMemPerGPU or DefMemPerNode of the
 # site's (a partition's, slurm_partition_conf's or slurm_conf's) takes its place.
 slurm_partition_conf_defaults:

@@ -430,16 +430,18 @@ def _team_quotas(assoc_data, classes, jobs_data):
          "gpu": {k: {"used": used.get((q, k), 0), "limit": classes[q]["limits"].get(k)} for k in columns}}
         for q in high if q in team_of
     ]  # fmt: skip
-    return sorted(rows, key=lambda r: (natural(r["team"]), r["qos"])), columns
+    order = quota.site_order()
+    return sorted(rows, key=lambda r: (vocab.qos_order(r["qos"], order), natural(r["team"]))), columns
 
 
-def _gpu_split(held, classes):
+def _gpu_split(held):
     """{user: {tier: {type: n}}}: the GPUs each holds by type, under each tier of QoS
-    (vocab.QOS_TIERS; "" for GPUs held without a type)."""
+    (vocab.QOS_TIERS), a QoS whose name says none under its own name ("" for GPUs held
+    without a type)."""
     rows = {}
     for j in held:
         u = rows.setdefault(j["user"], {tier: {} for tier in vocab.QOS_TIERS})
-        side = u[vocab.qos_tier(j["qos"] or "", bool((classes.get(j["qos"]) or {}).get("high")))]
+        side = u.setdefault(vocab.qos_tier(j["qos"]) if j["qos"] else "low", {})
         for kind, n in (j["alloc_types"] or {"": j["alloc"]["gres"]}).items():
             if n:
                 side[kind] = side.get(kind, 0) + n
@@ -558,7 +560,7 @@ def build(
     )
     user_nodes = len({h for u in user_rows for h in u["nodes"]})
     classes = quota.classes(qos_data)
-    split = _gpu_split([j for j in chosen if j["holds"]], classes)
+    split = _gpu_split([j for j in chosen if j["holds"]])
     teams = _user_teams(assoc_data, classes)
     team_quotas, quota_columns = _team_quotas(assoc_data, classes, jobs_data)
     for u in user_rows:
@@ -942,13 +944,15 @@ def show_users(t, model, teams=True):
         return (str(n), "text") if n else ("-", "faint")
 
     def held(u, k, side):
-        return u["gpus"][side].get(k, 0)
+        return u["gpus"].get(side, {}).get(k, 0)
 
     # The one column order: (header, align, width cap, cell of a user, cell of the total).
     # Each GPU type is a group of columns under its name: HIGH, held under a high QoS (the
-    # team's quota), LOW, under a low one (preemptible), and between them MEDIUM while
-    # someone holds a GPU under one; "-" for none.
-    sides = [s for s in vocab.QOS_TIERS if s != "medium" or any(u["gpus"][s] for u in users)]
+    # team's quota), LOW, under a low one (preemptible), and MEDIUM or a QoS whose name
+    # says no tier, each by its name, while someone holds a GPU under one, all in the
+    # site's order; "-" for none.
+    held_sides = {side for u in users for side, kinds_held in u["gpus"].items() if kinds_held}
+    sides = sorted({"high", "low"} | held_sides, key=lambda q: vocab.qos_order(q, quota.site_order()))
     cols = [("USER", "l", 16, None, lambda: ("total", s))]
     if teams and model["qos_read"] and kinds:
         cols.append(("TEAM", "l", 16, lambda u: (",".join(u["teams"]) or "-", "sub" if u["teams"] else "faint"),

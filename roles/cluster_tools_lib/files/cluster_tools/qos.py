@@ -310,7 +310,7 @@ def _either(items, word="or"):
 
 
 def ordered(qos_list, order=()):
-    """QOS_LIST in the order the site declares its QoS (ORDER, its accounting file's), the
+    """QOS_LIST in the site's one order (ORDER, site_order), the
     ones it does not name after them as Slurm lists them."""
     rank = {name: i for i, name in enumerate(order or ())}
     return sorted(qos_list, key=lambda q: rank.get(q.get("name"), len(rank)))
@@ -521,8 +521,8 @@ def facts(model):
 
 
 def site_config():
-    """What the cluster_tools role renders for qos (the rules file): qos_order, the order
-    the site declares its QoS in, and job_accounts, the accounts its jobs are charged to;
+    """What the cluster_tools role renders for qos (the rules file): qos_order, the QoS
+    the first to be served first, and job_accounts, the accounts its jobs are charged to;
     {} where the file is not there or cannot be read (Slurm's order then, every account)."""
     try:
         return rules.load_config()
@@ -531,7 +531,7 @@ def site_config():
 
 
 def site_order():
-    """The QoS in the order the site declares them (the rules file's qos_order), or none."""
+    """The site's QoS, the first to be served first (the rules file's qos_order), or none."""
     return site_config().get("qos_order", [])
 
 

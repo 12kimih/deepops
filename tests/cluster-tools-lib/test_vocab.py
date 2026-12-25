@@ -236,11 +236,18 @@ class Order(unittest.TestCase):
             ["urgent", "high_a", "high_b", "medium", "low", "gone", vocab.OUTSIDE_SLURM, ""],
         )
 
-    def test_a_qos_is_of_the_tier_its_name_says_else_of_its_priority(self):
-        self.assertEqual([vocab.qos_tier(q) for q in ("high_t1", "medium", "low")], ["high", "medium", "low"])
+    def test_the_sites_order_of_its_qos_comes_first(self):
+        """One it does not name (another cluster's share, a removed one) after its tier's."""
+        site = ("urgent", "team1", "high_b", "high_a", "low", "normal")
+        names = [vocab.OUTSIDE_SLURM, "", "gone", "low", "high_c", "high_a", "team1", "high_b", "medium"]
         self.assertEqual(
-            [vocab.qos_tier("urgent", h) for h in (True, False, None)], ["high", "low", "urgent"]
+            sorted(names, key=lambda q: vocab.qos_order(q, site)),
+            ["team1", "high_b", "high_a", "high_c", "low", "medium", "gone", vocab.OUTSIDE_SLURM, ""],
         )
+
+    def test_a_qos_is_of_the_tier_its_name_says_else_its_own(self):
+        names = ("high_t1", "medium", "low", "team1", "urgent")
+        self.assertEqual([vocab.qos_tier(q) for q in names], ["high", "medium", "low", "team1", "urgent"])
 
 
 if __name__ == "__main__":

@@ -24,12 +24,9 @@ def series(value, **labels):
     return {"metric": labels, "value": [0, str(value)]}
 
 
-QOS_HIGH = report.qos_high  # the real one, which setUpModule replaces
-
-
 def setUpModule():
-    """No QoS read from the host's Slurm: each stands under its own name."""
-    patch = mock.patch.object(report, "qos_high", return_value={})
+    """No order read from the host's rules file: each QoS by the word its name starts with."""
+    patch = mock.patch.object(report, "site_qos", return_value=())
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -267,44 +264,37 @@ class TopPeople(unittest.TestCase):
         apart: each has its own column, a person's total on their first row alone."""
         text = rich.read(report.hours_part(self.ROWS))
         self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
-            "User  Total  GPU  High   Low  Unmanaged  Idle",
+            "User  Total  GPU  high   low  unmanaged  Idle",
             "ann    100h  a10   60h     -        10h   10%",
             "             a40     -   30h          -   10%",
             "bob    5.0h  a40     -  5.0h          -  100%",
         ])  # fmt: skip
 
-    def test_the_teams_high_qos_are_one_column(self):
-        """A column a team's QoS stood empty for everyone else: one a tier. A QoS whose name
-        says its tier is of it whatever Slurm's priorities are: medium was read as high,
-        its hours under a column that did not name it (2026-12-24)."""
+    # Two teams' QoS of one priority in the site's own order, one named after neither tier.
+    SITE = ("urgent", "team1", "high_b", "high_a", "medium", "low")
+
+    def test_each_qos_is_a_column_by_its_own_name_in_the_sites_order(self):
+        """2026-12-26: a team's QoS stood under High beside the QoS high, so neither
+        figure could be read; never two QoS under one heading."""
         rows = [{"user": u, "gpu_type": "a40", "qos": q, "held": h, "idle": 0.0}
-                for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0), ("bob", "medium", 9.0), ("ann", "now", 8.0))]  # fmt: skip
-        slurm = {
-            "qos": [
-                {"name": n, "priority": {"set": True, "number": p}}
-                for n, p in (("high_a", 10), ("high_b", 10), ("now", 20), ("low", 1))
-            ]
-        }
-        with mock.patch.object(report.slurm, "load", return_value=slurm):
-            tiers = QOS_HIGH.__wrapped__()
-        with mock.patch.object(report, "qos_high", return_value=tiers):
+                for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0), ("bob", "high_x", 9.0), ("ann", "team1", 12.0))]  # fmt: skip
+        with mock.patch.object(report, "site_qos", return_value=self.SITE):
             text = rich.read(report.hours_part(rows))
         self.assertEqual(text.split("```")[1].strip("\n").splitlines(), [
-            "User  Total  GPU  High  Medium  Low  Gone  Idle",
-            "ann     58h  a40   38h       -  20h     -    0%",
-            "bob     30h  a40   11h    9.0h    -   10h    0%",
+            "User  Total  GPU  team1  high_b  high_a  high_x  low  gone  Idle",
+            "ann     62h  a40    12h       -     30h       -  20h     -    0%",
+            "bob     30h  a40      -     11h       -    9.0h    -   10h    0%",
         ])  # fmt: skip
 
-    def test_a_qos_that_does_not_say_its_tier_is_shown_with_it(self):
-        """2026-12-25: a team's QoS named after the team read as a person missing from the
-        top list, whose hours that list shows under High."""
-        rows = [{"user": "ann", "gpu_type": "a40", "qos": qos, "held": 10.0, "idle": 0}
-                for qos in ("low", "team1", "high_x", "gone", "", "outside_slurm")]  # fmt: skip
-        with mock.patch.object(report, "qos_high", return_value={"team1": True}):
+    def test_a_type_is_named_once_and_the_qos_below_it_in_the_sites_order(self):
+        rows = [{"user": "ann", "gpu_type": kind, "qos": qos, "held": 10.0, "idle": 0}
+                for kind in ("a40", "h100") for qos in ("low", "team1", "high_a", "high_b", "gone", "", report.OUTSIDE_SLURM)]  # fmt: skip
+        with mock.patch.object(report, "site_qos", return_value=self.SITE):
             text = rich.read(report.kinds_part(rows))
         table = text.split("```")[1].strip("\n").splitlines()[1:]
-        self.assertEqual([line[5 : line.index("  10h")].strip() for line in table],
-                         ["high_x", "team1 (high)", "low", "gone", "outside_slurm", "-"])  # fmt: skip
+        qos = ["team1", "high_b", "high_a", "low", "gone", report.OUTSIDE_SLURM, "-"]
+        self.assertEqual([line[: line.index("  10h")].split() for line in table],
+                         [["h100", "team1"], *[[q] for q in qos[1:]], ["a40", "team1"], *[[q] for q in qos[1:]]])  # fmt: skip
 
     def test_each_type_and_qos_names_its_largest_users(self):
         rows = [

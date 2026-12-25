@@ -60,8 +60,8 @@ def node(name, gres, state=("IDLE",), reason="", user="", changed=0):
 
 
 def setUpModule():
-    """No QoS read from the host's Slurm: each stands under its own name."""
-    patch = mock.patch.object(report, "qos_high", return_value={})
+    """No order read from the host's rules file: each QoS by the word its name starts with."""
+    patch = mock.patch.object(report, "site_qos", return_value=())
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -356,7 +356,7 @@ class RenderTests(unittest.TestCase):
         lines = part.strip("`\n").splitlines()
         self.assertEqual(lines[0], cards.TOP_TITLE)
         said = [line.split() for line in lines[2:]]
-        self.assertEqual(said[0], ["User", "Total", "GPU", "Low", "Idle"])
+        self.assertEqual(said[0], ["User", "Total", "GPU", "low", "Idle"])
         self.assertEqual([r[:2] for r in said[1:]], [["u0", "300h"], ["u2", "120h"], ["u5", "70h"], ["u4", "40h"],
                                                     ["u6", "12h"], ["u7", "11h"], ["u8", "10h"], ["u9", "10h"],
                                                     ["u10", "10h"], ["u1", "9.5h"]], "u11 and u12 are past it")  # fmt: skip
@@ -432,8 +432,8 @@ class RenderTests(unittest.TestCase):
             asked,
         )
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 1.5, "idle": 0.5}])
-        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "tier": "high", "held": 1.0, "idle": 0.25},
-                                              {"gpu_type": "t", "qos": "low", "tier": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
+        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
+                                              {"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
 
     def test_the_hours_are_the_same_whatever_order_prometheus_answers_in(self):
         """Whole minutes summed, hours once: a sum of hours (minutes / 60) differs in its
@@ -559,7 +559,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(text.index(report.cards.TOP_TITLE), text.index(report.KINDS_TITLE))
         table = text[text.index(report.KINDS_TITLE) :].splitlines()
         self.assertEqual([line.split() for line in table[3:6]],
-                         [["t1", "high", "60h", "0%", "b", "60h"], ["t1", "low", "30h", "10%", "a", "30h"],
+                         [["t1", "high", "60h", "0%", "b", "60h"], ["low", "30h", "10%", "a", "30h"],
                           ["t2", "high", "9.5h", "100%", "b", "9.5h"]])  # fmt: skip
         self.assertEqual(report.kinds_part([]), [])
         week = rich.read(report.render_week(rows, 5)[1])
@@ -1169,7 +1169,7 @@ class OutsideSlurm(unittest.TestCase):
         self.assertIn("GPU job users", shown)
         self.assertIn("*GPU job users*\n1\n", shown, "the jobs' people alone")
         self.assertRegex(shown, r"\nb +30h .* 30h +20%\n", "the top list counts both")
-        self.assertIn("a40  unmanaged    30h", shown)
+        self.assertIn("     unmanaged    30h", shown)
         text, _ = report.render_period("weekly", self.ROWS[:1], 5, "2026-12-10 - 2026-12-17")
         self.assertNotIn("Unmanaged", text, "said only where there is any")
 

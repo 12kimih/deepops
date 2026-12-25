@@ -55,27 +55,34 @@ def gpu_order(gpu_type):
 
 
 # The tiers a QoS is shown by, the first to be served first: a QoS is of the tier its
-# name's first word says (high_team1: high), and any other of the two its priority tells
-# apart (cluster_tools.qos.classes).
+# name's first word says (high_team1: high); any other is shown by its own name.
 QOS_TIERS = ("high", "medium", "low")
 _QOS_ORDER = ("urgent", "high", "medium", "normal", "low")
 
 
-def qos_tier(name, high=None):
-    """The tier of the QoS NAME; HIGH (qos.classes', None unknown) decides for a name that
-    says none, which is its own tier where that is unknown too."""
+def qos_tier(name):
+    """The tier of the QoS NAME, a name that says none its own: a QoS of a team's or a
+    purpose's own beside the tiers is never read as one of them."""
     word = name.split("_", 1)[0]
-    if word in QOS_TIERS:
-        return word
-    return name if high is None else "high" if high else "low"
+    return word if word in QOS_TIERS else name
 
 
-def qos_order(name):
-    """The sort key of a QoS or tier NAME among those shown: urgent, high, medium, low, one
-    no word tells, then the use outside Slurm, one without a name last."""
-    word = (name or "").split("_", 1)[0]
-    rank = _QOS_ORDER.index(word) if word in _QOS_ORDER else len(_QOS_ORDER)
-    return (not name, name == OUTSIDE_SLURM, rank, name or "")
+def qos_order(name, order=()):
+    """The sort key of a QoS or tier NAME among those shown. ORDER, the QoS as the site
+    ranks them (qos.site_order: the first to be served first), comes first; one it does
+    not name (another cluster's, a removed one) follows the last of its tier's there,
+    else stands by its tier's word: urgent, high, medium, low, one no word tells. Then the
+    use outside Slurm, one without a name last."""
+    name = name or ""
+    word = name.split("_", 1)[0]
+    tier = _QOS_ORDER.index(word) if word in _QOS_ORDER else len(_QOS_ORDER)
+    order = list(order)
+    if name in order:
+        place = (order.index(name), 0)
+    else:
+        same = [i for i, q in enumerate(order) if q.split("_", 1)[0] == word]
+        place = (same[-1] if same else len(order), 1)
+    return (not name, name == OUTSIDE_SLURM, *place, tier, name)
 
 
 # --- Node states --------------------------------------------------------------------

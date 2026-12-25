@@ -20,7 +20,7 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, login_tmp, ssh, queued, qos_licenses, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
-qos_order is the order the site declares its QoS in, the order `qos` lists them in;
+qos_order is the site's QoS, the first to be served first, as every list shows them;
 job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
@@ -288,7 +288,13 @@ def doc_link(rule_id):
     return f"{base.rstrip('/')}/{BY_ID[rule_id].anchor}" if base else ""
 
 
-def load_config(path=PATH):
+def config_path():
+    """The rules file this host's tools read (CLUSTER_TOOLS_USAGE_CONFIG for a test)."""
+    return os.environ.get("CLUSTER_TOOLS_USAGE_CONFIG", PATH)
+
+
+def load_config(path=None):
+    path = path or config_path()
     return require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
 
 

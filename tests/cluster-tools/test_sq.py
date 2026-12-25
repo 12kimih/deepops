@@ -332,8 +332,18 @@ class GpuUserTests(unittest.TestCase):
         """medium was counted as low, so the table named a QoS nobody had used."""
         self.assertNotIn("MEDIUM", self.table())
         held = [{"user": "u", "qos": "medium", "alloc_types": {"a30": 2}, "alloc": {"gres": 2}}]
-        split = sq_tool._gpu_split(held, {"medium": {"high": False}})
+        split = sq_tool._gpu_split(held)
         self.assertEqual(split["u"], {"high": {}, "medium": {"a30": 2}, "low": {}})
+
+    def test_a_qos_beside_the_tiers_is_never_counted_as_one(self):
+        """A team's own QoS of the first priority was counted under HIGH, beside the QoS
+        high: neither figure was that QoS' own (2026-12-26)."""
+        held = [{"user": "u", "qos": q, "alloc_types": {"a30": n}, "alloc": {"gres": n}}
+                for q, n in (("lab1", 2), ("high", 1), ("high_t1", 4), ("", 3))]  # fmt: skip
+        self.assertEqual(
+            sq_tool._gpu_split(held)["u"],
+            {"high": {"a30": 5}, "medium": {}, "low": {"a30": 3}, "lab1": {"a30": 2}},
+        )
 
     def test_the_team_is_the_persons_not_the_jobs_account(self):
         u = self.users()

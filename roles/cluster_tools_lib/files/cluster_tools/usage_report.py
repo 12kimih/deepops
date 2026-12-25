@@ -111,7 +111,6 @@ from . import (
     rules,
     scratch_space,
     site_usage,
-    slurm,
     ssh_rate,
     usage_bill,
     vocab,
@@ -531,17 +530,24 @@ def per_person(rows):
     return summed(rows, ("user",))
 
 
+@functools.lru_cache(maxsize=1)
+def site_qos():
+    """The site's QoS, the first to be served first (qos.site_order), as every table here
+    orders them (qos_shown)."""
+    return tuple(quota.site_order())
+
+
+def qos_shown(name):
+    """The sort key of the QoS NAME in every table: the site's one order (site_qos)."""
+    return vocab.qos_order(name, site_qos())
+
+
 def kinds(rows):
-    """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, tier, held, idle}]
-    (with_tiers), in the one order types and QoS are shown in (vocab.gpu_order,
-    qos_order), a QoS whose name does not say its tier among that tier's."""
+    """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, held, idle}], in
+    the one order types (vocab.gpu_order) and QoS (qos_shown) are shown in."""
     return sorted(
-        with_tiers(summed(rows, ("gpu_type", "qos"))),
-        key=lambda r: (
-            vocab.gpu_order(r["gpu_type"]),
-            vocab.qos_order(r["qos"] and r["tier"]),
-            vocab.qos_order(r["qos"]),
-        ),
+        summed(rows, ("gpu_type", "qos")),
+        key=lambda r: (vocab.gpu_order(r["gpu_type"]), qos_shown(r["qos"])),
     )
 
 
@@ -587,52 +593,22 @@ def hours_cell(hours):
     return hours_text(hours) if round(hours, 1) > 0 else "-"
 
 
-@functools.lru_cache(maxsize=1)
-def qos_high():
-    """{QoS: whether it is a high one}, as sq tells them apart (qos.classes); {} where
-    Slurm's accounting does not answer, and a QoS whose name does not say its tier
-    (vocab.qos_tier) then stands under its own."""
-    try:
-        return {q: c["high"] for q, c in quota.classes(slurm.load("qos")).items()}
-    except slurm.Error as e:
-        print(f"usage report: the QoS could not be read, each under its own name: {e}", file=sys.stderr)
-        return {}
-
-
-def with_tiers(rows):
-    """ROWS (collect_hours'), each with its QoS' tier (vocab.qos_tier), Slurm asked only for
-    the names that do not say theirs; the use outside Slurm is its own."""
-    unsaid = {
-        r["qos"]
-        for r in rows
-        if r.get("qos") not in (None, "", OUTSIDE_SLURM) and vocab.qos_tier(r["qos"]) == r["qos"]
-        and r["qos"] not in vocab.QOS_TIERS
-    }  # fmt: skip
-    high = qos_high() if unsaid else {}
-
-    def tier(qos):
-        return qos if qos == OUTSIDE_SLURM else vocab.qos_tier(qos, high.get(qos)) if qos else "-"
-
-    return [{**r, "tier": tier(r.get("qos"))} for r in rows]
-
-
 def hours_part(rows, top=None):
     """The top list every GPU status message carries (cards.TOP_TITLE): the TOP
     (cards.top()) people by GPU-hours held (collect_hours ROWS), named as text. A row for
-    each GPU type a person held and a column for each QoS tier anyone listed held one under
-    (with_tiers: a person's high QoS is their team's, so a column a team would stand
-    empty), both in their one order (vocab.gpu_order, qos_order), and the share left idle;
-    their total on their first row. "No GPU jobs" when nobody held a GPU."""
+    each GPU type a person held and a column for each QoS anyone listed held one under, by
+    its own name (never two under one heading: what a QoS stands for is the site's), both
+    in their one order (vocab.gpu_order, qos_shown), and the share left idle; their total
+    on their first row. "No GPU jobs" when nobody held a GPU."""
     people = [r for r in per_person(rows) if round(r["held"], 1) > 0][: top or cards.top()]
     if not people:
         return cards.part(cards.TOP_TITLE, "No GPU jobs")
-    shown = {r["user"] for r in people}
-    mine = with_tiers([r for r in rows if r["user"] in shown])
-    by_tier = [r for r in summed(mine, ("user", "gpu_type", "tier")) if round(r["held"], 1) > 0]
-    names = sorted({r["tier"] for r in by_tier}, key=vocab.qos_order)
-    held = {(r["user"], r["gpu_type"], r["tier"]): r["held"] for r in by_tier}
+    listed = {r["user"] for r in people}
+    mine = [r for r in summed(rows, HOURS_BY) if r["user"] in listed and round(r["held"], 1) > 0]
+    names = sorted({r["qos"] for r in mine}, key=qos_shown)
+    held = {(r["user"], r["gpu_type"], r["qos"]): r["held"] for r in mine}
     types = defaultdict(list)
-    for r in summed(by_tier, ("user", "gpu_type")):
+    for r in summed(mine, ("user", "gpu_type")):
         types[r["user"]].append(r)
     body = []
     for person in people:
@@ -641,7 +617,7 @@ def hours_part(rows, top=None):
             cells = [hours_cell(held.get((r["user"], r["gpu_type"], q), 0)) for q in names]
             body.append((*first, r["gpu_type"] or "-", *cells, idle_share(r)))
             first = ("", "")
-    columns = ("user", "total", "gpu", *(cards.Name(n.capitalize()) for n in names), "idle")
+    columns = ("user", "total", "gpu", *(cards.Name(q or "-") for q in names), "idle")
     return cards.part(cards.TOP_TITLE, cards.grid(columns, body))
 
 
@@ -651,33 +627,30 @@ KINDS_TITLE = cards.TITLES["by_kind"]
 KIND_PEOPLE = 3
 
 
-def qos_cell(row):
-    """ROW's QoS (with_tiers) as the table names it: a name that does not say its tier with
-    it ("team1 (high)"), so the hours are found under the top list's column, and the name
-    is not read as a person's."""
-    qos, tier = row["qos"] or "-", row["tier"]
-    return qos if vocab.qos_tier(qos) == tier else f"{qos} ({tier})"
-
-
 def kinds_part(rows):
     """The GPU-hours every GPU status message shows by the GPU's type and the job's QoS
     (kinds of collect_hours ROWS), each with the share left idle and its first KIND_PEOPLE
-    people; none when nobody held a GPU (hours_part says so)."""
+    people, a type named on its first row alone; none when nobody held a GPU (hours_part
+    says so)."""
     people = defaultdict(list)
     for r in summed(rows, HOURS_BY):
         if round(r["held"], 1) > 0:
             people[r["gpu_type"], r["qos"]].append(f"{r['user']} {hours_cell(r['held'])}")
-    body = [
-        (
-            r["gpu_type"] or "-",
-            qos_cell(r),
-            hours_cell(r["held"]),
-            idle_share(r),
-            ", ".join(people[r["gpu_type"], r["qos"]][:KIND_PEOPLE]),
+    body, last = [], None
+    for r in kinds(rows):
+        if round(r["held"], 1) <= 0:
+            continue
+        kind = r["gpu_type"], r["qos"]
+        body.append(
+            (
+                "" if r["gpu_type"] == last else r["gpu_type"] or "-",
+                r["qos"] or "-",
+                hours_cell(r["held"]),
+                idle_share(r),
+                ", ".join(people[kind][:KIND_PEOPLE]),
+            )
         )
-        for r in kinds(rows)
-        if round(r["held"], 1) > 0
-    ]
+        last = r["gpu_type"]
     return cards.part(KINDS_TITLE, cards.grid(("gpu", "qos", "hours", "idle", "top"), body)) if body else []
 
 

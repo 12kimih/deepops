@@ -39,6 +39,12 @@ OTHER_ACCOUNT_TASKS = {
 }  # fmt: skip
 
 
+class QosOrder(unittest.TestCase):
+    def test_the_first_served_first_and_ties_as_the_file_lists_them(self):
+        qos = {"low": {"priority": 10}, "high_b": {"priority": 90}, "none": None, "high_a": {"priority": 90}}
+        self.assertEqual(accounts.qos_by_priority(qos), ["high_b", "high_a", "low", "none"])
+
+
 class SiteNumbers(unittest.TestCase):
     def test_the_site_gives_numbers_to_what_is_declared_and_nothing_else(self):
         from ansible.errors import AnsibleFilterError

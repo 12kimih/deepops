@@ -65,17 +65,12 @@ def subcommands_note():
     return "\n".join(lines)
 
 
-def config_path():
-    """The rules file this host's usage reads (CLUSTER_TOOLS_USAGE_CONFIG for a test)."""
-    return os.environ.get("CLUSTER_TOOLS_USAGE_CONFIG", rules.PATH)
-
-
 def states_note():
     """The states, as this cluster acts: a notice among what a rule does only where it
     tells a person (rules.tells, the rules file's notify_medium, as every row reads it); a
     host without a readable rules file says it as a cluster that tells."""
     try:
-        told = rules.tells(rules.load_config(config_path()))
+        told = rules.tells(rules.load_config())
     except (config.ConfigError, OSError):
         told = True
     acts = ("a notice, " if told else "") + "a cancel, a hold, a removal"
@@ -127,7 +122,7 @@ def context(user=None, timeout=None):
         if asked and asked != me():
             raise CannotRun(f"no account {asked}: -u takes a login that resolves on this host") from None
         uid = os.getuid()
-    cfg = rules.load_config(config_path())
+    cfg = rules.load_config()
     url = cfg.get("prometheus_url") or site_info().get("prometheus_url")
     wait = {} if timeout is None else {"timeout": timeout}
     return user, uid, cfg, Prometheus(url, **wait) if url else None

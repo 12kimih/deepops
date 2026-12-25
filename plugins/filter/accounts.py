@@ -17,7 +17,8 @@ listing every problem: a bad name, a missing or non-integer ID, an unknown key, 
 GROUPS does not declare, or an ID two accounts share. accounts_disjoint fails when two
 sets of accounts share a UID or GID (the people roster against the service accounts and
 their groups). cluster_sudoers_group_plan is what
-roles/cluster_sudoers changes in each administrators' local group.
+roles/cluster_sudoers changes in each administrators' local group. qos_by_priority is the
+one order a site's QoS are shown in.
 """
 
 import importlib.util
@@ -163,9 +164,17 @@ def with_site_numbers(declared, numbers, setting, keys):
     return {name: {**entry, **(numbers or {}).get(name, {})} for name, entry in declared.items()}
 
 
+def qos_by_priority(qos):
+    """The names of QOS (an accounting file's qos: {name: {priority, ...}}, Slurm's own
+    priority 0 where none is given), the first to be served first: the highest priority
+    first, those of one priority in the order the file lists them."""
+    return sorted(qos, key=lambda name: -int((qos[name] or {}).get("priority") or 0))
+
+
 class FilterModule:
     def filters(self):
         return {
+            "qos_by_priority": qos_by_priority,
             "cluster_sudoers_group_plan": cluster_sudoers_group_plan,
             "local_people": local_people,
             "local_accounts_check": local_accounts_check,

@@ -260,10 +260,11 @@ _cluster_tools_usage_cfg:
     {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'login-leftovers', 'login-load', 'outbound-connections', 'gpu-per-node', 'unrunnable-job'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
-  # The QoS in the order the site's accounting file declares them, the order `qos` lists
-  # them in (Slurm's own is the order they were made in).
+  # The QoS, the first to be served first: by priority, those of one priority as the
+  # site's accounting file lists them. `qos` and the status messages list them so (Slurm's
+  # own order is the one they were made in).
   qos_order: >-
-    {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true) | list
+    {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true) | qos_by_priority
        if slurm_accounting_file | length > 0 else [] }}
   # The accounts job_submit.lua charges people's jobs to (slurm_job_submit_policy
   # accounts cpu and gpu; not the kept ones): `qos` and `usage` tell the limits of these;

@@ -51,10 +51,12 @@ def run_tool(module, *args, env=None, path=True, site=None):
     So does the host's site file (site.PATH): where a deploy wrote one, its Prometheus
     stood in for the one a test leaves out, and a test passed there that failed elsewhere.
     SITE is the site facts file a test gives instead. So does the host's shared Slurm read
-    (cluster_tools.slurm.SHARE_ENV): where it runs, its answer stood in for the fake."""
+    (cluster_tools.slurm.SHARE_ENV): where it runs, its answer stood in for the fake; and
+    its rules file, whose order of the site's QoS stood in every list."""
     e = {
         "PATH": FAKE_PATH if path else SYSTEM_PATH,
         "CLUSTER_TOOLS_SLURM_SHARE": "",
+        "CLUSTER_TOOLS_USAGE_CONFIG": str(NO_SITE),
         "FIXTURES": str(FIXTURES),
         "LANG": "C.UTF-8",
         "COLUMNS": "120",
