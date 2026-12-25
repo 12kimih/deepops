@@ -115,11 +115,14 @@ Facts:
   chat      the Slack channels by purpose (slack_channels, {role: name}) and the
             administrators' group handle (slack_admin_group): names people see in Slack
             anyway; the group's ID stays private. Only where people use the cluster's
-            Slack (services.slack), as reports, report_titles and events
+            Slack (services.slack). Elsewhere kept alone: the purposes of the channels the
+            cluster bot keeps for the administrators, for the site's slack/ guides, never
+            a name. reports, report_titles and events are given in both cases (a page may
+            use them in the first alone, blocks.off)
   bot       the cluster bot's slash command (cluster_bot_command) and the subcommands it
             offers here (no collaboration folders or shared data without the shared
             space) with their Korean help, in order (cluster_bot.commands SUBCOMMANDS);
-            only where the bot runs
+            only where the bot serves people (cluster_bot_people)
   reports   when the status channel's reports run (systemd OnCalendar):
             usage (slurm_usage_report_schedule), weekly, monthly, disk
   report_titles
@@ -289,7 +292,7 @@ PUBLIC = {
         "by_time",
         "gpu_default",
     },  # each
-    "chat": {"channels", "admin_group"},
+    "chat": {"channels", "admin_group", "kept"},
     "bot": {"command", "subcommands"},
     "reports": {"usage", "weekly", "monthly", "disk"},
     "report_titles": {"usage", "weekly", "monthly", "disk"},
@@ -1135,6 +1138,14 @@ def chat_channels(settings_):
     return channels
 
 
+def channels_kept(settings_, on):
+    """The purposes of the channels the cluster bot keeps by the docs site's guides (ON:
+    components_on), where people do not use them: chat.kept."""
+    if "cluster_bot" not in on or not (settings_.get("cluster_info") or {}).get("docs_url"):
+        return []
+    return sorted(role for role, name in (settings_.get("slack_channels") or {}).items() if name)
+
+
 def events(settings_):
     """{event: the role of the channel it is said in}: a maintenance window's lines go
     where maintenance_window_channel says, by default the status channel."""
@@ -1243,7 +1254,7 @@ def components_on(config, settings_):
 
 
 def services(config, settings_, on):
-    """Whether the monitoring dashboard, the cluster bot, job notices and the shared space
+    """Whether the monitoring dashboard, the cluster bot's side for people, job notices and the shared space
     run (ON: components_on), and whether people use the cluster's Slack at all; how people
     sign in to the dashboard (the cluster account's password, a Slack account), none while
     the web gateway gives it no address; the dashboards Grafana shows."""
@@ -1253,7 +1264,7 @@ def services(config, settings_, on):
         "slack": bool(settings_.get("grafana_slack_client_id")),
     }
     gateway = dashboard and "web_gateway" in on
-    bot_on = "cluster_bot" in on
+    bot_on = "cluster_bot" in on and to_bool(settings_.get("cluster_bot_people", False))
     return {
         "dashboard": dashboard,
         "dashboard_login": [way for way, on in ways.items() if gateway and on],
@@ -1268,7 +1279,7 @@ def services(config, settings_, on):
         "shared_space": to_bool(settings_.get("slurm_enable_shared_space", False)),
         # People use the cluster's Slack where it means to tell them there (the medium,
         # whatever the token) or runs the bot for their requests; elsewhere its channels
-        # are the administrators' alone.
+        # are the administrators' alone (channels_kept).
         "slack": settings_.get("cluster_notify_medium") == "slack" or bot_on,
         # `usage storage` and its dashboard list the folders worth cleaning where a host
         # weighs people's folders (disk_quota_scan).
@@ -1565,6 +1576,7 @@ def facts(config):
     finally:
         tools_cli.features(None)
     slack = svc["slack"]
+    kept = [] if slack else channels_kept(s, on)
     every = {
         "commands": said,
         "rules": rules_table(s, config),
@@ -1588,7 +1600,7 @@ def facts(config):
         "titles": terms.public_titles(terms.load()),
         "slurm": slurm_values(config),
         **schedule(config),
-        "events": events(s) if slack else {},
+        "events": events(s) if slack or kept else {},
         "quota": quota_limits(config, s),
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
@@ -1596,13 +1608,17 @@ def facts(config):
         "partitions": parts,
         "qos": qos_table(config, parts, s.get("slurm_job_submit_policy") or {}),
         "names": names(s),
-        "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")} if slack else {},
+        "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")}
+        if slack
+        else {"kept": kept}
+        if kept
+        else {},
         "bot": bot(s, svc["shared_space"]) if svc["bot"] else {},
         "login": login_limits(config, s, on),
         "services": svc,
         "paths": paths(s, on),
-        "reports": {field: s.get(key) for field, key in REPORTS.items()} if slack else {},
-        "report_titles": {field: cards.status_title(field) for field in REPORTS} if slack else {},
+        "reports": {field: s.get(key) for field, key in REPORTS.items()} if slack or kept else {},
+        "report_titles": {field: cards.status_title(field) for field in REPORTS} if slack or kept else {},
         "schedules": {
             field: s.get(key)
             for field, key in SCHEDULES.items()
