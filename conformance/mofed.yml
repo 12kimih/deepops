@@ -2,9 +2,8 @@
 # DOCA-OFED (roles/mofed, playbooks/utilities/mofed.yml) and GPUDirect RDMA's peer memory
 # module (roles/nvidia-peer-memory). From the upstream conformance audit of 2026-12-06
 # (NVIDIA group, section 10), judged against the documents only: the audited site has no
-# InfiniBand. The DOCA-Host installation guide of 3.2.3 was not read, so what the role
-# takes from it stays open (install-guide). nvidia_peermem ships with the driver: its
-# record follows the driver branch.
+# such adapters. The DOCA-Host guides read 2026-12-26 for 3.6.1, on every platform.
+# nvidia_peermem ships with the driver: its record follows the driver branch.
 # Parked (docs/deepops/conformance.md, Parked components): its open requirements have
 # no date while no config switches it on.
 parked:
@@ -13,18 +12,67 @@ upstreams:
   - name: "NVIDIA DOCA (MOFED)"
     pin: "roles/mofed/defaults/main.yml#mofed_doca_version"
     scheme: semver
-    version: "3.2.3"
+    version: "3.6.1"
     roles: [mofed]
     release_notes: https://networking-docs.nvidia.com/software/lts-releases
     documents:
-      - {url: https://networking-docs.nvidia.com/software/lts-releases, title: NVIDIA networking LTS releases, read: 2026-12-06}
+      - {url: https://networking-docs.nvidia.com/software/lts-releases, title: NVIDIA networking LTS releases, read: 2026-12-26}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade, title: DOCA-Host Installation and Upgrade (3.6.1), read: 2026-12-26}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-dkms-management-guide, title: DOCA-Host Installation and DKMS Management Guide (3.6.1), read: 2026-12-26}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-profiles, title: DOCA Profiles (3.6.1), read: 2026-12-26}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-6-1/general-support, title: "DOCA General Support (3.6.1; supported host systems and tested kernels per profile)", read: 2026-12-26}
+      - {url: https://networking-docs.nvidia.com/doca/archive/3-2-3/general-support, title: "DOCA General Support (3.2.3; the systems it stops at)", read: 2026-12-26}
+      - {url: https://ubuntu.com/server/docs/how-to/networking/install-doca-ofed/, title: "Ubuntu Server: Install and maintain DOCA-OFED (Canonical's own packages, Ubuntu 26.04)", read: 2026-12-26}
       - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5), read: 2026-12-06}
     requirements:
       - id: lts-current
-        text: The pin is the newest release of the October 2025 LTS branch (3.2.3).
+        text: The pin is the newest release of the October 2026 LTS branch (3.6.1; supported through 2029).
         source: https://networking-docs.nvidia.com/software/lts-releases
         code: [roles/mofed/defaults/main.yml#mofed_doca_version]
         verdict: conforms
+      - id: supported-hosts
+        text: 'doca-ofed on x86_64 and aarch64: Ubuntu 24.04.x (x<=5) and 26.04.x (x<=1), RHEL/Rocky 9.x (x<=9) and 10.x (x<=3). 3.2.3 has no Ubuntu 26.04 and stops at Ubuntu 24.04.4, Rocky 9.8 and 10.2.'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/general-support
+        code: [roles/mofed/defaults/main.yml#mofed_doca_version, roles/mofed/defaults/main.yml#mofed_repo_distro]
+        verdict: conforms
+      - id: major-repository
+        text: '"NVIDIA no longer publishes repositories for minor OS releases ... Users must now utilize repositories published per Major OS release" (RHEL 9.x: the RHEL 9 repository, Rocky Linux the same).'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-dkms-management-guide
+        code: [roles/mofed/defaults/main.yml#mofed_repo_distro, roles/mofed/defaults/main.yml#mofed_repo_base_url]
+        verdict: conforms
+      - id: build-tools
+        text: '"You must install DKMS and the kernel headers matching your currently running kernel": EPEL, then dnf install dkms gcc make perl mokutil kernel-devel-$(uname -r) kernel-headers-$(uname -r); "DKMS >= 3.2 must be installed on the system as a package" on RPM systems.'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-dkms-management-guide
+        code: [roles/mofed/tasks/main.yml#Add EPEL for DKMS (RHEL family), "roles/mofed/tasks/main.yml#Install the kernel headers, DKMS and compiler (RHEL family)", roles/mofed/tasks/main.yml#Install the kernel headers (Debian)]
+        verdict: conforms
+      - id: profile
+        text: 'doca-ofed: "Driver-only installation equivalent to MLNX_OFED"; "For MLNX_OFED-like installation use doca-ofed (no additional DOCA functionality)".'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-profiles
+        code: [roles/mofed/defaults/main.yml#mofed_package]
+        expect: {mofed_package: doca-ofed}
+        verdict: conforms
+      - id: uninstall-first
+        text: '"Full uninstallation is required before installing DOCA-Host": ofed_uninstall.sh --force for MLNX_OFED and every DOCA package of a release before 2.6; "To upgrade from DOCA 2.6.0 or later": the newer repository, then apt install or yum upgrade of the profile.'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade
+        code: [roles/mofed/tasks/main.yml#Remove MLNX_OFED, roles/mofed/tasks/main.yml#Remove a DOCA older than 2.6, roles/mofed/tasks/main.yml#Install DOCA-OFED]
+        verdict: conforms
+      - id: firmware
+        text: 'The guide''s last install step is "Update the firmware: apt install -y mlnx-fw-updater".'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade
+        code: [roles/mofed/defaults/main.yml#mofed_install_fw_updater]
+        verdict: deviates
+        reason: Installing the package flashes the adapters at once; firmware changes in a maintenance window, by the site's switch.
+      - id: initramfs
+        text: '"If the system uses a DKMS package other than the one included with DOCA-Host, you may need to regenerate the initramfs after installation and then reboot": dracut -f, or update-initramfs -u.'
+        source: https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade
+        code: [roles/mofed/tasks/main.yml#Build the initramfs with the OFED modules, roles/mofed/tasks/main.yml#Ask for a reboot to load the OFED kernel modules]
+        verdict: conforms
+      - id: canonical-packages
+        text: 'Canonical packages DOCA-OFED for Ubuntu 26.04 itself (ppa:canonical-nvidia/doca-stable, doca-ofed-<kernel flavour>); "if you''ve already installed DOCA-OFED from NVIDIA''s repository, please uninstall that version before proceeding", and the other way round.'
+        source: https://ubuntu.com/server/docs/how-to/networking/install-doca-ofed/
+        code: [roles/mofed/defaults/main.yml#mofed_repo_base_url]
+        verdict: deviates
+        reason: One source on every platform, NVIDIA's own repository, whose guide this record follows; Canonical's covers Ubuntu 26.04 alone. The two are never mixed.
       - id: driver-after-ofed
         text: '"The kernel must have the required support for RDMA peer memory ... or via MLNX_OFED as a prerequisite"; "If the NVIDIA GPU driver is installed before MLNX_OFED, the GPU driver must be uninstalled and installed again". Nothing rebuilds or reinstalls the driver''s peer memory module after DOCA-OFED, and the archive driver''s precompiled modules are built against the inbox ib_core.'
         source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
@@ -32,19 +80,27 @@ upstreams:
         verdict: open
         finding: nvidia M3
         until: 2027-01-05
-      - id: install-guide
-        text: The role follows the DOCA-Host installation guide by its comments (the doca-ofed profile as the MLNX_OFED equivalent, DKMS builds, mlnx-fw-updater as the last step); the guide was not read, so neither the profile nor the firmware updater switch is checked against it.
-        source: "observed: roles/mofed/defaults/main.yml comments; the DOCA-Host installation guide 3.2.3 was not read"
-        code: [roles/mofed/defaults/main.yml#mofed_package, roles/mofed/defaults/main.yml#mofed_install_fw_updater]
-        verdict: open
-        finding: nvidia 10.4 unverified claim (DOCA-Host installation guide not read)
-        until: 2027-01-05
     assumptions:
-      - id: lts-branch
+      - id: signing-key
         kind: other
-        text: DOCA-OFED is the successor to MLNX_OFED; the October 2025 LTS branch is supported through 2028.
-        source: https://networking-docs.nvidia.com/software/lts-releases
-        code: [roles/mofed/defaults/main.yml#mofed_doca_version]
+        text: The repositories of Ubuntu 24.04 and 26.04 are signed by the key "NVIDIA DOCA Host" whose fingerprint the role pins, one key in a file for each package format.
+        source: "observed: gpgv of the 3.6.1 ubuntu24.04 and ubuntu26.04 InRelease files and gpg --show-keys of both key files, 2026-12-26"
+        code: [roles/mofed/defaults/main.yml#mofed_repo_keys, roles/mofed/defaults/main.yml#mofed_repo_key_fingerprint]
+      - id: cuda-pin
+        kind: config-path
+        text: 'NVIDIA''s cuda-keyring writes /etc/apt/preferences.d/cuda-repository-pin-600 ("Package: *", "Pin: release l=NVIDIA CUDA", priority 600), and that repository carries mft 4.35.0 on Ubuntu 24.04 and 26.04; doca-ofed-runtime-userspace 3.6.1 needs mft >= 4.38.1.12, so apt refuses doca-ofed on a host with both repositories. The role''s pin puts DOCA''s mft first (release l=DOCA-HOST, 700).'
+        source: "observed: apt-get -s install doca-ofed in ubuntu:26.04 with both repositories, without and with the pin; the cuda-keyring packages and repository indexes of both releases, 2026-12-26"
+        code: [roles/mofed/tasks/main.yml#Add the DOCA repository]
+      - id: no-ofed-info
+        kind: other
+        text: DOCA 3.2.3 had an ofed-scripts package (ofed_info); 3.6.1 has none on any of the platforms, so what tells DOCA-OFED on a host is the package of its kernel modules, mlnx-ofed-kernel-dkms on Ubuntu and mlnx-ofa_kernel-dkms on the RHEL family.
+        source: "observed: the package indexes of 3.2.3 (ubuntu24.04) and 3.6.1 (ubuntu24.04, ubuntu26.04, rhel9, rhel10), 2026-12-26"
+        code: ["roles/nvidia-peer-memory/tasks/main.yml#Look for DOCA-OFED's kernel modules"]
+      - id: builds
+        kind: other
+        text: 'On Ubuntu 26.04 (kernel 7.0.0-56-generic, gcc 15.2.0) and Rocky Linux 10.3 (6.12.0-264.29.1.el10_3, gcc 14.4.1, EPEL''s dkms 3.5.1), and on Rocky Linux 9.9 (5.14.0-741.35.1.el9_9, gcc 11.5.0), DKMS builds and installs every module of doca-ofed 3.6.1: the OFED kernel (ib_core, mlx5_core, mlx5_ib, ib_umad, ib_ipoib), iser, isert, srp, xpmem and the firmware tools''.'
+        source: "observed: the install of doca-ofed in ubuntu:26.04, rockylinux:9 and rockylinux:10, dkms status and modinfo, 2026-12-26"
+        code: [roles/mofed/tasks/main.yml#Install DOCA-OFED]
   - name: "nvidia_peermem (ships with the driver branch)"
     pin: roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch
     scheme: branch
@@ -57,9 +113,9 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide 620 (Optional components; Using nvidia-peermem), read: 2026-12-12}
     requirements:
       - id: load-peermem
-        text: 'nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. "The kernel must have the required support for RDMA peer memory either through additional patches to the kernel or via MLNX_OFED as a prerequisite for loading and using nvidia-peermem", "unless the MLNX_OFED distribution is installed prior to installing the NVIDIA driver, the nvidia-peermem module will simply be built as a stub" (Driver Installation Guide 620, Using nvidia-peermem). The role loads it on a GPU host with MLNX_OFED or DOCA-OFED (ofed_info answers), or where the site says the kernel has the support.'
+        text: 'nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. "The kernel must have the required support for RDMA peer memory either through additional patches to the kernel or via MLNX_OFED as a prerequisite for loading and using nvidia-peermem", "unless the MLNX_OFED distribution is installed prior to installing the NVIDIA driver, the nvidia-peermem module will simply be built as a stub" (Driver Installation Guide 620, Using nvidia-peermem). The role loads it on a GPU host with MLNX_OFED (ofed_info answers) or DOCA-OFED (its kernel modules'' package is installed), or where the site says the kernel has the support.'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
-        code: [roles/nvidia-peer-memory/defaults/main.yml#nvidia_peer_memory_load, roles/nvidia-peer-memory/tasks/main.yml#Look for MLNX_OFED or DOCA-OFED, roles/nvidia-peer-memory/tasks/main.yml#Load nvidia-peermem now and at boot]
+        code: [roles/nvidia-peer-memory/defaults/main.yml#nvidia_peer_memory_load, roles/nvidia-peer-memory/tasks/main.yml#Look for MLNX_OFED, "roles/nvidia-peer-memory/tasks/main.yml#Look for DOCA-OFED's kernel modules", roles/nvidia-peer-memory/tasks/main.yml#Load nvidia-peermem now and at boot]
         verdict: conforms
       - id: retire-nv-peer-mem
         text: 'nv_peer_mem is deprecated from R470: "to load and use nvidia-peermem, users must disable the nv_peer_mem service", "it is encouraged to uninstall the nv_peer_mem package to avoid any conflict with nvidia-peermem since only one module can be loaded at any time" (rpm -e nvidia_peer_memory; dpkg -P nvidia-peer-memory nvidia-peer-memory-dkms). The role removes the package and the boot file an earlier deepops wrote for it; it no longer builds nv_peer_mem, which no driver branch deepops installs needs.'

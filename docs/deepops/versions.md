@@ -46,7 +46,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | log_search | `log_search_container` | `victoriametrics/victoria-logs:v1.57.0@sha256:371f181146fc` |  |
 | mariadb | `mariadb_branch` | `12.3` |  |
 | miniforge | `miniforge_version` | `26.11.0-0` |  |
-| mofed | `mofed_doca_version` | `3.2.3` |  |
+| mofed | `mofed_doca_version` | `3.6.1` |  |
 | netapp-trident | `trident_version` | `26.10.2` |  |
 | netapp-trident | `trident_helm_chart_version` | `100.2610.2` |  |
 | nfs-client-provisioner | `k8s_nfs_client_chart_version` | `4.0.18` |  |

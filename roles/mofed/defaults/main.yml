@@ -1,11 +1,13 @@
 ---
 # DOCA-OFED (doca-ofed, the successor to MLNX_OFED) from NVIDIA's DOCA network
 # repository, as the DOCA-Host installation guide of the pinned release describes:
-# https://networking-docs.nvidia.com/doca/archive/3-2-3/doca-host-installation-and-upgrade
-# The pin follows the LTS branch (October 2025 LTS, supported through 2028), not the
-# newest feature release; its kernel modules are built by DKMS for the running kernel.
-# upstream: manual https://networking-docs.nvidia.com/software/lts-releases (the DOCA 3.2 LTS branch)
-mofed_doca_version: "3.2.3"
+# https://networking-docs.nvidia.com/doca/archive/3-6-1/doca-host-installation-and-upgrade
+# The pin follows the newest LTS branch (October 2026 LTS, supported through 2029), the
+# first with a tree for Ubuntu 26.04 and the one whose supported releases reach the
+# current ones (Ubuntu 24.04.5 and 26.04.1, Rocky Linux 9.9 and 10.3; 3.2.3's stop at
+# 24.04.4, 9.8 and 10.2). Its kernel modules are built by DKMS for the running kernel.
+# upstream: manual https://networking-docs.nvidia.com/software/lts-releases (the DOCA 3.6 LTS branch)
+mofed_doca_version: "3.6.1"
 
 # The repository tree per OS: ubuntu<version>, or rhel<major> (DOCA no longer publishes
 # a tree per RHEL minor release; DKMS builds for the minor in use).
