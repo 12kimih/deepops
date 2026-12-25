@@ -68,6 +68,12 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
 fi
 python=python3
 
+# No step needs the libraries a login's modules put first (Lmod's LD_LIBRARY_PATH): each
+# program a step starts looked for its own in every one of those directories, three of four
+# system calls of the epilog tests, each stopped by the step cache's tracer. Without them
+# a step is also the same from a shell with modules and one without.
+unset LD_LIBRARY_PATH
+
 # The site config the checks read is named the same way however this was started: a commit
 # hook's tree has it as config/, scripts/push.sh names one, and a step's command and
 # environment are what its kept pass is found by (scripts/deepops/check_cache.py).
