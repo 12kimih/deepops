@@ -1,7 +1,7 @@
 ---
 # The OpenSSH server's settings (roles/sshd), each platform's own package, unpinned:
-# Ubuntu 24.04's openssh-server 9.6p1 and Rocky Linux's 9.9p1 (9.9 and 10.3; upstream
-# is at 10.6p2). From the upstream conformance audit (identity group, section 7) for
+# Ubuntu's openssh-server (24.04: 9.6p1; 26.04: 10.2p1) and Rocky Linux's 9.9p1 (9.9 and
+# 10.3; upstream is at 10.6p2). From the upstream conformance audit (identity group, section 7) for
 # Ubuntu; the Rocky Linux port of 2026-12-10 for Rocky Linux, read against Red Hat's
 # documentation for RHEL 9 and 10, OpenSSH 9.9p1's own manual pages and sources, and
 # what each release's packages install. Man pages are the installed ones of the
@@ -10,11 +10,11 @@ upstreams:
   - name: OpenSSH server
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux package is the next record, read for both releases.
     roles: [sshd]
-    packages: {ubuntu-24.04: openssh-server}
+    packages: {ubuntu-24.04: openssh-server, ubuntu-26.04: openssh-server}
     upstream: 'git https://github.com/openssh/openssh-portable V_(\d+)_(\d+)_P(\d+)'
     release_notes: https://www.openssh.org/releasenotes.html
     documents:
@@ -23,6 +23,12 @@ upstreams:
       - {url: "https://www.openssh.org/releasenotes.html", title: "OpenSSH release notes (first 100k characters)", read: 2026-12-06}
       - {url: "man:sshd_config(5)", title: "sshd_config(5), openssh-server 1:9.6p1-3ubuntu13.20 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:sshd(8)", title: "sshd(8), openssh-server 1:9.6p1-3ubuntu13.20 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "https://documentation.ubuntu.com/server/how-to/security/openssh-server/", title: "Ubuntu Server documentation, OpenSSH server (24.04 to 26.04; 26.04's banner)", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/", title: "Ubuntu 26.04 LTS summary for LTS users, OpenSSH (9.6p1 to 10.2p1)", read: 2026-12-26}
+      - {url: "https://www.openssh.com/releasenotes.html", title: "OpenSSH release notes, 9.7 to 10.2 (potentially incompatible changes)", read: 2026-12-26}
+      - {url: "https://manpages.ubuntu.com/manpages/resolute/man5/sshd_config.5.html", title: "sshd_config(5), openssh-server 10.2p1 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "file:/usr/share/doc/openssh-server/README.Debian", title: "README.Debian (socket-based activation) and changelog.Debian, openssh 1:10.2p1-2ubuntu3.8 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_10_2_P1/auth-rhosts.c", title: "OpenSSH 10.2p1, auth-rhosts.c (unchanged in what it reads and admits)", read: 2026-12-26}
     requirements:
       - id: first-value-wins
         text: The first obtained value of a setting wins, and the drop-ins are included first.
@@ -45,12 +51,10 @@ upstreams:
         code: [roles/sshd/tasks/main.yml]
         verdict: conforms
       - id: socket-rollback
-        text: sshd -t cannot know whether systemd can bind a new ListenStream (a port another service holds, an address not on the host); if ssh.socket then fails, the host takes no new SSH connection on any port, and the final check fails the play but restores nothing (the rescue covers only the syntax step). Whether a partly failing socket unit fails whole was not read (systemd.socket(5)).
-        source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
-        code: [roles/sshd/tasks/main.yml, roles/sshd/tasks/main.yml]
-        verdict: open
-        finding: identity SSH-1
-        until: 2027-01-05
+        text: sshd -t cannot know whether systemd can bind a new ListenStream (a port another service holds, an address not on the host), and a socket unit that cannot bind one of its addresses fails whole. The new addresses are bound once by a probe while the old socket still listens, and a socket or an sshd that then does not answer puts the previous files and the previous socket back.
+        source: "file:/usr/share/doc/openssh-server/README.Debian"
+        code: [roles/sshd/tasks/apply.yml#Prove the new addresses can be bound before ssh.socket moves, roles/sshd/tasks/apply.yml#Move ssh.socket back to the previous ports and addresses, roles/sshd/tasks/apply.yml#Put the previous configuration back]
+        verdict: conforms
       - id: socket-not-service
         text: ssh.service is not enabled beside ssh.socket.
         source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
@@ -84,12 +88,15 @@ upstreams:
         finding: identity SSH-2
         until: 2027-01-05
       - id: accept-env
-        text: 'The role says Debian''s newer default accepts COLORTERM and NO_COLOR (not checked against a Debian changelog); the mechanism holds: variables "may be ... spread across multiple AcceptEnv directives".'
-        source: "man:sshd_config(5)"
+        text: 'The drop-in accepts COLORTERM and NO_COLOR as Debian does since 1:10.0p1-1 ("Add COLORTERM NO_COLOR to SendEnv and AcceptEnv", changelog.Debian): 26.04''s sshd_config has them, 24.04''s only LANG and LC_*. "Multiple environment variables may be separated by whitespace or spread across multiple AcceptEnv directives", so on 26.04 the line only repeats the package''s.'
+        source: "file:/usr/share/doc/openssh-server/README.Debian"
         code: [roles/sshd/templates/10-deepops.conf.j2#AcceptEnv COLORTERM NO_COLOR]
-        verdict: open
-        finding: identity SSH-3 unverified claim
-        until: 2027-01-05
+        verdict: conforms
+      - id: penalties
+        text: 'PerSourcePenalties (9.8 and later, on by default: authfail 5s, noauth 1s, enforced once 15s accrue, up to 10m) refuses every connection of an address whose logins fail: "Operators of servers that accept connections from many users, or servers that accept connections from addresses behind NAT or proxies may need to consider these settings" (release notes, 9.8). Ubuntu 26.04''s has them, 24.04''s 9.6 does not. The cluster''s own sources are exempt (PerSourcePenaltyExemptList, "a comma-separated list of addresses ... wildcards and CIDR address/masklen ranges", no host bits), where sshd -T shows this sshd has penalties; an address outside is penalised as OpenSSH ships it. The role''s own ssh-keyscan, which sshd_config(5) names as a tool penalties may hit, asks only for the key types a host has.'
+        source: https://www.openssh.com/releasenotes.html
+        code: [roles/sshd/defaults/main.yml#sshd_penalty_exempt_sources, roles/sshd/vars/main.yml#_sshd_has_penalties, roles/sshd/tasks/answers.yml#Ask sshd for its host key on each address]
+        verdict: conforms
     assumptions:
       - id: package-config
         kind: config-path
@@ -98,13 +105,18 @@ upstreams:
         code: [roles/sshd/tasks/main.yml#Put back the package's own configuration files, roles/sshd/vars/main.yml#_sshd_os]
       - id: socket-activation
         kind: service
-        text: Ubuntu 24.04 starts sshd from ssh.socket, which listens on the ports and addresses a generator takes from sshd_config.
+        text: Ubuntu starts sshd from ssh.socket, which listens on the ports and addresses a generator takes from sshd_config; on 26.04 the same way (README.Debian, "By default, socket-based activation is used on systems that use systemd"), the package's sshd_config and README.Debian of 10.2p1 read.
         source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
         code: [roles/sshd/tasks/main.yml#Look for socket activation]
       - id: per-source-startups
         kind: other
         text: PerSourceMaxStartups defaults to none.
         source: "man:sshd_config(5)"
+      - id: session-process
+        kind: other
+        text: Since OpenSSH 9.8 each session runs as /usr/lib/openssh/sshd-session, whose log lines and journal entries carry that name (_COMM=sshd-session), and 10.0 split the authentication into sshd-auth; what reads sshd's log (roles/root_access, roles/fail2ban's filter) takes both names.
+        source: https://www.openssh.com/releasenotes.html
+        code: [roles/root_access/tasks/present.yml#Read how sshd let this run's root login in]
       - id: upgrade
         kind: maintainer-script
         text: The package's postinst restarts sshd on upgrade; open sessions stay.
@@ -120,7 +132,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [sshd]
     packages: {rocky-9: openssh-server, rocky-10: openssh-server}
@@ -278,6 +290,11 @@ upstreams:
         code: [roles/sshd/defaults/main.yml#sshd_admins_only, "roles/sshd/templates/10-deepops.conf.j2#Match Group *,!", roles/sshd/tasks/main.yml#Refuse to lock out a deployer]
         verdict: conforms
         expect: {sshd_admins_only: false}
+      - id: el-penalties
+        text: 'PerSourcePenalties (9.8 and later, on by default: authfail 5s, noauth 1s, enforced once 15s accrue, up to 10m) refuses every connection of an address whose logins fail: "Operators of servers that accept connections from many users, or servers that accept connections from addresses behind NAT or proxies may need to consider these settings" (release notes, 9.8). Rocky Linux 9.9 and 10 have them (9.9p1); 9.7 and earlier (8.7p1) do not. The cluster''s own sources are exempt (PerSourcePenaltyExemptList, "a comma-separated list of addresses ... wildcards and CIDR address/masklen ranges", no host bits), where sshd -T shows this sshd has penalties; an address outside is penalised as OpenSSH ships it. The role''s own ssh-keyscan, which sshd_config(5) names as a tool penalties may hit, asks only for the key types a host has.'
+        source: https://www.openssh.com/releasenotes.html
+        code: [roles/sshd/defaults/main.yml#sshd_penalty_exempt_sources, roles/sshd/vars/main.yml#_sshd_has_penalties, roles/sshd/tasks/answers.yml#Ask sshd for its host key on each address]
+        verdict: conforms
     assumptions:
       - id: el-banner-refused
         kind: other
@@ -298,10 +315,6 @@ upstreams:
         text: An upgrade marks sshd.service for a restart (%postun, systemd's mark-restart-system-units); open sessions stay (KillMode=process).
         source: "observed: rpm -q --scripts openssh-server, Rocky Linux 9.9 and 10.3"
         code: [roles/sshd/tasks/main.yml#Install the OpenSSH server]
-      - id: el-per-source-penalties
-        kind: other
-        text: 'PerSourcePenalties are on by default in 9.9p1 (authfail 5s, noauth 1s, enforced once 15s accrue, up to 10m; "may penalise legitimate scanning tools such as ssh-keyscan(1)"): the role''s own ssh-keyscan answers stay below 15s, but many failed logins from one host inside the cluster (a login node) can refuse that whole source for a while. The role sets no PerSourcePenaltyExemptList; a site that needs one sets it in sshd_settings.'
-        source: "man:sshd_config(5)"
       - id: el-stale-port-labels
         kind: other
         text: A port sshd no longer uses keeps its ssh_port_t label and its firewalld opening; the role never removes either.

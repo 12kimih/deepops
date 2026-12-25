@@ -1,6 +1,6 @@
 # {{ ansible_managed }}
 # roles/sshd: the site's sshd settings (sshd_ports, sshd_door_port, sshd_hostbased_group,
-# sshd_per_source_max_startups, sshd_settings, sshd_admins_only, sshd_match). sshd reads
+# sshd_per_source_max_startups, sshd_penalty_exempt_sources, sshd_settings, sshd_admins_only, sshd_match). sshd reads
 # this before the rest of sshd_config, and the first value of a setting wins.
 {% macro setting(key, value, indent='') %}
 {% for item in (value if value is sequence and value is not string else [value]) %}

@@ -53,6 +53,32 @@ def value(name, **site):
     return render("{{ %s | to_json }}" % name, variables(**site))
 
 
+class Penalties(unittest.TestCase):
+    """From OpenSSH 9.8 sshd refuses an address whose failed logins add up; the cluster's
+    own sources are exempt where the host's sshd knows the setting, and only there (an
+    older one refuses the whole configuration for it)."""
+
+    KNOWS = {"stdout_lines": ["port 22", "persourcepenalties crash:90 authfail:5 noauth:1"]}
+    NETWORKS = ["192.0.2.10/24", "2001:db8::/32"]
+
+    def lines(self, **site):
+        text = dropin(cluster_networks=self.NETWORKS, **site)
+        return [line for line in text.splitlines() if line.startswith("PerSourcePenalt")]
+
+    def test_the_clusters_sources_are_exempt_where_sshd_knows_it(self):
+        exempt = ["PerSourcePenaltyExemptList 127.0.0.0/8,::1,192.0.2.0/24,2001:db8::/32"]
+        self.assertEqual(self.lines(sshd_before=self.KNOWS), exempt)
+        self.assertEqual(self.lines(sshd_before={"stdout_lines": ["port 22"]}), [])
+        self.assertEqual(self.lines(), [], "a preview before sshd is installed")
+
+    def test_the_site_decides(self):
+        self.assertEqual(self.lines(sshd_before=self.KNOWS, sshd_penalty_exempt_sources=[]), [])
+        own = {"PerSourcePenaltyExemptList": "198.51.100.7"}
+        self.assertEqual(
+            self.lines(sshd_before=self.KNOWS, sshd_settings=own), ["PerSourcePenaltyExemptList 198.51.100.7"]
+        )
+
+
 class AddressesAtBoot(unittest.TestCase):
     """sshd skips a ListenAddress its host does not have yet: a site naming one has sshd
     wait for the network (2026-12-16: a rebooted server took logins on its loopback alone)."""

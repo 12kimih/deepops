@@ -48,6 +48,16 @@ sshd_hostbased_exclude_users: "{{ system_accounts | list }}"
 # within LoginGraceTime. A PerSourceMaxStartups in sshd_settings wins; 0: no limit.
 sshd_per_source_max_startups: 10
 
+# Sources sshd's own penalties never touch, beside the loopback (PerSourcePenaltyExemptList,
+# sshd_config(5)). From OpenSSH 9.8 (Rocky Linux 9.9 and 10, Ubuntu 26.04) sshd refuses
+# every connection of an address for 15 seconds to 10 minutes once its failed logins add
+# up: three in quick succession, whoever's they are. Inside the cluster an address is a
+# whole login node: one person's loop of refused logins (no job on the node, a key not
+# there, the limit of roles/ssh_rate) shut everybody on it out of a compute node. So the
+# cluster's own sources are exempt, as roles/fail2ban never bans them. Written where the
+# host's sshd knows the setting. []: OpenSSH's own default, nobody exempt.
+sshd_penalty_exempt_sources: "{{ cluster_trusted_sources }}"
+
 # Further sshd_config(5) settings, written as given: {LoginGraceTime: 20}. true and false
 # are written yes and no; a list value repeats the keyword once per item.
 sshd_settings: {}

@@ -1,13 +1,18 @@
 ---
 # Whether sshd answers with a host key on each of sshd_answers_on (ADDRESS:PORT, as
 # sshd -T prints them); a wildcard address through the loopback. sshd_answers_ignore
-# records a failure in sshd_answers instead of failing.
+# records a failure in sshd_answers instead of failing. Only for the key types a host has:
+# ssh-keyscan opens a connection for each type it asks for, two kinds of security keys
+# too, and from OpenSSH 9.8 sshd refuses an address for a while after enough of them that
+# never log in (sshd_config(5) PerSourcePenalties, which names ssh-keyscan).
 - name: Ask sshd for its host key on each address
   ansible.builtin.command:
     argv:
       - ssh-keyscan
       - -T
       - "10"
+      - -t
+      - "{{ sshd_hostbased_kinds | join(',') }}"
       - -p
       - "{{ item.rsplit(':', 1) | last }}"
       - "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(_host, _host) }}"
