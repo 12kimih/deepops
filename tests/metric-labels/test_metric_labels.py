@@ -53,6 +53,7 @@ PLAIN = {
     "drive": "a RAID drive slot",
     "ends": "a date",
     "exposed": "true or false",
+    "step": "a step of the user-path suite (scripts/validation/validate_user_paths.py)",
     "fstype": "a filesystem type of the configuration's fixed set (nfs, nfs4, gpfs, lustre)",
     "filesystem": "a configured filesystem's mount point (/home): the filesystem, never a path in it",
     "firmware": "a firmware version",

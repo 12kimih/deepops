@@ -197,6 +197,9 @@ slurm_enable_container_storage_gc: true
 slurm_enable_rolling_updates: false
 # What was changed on each host by hand, as metrics and alerts (roles/host_drift)
 slurm_enable_host_drift: true
+# The commands people run on the login nodes, proven as an ordinary account after each
+# deploy, package update and reboot, and weekly (roles/user_path_check)
+slurm_enable_user_path_check: true
 # What programs fill in people's homes (.cache, .local) on each host's data disk, as links
 # (roles/home_links; home_links_root): for homes on the host's own system disk.
 slurm_enable_home_links: false
@@ -478,6 +481,7 @@ server_enable_dcgm: true
 server_enable_monitoring: true
 server_enable_web_gateway: false
 server_enable_host_drift: true
+server_enable_user_path_check: true
 server_enable_home_links: false
 server_enable_raid_metrics: false
 server_enable_raid_policy: false

@@ -1,0 +1,27 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: user-path-check.timer
+      register: user_path_check_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - user_path_check_test_timer.status.UnitFileState == 'enabled'
+          - user_path_check_test_timer.status.ActiveState == 'active'
+
+    - name: List the suite's steps as the account
+      ansible.builtin.command:
+        argv: [setpriv, --reuid=user-path-check, --regid=user-path-check, --init-groups, python3, -B,
+               /usr/local/lib/deepops-user-paths/scripts/validation/validate_user_paths.py, --list]
+      register: user_path_check_test_steps
+      changed_when: false
+
+    - name: The suite reads every module and setting it needs
+      ansible.builtin.assert:
+        that: "'enroot_import' in user_path_check_test_steps.stdout"

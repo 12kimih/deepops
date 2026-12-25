@@ -2365,3 +2365,35 @@ The {service} TLS certificate on {host} cannot be read (severity `warning`, afte
 Its expiry is unknown, so the expiry alerts are blind. Check the file the role installs (missing, unreadable or not PEM) and deploy the role again.
 
 Evidence: Certificates on the host.
+
+## user-path-check.yml
+
+### UserPathFailed
+
+A command people run on {host} does not work (severity `warning`)
+
+The user-path suite ran there as an ordinary account and failed twice in a row, an hour apart. The deploys and updates before it ran as root and did not see it. `journalctl -u user-path-check` on {host} says why each step failed; after the repair `sudo systemctl start user-path-check.service` proves it.
+
+Evidence: Runs in a row that failed, Steps.
+
+Why: A step that failed is tried again an hour later: one lost answer is no alert.
+
+### UserPathCheckStale
+
+The commands people run on {host} have not been checked for 3 hours (severity `warning`)
+
+user-path-check runs every hour (roles/user_path_check): `journalctl -u user-path-check` and `systemctl list-timers user-path-check.timer` on the host.
+
+Evidence: Units, Host up for.
+
+Why: Nothing proves the commands of people there any more: the timer stopped, or the program cannot run.
+
+### UserPathCheckNeverReported
+
+The commands people run on {host} have never been checked (severity `warning`, after `3h`)
+
+`journalctl -u user-path-check` on the host names why it failed.
+
+Evidence: Units, Host up for.
+
+Why: The unit installed, never a look: the alert above has no timestamp to compare.

@@ -51,6 +51,13 @@ system_accounts_declared:
     home: /home/shared
     create_home: false
     comment: Shared space
+  # The user-path suite (roles/user_path_check): no rights of its own, so what it proves
+  # is what anyone can do.
+  user-path-check:
+    uid: 22085
+    home: /var/lib/user-path-check
+    comment: User path check
+    groups: [cluster-metrics]  # its result
 
 # Groups several service accounts share, each with a GID fixed like theirs (none is a
 # person's: roles/people refuses a roster ID taken here). An account joins one through

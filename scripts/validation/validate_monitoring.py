@@ -94,14 +94,15 @@ ABSENT_OK = {
     # boot; a maintenance window once one is set, a component the site holds back, a
     # last-resort account whose logins are reported; a node in recovery, a lingering
     # user's manager, a notice for someone not linked to Slack, a kept temporary entry,
-    # someone whose connections the egress policy refuses.
+    # someone whose connections the egress policy refuses, a command of the user-path suite
+    # that fails.
     "only while there is one": (
         r"slurm_node_out_since_seconds|host_evidence_(unit_(restarted_timestamp_seconds|stopped_info)|boot_unclean"
         r"|gpu_process_bytes|outside_job_processes|login_(leftover|stuck)_processes|nft_table_missing_info)"
         r"|deepops_(maintenance_window_expected_timestamp_seconds|component_held_info|break_glass_expected_info)"
         r"|node_recovery_(status|last_cycle_timestamp_seconds)|node_user_policy_user_manager_allowed"
         r"|slack_dm_unlinked_total|tmpfiles_entries_since_seconds|egress_policy_user_rejected_packets"
-        r"|maintenance_window_(armed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
+        r"|deepops_user_path_failed|maintenance_window_(armed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
     ),
     "Prometheus' own": r"ALERTS|ALERTS_FOR_STATE",
 }
@@ -138,6 +139,7 @@ SOURCES = {
     "egress_policy": r"egress_policy_\w+",
     "ingress_policy": r"ingress_policy_\w+",  # strangers in the neighbour tables (roles/ingress_policy)
     "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
+    "user_path_check": r"deepops_user_paths?_\w+",  # what people run, proven (roles/user_path_check)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
     "package_mirror": r"package_mirror_\w+",  # the package mirror's nightly fetch (roles/package_mirror)
     # Each BMC's answer on a BMC network leg (roles/prometheus-ipmi-exporter, cluster_tools.bmc_reachability).

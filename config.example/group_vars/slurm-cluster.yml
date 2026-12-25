@@ -429,6 +429,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_enable_nginx_docker_cache: false
 # What was changed on each host by hand (roles/host_drift), on every host
 #slurm_enable_host_drift: true
+# The commands people run on the login nodes, proven as an ordinary account after each
+# deploy, package update and reboot, and weekly (roles/user_path_check)
+#slurm_enable_user_path_check: true
 # What programs fill in homes on the system disk kept on the data disk, as links
 # (roles/home_links; home_links_root, as in server-cluster.yml): local homes only
 #slurm_enable_home_links: false

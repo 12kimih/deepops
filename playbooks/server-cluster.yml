@@ -263,6 +263,13 @@
   tags:
     - host-drift
 
+- name: Prove what people run, as an ordinary account
+  import_playbook: generic/user-path-check.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - user-path-check
+
 - name: Keep people's home entries on the data disk, as links
   import_playbook: generic/home-links.yml
   vars:
@@ -461,6 +468,13 @@
     deepops_phase: remove
   tags:
     - host-drift
+
+- name: Remove the check of what people run where it is no longer wanted
+  import_playbook: generic/user-path-check.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - user-path-check
 
 - name: Remove the home links where they are no longer wanted
   import_playbook: generic/home-links.yml

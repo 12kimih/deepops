@@ -4953,6 +4953,51 @@ tests:
               summary: "The drift check on n has reported no success"
               description: "`journalctl -u host-drift` on the host names why it failed."
 
+  - name: a command people run that fails twice in a row alerts, once is retried
+    interval: 1m
+    input_series:
+      - series: 'deepops_user_path_failures{host="n", instance="n:9100"}'
+        values: '0x10 1x59 2x60'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="enroot_import"}'
+        values: '_x10 1x120'
+      - series: 'deepops_user_path_check_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x200'
+      - series: 'node_systemd_unit_state{host="m", instance="m:9100", name="user-path-check.service", state="inactive"}'
+        values: '1x200'
+      - series: 'node_systemd_unit_state{host="k", instance="k:9100", name="user-path-check.service", state="inactive"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: UserPathFailed
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: UserPathFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+            exp_annotations:
+              evidence: "Runs in a row that failed: 2. Steps: enroot_import."
+              dashboard: "d/node-exporter-hosts?var-nodename=n&"
+              summary: "A command people run on n does not work"
+              description: "The user-path suite ran there as an ordinary account and failed twice in a row, an hour apart. The deploys and updates before it ran as root and did not see it. `journalctl -u user-path-check` on n says why each step failed; after the repair `sudo systemctl start user-path-check.service` proves it."
+      - eval_time: 181m
+        alertname: UserPathCheckStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              evidence: "Last success 3h 1m 0s ago. Units: user-path-check.service inactive. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "The commands people run on m have not been checked for 3 hours"
+              description: "user-path-check runs every hour (roles/user_path_check): `journalctl -u user-path-check` and `systemctl list-timers user-path-check.timer` on the host."
+      - eval_time: 181m
+        alertname: UserPathCheckNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: k, instance: "k:9100"}
+            exp_annotations:
+              evidence: "Units: user-path-check.service inactive. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=k&"
+              summary: "The commands people run on k have never been checked"
+              description: "`journalctl -u user-path-check` on the host names why it failed."
+
   - name: a user manager on a compute node for a user who does not linger (2026-12-02)
     interval: 1m
     input_series:

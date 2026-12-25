@@ -36,6 +36,7 @@ PROGRAMS = {
     "io_usage",
     "power_policy",
     "node_recovery",
+    "user_path_check",
 }
 
 

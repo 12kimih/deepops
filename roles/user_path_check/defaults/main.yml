@@ -1,0 +1,32 @@
+---
+# user_path_check -- the user-path suite (scripts/validation/validate_user_paths.py, its
+# local tier) run by itself where people log in, as an account with no rights of its own:
+# after each deploy, package update and reboot, and once a week (cluster_tools.
+# user_path_check says when). A deploy runs as root and proves nothing about what a
+# person's command does afterwards: an update that took enroot's file capabilities broke
+# every person's image import while every root check passed. A step that fails twice in a
+# row raises UserPathFailed (roles/prometheus rules user-path-check.yml).
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+user_path_check_state: present
+
+# When the host is compared with the one of the last run (systemd OnCalendar), and the
+# random delay that keeps the hosts of a cluster from running at once.
+user_path_check_schedule: "*-*-* *:20:00"
+user_path_check_delay_seconds: 600
+# A host nothing changed on is proven again after this many days.
+user_path_check_period_days: 7
+# The longest one run may take (seconds); the local tier takes about a minute.
+user_path_check_timeout: 900
+# Further arguments of the suite (validate_user_paths.py --help): a site's own
+# --expect-model, --web-url.
+user_path_check_arguments: []
+
+user_path_check_command: /usr/local/libexec/user-path-check
+user_path_check_config: /etc/user-path-check.json
+# The suite and what it reads of the roles, laid out as in the repository.
+user_path_check_suite_dir: /usr/local/lib/deepops-user-paths
+# The account's own: its home and the last run's result.
+user_path_check_state_dir: "{{ system_accounts['user-path-check'].home }}"
+user_path_check_textfile: "{{ node_exporter_unprivileged_dir }}/user-path-check.prom"

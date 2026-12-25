@@ -1,0 +1,50 @@
+---
+# The commands people run, proven as an ordinary account on the hosts they log in to
+# (roles/user_path_check), after each deploy, package update and reboot, and weekly.
+groups:
+  - name: user-paths
+    rules:
+      # A step that failed is tried again an hour later: one lost answer is no alert.
+      - alert: UserPathFailed
+        expr: max by (instance, host) (deepops_user_path_failures) >= 2
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "A command people run on {{ $labels.host }} does not work"
+          description: >-
+            The user-path suite ran there as an ordinary account and failed twice in a row, an
+            hour apart. The deploys and updates before it ran as root and did not see it.
+            `journalctl -u user-path-check` on {{ $labels.host }} says why each step failed;
+            after the repair `sudo systemctl start user-path-check.service` proves it.
+          # evidence: fact('Runs in a row that failed: {value:count}');
+          #   rows('Steps', 'deepops_user_path_failed{host=%q}', '{step}', by='host')
+          evidence: "Runs in a row that failed: {{ printf \"%.0f\" $value }}. Steps: {{ with printf `deepops_user_path_failed{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"step\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.step }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # Nothing proves the commands of people there any more: the timer stopped, or the
+      # program cannot run.
+      - alert: UserPathCheckStale
+        expr: time() - deepops_user_path_check_last_success_timestamp_seconds > 3 * 3600
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The commands people run on {{ $labels.host }} have not been checked for 3 hours"
+          description: >-
+            user-path-check runs every hour (roles/user_path_check): `journalctl -u
+            user-path-check` and `systemctl list-timers user-path-check.timer` on the host.
+          # evidence: stale('user-path-check')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(user-path-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The unit installed, never a look: the alert above has no timestamp to compare.
+      - alert: UserPathCheckNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="user-path-check.service"})
+          unless on (instance) deepops_user_path_check_last_success_timestamp_seconds
+        for: 3h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The commands people run on {{ $labels.host }} have never been checked"
+          description: "`journalctl -u user-path-check` on the host names why it failed."
+          # evidence: never('user-path-check')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(user-path-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

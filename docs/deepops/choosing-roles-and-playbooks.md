@@ -172,6 +172,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `dcgm` | `nvidia_dcgm` | `install_dcgm`, `server_enable_dcgm` | `slurm-node`, `server-cluster` | - | with its switch |
 | `dns_resolver` | `dns_resolver` | `server_enable_dns_resolver`, `slurm_enable_dns_resolver` | `slurm-cluster`, `server-cluster` | - | with its switch |
 | `host_drift` | `host_drift` | `server_enable_host_drift`, `slurm_enable_host_drift` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `user_path_check` | `user_path_check` | `server_enable_monitoring`, `server_enable_user_path_check`, `slurm_enable_monitoring`, `slurm_enable_user_path_check` | `slurm-login`, `server-cluster` | `node_exporter` | with its switch |
 | `home_links` | `home_links` | `server_enable_home_links`, `slurm_enable_home_links` | `slurm-cluster`, `server-cluster` | - | with its switch |
 | `raid_metrics` | `raid_metrics` | `server_enable_raid_metrics`, `slurm_enable_raid_metrics` | `slurm-cluster`, `server-cluster` | - | with its switch |
 | `raid_policy` | `raid_policy` | `server_enable_raid_policy`, `slurm_enable_raid_policy` | `slurm-cluster`, `server-cluster` | - | with its switch |

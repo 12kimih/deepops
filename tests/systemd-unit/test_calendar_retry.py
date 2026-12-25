@@ -41,6 +41,7 @@ NO_RETRY = {
     "roles/scratch_space/templates/scratch-space-purge.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",
     "roles/shared_space/templates/shared-data-metrics.service.j2": "hourly: its next run is the retry",
     "roles/slurm_backup/templates/slurm-backup@.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",
+    "roles/user_path_check/templates/user-path-check.service.j2": "hourly: its next run is the retry",
 }
 UNITS = {"s": 1, "sec": 1, "min": 60, "m": 60, "h": 3600}
 

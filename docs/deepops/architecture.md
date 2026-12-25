@@ -312,6 +312,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── tls_expiry
 │   ├── user_dir_parents
 │   ├── user_environment_defaults
+│   ├── user_path_check
 │   ├── warewulf
 │   ├── way_back
 │   ├── web_gateway

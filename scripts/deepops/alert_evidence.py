@@ -92,6 +92,7 @@ DASHBOARDS = {
     "submit-holds.yml": "scheduler()",
     "targets.yml": "hosts()",
     "tls.yml": None,
+    "user-path-check.yml": "hosts()",
     "pin-watch.yml": None,
 }
 

@@ -629,6 +629,9 @@ def env_sh_from_bash(ctx):
     return "module in sh started from a bash login"
 
 
+NO_LOGIN = "a service account has no login (--service-account)"
+
+
 @step("env_ssh_command", "local")
 def env_ssh_command(ctx):
     """A command over ssh to this host, as sshd runs it (the caller's own login shell,
@@ -636,6 +639,8 @@ def env_ssh_command(ctx):
     command's alone."""
     if not PROFILE.exists():
         raise Skip(f"{PROFILE} is absent (roles/cluster_tools not deployed here)")
+    if ctx.args.service_account:
+        raise Skip(NO_LOGIN)
     is_operator, why = operator(ctx.args)
     if is_operator:
         raise Skip(f"an operator's login may differ from a user's; run this as an ordinary user ({why})")
@@ -680,6 +685,8 @@ def env_ssh_command(ctx):
 def login_private_tmp(ctx):
     """This login's /tmp is its own where pam_namespace gives each login one
     (validate_slurm.login_private_tmp, the one reading of it)."""
+    if ctx.args.service_account:
+        raise Skip(NO_LOGIN)
     import validate_slurm
 
     expected, own = validate_slurm.login_private_tmp(user())
@@ -3152,6 +3159,11 @@ def parse_args(argv):
         default=None,
         help="the caller is let onto nodes without a job, so the SSH steps cannot judge (default: a member"
         " of %s)" % ", ".join(OPERATOR_GROUPS),
+    )
+    p.add_argument(
+        "--service-account",
+        action="store_true",
+        help="the caller is a service account (roles/user_path_check): the steps that judge a login are skipped",
     )
     p.add_argument(
         "--start-within",

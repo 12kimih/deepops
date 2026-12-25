@@ -181,6 +181,18 @@ read, `containers-auth.json(5)`), never the caller's stored ones; enroot and Pyx
 stored credentials only for an image named with a user (`docker://USER@registry#image`),
 which no step does.
 
+### After each change, by itself
+
+`roles/user_path_check` (`playbooks/generic/user-path-check.yml`, on the login nodes and the
+standalone servers; `slurm_enable_user_path_check`, `server_enable_user_path_check`) runs
+the local tier as the service account `user-path-check`, which has no rights of its own.
+Every hour `cluster_tools.user_path_check` compares the host with the one of the last run:
+its boot, its installed packages and deepops' record. It runs the suite once a change has
+settled, again an hour after a run that failed, and after `user_path_check_period_days`
+(7) without a change. `UserPathFailed` speaks on the second failure in a row and names the
+steps; `journalctl -u user-path-check` says why each failed. The steps that judge a login
+are skipped there (`--service-account`): run the suite as a person for those.
+
 ### Proving what changed, and the coverage gate
 
 `--record FILE` writes the run's result with the components it proved (every step of

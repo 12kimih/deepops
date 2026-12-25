@@ -1,0 +1,108 @@
+"""cluster_tools.user_path_check: when the suite runs by itself, and what it reports."""
+
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from cluster_tools import user_path_check as upc  # noqa: E402
+
+from repo_scan import tracked  # noqa: E402
+
+HOUR = 3600
+
+
+class Looks(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.record = Path(self.dir.name) / "record"
+        self.record.write_text("one")
+        self.boot = Path(self.dir.name) / "boot"
+        self.boot.write_text("boot-1")
+        self.cfg = {
+            "suite": [], "state_dir": self.dir.name, "textfile": "", "watched": [str(self.record), "/nonexistent"],
+            "period_days": 7, "timeout": 1,
+        }  # fmt: skip
+        self.runs = 0
+        self.failed = {}
+
+    def look(self, hour):
+        def run(cfg):
+            self.runs += 1
+            return self.failed
+
+        return upc.look(self.cfg, hour * HOUR, run, str(self.boot))
+
+    def test_a_change_is_judged_once_it_has_settled_and_then_left_alone(self):
+        self.look(1)
+        self.assertEqual(self.runs, 0)  # never seen before: it may still be under way
+        self.look(2)
+        self.assertEqual(self.runs, 1)
+        self.look(3)
+        self.assertEqual(self.runs, 1)
+        self.record.write_text("two")
+        self.look(4)
+        self.record.write_text("three")
+        self.look(5)
+        self.assertEqual(self.runs, 1)
+        self.look(6)
+        self.assertEqual(self.runs, 2)
+        self.boot.write_text("boot-2")
+        self.look(7)
+        self.look(8)
+        self.assertEqual(self.runs, 3)
+
+    def test_a_host_nothing_changed_on_is_proven_weekly(self):
+        self.look(1)
+        self.look(2)
+        self.look(2 + 7 * 24 - 1)
+        self.assertEqual(self.runs, 1)
+        self.look(2 + 7 * 24)
+        self.assertEqual(self.runs, 2)
+
+    def test_a_failure_is_tried_again_each_hour_until_it_passes(self):
+        self.look(1)
+        self.failed = {"enroot_import": "no capability"}
+        self.assertEqual(self.look(2)["failures"], 1)
+        state = self.look(3)
+        self.assertEqual(state["failures"], 2)
+        text = upc.metrics(state, 5, "suite 1\n")
+        self.assertIn('deepops_user_path_failed{step="enroot_import"} 1', text)
+        self.assertIn("deepops_user_path_failures{} 2", text)
+        self.assertIn("suite 1\n", text)
+        self.failed = {}
+        self.assertEqual(self.look(4)["failures"], 0)
+        self.assertNotIn("deepops_user_path_failed{", upc.metrics(self.look(5), 5, ""))
+
+    def test_a_suite_that_gives_no_result_failed(self):
+        cfg = {**self.cfg, "suite": ["/bin/sh", "-c", "echo broken >&2; exit 2", "x"], "timeout": 10}
+        self.assertEqual(upc.run_suite(cfg), {"suite": "exit 2, no result: broken"})
+
+    def test_a_result_names_the_steps_that_failed(self):
+        checks = '{"checks": [{"name": "a", "status": "pass", "reason": ""}, {"name": "b", "status": "fail", "reason": "why"}]}'
+        cfg = {**self.cfg, "suite": ["/bin/sh", "-c", f"echo '{checks}'; exit 1", "x"], "timeout": 10}
+        self.assertEqual(upc.run_suite(cfg), {"b": "why"})
+
+
+class Role(unittest.TestCase):
+    def test_the_suite_is_shipped_with_every_module_and_setting_it_reads(self):
+        files = yaml.safe_load((ROOT / "roles/user_path_check/vars/main.yml").read_text())
+        files = set(files["_user_path_check_files"])
+        self.assertEqual([f for f in files if not (ROOT / f).is_file()], [])
+        texts = [(ROOT / f).read_text() for f in files if f.endswith(".py")]
+        beside = {p.stem for p in tracked("scripts/validation/*.py")}
+        used = {m for t in texts for m in re.findall(r"^\s*(?:import|from) (\w+)", t, re.M)} & beside
+        self.assertEqual(used - {Path(f).stem for f in files}, set())
+        roles = {m for t in texts for m in re.findall(r'role_\w+\(\s*"(\w+)"', t)}
+        self.assertEqual({r for r in roles if f"roles/{r}/defaults/main.yml" not in files}, set())
+
+
+if __name__ == "__main__":
+    unittest.main()

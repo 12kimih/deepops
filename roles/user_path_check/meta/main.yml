@@ -1,0 +1,14 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: user_path_check}
+  - role: cluster_tools_lib
+  - role: system_accounts  # system_accounts, system_groups
+  - role: prometheus_paths  # node_exporter_unprivileged_dir
+  - role: enroot_defaults  # enroot_user_dirs
+  - role: user_environment_defaults  # user_environment_cpus_command
+  - role: deepops_paths  # deepops_component_record, deepops_services_slice
+
+galaxy_info:
+  namespace: deepops
+  role_name: user_path_check

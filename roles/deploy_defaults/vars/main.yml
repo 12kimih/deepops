@@ -543,6 +543,13 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_host_drift }}", group: slurm-cluster}
       - {switch: "{{ server_enable_host_drift }}", group: server-cluster}
+  # The commands people run, proven as an ordinary account where they log in.
+  user_path_check:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_user_path_check and slurm_enable_monitoring }}", group: slurm-login}
+      - {switch: "{{ server_enable_user_path_check and server_enable_monitoring }}", group: server-cluster}
+    needs: [node_exporter]
   # People's home entries on the host's data disk, as links (local homes only).
   home_links:
     user: [home_links]

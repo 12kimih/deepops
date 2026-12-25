@@ -405,6 +405,9 @@ groups:
         labels: {component: tigervnc, playbook: playbooks/generic/tigervnc.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: user_path_check, playbook: playbooks/generic/user-path-check.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: warewulf, playbook: playbooks/provisioning/warewulf.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

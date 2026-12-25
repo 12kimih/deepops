@@ -1,0 +1,18 @@
+---
+# The commands people run, proven as an ordinary account after each deploy, package update
+# and reboot, and once a week (roles/user_path_check), where people log in. Run it now with
+#   sudo systemctl start user-path-check.service
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: user_path_check
+      user_path_check_state: "{{ deepops_components.user_path_check | component_phase(deepops_phase) }}"
+  tags: ['user-path-check']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

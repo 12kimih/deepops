@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: user_path_check_state in ['present', 'absent', 'kept']
+    fail_msg: "user_path_check_state must be present, absent or kept, not {{ user_path_check_state }}."
+    quiet: true
+
+- name: "Make user_path_check {{ user_path_check_state }}"
+  ansible.builtin.include_tasks: "{{ user_path_check_state }}.yml"
+  when: user_path_check_state != 'kept'

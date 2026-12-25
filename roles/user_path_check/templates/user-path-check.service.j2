@@ -1,0 +1,27 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The commands people run here, proven as an ordinary account
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+User={{ _user_path_check_user }}
+Group={{ _user_path_check_user }}
+WorkingDirectory={{ user_path_check_state_dir }}
+# A person's shell, and only what a login has: the steps start bash and zsh themselves.
+Environment=SHELL=/bin/bash
+# Its own /tmp, so the container directories below it are its own too.
+PrivateTmp=yes
+{% for dir in _user_path_check_container_dirs %}
+ExecStartPre=!/usr/bin/install -d -m 0700 -o {{ _user_path_check_user }} -g {{ _user_path_check_user }} {{ dir }}
+{% endfor %}
+ExecStart={{ user_path_check_command }} {{ user_path_check_config }}
+{% for dir in _user_path_check_container_dirs %}
+ExecStopPost=!/usr/bin/rm -rf --one-file-system {{ dir }}
+{% endfor %}
+# No NoNewPrivileges and no other sandbox: a person's session has none, and enroot's
+# helpers need their file capabilities, the very thing the suite proves.
+TimeoutStartSec={{ user_path_check_timeout | int + 120 }}
+SuccessExitStatus=SIGTERM

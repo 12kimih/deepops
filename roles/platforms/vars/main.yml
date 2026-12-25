@@ -167,6 +167,7 @@ deepops_platforms:
       - submit_holds
       - thanos
       - tigervnc
+      - user_path_check
       - warewulf
       - web_gateway
   rocky-9:

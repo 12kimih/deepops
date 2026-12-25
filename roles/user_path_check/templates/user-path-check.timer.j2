@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The commands people run here, proven after each change ({{ user_path_check_schedule }})
+
+[Timer]
+OnCalendar={{ user_path_check_schedule }}
+RandomizedDelaySec={{ user_path_check_delay_seconds }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,45 @@
+---
+_user_path_check_user: user-path-check
+# The suite's files: its modules, and the role settings it reads instead of a copy
+# (scripts/validation/role_defaults.py, user_paths_coverage.py).
+_user_path_check_files:
+  - scripts/validation/validate_user_paths.py
+  - scripts/validation/validate_slurm.py
+  - scripts/validation/validate_model_cache.py
+  - scripts/validation/slurm_job.py
+  - scripts/validation/role_defaults.py
+  - scripts/validation/user_paths_record.py
+  - scripts/validation/user_paths_coverage.py
+  - roles/deepops_paths/defaults/main.yml
+  - roles/deploy_defaults/defaults/main.yml
+  - roles/deploy_defaults/vars/main.yml
+  - roles/enroot/defaults/main.yml
+  - roles/nvidia_versions/defaults/main.yml
+  - roles/user_environment_defaults/defaults/main.yml
+  - roles/user_environment_defaults/vars/main.yml
+_user_path_check_uid: "{{ system_accounts[_user_path_check_user].uid }}"
+# A person's container directories (roles/enroot makes one for each person of the
+# roster), the account's own while it runs.
+_user_path_check_container_dirs: "{{ enroot_user_dirs | map('replace', '$(id -u)', _user_path_check_uid | string) | list }}"
+user_path_check_settings:
+  suite: >-
+    {{ ['/usr/bin/python3', '-B', user_path_check_suite_dir ~ '/scripts/validation/validate_user_paths.py',
+        '--service-account', '--image', validation_small_container, '--cpus-command', user_environment_cpus_command]
+       + user_path_check_arguments }}
+  state_dir: "{{ user_path_check_state_dir }}"
+  textfile: "{{ user_path_check_textfile }}"
+  # What deepops recorded here, and each family's package database.
+  watched: ["{{ deepops_component_record }}", /var/lib/dpkg/status, /var/lib/rpm/rpmdb.sqlite]
+  period_days: "{{ user_path_check_period_days | float }}"
+  timeout: "{{ user_path_check_timeout | int }}"
+# What this component installs, for its record (roles/component_record). The account and
+# its home stay: a number once given is never another's.
+user_path_check_items:
+  - unit:user-path-check.timer
+  - file:/etc/systemd/system/user-path-check.timer
+  - file:/etc/systemd/system/user-path-check.service
+  - "file:{{ user_path_check_command }}"
+  - "file:{{ user_path_check_config }}"
+  - "file:{{ user_path_check_textfile }}"
+  - "dir:{{ user_path_check_suite_dir }}"
+  - "file:{{ cluster_tools_lib_config_records }}/user_path_check.json"

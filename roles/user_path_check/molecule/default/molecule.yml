@@ -1,0 +1,5 @@
+---
+# The check installed on a host without Slurm: the timer waits, the configuration passes
+# the program's own check, and the suite starts as the account and lists its steps.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]
