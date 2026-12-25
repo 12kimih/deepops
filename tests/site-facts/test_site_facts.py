@@ -454,6 +454,15 @@ class Cluster(unittest.TestCase):
 
 
 class Quota(unittest.TestCase):
+    def test_the_temporary_increases_rule_is_public_without_its_host(self):
+        text = ("cluster_disk_increase: {host: h1, filesystem: /data, amount: 5T, places: 5, guaranteed_days: 30,"
+                " max_days: 90, notice_days: 3, fill: 0.8}\n")  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, text, {"h1": 'disk_quota_filesystems: {"/data": {block_hard: 2T}}\n'})
+            rule = sf.public(sf.facts(config))["policy"]["quota_increase"]
+        self.assertEqual((rule["filesystem"], rule["amount"]), ("/data", 5 * 2**40))
+        self.assertNotIn("host", rule)
+
     def test_limited_filesystems_with_derived_files_and_warnings(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp, "disk_quota_inodes_per_tib: 1000\n",

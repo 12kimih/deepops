@@ -570,6 +570,27 @@ class Blocks(unittest.TestCase):
         self.assertEqual(blocks.body(dict(on, quota={**small, **q}), "quota:ratio"), "300만 개\n")
         self.assertEqual(blocks.body(dict(on, quota=small), "quota:/:block_warn"), "45 GiB\n")
 
+    def test_the_temporary_increase_is_said_where_people_can_ask_for_it(self):
+        q = {"/home": {"block_hard_bytes": 10 * 2**40, "block_warn_bytes": 9 * 2**40,
+                       "inode_hard": 30000000, "inode_warn": 27000000}}  # fmt: skip
+        rule = {"filesystem": "/home", "amount": 5 * 2**40, "places": 5, "guaranteed_days": 30,
+                "max_days": 90, "notice_days": 3, "fill": 0.8}  # fmt: skip
+        on = dict(DATA, quota=q, policy=dict(DATA["policy"], quota_increase=rule),
+                  bot={"command": "/cluster", "subcommands": []}, services=dict(DATA["services"], bot=True))  # fmt: skip
+        text = blocks.quota_section(on)
+        for part in (
+            "`/cluster increase`",
+            "5 TiB 늘어납니다",
+            "5명까지",
+            "30일은 보장되고 최장 90일",
+            "80% 이상",
+            "3일 전에",
+        ):
+            self.assertIn(part, text)
+        off = dict(on, services=dict(DATA["services"], bot=False))
+        self.assertNotIn("임시 증량", blocks.quota_section(off), "no bot to ask")
+        self.assertNotIn("임시 증량", blocks.quota_section(dict(on, policy=DATA["policy"])))
+
     def test_limits_of_size_alone_name_no_file_count(self):
         """A GPFS fileset's user quota limits blocks alone: its inode limit is 0, none, and
         no page may state "0개" as a limit, or a ratio no limit follows."""

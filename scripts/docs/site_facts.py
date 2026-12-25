@@ -69,7 +69,9 @@ Facts:
             (cluster_user_warn_fraction), as roles/disk_quota sets them (its own, or
             block_hard's TiB times disk_quota_inodes_per_tib to two figures, policy's
             inodes_per_tib), and the most an approved exception gives there
-            (exception_bytes: policy's quota_exception, disk_quota_exception_bounds)
+            (exception_bytes: policy's quota_exception, disk_quota_exception_bounds);
+            policy's quota_increase is the rule of the ones people ask for themselves
+            (cluster_disk_increase, its amount in bytes), {} where the site gives none
   dates     the site's announced dates (config schedule.yml), so a page states each
             once: every name's day, YYYY-MM-DD; only date values pass
   times     the names of the schedule that carry an hour, YYYY-MM-DDTHH:MM (a day and
@@ -163,6 +165,7 @@ from deepops_bool import to_bool  # noqa: E402
 from deepops_machines import machines  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
+import sizes  # noqa: E402  (plugins/module_utils)
 from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
@@ -209,6 +212,7 @@ PUBLIC = {
         "warn_fraction",
         "inodes_per_tib",
         "quota_exception",
+        "quota_increase",
         "idle_hours",
         "actions_days",
         "leave_grace_days",
@@ -1368,17 +1372,27 @@ SHARED_SPACE_REQUESTS = ("project", "data")
 def bot(settings_, shared_space=True):
     """{command, subcommands: [{name, help}]}: the one slash command and the subcommands
     it offers, in their order, each with its Korean help line (cluster_bot.commands);
-    without the shared space (SHARED_SPACE), none of SHARED_SPACE_REQUESTS."""
+    without the shared space (SHARED_SPACE), none of SHARED_SPACE_REQUESTS, and the
+    temporary disk limits only where the site gives them (cluster_disk_increase)."""
     spec = importlib.util.spec_from_file_location(
         "cluster_bot_commands", ROOT / "roles/cluster_bot/files/cluster_bot/commands.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     kinds = {s.feature for s in module.SUBCOMMANDS} - (set() if shared_space else set(SHARED_SPACE_REQUESTS))
+    if not settings_.get("cluster_disk_increase"):
+        kinds -= {"increase"}
     return {
         "command": settings_.get("cluster_bot_command"),
         "subcommands": [{"name": s.name, "help": s.ko} for s in module.offered(kinds)],
     }
+
+
+def quota_increase(s):
+    """The rule of the temporary larger limits people ask for themselves
+    (cluster_disk_increase) with its amount in bytes, or {}; its host is the site's own."""
+    rule = {k: v for k, v in (s.get("cluster_disk_increase") or {}).items() if k != "host"}
+    return {**rule, "amount": sizes.parse(rule["amount"], "quota")} if rule else {}
 
 
 def submit_policy(p):
@@ -1553,6 +1567,7 @@ def facts(config):
         "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
             **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},
+            "quota_increase": quota_increase(s),
             "ports_closed": "ingress_policy" in on,
             **submit_policy(s.get("slurm_job_submit_policy") or {}),
             "max_submit_jobs": max_submit_jobs(config),

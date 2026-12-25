@@ -1328,6 +1328,26 @@ def since(data, name):
     return day(data["dates"][name]) if name in data.get("dates", {}) else ""
 
 
+def quota_increase(data):
+    """The temporary larger limit people ask for themselves (site.json policy
+    quota_increase), as items below the limits; nothing where the cluster gives none or
+    runs no bot to ask."""
+    rule, bot_ = data["policy"].get("quota_increase"), data.get("bot") or {}
+    if not rule or not data["services"].get("bot"):
+        return ""
+    place = _place(rule["filesystem"])
+    return (
+        f"- **{place} 임시 증량**: 잠시 더 필요하면 Slack에서 `{bot_['command']} increase`로 신청하세요. "
+        f"사유를 적으면 승인 없이 한도가 {size(rule['amount'])} 늘어납니다.\n"
+        f"    - 동시에 {rule['places']}명까지 쓸 수 있습니다. 자리나 {place}의 여유가 부족하면 대기했다가 자동으로 시작합니다. "
+        "최근 1년 동안 적게 쓴 사람이 먼저입니다.\n"
+        f"    - {rule['guaranteed_days']}일은 보장되고 최장 {rule['max_days']}일입니다. 그 사이에 대기자가 있거나 "
+        f"{place} 사용률이 {rule['fill']:.0%} 이상이면 먼저 끝날 수 있습니다. 끝나기 {rule['notice_days']}일 전에 DM으로 알려 드립니다.\n"
+        "    - 끝나면 원래 한도로 돌아갑니다. 파일은 지우지 않지만, 한도 아래로 줄일 때까지 더 쓸 수 없습니다. "
+        "같은 명령으로 먼저 반납할 수 있습니다.\n"
+    )
+
+
 def quota_section(data):
     """The per-person disk limits as the cluster sets them (site.json quota): what happens
     at a limit and what lifts it, from when the schedule gives (limits_from: people are
@@ -1349,6 +1369,7 @@ def quota_section(data):
         return (
             f"스토리지에는 사용자마다 아래와 같은 용량 한도가 있습니다. {lead}| 공간 | 용량 한도 |\n|---|---|\n"
             + "".join(f"| {_place(m)} | {size(v['block_hard_bytes'])} |\n" for m, v in q.items())
+            + (f"\n{more}" if (more := quota_increase(data)) else "")
         )
     rows = [(_place(m), f"{size(v['block_hard_bytes'])} | {count(v['inode_hard']) if v['inode_hard'] else '-'}")
             for m, v in q.items()]  # fmt: skip
@@ -1360,7 +1381,7 @@ def quota_section(data):
         + "".join(f"| {a} | {b} |\n" for a, b in rows)
         + f"\n- {per_tib}"
         "작은 파일이 수천만 개 쌓이면 파일 서버가 느려져 모든 사용자가 불편을 겪습니다. "
-        "작은 파일은 묶음 포맷(tar, WebDataset, HDF5, Arrow 등)으로 합쳐 두세요.\n"
+        "작은 파일은 묶음 포맷(tar, WebDataset, HDF5, Arrow 등)으로 합쳐 두세요.\n" + quota_increase(data)
     )
 
 
