@@ -11,6 +11,26 @@
     update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
     cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
 
+# Where the distribution's sudo is sudo-rs and the original stands beside it (Ubuntu
+# 26.04), which one answers to `sudo` and `visudo` is one of Debian's alternatives.
+- name: Read which sudo this host runs
+  ansible.builtin.command:
+    argv: [update-alternatives, --query, sudo]
+  register: cluster_sudoers_provider
+  changed_when: false
+  failed_when: cluster_sudoers_provider.rc != 0 and not ansible_check_mode  # a preview has yet to install it
+  check_mode: false  # read-only; --check needs the result
+  when: _cluster_sudoers_original | length > 0
+
+# Before any rule is written: the rules only it reads are checked by its own visudo.
+- name: Run the original sudo
+  change_command:
+    argv: [update-alternatives, --set, sudo, "{{ _cluster_sudoers_original }}"]
+  when:
+    - _cluster_sudoers_original | length > 0
+    - cluster_sudoers_original_sudo | bool
+    - "'Value: ' ~ _cluster_sudoers_original not in cluster_sudoers_provider.stdout_lines"
+
 # sudo's mail first, whether or not the administrators' rule is on: it is the host's.
 # `validate` has visudo read the file before it is installed.
 - name: Tell sudo to send no mail
@@ -154,6 +174,15 @@
     path: "/etc/sudoers.d/{{ cluster_sudoers_file }}"
     state: absent
   when: cluster_sudoers_netgroup | length == 0
+
+# After the netgroup's rule went, which the distribution's sudo cannot read.
+- name: Run the distribution's own sudo
+  change_command:
+    argv: [update-alternatives, --auto, sudo]
+  when:
+    - _cluster_sudoers_original | length > 0
+    - not cluster_sudoers_original_sudo | bool
+    - "'Status: manual' in cluster_sudoers_provider.stdout_lines"
 
 - name: Keep the administrators' netgroup rule
   ansible.builtin.include_tasks: netgroup.yml

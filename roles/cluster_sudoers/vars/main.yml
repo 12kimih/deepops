@@ -3,6 +3,8 @@
 cluster_sudoers_items: "{{ _cluster_sudoers_rule_items + _cluster_sudoers_unattended_items + _cluster_sudoers_mail_items }}"
 _cluster_sudoers_rule_items: "{{ ['file:/etc/sudoers.d/' ~ cluster_sudoers_file] if cluster_sudoers_netgroup | length > 0 else [] }}"
 _cluster_sudoers_unattended_items: "{{ ['file:' ~ _cluster_sudoers_unattended_file] if cluster_sudoers_nopasswd_logins | length > 0 else [] }}"
+# The original sudo by its path, where the platform's own is another (cluster_sudoers_original_sudo).
+_cluster_sudoers_original: "{{ {'ubuntu-26.04': '/usr/bin/sudo.ws'}[ansible_facts | platform(deepops_platforms)] | default('') }}"
 # The rule of cluster_sudoers_nopasswd_logins: a name sudo reads, after cluster-admins.
 _cluster_sudoers_unattended_file: /etc/sudoers.d/cluster-unattended
 _cluster_sudoers_mail_items: "{{ [] if cluster_sudoers_mail | bool else ['file:' ~ _cluster_sudoers_mail_file] }}"

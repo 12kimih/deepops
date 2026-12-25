@@ -1,15 +1,16 @@
 ---
-# Administrator sudo through a directory netgroup (roles/cluster_sudoers): Ubuntu's sudo
-# 1.9.15p5, unpinned. From the upstream conformance audit (identity group, section 10).
-# Man pages are the installed ones of the audited package. Rocky Linux 9.9 and 10.3's sudo
-# 1.9.17p2, read on 2026-12-11, is the second record.
+# Administrator sudo through a directory netgroup (roles/cluster_sudoers): Ubuntu 24.04's
+# sudo 1.9.15p5, unpinned. From the upstream conformance audit (identity group, section
+# 10). Man pages are the installed ones of the audited package. Rocky Linux 9.9 and 10.3's
+# sudo 1.9.17p2, read on 2026-12-11, is the second record; Ubuntu 26.04's sudo-rs 0.2.13,
+# with the original sudo 1.9.17p2 beside it, read on 2026-12-26, the third.
 upstreams:
   - name: sudo
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
-    unaudited: [rocky-10, rocky-9]
-    unaudited_reason: The Rocky Linux package is the record below.
+    unaudited: [rocky-10, rocky-9, ubuntu-26.04]
+    unaudited_reason: The Rocky Linux package and Ubuntu 26.04's sudo-rs are the records below.
     roles: [cluster_sudoers]
     packages: {ubuntu-24.04: sudo}
     upstream: 'git https://github.com/sudo-project/sudo v(\d+)\.(\d+)\.(\d+)(?:p(\d+))?'
@@ -61,8 +62,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: The Ubuntu package is the record above.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: The Ubuntu packages are the other records.
     roles: [cluster_sudoers]
     packages: {rocky-9: sudo, rocky-10: sudo}
     upstream: 'git https://github.com/sudo-project/sudo v(\d+)\.(\d+)\.(\d+)(?:p(\d+))?'
@@ -132,3 +133,63 @@ upstreams:
       cluster_sudoers_prune: deepops' own switch to delete sudoers drop-ins it did not write, instead of only reporting them
       cluster_sudoers_local_members_allow_empty: deepops' own guard that refuses an empty administrator list taking every roster person out of the local groups
       cluster_sudoers_mail: deepops' switch whether to write its Defaults !mailerpath file (no-mail names the sudo setting it writes)
+  - name: sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-26.04]
+    unaudited: [ubuntu-24.04, rocky-9, rocky-10]
+    unaudited_reason: Their sudo is the original, the records above.
+    roles: [cluster_sudoers]
+    packages: {ubuntu-26.04: sudo-rs}
+    upstream: 'git https://github.com/trifectatechfoundation/sudo-rs v(\d+)\.(\d+)\.(\d+)'
+    release_notes: https://github.com/trifectatechfoundation/sudo-rs/releases
+    documents:
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/", title: "Ubuntu 26.04 LTS summary for LTS users (sudo-rs)", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/server/how-to/security/user-management/", title: "Ubuntu Server documentation, User management (sudo-rs: switching the provider)", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/server/reference/other-tools/sudo-rs/", title: "Ubuntu Server documentation, sudo-rs (differences)", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/main/README.md", title: "sudo-rs README, Differences from original sudo", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/sudoers.5.md", title: "sudoers(5), sudo-rs 0.2.13", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/visudo.8.md", title: "visudo(8), sudo-rs 0.2.13", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/sudoers/ast.rs", title: "sudo-rs 0.2.13, src/sudoers/ast.rs (what a user may be)", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/visudo/mod.rs", title: "sudo-rs 0.2.13, src/visudo/mod.rs (check)", read: 2026-12-26}
+      - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/defaults/mod.rs", title: "sudo-rs 0.2.13, src/defaults/mod.rs (the settings it knows)", read: 2026-12-26}
+    requirements:
+      - id: rs-netgroup
+        text: 'A User is a name, an ID, a group or an alias (sudoers(5)): "netgroups are not supported yet" (ast.rs), a syntax error to visudo, and sudo passes over the rule, so nobody in the netgroup would have sudo. The original sudo "remains supported in ... 26.04 LTS" with the suffix .ws, and "update-alternatives --set sudo /usr/bin/sudo.ws" makes it the default: the role does so where the administrators come from a netgroup, before it writes the rule, and goes back with --auto once none does.'
+        source: https://documentation.ubuntu.com/server/how-to/security/user-management/
+        code: [roles/cluster_sudoers/tasks/main.yml#Run the original sudo, "roles/cluster_sudoers/tasks/main.yml#Run the distribution's own sudo", roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_original]
+        verdict: conforms
+      - id: rs-default-provider
+        text: '"Switching the default back to sudo.ws is not recommended": without a netgroup the distribution''s sudo-rs stays, and what the role writes then (a login''s NOPASSWD rule, !mailerpath) it reads.'
+        source: https://documentation.ubuntu.com/server/how-to/security/user-management/
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_original_sudo]
+        verdict: conforms
+      - id: rs-drop-in-names
+        text: '"skipping file names that end in ''~'' or contain a ''.'' character", and "Files are parsed in sorted lexical order"; "Where there are multiple matches, the last match is used", as the original.'
+        source: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/sudoers.5.md"
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_unattended_file]
+        verdict: conforms
+      - id: rs-no-mail
+        text: '"sudo-rs will not include the sendmail support of original sudo"; mailerpath is a setting it knows and ignores, so the no-mail drop-in is valid to both.'
+        source: https://github.com/trifectatechfoundation/sudo-rs/blob/main/README.md
+        code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
+        verdict: conforms
+      - id: rs-visudo-check
+        text: 'visudo -c "Only check if there are errors in the existing sudoers file": it reads the included files, prints "syntax error: ..." and exits 1 for a broken one, which the role''s check matches. It looks at the mode and owner of /etc/sudoers alone, where the original names a drop-in that is not 0440.'
+        source: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/visudo/mod.rs"
+        code: [roles/cluster_sudoers/tasks/main.yml#Verify the whole sudoers configuration still parses]
+        verdict: conforms
+    assumptions:
+      - id: rs-listing
+        kind: other
+        text: '`sudo -l -U LOGIN` prints the grants as the original does ("User X may run the following commands on HOST:", one indented line each) without the Defaults part, which plugins/filter/sudoers.py reads.'
+        source: "observed: sudo-rs 0.2.13-0ubuntu1.3 in an Ubuntu 26.04.1 container (2026-12-26)"
+        code: [roles/cluster_sudoers/tasks/main.yml#Read what sudo grants the login, plugins/filter/sudoers.py#sudoers_other_grant]
+    commands:
+      - {command: "sudo -l -n (an administrator: (ALL : ALL) ALL from the netgroup rule, or sudo's)", needs: [rs-netgroup, rs-drop-in-names]}
+    own_settings:
+      cluster_sudoers_nopasswd: deepops' policy choice whether the administrators' rule asks for a password, no sudo capability
+      cluster_sudoers_require_netgroup: deepops' own guard that refuses a rule whose netgroup does not resolve on the node
+      cluster_sudoers_prune: deepops' own switch to delete sudoers drop-ins it did not write, instead of only reporting them
+      cluster_sudoers_local_members_allow_empty: deepops' own guard that refuses an empty administrator list taking every roster person out of the local groups
+      cluster_sudoers_mail: deepops' switch whether to write its Defaults !mailerpath file (rs-no-mail names the sudo setting it writes)
