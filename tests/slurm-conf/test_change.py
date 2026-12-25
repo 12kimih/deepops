@@ -363,7 +363,7 @@ class Cluster(unittest.TestCase):
             {"PartitionName": "cpu", "Nodes": "a1"},
         ]
         got = sc.slurm_partition_gpu_defaults(records, partitions, shared, {})
-        a, b = (512000 - 32768) // (96 - 4), (512000 - 32768) // (144 - 4)
+        a, b = ((512000 - 32768) // cpus // 32 * 32 for cpus in (96 - 4, 144 - 4))
         self.assertEqual(got["a"], {"cpus": 10, "memory": 10 * a})
         self.assertEqual(got["b"], {"cpus": 16, "memory": 16 * b})
         self.assertEqual(got["own"], {"cpus": 16, "memory": 60000}, "DefMemPerGPU as given")

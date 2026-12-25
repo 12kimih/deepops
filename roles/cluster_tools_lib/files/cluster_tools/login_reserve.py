@@ -3,7 +3,8 @@ and memory of a compute node from jobs (CoreSpecCount, MemSpecLimit) and the kub
 keeps its system-reserved from pods. CPUs: whole cores, the last core of each socket in
 turn, on which no person's processes run (user.slice's AllowedCPUs); the system's own
 services may still use every CPU. Memory: what the system's services keep when memory
-runs short (system.slice's MemoryMin), and the host's memory less it as the most
+runs short (system.slice's MemoryMin, which each service in it claims of its own:
+SERVICES), and the host's memory less it as the most
 everyone's processes hold together (user.slice's MemoryMax): one person's runaway
 process is killed by the kernel inside user.slice, the largest first, and the system
 goes on. With --no-swap people's processes never swap (user.slice's MemorySwapMax=0, as
@@ -39,9 +40,17 @@ from . import proc, service_budget, sizes
 from .service_budget import cpu_list, parse_list
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
+from .files import write_atomic
 
 SYSFS = "/sys/devices/system/cpu"
 MEMINFO = "/proc/meminfo"
+# Each service's own claim to the memory kept, a drop-in of every service (systemd.unit(5),
+# "service.d"), for this boot. A slice's MemoryMin protects what its children claim of it;
+# what none claims goes to them by what they use, and only where cgroup2 is mounted with
+# memory_recursiveprot (kernel cgroup-v2.rst): on a host that also runs Slurm's jobs, theirs
+# is a scope of system.slice too, so the jobs had nearly all of it, sshd and slurmd next to
+# none (2026-12-26). A service claims up to the whole of it, all of them together no more.
+SERVICES = "/run/systemd/system/service.d/50-system-reserve.conf"
 # What people keep of either at least: one part in SHARE of the host's.
 SHARE = 2
 # systemd's size suffixes, powers of 1024 (systemd.resource-control(5), MemoryMin=).
@@ -167,6 +176,7 @@ def set_slices(cpus, memory, people, no_swap, budget=None, kept=""):
     gets the CPUs KEPT and the system's memory as its bound."""
     if budget:
         service_budget.apply(budget, kept, memory)
+        proc.run(["systemctl", "set-property", "--runtime", budget, f"MemoryMin={memory}"], timeout=TIMEOUT)
     for unit, setting in (
         ("user.slice", f"AllowedCPUs={cpus}"),
         ("system.slice", f"MemoryMin={memory}"),
@@ -174,3 +184,23 @@ def set_slices(cpus, memory, people, no_swap, budget=None, kept=""):
         ("user.slice", f"MemorySwapMax={0 if no_swap else 'infinity'}"),
     ):
         proc.run(["systemctl", "set-property", "--runtime", unit, setting], timeout=TIMEOUT)
+    claim(memory)
+
+
+def claim(memory):
+    """Every service's own claim to the MEMORY kept (SERVICES; empty: none), read again by
+    systemd where it changed."""
+    path = Path(os.environ.get("SERVICES", SERVICES))
+    text = (
+        f"# login-reserve: this service's claim to the memory kept\n[Service]\nMemoryMin={memory}\n"
+        if memory
+        else ""
+    )
+    if (path.read_text() if path.is_file() else "") == text:
+        return
+    if text:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, text)
+    else:
+        path.unlink()
+    proc.run(["systemctl", "daemon-reload"], timeout=TIMEOUT)

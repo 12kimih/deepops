@@ -61,8 +61,8 @@ is refused: change the setting it comes from.
 
 Each node's `NodeName=` line is what the role measures there, as `slurmd -C` reports it
 (`CPUs`, `Boards`, `SocketsPerBoard`, `CoresPerSocket`, `ThreadsPerCore`, `RealMemory`
-in whole GiB, `Gres`, and `TmpDisk` when it has a job filesystem), then
-`slurm_node_policy`, then the host's `slurm_node_conf`, each read for that node
+in whole GiB, `Gres`, and `TmpDisk` when it has a job filesystem), then what a node that
+people also log in to keeps for its system (below), then `slurm_node_policy`, then the host's `slurm_node_conf`, each read for that node
 (`slurm_node_settings`, the one place the layers meet):
 
 ```yaml
@@ -79,7 +79,10 @@ slurm_gres:
 ```
 
 `CoreSpecCount` and `MemSpecLimit` keep cores and memory for the system, out of every
-job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). Slurm confines slurmd
+job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). A standalone server that
+schedules its own GPUs keeps from its jobs what it keeps from its logins,
+`cluster_tools_system_reserve` ([the services' budget](../deepops/service-budget.md)), with
+nothing to set here: 8 CPUs in whole cores and 32 GiB by default. Slurm confines slurmd
 alone to them; deepops' own services get the same cores and at most that memory as their
 one budget ([the services' budget](../deepops/service-budget.md)), and the other daemons
 (a filesystem's client among them) run where they need. Size the memory from what a node
@@ -147,8 +150,8 @@ mincpusnode=<n>`). A running job's cannot be changed.
 
 Every partition's `DefMemPerCPU` is `auto` (`slurm_partition_conf_defaults`), worked out at each deploy from the partition's nodes: the memory
 Slurm gives jobs on a node (`RealMemory` less `MemSpecLimit`) divided by its usable CPUs
-(`CPUs` less the threads of the cores it keeps for the system), in whole MiB, the least
-over the nodes. A job that names no memory then gets its CPUs' share, a GPU job its GPUs' (with
+(`CPUs` less the threads of the cores it keeps for the system), down to a multiple of
+32 MiB, the least over the nodes. A job that names no memory then gets its CPUs' share, a GPU job its GPUs' (with
 `DefCpuPerGPU`), and a full node never holds more than jobs may: a changed `MemSpecLimit`
 moves it, with nothing else to edit. Slurm's own default, `0`, gives such a job the whole
 node's memory, so nothing fits beside it. The cores a node keeps are its `CoreSpecCount`,

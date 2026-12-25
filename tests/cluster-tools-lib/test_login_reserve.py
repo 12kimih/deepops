@@ -81,6 +81,7 @@ class Main(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        self.services = self.root / "service.d" / "50-system-reserve.conf"
         sysfs(self.root, 2, 12, 2)
 
     def tearDown(self):
@@ -89,10 +90,12 @@ class Main(unittest.TestCase):
     def run_main(self, *args, memtotal_kb=125 * 1024 * 1024, whole=False):
         meminfo = self.root / "meminfo"
         meminfo.write_text(f"MemTotal:       {memtotal_kb} kB\nMemFree:  1 kB\n")
-        with mock.patch.dict("os.environ", {"SYSFS_CPU": str(self.root), "MEMINFO": str(meminfo)}), \
+        with mock.patch.dict("os.environ", {"SYSFS_CPU": str(self.root), "MEMINFO": str(meminfo), "SERVICES": str(self.services)}), \
              mock.patch.object(lr.proc, "run") as run:  # fmt: skip
             rc = lr.main(["login-reserve", *args])
-        return rc, [c.args[0][3:] if whole else c.args[0][-2:] for c in run.call_args_list]
+        said = [c.args[0] for c in run.call_args_list]
+        self.reloaded = said.count(["systemctl", "daemon-reload"])
+        return rc, [c[3:] if whole else c[-2:] for c in said if c != ["systemctl", "daemon-reload"]]
 
     def test_the_system_keeps_its_cpus_and_memory_for_this_boot(self):
         rc, calls = self.run_main("8", "32G", "--no-swap")
@@ -106,6 +109,17 @@ class Main(unittest.TestCase):
                 ["user.slice", "MemorySwapMax=0"],
             ],
         )
+
+    def test_each_service_claims_the_memory_kept_itself(self):
+        """What no child of system.slice claims goes to the largest there, Slurm's jobs, or
+        to none where cgroup2 is mounted without memory_recursiveprot (2026-12-26)."""
+        self.run_main("8", "32G")
+        self.assertIn(f"[Service]\nMemoryMin={32 << 30}\n", self.services.read_text())
+        self.assertEqual(self.reloaded, 1)
+        self.run_main("8", "32G")
+        self.assertEqual(self.reloaded, 0, "nothing changed")
+        self.run_main("0", "0")
+        self.assertEqual((self.services.exists(), self.reloaded), (False, 1))
 
     def test_people_swap_unless_told_not_to(self):
         _, calls = self.run_main("8", "32G")
@@ -144,7 +158,8 @@ class Main(unittest.TestCase):
         self.assertEqual(
             calls[0], ["system-deepops.slice", "AllowedCPUs=10-11,22-23,34-35,46-47", f"MemoryMax={32 << 30}"]
         )
-        self.assertEqual(calls[1], ["user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"])
+        self.assertEqual(calls[1], ["system-deepops.slice", f"MemoryMin={32 << 30}"])
+        self.assertEqual(calls[2], ["user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"])
 
     def test_a_refused_or_empty_reserve_bounds_the_services_by_nothing(self):
         for args, memtotal_kb in ((("8", "32G"), 62 * 1024 * 1024), (("0", "0"), 125 * 1024 * 1024)):

@@ -16,8 +16,15 @@ that keeps a reserve the slice gets, at every boot:
 | Host | The reserve, as the site declares it | The slice's CPUs (`AllowedCPUs`) | The slice's memory (`MemoryMax`) | Set by |
 |---|---|---|---|---|
 | Slurm compute node | `CoreSpecCount` (or `CpuSpecList`) and `MemSpecLimit` in `slurm_node_policy` or the host's `slurm_node_conf` | the reserved cores, as slurmd confines itself to them | `MemSpecLimit` | `service-budget.service`, at every start of slurmd |
-| login node, standalone server | `cluster_tools_system_reserve` (`cpus`, `memory`) | the cores kept from people | the memory kept | `login-reserve.service`, at boot |
+| login node, standalone server | `cluster_tools_system_reserve` (`cpus`, `memory`) | the cores kept from people (and, on a Slurm node, from jobs) | the memory kept | `login-reserve.service`, at boot |
 | any other (a head node) | none | every CPU | no bound | |
+
+When memory runs short the kernel takes none of the reserve from the system's services:
+`login-reserve` protects it (`system.slice` `MemoryMin`) and has each service there claim
+it (`/run/systemd/system/service.d/50-system-reserve.conf`). Protection no child claims is
+shared by what each uses, and only where cgroup2 is mounted with `memory_recursiveprot`
+([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)): on a server that also
+runs Slurm's jobs their scope, the largest in `system.slice`, would have nearly all of it.
 
 The figures are the reserve the site already declares, never a number of deepops'. On
 a compute node they are read where slurmd applied them to itself: slurmd writes the

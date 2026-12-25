@@ -82,7 +82,8 @@ class Partition(unittest.TestCase):
 
     def test_auto_memory_is_a_full_nodes_share_and_follows_the_reserve(self):
         """(RealMemory - MemSpecLimit) // (CPUs - CoreSpecCount x ThreadsPerCore), the
-        least over the partition's nodes; an explicit figure is kept as written."""
+        least over the partition's nodes, down to a multiple of 32 MiB as a site sets one
+        by hand (until 2026-12-26 it was any figure the division gave); an explicit one is kept as written."""
         policy = {"RealMemory": 515616, "CoreSpecCount": 4, "ThreadsPerCore": 1, "MemSpecLimit": 32768}
         hostvars = {
             "small": {"slurm_node_policy": policy, "slurm_node_conf": {"CPUs": 80}},
@@ -99,17 +100,42 @@ class Partition(unittest.TestCase):
                 "DefMemPerCPU"
             ]
 
-        self.assertEqual(memory("small"), str(482848 // 76))
-        self.assertEqual(memory("big"), str(482848 // 92))
-        self.assertEqual(memory("small,big"), str(482848 // 92), "the least of its nodes")
-        self.assertEqual(memory("ALL"), str(482848 // 92))
-        self.assertEqual(memory("big", MemSpecLimit=8192), str(507424 // 92), "the reserve moves it")
+        self.assertEqual(memory("small"), str(6336))
+        self.assertEqual(memory("big"), str(5248))
+        self.assertEqual(memory("small,big"), str(5248), "the least of its nodes")
+        self.assertEqual(memory("ALL"), str(5248))
+        self.assertEqual(memory("big", MemSpecLimit=8192), str(5504), "the reserve moves it")
         self.assertEqual(
-            memory("big", ThreadsPerCore=2, big={"CPUs": 192}), str(482848 // 184), "reserved cores' threads"
+            memory("big", ThreadsPerCore=2, big={"CPUs": 192}), str(2624), "reserved cores' threads"
         )
         self.assertEqual(memory("big", value=5504), "5504")
         reserved = {"CPUs": 96, "CoreSpecCount": None, "CPUSpecList": "0-5"}
-        self.assertEqual(memory("big", big=reserved), str(482848 // 90), "CPUSpecList, in whole cores")
+        self.assertEqual(memory("big", big=reserved), str(5344), "CPUSpecList, in whole cores")
+
+    def test_a_node_people_log_in_to_keeps_the_same_from_its_jobs(self):
+        """Its logins were held off the system's share and its jobs were not
+        (2026-12-26): one figure (cluster_tools_system_reserve) for both."""
+        local = {"topology": {"cpu_topology": {"logical_cpus": 128, "sockets": 2, "cores_per_socket": 32,
+                                               "threads_per_core": 2}}, "memory": {"total_mb": 489500}}  # fmt: skip
+
+        def node(server=True, **own):
+            hostvars = {"node01": {"ansible_facts": {"ansible_local": local}, **own}}
+            groups = {
+                "slurm-master": ["node01"],
+                "slurm-node": ["node01"],
+                "server-cluster": ["node01"] * server,
+            }
+            rendered = render(TEMPLATE, {**DEFAULTS, "groups": groups, "hostvars": hostvars})
+            lines = {line.split("=")[0]: line for line in rendered.splitlines() if "=" in line}
+            fields = dict(f.split("=", 1) for f in lines["NodeName"].split() + lines["PartitionName"].split())
+            return [fields.get(k) for k in ("CoreSpecCount", "CPUSpecList", "MemSpecLimit", "DefMemPerCPU")]
+
+        self.assertEqual(node(), ["4", None, "32768", str((489472 - 32768) // 120 // 32 * 32)])
+        self.assertEqual(node(server=False)[:3], [None] * 3, "a node people reach through jobs alone")
+        self.assertEqual(node(cluster_tools_system_reserve={"memory": "48G"})[:3], ["4", None, "49152"])
+        self.assertEqual(node(slurm_node_policy={"MemSpecLimit": 8192})[:3], ["4", None, "8192"])
+        self.assertEqual(node(slurm_node_conf={"CpuSpecList": "0-3"})[:3], [None, "0-3", "32768"])
+        self.assertEqual(node(cluster_tools_system_reserve={"memory": "300G"})[:3], [None] * 3, "over half")
 
     def test_auto_memory_refused_where_it_cannot_be_worked_out(self):
         groups = {"slurm-master": ["login01"], "slurm-node": ["node01"]}

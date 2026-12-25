@@ -65,12 +65,21 @@ The time a job gets to stop cleanly (KillWait) also bounds a preempted job's gra
 roles/slurm passes it to the slurm_accounting module (preempted_grace_time).
 """
 
+import importlib.util
 import json
 import math
 import re
 import shlex
 import sys
 from pathlib import Path
+
+# Loaded from its file: plugins/module_utils on sys.path would shadow other modules of
+# the same name for the whole process (tests/python-rules).
+_spec = importlib.util.spec_from_file_location(
+    "deepops_sizes", Path(__file__).resolve().parents[1] / "module_utils" / "sizes.py"
+)
+sizes = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sizes)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 from cluster_tools.slurm import expand_ranges, hostnames  # noqa: E402
@@ -180,6 +189,9 @@ def slurm_partition_settings(layers, nodes=None, cluster=None):
 
 # The value of a partition's DefMemPerCPU that deepops works out from its nodes.
 AUTO = "auto"
+# The MiB it is a multiple of, rounded down: a figure people read and multiply (a GPU's
+# CPUs times it), as a site would set it by hand; a node loses under this many MiB a CPU.
+MEMORY_STEP = 32
 # A job's default memory, per CPU, GPU or node: "mutually exclusive" (slurm.conf(5)).
 DEFAULT_MEMORY = ("DefMemPerCPU", "DefMemPerGPU", "DefMemPerNode")
 
@@ -209,8 +221,8 @@ def _one_default_memory(settings, layers, cluster):
 def slurm_memory_per_cpu(partition, records):
     """The DefMemPerCPU of PARTITION (its settings) that gives a full node's usable CPUs
     no more than the memory Slurm gives jobs there, on every node it lists (RECORDS,
-    slurm_node_records): the least over them of RealMemory less MemSpecLimit, in whole
-    MiB per CPU, the node's CPUs less the threads of the cores it keeps for the system
+    slurm_node_records): the least over them of RealMemory less MemSpecLimit per CPU, down
+    to a multiple of MEMORY_STEP MiB, the node's CPUs less the threads of the cores it keeps for the system
     (_system_cores; "usable allocated CPU", slurm.conf(5)). So the reserve is set once
     (MemSpecLimit) and the memory a job gets by default follows it. Refused for a node no
     record is of, or one that leaves jobs nothing."""
@@ -226,9 +238,9 @@ def slurm_memory_per_cpu(partition, records):
         threads = int(record.get("threadspercore") or 1)
         cpus = int(record["cpus"]) - _system_cores(record) * threads
         memory = int(record["realmemory"]) - int(record.get("memspeclimit") or 0)
-        if cpus <= 0 or memory <= 0:
+        if cpus <= 0 or memory < cpus * MEMORY_STEP:
             raise Error(f"slurm.conf: partition {name}: {node} leaves jobs {cpus} CPUs and {memory} MiB")
-        shares.append(memory // cpus)
+        shares.append(memory // cpus // MEMORY_STEP * MEMORY_STEP)
     if not shares:
         raise Error(f"slurm.conf: partition {name}: DefMemPerCPU {AUTO}, but it lists no node")
     return min(shares)
@@ -364,10 +376,33 @@ def slurm_threads_per_core(hostvars, nodes, local=None):
     return most
 
 
-def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, local=None, complete=True):
+def _system_reserve(hardware, layers, reserve):
+    """The cores and memory a node of HARDWARE (its measured fields) keeps from jobs where
+    people also log in: RESERVE ({cpus, memory}, cluster_tools_system_reserve), what the
+    host keeps from its logins (cluster_tools.login_reserve), in Slurm's fields, under the
+    LAYERS over them. As there, whole cores, and nothing on a node it would take over half
+    of. Without it a host's logins and its jobs were each held to their share, and the
+    jobs' share was all of it."""
+    if not reserve or "CPUs" not in hardware or "RealMemory" not in hardware:
+        return {}
+    threads = int(hardware.get("ThreadsPerCore") or 1)
+    cores = math.ceil(int(reserve.get("cpus") or 0) / threads)
+    memory = sizes.parse(reserve.get("memory") or 0, "systemd") // 1024**2
+    if 2 * cores * threads > int(hardware["CPUs"]) or 2 * memory > int(hardware["RealMemory"]):
+        return {}
+    named = {str(key).lower() for layer in layers for key, value in layer.items() if value not in (None, "")}
+    return {
+        # slurm.conf(5): CpuSpecList and CoreSpecCount "are both designated ... an error".
+        **({"CoreSpecCount": cores} if cores and "cpuspeclist" not in named else {}),
+        **({"MemSpecLimit": memory} if memory else {}),
+    }
+
+
+def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, local=None, complete=True, reserve=None):
     """NAME's slurm.conf record as settings, the one place its layers meet: what the
     role measures on it (slurm_node_hardware; where the role's facts were not read, only
-    its Gres from its own gres.conf lines and TMP_DISK), under slurm_node_policy, under
+    its Gres from its own gres.conf lines and TMP_DISK), under RESERVE, what a host people
+    log in to keeps for its system (_system_reserve), under slurm_node_policy, under
     the host's slurm_node_conf. COMPLETE (a record slurmctld is to read) refuses one
     with neither measured nor declared CPUs and RealMemory: Slurm would take the node
     for one CPU and one MiB."""
@@ -379,12 +414,8 @@ def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, local=None,
             **({"Gres": counted} if counted else {}),
             **({"TmpDisk": int(tmp_disk)} if tmp_disk else {}),
         }
-    layers = [
-        {"NodeName": name},
-        hardware,
-        host.get("slurm_node_policy") or {},
-        host.get("slurm_node_conf") or {},
-    ]
+    site = [host.get("slurm_node_policy") or {}, host.get("slurm_node_conf") or {}]
+    layers = [{"NodeName": name}, hardware, _system_reserve(hardware, site, reserve), *site]
     out = slurm_settings(layers, "slurm.conf", "node")
     missing = [k for k in ("CPUs", "RealMemory") if k not in out]
     if complete and missing:
@@ -473,14 +504,35 @@ def slurm_partition_gpu_defaults(records, partitions, layers=(), cluster=None):
     return out
 
 
-def slurm_node_records(hostvars, nodes, manage_gpus=True, tmp_disk=None, local=None, complete=True):
+def slurm_node_reserve(hostvars, nodes, people_hosts, defaults):
+    """{node: {cpus, memory, ...}}: what each of NODES that people also log in to (one of
+    PEOPLE_HOSTS) keeps for its system, its cluster_tools_system_reserve over DEFAULTS."""
+    return {
+        node: {**defaults, **(hostvars[node].get("cluster_tools_system_reserve") or {})}
+        for node in nodes
+        if node in people_hosts
+    }
+
+
+def slurm_node_records(
+    hostvars, nodes, manage_gpus=True, tmp_disk=None, local=None, complete=True, reserve=None
+):
     """Each of NODES' slurm.conf record (slurm_node_settings), in order, the one reading
     of them: the node lines, a partition's DefMemPerCPU: auto, and its cores
     (slurm_partition_cores). TMP_DISK {node: its TmpDisk} (slurm_tmp_disk), LOCAL {node:
-    its local facts as the run read them} (slurm_nodes_local), COMPLETE as there."""
-    tmp_disk, local = tmp_disk or {}, local or {}
+    its local facts as the run read them} (slurm_nodes_local), RESERVE {node: what it keeps
+    for its system} (slurm_node_reserve), COMPLETE as there."""
+    tmp_disk, local, reserve = tmp_disk or {}, local or {}, reserve or {}
     return [
-        slurm_node_settings(hostvars[node], node, manage_gpus, tmp_disk.get(node), local.get(node), complete)
+        slurm_node_settings(
+            hostvars[node],
+            node,
+            manage_gpus,
+            tmp_disk.get(node),
+            local.get(node),
+            complete,
+            reserve.get(node),
+        )
         for node in nodes
     ]
 
@@ -1097,6 +1149,7 @@ class FilterModule:
             "slurm_node_hardware": slurm_node_hardware,
             "slurm_node_settings": slurm_node_settings,
             "slurm_node_records": slurm_node_records,
+            "slurm_node_reserve": slurm_node_reserve,
             "slurm_cluster": slurm_cluster,
             "slurm_clusters": slurm_clusters,
             "slurm_conf_diff": slurm_conf_diff,

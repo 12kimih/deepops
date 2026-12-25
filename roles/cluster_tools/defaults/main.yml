@@ -144,30 +144,8 @@ cluster_tools_user_slice_file: 50-limits.conf
 # their own user-<uid>.slice, gone with the role. Only where everyone's limits are set.
 cluster_tools_user_slice_role_limits: {}
 
-# What a host people log in to and work on (a login node, slurm-login, or a standalone
-# server, server-cluster) keeps for its system, as a compute node keeps cores and memory
-# from jobs (CoreSpecCount, MemSpecLimit) and the kubelet its system-reserved from pods,
-# the same on every cluster: cpus, whole cores no person's processes
-# run on, and memory the system's services keep when memory runs short (system.slice
-# MemoryMin); the rest of the memory is the most everyone's processes hold together
-# (user.slice MemoryMax), so the kernel kills a runaway process inside user.slice, the
-# largest first, and the host goes on. All set on the host at every boot as given
-# (login-reserve.service, cluster_tools.login_reserve); a host they would leave people
-# under half of keeps none and its unit fails, until the site sets figures of its own
-# for that host. The system's services may use every CPU; deepops' own run on the CPUs
-# kept, within the memory kept (deepops_services_slice, docs/deepops/service-budget.md).
-# Sized over the login nodes' own use, a head node's services included (2026-12-14: at
-# most 16 GiB, and under one CPU on average), and over the standalone servers' (at most
-# 67 GiB with page cache, 1 GiB without; under 0.1 CPU). disk: the root filesystem's
-# space only the system writes (ext4's reserved blocks, tune2fs(8) -r, for root and the
-# system's own accounts, -g system-reserve, roles/system_accounts): people's files
-# together stop there, and the services still running as their own accounts (Slurm,
-# MariaDB, Prometheus) go on writing. About ext4's own 5% of a 2 TB disk, which root
-# alone may fill (2026-12-21: the system's accounts held 18-29 GiB of the standalone
-# servers' root disks, 168 GiB of a head node's). The site's cluster_tools_system_reserve goes over these key by key; 0
-# keeps none of that kind.
-cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 128G}
-cluster_tools_system_reserve: {}
+# What such a host keeps for its system (cluster_tools_system_reserve):
+# roles/deploy_defaults, as roles/slurm keeps the same from the jobs there.
 # Whether people's processes may swap where the system keeps its reserve: never, as Slurm's jobs get no swap (AllowedSwapSpace=0): a process at the limit
 # is killed at once rather than slowing the whole host on its swap disk.
 cluster_tools_people_swap: false

@@ -167,13 +167,20 @@ _slurm_core_cpus: >-
   {{ (hostvars | slurm_threads_per_core(_slurm_nodes, slurm_nodes_local | default({})))
      if (([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).SelectTypeParameters | default('') | string)
         is search('CR_ONE_TASK_PER_CORE', ignorecase=true) else 1 }}
+# What each node that people also log in to (a standalone server that schedules its own
+# GPUs) keeps for its system from its jobs: what it keeps from its logins
+# (cluster_tools_system_reserve, roles/deploy_defaults).
+_slurm_node_reserve: >-
+  {{ hostvars | slurm_node_reserve(_slurm_nodes, groups | machines('server-cluster'),
+                                   cluster_tools_system_reserve_defaults) }}
 # Each partition's cores as slurm.conf gives its nodes (plugins/filter/slurm_conf.py
 # slurm_partition_cores): the most CPUs a job without GPUs gets on one node, and whether
 # its nodes keep cores for their GPUs. The submit policy refuses with the reason what
 # slurmctld would refuse without one (job_submit.lua PARTITION_CORES).
 _slurm_partition_cores: >-
   {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
-                                   slurm_nodes_local | default({}), complete=false)
+                                   slurm_nodes_local | default({}), complete=false,
+                                   reserve=_slurm_node_reserve)
      | slurm_partition_cores(slurm_partitions, slurm_partition_conf_defaults | combine(slurm_partition_conf)) }}
 # Each partition's defaults for a job's GPUs, as slurm.conf gives them: its CPUs per GPU
 # (DefCpuPerGPU) and memory per GPU (slurm_partition_gpu_defaults); a partition with no
@@ -182,7 +189,8 @@ _slurm_partition_cores: >-
 # as Slurm then counts DefCpuPerGPU in CPUs, not cores.
 _slurm_gpu_defaults: >-
   {{ hostvars | slurm_node_records(_slurm_nodes, slurm_manage_gpus, slurm_tmp_disk,
-                                   slurm_nodes_local | default({}), complete=false)
+                                   slurm_nodes_local | default({}), complete=false,
+                                   reserve=_slurm_node_reserve)
      | slurm_partition_gpu_defaults(slurm_partitions, [slurm_partition_conf_defaults, slurm_partition_conf],
                                     [slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')) }}
 # slurm.conf's settings, the later over the earlier: deepops', the site's and, while an
