@@ -25,7 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tool
 from cluster_tools.slurm import FIELDS  # noqa: E402
 
 GPU_NAMES = ["a10", "a30", "a40", "h100", "h200", "b200", "l4", "t4"]
-KEEP_WORDS = {"root", "normal", "low", "high", "hotfix", "debug", "maintenance", ""}
+KEEP_WORDS = {"root", "normal", "low", "medium", "high", "hotfix", "debug", "maintenance", ""}
+# Slurm's own words in the strings rewritten (TRES, GRES): an account named cpu is left as it
+# is, or its new name would stand in every TRES.
+KEEP_WORDS |= {"billing", "cpu", "energy", "gpu", "gres", "license", "mem", "node", "pages"}
 
 NODE_FIELDS = (
     "name",
@@ -82,7 +85,7 @@ JOB_FIELDS = (
 )
 QOS_FIELDS = ("name", "description", "priority", "preempt", "flags", "limits")
 CONFIG_FIELDS = ("SelectTypeParameters", "PreemptType", "PreemptMode")
-ASSOC_FIELDS = ("cluster", "account", "user", "qos", "default", "is_default", "partition")
+ASSOC_FIELDS = ("cluster", "account", "parent_account", "user", "qos", "default", "is_default", "partition")
 # What the tools read of a sacct record, by ids and over a time window alike: both
 # queries are checked against this one capture (test_slurm FIXTURE_FILE).
 ACCOUNTING_FIELDS = tuple(dict.fromkeys(FIELDS["accounting"] + FIELDS["usage"]))
@@ -169,6 +172,16 @@ def main(src, dst):
     )
     for real, generic in zip(types, GPU_NAMES):
         names[real] = generic
+    # A partition named for its GPUs in one word (h100x4) holds the type where no whole name
+    # is: it is renamed whole.
+    partitions = raw.get("partitions", {"partitions": []})["partitions"]
+    for name in (p["name"] for p in partitions):
+        for real, generic in zip(types, GPU_NAMES):
+            if real in name and not re.search(_whole(real), name):
+                names[name] = name.replace(real, generic)
+    groups = {g for p in partitions for g in ((p.get("groups") or {}).get("allowed") or "").split(",")}
+    for i, g in enumerate(sorted(g for g in groups if g not in {*KEEP_WORDS, "ALL"})):
+        names[g] = f"group{i + 1}"
     users = sorted(
         {j["user_name"] for j in jobs}
         | {j["user"] for j in accounting}
@@ -216,6 +229,8 @@ def main(src, dst):
                     "nodes": {"configured": p["nodes"]["configured"]},
                     "qos": p["qos"],
                     "maximums": {"time": p["maximums"]["time"]},
+                    "flags": p.get("flags") or [],
+                    "groups": {"allowed": (p.get("groups") or {}).get("allowed") or ""},
                 }
                 for p in d["partitions"]
             ]
@@ -228,7 +243,15 @@ def main(src, dst):
         },
         "qos": lambda d: {"qos": [dict(pick(q, QOS_FIELDS), description=q["name"]) for q in d["qos"]]},
         "config": lambda d: {"slurm_conf": pick(d["slurm_conf"], CONFIG_FIELDS)},
-        "assoc": lambda d: {"associations": [pick(a, ASSOC_FIELDS) for a in d["associations"]]},
+        # Every account, and the people with a job among those kept: a site's whole roster is
+        # megabytes of the same.
+        "assoc": lambda d: {
+            "associations": [
+                pick(a, ASSOC_FIELDS)
+                for a in d["associations"]
+                if not (kept and a.get("user")) or a["user"] in {j["user_name"] for j in kept}
+            ]
+        },
         "accounting": lambda d: {"jobs": accounting_jobs(accounting)},
         # Each cluster's name, and whether a controller serves it: its address goes.
         "clusters": lambda d: {
