@@ -122,6 +122,43 @@ storage`: the factor and the day it ends while it holds, its start before, that 
 ended after (`disk_quota_exception_factor`, `disk_quota_exception_from_timestamp_seconds`,
 `disk_quota_exception_until_timestamp_seconds`).
 
+## Temporary increases people ask for
+
+`cluster_disk_increase` (`roles/deploy_defaults`) lets people ask for a larger limit
+themselves, on one filesystem, with `/<cluster> increase` in Slack. No administrator
+approves: a rule gives it (`cluster_tools.disk_increase`), so everyone is treated alike.
+
+```yaml
+# group_vars: the host whose quotas limit the filesystem, and the rule
+cluster_disk_increase:
+  host: <home server>
+  filesystem: /home
+  amount: 5T            # added to the person's own limit, the files in proportion
+  places: 5             # how many hold one at once
+  guaranteed_days: 30   # nobody is asked to give theirs back before
+  max_days: 90
+  notice_days: 3        # it ends so many days after its person is told
+  fill: 0.8             # the share of the filesystem increases may take it to
+```
+
+- One starts while a place is free and the filesystem stays at `fill` or under with all
+  that the running ones may still write and all that this one may; what a person uses
+  already is counted once. Otherwise the request waits, and starts by itself.
+- The waiting go in order: the fewest days of increase in the last year first, then who
+  asked first. Nobody passes the first in line, so a small request never holds back a
+  large one.
+- Every place taken: the lowest in priority past `guaranteed_days` is told their end, and
+  the first in line starts when it has come.
+- The filesystem at `fill` or more: once a day, those past `guaranteed_days` who use more
+  than their own limit are told their end, the lowest in priority first, only as many as
+  bring it under.
+- One a person, running or waiting. It can be given back at any time.
+
+The quota tool's metrics run does the round (`disk_quota_metrics_interval`) and sets the
+limits; its document, `disk-increases.json` in the state directory, keeps the year the
+priority counts. After an end the person's own limit holds again: files stay, and writes
+fail until they are under it.
+
 ## A role's limits, and a guard on a host's own disk
 
 A filesystem's entry may give the holders of a roster role their own limits (`roles`),
@@ -244,6 +281,7 @@ every `disk_quota_metrics_interval`:
 | `disk_quota_limit_bytes`, `disk_quota_limit_inodes` | `filesystem`, `user`, `kind` (warn, hard); announced or enforced |
 | `disk_quota_limit_from_timestamp_seconds` | `filesystem`, `user`: while a limit is announced and not in the kernel yet, its day |
 | `disk_quota_exception_factor`, `disk_quota_exception_from_timestamp_seconds`, `disk_quota_exception_until_timestamp_seconds` | `filesystem`, `user`: a person's exception while the roster names it, ended or not |
+| `disk_quota_increase_bytes`, `disk_quota_increase_until_timestamp_seconds` | `filesystem`, `user`: a temporary increase, what it adds and, once told, its end |
 | `disk_quota_left_as_is` | `filesystem`, `user`: an account that is not a person with a limit of its own, left as it is |
 | `disk_quota_project_used_bytes` | `filesystem`, `project`, `project_id` |
 | `disk_quota_project_limit_bytes` | `filesystem`, `project`, `project_id`, `kind` |

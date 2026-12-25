@@ -92,6 +92,6 @@ groups:
             that cannot be reached or refuses (the bot's key), a removal the home server
             refused.
           # evidence: fact('Last success {value:duration} ago');
-          #   units('cluster-bot|cluster-bot-bans|cluster-bot-shared-data');
+          #   units('cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-disk-increases');
           #   booted()
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot|cluster-bot-bans|cluster-bot-shared-data)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot|cluster-bot-bans|cluster-bot-shared-data|cluster-bot-disk-increases)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

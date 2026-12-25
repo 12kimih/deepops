@@ -48,6 +48,12 @@ SUBCOMMANDS = (
         "ask for public data stored once for everyone",
     ),
     Sub(
+        "increase",
+        "increase",
+        "디스크 한도 임시 증량 신청, 반납",
+        "ask for a temporary larger disk limit, or give it back",
+    ),
+    Sub(
         "usage",
         None,
         "규칙별 내 현황 (로그인 노드의 `usage`와 같은 내용)",

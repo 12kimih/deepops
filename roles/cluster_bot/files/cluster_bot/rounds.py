@@ -11,6 +11,9 @@ ROUND is one of
                 administrators' ban list (cluster_bot.bans.round_)
   shared-data   the shared data's round: whose download ended, the cleanup's notices
                 and removals (cluster_bot.data.watch)
+  disk-increases
+                who the temporary larger disk limits' rule started, told an end or
+                ended is told, and the list kept (cluster_bot.increase.round_)
 
 CONFIG is the bot's (roles/cluster_bot); a round with no host to act on (no bans hosts,
 no data host) does nothing and succeeds. Neither needs Socket Mode, nor asks Slack
@@ -50,7 +53,7 @@ from cluster_tools.notices import channel as notice_channel
 from cluster_tools.prom import key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
-from . import bans, data_blocks
+from . import bans, data_blocks, increase
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature
 from .data import SERVICE as SHARED_DATA
@@ -67,7 +70,7 @@ CONFIG_KEYS = {
     "bot_token_file": str, "channels": dict, "command": str, "members": dict, "admin_mention": str,
     "dm_log": dict, "ssh": dict, "bans": dict, "rounds": dict,
 }  # fmt: skip
-USAGE = "usage: python -m cluster_bot.rounds CONFIG bans|shared-data"
+USAGE = "usage: python -m cluster_bot.rounds CONFIG bans|shared-data|disk-increases"
 
 
 class Stopped(BaseException):
@@ -197,7 +200,29 @@ def data_round(cfg, dms):
         return [f"the shared data could not be listed: {e}"]
 
 
-ROUNDS = {"bans": bans_round, "shared-data": data_round}
+def increase_round(cfg, dms):
+    """The temporary disk limits' round; its failures, one line each."""
+    settings = cfg.get("increase") or {}
+    if not settings.get("host"):
+        return []
+    feature = increase.IncreaseFeature(
+        remote(cfg, settings["host"], increase.SERVICE), settings["filesystem"]
+    )
+    slack_of, told = {u: s for s, u in cfg["members"].items()}.get, tells(cfg)
+
+    def say(login, text):
+        # Nobody is told (tells), or not linked to Slack: the list still names them.
+        if told:
+            dms.dm(slack_of(login) or "", text, kind="disk-increase", login=login)
+
+    try:
+        with state.locked(settings["seen"], {}, partial=True) as seen:
+            return increase.round_(feature, dms, settings["channel"], seen, say)
+    except Failed as e:
+        return [f"the increases could not be read: {e}"]
+
+
+ROUNDS = {"bans": bans_round, "shared-data": data_round, "disk-increases": increase_round}
 
 
 def succeeded(textfile, name, now=None):

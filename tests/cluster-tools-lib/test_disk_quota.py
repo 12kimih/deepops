@@ -934,5 +934,35 @@ class Accounting(unittest.TestCase):
         self.assertEqual(dq.drift(1, 6, 4), -3)
 
 
+class Increases(unittest.TestCase):
+    """The temporary increases (cluster_tools.disk_increase) as the tool sets them."""
+
+    def test_the_bots_request_is_in_the_kernel_at_once_and_giving_back_too(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            rule = {"amount": 10 * 1024**3, "places": 5, "guaranteed_days": 30, "max_days": 90,
+                    "notice_days": 3, "fill": 0.8}  # fmt: skip
+            cfg = {**CFG, "increase": {"filesystem": "/", "state": f"{scratch}/i.json", "rule": rule}}
+            host = FakeHost(quota_file=True, on=True, csv=f"alice,ok,ok,{GB},0,{20 * GB},,10,0,500000,\n")
+            host.space = lambda mount: (100 * 1024**4, 1024**4)
+
+            def limits():
+                return [r for r in host.ran if r[0] == "setquota"]
+
+            said = dq.serve(host, cfg, "ask alice 'a dataset'", NOW)
+            self.assertEqual([r["user"] for r in said["running"]], ["alice"])
+            self.assertEqual(limits(), [["setquota", "-u", "alice", "0", str(30 * GB), "0", "750000", "/"]])
+            values = dq.measure(host, dq.with_increases(cfg, NOW), NOW)[0]
+            self.assertEqual(
+                values[prom.key("disk_quota_increase_bytes", filesystem="/", user="alice")], rule["amount"]
+            )
+            host.csv = f"alice,ok,ok,{GB},0,{30 * GB},,10,0,750000,\n"
+            dq.serve(host, cfg, "back alice", NOW + 60)
+            self.assertEqual(limits()[-1], ["setquota", "-u", "alice", "0", str(20 * GB), "0", "500000", "/"])
+
+    def test_a_host_that_gives_none_refuses_the_request(self):
+        with self.assertRaisesRegex(dq.Error, "no increases"):
+            dq.serve(FakeHost(), CFG, "list", NOW)
+
+
 if __name__ == "__main__":
     unittest.main()

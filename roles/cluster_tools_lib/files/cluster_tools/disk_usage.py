@@ -54,6 +54,12 @@ EXCEPTION = (
     ("from", "disk_quota_exception_from_timestamp_seconds"),
     ("until", "disk_quota_exception_until_timestamp_seconds"),
 )
+# A temporary increase the person asked for (cluster_tools.disk_increase): what it adds,
+# and its end once told.
+INCREASE = (
+    ("bytes", "disk_quota_increase_bytes"),
+    ("until", "disk_quota_increase_until_timestamp_seconds"),
+)
 FOLDERS = (("bytes", "disk_cleanup_candidate_bytes"), ("unused_days", "disk_cleanup_candidate_unused_days"))
 # Each person's folders by size (cluster_tools.cleanup Folders.sized: their largest one
 # by one, the rest of theirs as one figure).
@@ -188,8 +194,14 @@ def collect(api, user, top):
             api, f"max by (host, filesystem) ({metric}{{{selector}}})", ("filesystem",)
         ).items():
             exceptions.setdefault(k, {})[figure] = v if figure == "factor" else int(v)
+    increases = {}
+    for figure, metric in INCREASE:
+        for k, v in _series(
+            api, f"max by (host, filesystem) ({metric}{{{selector}}})", ("filesystem",)
+        ).items():
+            increases.setdefault(k, {})[figure] = int(v)
     rows = [
-        {"where": where(*k, k in shared), **f, **({"from": int(starts[k])} if starts.get(k) else {}),
+        {"where": where(*k, k in shared), **f, **({"increase": increases[k]} if increases.get(k, {}).get("bytes") else {}), **({"from": int(starts[k])} if starts.get(k) else {}),
          **({"exception": exceptions[k]} if len(exceptions.get(k, {})) == len(EXCEPTION) else {})}
         for k, f in sorted(figures.items(), key=lambda r: place_key(r[0]))
         if f["used"] is not None
@@ -282,6 +294,15 @@ def exception_text(row, now):
     return f"{row['where']}: limit x{factor} (an exception) until {_day(exc['until'])}, then back"
 
 
+def increase_text(row):
+    """What a temporary increase adds on ROW's filesystem, and its end once told, or ""."""
+    more = row.get("increase")
+    if not more:
+        return ""
+    until = f" until {_when(more['until'])}, then back" if more.get("until") else ""
+    return f"{row['where']}: limit +{size(more['bytes'])} (a temporary increase){until}"
+
+
 def _heading(theme, title, tally):
     """A section heading with nothing under it, its tally beside the title as a table's."""
     plain = "   ".join(t for t, _ in tally)
@@ -318,7 +339,7 @@ def render(data, theme, now=None):
             ]
         )
     title = f"disk usage of {who}"
-    notes = [(t, "warn") for t in (exception_text(r, now) for r in data["space"]) if t]
+    notes = [(t, "warn") for r in data["space"] for t in (exception_text(r, now), increase_text(r)) if t]
     if data["space"]:
         out.append(grid.render(title, [("warn: a notice   limit: writes refused", "sub"), *notes]))
     else:

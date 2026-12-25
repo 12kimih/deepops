@@ -50,6 +50,10 @@ _cluster_bot_rounds:
     what: Tell ended shared data downloads and clean up the unused entries
     every: 600
     runs: "{{ _cluster_bot_data_hosts | length > 0 }}"
+  - name: disk-increases
+    what: Tell what the temporary disk limits' rule did and keep their list
+    every: 300
+    runs: "{{ _cluster_bot_increase_hosts | length > 0 }}"
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # What Slack sent that the bot did not answer as asked (cluster_bot.unanswered METRIC).
@@ -58,6 +62,8 @@ _cluster_bot_requests_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot
 # (roles/cluster_bot_access), and their cluster addresses (the from= of its key).
 _cluster_bot_ban_hosts: "{{ deepops_component_registry | component_hosts(groups, 'fail2ban', deepops_component_removals, clusters=slurm_clusters) }}"
 _cluster_bot_data_hosts: "{{ deepops_component_registry | component_hosts(groups, 'shared_space', deepops_component_removals, clusters=slurm_clusters) }}"
+# The host whose quota tool gives the temporary larger limits (cluster_disk_increase).
+_cluster_bot_increase_hosts: "{{ [cluster_disk_increase.host] if cluster_disk_increase else [] }}"
 # The services the bot uses on those hosts, each with the playbook that offers it there:
 # the config's host lists, the host keys pinned, and the deploy's check (reach.yml).
 _cluster_bot_services:
@@ -67,6 +73,9 @@ _cluster_bot_services:
   - name: shared-data  # cluster_bot.data.SERVICE, offered by roles/shared_space; the first host's
     hosts: "{{ _cluster_bot_data_hosts[:1] }}"
     playbook: playbooks/slurm-cluster/shared-space.yml
+  - name: disk-increase  # cluster_bot.increase.SERVICE, offered by roles/disk_quota
+    hosts: "{{ _cluster_bot_increase_hosts }}"
+    playbook: playbooks/generic/disk-quota.yml
 _cluster_bot_reaches: "{{ _cluster_bot_services | map(attribute='hosts') | flatten | unique }}"
 _cluster_bot_addresses: "{{ hostvars | cluster_addresses(_cluster_bot_reaches, cluster_networks) }}"
 # The bot's state documents (cluster_tools.state): in its database where its host holds
@@ -81,6 +90,7 @@ _cluster_bot_docs:
   guides: "{{ _cluster_bot_home }}/channel-guides.json"
   bans_seen: "{{ _cluster_bot_home }}/bans-seen.json"
   data_seen: "{{ _cluster_bot_home }}/data-seen.json"
+  increases_seen: "{{ _cluster_bot_home }}/disk-increases-seen.json"
 _cluster_bot_state: >-
   {{ {'database': cluster_bot_database, 'socket': slurm_db_socket, 'documents': _cluster_bot_docs.values() | list}
      if is_db_host | bool else {} }}
@@ -196,6 +206,12 @@ _cluster_bot_cfg:
     # Whether a removal waits for a notice that reached its requester.
     requires_notice: "{{ cluster_removal_requires_notice | bool }}"
     seen: "{{ _cluster_bot_docs.data_seen }}"
+  # Temporary larger disk limits (cluster_disk_increase; none leaves the request off).
+  increase:
+    host: "{{ _cluster_bot_addresses[_cluster_bot_increase_hosts[0]] if _cluster_bot_increase_hosts else '' }}"
+    filesystem: "{{ cluster_disk_increase.filesystem | default('') }}"
+    channel: "{{ slack_channel_targets.status }}"
+    seen: "{{ _cluster_bot_docs.increases_seen }}"
 
 # What this component installs, for its record (roles/component_record). The bot's state
 # files and key in its home stay (data).

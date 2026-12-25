@@ -298,18 +298,19 @@ class Watch(unittest.TestCase):
 
 class Services(unittest.TestCase):
     def test_the_bot_asks_for_the_services_the_roles_offer(self):
-        from cluster_bot import data
+        from cluster_bot import data, increase
 
         used = {s["name"]: s for s in yaml.safe_load((ROOT / "roles/cluster_bot/vars/main.yml").read_text())[
             "_cluster_bot_services"]}  # fmt: skip
         for role, var, name in (("fail2ban", "_fail2ban_bot_service", bans.SERVICE),
-                                ("shared_space", "_shared_space_bot_service", data.SERVICE)):  # fmt: skip
+                                ("shared_space", "_shared_space_bot_service", data.SERVICE),
+                                ("disk_quota", "_disk_quota_bot_service", increase.SERVICE)):  # fmt: skip
             offered = yaml.safe_load((ROOT / "roles" / role / "vars/main.yml").read_text())[var]["name"]
             self.assertEqual(offered, name, role)
             # The deploy's check names the playbook that offers it: one that runs the role.
             playbook = ROOT / used[name]["playbook"]
             self.assertIn(f"role: {role}", playbook.read_text(), playbook)
-        self.assertEqual(sorted(used), sorted([bans.SERVICE, data.SERVICE]))
+        self.assertEqual(sorted(used), sorted([bans.SERVICE, data.SERVICE, increase.SERVICE]))
 
     def test_the_request_goes_as_the_service_and_its_quoted_words(self):
         done = mock.Mock(returncode=0, stdout='{"ok": 1}', stderr="")

@@ -20,6 +20,14 @@ _disk_quota_exception_problems: >-
 _disk_quota_owners_unknown: >-
   {{ disk_quota_projects.values() | map(attribute='owners', default=[]) | flatten | unique
      | difference(_disk_quota_everyone | people_active | list) | sort }}
+# Whether this host gives the temporary increases, their document (data: it stays with
+# the component gone), and the cluster bot's service for them (cluster_bot.increase).
+_disk_quota_gives_increases: "{{ cluster_disk_increase | length > 0 and cluster_disk_increase.host == inventory_hostname }}"
+_disk_quota_increases: "{{ deepops_state_dir }}/disk-increases.json"
+_disk_quota_bot_service:
+  name: disk-increase
+  argv: ["{{ _disk_quota_command }}", "{{ _disk_quota_config }}", serve]
+_disk_quota_offers: "{{ _disk_quota_gives_increases | bool and cluster_bot_host | length > 0 }}"
 _disk_quota_cfg:
   filesystems: "{{ _disk_quota_people | people_disk_quotas(disk_quota_filesystems) }}"
   unreported: "{{ disk_quota_filesystems | people_disk_unreported }}"
@@ -40,6 +48,14 @@ _disk_quota_cfg:
   # The shared space's collaboration folders, which nothing removes: each one's last use
   # for the administrators (ProjectFolderUnused). Where the host has none, nothing.
   scan_folders: ["{{ shared_space_root }}/projects"]
+  # The temporary increases this host gives (cluster_tools.disk_increase); {} none.
+  increase: >-
+    {{ {'filesystem': cluster_disk_increase.filesystem, 'state': _disk_quota_increases,
+        'rule': {'amount': (cluster_disk_increase.amount ~ 'B') | human_to_bytes,
+                 'places': cluster_disk_increase.places, 'guaranteed_days': cluster_disk_increase.guaranteed_days,
+                 'max_days': cluster_disk_increase.max_days, 'notice_days': cluster_disk_increase.notice_days,
+                 'fill': cluster_disk_increase.fill}}
+       if _disk_quota_gives_increases | bool else {} }}
 
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
@@ -50,4 +66,6 @@ disk_quota_items: >-
      + ['file:' ~ _disk_quota_command, 'file:' ~ _disk_quota_config, 'file:' ~ _disk_quota_textfile,
         'file:' ~ _disk_quota_scan_textfile, 'file:' ~ _disk_quota_scan_kept,
         'file:/etc/tmpfiles.d/deepops-textfile-disk-quota-scan.conf',
-        'file:' ~ cluster_tools_lib_config_records ~ '/disk_quota.json'] }}
+        'file:' ~ cluster_tools_lib_config_records ~ '/disk_quota.json']
+     + ((cluster_bot_access_items + ['file:' ~ cluster_bot_serve_dir ~ '/' ~ _disk_quota_bot_service.name ~ '.json'])
+        if _disk_quota_offers | bool else []) }}

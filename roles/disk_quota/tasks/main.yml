@@ -30,6 +30,17 @@
   when: disk_quota_state == 'present'
   tags: [people]
 
+- name: Check the temporary increases
+  ansible.builtin.assert:
+    that:
+      - cluster_disk_increase.keys() | sort == ['amount', 'filesystem', 'fill', 'guaranteed_days', 'host', 'max_days', 'notice_days', 'places']
+      - cluster_disk_increase.host in groups['all']
+    fail_msg: >-
+      cluster_disk_increase is {} or names all of amount, filesystem, fill, guaranteed_days,
+      host (of the inventory), max_days, notice_days and places.
+    quiet: true
+  when: disk_quota_state == 'present' and cluster_disk_increase | length > 0
+
 - name: Check the accounts left as the file system holds them
   ansible.builtin.assert:
     that:

@@ -20,6 +20,7 @@ the cluster's name, `/<cluster>`; alone, it is the help):
 - `/<cluster> unban`: ask to lift a ban after failed logins
 - `/<cluster> project`: start a collaboration folder
 - `/<cluster> data`: ask for public data stored once for everyone
+- `/<cluster> increase`: ask for a temporary larger disk limit, or give it back
 - `/<cluster> usage`: where you stand against every rule, as the usage command shows it
 - `/<cluster> help`: this list
 <!-- END GENERATED: bot-subcommands -->
@@ -113,6 +114,12 @@ people out, change its purpose or ask to close it. Each is a pull request on the
 `projects`; joining waits for one of the project's owners (a DM with buttons), starting
 and closing for an administrator, the rest opens at once. After a deploy everyone whose
 role changed is told. See [shared-space.md](shared-space.md#in-slack-the-cluster-bot).
+
+Temporary larger disk limits (`/<cluster> increase`): a request with its reason, given by
+rule alone (docs/deepops/disk-quota.md, "Temporary increases people ask for"); the same
+subcommand gives one back. The reasons are public: the bot keeps one list of who has one
+and who waits in the status channel, each change a line in its thread, and tells each
+person by DM when theirs starts, when its end is set and when it has ended.
 
 Shared data requests (`/<cluster> data`): public data stored once for everyone under
 `/home/shared/<kind>/<name>`, approved by an administrator, downloaded by the home
@@ -320,6 +327,7 @@ What the bot does on other hosts by itself is not the Socket Mode bot's
 |---|---|---|
 | `cluster-bot-bans` | 5 min | bans on every banning host what any of them bans, then keeps the ban list |
 | `cluster-bot-shared-data` | 10 min | tells whose download ended; the shared data's cleanup notices and removals |
+| `cluster-bot-disk-increases` | 5 min | tells who the temporary disk limits' rule started, told an end or ended; keeps their list in the status channel |
 
 A round acts whether or not Slack answers: a token Slack refuses, Slack unreachable or
 the Slack libraries missing stop the Socket Mode bot alone, and a round needs neither
@@ -352,6 +360,7 @@ write, never through a shell.
 |---|---|---|---|
 | `bans` | `roles/fail2ban` (while there is a bot) | `cluster-bans serve` | list, unban IP, ban IP... |
 | `shared-data` | `roles/shared_space` (while there is a bot) | `shared-data <config> serve` | the shared data requests' downloads and cleanup |
+| `disk-increase` | `roles/disk_quota` (on `cluster_disk_increase.host`, while there is a bot) | `disk-quota <config> serve` | the temporary larger disk limits: the list, a request, giving one back |
 | `scratch-cleanup` | `roles/scratch_space` (while the usage report runs on another host) | `scratch-space-purge <config> serve` | `removed`: the record of the cleanup's last run, for the DM after it |
 
 The same way in serves the cluster's other programs that use a service there
@@ -568,6 +577,6 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 | `/etc/cluster-bot/known_hosts` | The host keys of the hosts it reaches, read from each host |
 | `/var/lib/cluster-bot/` | Its SSH key, and its state where its host holds no database server: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
 | Database `cluster_bot` | Its state where its host holds the cluster's database server (`is_db_host`): the same documents, a row each in `documents`, reached as the bot's account (unix_socket); the files there are moved in once. With the database on every failover host (`roles/galera`), the host that takes the bot over takes its state too |
-| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*` | The rounds that act on other hosts, each a oneshot and its timer (`cluster_bot.rounds`) |
+| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*`, `cluster-bot-disk-increases.*` | The rounds that act on other hosts, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |
 | `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only, and each other client's (`cluster_bot_access_clients`) for its services alone |

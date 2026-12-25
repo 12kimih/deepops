@@ -420,6 +420,21 @@ login_load_tree_size_seconds: 60
 # value. Quotas have none: their warn level only shows (the disk card, `usage storage`),
 # and only the hard limit refuses a write.
 cluster_user_grace_days: 3
+# Temporary larger disk limits people ask for themselves (the cluster bot's
+# increase subcommand) and a rule gives, no administrator between (cluster_tools.disk_increase,
+# docs/deepops/disk-quota.md): {} offers none. All of its keys:
+#   host, filesystem        the host whose quota tool limits the filesystem's people
+#                           (roles/disk_quota), and the filesystem
+#   amount                  what one adds to a person's limit (5T)
+#   places                  how many people hold one at once
+#   guaranteed_days         nobody is asked to give theirs back before
+#   max_days                the longest one runs
+#   notice_days             it ends so many days after its person is told
+#   fill                    0 to 1: none starts that could take the filesystem past this
+#                           share, and past it those over guaranteed_days are taken back
+# A filesystem shared by people whose needs come in turns takes it; one with room for
+# larger limits for everyone needs none.
+cluster_disk_increase: {}
 # A person's files are removed only after a notice of it reached them:
 # the /scratch cleanup and the shared data's go cluster_user_grace_days after a delivered
 # notice, and one never delivered keeps the files. A cluster that tells nobody

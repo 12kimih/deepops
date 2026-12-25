@@ -56,6 +56,7 @@ from . import (
     commands,
     data_blocks,
     home_blocks,
+    increase_blocks,
     onboarding,
     projects_blocks,
     reminders,
@@ -74,11 +75,13 @@ from .bans import UnbanFeature, address
 from .data import SERVICE as SHARED_DATA
 from .data import DataFeature, size_of
 from .data import check as data_check
+from .increase import REASON, IncreaseFeature
+from .increase import SERVICE as DISK_INCREASE
 from .prefs import Prefs
 from .projects import ProjectFeature, notify_deployed
 from .remote import Remote
 from . import remove
-from .requests import Engine
+from .requests import Engine, Failed
 from .rounds import begun, succeeded
 from .sender import messenger, tells
 
@@ -154,7 +157,7 @@ def refused_token(dms):
     return ""
 
 
-def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
+def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=None, *, dms):
     """The app; DMS (messenger(cfg)) sends every DM."""
     from slack_bolt import App  # the venv's; imported here so the logic tests need no Slack
     from slack_bolt.error import BoltUnhandledRequestError
@@ -419,6 +422,44 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         if req["user"]:
             submit(client, slack_id, req)
 
+    # Temporary larger disk limits (cluster_bot.increase): the request, or giving it back.
+    def increase_command(body, client, respond):
+        user = user_of(body["user_id"])
+        if increase is None or not user:
+            text = (NOT_IN_ROSTER if increase
+                    else "이 클러스터에서는 Slack으로 디스크 임시 증량을 신청할 수 없습니다.")  # fmt: skip
+            answer(respond, text)
+            return
+        try:
+            mine, now = increase.of(user)
+        except Failed as e:
+            print(f"cluster-bot: increase: the increases could not be read: {e}", file=sys.stderr)
+            answer(respond, "임시 증량 현황을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.")
+            return
+        fs = increase.filesystem
+        view = increase_blocks.back_form(fs, mine) if mine else increase_blocks.ask_form(fs, now, REASON)
+        client.views_open(trigger_id=body["trigger_id"], view=view)
+
+    @app.view("increase.ask")
+    def increase_ask(ack, body, client, view):
+        reason = " ".join((view["state"]["values"]["reason"]["v"]["value"] or "").split())
+        if not reason:
+            ack(response_action="errors", errors={"reason": "사유를 입력하세요"})
+            return
+        ack()
+        user = user_of(body["user"]["id"])
+        if user:
+            submit(
+                client, body["user"]["id"], {"kind": "increase", "op": "ask", "user": user, "reason": reason}
+            )
+
+    @app.view("increase.back")
+    def increase_back(ack, body, client, view):
+        ack()
+        user = user_of(body["user"]["id"])
+        if user:
+            submit(client, body["user"]["id"], {"kind": "increase", "op": "back", "user": user})
+
     def help_command(body, client, respond):
         footer = home_blocks.help_footer(help_channel(cfg), cfg.get("admin_group", ""))
         answer(
@@ -440,6 +481,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         "unban": unban_command,
         "project": project_command,
         "data": data_command,
+        "increase": increase_command,
         "usage": usage_command,
         "help": help_command,
     }
@@ -718,7 +760,7 @@ def main(argv=None):
     def remote(host, service):
         return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
 
-    features, join, unban, project, data = {}, None, None, None, None
+    features, join, unban, project, data, increase = {}, None, None, None, None, None
     if cfg["bans"]["hosts"]:
         hosts = {name: remote(addr, BANS) for name, addr in cfg["bans"]["hosts"].items()}
         unban = features["unban"] = UnbanFeature(hosts, cfg["command"])
@@ -726,6 +768,11 @@ def main(argv=None):
     if settings.get("host"):
         data = features["data"] = DataFeature(
             remote(settings["host"], SHARED_DATA), settings["kinds"], settings["root"]
+        )
+    settings = cfg.get("increase") or {}
+    if settings.get("host"):
+        increase = features["increase"] = IncreaseFeature(
+            remote(settings["host"], DISK_INCREASE), settings["filesystem"]
         )
     gh = cfg.get("github") or {}
     if gh.get("repo"):
@@ -743,7 +790,7 @@ def main(argv=None):
                 {**settings, "gid_min": p["gid_min"]},
             )
     engine = Engine(features, cfg["pending"])
-    app = build(cfg, engine, join, unban, project, data, dms=dms)
+    app = build(cfg, engine, join, unban, project, data, increase, dms=dms)
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
     events = event_sources(cfg)
