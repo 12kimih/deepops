@@ -6,12 +6,14 @@
 groups:
   - name: shared-space
     rules:
+      # Past what one run may take (shared-data-metrics.service TimeoutStartSec, 6h) and the
+      # hour to the next.
       - alert: SharedDataUsageStale
-        expr: time() - shared_data_last_success_timestamp_seconds > 3 * 3600
+        expr: time() - shared_data_last_success_timestamp_seconds > 7 * 3600
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's usage on {{ $labels.host }} has not been exported for 3 hours"
+          summary: "The shared data's usage on {{ $labels.host }} has not been exported for 7 hours"
           description: >-
             The disk report and the budget alert show old figures: `journalctl -u
             shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host.

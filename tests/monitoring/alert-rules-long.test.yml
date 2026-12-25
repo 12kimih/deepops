@@ -1217,17 +1217,17 @@ tests:
               dashboard: "d/storage-io?"
               summary: "The shared data cleanup on k cannot tell what is used"
               description: "It sends no notice and removes nothing. Where the open watch runs, a host of it is not heard from (SharedDataWatchSilent names it); elsewhere the data's filesystem is mounted noatime: mount it relatime (host_baseline_mount_options)."
-      - eval_time: 2h
+      - eval_time: 6h
         alertname: SharedDataUsageStale
         exp_alerts: []
-      - eval_time: 4h
+      - eval_time: 8h
         alertname: SharedDataUsageStale
         exp_alerts:
           - exp_labels: {severity: warning, host: h, instance: "h:9100"}
             exp_annotations:
-              evidence: "Last success 4h 0m 0s ago. Units: no data. Host up for: no data."
+              evidence: "Last success 8h 0m 0s ago. Units: no data. Host up for: no data."
               dashboard: "d/storage-io?"
-              summary: "The shared data's usage on h has not been exported for 3 hours"
+              summary: "The shared data's usage on h has not been exported for 7 hours"
               description: "The disk report and the budget alert show old figures: `journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
       - eval_time: 4h
         alertname: SharedDataUsageNeverReported

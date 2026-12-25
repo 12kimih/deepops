@@ -1408,6 +1408,8 @@ Held-back packages need the rolling upgrade: `ansible-playbook -K playbooks/util
 
 Evidence: Pending packages.
 
+Why: A node the monthly round updates (rolling_updates_node_info) waits for the next round: said only of what waited through the start of one.
+
 ### OsUnattendedUpgradesBehind
 
 Unattended upgrades left security fixes on {host} for over 2 days (severity `warning`)
@@ -1445,6 +1447,8 @@ Why: Many updates pending, however long: the age clocks above start when the met
 The update is not in effect until then: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}` drains the node, reboots it and puts it back.
 
 Evidence: Running kernel, Host up for, Slurm state.
+
+Why: A node the monthly round updates (rolling_updates_node_info) waits for the next round: said only of what waited through the start of one.
 
 ### OsUpdatesMetricsStale
 
@@ -1990,11 +1994,13 @@ Why: Files past their date kept a day or more for want of a delivered notice: th
 
 ### SharedDataUsageStale
 
-The shared data's usage on {host} has not been exported for 3 hours (severity `warning`)
+The shared data's usage on {host} has not been exported for 7 hours (severity `warning`)
 
 The disk report and the budget alert show old figures: `journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host.
 
 Evidence: Units, Host up for.
+
+Why: Past what one run may take (shared-data-metrics.service TimeoutStartSec, 6h) and the hour to the next.
 
 ### SharedDataCleanupClockUnknown
 
