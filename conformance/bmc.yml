@@ -1,6 +1,7 @@
 ---
-# Each host's BMC over in-band KCS (roles/bmc, plugins/filter/bmc.py): ipmitool from
-# Ubuntu 24.04 (1.8.19, the newest upstream tag), and the systemd-shutdown hook of the
+# Each host's BMC over in-band KCS (roles/bmc, plugins/filter/bmc.py): the distribution's
+# ipmitool (1.8.19, the newest upstream tag, on Ubuntu 24.04 and 26.04 and Rocky Linux 10;
+# 1.8.18 with Red Hat's patches on Rocky Linux 9, read on 2026-12-26), and the systemd-shutdown hook of the
 # cold reboot. From the upstream conformance audit of 2026-12-06 (os-base group,
 # "BMC / IPMI"). The IPMI 2.0 specification could not be fetched: what rests on it alone
 # stays open as cannot verify. No changelog was read: release_notes names ipmitool(1).
@@ -8,9 +9,9 @@ upstreams:
   - name: ipmitool
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [bmc, bmc_defaults, bmc_power]
-    packages: {ubuntu-24.04: ipmitool}
+    packages: {ubuntu-24.04: ipmitool, ubuntu-26.04: ipmitool, rocky-9: ipmitool, rocky-10: ipmitool}
     upstream: 'git https://codeberg.org/IPMITool/ipmitool.git IPMITOOL_(\d+)_(\d+)_(\d+)'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
@@ -21,6 +22,10 @@ upstreams:
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_main.c, title: ipmitool source lib/ipmi_main.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_chassis.c, title: ipmitool source lib/ipmi_chassis.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c, title: ipmitool source src/plugins/lanplus/lanplus.c, read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/ipmitool.1.html, title: "ipmitool(1) (1.8.19, Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_18/src/ipmishell.c, title: "ipmitool 1.8.18 source src/ipmishell.c (exec's parser, the same)", read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_18/src/plugins/lanplus/lanplus.c, title: "ipmitool 1.8.18 source lanplus.c (suites 0 to 17 with SHA256 in libcrypto)", read: 2026-12-26}
+      - {url: https://gitlab.com/redhat/centos-stream/rpms/ipmitool/-/raw/c9s/ipmitool.spec, title: "ipmitool.spec of CentOS Stream 9 (1.8.18-27 and its patches)", read: 2026-12-26}
     requirements:
       - id: in-band-device
         text: In-band access through OpenIPMI needs ipmi_si and ipmi_devintf (/dev/ipmi0).
@@ -100,6 +105,11 @@ upstreams:
         finding: "cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts)"
         until: 2027-01-05
     assumptions:
+      - id: package-name
+        kind: other
+        text: The package is ipmitool on every platform, and its lan print has the labels plugins/filter/bmc.py reads.
+        source: "observed: rpm -q ipmitool (1.8.18-27.el9, 1.8.19-10.el10_1), dpkg-query -W ipmitool (1.8.19-10ubuntu1) and the labels in each binary, Rocky Linux 9.9 and 10.3, Ubuntu 26.04 (2026-12-26)"
+        code: ["roles/bmc/tasks/main.yml#Install ipmitool", "plugins/filter/bmc.py#def bmc_lan"]
       - id: exec-parser
         kind: other
         text: exec's parser cuts a line at #, turns ~ inside quotes into a space and folds tabs.
@@ -119,13 +129,14 @@ upstreams:
   - name: systemd-shutdown (cold reboot hook)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [bmc]
     release_notes: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c
     documents:
       - {url: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c, title: systemd v255 src/shutdown/shutdown.c, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/systemd/systemd/v255/src/basic/constants.h, title: systemd v255 src/basic/constants.h, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/systemd/systemd/v255/meson_options.txt, title: systemd v255 meson_options.txt, read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/systemd-shutdown.html, title: "systemd-poweroff.service(8), systemd 259 (the hooks run with one argument, in parallel)", read: 2026-12-26}
     requirements:
       - id: hook-directory
         text: systemd-shutdown runs every executable in /usr/lib/systemd/system-shutdown/ with the verb, in parallel, after services stop.
@@ -147,6 +158,6 @@ upstreams:
     assumptions:
       - id: hook-dir-not-shipped
         kind: path
-        text: systemd reads /usr/lib/systemd/system-shutdown but does not ship it; only packages that drop a hook make it (mdadm).
-        source: "observed: dpkg -L systemd and dpkg -S mdadm.shutdown, Ubuntu 24.04 (systemd 255.4-1ubuntu8.19)"
+        text: systemd reads /usr/lib/systemd/system-shutdown; Ubuntu's does not ship it, so only packages that drop a hook make it (mdadm), and Rocky Linux's does (the directory is systemd's).
+        source: "observed: dpkg -L systemd and dpkg -S mdadm.shutdown on Ubuntu 24.04 (systemd 255.4-1ubuntu8.19); dpkg -S of the directory on 26.04 (259.9-0ubuntu0.1), mdadm's alone; rpm -qf of it on Rocky Linux 9.9 (252-79) and 10.3 (257-33), systemd's (2026-12-26)"
         code: ["roles/bmc/tasks/main.yml#Create the directory of the shutdown hooks"]

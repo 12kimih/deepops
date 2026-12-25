@@ -787,9 +787,7 @@ maas_dns_domain: 'deepops.local'
 maas_region_controller: '192.168.1.1'
 maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 # The MAAS release series (one Launchpad PPA each), by the controller's Ubuntu release.
-#maas_series: >-
-#  {{ '3.8' if ansible_facts.distribution_version is version('26.04', '>=')
-#     else '3.7' if ansible_facts.distribution_version is version('24.04', '>=') else '3.5' }}
+#maas_series: "{{ '3.8' if ansible_facts.distribution_version is version('26.04', '>=') else '3.7' }}"
 
 #maas_single_node_install: true
 

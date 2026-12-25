@@ -4,7 +4,7 @@
 _journald_dropin: /etc/systemd/journald.conf.d/zz-deepops-journald.conf
 # Where journald keeps the journal on disk (journald.conf(5), Storage=), with the owner,
 # group and mode systemd's own tmpfiles.d/systemd.conf gives it ("z /var/log/journal 2755
-# root systemd-journal", systemd 252, 255 and 257 alike).
+# root systemd-journal", systemd 252 to 259 alike).
 _journald_dir: /var/log/journal
 _journald_dir_group: systemd-journal
 _journald_dir_mode: "2755"

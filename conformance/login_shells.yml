@@ -8,10 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      The role's Ubuntu path (/etc/bash.bashrc, /etc/zsh) came before the records and was
-      not read for this one, which was written in the Rocky Linux port.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: Ubuntu's packages, whose system files differ, are the next record.
     roles: [login_shells]
     release_notes: https://tiswww.case.edu/php/chet/bash/NEWS
     documents:
@@ -93,3 +91,42 @@ upstreams:
     commands:
       - {command: "ssh NODE module avail (a command without a login, bash or zsh)", needs: [bash-ssh-command, zsh-zshenv]}
       - {command: "sbatch job.sh (#!/bin/bash, module load ...)", needs: [bash-env]}
+  - name: bash and zsh (Ubuntu packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Read on 2026-12-26 for Ubuntu 26.04 (bash 5.3, zsh 5.9); 24.04's (bash 5.2, zsh 5.9)
+    # read the same files.
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The Rocky Linux packages are the record above.
+    roles: [login_shells]
+    release_notes: https://tiswww.case.edu/php/chet/bash/NEWS
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages.gz/resolute/man1/bash.1.gz, title: "bash(1), INVOCATION, bash 5.3-2ubuntu1 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://zsh.sourceforge.io/Doc/Release/Files.html, title: "The Z Shell Manual, 5.9: Files", read: 2026-12-26}
+    requirements:
+      - id: ubuntu-bash-ssh-command
+        text: >-
+          Run by sshd without a login, bash "reads and executes commands from
+          /etc/bash.bashrc and ~/.bashrc, if these files exist and are readable": the hook
+          goes first in /etc/bash.bashrc, before its return for a shell that is not
+          interactive.
+        source: https://manpages.ubuntu.com/manpages.gz/resolute/man1/bash.1.gz
+        code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc, roles/login_shells/tasks/hooks.yml#Read the cluster's environment in each shell started without a login]
+        verdict: conforms
+      - id: ubuntu-zsh-files
+        text: >-
+          "Commands are first read from /etc/zshenv; this cannot be overridden", then in a
+          login from /etc/zprofile; "Files listed above as being in /etc may be in another
+          directory, depending on the installation": /etc/zsh on Ubuntu, whose zprofile
+          does not read /etc/profile, so the role adds the loop over /etc/profile.d.
+        source: https://zsh.sourceforge.io/Doc/Release/Files.html
+        code: [roles/login_shells/tasks/main.yml#Read /etc/profile.d in a zsh login (Debian), roles/user_environment_defaults/vars/main.yml#user_environment_system_rc]
+        verdict: conforms
+    assumptions:
+      - id: ubuntu-shells-tested
+        kind: other
+        text: On Ubuntu 26.04 both shells read the cluster's files in a login and without one, once each, and a second run changes nothing.
+        source: "observed: the plays of roles/login_shells/molecule/default in the Ubuntu 26.04 image of roles/platforms (bash 5.3-2ubuntu1, zsh 5.9-8ubuntu3, 2026-12-26)"
+        code: [roles/login_shells/molecule/default/verify.yml]
+    commands: []

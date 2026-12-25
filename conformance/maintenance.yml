@@ -9,7 +9,7 @@ upstreams:
     # Rocky Linux 9 ships dnf 4.14.0 and dnf-plugins-core 4.3.0, 10 dnf 4.20.0 and
     # dnf-plugins-core 4.7.0.
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: >-
       The RHEL family's upgrade; on Ubuntu it is apt's, the one full upgrade of
       roles/os_updates (tasks_from upgrade_command).

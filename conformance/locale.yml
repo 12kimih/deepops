@@ -8,10 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      The role's Ubuntu path (locales and locale-gen) came before the records and was not
-      read for this one, which was written in the Rocky Linux port.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: Ubuntu builds its locales on the host, the next record.
     roles: [locale]
     release_notes: https://sourceware.org/glibc/wiki/Release
     documents:
@@ -51,4 +49,47 @@ upstreams:
         text: The time zone database is the package tzdata on both releases, as on Ubuntu.
         source: "observed: rpm -q tzdata (tzdata-2026f-1.el9_8, tzdata-2026f-1.el10_2) on Rocky Linux 9.9 and 10.3"
         code: [roles/locale/vars/main.yml#_locale_os]
+    commands: []
+  - name: glibc locales, locale.conf and the time zone (Ubuntu packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Read on 2026-12-26 for Ubuntu 26.04 (glibc 2.43, systemd 259); 24.04 the same.
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The Rocky Linux packages are the record above.
+    roles: [locale]
+    release_notes: https://sourceware.org/glibc/wiki/Release
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man8/locale-gen.8.html, title: "locale-gen(8), locales 2.43 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/locale.conf.html, title: "locale.conf(5), systemd 259", read: 2026-12-26}
+      - {url: https://www.freedesktop.org/software/systemd/man/259/timedatectl.html, title: "timedatectl(1), systemd 259 (set-timezone)", read: 2026-12-26}
+    requirements:
+      - id: locale-gen
+        text: >-
+          "only the desired locales are compiled on the target system. After selecting the
+          locales into /etc/locale.gen ... locale-gen is run to compile them": the role
+          has community.general.locale_gen select and build the one it needs, C.UTF-8 none.
+        source: https://manpages.ubuntu.com/manpages/resolute/man8/locale-gen.8.html
+        code: [roles/locale/tasks/main.yml#Generate the locale, roles/locale/vars/main.yml#_locale_os]
+        verdict: conforms
+      - id: locale-file
+        text: >-
+          "The /etc/locale.conf file configures system-wide locale settings. It is read at
+          early boot by systemd(1)"; /etc/default/locale, which PAM reads, is a link to it.
+        source: https://www.freedesktop.org/software/systemd/man/259/locale.conf.html
+        code: [roles/locale/tasks/main.yml#Find the locale file, roles/locale/tasks/main.yml#Set the default LANG]
+        verdict: conforms
+      - id: timezone-link
+        text: >-
+          set-timezone "will alter the /etc/localtime symlink"; Ubuntu 26.04 has no
+          /etc/timezone beside it any more, which nothing of the role reads.
+        source: https://www.freedesktop.org/software/systemd/man/259/timedatectl.html
+        code: [roles/locale/tasks/main.yml#Set the time zone]
+        verdict: conforms
+    assumptions:
+      - id: locale-tested
+        kind: other
+        text: On Ubuntu 26.04 the role builds de_DE.UTF-8, sets it as LANG in /etc/locale.conf through the link and links /etc/localtime, and a second run changes nothing.
+        source: "observed: the plays of roles/locale/molecule/default in the Ubuntu 26.04 image of roles/platforms, without systemd (locales 2.43-2ubuntu2.9, 2026-12-26)"
+        code: [roles/locale/molecule/default/verify.yml]
     commands: []

@@ -9,10 +9,8 @@ upstreams:
     scheme: distro
     # Rocky Linux 9 ships rpm 4.16.1.3, 10 rpm 4.19.1.1: the same suffixes and digests.
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
-    unaudited_reason: >-
-      The RHEL family's names; on Ubuntu the copies are dpkg's and ucf's (.dpkg-dist,
-      .dpkg-old, .ucf-dist, .ucf-old), unchanged by this port.
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
+    unaudited_reason: The RHEL family's names; on Ubuntu the copies are dpkg's and ucf's, the next record.
     roles: [stale_files]
     release_notes: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/lib/fsm.c
     documents:
@@ -41,3 +39,34 @@ upstreams:
         source: "observed: the Rocky Linux 9 (9.9, Python 3.9, perl 5.32) image of roles/platforms (python3 -m sysconfig, perl -V:installsitelib -V:installsitearch)"
         code: [roles/stale_files/defaults/main.yml#stale_files_rules]
         verdict: conforms
+  - name: dpkg and ucf (configuration file copies)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Read on 2026-12-26 for Ubuntu 26.04 (dpkg 1.23.7, ucf 3.0052); 24.04 (dpkg 1.22.6)
+    # names the copies the same.
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: rpm's copies are the record above.
+    roles: [stale_files]
+    release_notes: https://launchpad.net/ubuntu/resolute/+source/dpkg/+changelog
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/dpkg.1.html, title: "dpkg(1), dpkg 1.23.7 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: https://manpages.ubuntu.com/manpages/resolute/man1/ucf.1.html, title: "ucf(1) (Ubuntu 26.04)", read: 2026-12-26}
+    requirements:
+      - id: dpkg-copies
+        text: '"when installing a new version, dpkg can make a backup of the previous modified conffile into pathname.dpkg-old"; "when keeping the old version, dpkg can make a backup of the new unmodified conffile into pathname.dpkg-dist": the first is what a package replaced, the second its offer beside the site''s file.'
+        source: https://manpages.ubuntu.com/manpages/resolute/man1/dpkg.1.html
+        code: [plugins/module_utils/host_audit.py#PROMPT_COPY]
+        verdict: conforms
+      - id: ucf-copies
+        text: '"a file with the suffix ucf-old holds the old version of a configuration file replaced by ucf. Also, copies of the configuration file with the suffixes ucf-new and ucf-dist may be created": judged as dpkg''s are.'
+        source: https://manpages.ubuntu.com/manpages/resolute/man1/ucf.1.html
+        code: [plugins/module_utils/host_audit.py#PROMPT_COPY]
+        verdict: conforms
+    assumptions:
+      - id: stale-files-tested
+        kind: other
+        text: On Ubuntu 26.04 the host's rules take what the scenario leaves and nothing a package owns, and the audit reads dpkg's database there (tests/stale-files).
+        source: "observed: the plays of roles/stale_files/molecule/default in the Ubuntu 26.04 image of roles/platforms, and tests/stale-files in ubuntu:26.04 (2026-12-26)"
+        code: [roles/stale_files/molecule/default/verify.yml]
+    commands: []

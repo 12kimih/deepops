@@ -65,9 +65,9 @@ class Evidence(unittest.TestCase):
         self.assertEqual(mod.match_rule(rule), [])
 
     def test_a_program_linked_to_a_library_is_told_by_its_dynamic_section(self):
-        true = shutil.which("true")  # an ELF everyone has; it needs libc
+        shell = shutil.which("sh")  # an ELF everyone has (coreutils-single's true is a script); it needs libc
         os.makedirs(self.tmp / "bin")
-        shutil.copy(true, self.tmp / "bin" / "prog")
+        shutil.copy(shell, self.tmp / "bin" / "prog")
         self.put("bin/script", "#!/bin/sh\nlibc.so.6\n")
         self.assertEqual(
             mod.match_rule({"type": "links", "dirs": [str(self.tmp / "bin")], "needed": r"^libc\.so"}),
