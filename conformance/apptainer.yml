@@ -1,19 +1,20 @@
 ---
 # Apptainer (roles/apptainer), unpinned: each platform's documented package source, the
-# non-setuid installation. 1.6.0 (2026-12-01) is the newest release and what EPEL 9,
-# EPEL 10 and the PPA carry (2026-12-12).
+# non-setuid installation. 1.6.1 (2026-12-15) is the newest release and what EPEL 10 and
+# the PPA carry, for Ubuntu 24.04 and 26.04 (2026-12-26). Ubuntu 26.04 has a package of
+# its own too (universe, 1.4.5), older than the PPA's, which apt therefore takes.
 upstreams:
   - name: Apptainer
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, rocky-10, ubuntu-24.04]
+    version: [rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04]
     roles: [apptainer]
     packages: {rocky-9: apptainer, rocky-10: apptainer}
     upstream: 'git https://github.com/apptainer/apptainer v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/apptainer/apptainer/releases
     documents:
-      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst, title: "Apptainer 1.6 admin guide: Installing Apptainer", read: 2026-12-12}
-      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst, title: "Apptainer 1.6 admin guide: User Namespaces & Fakeroot", read: 2026-12-12}
+      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst, title: "Apptainer 1.6 admin guide: Installing Apptainer", read: 2026-12-26}
+      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst, title: "Apptainer 1.6 admin guide: User Namespaces & Fakeroot", read: 2026-12-26}
       - {url: https://launchpad.net/~apptainer/+archive/ubuntu/ppa, title: "Launchpad: the Apptainer PPA (signing key F6B0F5193D4F3301EF491FF0AFE36534FC6218AE)", read: 2026-12-12}
     requirements:
       - id: epel-package
@@ -22,7 +23,7 @@ upstreams:
         code: [roles/apptainer/tasks/present.yml#Add EPEL (RHEL family), roles/apptainer/vars/main.yml#apptainer_packages]
         verdict: conforms
       - id: ubuntu-ppa
-        text: 'Ubuntu: "Pre-built Ubuntu packages are available on PPA"; "add-apt-repository -y ppa:apptainer/ppa", "apt install -y apptainer". The role writes the same source as a deb822 file trusting only the key Launchpad names for the archive, the one way roles/package_repos adds a repository.'
+        text: 'Ubuntu: "Pre-built Ubuntu packages are available on PPA ... on all current Ubuntu releases"; "add-apt-repository -y ppa:apptainer/ppa", "apt install -y apptainer". The role writes the same source as a deb822 file trusting only the key Launchpad names for the archive, the one way roles/package_repos adds a repository.'
         source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst
         code: [roles/apptainer/vars/main.yml#apptainer_ppa, roles/apptainer/tasks/present.yml#Add Apptainer's PPA (Ubuntu)]
         verdict: conforms

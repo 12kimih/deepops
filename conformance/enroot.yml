@@ -3,7 +3,8 @@
 # upstream conformance audit of 2026-12-06 (containers group) and the +caps fix; read
 # again on 2026-12-10 for the RHEL family, Rocky Linux 9 (9.9) and 10 (10.3): the
 # installation and requirements pages, the packages' own metadata (pkg/deb, pkg/rpm),
-# enroot-check's tests (src/bundle.sh), and the distributions' pages on user namespaces.
+# enroot-check's tests (src/bundle.sh), and the distributions' pages on user namespaces;
+# on 2026-12-26 for Ubuntu 26.04 (26.04.1), whose .deb is the same file as 24.04's.
 upstreams:
   - name: enroot
     pin: roles/enroot/defaults/main.yml#enroot_version
@@ -13,8 +14,8 @@ upstreams:
     release_notes: https://github.com/NVIDIA/enroot/releases/tag/v4.2.1
     documents:
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/README.md, title: README, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: Installation, read: 2026-12-10}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: Requirements, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: Installation, read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: Requirements, read: 2026-12-26}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: Configuration, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/usage.md, title: Usage, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md, title: Standard hooks, read: 2026-12-06}
@@ -158,8 +159,13 @@ upstreams:
       - id: apparmor-profile
         kind: config-path
         text: The .deb installs /etc/apparmor.d/enroot, which grants userns create to /usr/bin/enroot-nsenter only.
-        source: "observed: dpkg -L enroot and the profile's text, Ubuntu 24.04, 4.2.1-1"
+        source: "observed: dpkg -L enroot and the profile's text, Ubuntu 24.04 and 26.04 (whose apparmor_parser 5.0.2 takes it, abi 4.0), 4.2.1-1"
         code: [roles/enroot/tasks/apparmor.yml#Let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Fail without a profile its package ships]
+      - id: ubuntu-2604
+        kind: other
+        text: 'On Ubuntu 26.04 every dependency has its 24.04 name (bsdmainutils a package still), the +caps package''s script sets both helpers'' capabilities, squashfs-tools 4.7.5 takes ENROOT_SQUASH_OPTIONS, and an ordinary user imports a registry image and creates a container from it.'
+        source: "observed: the role run twice in Ubuntu 26.04.1's container (the second changing nothing), getcap, enroot import docker://alpine and enroot create as a user there, 2026-12-26"
+        code: [roles/enroot/vars/main.yml#enroot_dependencies, roles/enroot/vars/main.yml#enroot_helper_capabilities, roles/enroot/defaults/main.yml#enroot_config]
       - id: helpers-capset
         kind: file-capability
         text: Both image helpers always call capset for their capabilities; the user namespace path is compiled out (#if 0).

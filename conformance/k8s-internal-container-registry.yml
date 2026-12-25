@@ -7,3 +7,21 @@ upstreams:
     release_notes: https://github.com/twuni/docker-registry.helm/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: 'Registry chart on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [k8s-internal-container-registry]
+    release_notes: https://github.com/twuni/docker-registry.helm/releases
+    documents:
+      - {url: https://raw.githubusercontent.com/twuni/docker-registry.helm/v2.1.0/README.md, title: 'Docker Registry Helm Chart 2.1.0 (Prerequisites Details)', read: 2026-12-26}
+    requirements:
+      - id: prerequisites
+        text: '"PV support on underlying infrastructure (if persistence is required)": no operating system is named; the volumes are the NFS provisioners default class.'
+        source: https://raw.githubusercontent.com/twuni/docker-registry.helm/v2.1.0/README.md
+        code: ["roles/k8s-internal-container-registry/defaults/main.yml#container_registry_persistence_enabled", "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_default_sc"]
+        expect: {container_registry_persistence_enabled: true}
+        verdict: conforms
+    own_settings:
+      container_registry_ingress_enabled: 'Whether the registry is reached through an ingress or its NodePort; the sites choice.'
+      container_registry_delete_enabled: 'The charts persistence.deleteEnabled, so images can be removed; the sites choice.'

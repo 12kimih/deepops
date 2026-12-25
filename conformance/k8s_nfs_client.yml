@@ -7,3 +7,19 @@ upstreams:
     release_notes: https://github.com/kubernetes-sigs/nfs-subdir-external-provisioner/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: 'NFS provisioner on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [nfs-client-provisioner]
+    release_notes: https://github.com/kubernetes-sigs/nfs-subdir-external-provisioner/releases
+    documents:
+      - {url: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md, title: 'NFS Subdirectory External Provisioner Helm Chart (Prerequisites)', read: 2026-12-26}
+    requirements:
+      - id: prerequisites
+        text: '"Kubernetes >=1.9", "Existing NFS Share": no operating system is named. The kubelet mounts the volumes with the hosts NFS client, which the playbook installs on every node (nfs-common, nfs-utils).'
+        source: https://raw.githubusercontent.com/kubernetes-sigs/nfs-subdir-external-provisioner/nfs-subdir-external-provisioner-4.0.18/charts/nfs-subdir-external-provisioner/README.md
+        code: ["playbooks/k8s-cluster/nfs-client-provisioner.yml#Install the NFS utilities", "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_server"]
+        verdict: conforms
+    own_settings:
+      k8s_nfs_default_sc: 'Whether its StorageClass is the clusters default (storageClass.defaultClass), the sites choice.'

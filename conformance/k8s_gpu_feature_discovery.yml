@@ -7,3 +7,17 @@ upstreams:
     release_notes: https://github.com/NVIDIA/k8s-device-plugin/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: 'GPU Feature Discovery on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [nvidia-k8s-gpu-feature-discovery]
+    release_notes: https://github.com/NVIDIA/k8s-device-plugin/releases
+    documents:
+      - {url: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md, title: 'NVIDIA device plugin for Kubernetes (Prerequisites; Preparing your GPU Nodes)', read: 2026-12-26}
+    requirements:
+      - id: prerequisites
+        text: 'The page names no operating system: it needs the NVIDIA driver, the container toolkit 1.7.0 or newer as the runtimes default, and Kubernetes 1.10 or newer. The deploy gives the hosts the first two, on every platform.'
+        source: https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.20.2/README.md
+        code: ["roles/nvidia-k8s-gpu-feature-discovery/defaults/main.yml#k8s_gpu_feature_discovery_chart_version", "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version", "playbooks/k8s-cluster.yml#Install the NVIDIA Container Toolkit on GPU servers"]
+        verdict: conforms

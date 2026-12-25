@@ -252,6 +252,13 @@
     host_baseline_sysctl_file: "{{ docker_sysctl_file }}"
   when: docker_tune_kernel | bool
 
+# Not on a fresh Ubuntu 24.04 host. No owner or mode, as for the cluster tools' commands
+# (roles/cluster_tools_lib): the directory is everyone's.
+- name: Make the directory of Docker's helper commands
+  ansible.builtin.file:
+    path: "{{ _docker_name_files_command | dirname }}"
+    state: directory
+
 # Containers first: an image a stopped container holds is in use until it goes. Each
 # step stops the rest when it fails, so a failure shows as the failed unit.
 - name: Prune what Docker keeps unused, on a schedule

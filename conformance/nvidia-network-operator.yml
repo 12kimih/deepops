@@ -14,3 +14,27 @@ upstreams:
     release_notes: https://github.com/kubeflow/mpi-operator/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: 'Network Operator on each operating system'
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: 'The page lists Red Hat Enterprise Linux 9 and 10 and names no Rocky Linux: upstream does not support it there.'
+    roles: [nvidia-network-operator]
+    release_notes: https://docs.nvidia.com/networking/network-operator/release-notes
+    documents:
+      - {url: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support, title: 'Platform Support (26.10.1: Supported Operating Systems and Kubernetes Platforms)', read: 2026-12-26}
+      - {url: https://raw.githubusercontent.com/ansible-collections/kubernetes.core/6.6.0/README.md, title: 'kubernetes.core 6.6.0 (the Kubernetes Python client)', read: 2026-12-26}
+    requirements:
+      - id: operating-systems
+        text: 'Supported with upstream Kubernetes 1.33 to 1.37: Ubuntu 26.04, 24.04 and 22.04 LTS with containerd.'
+        source: https://docs.nvidia.com/networking/network-operator/v26.10.1/platform-support
+        code: ["roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"]
+        verdict: conforms
+      - id: python-client
+        text: 'The collections modules need the Kubernetes Python client on the host they run on: python3-kubernetes, 22.6.0 on Ubuntu 24.04 (below the 24.2.0 the modules ask for, which they warn about and go on) and 30.1.0 on 26.04.'
+        source: https://raw.githubusercontent.com/ansible-collections/kubernetes.core/6.6.0/README.md
+        code: ["roles/nvidia-network-operator/tasks/main.yml#Install the Kubernetes Python client"]
+        verdict: conforms
+    own_settings:
+      nvidia_network_operator_mpi_operator: 'Whether the Kubeflow MPI Operator comes with it: another projects, tracked above.'

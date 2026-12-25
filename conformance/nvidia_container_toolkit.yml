@@ -166,12 +166,12 @@ upstreams:
   - name: "NVIDIA Container Toolkit's distribution packages (prerequisites and libraries)"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [nvidia_container_toolkit]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html
     documents:
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (With apt: prerequisites; With dnf: prerequisites)", read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: "Platform Support (Ubuntu 24.04, RHEL 9.x and 10.x, Rocky Linux 9.7)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (With apt: prerequisites; With dnf: prerequisites)", read: 2026-12-26}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: "Platform Support (Ubuntu 24.04 and 26.04, RHEL 9.x and 10.x, Rocky Linux 9.7)", read: 2026-12-26}
     requirements:
       - id: prerequisites
         text: 'With apt: "apt-get install -y --no-install-recommends ca-certificates curl gnupg2"; with dnf: "dnf install -y curl". curl and gpg --dearmor serve the guide''s own download of the key and the source; the role downloads both through roles/package_repos (get_url with a checksum, gpg to read the key: its own prerequisites), so curl is not installed. ca-certificates and gnupg2 are on Ubuntu, ca-certificates on Rocky Linux (dnf''s https).'
@@ -184,4 +184,9 @@ upstreams:
         text: 'libnvidia-container1 links libseccomp.so.2, libelf.so.1 and libcap.so.2, and runs /sbin/ldconfig in its scriptlets; all are BaseOS packages on Rocky Linux 9 and 10 (libseccomp, elfutils-libelf, libcap, glibc) and main ones on Ubuntu 24.04: the role installs with BaseOS, AppStream, Extras and NVIDIA''s repository the only ones enabled, no CRB or EPEL.'
         source: "observed: rpm -qpR of libnvidia-container1-1.20.2-1.x86_64; dnf repolist and dnf repoquery --installed (from_repo) after the role's default scenario in rockylinux/rockylinux:10 (libseccomp from baseos, elfutils-libelf and libcap already in the image), and that scenario passing in rockylinux/rockylinux:9"
         code: [roles/nvidia_container_toolkit/tasks/install.yml#Install the NVIDIA Container Toolkit]
+        verdict: conforms
+      - id: ubuntu-2604
+        text: 'Ubuntu 26.04 is in the platform table, amd64 and arm64, with the same apt steps: the flat repository is no release''s, its key passes that release''s apt (sqv), and the four packages at nvidia_container_toolkit_version install with their refresh units enabled.'
+        source: "observed: the role run in Ubuntu 26.04.1's container, nvidia-ctk and nvidia-container-cli 1.20.3 there, 2026-12-26"
+        code: [roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_repo, roles/nvidia_container_toolkit/tasks/install.yml#Install the NVIDIA Container Toolkit, roles/nvidia_container_toolkit/tasks/cdi.yml#Keep the CDI specification refreshed]
         verdict: conforms

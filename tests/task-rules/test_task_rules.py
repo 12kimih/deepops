@@ -660,7 +660,6 @@ RUN_ONCE_PROBE_OK = {
 }
 INSTALL_GATED_OK = {
     "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
-    "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
     "roles/warewulf/tasks/present.yml": "a preview has not downloaded the release RPM yet",
     "roles/tigervnc/tasks/present.yml": "a preview has not downloaded the package yet",
     "roles/fail2ban/tasks/present.yml": "a preview has not downloaded the package yet",
