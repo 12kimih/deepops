@@ -5,6 +5,7 @@ config that overrides it. One model for config_lint and the deploy preview.
     settings.py diff [--from REV] [--config-from REV]   what a deploy would change, per host
     settings.py show HOST                               every setting HOST resolves, and where from
     settings.py show HOST NAME...                       those settings' values alone, one a line
+    settings.py compare CONFIG CONFIG...                what clusters of one code set differently
 
 A role's defaults own a setting's default (ours, a Galaxy role's or Kubespray's), and a
 config directory (config/ or config.example/) states only what differs. A host resolves
@@ -20,7 +21,11 @@ a value names (the roster, the accounting file) whose content changed, with the
 settings that read it. Each host's start is
 its own record (roles/deploy_record writes ansible_local.deepops_deploy at the end of a
 deploy), read from the controller's fact cache; --from and --config-from set one start
-for every host instead. Nothing is decrypted (a vaulted value is compared as its
+for every host instead. `compare` resolves every
+host of each config directory with these role defaults, and prints each setting whose
+values are not the same in all of them, with the hosts that hold each: hardware and
+addresses, which have to differ, and policy, which differs only for a stated reason.
+Nothing is decrypted (a vaulted value is compared as its
 ciphertext) and nothing connects to a host.
 """
 
@@ -891,6 +896,37 @@ def cmd_show(args):
     return 0
 
 
+def values(config, owner_map):
+    """{setting: {value as shown: [host]}} of every host of CONFIG."""
+    out = {}
+    for host in config.hosts:
+        for name, (value, _) in config.resolve(host, owner_map).items():
+            out.setdefault(name, {}).setdefault(show(value), []).append(host)
+    return out
+
+
+def differing(sites):
+    """[(setting, [{value: [host]} of each of SITES])] of the settings whose values are not
+    the same in all of SITES (values()); one a site does not resolve is unset there."""
+    unset = {repr(MISSING): []}
+    rows = [(name, [site.get(name, unset) for site in sites]) for name in sorted(set().union(*sites))]
+    return [(name, row) for name, row in rows if len({frozenset(held) for held in row}) > 1]
+
+
+def cmd_compare(args):
+    owner_map = owners()
+    sites = [values(Config(site_tree(Path(c))), owner_map) for c in args.configs]
+    rows = differing(sites)
+    for name, row in rows:
+        print(name)
+        for config, held in zip(args.configs, row):
+            for value, hosts in held.items():
+                where = f"  ({', '.join(hosts)})" if len(held) > 1 else ""
+                print(f"  {config}: {value}{where}")
+    print(f"{len(rows)} of {len(set().union(*sites))} settings differ", file=sys.stderr)
+    return 0
+
+
 def main(argv=None):
     parser = cli.parser(__doc__)
     parser.add_argument("--config", default=os.environ.get("DEEPOPS_CONFIG_DIR", str(ROOT / "config")))
@@ -903,6 +939,9 @@ def main(argv=None):
     show_p.add_argument("host")
     show_p.add_argument("names", nargs="*", metavar="NAME", help="print only these settings' values")
     show_p.set_defaults(func=cmd_show)
+    compare = sub.add_parser("compare", help="the settings that differ between clusters' configs")
+    compare.add_argument("configs", nargs="+", metavar="CONFIG", help="each cluster's config directory")
+    compare.set_defaults(func=cmd_compare)
     args = parser.parse_args(argv)
     return args.func(args)
 

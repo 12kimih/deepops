@@ -153,6 +153,7 @@ Because defaults now reach your cluster with an upgrade, preview a deploy:
 ```bash
 uv run python scripts/deepops/settings.py diff          # what the next deploy changes on each host
 uv run python scripts/deepops/settings.py show <host>   # every setting, and where it comes from
+uv run python scripts/deepops/settings.py compare <config> <config>   # what clusters of one code set differently
 ```
 
 Each deploy ends by recording on every host what it deployed there (the deepops and config commits, as the custom fact `ansible_local.deepops_deploy`, by `roles/deploy_record`), so `diff` starts each host from its own last deploy, however that deploy was limited and whoever ran it.

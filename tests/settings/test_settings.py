@@ -184,6 +184,25 @@ class Show(unittest.TestCase):
             self.assertEqual(S.main(["--config", tmp.name, "show", "h1", "no_such_setting"]), 1)
 
 
+class Compare(unittest.TestCase):
+    def test_a_setting_two_clusters_hold_otherwise_is_named_with_its_hosts(self):
+        a = {
+            "port": {"22": ["a1", "a2"]},
+            "mode": {"enforce": ["a1"], "report": ["a2"]},
+            "same": {"1": ["a1"]},
+        }
+        b = {
+            "port": {"22": ["b1"]},
+            "mode": {"enforce": ["b1"]},
+            "same": {"1": ["b1"]},
+            "extra": {"x": ["b1"]},
+        }
+        self.assertEqual(
+            S.differing([a, b]),
+            [("extra", [{"<unset>": []}, {"x": ["b1"]}]), ("mode", [a["mode"], b["mode"]])],
+        )
+
+
 class Revisions(unittest.TestCase):
     def test_a_tree_reads_a_revision_and_the_working_tree(self):
         with tempfile.TemporaryDirectory() as d:
