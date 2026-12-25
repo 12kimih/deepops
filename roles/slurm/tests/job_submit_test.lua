@@ -1403,6 +1403,83 @@ local GPU_JOBS_USE_DEFAULTS = true]])
     PLUGIN = saved
 end
 
+print("== Y''. one partition of one node, holding one GPU type or two ==")
+-- Servers that are each a cluster of their own: `batch` over the one node, sessions allowed,
+-- any GPU count, untyped requests let through where nothing is known of them.
+do
+    local saved, n = PLUGIN, nil
+    PLUGIN, n = PLUGIN:gsub("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }", 1)
+    assert(n == 1, "no GPUS_PER_NODE in " .. plugin_path)
+    local function server(types, default)
+        with_site(string.format([[
+local CPU_PARTITIONS        = "batch"
+local DEFAULT_GPU_TYPE      = "%s"
+local GPU_TYPE_TO_PARTITION = { %s }
+local STRICT_GPU_TYPE = false
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = true]], default, types))
+    end
+    local BATCH = {batch = {flag_default = 1}}
+    local function submit_there(d, uid) LOG = {} return slurm_job_submit(as_slurm(d), BATCH, uid or 1000) end
+    -- A batch job, a session of srun's (one task) and one of salloc's (none named).
+    local function forms(gres, partition)
+        return {
+            sbatch = {gres = gres, partition = partition, script = "#!/bin/sh\n", environment = {}},
+            srun = {gres = gres, partition = partition, num_tasks = 1},
+            salloc = {gres = gres, partition = partition},
+        }
+    end
+    -- pairs() gives the types in any order: a fresh plugin each time.
+    for round = 1, 8 do
+        server('["a40"] = { "batch" }, ["a100"] = { "batch" }', "")
+        for _, partition in ipairs({"batch", ""}) do
+            partition = partition ~= "" and partition or nil
+            local at = string.format("Y''1 round %d, -p %s, ", round, tostring(partition))
+            for form, d in pairs(forms("gpu:2", partition)) do
+                check(at .. form .. " untyped", submit_there(d), slurm.ERROR)
+                check(at .. form .. " told the types",
+                      logged("^Partition 'batch' holds different GPU types %(a100, a40%): name the type with %-%-gres=gpu:<type>:2%.$"), true)
+            end
+            for _, gtype in ipairs({"a40", "a100"}) do
+                for form, d in pairs(forms("gpu:" .. gtype .. ":3", partition)) do
+                    check(at .. form .. " " .. gtype, submit_there(d), slurm.SUCCESS)
+                    check(at .. form .. " " .. gtype .. " kept", d.tres_per_node, "gres/gpu:" .. gtype .. ":3")
+                    check(at .. form .. " " .. gtype .. " in batch", d.partition, "batch")
+                end
+            end
+        end
+    end
+    check("Y''2 root's untyped too", submit_there({gres = "gpu:1"}, 0), slurm.ERROR)
+    check("Y''2 an unknown type", submit_there({gres = "gpu:h100:1"}), slurm.ERROR)
+    check("Y''2 two types in one job", submit_there({gres = "gpu:a40:1,gpu:a100:1"}), slurm.ERROR)
+    t = {gres = "gpu:a40:2", tres_per_task = "gres/gpu:1", num_tasks = 2}
+    check("Y''2 an untyped GPU beside a typed one", submit_there(t), slurm.SUCCESS)
+    check("Y''2 takes its type", t.tres_per_task, "gres/gpu:a40:1")
+    t = {num_tasks = 1}
+    check("Y''2 a CPU job", submit_there(t), slurm.SUCCESS)
+    check("Y''2 in batch", t.partition, "batch")
+    for _, uid in ipairs({0, 1000}) do
+        check("Y''3 an update to untyped GPUs",
+              modify({gres = "gpu:2"}, {partition = "batch", tres_per_node = "gres/gpu:a40:2"}, uid), slurm.ERROR)
+        check("Y''3 told the types", logged("holds different GPU types %(a100, a40%)"), true)
+    end
+    -- One type, its default: as ever.
+    server('["a40"] = { "batch" }', "a40")
+    for _, partition in ipairs({"batch", ""}) do
+        for form, d in pairs(forms("gpu:2", partition ~= "" and partition or nil)) do
+            check("Y''4 one type, " .. form, submit_there(d), slurm.SUCCESS)
+            check("Y''4 stamped", d.tres_per_node, "gres/gpu:a40:2")
+        end
+    end
+    -- A type of its own partition beside a shared one: the partition named says which.
+    server('["a40"] = { "batch" }, ["a100"] = { "batch", "own" }', "")
+    t = {gres = "gpu:1", partition = "own"}
+    check("Y''5 the partition of one type", submit_there(t), slurm.SUCCESS)
+    check("Y''5 pins it", t.tres_per_node, "gres/gpu:a100:1")
+    check("Y''5 both named", submit_there({gres = "gpu:1", partition = "batch,own"}), slurm.ERROR)
+    PLUGIN = saved
+end
+
 print("== Z. refused with the reason where Slurm would refuse without one ==")
 -- Live dry runs on a cluster of this shape (Slurm 26.05.6): a CPU partition, half- and
 -- whole-node H100 partitions and an H200 one on nodes of 2 x 56 cores, two threads each,

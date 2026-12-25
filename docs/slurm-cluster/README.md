@@ -201,7 +201,10 @@ what the job is allocated. Requests slurmctld would refuse with a message that h
 are refused with the reason: GPUs on a CPU partition, a QoS the policy's account does not
 hold, more CPUs on a node than its cores leave a CPU-only job (after `CoreSpecCount` and
 `RestrictedCoresPerGPU`), `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
-partitions of different GPU types without a type. What the policy notes about a job it
+GPUs of no named type where the partitions hold different types. One partition may hold
+several (`gpu_partitions` lists it under each): a request that names its type passes there,
+one that does not is refused with the types, also when the job names no partition and
+Slurm's default one is such. What the policy notes about a job it
 changed reaches the user only when it accepts the job.
 root's jobs (the weekly GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`

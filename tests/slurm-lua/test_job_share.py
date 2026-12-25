@@ -30,10 +30,12 @@ slurm = {SUCCESS = 0, ERROR = -1, NO_VAL = 4294967294, NO_VAL16 = 65534,
          log_debug = function() end}
 dofile(arg[1])
 local d = dofile(arg[2])
-local rc = slurm_job_submit(d, {}, 1000)
+local parts = {}
+if d.default_partition then parts[d.default_partition], d.default_partition = {flag_default = 1}, nil end
+local rc = slurm_job_submit(d, parts, 1000)
 local function out(v) return v == nil and "null" or type(v) == "string" and string.format("%q", v) or tostring(v) end
-print(string.format('{"rc": %d, "max_nodes": %s, "cpus_per_task": %s, "mem_per_cpu": %s}', rc,
-      out(d.max_nodes), out(d.cpus_per_task), out(d.min_mem_per_cpu)))
+print(string.format('{"rc": %d, "max_nodes": %s, "cpus_per_task": %s, "mem_per_cpu": %s, "gres": %s}', rc,
+      out(d.max_nodes), out(d.cpus_per_task), out(d.min_mem_per_cpu), out(d.tres_per_node)))
 """
 
 # How a person may ask for four GPUs a node: job_desc's fields as sbatch fills them, the
@@ -90,6 +92,28 @@ def site(threads, per_gpu, memory, whole_cores=True):
     }  # fmt: skip
 
 
+def server(per_gpu, gpus):
+    """A server that is a cluster of its own: one partition over its one node of two threads a
+    core, PER_GPU cores a GPU, its memory shared out by DefMemPerCPU=auto; GPUS: {type: count}."""
+    gres = ",".join(f"gpu:{gtype}:{count}" for gtype, count in gpus.items())
+    node = {"CPUs": 176, "Boards": 1, "SocketsPerBoard": 2, "CoresPerSocket": 44, "ThreadsPerCore": 2,
+            "RealMemory": 1031000, "CoreSpecCount": 4, "MemSpecLimit": 65536, "Gres": gres}  # fmt: skip
+    return {
+        **DEFAULTS,
+        "groups": {"all": ["s1"], "slurm-master": ["s1"], "slurm-node": ["s1"]},
+        "hostvars": {"s1": {"slurm_node_conf": node}},
+        "slurm_conf": {"SelectTypeParameters": "CR_Core_Memory,CR_ONE_TASK_PER_CORE"},
+        "slurm_partitions": [{"PartitionName": "batch", "Nodes": "s1", "Default": True, "DefCpuPerGPU": per_gpu}],
+        "slurm_job_submit_policy": {
+            **DEFAULTS["slurm_job_submit_policy"], "cpu_partitions": "batch",
+            "gpu_partitions": {gtype: ["batch"] for gtype in gpus},
+            "default_gpu_type": next(iter(gpus)) if len(gpus) == 1 else "",
+            "gpu_jobs_use_defaults": True, "cpu_jobs_use_default_memory": True,
+        },
+        "job_submit_holds_max_age": 1800,
+    }  # fmt: skip
+
+
 def lua(value):
     if isinstance(value, dict):
         return "{" + ", ".join(f'["{k}"] = {lua(v)}' for k, v in value.items()) + "}"
@@ -98,10 +122,16 @@ def lua(value):
 
 @unittest.skipUnless(LUA, "no Lua here (scripts/check.sh asks for it)")
 class Share(unittest.TestCase):
-    def submit(self, variables, desc):
+    def submit(self, variables, desc, batch=True):
+        """What the policy makes of DESC, a batch job's or (BATCH false) a session's, which has
+        neither a script nor an environment."""
+        desc = {"script": "#!/bin/sh\n", "environment": {}, **desc} if batch else desc
         with tempfile.TemporaryDirectory() as tmp:
-            for name, text in {"policy.lua": render(TEMPLATE, variables), "driver.lua": DRIVER,
-                               "job.lua": "return " + lua({"script": "#!/bin/sh\n", "environment": {}, **desc})}.items():  # fmt: skip
+            for name, text in {
+                "policy.lua": render(TEMPLATE, variables),
+                "driver.lua": DRIVER,
+                "job.lua": "return " + lua(desc),
+            }.items():
                 Path(tmp, name).write_text(text)
             done = subprocess.run([LUA, "driver.lua", "policy.lua", "job.lua"], cwd=tmp, capture_output=True,
                                   text=True, env={"PATH": os.environ["PATH"]})  # fmt: skip
@@ -139,6 +169,35 @@ class Share(unittest.TestCase):
         }.items():
             with self.subTest(shape=shape):
                 self.assertNotEqual(self.submit(site(2, 12, 9280), desc)["rc"], 0)
+
+    def test_a_server_of_its_own_with_one_gpu_type_or_two(self):
+        for per_gpu, gpus in ((9, {"a40": 4, "a100": 4}), (6, {"a40": 8}), (3, {"a40": 8})):
+            variables = server(per_gpu, gpus)
+            share = render("{{ _slurm_gpu_defaults }}", variables)["batch"]["memory"]
+            memory = share / (per_gpu * 2)  # DefMemPerCPU, worked out from the node
+            self.assertGreater(memory, 0)
+            for name, (desc, nodes, tasks) in SHAPES.items():
+                if nodes > 1:
+                    continue
+                for batch in (True, False) if "environment" not in desc else (True,):
+                    where = {"per_gpu": per_gpu, "types": len(gpus), "shape": name, "batch": batch}
+                    untyped = {**desc, "default_partition": "batch"}
+                    with self.subTest(**where):
+                        if len(gpus) > 1:
+                            for one in (untyped, {**untyped, "partition": "batch"}):
+                                self.assertNotEqual(self.submit(variables, one, batch)["rc"], 0)
+                        for gtype in gpus:
+                            typed = {k: v.replace("gres/gpu:", f"gres/gpu:{gtype}:") if k.startswith("tres_") else v
+                                     for k, v in untyped.items()}  # fmt: skip
+                            for one in [typed] + ([untyped] if len(gpus) == 1 else []):
+                                got = self.submit(variables, one, batch)
+                                self.assertEqual(got["rc"], 0)
+                                if "tres_per_node" in desc:
+                                    self.assertEqual(got["gres"], f"gres/gpu:{gtype}:4")
+                                self.assertEqual(
+                                    self.allocated(got, nodes, tasks, 2, per_gpu, memory),
+                                    (per_gpu * 2, share),
+                                )
 
     def test_nobody_sets_a_jobs_memory(self):
         variables = site(2, 12, 9280)

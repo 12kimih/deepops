@@ -55,10 +55,9 @@ class PolicyPartitions(unittest.TestCase):
         self.assertNotEqual(code, 0, out)
         self.assertIn("default_gpu_type l40s is no key of gpu_partitions", out)
 
-    def test_a_partition_under_two_types_is_refused(self):
+    def test_a_partition_may_hold_several_types(self):
         code, out = check(gpu_partitions={"a100": ["a100", "h100"], "h100": ["h100", "h100-long"]})
-        self.assertNotEqual(code, 0, out)
-        self.assertIn("listed under two GPU types: h100", out)
+        self.assertEqual(code, 0, out)
 
     def test_the_named_and_the_approved_partitions_must_exist(self):
         code, out = check(named_partitions=["h100-long"], partition_access={"a100": [{"user": "alice"}]})

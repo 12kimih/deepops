@@ -36,8 +36,9 @@
 --                          other type, so the partitions of a type are declared once.
 --                          "" = no default (see STRICT_GPU_TYPE).
 --   STRICT_GPU_TYPE        what to do when a GPU job's type cannot be pinned down:
---                          its partition holds several GPU types, or holds none, or is
---                          not listed here, and no default applies.
+--                          its partition holds none, or is not listed here, and no
+--                          default applies. (Where its partition holds several GPU
+--                          types, the job is refused whatever this says.)
 --                          true  -- reject at submit, naming the usable partitions.
 --                          false -- let it through untyped.
 --                          Keep this true if any QoS or association carries a typed
@@ -227,9 +228,9 @@ local SUBMIT_HOLDS_MAX_AGE  = {{ job_submit_holds_max_age | int }}
 -- Derived once at load, from the [1] block above.
 --   GPU_TYPE_PARTITION    type      -> the partition list to route that type to ("" when
 --                         each of its partitions is reached by naming it only)
---   PARTITION_TO_GPU_TYPE partition -> the single GPU type it holds
+--   PARTITION_GPU_TYPES   partition -> the GPU types it holds, a set {type = true}
 -- A lone partition is normalised to a one-entry list so both forms take one code path.
-local GPU_TYPE_PARTITION, PARTITION_TO_GPU_TYPE = {}, {}
+local GPU_TYPE_PARTITION, PARTITION_GPU_TYPES = {}, {}
 local NAMED_ONLY = {}
 for _, part in ipairs(NAMED_PARTITIONS) do NAMED_ONLY[part] = true end
 for part in pairs(PARTITION_ACCESS) do NAMED_ONLY[part] = true end
@@ -237,7 +238,8 @@ for gtype, parts in pairs(GPU_TYPE_TO_PARTITION) do
     if type(parts) ~= "table" then parts = { parts } end
     local routed = {}
     for _, part in ipairs(parts) do
-        PARTITION_TO_GPU_TYPE[part] = gtype
+        PARTITION_GPU_TYPES[part] = PARTITION_GPU_TYPES[part] or {}
+        PARTITION_GPU_TYPES[part][gtype] = true
         if not NAMED_ONLY[part] then routed[#routed + 1] = part end
     end
     GPU_TYPE_PARTITION[gtype] = table.concat(routed, ",")
@@ -459,30 +461,42 @@ local function stamp_gpu_type(job_desc, req, gtype)
     end
 end
 
--- The GPU type implied by an explicitly requested partition. nil when the request
--- names no GPU partition, or names several holding different types -- there is no
--- single right answer then, and guessing would defeat the typed limits.
 -- The GPU types of the partitions of a list, sorted, each once.
 local function gpu_types_of_partition(partition)
     local seen, out = {}, {}
     for name in string.gmatch(partition or "", "[^,]+") do
-        local t = PARTITION_TO_GPU_TYPE[name]
-        if t ~= nil and not seen[t] then seen[t], out[#out + 1] = true, t end
+        for t in pairs(PARTITION_GPU_TYPES[name] or {}) do
+            if not seen[t] then seen[t], out[#out + 1] = true, t end
+        end
     end
     table.sort(out)
     return out
 end
 
+-- The GPU type a partition list implies. nil when it holds no GPU partition, or holds
+-- several types, in one partition or over several -- there is no single right answer then,
+-- and guessing would defeat the typed limits.
 local function gpu_type_of_partition(partition)
-    local found = nil
-    for name in string.gmatch(partition, "[^,]+") do
-        local t = PARTITION_TO_GPU_TYPE[name]
-        if t ~= nil then
-            if found ~= nil and found ~= t then return nil end
-            found = t
-        end
+    local types = gpu_types_of_partition(partition)
+    return #types == 1 and types[1] or nil
+end
+
+-- The partition Slurm gives a job that names none (slurm.conf Default=YES), nil without
+-- one that person can use. PART_LIST: slurmctld's, by name.
+local function default_partition(part_list)
+    for name, part in pairs(part_list or {}) do
+        if part.flag_default == 1 then return name end
     end
-    return found
+    return nil
+end
+
+-- An untyped request bound for PARTITION, whose GPU types are several (TYPES).
+local function reject_several_types(partition, types, count)
+    local several = string.find(partition, ",", 1, true) ~= nil
+    slurm.log_user("Partition%s '%s' hold%s different GPU types (%s): name the type " ..
+                   "with --gres=gpu:<type>:%d%s.", several and "s" or "", partition, several and "" or "s",
+                   table.concat(types, ", "), math.max(count, 1), several and ", or one partition" or "")
+    return slurm.ERROR
 end
 
 -- An untyped request no partition and no site default can pin a type onto. Under
@@ -498,7 +512,7 @@ local function handle_untypeable(partition, count)
     slurm.log_user("GPU type unspecified and %s. Name it explicitly " ..
                    "(e.g. --gres=gpu:<type>:%d, types: %s), or submit to one of: %s.",
                    why, count > 0 and count or 1, sorted_keys(GPU_TYPE_TO_PARTITION),
-                   sorted_keys(PARTITION_TO_GPU_TYPE))
+                   sorted_keys(PARTITION_GPU_TYPES))
     return slurm.ERROR
 end
 
@@ -510,7 +524,7 @@ end
 
 local function reject_multi_type()
     slurm.log_user("Multiple GPU types requested in one job; submit separate " ..
-                   "jobs (each partition here has a single GPU type).")
+                   "jobs.")
     return slurm.ERROR
 end
 
@@ -789,7 +803,7 @@ end
 local function gpu_partition_in(partition)
     if not is_nonempty(partition) then return nil end
     for name in string.gmatch(partition, "[^,]+") do
-        if PARTITION_TO_GPU_TYPE[name] ~= nil then return name end
+        if PARTITION_GPU_TYPES[name] ~= nil then return name end
     end
     return nil
 end
@@ -1280,7 +1294,7 @@ local function partition_kind(partition)
     if not is_nonempty(partition) then return nil end
     local all_cpu = true
     for name in string.gmatch(partition, "[^,]+") do
-        if PARTITION_TO_GPU_TYPE[name] ~= nil then return "gpu" end
+        if PARTITION_GPU_TYPES[name] ~= nil then return "gpu" end
         if not CPU_PARTITION[name] then all_cpu = false end
     end
     return all_cpu and "cpu" or nil
@@ -1357,7 +1371,7 @@ end
 local function check_gpu_partition(partition)
     if partition_kind(partition) ~= "cpu" then return slurm.SUCCESS end
     slurm.log_user("Partition '%s' has no GPUs. Name a GPU partition (%s), or none for the " ..
-                   "job to go where its GPU type is.", partition, sorted_keys(PARTITION_TO_GPU_TYPE))
+                   "job to go where its GPU type is.", partition, sorted_keys(PARTITION_GPU_TYPES))
     return slurm.ERROR
 end
 
@@ -1472,9 +1486,8 @@ local function job_submit(job_desc, part_list, submit_uid)
     local has_partition = is_nonempty(job_desc.partition)
     local req = gpu_request(job_desc)
 
-    -- A request read otherwise than Slurm reads it, two GPU types (each partition here
-    -- holds one, so the job would pend forever), or --ntasks-per-gpu alone: refused,
-    -- for root too.
+    -- A request read otherwise than Slurm reads it, two GPU types, or --ntasks-per-gpu
+    -- alone: refused, for root too.
     if refused(req) then
         return reject_request(req)
     end
@@ -1533,12 +1546,7 @@ local function job_submit(job_desc, part_list, submit_uid)
         if has_partition then
             gpu_type = gpu_type_of_partition(job_desc.partition)
             local types = gpu_types_of_partition(job_desc.partition)
-            if gpu_type == nil and #types > 1 then
-                slurm.log_user("Partitions '%s' hold different GPU types (%s): name the type " ..
-                               "with --gres=gpu:<type>:%d, or one partition.", job_desc.partition,
-                               table.concat(types, ", "), math.max(largest_count(req), 1))
-                return slurm.ERROR
-            end
+            if #types > 1 then return reject_several_types(job_desc.partition, types, largest_count(req)) end
         end
         if gpu_type == nil and DEFAULT_GPU_TYPE ~= "" and
            (not has_partition or FORCE_GPU_PARTITION) then
@@ -1547,6 +1555,11 @@ local function job_submit(job_desc, part_list, submit_uid)
                  gpu_type)
         end
         if gpu_type == nil then
+            -- Slurm sends one naming no partition to its default one: of several types, no
+            -- better there than named.
+            local default = not has_partition and default_partition(part_list) or nil
+            local types = gpu_types_of_partition(default)
+            if #types > 1 then return reject_several_types(default, types, largest_count(req)) end
             local rc = handle_untypeable(job_desc.partition, largest_count(req))
             if rc ~= slurm.SUCCESS then return rc end
         else
@@ -1647,6 +1660,8 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
                 gpu_type = gpu_type_of_partition(partition)
             end
             if gpu_type == nil then
+                local types = gpu_types_of_partition(partition)
+                if #types > 1 then return reject_several_types(partition, types, largest_count(req)) end
                 return handle_untypeable(partition, largest_count(req))
             end
             stamp_gpu_type(job_desc, req, gpu_type)

@@ -2609,8 +2609,16 @@ def refusal_cases(policy, gpu_type, types, qos=""):
             )
         )
     strict = policy.get("strict_gpu_type") and not policy.get("default_gpu_type")
+    # A partition of several GPU types refuses an untyped request, whatever the policy says.
+    held = [p for name in policy.get("gpu_partitions") or {} for p in routed(policy, name)]
+    several = next((p for p in held if held.count(p) > 1), None)
     cases.append(
-        ("gpu_rule_untyped", ["sbatch", "--gres=gpu:%d" % n], bool(strict), "a GPU request without a type")
+        (
+            "gpu_rule_untyped",
+            ["sbatch", *(["-p", several] if several else []), "--gres=gpu:%d" % n],
+            bool(strict or several),
+            "a GPU request without a type",
+        )
     )
     if counts:
         bad = next(c for c in range(1, 65) if c not in counts)

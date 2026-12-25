@@ -201,7 +201,8 @@ slurm_accounting_file: ""
 # The site's submit policy, the [1] block of roles/slurm's job_submit.lua template (its
 # comments explain each); the GPU allocation alert (roles/prometheus) reads gpus_per_node:
 # cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
-# order), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
+# order; a partition of several types under each of them, and an untyped request there
+# is refused), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
 # gpus_per_node (allowed per-node counts, [] = any), gpus_per_node_by_partition (a
 # partition's own counts over gpus_per_node there), gpu_nodes_shared, gpu_nodes_gpu_only
 # (no CPU-only job in a GPU partition), max_cpus_per_gpu

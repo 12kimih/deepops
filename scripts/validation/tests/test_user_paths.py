@@ -762,6 +762,17 @@ class SubmitRules(unittest.TestCase):
         strict = self.policy(default_gpu_type="")
         self.assertTrue({c[0]: c for c in vup.refusal_cases(strict, "a100", ["a100"])}["gpu_rule_untyped"][2])
 
+    def test_a_partition_of_several_types_refuses_an_untyped_request(self):
+        both = self.policy(
+            gpu_partitions={"a100": ["batch"], "a40": "batch"}, default_gpu_type="", strict_gpu_type=False
+        )
+        case = {c[0]: c for c in vup.refusal_cases(both, "a100", ["a100", "a40"])}["gpu_rule_untyped"]
+        self.assertEqual((case[1][:3], case[2]), (["sbatch", "-p", "batch"], True))
+        one = self.policy(gpu_partitions={"a100": ["batch"]}, default_gpu_type="", strict_gpu_type=False)
+        case = {c[0]: c for c in vup.refusal_cases(one, "a100", ["a100"])}["gpu_rule_untyped"]
+        self.assertNotIn("-p", case[1])
+        self.assertFalse(case[2])
+
     def test_gpu_jobs_ask_for_a_count_the_partitions_take(self):
         """2026-12-15: a site whose GPU partitions take whole nodes and halves (8 or 4)
         failed gpu_rule_baseline and gpu_rule_untyped, which asked for one GPU."""
