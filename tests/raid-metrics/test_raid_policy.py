@@ -22,7 +22,11 @@ from cluster_tools.config import ConfigError  # noqa: E402
 from cluster_tools.exits import CannotRun, NoAnswer  # noqa: E402
 from fake_storcli import ANSWERS, VALL, ok  # noqa: E402
 
-SET = ok({})
+# What a set answers: no Response Data, its message "-" (AVAGO 3108 and 9361, 2026-12-25).
+SET = {"Controllers": [{"Command Status": {
+    "Controller": 0, "Status": "Success", "Description": "VD is currently operating in WT mode.\n",
+    "Detailed Status": [{"VD": 0, "Property": "wrCache", "Value": "WB", "Status": "Success", "ErrCd": 0,
+                         "ErrMsg": "-"}]}}]}  # fmt: skip
 
 
 def write_back(vall=VALL):
@@ -71,6 +75,18 @@ class Run(unittest.TestCase):
         self.assertIn("set /c0/v239 (/dev/sdb) write: WT, wanted WB", out)
         self.assertEqual(status, rp.AT_RISK)
         self.assertIn("still /c0/v239", err)
+
+    def test_a_drive_that_writes_back_always_is_set_to_write_back_when_protected(self):
+        """Its properties say WriteBack as a WB drive's do; its Cache column alone says AWB."""
+        always = json.loads(json.dumps(ANSWERS["/call show all"]))
+        always["Controllers"][0]["Response Data"]["VD LIST"][0]["Cache"] = "RAWBC"
+        answers = fake_storcli.answers(**{"/call show all": always, "/c0/vall show all": write_back(),
+                                          "/c0/v238 set wrcache=WB": SET})  # fmt: skip
+        path, d = fake_storcli.storcli(self, answers)
+        cfg, _ = self.config(path)
+        _, out, _ = self.run_tool(rp.apply, cfg)
+        self.assertIn("set /c0/v238 (/dev/sda) write: AWB, wanted WB", out)
+        self.assertEqual([c for c in fake_storcli.calls(d) if " set " in c], ["/c0/v238 set wrcache=WB"])
 
     def test_held_policy_sets_nothing(self):
         path, d = fake_storcli.storcli(self, fake_storcli.answers(**{"/c0/vall show all": write_back()}))

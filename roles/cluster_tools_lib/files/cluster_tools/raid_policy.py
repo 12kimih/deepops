@@ -214,10 +214,11 @@ def drives(storcli):
             props.update(vd_properties(vdata))
         for vd in data.get("VD LIST") or []:
             num = str(vd.get("DG/VD", "")).partition("/")[2]
-            read, _, io = cache_policy(vd.get("Cache"))
+            read, writes, io = cache_policy(vd.get("Cache"))
             p = props.get(num, {})
             has = {
-                "write": _WRITE.get(_words(p.get("write", "")), ""),
+                # The properties word an always-write-back drive as a write-back one.
+                "write": "AWB" if writes == "AWB" else _WRITE.get(_words(p.get("write", "")), ""),
                 "read": _READ.get(read, ""),
                 "io": io,
                 "disk_cache": _DISK.get(_words(p.get("disk_cache", "")), ""),

@@ -1,6 +1,8 @@
 """storcli: Broadcom's MegaRAID CLI, asked with JSON output, for the RAID tools.
 
-    ask(storcli, *args)         -> [(controller, response data or None, error)]
+    ask(storcli, *args)         -> [(controller, response data or None, error)]: None
+                                   where it failed, {} where it did what was asked and
+                                   shows nothing (a set)
     optional(storcli, *args)    -> ask(), or [] where storcli gives no JSON
     cache_policy(text)          -> (read, write, io) of a VD LIST's Cache column
     vd_properties(data)         -> {vd: {write, disk_cache, device}} of `/cN/vall show all`
@@ -8,7 +10,8 @@
 The VD LIST's Cache column ("RWTD") is what a virtual drive does now; its properties'
 "Write Cache(initial setting)" is the write policy it is set to, which the controller
 follows only while the cache is protected (a WB drive writes through without a healthy
-CacheVault or BBU). cluster_tools.raid_metrics reports both, cluster_tools.raid_policy
+CacheVault or BBU). A drive set to write back always (AWB) shows as a WB one there: only
+the Cache column says it (AVAGO 3108, 2026-12-25). cluster_tools.raid_metrics reports both, cluster_tools.raid_policy
 sets the second.
 
 storcli writes its log (storcli.log, rotated, megabytes each) into its working
@@ -53,7 +56,7 @@ def ask(storcli, *args):
         out.append(
             (
                 status.get("Controller"),
-                c.get("Response Data") if ok else None,
+                c.get("Response Data", {}) if ok else None,
                 error or status.get("Description", ""),
             )
         )
