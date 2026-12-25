@@ -561,14 +561,6 @@ slurm_user_runtime_root: /run/slurm-users
 # user has another job there (shared/lib/job-records.sh); root's alone, under /run so a
 # reboot empties it.
 slurm_job_records_dir: /run/slurm-jobs
-# Whether people also log in to this node and work there outside jobs (a login node, a
-# standalone server that schedules its own GPUs). There the end of a user's last job
-# removes nothing of theirs: a process in no job is their shell, desktop or tmux, not
-# what a job left (Slurm has killed the job's own), and so are their IPC objects,
-# containers and files. false: a node people reach only through jobs, where the
-# epilog.d/*-lastuserjob-* parts clean up after the last one.
-slurm_node_takes_logins: "{{ slurm_login_on_compute | bool or inventory_hostname in groups | machines('slurm-login') }}"
-
 # logind's RemoveIPC, which says whether a user's IPC objects (/dev/shm) go at their last
 # logout: no on a computing node, where it would pull them from a running job (the
 # user's last job on the node removes them instead, epilog.d/43-lastuserjob-ipc), yes on

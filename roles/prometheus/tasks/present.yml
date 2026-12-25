@@ -107,22 +107,6 @@
       # TYPE deepops_os_updates_piled_up_threshold gauge
       deepops_os_updates_piled_up_threshold {{ prometheus_os_updates_piled_up | int }}
 
-# The hosts Slurm runs jobs on, by the inventory: what tells a computing node from a
-# login node in a rule (a container outside Slurm is forbidden on the one and allowed
-# on the other, container-storage.yml). Slurm's own node series would do
-# while slurmctld answers; the inventory says it whether or not it does.
-- name: Publish the computing nodes
-  ansible.builtin.include_role:
-    name: textfile_keep
-  vars:
-    textfile_keep_name: slurm-nodes
-    textfile_keep_content: |
-      # HELP deepops_slurm_node A host Slurm runs jobs on (the inventory's slurm-node group).
-      # TYPE deepops_slurm_node gauge
-      {% for node in groups | machines('slurm-node') | select('in', _prometheus_slurm_clusters | flatten) | sort %}
-      deepops_slurm_node{node="{{ node }}"} 1
-      {% endfor %}
-
 # The GPU types the site renamed (slurm_gpu_types_renamed): what was recorded under an
 # old name is read as the new by whoever reads this Prometheus (the usage reports, this
 # site's and another's reading its share), from the cluster's own config.

@@ -240,13 +240,17 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   `deepops.unit` (`deepops_container_label`, set by `roles/container_service`). The
   host evidence counts the node's Docker containers without it every minute, running and
   stopped, and those made more than a minute ago (`host_evidence_docker_unmanaged`,
-  `host_evidence_docker_unmanaged_stale`). On a computing node, where containers outside
-  jobs are forbidden, a person's running one is stopped and removed once it has run a
+  `host_evidence_docker_unmanaged_stale`). On a node people reach only through
+  jobs, where containers outside them are forbidden, a person's running one is stopped and removed once it has run a
   minute (`cluster_remove_containers`; as `docker rm` without `-v`: its volumes stay, and
   what its bind mounts wrote stays in place) and its owner (the one person whose home
   directory holds its bind mounts; Docker records no creator) gets a DM; one it could not
   remove, or whose owner nobody can tell, raises `ContainerOutsideSlurm` for the
-  administrators. On a login node containers are allowed.
+  administrators. Where people log in (a login node, a standalone server that runs its
+  own Slurm) containers are allowed, but not on a GPU in no job: there the rule on GPU use
+  outside jobs (`cluster_end_gpu_processes`) stops and removes the container that holds
+  the card, since dockerd runs its processes as root and would start them again. Podman,
+  Apptainer and Enroot run as the person, so that rule ends their processes as any other.
   `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes other stopped
   containers, unused images and build cache by age, but never the images deepops'
   services run (`docker-prune-images` holds each for the prune). BuildKit's own garbage

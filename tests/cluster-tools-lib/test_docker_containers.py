@@ -192,6 +192,40 @@ class EveryMinute(unittest.TestCase):
             ["/containers/json?all=1", "/containers/b1/stop?t=10", "DELETE /containers/b1"],
         )
 
+    def test_a_persons_container_that_holds_a_gpu_goes_by_the_gpu_rule(self):
+        """Where people log in containers are allowed, but no GPU in no job. dockerd runs
+        a container's processes as root, so the process says nobody: the container does."""
+        ids = {"mine": "a" * 64, "nobodys": "b" * 64, "idle": "c" * 64}
+        home = str(Path(self.tmp.name, "home"))
+        containers = [
+            {"Id": ids[name], "Names": [f"/{name}"], "State": "running", "Created": self.now - 600, "Labels": {},
+             "Mounts": [{"Type": "bind", "Source": source}]}
+            for name, source in (("mine", home), ("nobodys", "/srv"), ("idle", home))
+        ]  # fmt: skip
+        dockerd = FakeDockerd(Path(self.tmp.name, "gpu.sock"), containers)
+        self.addCleanup(dockerd.close)
+        proc = Path(self.tmp.name, "gpu-proc")
+        for pid, cgroup in ((10, f"/system.slice/docker-{ids['mine']}.scope"), (11, f"/docker/{ids['nobodys']}"),
+                            (12, "/user.slice/user-1.slice/session-1.scope")):  # fmt: skip
+            (proc / str(pid)).mkdir(parents=True)
+            (proc / str(pid) / "cgroup").write_text(f"0::{cgroup}\n")
+        found = [
+            {"device": f"nvidia{pid}", "pid": pid, "uid": 0, "process": "python", "bytes": 1}
+            for pid in (10, 11, 12)
+        ]
+        cfg = {"proc_root": str(proc), "people_uids": [1, 60000], "gpu_outside_mode": "enforce",
+               "docker": {"socket": str(Path(self.tmp.name, "gpu.sock")), "label": LABEL, "mode": "report"}}  # fmt: skip
+        with mock.patch.object(dc, "homes", lambda *a: {home: "user1"}):
+            told = he.end_gpu_containers(
+                {**cfg, "gpu_outside_mode": "report"}, found, self.now, log=lambda s: None
+            )
+            self.assertEqual(told, ([], found), "report: nothing is touched")
+            ended, left = he.end_gpu_containers(cfg, found, self.now, log=lambda s: None)
+        self.assertEqual(ended, [{"device": "nvidia10", "user": "user1", "process": "python"}])
+        self.assertEqual([r["pid"] for r in left], [11, 12])
+        self.assertEqual([p for p in dockerd.server.paths if "json" not in p],
+                         [f"/containers/{ids['mine']}/stop?t={dc.STOP_GRACE}", f"DELETE /containers/{ids['mine']}"])  # fmt: skip
+
     def test_no_dockerd_or_one_that_fails_says_nothing_and_fails_nothing(self):
         self.assertEqual(
             he.containers_outside(self.cfg(socket=Path(self.tmp.name, "none.sock")), {}, self.now), {}

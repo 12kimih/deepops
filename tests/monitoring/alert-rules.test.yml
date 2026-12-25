@@ -3007,18 +3007,20 @@ tests:
         values: '0x5'
       - series: 'host_evidence_docker_unmanaged_stale{host="n2", instance="n2:9100", state="stopped", user=""}'
         values: '3x5'
-      # an owner: told by DM (user_rule) with the administrators, on a computing node
-      # (n1, n2, by the inventory's series); a login node's containers (l1) are allowed
+      # an owner: told by DM (user_rule) with the administrators, on a node people reach
+      # only through jobs (n1, n2); where they log in (l1) containers are allowed
       - series: 'host_evidence_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user="bob"}'
         values: '2x5'
       - series: 'host_evidence_docker_unmanaged_stale{host="l1", instance="l1:9100", state="running", user="bob"}'
         values: '1x5'
       - series: 'host_evidence_docker_unmanaged_stale{host="l1", instance="l1:9100", state="running", user=""}'
         values: '1x5'
-      - series: 'deepops_slurm_node{host="m", instance="m:9100", node="n1"}'
+      - series: 'host_evidence_jobs_only{host="n1", instance="n1:9100"}'
         values: '1x5'
-      - series: 'deepops_slurm_node{host="m", instance="m:9100", node="n2"}'
+      - series: 'host_evidence_jobs_only{host="n2", instance="n2:9100"}'
         values: '1x5'
+      - series: 'host_evidence_jobs_only{host="l1", instance="l1:9100"}'
+        values: '0x5'
     alert_rule_test:
       - eval_time: 2m
         alertname: ContainerOutsideSlurm

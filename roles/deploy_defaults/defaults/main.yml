@@ -130,6 +130,20 @@ slurm_enable_rsyslog_client: true
 # Off leaves an installed fail2ban alone; deepops_component_removals: [fail2ban] removes it.
 slurm_enable_fail2ban: false
 slurm_login_on_compute: false
+# Whether people also log in to this node and work there outside jobs (a login node, a
+# standalone server that schedules its own GPUs). There a process or container in no job
+# is their shell, desktop or tmux, not what a job left: the end of a user's last job
+# removes nothing of theirs (roles/slurm), and only a GPU in no job is a rule's
+# (roles/host_evidence). false: a node people reach only through jobs, where the
+# epilog.d/*-lastuserjob-* parts clean up after the last one.
+slurm_node_takes_logins: "{{ slurm_login_on_compute | bool or inventory_hostname in groups['slurm-login'] | default([]) }}"
+# Whether people reach this Slurm node only through jobs: what its rules on use outside
+# jobs ask of the host itself, a node image too. slurm_jobs_only_hosts are the machines
+# of them, as one host asks of the cluster (cluster_tools' rules in force).
+slurm_node_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and not slurm_node_takes_logins | bool }}"
+slurm_jobs_only_hosts: >-
+  {{ [] if slurm_login_on_compute | bool
+     else groups | machines('slurm-node') | reject('in', groups | machines('slurm-login')) | list }}
 slurm_cluster_configure_gpu_power_limit: true
 # PCIe ACS off on the compute nodes for GPU peer-to-peer (roles/pcie_acs), on by default
 # (every GPU cluster runs so): false only on a host that passes devices

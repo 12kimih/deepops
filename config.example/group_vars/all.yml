@@ -58,7 +58,7 @@
 # (the deployers; the ladder user < admin < deployer), the crontabs
 # installed before set aside (kept), and every other person's process outside a Slurm
 # job ended by roles/host_evidence (cluster_end_processes_outside_jobs).
-#node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
+#node_user_policy_jobs_only: "{{ slurm_node_jobs_only }}"
 #node_user_policy_jobs_only_users: "{{ people_admins }}"
 #node_user_policy_jobs_only_keepers: "{{ people_deployers }}"
 

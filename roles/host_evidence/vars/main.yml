@@ -22,15 +22,16 @@ _host_evidence_cfg:
   # Read where the host is jobs-only (jobs_only, roles/node_user_policy) alone.
   outside_mode: "{{ cluster_end_processes_outside_jobs | enforcement_mode('cluster_end_processes_outside_jobs') }}"
   people_uids: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
-  # The containers dockerd holds outside Slurm: counted, and on a computing node a
-  # person's stopped and removed once it has run a minute, its volumes kept. Elsewhere containers are allowed; where no Slurm runs,
-  # there is no outside of it: off.
+  # The containers dockerd holds outside Slurm: counted, and where people run only inside
+  # jobs (slurm_node_jobs_only) a person's stopped and removed once it has run a minute,
+  # its volumes kept. Elsewhere containers are allowed, and one on a GPU in no job is the
+  # GPU rule's (gpu_outside_mode); where no Slurm runs, there is no outside of it: off.
   docker:
     socket: "{{ docker_api_socket }}"
     label: "{{ deepops_container_label }}"
     mode: >-
       {{ cluster_remove_containers | enforcement_mode('cluster_remove_containers')
-         if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
+         if slurm_node_jobs_only | bool else 'report' if 'slurm-cluster' in group_names else 'off' }}
   # What people leave on a login node (cluster_tools.login_leftovers): each kind's mode
   # and threshold, the people's UIDs and the day each ended login ended (the roster's,
   # each by the UID this host gives them).

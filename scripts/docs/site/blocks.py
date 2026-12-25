@@ -831,7 +831,10 @@ def gpu_outside_rule(data):
         if data.get("partitions") and r["values"].get("cluster_end_gpu_processes") in ("off", False):
             return "Slurm 잡 밖에서도 GPU를 쓸 수 있습니다. GPU마다 누가 쓰고 있는지는 `sq -G`에 보입니다.\n"
         return "\n"
-    done = ended(r, "cluster_end_gpu_processes", "발견하는 즉시 프로세스를 자동으로 종료합니다")
+    # Where containers are allowed outside jobs (people log in to the nodes), one on a GPU is this rule's.
+    allowed = not rule(data, "container-outside-slurm")["active"]
+    what = "프로세스를 자동으로 종료" + ("하고, Docker 컨테이너는 볼륨을 남기고 삭제" if allowed else "")
+    done = ended(r, "cluster_end_gpu_processes", f"발견하는 즉시 {what}합니다")
     return forbidden_rule(data, r, "Slurm 잡 밖에서 GPU를 쓰는 것은", done) + "\n"
 
 

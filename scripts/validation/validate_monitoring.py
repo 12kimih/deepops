@@ -195,9 +195,6 @@ SOURCES = {
     # How many pending packages call for a maintenance window, the textfile each
     # prometheus.yml run writes (prometheus_os_updates_piled_up, rules os-updates.yml).
     "os_updates_piled_up": r"deepops_os_updates_piled_up_threshold",
-    # The inventory's computing nodes, the textfile each prometheus.yml run writes (rules
-    # container-storage.yml: a container outside Slurm is forbidden on one, allowed elsewhere).
-    "slurm_nodes": r"deepops_slurm_node",
     # The GPU counts a job may hold on a node, the cluster's and a partition's or a QoS's
     # own, the textfile each prometheus.yml run writes from slurm_job_submit_policy (rules
     # slurm.yml GpuJobPerNodeCount); no sample while nothing limits them.

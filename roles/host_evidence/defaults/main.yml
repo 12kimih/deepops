@@ -25,7 +25,7 @@ host_evidence_nvidia_smi: nvidia-smi
 # On the login nodes and the standalone servers people log in to; each kind's mode and
 # threshold are cluster policy (roles/deploy_defaults: login_leftovers_*).
 host_evidence_login_leftovers: >-
-  {{ inventory_hostname in groups['slurm-login'] | default([])
+  {{ slurm_node_takes_logins | bool
      or inventory_hostname in groups['server-cluster'] | default([]) }}
 # What loads the scheduler or the shared storage from there (cluster_tools.login_load,
 # docs/slurm-cluster/login-load.md), on the same hosts (roles/deploy_defaults: login_load_*).

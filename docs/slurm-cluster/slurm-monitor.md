@@ -564,9 +564,9 @@ the person), and none where nothing passes it on. One with a condition of its ow
 (`GpuBusyWithoutJob`: a card in use, so a process that only holds memory reaches the
 person alone; `EgressConnectionsRejected`: by host, at once) is listed in
 `rules[].admins_alerts` with its `for` and its words (`cluster_tools.person_alerts`,
-`ADMINS`): what it is about, and what reaches the person alone. A computing node is
-a host of the inventory's `slurm-node` group, which the Prometheus host publishes as
-`deepops_slurm_node` for the rule to read. A container's DM states how
+`ADMINS`): what it is about, and what reaches the person alone. Containers outside
+jobs are forbidden on a node people reach only through jobs, which its host evidence says
+(`host_evidence_jobs_only`). A container's DM states how
 many run, as each host counts them (`host_evidence_docker_unmanaged_stale`).
 
 A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act

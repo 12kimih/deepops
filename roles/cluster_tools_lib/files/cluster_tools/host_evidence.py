@@ -527,6 +527,41 @@ def end_gpu_processes(cfg, found, uptime, services=frozenset(), **how):
     return [{"device": r["device"], "user": r["user"], "process": r["process"]} for r in ended], left
 
 
+def end_gpu_containers(
+    cfg, found, now, services=frozenset(), log=lambda line: print(f"host-evidence: {line}")
+):
+    """Stop and remove, on CFG's gpu_outside_mode, each person's docker container that holds
+    a GPU process of FOUND (gpu_processes: in no job). dockerd starts a container's
+    processes as root or as whom the image names, so the process does not say whose it is;
+    the container does (docker_containers.owner), and ending the process alone would let
+    its restart policy start it again. (labels of the ones ended, the rows of FOUND left);
+    a container that names nobody stays, its processes system ones."""
+    docker, held = cfg.get("docker"), {}
+    for row in found:
+        container = docker_containers.holding(read(os.path.join(cfg["proc_root"], str(row["pid"]), "cgroup")))
+        if container:
+            held.setdefault(container, []).append(row)
+    if not (docker and held):
+        return [], found
+    try:
+        containers = [c for c in docker_containers.listed(docker["socket"]) or [] if c.get("Id") in held]
+    except (OSError, ValueError) as e:
+        print(f"docker: {e}", file=sys.stderr)
+        return [], found
+    owners = docker_containers.homes(containers, *map(int, cfg["people_uids"]), services)
+    left, _ = docker_containers.remove_outside(cfg.get("gpu_outside_mode", enforcement.REPORT), docker["socket"],
+                                               docker["label"], containers, now - OUTSIDE_AFTER, owners, log,
+                                               rule="gpu-outside-job")  # fmt: skip
+    kept = {c["Id"] for c in left}
+    ended = [
+        {"device": row["device"], "user": docker_containers.owner(c, owners), "process": row["process"]}
+        for c in containers if c["Id"] not in kept
+        for row in held[c["Id"]]
+    ]  # fmt: skip
+    gone = {row["pid"] for c in containers if c["Id"] not in kept for row in held[c["Id"]]}
+    return ended, [row for row in found if row["pid"] not in gone]
+
+
 def owned_gpu_processes(cfg, found, services=frozenset()):
     """FOUND (gpu_processes), each row with its user and owner: a person's (person_of) as
     theirs, any other as its system account's."""
@@ -1080,7 +1115,9 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     ended, left = [], []
     found = gpu_processes(cfg["nvidia_smi"], cfg["proc_root"])
     if cfg.get("gpu_outside_mode", enforcement.REPORT) != enforcement.OFF:
+        removed, found = end_gpu_containers(cfg, found, now, services)
         ended, left = end_gpu_processes(cfg, found, uptime, services)
+        ended = removed + ended
         left = owned_gpu_processes(cfg, left, services)
     else:
         left = [r for r in owned_gpu_processes(cfg, found, services) if r["owner"] == "person"]

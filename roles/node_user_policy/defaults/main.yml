@@ -37,7 +37,7 @@ node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_us
 # containers' processes). On by default on the Slurm computing nodes that are no login
 # node (using a computing node outside Slurm is forbidden); a login
 # node keeps cron and user services.
-node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
+node_user_policy_jobs_only: "{{ slurm_node_jobs_only }}"
 # Who may run outside a job there (the operators who log in without one): the roster's
 # administrators.
 node_user_policy_jobs_only_users: "{{ people_admins }}"

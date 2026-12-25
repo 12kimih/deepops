@@ -16,6 +16,7 @@ stays until docker-prune.timer (roles/docker) removes what is stopped and old.
     remove(socket, id)          as `docker rm` does, without -v (DELETE /containers/{id})
     remove_outside(...)         a person's running ones made before a moment, stopped and
                                 removed on the rule's mode (cluster_tools.forbidden)
+    holding(text)               the id of the container a process is in, by its cgroup file
     counted(...)                {(state, past, user): n}, the unowned zeros always there
     homes(containers, ...)      {home directory: login}: the people whose homes they mount
 
@@ -24,10 +25,13 @@ Python 3.9 or newer, standard library only.
 
 import json
 import os
+import re
 
 from . import accounts, forbidden, unix_http
 
 RULE = "container-outside-slurm"
+# A container's cgroup: docker-<id>.scope by the systemd driver, docker/<id> by cgroupfs.
+CGROUP = re.compile(r"/docker[-/]([0-9a-f]{64})(?:\.scope)?(?:/|$)", re.M)
 # How long Docker gives a container to stop before it kills it (its own default).
 STOP_GRACE = 10
 # How long an answer may take: a list is the daemon's own memory, a stop its grace and
@@ -65,6 +69,13 @@ def remove(path, container):
     if status not in (204, 404):
         raise OSError(f"{path}: the Docker API answered {status}")
     return True
+
+
+def holding(text):
+    """The id of the container a process is in, from the TEXT of its /proc/<pid>/cgroup,
+    None in none of dockerd's."""
+    found = CGROUP.search(text or "")
+    return found[1] if found else None
 
 
 def bind_mounts(container):
@@ -106,10 +117,10 @@ def outside(container, label):
     return label not in (container.get("Labels") or {})
 
 
-def remove_outside(mode, path, label, containers, made_before, homes, log):
-    """Stop and remove, on MODE, the containers of CONTAINERS the rule forbids: running,
-    without LABEL, made before MADE_BEFORE and a person's (owner(); nobody is exempt). The containers left, and the labels of those removed (user,
-    process: its name)."""
+def remove_outside(mode, path, label, containers, made_before, homes, log, rule=RULE):
+    """Stop and remove, on MODE, the containers of CONTAINERS that RULE forbids: running,
+    without LABEL, made before MADE_BEFORE and a person's (owner(); nobody is exempt). The
+    containers left, and the labels of those removed (user, process: its name)."""
     found = []
     for container in containers:
         if container.get("State") != "running" or container.get("Created", 0) >= made_before:
@@ -119,7 +130,7 @@ def remove_outside(mode, path, label, containers, made_before, homes, log):
             name = (container.get("Names") or [container["Id"][:12]])[0].lstrip("/")
             found.append({"id": container["Id"], "user": user, "process": name, "what": f"container {name}"})
     removed, _ = forbidden.act(
-        mode, RULE, found, lambda item: stop(path, item["id"]) and remove(path, item["id"]), log
+        mode, rule, found, lambda item: stop(path, item["id"]) and remove(path, item["id"]), log
     )
     gone = {i["id"] for i in removed}
     return (

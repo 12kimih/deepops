@@ -53,17 +53,13 @@ groups:
           # evidence: never('container-storage-gc')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
-      # The hosts Slurm runs jobs on, by the name their own series carry (host): the
-      # computing nodes (deepops_slurm_node, published from the inventory on the
-      # Prometheus host, whose own host label it would otherwise carry).
-      - record: host:deepops_slurm_node:max
-        expr: max by (host) (label_replace(deepops_slurm_node, "host", "$1", "node", "(.+)"))
       # A running container without deepops' label (roles/container_service sets it),
       # made more than a minute ago: someone's own, outside Slurm, its limits and its
       # cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a
-      # computing node, whose host evidence removes a person's within the minute
-      # (cluster_remove_containers, ContainerRemoved); on any other host (a login node)
-      # containers are allowed. One that still runs is nobody's the
+      # node people reach only through jobs (host_evidence_jobs_only), which removes a
+      # person's within the minute (cluster_remove_containers, ContainerRemoved); where
+      # people log in (a login node, a standalone server running its own Slurm) containers
+      # are allowed, and one on a GPU in no job is the GPU rule's. One that still runs is nobody's the
       # host can name, an administrator's, or on a host where the rule only reports. The
       # owner (the user label, cluster_tools.docker_containers.owner; none when no bind
       # mount names a person's home) sees it in `usage` and gets no DM (user_rule,
@@ -71,7 +67,7 @@ groups:
       - alert: ContainerOutsideSlurm
         expr: |
           sum by (instance, host, user) (host_evidence_docker_unmanaged_stale{state="running"}) > 0
-          and on (host) host:deepops_slurm_node:max
+          and on (instance) host_evidence_jobs_only == 1
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: container-outside-slurm}
         annotations:

@@ -906,8 +906,8 @@ class RulesActive(unittest.TestCase):
 
     def test_what_runs_outside_jobs_is_ruled_where_it_is_ended(self):
         """Servers that are their own Slurm clusters are login nodes too: no node is
-        jobs-only, so a person's processes outside jobs are no rule there; a GPU or a
-        container outside jobs is none where its switch is off (allowed)."""
+        jobs-only, so a person's processes and containers outside jobs are no rule there;
+        a GPU outside jobs is one, but where its switch is off (allowed)."""
         own = ("[slurm-master]\nh1\nh2\n[slurm-node:children]\nslurm-master\n[slurm-login:children]\nslurm-master\n"
                "[slurm-cluster:children]\nslurm-master\n[slurm-metric:children]\nslurm-master\n")  # fmt: skip
         rules = ("process-outside-job", "gpu-outside-job", "container-outside-slurm")
@@ -919,7 +919,7 @@ class RulesActive(unittest.TestCase):
             (config / "inventory").write_text(own)
             allowed = self.active(config)
         self.assertEqual(
-            {i: servers[i] for i in rules}, {**dict.fromkeys(rules, True), "process-outside-job": False}
+            {i: servers[i] for i in rules}, {**dict.fromkeys(rules, False), "gpu-outside-job": True}
         )
         self.assertEqual({i: allowed[i] for i in rules}, dict.fromkeys(rules, False))
 

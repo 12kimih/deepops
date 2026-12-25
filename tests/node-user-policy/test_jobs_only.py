@@ -21,8 +21,11 @@ import unrecorded  # noqa: E402
 from cluster_tools import host_evidence  # noqa: E402
 
 TASKS = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
-# The role's defaults with the range of a person's UIDs it reads (roles/people_defaults).
+# The role's defaults with the range of a person's UIDs it reads (roles/people_defaults)
+# and which nodes people reach only through jobs (roles/deploy_defaults).
+DEPLOY = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())
 DEFAULTS = {
+    **{k: DEPLOY[k] for k in ("slurm_login_on_compute", "slurm_node_takes_logins", "slurm_node_jobs_only")},
     **yaml.safe_load((ROOT / "roles/people_defaults/defaults/main.yml").read_text()),
     **yaml.safe_load((ROLE / "defaults/main.yml").read_text()),
 }

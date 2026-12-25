@@ -107,7 +107,7 @@ class Wiring(unittest.TestCase):
         # Where pam_systemd is off: a compute node that is no login node (jobs-only).
         self.assertIn("node_user_policy_jobs_only", watch)
         self.assertIn("node_user_policy_manage_linger", watch)
-        self.assertIn("not in groups['slurm-login']", DEFAULTS["node_user_policy_jobs_only"])
+        self.assertIn("slurm_node_jobs_only", DEFAULTS["node_user_policy_jobs_only"])
 
 
 if __name__ == "__main__":
