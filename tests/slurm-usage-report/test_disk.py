@@ -226,7 +226,7 @@ class RenderTests(unittest.TestCase):
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
         self.assertIn("`████████░░  75%` 100G free of 400G, +10G in a day", login)
-        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (at the limit 20G)", login)
+        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (over the limit 20G)", login)
         self.assertIn("- :large_orange_circle: alice: 18G (over the warning level 15G, limit 20G)", login)
         # The largest users first, then everyone past a level.
         self.assertIn(
@@ -279,6 +279,12 @@ class RenderTests(unittest.TestCase):
         )
         self.assertIn("+10G in a day\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
         self.assertIn("carol    2G\n```\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
+
+    def test_past_an_enforced_limit_is_over_it_not_at_it(self):
+        """2026-12-25: "19.9T (at the limit 5T)", from what stood before the limit came."""
+        said = [disk_report.level_text("hard", used, 20, 20, lambda n: f"{n:.0f}T", *now)
+                for used, now in ((20, ()), (20.3, ()), (60, ()), (20, (False,)))]  # fmt: skip
+        self.assertEqual(said, ["한도 20T 도달", "한도 20T 도달", "한도 20T 초과", "한도 20T 초과"])
 
     def test_a_shared_filesystem_is_named_by_its_path_alone(self):
         """ "/home" is the same on every node, so no host before it; a
@@ -357,10 +363,10 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(site(), NOW)
         (_, card), _ = disk_report.render(data)
         self.assertNotIn("Slurm", text_of(card))
-        self.assertIn("bob: 21G (at the limit 20G)\n", rich.plain(text_of(card)))
+        self.assertIn("bob: 21G (over the limit 20G)\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
         self.assertEqual(disk_report.dm_text(bob, True).split("\n"),
-                         ["`login:/` 사용량 21G: 한도 20G 도달", "- 초과량: 1G",
+                         ["`login:/` 사용량 21G: 한도 20G 초과", "- 초과량: 1G",
                           "- 현재: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"])  # fmt: skip
         self.assertEqual(disk_report.dm_text(bob).split("\n")[-1], "- 현재: 쓰기 거부", "no holds: none said")
 
@@ -420,7 +426,7 @@ class RenderTests(unittest.TestCase):
                          [("bob", True), ("alice", False)])  # fmt: skip
         self.assertEqual(
             disk_report.dm_text(rows[0]),
-            "`login:/` 사용량 21G: 한도 20G 도달\n- 초과량: 1G\n- 현재: 쓰기 거부",
+            "`login:/` 사용량 21G: 한도 20G 초과\n- 초과량: 1G\n- 현재: 쓰기 거부",
         )
 
 

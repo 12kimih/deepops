@@ -432,8 +432,8 @@ class RenderTests(unittest.TestCase):
             asked,
         )
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 1.5, "idle": 0.5}])
-        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
-                                              {"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
+        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "tier": "high", "held": 1.0, "idle": 0.25},
+                                              {"gpu_type": "t", "qos": "low", "tier": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
 
     def test_the_hours_are_the_same_whatever_order_prometheus_answers_in(self):
         """Whole minutes summed, hours once: a sum of hours (minutes / 60) differs in its

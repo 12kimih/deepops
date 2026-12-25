@@ -295,6 +295,17 @@ class TopPeople(unittest.TestCase):
             "bob     30h  a40   11h    9.0h    -   10h    0%",
         ])  # fmt: skip
 
+    def test_a_qos_that_does_not_say_its_tier_is_shown_with_it(self):
+        """2026-12-25: a team's QoS named after the team read as a person missing from the
+        top list, whose hours that list shows under High."""
+        rows = [{"user": "ann", "gpu_type": "a40", "qos": qos, "held": 10.0, "idle": 0}
+                for qos in ("low", "team1", "high_x", "gone", "", "outside_slurm")]  # fmt: skip
+        with mock.patch.object(report, "qos_high", return_value={"team1": True}):
+            text = rich.read(report.kinds_part(rows))
+        table = text.split("```")[1].strip("\n").splitlines()[1:]
+        self.assertEqual([line[5 : line.index("  10h")].strip() for line in table],
+                         ["high_x", "team1 (high)", "low", "gone", "outside_slurm", "-"])  # fmt: skip
+
     def test_each_type_and_qos_names_its_largest_users(self):
         rows = [
             {"user": f"u{i}", "gpu_type": "a40", "qos": "low", "held": 10.0 + i, "idle": 0} for i in range(5)

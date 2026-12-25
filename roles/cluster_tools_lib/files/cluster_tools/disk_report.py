@@ -273,14 +273,14 @@ def consequences(holds):
     return f"{tr(REFUSED)}, {tr(HELD)} ({tr(RELEASED)})" if holds else tr(REFUSED)
 
 
-def level_text(kind, level, hard, figure, enforced_now=True):
-    """Where a person or project stands, as a noun phrase: "한도 10T
-    도달" at an enforced hard limit, "한도 10T 초과" past one announced (nothing stops at it
-    yet), "경고 수준 9T 초과, 한도 10T" past a warning level; FIGURE writes the amounts."""
+def level_text(kind, used, level, hard, figure, enforced_now=True):
+    """Where a person or project at USED stands, as a noun phrase: "한도 10T 도달" at an
+    enforced hard limit, "한도 10T 초과" past it (what was there before the limit came) or
+    past one announced (nothing stops at it yet), "경고 수준 9T 초과, 한도 10T" past a
+    warning level; FIGURE writes the amounts, and two it writes alike are equal."""
     if kind == "hard":
-        return (tr("한도 {level} 도달") if enforced_now else tr("한도 {level} 초과")).format(
-            level=figure(level)
-        )
+        at = enforced_now and (used <= level or figure(used) == figure(level))
+        return (tr("한도 {level} 도달") if at else tr("한도 {level} 초과")).format(level=figure(level))
     text = tr("경고 수준 {level} 초과").format(level=figure(level))
     return text + (tr(", 한도 {hard}").format(hard=figure(hard)) if hard else "")
 
@@ -300,7 +300,7 @@ def projects_past(data):
     )
     lines = []
     for (host, fs, project), entry, (_, used, level, kind) in rows:
-        state = level_text(kind, level, entry["hard"], size, enforced(entry))
+        state = level_text(kind, used, level, entry["hard"], size, enforced(entry))
         lines.append(
             f"- {cards.mark(state_of(kind))}{project} ({where(host, fs, entry.get('shared'))}): {size(used)}, {state}"
         )
@@ -446,7 +446,7 @@ def describe(row):
     limit starts is said once, by the card's note and the DM."""
     place, what, used, level, kind, hard = amounts(row)
     figure = size if what == "space" else files
-    return place, figure(used), level_text(kind, level, hard, figure, enforced(row[3])), kind == "hard"
+    return place, figure(used), level_text(kind, used, level, hard, figure, enforced(row[3])), kind == "hard"
 
 
 def past_line(row):

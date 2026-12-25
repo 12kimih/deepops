@@ -24,7 +24,17 @@ An alert is said once, when it starts, and never as a reminder (roles/alertmanag
 alertmanager_repeat_hours), so what is still open scrolls away: the channel's pinned
 message lists it (open_card(): every group Alertmanager holds for this channel, none
 acknowledged or explained by another), edited in place as that changes, which notifies
-no one. Where every host of a cluster runs an Alertmanager, one host at a time runs this
+no one.
+
+Alertmanager turns a message green only when it sends that its group resolved, and some
+groups it never does: an alert acknowledged or explained by another (it only stops
+sending), one that ended while Alertmanager restarted (resolved alerts are only in its
+memory), a group posted anew by the host that took over. Their messages would warn for
+good, so what has carried no open group for SETTLE is closed (close_ended()): its title
+says Closed and its text why; Alertmanager still edits it if the group comes back. A
+message that names its cluster (a channel clusters share) is left to Alertmanager.
+
+Where every host of a cluster runs an Alertmanager, one host at a time runs this
 (roles/failover_lease); the next takes the message over by its mark.
 
 roles/alertmanager runs it beside Alertmanager whenever Alertmanager edits its notices
@@ -42,8 +52,10 @@ and groups:read (cluster_bot.commands POST_SCOPES). Python 3.9 or newer, standar
 library only.
 """
 
+import re
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 from . import alert_acknowledged, cards, config, dates, emoji, rich
@@ -57,6 +69,7 @@ from .slack import (
     history,
     is_own,
     keep,
+    message,
     own,
     recorded,
     replies,
@@ -83,6 +96,16 @@ OPEN_ROWS, OPEN_HOSTS = 40, 8
 # The receivers roles/alertmanager posts to the channel with begin so; the others' alerts
 # are the heartbeat and what a person is told.
 RECEIVER = "slack"
+# How far back the messages still open are looked for when the service starts, and how long
+# one carries no open group before it is closed: longer than a restarted Prometheus or
+# Alertmanager needs to say again what fires, and than a group_interval.
+LOOKBACK = 30 * 86400
+SETTLE = 900
+# The title of a notice that still says its alert is open (roles/alertmanager
+# files/slack.tmpl slack.title).
+OPEN_TITLE = re.compile(
+    f"^(?:({re.escape(emoji.ALERT['critical'])} Critical)|{re.escape(emoji.ALERT['warning'])} Warning): (\\S+)"
+)
 # What Slack adds to an attachment it holds, which a post may not carry.
 ASSIGNED = ("id",)
 
@@ -158,14 +181,19 @@ def _row(group):
     )
 
 
+def here(groups):
+    """Those of GROUPS (Alertmanager.groups()) that it posts to the channel."""
+    return [
+        g
+        for g in groups
+        if g.get("alerts") and ((g.get("receiver") or {}).get("name") or "").startswith(RECEIVER)
+    ]
+
+
 def open_card(groups):
     """(text, blocks) of the pinned list: what GROUPS (Alertmanager.groups()) holds for the
     channel, the critical first, then by name; nothing in it changes but with the alerts."""
-    rows = sorted(
-        _row(g)
-        for g in groups
-        if g.get("alerts") and ((g.get("receiver") or {}).get("name") or "").startswith(RECEIVER)
-    )
+    rows = sorted(_row(g) for g in here(groups))
     lines = [line for *_, line in rows[:OPEN_ROWS]]
     if len(rows) > OPEN_ROWS:
         lines.append(f"{len(rows) - OPEN_ROWS} more are open.")
@@ -175,13 +203,81 @@ def open_card(groups):
     return f"{head}: {len(rows)}", [cards.title(head), *rich.blocks(body), cards.note(note)]
 
 
+def says_open(notice):
+    """(alert name, critical) of a NOTICE whose title says the alert is open, else None:
+    what a group's message and the group itself (group_key) are matched by."""
+    for a in notice.get("attachments") or []:
+        found = OPEN_TITLE.match(a.get("title") or "")
+        if found:
+            return found[2], bool(found[1])
+    return None
+
+
+def group_key(group):
+    """says_open's answer for the message of GROUP: critical when each of its alerts is."""
+    alerts = group["alerts"]
+    critical = all((a.get("labels") or {}).get("severity") == "critical" for a in alerts)
+    return escape((group.get("labels") or {}).get("alertname") or "?"), critical
+
+
+def closed(notice, why):
+    """The attachments of NOTICE closed: its title says so, its text as it was and WHY."""
+    out = rich.quiet_attachments(shown(notice))
+    for a in out:
+        found = OPEN_TITLE.match(a.get("title") or "")
+        if found:
+            a["title"] = f"{emoji.ALERT['resolved']} Closed: {a['title'][found.start(2) :]}"
+            a["fallback"] = a["title"]
+            a["color"] = "good"
+            a["text"] = f"{(a.get('text') or '').rstrip()}\n_Closed: {why}._"
+    return out
+
+
+def close_ended(slack, channel, now, messages, standing, groups, held):
+    """Close the messages in CHANNEL that say an alert is open while Alertmanager holds no
+    open group for them (GROUPS: Alertmanager.groups()), since SETTLE. MESSAGES: those read
+    since the last call; STANDING ({ts: [says_open(), since when it carries none]}, the
+    caller's across rounds) the ones known. Of the messages of one alert and severity the
+    newest carry its open groups, one each. HELD(): the names of every alert Alertmanager
+    holds, the acknowledged and the explained too, asked only to say why."""
+    cid, ids = channel_id(slack, channel), own(slack)
+    for m in messages:
+        key = says_open(m) if is_notice(m, ids) else None
+        if key:
+            standing.setdefault(m["ts"], [key, None])
+        else:
+            standing.pop(m["ts"], None)
+    left = Counter(group_key(g) for g in here(groups))
+    names = {name for name, _ in left}
+    for ts in sorted(standing, key=float, reverse=True):
+        key, since = standing[ts]
+        if left[key] > 0:
+            left[key] -= 1
+            standing[ts][1] = None
+        elif since is None:
+            standing[ts][1] = now
+        elif now - since >= SETTLE:
+            m = message(slack, cid, ts)
+            if m and says_open(m):
+                if key[0] in names:
+                    why = "a later message carries this alert"
+                elif key[0] in held():
+                    why = "acknowledged, or another open alert explains it"
+                else:
+                    why = "the alert has ended"
+                slack.update(cid, ts, m.get("text") or "", m.get("blocks"), attachments=closed(m, why))
+            del standing[ts]
+
+
 def round_(slack, channel, now, done, log):
     """One round in CHANNEL through SLACK (cluster_tools.slack.Slack): each recent notice
     of Alertmanager's (is_notice) not edited yet gets its first notice copied into its
     thread, once. DONE (a set the caller keeps across rounds) holds the notices settled,
-    so each is read once; LOG(line) says a notice edited before it was copied."""
+    so each is read once; LOG(line) says a notice edited before it was copied. The
+    messages it read."""
     cid, ids = channel_id(slack, channel), own(slack)
-    for m in history(slack, cid, oldest=now - WINDOW):
+    read = history(slack, cid, oldest=now - WINDOW)
+    for m in read:
         ts = m.get("ts")
         if ts in done or not is_notice(m, ids):
             continue
@@ -196,6 +292,7 @@ def round_(slack, channel, now, done, log):
         else:
             append(slack, cid, ts, [first_copy(m)], key)
         done.add(ts)
+    return read
 
 
 def load_config(path):
@@ -230,17 +327,23 @@ def main(argv=None, client=Slack, sleep=time.sleep, clock=time.time, rounds=None
         if not token:
             raise config.ConfigError(f"{args[0]}: token_file {cfg['token_file']} is empty")
         slack, done, n, status, listed = client(token), set(), 0, OK, None
+        standing = None  # the messages that say an alert is open; None: not read yet
         while rounds is None or n < rounds:
             now = clock()
             try:
-                round_(slack, cfg["channel"], now, done, say)
+                read = round_(slack, cfg["channel"], now, done, say)
                 status = OK
                 # A notice older than a round reads is never read again: forgotten.
                 done.difference_update([ts for ts in done if float(ts) < now - WINDOW])
                 if cfg.get("alertmanager_url"):
                     auth = alert_acknowledged.read_auth(cfg.get("auth_file"))
-                    groups = api(cfg["alertmanager_url"], auth=auth, ca=cfg.get("ca_file")).groups()
+                    am = api(cfg["alertmanager_url"], auth=auth, ca=cfg.get("ca_file"))
+                    groups = am.groups()
                     listed = keep(slack, cfg["channel"], OPEN_KEY, open_card(groups), None, listed, pin=True)
+                    if standing is None:
+                        read = history(slack, channel_id(slack, cfg["channel"]), oldest=now - LOOKBACK)
+                        standing = {}
+                    close_ended(slack, cfg["channel"], now, read, standing, groups, am.names)
             except Exception as e:  # noqa: BLE001 - one failed round must not stop the next
                 say(f"a round failed: {e}")
                 status = UNKNOWN

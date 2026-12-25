@@ -532,11 +532,16 @@ def per_person(rows):
 
 
 def kinds(rows):
-    """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, held, idle}],
-    in the one order types and QoS are shown in (vocab.gpu_order, qos_order)."""
+    """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, tier, held, idle}]
+    (with_tiers), in the one order types and QoS are shown in (vocab.gpu_order,
+    qos_order), a QoS whose name does not say its tier among that tier's."""
     return sorted(
-        summed(rows, ("gpu_type", "qos")),
-        key=lambda r: (vocab.gpu_order(r["gpu_type"]), vocab.qos_order(r["qos"])),
+        with_tiers(summed(rows, ("gpu_type", "qos"))),
+        key=lambda r: (
+            vocab.gpu_order(r["gpu_type"]),
+            vocab.qos_order(r["qos"] and r["tier"]),
+            vocab.qos_order(r["qos"]),
+        ),
     )
 
 
@@ -646,6 +651,14 @@ KINDS_TITLE = cards.TITLES["by_kind"]
 KIND_PEOPLE = 3
 
 
+def qos_cell(row):
+    """ROW's QoS (with_tiers) as the table names it: a name that does not say its tier with
+    it ("team1 (high)"), so the hours are found under the top list's column, and the name
+    is not read as a person's."""
+    qos, tier = row["qos"] or "-", row["tier"]
+    return qos if vocab.qos_tier(qos) == tier else f"{qos} ({tier})"
+
+
 def kinds_part(rows):
     """The GPU-hours every GPU status message shows by the GPU's type and the job's QoS
     (kinds of collect_hours ROWS), each with the share left idle and its first KIND_PEOPLE
@@ -657,7 +670,7 @@ def kinds_part(rows):
     body = [
         (
             r["gpu_type"] or "-",
-            r["qos"] or "-",
+            qos_cell(r),
             hours_cell(r["held"]),
             idle_share(r),
             ", ".join(people[r["gpu_type"], r["qos"]][:KIND_PEOPLE]),

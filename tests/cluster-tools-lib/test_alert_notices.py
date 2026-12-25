@@ -163,6 +163,81 @@ class Open(unittest.TestCase):
         self.assertIn("None.", self.read()[1])
 
 
+class Closing(unittest.TestCase):
+    """2026-12-25: messages that still said Warning a day after their alert had ended, was
+    acknowledged or carried by a later message: Alertmanager sends no end of those."""
+
+    WARN, CRIT = ":large_orange_circle: Warning: ", ":red_circle: Critical: "
+
+    def setUp(self):
+        self.ch, self.standing, self.now, self.asked = FakeChannel(), {}, NOW, []
+        self.slack = poster(self.ch)
+
+    def add(self, title, text="*x*"):
+        return self.ch.add("", attachments=notice(title, text))
+
+    def pass_(self, *groups, after=0, held=()):
+        self.now += after
+        alerts.close_ended(self.slack, "CADMIN", self.now, self.ch.posts(), self.standing, list(groups),
+                           lambda: self.asked.append(1) or set(held))  # fmt: skip
+
+    def title(self, ts):
+        return self.ch.at(ts)["attachments"][0]["title"]
+
+    def test_the_newest_message_carries_the_open_group_and_the_older_is_closed(self):
+        disk = group("DiskFull", {"severity": "warning", "host": "n1"})
+        old = self.add(self.WARN + "DiskFull (3)", "<!subteam^S1> *n1 is full*")
+        new = self.add(self.WARN + "DiskFull on n1")
+        self.pass_(disk)
+        self.pass_(disk, after=alerts.SETTLE - 1)
+        self.assertEqual(self.title(old), self.WARN + "DiskFull (3)", "not before it settled")
+        self.pass_(disk, after=1)
+        self.assertEqual(self.title(old), ":white_check_mark: Closed: DiskFull (3)")
+        self.assertEqual(self.title(new), self.WARN + "DiskFull on n1")
+        [shown] = self.ch.at(old)["attachments"]
+        self.assertEqual(shown["color"], "good")
+        self.assertIn("*n1 is full*\n_Closed: a later message carries this alert._", shown["text"])
+        self.assertNotIn("<!subteam", shown["text"], "no one is notified again")
+        self.assertEqual(self.asked, [])
+        self.pass_(disk, after=alerts.SETTLE)
+        self.assertEqual(len(self.ch.did("chat.update")), 1, "once")
+
+    def test_a_warning_the_critical_one_replaced_and_why_the_others_ended(self):
+        cert = self.add(self.WARN + "CertExpiring on n1")
+        self.add(self.CRIT + "CertExpiring on n1")
+        known, gone = self.add(self.WARN + "FanFailed on n2"), self.add(self.CRIT + "PeerDown (2)")
+        now = group("CertExpiring", {"severity": "critical", "host": "n1"}, receiver="slack-critical")
+        for after in (0, alerts.SETTLE):
+            self.pass_(now, after=after, held={"CertExpiring", "FanFailed"})
+        why = {
+            ts: self.ch.at(ts)["attachments"][0]["text"].rsplit("_Closed: ")[-1] for ts in (cert, known, gone)
+        }
+        self.assertEqual(why, {cert: "a later message carries this alert._",
+                               known: "acknowledged, or another open alert explains it._",
+                               gone: "the alert has ended._"})  # fmt: skip
+
+    def test_a_gap_a_resolved_one_and_another_clusters_are_left(self):
+        """A restarted Alertmanager holds nothing for a moment; one it resolved meanwhile
+        shows so when it is read again; a title with a cluster's name is a shared channel's."""
+        back, done = self.add(self.WARN + "A on n1"), self.add(self.WARN + "B on n1")
+        other = self.add("[c2] " + self.WARN + "C on n1")
+        mine = self.ch.add("Open alerts: 1")
+        open_ = [group("A", {"severity": "warning"}), group("B", {"severity": "warning"})]
+        self.pass_(*open_)
+        self.pass_(after=60)
+        self.pass_(*open_, after=60)
+        self.pass_(open_[0], after=60)
+        messages = [dict(m) for m in self.ch.posts()]
+        self.ch.at(done)["attachments"][0]["title"] = ":white_check_mark: Resolved: B on n1"
+        self.now += alerts.SETTLE
+        alerts.close_ended(self.slack, "CADMIN", self.now, messages, self.standing, open_[:1], set)
+        self.assertEqual(self.ch.did("chat.update"), [])
+        self.assertEqual(set(self.standing), {back})
+        self.assertEqual(
+            (self.title(other), self.ch.at(mine)["text"]), ("[c2] " + self.WARN + "C on n1", "Open alerts: 1")
+        )
+
+
 class OnItsOwn(unittest.TestCase):
     """The service roles/alertmanager runs: its config, the token in a file of its own,
     and a round every EVERY seconds that survives a failed one."""
@@ -208,6 +283,9 @@ class OnItsOwn(unittest.TestCase):
 
             def groups(self):
                 return now.pop(0)
+
+            def names(self):
+                return set()
 
         for _ in range(2):  # the second: a new process
             status = alerts.main(["alert-notices", str(self.cfg)], client=self.client, sleep=lambda s: None,

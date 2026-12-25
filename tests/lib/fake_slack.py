@@ -4,6 +4,8 @@ post() to the member's DM channel (dm_channel(), the member itself unless overri
 and records each DM's kind and login in self.dms, and the actions it is of (Slack.dm's
 EVENTS, cluster_tools.actions) by login in self.events, whether it reached them or not."""
 
+import json
+
 
 class FakeDM:
     def dm_channel(self, member):
@@ -287,11 +289,11 @@ class FakeChannel:
                 raise Error("Slack chat.update failed: message_not_found")
             refuse_foreign(method, self.at(p["ts"]), self.BOT[0])
             self.at(p["ts"]).update(text=p.get("text", ""), edited=self._edit())
+            if "attachments" in p:
+                self.at(p["ts"])["attachments"] = stored_attachments(json.loads(p["attachments"]))
         elif method in ("pins.add", "pins.remove"):
             return pins_call(self.pins, method, p)
         elif method == "chat.postMessage":  # the DM log's day message
-            import json
-
             ts = self.add(
                 p["text"], p["channel"], metadata=json.loads(p["metadata"]) if p.get("metadata") else None
             )

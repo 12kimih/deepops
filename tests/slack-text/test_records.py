@@ -25,6 +25,10 @@ REVIEWED = {
         "reposted goes with its pages only (records=False), a record never; revise(): what "
         "the message said appended to its thread first",
     ),
+    "cluster_tools/alert_notices.py": (
+        1,
+        "a notice nothing carries any more, closed: its text as it was and why under it",
+    ),
     "cluster_tools/job_notice.py": (2, "a coalesced DM and its last reply only grow: every job stays"),
     "cluster_bot/app.py": (
         1,

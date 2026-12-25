@@ -254,6 +254,13 @@ class Alertmanager:
             raise Error(f"{self.url}{path}: not a list of groups")
         return reply
 
+    def names(self):
+        """The names of every alert it holds, the acknowledged and the explained too."""
+        reply = self._call("GET", "/api/v2/alerts")
+        if not isinstance(reply, list):
+            raise Error(f"{self.url}/api/v2/alerts: not a list of alerts")
+        return {(a.get("labels") or {}).get("alertname") for a in reply}
+
     def create(self, body):
         self._call("POST", "/api/v2/silences", {**body, "startsAt": rfc3339(int(time.time()))})
 
