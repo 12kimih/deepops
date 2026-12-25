@@ -10,3 +10,11 @@ kerberos_client_ubuntu_pkg:
   - krb5-user
   - libsasl2-modules-gssapi-mit
   - libpam-krb5
+
+# The directory of snippets the distribution's own /etc/krb5.conf reads first (krb5.conf's
+# includedir), which the role's file must go on reading: on the RHEL family the system's
+# crypto policy is a link there, on Ubuntu 26.04 other packages' settings are files there.
+# Ubuntu 24.04's own file reads none, and MIT Kerberos refuses a file that includes a
+# directory a host lacks.
+_kerberos_client_reads_snippets: >-
+  {{ ansible_facts.os_family == 'RedHat' or ansible_facts.distribution_version is version('26.04', '>=') }}

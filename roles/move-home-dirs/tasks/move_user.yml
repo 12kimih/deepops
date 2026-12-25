@@ -1,14 +1,21 @@
 ---
-- name: Kill user processes for {{ user }}
+# "You must make certain that the named user is not executing any processes when ... the
+# user's home directory is being changed" (usermod(8)). pkill (procps) is on every host;
+# killall (psmisc) is not part of a Rocky Linux install, and its absence went unnoticed.
+- name: End the processes of {{ user }}
   change_command:
-    cmd: killall -u {{ user }}
+    argv: [pkill, --uid, "{{ user }}"]
   register: kill_user_procs
-  failed_when: false
-  changed_when: >-
-    ansible_check_mode or (kill_user_procs.rc == 0)
+  failed_when: not ansible_check_mode and kill_user_procs.rc > 1  # 1: none ran
+  changed_when: ansible_check_mode or kill_user_procs.rc == 0
 
 - name: Move home directory for {{ user }}
   ansible.builtin.user:
     name: "{{ user }}"
     home: "{{ move_home_dirs_new_root }}/{{ user }}"
     move_home: true
+
+- name: Give a home's SELinux labels to the moved home of {{ user }}
+  change_command:
+    argv: [restorecon, -R, "{{ move_home_dirs_new_root }}/{{ user }}"]
+  when: deepops_selinux | bool

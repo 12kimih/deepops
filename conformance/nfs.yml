@@ -1,13 +1,14 @@
 ---
 # The kernel NFS server and what servers and clients share (roles/nfs, roles/nfs_common):
-# Ubuntu's nfs-kernel-server and nfs-common, unpinned. From the upstream conformance
+# Ubuntu's nfs-kernel-server and nfs-common and Rocky Linux's nfs-utils, unpinned. From the upstream conformance
 # audit (storage group, section 1). Man pages are the installed ones of the audited
-# packages (man: URIs); package files read on a host are observed: sources.
+# packages (man: URIs); package files read on a host are observed: sources. Read again
+# on 2026-12-26 for Ubuntu 26.04 (nfs-utils 2.8.5), Rocky Linux 9 (2.5.4) and 10 (2.8.3).
 upstreams:
   - name: NFS server (nfs-kernel-server)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [nfs, nfs_common]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -25,9 +26,13 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/nfs4state.c", title: "Linux v6.8, fs/nfsd/nfs4state.c (nfs4_set_delegation)", read: 2026-12-07}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/locks.c", title: "Linux v6.8, fs/locks.c (leases_enable)", read: 2026-12-07}
       - {url: "https://fasterdata.es.net/host-tuning/linux/", title: "ESnet Fasterdata, Linux host tuning", read: 2026-12-06}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/nfsdctl/nfsdctl.adoc;hb=refs/tags/nfs-utils-2-8-5", title: "nfsdctl(8), nfs-utils 2.8.5 (Ubuntu 26.04)", read: 2026-12-26}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/nfsdctl/nfsdctl.c;hb=refs/tags/nfs-utils-2-8-5", title: "nfs-utils 2.8.5, nfsdctl autostart (conf_init_file, the [nfsd] threads)", read: 2026-12-26}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/exportfs/exports.man;hb=refs/tags/nfs-utils-2-8-5", title: "exports(5), nfs-utils 2.8.5; 2.8.3 (Rocky Linux 10) and 2.5.4 (Rocky Linux 9) the same on the options the role writes", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/", title: "Ubuntu 26.04 LTS release notes, NFS (blkmapd and nfs-blkmap removed)", read: 2026-12-26}
     requirements:
       - id: packages
-        text: The server package is nfs-kernel-server, the client package nfs-common.
+        text: The server package is nfs-kernel-server, the client package nfs-common; Rocky Linux's nfs-utils is both.
         source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
         code: [roles/nfs/tasks/server.yml#Install ubuntu packages, roles/nfs_common/tasks/install.yml#Install the NFS utilities (Debian family)]
         verdict: conforms
@@ -40,6 +45,11 @@ upstreams:
         text: 'threads in [nfsd] is "The number of threads to start"; on a running server rpc.nfsd N means "the number of active nfsd processes will be increased or decreased".'
         source: "man:rpc.nfsd(8)"
         code: [roles/nfs/defaults/main.yml#nfs_server_threads, roles/nfs/tasks/server.yml#Configure nfsd thread count, roles/nfs/handlers/main.yml#Apply nfsd thread count]
+        verdict: conforms
+      - id: threads-nfsdctl
+        text: 'On Ubuntu 26.04 nfs-server.service starts with "nfsdctl autostart || rpc.nfsd". autostart starts "the server using the settings in the [nfsd] section of /etc/nfs.conf", which it reads as every tool does, /etc/nfs.conf.d after it, so the role''s thread count holds; without one it starts 16. A running server still takes "rpc.nfsd N".'
+        source: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/nfsdctl/nfsdctl.adoc;hb=refs/tags/nfs-utils-2-8-5"
+        code: [roles/nfs/vars/main.yml#_nfs_conf_dropin, roles/nfs/tasks/server.yml#Configure nfsd thread count, roles/nfs/handlers/main.yml#Apply nfsd thread count]
         verdict: conforms
       - id: exportfs
         text: Export changes are applied with exportfs ("sudo exportfs -a"; the unit's ExecReload is exportfs -r), with no restart.
@@ -136,6 +146,11 @@ upstreams:
         text: The package keeps its shipped /etc/nfs.conf and /etc/idmapd.conf under /usr/share/nfs-common/conffiles; with the drop-ins the host's files equal those copies.
         source: "observed: cmp of /etc/nfs.conf and /etc/idmapd.conf with /usr/share/nfs-common/conffiles, Ubuntu 24.04, nfs-common 1:2.6.4-3ubuntu5.1"
         code: [roles/nfs/vars/main.yml#_nfs_conf_shipped]
+      - id: el-files
+        kind: config-path
+        text: 'Rocky Linux keeps no copy of its shipped nfs.conf, so the role leaves the package''s file as it is there. Its nfsconf reads the same drop-ins ("threads = 77" from /etc/nfs.conf.d on both releases), nfs-server.service and rpc-statd.service have the same names, and firewalld knows nfs, mountd and rpc-bind.'
+        source: "observed: nfsconf --dump, exportfs -s, /usr/lib/systemd/system and /usr/lib/firewalld/services, nfs-utils 2.5.4-45.el9 and 2.8.3-9.el10, 2026-12-26"
+        code: [roles/nfs/vars/main.yml#_nfs_conf_shipped, roles/nfs/tasks/present.yml#Let the clients reach it through firewalld]
       - id: idmapd-dropin
         kind: config-path
         text: nfs-utils reads /etc/idmapd.conf.d/*.conf after /etc/idmapd.conf (the Domain setting is read from deepops' drop-in).
@@ -143,8 +158,8 @@ upstreams:
         code: [roles/nfs_common/vars/main.yml#nfs_common_idmapd_dropin]
       - id: manage-gids
         kind: other
-        text: Ubuntu's shipped nfs.conf sets manage-gids = y, so rpc.mountd looks up a user's groups on the server and caches them ("The default TTL is 1800 (30 minutes)", rpc.mountd(8)).
-        source: "observed: nfsconf --dump, Ubuntu 24.04, nfs-common 1:2.6.4-3ubuntu5.1"
+        text: 'Ubuntu''s shipped nfs.conf sets manage-gids = y, so rpc.mountd looks up a user''s groups on the server and caches them ("The default TTL is 1800 (30 minutes)", rpc.mountd(8)). Rocky Linux''s sets none (the default is n): there the client''s list counts, at most 16 groups of a person (AUTH_SYS), and a site whose people have more sets it.'
+        source: "observed: nfsconf --dump, nfs-common 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04) and 1:2.8.5-1ubuntu1 (26.04), nfs-utils 2.5.4-45.el9 and 2.8.3-9.el10, 2026-12-26"
         code: [roles/nfs/vars/main.yml#_nfs_conf_shipped]
       - id: server-units
         kind: service

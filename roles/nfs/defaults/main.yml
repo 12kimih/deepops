@@ -20,7 +20,7 @@ nfs_state: present
 nfs_export_clients: "{{ cluster_trusted_sources if cluster_networks | length > 0 else ['*'] }}"
 
 # Number of nfsd (kernel NFS server) threads. rpc.nfsd(8): "By default, eight threads
-# are started", few for many concurrent clients under heavy random I/O: each nfsd thread
+# are started" (16 by Ubuntu 26.04's nfsdctl), few for many concurrent clients under heavy random I/O: each nfsd thread
 # serves one RPC at a time and blocks on disk, so too few threads serializes clients
 # while CPU and disk sit idle. We ship a fixed 128 and let you set it in config/: lower
 # on small or lightly loaded servers, higher on large busy ones. Not sized by CPU count:

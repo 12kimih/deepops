@@ -1,13 +1,20 @@
 ---
 # The shared data's open watch (roles/shared_data_watch): deepops' program on the
-# kernel's fanotify API, Linux 6.8 of Ubuntu 24.04. The requirements come from the
+# kernel's fanotify API, Linux 6.8 of Ubuntu 24.04, 6.12 of Rocky Linux 10 and 7.0 of
+# Ubuntu 26.04 (their source read on 2026-12-26). The requirements come from the
 # Linux man-pages of the calls and from runs on a host of this kernel (an NFS directory
 # and a local ext4 one, root, a probe script), read and run for this record.
 upstreams:
   - name: Linux fanotify
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-10]
+    unaudited: [rocky-9]
+    unaudited_reason: >-
+      Rocky Linux 9's kernel cannot do it: its fanotify refuses every mark of a filesystem
+      without an ID (ENODEV, fanotify_test_fsid), NFS among them, and its
+      name_to_handle_at knows no AT_HANDLE_FID (kernel 5.14.0, CentOS Stream 9 main,
+      2026-12-26). The role refuses a kernel older than 6.8.
     roles: [shared_data_watch]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -16,6 +23,9 @@ upstreams:
       - {url: https://man7.org/linux/man-pages/man7/fanotify.7.html, title: "fanotify(7)", read: 2026-12-15}
       - {url: https://man7.org/linux/man-pages/man2/name_to_handle_at.2.html, title: "name_to_handle_at(2)", read: 2026-12-15}
       - {url: https://man7.org/linux/man-pages/man5/nfs.5.html, title: "nfs(5), File timestamp maintenance", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/notify/fanotify/fanotify_user.c", title: "Linux 7.0 fanotify_user.c (fanotify_test_fsid: a zero or weak ID is taken for an inode mark)", read: 2026-12-26}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/fs/notify/fanotify/fanotify_user.c", title: "CentOS Stream 10's kernel (6.12), fanotify_user.c: the same rule", read: 2026-12-26}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/fs/notify/fanotify/fanotify_user.c", title: "CentOS Stream 9's kernel (5.14), fanotify_user.c: ENODEV for a zero ID, whatever the mark", read: 2026-12-26}
     requirements:
       - id: every-client
         text: 'nfs(5): "application reads, which normally update atime, are not reflected to the server where a file''s atime is actually maintained"; fanotify(7): it "does not catch remote events that occur on network filesystems". So the watch runs on every host that mounts the data, the server too, and the cleanup takes the newest open over all of them.'

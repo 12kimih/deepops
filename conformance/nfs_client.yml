@@ -4,12 +4,13 @@
 # upstream conformance audit (storage group, section 1), read again on 2026-12-12 for
 # Rocky Linux 9.7 (nfs-utils 2.5.4, systemd 252) and 10.3 (nfs-utils 2.8.3, systemd
 # 257): each package's own nfs(5) and systemd's pages at its version say the same as
-# Ubuntu's, and the molecule scenario passes on all three. Man pages are the packages'.
+# Ubuntu's, and the molecule scenario passes on all three. Read on 2026-12-26 for Ubuntu
+# 26.04 (nfs-utils 2.8.5, systemd 259). Man pages are the packages'.
 upstreams:
   - name: NFS client (nfs-common)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [nfs_client]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
@@ -19,6 +20,8 @@ upstreams:
       - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 2.5.4-38.el9_7.3 (Rocky Linux 9.7) and 2.8.3-9.el10 (Rocky Linux 10.3)", read: 2026-12-12}
       - {url: https://www.freedesktop.org/software/systemd/man/252/systemd.mount.html, title: systemd.mount(5) (systemd 252; 257 the same on nofail and _netdev), read: 2026-12-12}
       - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-fstab-generator.html, title: "systemd-fstab-generator(8) (systemd 252 and 257: fstab becomes units at boot and at each reload)", read: 2026-12-12}
+      - {url: "https://git.linux-nfs.org/?p=steved/nfs-utils.git;a=blob_plain;f=utils/mount/nfs.man;hb=refs/tags/nfs-utils-2-8-5", title: "nfs(5), nfs-utils 2.8.5 (Ubuntu 26.04): rsize and wsize by the page size, timeo at most its default, rdirplus's heuristic", read: 2026-12-26}
+      - {url: "https://documentation.ubuntu.com/release-notes/26.04/changes-since-previous-interim/", title: "Ubuntu 26.04 LTS release notes, NFS (blkmapd and nfs-blkmap removed)", read: 2026-12-26}
     requirements:
       - id: fstab-reload
         text: After editing /etc/fstab, run systemctl daemon-reload.
@@ -26,7 +29,7 @@ upstreams:
         code: [roles/nfs_client/tasks/client.yml#Regenerate the mount units from /etc/fstab]
         verdict: conforms
       - id: mount-options
-        text: hard is the default; timeo=600 and retrans=2 are the TCP defaults; rsize and wsize go up to 1048576; nconnect up to 16.
+        text: 'hard is the default; timeo=600 and retrans=2 are the TCP defaults; rsize and wsize go up to 1048576; nconnect up to 16. 2.8.5 says more on two: "Any timeo value greater than default value will be set to the default value", and rsize and wsize are multiples of the page size; the role''s values are both.'
         source: "man:nfs(5)"
         code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
         verdict: conforms

@@ -10,13 +10,15 @@ sssd_client_responder_sockets:
 # Whether anyone in the roster may log in to some hosts only (their `hosts`,
 # plugins/filter/people.py): each host then asks the directory for it.
 sssd_client_limited: "{{ people.values() | select('mapping') | selectattr('hosts', 'defined') | list | length > 0 }}"
-# sssd.conf's group and mode. sssd reads it as the user its unit runs it as: root, or on
-# Rocky Linux 10 the package's own sssd (sssd.service User=sssd), whose start makes
-# /etc/sssd root:sssd and group-readable again (ExecStartPre chown -R root:sssd, chmod
-# -R g+r), as the package ships the file (root:sssd 0640). sssd.conf(5): "accessible
-# only by the user used to run SSSD service or root".
+# sssd.conf's group and mode. sssd reads it as the user its unit runs it as: root, or the
+# package's own sssd (sssd.service User=sssd) on Rocky Linux 10 and Ubuntu 26.04, whose
+# start makes /etc/sssd root:sssd and group-readable again (ExecStartPre chown -R
+# root:sssd, chmod -R g+r). sssd.conf(5): "accessible only by the user used to run SSSD
+# service or root". By distribution, the first release whose sssd runs so.
+_sssd_client_own_user_since: {Rocky: "10", Ubuntu: "26.04"}
 _sssd_client_conf_group: >-
-  {{ 'sssd' if ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version | int >= 10 else 'root' }}
+  {{ 'sssd' if ansible_facts.distribution_version is version(_sssd_client_own_user_since[ansible_facts.distribution], '>=')
+     else 'root' }}
 _sssd_client_conf_mode: "{{ '0640' if _sssd_client_conf_group == 'sssd' else '0600' }}"
 # What this component installs, for its record (roles/component_record). The cache
 # (/var/lib/sss) goes with the packages. The NSS and PAM modules are libnss-sss and

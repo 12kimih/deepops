@@ -34,9 +34,10 @@ _ldap_server_items:
   - package:slapd
   - package:ldap-utils
   - package:python3-ldap
-  # Stopped before the package goes: slapd's unit is generated from /etc/init.d/slapd
-  # (systemd-sysv-generator(8): wrapper units for the scripts in /etc/init.d, made again
-  # at each reload), so once the purge deletes the script no unit is left to stop it.
+  # Stopped before the package goes: on Ubuntu 24.04 slapd's unit is generated from
+  # /etc/init.d/slapd (systemd-sysv-generator(8): wrapper units for the scripts in
+  # /etc/init.d, made again at each reload), so once the purge deletes the script no unit
+  # is left to stop it. 26.04 ships slapd.service.
   - unit:slapd
   - unit:slapd-backup.timer
   - file:/etc/systemd/system/slapd-backup.timer
