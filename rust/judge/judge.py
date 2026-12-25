@@ -48,6 +48,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tests/lib"), str(ROOT / "tests/cluster-tools")]
 from sandbox_path import sandbox_path  # noqa: E402
+from world import REFUSED  # noqa: E402
 
 # The oldest Python the package supports: newer ones word some messages of argparse and json
 # otherwise.
@@ -94,6 +95,7 @@ class Case:
     tty: tuple = ()
     keys: tuple = ()
     signal: tuple = ()  # (a pattern to wait for, the signal sent then)
+    through: tuple = ()  # what starts the run, with its arguments: a host of its own (judge/world.py)
     masks: tuple = ()
 
 
@@ -175,7 +177,7 @@ class Runner:
                "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock)}  # fmt: skip
         env.update({k: filled(v) for k, v in case.env.items() if v is not None})
         env = {k: v for k, v in env.items() if case.env.get(k, "") is not None}
-        argv = [*argv, *map(filled, case.args)]
+        argv = [*map(filled, case.through), *argv, *map(filled, case.args)]
         if case.tty:
             out, err, status = on_terminal(argv, env, inside, case)
         else:
@@ -289,6 +291,8 @@ def judge(runner, case, place, ours, theirs):
     """The differences between the two programs' runs of one case."""
     old, new = runner.run(case, ours, place), runner.run(case, theirs, place)
     shutil.rmtree(place, ignore_errors=True)
+    if case.through and REFUSED.encode() in old.stderr + new.stderr:
+        return [("status", (old.stderr + new.stderr).decode(errors="replace"))]
     if old.status == "hung":
         return [("status", "the Python hung: no case")]
     return differences(old, new)
