@@ -113,11 +113,12 @@ is predictable, so it is used only as the account's own directory (`private_dir`
 check slots below live in it.
 
 A run's copy of the tree is a git worktree in that directory, locked with the host's
-name (`git worktree add --lock`). The clone may be on shared storage that several hosts
-use, each with its own `/tmp`: `git worktree prune` drops every worktree it cannot see,
-so on one host it dropped the worktrees of another host's runs, and git failed in them.
-These scripts never prune; each removes only its own host's entries of runs that are
-gone (`scratch_prune_worktrees`). A worktree of your own in a host's `/tmp`, beside a
+name and the run's process (`git worktree add --lock`). The clone may be on shared storage
+that several hosts use, each with its own `/tmp`: `git worktree prune` drops every worktree
+it cannot see, so on one host it dropped the worktrees of another host's runs, and git
+failed in them. These scripts never prune; each removes only the entries of runs that are
+gone (`scratch_prune_worktrees`): of its own host's, those whose process ended, since a
+Slurm job there may have a `/tmp` of its own; of any host's, those two days old. A worktree of your own in a host's `/tmp`, beside a
 clone on shared storage, wants the same: `git worktree lock` it.
 
 The caches the checks read (uv, pip, pre-commit, Go, Python bytecode
