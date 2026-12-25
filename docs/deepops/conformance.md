@@ -289,7 +289,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | login_shells | bash and zsh (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements |  |
 | mariadb | MariaDB Server | `12.3` | 7 requirements |  |
-| miniforge | Miniforge | `26.11.0-0` | 4 requirements |  |
+| miniforge | Miniforge | `26.11.0-0` | 6 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | pending |  |
