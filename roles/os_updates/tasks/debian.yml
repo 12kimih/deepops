@@ -143,7 +143,7 @@
   vars:
     host_baseline_absent_packages: >-
       {{ os_updates_dpkg_status.stdout_lines | dpkg_packages('config-files')
-         | select('match', '^linux-(image|modules|modules-extra|headers)-[0-9]') | list }}
+         | select('match', '^linux-(image|modules|modules-extra|main-modules-[a-z0-9]+|headers)-[0-9]') | list }}
   when: host_baseline_absent_packages | length > 0
 
 # A hold keeps a package back from every upgrade, the maintenance window's included.

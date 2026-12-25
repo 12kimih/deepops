@@ -139,11 +139,11 @@ publish() {
 # component's recorded version and source digest, every other managed role's digest,
 # and which component installed each package, so an alert on a package or a component
 # names the playbook that brings its hosts level. The units name the record (deepops_component_record); none there, no
-# series. Kept; publish puts it out.
-components() {
-    record=${OS_UPDATES_COMPONENT_RECORD:-}
-    sources=$([ -n "$record" ] && component_sources "$record" "$(uname -n)" 2>/dev/null || true)
-    series=$([ -n "$record" ] && python3 - "$record" "$sources" 2>/dev/null <<'PY' || true
+# series. Kept; publish puts it out. The program is a function's, not a here-document amid
+# the list of the $( ) that reads it, which stopped every measurement under bash 5.2, Rocky
+# Linux 10's sh (tests/shell-rules/test_heredoc.py).
+component_series() {
+    python3 - "$1" "$2" <<'PY'
 import json, sys
 def esc(s):
     return str(s).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
@@ -164,7 +164,11 @@ for item, owners in sorted((data.get("items") or {}).items()):
         for name in owners:
             print(f'os_updates_package_component_info{{package="{esc(package)}",component="{esc(name)}"}} 1')
 PY
-)
+}
+components() {
+    record=${OS_UPDATES_COMPONENT_RECORD:-}
+    sources=$([ -n "$record" ] && component_sources "$record" "$(uname -n)" 2>/dev/null || true)
+    series=$([ -n "$record" ] && component_series "$record" "$sources" 2>/dev/null || true)
     tmp=$(mktemp "$state/.os-updates-components.XXXXXX")
     cat > "$tmp" <<METRICS
 # HELP os_updates_component_info A component deepops installed and its recorded version (value always 1).
