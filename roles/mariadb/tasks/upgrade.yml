@@ -38,12 +38,11 @@
     # ("A manual upgrade is required ... Remove the existing MariaDB or MySQL packages"). A
     # run stopped between the two finds no server and installs one: the data stays.
     - name: Remove MariaDB's own older server package (RHEL family)
-      ansible.builtin.dnf:
-        name: MariaDB-server
-        state: absent
-        autoremove: false
-        disable_excludes: all
-        lock_timeout: "{{ deepops_package_lock_timeout }}"
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: absent
+      vars:
+        host_baseline_absent_packages: [MariaDB-server]
       when: ansible_facts.os_family == 'RedHat' and 'MariaDB-server' in mariadb_version.stdout
 
     # In the distribution's place on the RHEL family, whose packages theirs replace

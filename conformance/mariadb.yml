@@ -72,6 +72,6 @@ upstreams:
         kind: other
         text: 'The rpm unit starts mariadbd and nothing after it, so the system tables stay of the old version until mariadb-upgrade runs; with --version-check it returns at once (0.03 s) where they are current, and root is known by the socket.'
         source: "observed: MariaDB-server 12.3.4-1.el9 (mariadb.service) in a throwaway rockylinux:9 container, 2026-12-26"
-        code: [roles/mariadb/tasks/tables.yml#Write the unit's drop-in, roles/mariadb/vars/main.yml#_mariadb_dropin]
+        code: [roles/mariadb/tasks/tables.yml#Bring the tables to the server's version at each start, roles/mariadb/vars/main.yml#_mariadb_dropin]
     own_settings:
       mariadb_upgrade_together: how roles/galera asks for its cluster to be started after all of its servers stopped, no upstream capability

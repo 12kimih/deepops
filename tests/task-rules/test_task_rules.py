@@ -2045,6 +2045,8 @@ class TaskRules(unittest.TestCase):
         for path in map(scan.seen, ansible_files()):
             for task, conditions in conditioned_tasks(path):
                 name, args = module(task)
+                if task.get("check_mode") is True:  # always a preview: it installs nothing
+                    continue
                 if name in INSTALLERS and installs(args):
                     direct.append(f"{rel(path)}: {task.get('name')}")
                 if name == "repo_package" and installs(args):

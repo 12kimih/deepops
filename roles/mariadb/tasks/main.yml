@@ -26,6 +26,7 @@
 - name: Upgrade the system tables at the server's start (RHEL family)
   ansible.builtin.include_tasks: tables.yml
   when: mariadb_items | length > 0 and (mariadb_installed_branch | length == 0 or mariadb_installed_branch is version(mariadb_branch, '=='))
+  tags: [always]  # its record, whatever the tags
 
 - name: Read which MariaDB the host has now
   ansible.builtin.include_tasks: version.yml

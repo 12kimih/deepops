@@ -180,17 +180,22 @@ class Upgrade(unittest.TestCase):
 
         def steps(tasks):
             return [t["include_role"]["tasks_from"] if "include_role" in t
-                    else t.get("include_tasks") or next(k for k in t if k in ("repo_package", "ansible.builtin.dnf", "dnf", "systemd_unit"))
+                    else t.get("include_tasks") or next(k for k in t if k in ("repo_package", "systemd_unit"))
                     for t in tasks]  # fmt: skip
 
-        def on(family):
+        def on(family, have="10.5.29 mariadb-server"):
             return [t for t in block["block"] if condition(t.get("when") or [], {
                 "ansible_facts": {"os_family": family}, "mariadb_items": ["x"] if family == "RedHat" else [],
-                "mariadb_version": {"stdout": "10.5.29 mariadb-server"}})]  # fmt: skip
+                "mariadb_version": {"stdout": have}})]  # fmt: skip
 
         self.assertEqual(steps(on("Debian")), ["hold", "stateful_before", "repo_package"])
         self.assertEqual(
             steps(on("RedHat")), ["stateful_before", "repo_package", "tables.yml", "systemd_unit"]
+        )
+        self.assertEqual(
+            steps(on("RedHat", "11.8.6 MariaDB-server")),
+            ["stateful_before", "absent", "repo_package", "tables.yml", "systemd_unit"],
+            "MariaDB's package refuses to take the place of its own of another major version",
         )
         self.assertEqual(steps(block["always"]), ["release", "start_together", "stateful_after"])
 
