@@ -279,6 +279,10 @@ class Texts(unittest.TestCase):
             mw.line_start("`/home` maintenance", a, b),
             "`/home` maintenance started: 2026-12-09(Wed) 02:00, expected to end 10:00",
         )
+        self.assertEqual(
+            mw.line_ahead("`/home` maintenance", a, b),
+            "`/home` maintenance upcoming: 2026-12-09(Wed) 02:00, expected to end 10:00",
+        )
         self.assertEqual(mw.line_end("`/home` maintenance", mw.when("2026-12-09T07:42")),
                          "`/home` maintenance ended: 2026-12-09(Wed) 07:42, the cluster is open")  # fmt: skip
         self.assertEqual(mw.line_extended("`/home` maintenance", mw.when("2026-12-09T11:00")),
@@ -606,6 +610,26 @@ class TheRun(Base):
         again, _ = self.started([hand])
         again.tick_now()
         self.assertEqual(again.state["phase"], "waiting", "the extended end has not come")
+
+    def test_a_confirmed_window_is_said_a_day_and_an_hour_before(self):
+        said = lambda chat: [t for c, _, t in chat.posts if c == "#status"]  # noqa: E731
+        run, chat = self.started([{"kind": "stop"}])
+        line = mw.line_ahead("`/home` maintenance", mw.when(START), mw.when(END))
+        for hours, lines in ((30, 0), (24, 1), (23, 1), (2, 1), (1, 2), (0.5, 2)):
+            with self.subTest(hours=hours):
+                self.w.t = mw.when(START) - hours * 3600
+                run.tick_now()
+                self.assertEqual(said(chat), [line] * lines)
+
+    def test_a_window_confirmed_late_gets_one_line_and_an_unconfirmed_one_none(self):
+        run, chat = self.started([{"kind": "stop"}], confirmed=False)
+        self.w.t = mw.when(START) - 1200
+        run.tick_now()
+        self.assertEqual(chat.posts, [])
+        run.confirm("admin1")
+        run.tick_now()
+        run.tick_now()
+        self.assertEqual(len([t for c, _, t in chat.posts if c == "#status"]), 1)
 
     def test_a_window_nobody_confirmed_is_called_off_at_its_start(self):
         """2026-12-21: a window stated a week before ran at its hour while the person

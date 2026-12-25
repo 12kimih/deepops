@@ -161,6 +161,8 @@ POLL = 5
 SESSION_WAIT = 30  # seconds for the processes of ended login sessions to be gone
 KILL_WAIT = 5  # and for those killed after it (one stuck in the kernel stays longer)
 LOCK_WAIT = 30  # seconds an administrator's command waits for a look of the timer to end
+# Seconds before a confirmed window's start at which the status channel hears of it again.
+REMIND_BEFORE = (24 * 3600, 3600)
 NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
 ALL = "all"  # a work's need: every job stops
 NOTICE_KIND = "maintenance-cancel"
@@ -217,6 +219,11 @@ def span(start, end):
 
 
 # The status channel's lines, in its language (cards.in_status).
+@cards.in_status
+def line_ahead(title, start, end):
+    return f"{title} upcoming: {day(start)}, expected to end {dates.moment(end, start, weekday=True)}"
+
+
 @cards.in_status
 def line_start(title, start, end):
     return f"{title} started: {day(start)}, expected to end {dates.moment(end, start, weekday=True)}"
@@ -1472,6 +1479,18 @@ class Run:
 
     # the notice to people whose jobs the window cancels
 
+    def remind(self):
+        """A line a day and an hour before the start (REMIND_BEFORE), each once: people
+        plan by it, so only of a window that will run (acts, confirmed). A window stated or
+        confirmed late gets the one line that still fits."""
+        left = self.start - self.host.now()
+        due = [b for b in REMIND_BEFORE if left <= b and b not in self.state.get("reminded", [])]
+        if not (due and self.acts and self.confirmed()):
+            return
+        self.say(line_ahead(self.cfg["title"], self.start, self.end()))
+        self.state["reminded"] = [*self.state.get("reminded", []), *due]
+        self.save()
+
     def notify(self):
         """Before the start: each person whose job the window cancels, and what each work
         has to tell (tells()), once when the window is first seen and once a day before;
@@ -1576,6 +1595,7 @@ class Run:
         elif phase == "held":
             self.keep_held()
         elif now < self.start:
+            self.remind()
             self.notify()
         elif phase == "idle" and now < self.end():
             status = self.run()

@@ -123,11 +123,21 @@ enough to it to remember. On 2026-12-21 a window stated and announced a week bef
 started at its hour while the person responsible had forgotten it, and nothing had asked
 them again.
 
+### At short notice
+
+A repair that cannot wait takes the same way, with a start a few minutes ahead: the
+times and the works in the config (or for this run alone, with `-e
+maintenance_window_start=... -e maintenance_window_end=...`), the playbook, then
+`confirm`. The reservation keeps new jobs out at once, the people whose jobs it will
+cancel are told by DM, and the status channel gets the line of what is coming, its start
+and its end. Move an end that will not hold with `extend`.
+
 ## What happens at the start
 
 A timer looks every minute (`maintenance-window.timer`, `maintenance_window_interval`). Before the start it tells,
 by DM, the people whose jobs the window will cancel: once when the window is first seen
-and once a day before. At a confirmed start the run:
+and once a day before. A day and an hour before a confirmed start the status channel
+hears of it again. At a confirmed start the run:
 
 1. says the start in the status channel (`maintenance_window_channel`);
 2. cancels the jobs the works need gone, each marked first as the cluster's cancel (its
