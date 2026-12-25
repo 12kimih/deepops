@@ -23,4 +23,4 @@
     component_record_name: tigervnc
     component_record_action: absent
     component_record_items: "{{ tigervnc_items }}"
-    component_record_exclusive_packages: [tigervncserver]
+    component_record_exclusive_packages: "{{ tigervnc_packages }}"

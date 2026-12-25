@@ -5,9 +5,11 @@
       - tigervnc_state in ['present', 'absent', 'kept']
       - tigervnc_displays.values() | map('string') | reject('match', '^[1-9][0-9]*$') | list | length == 0
       - tigervnc_displays.values() | unique | length == tigervnc_displays | length
+      - tigervnc_desktop_snaps | length == 0 or ansible_facts.os_family == 'Debian'
     fail_msg: >-
       tigervnc_state must be present, absent or kept (it is {{ tigervnc_state }}), and
-      tigervnc_displays a display number of its own for each login ({{ tigervnc_displays }}).
+      tigervnc_displays a display number of its own for each login ({{ tigervnc_displays }}), and
+      tigervnc_desktop_snaps is for Ubuntu alone.
     quiet: true
 
 - name: "Make the TigerVNC desktops {{ tigervnc_state }}"

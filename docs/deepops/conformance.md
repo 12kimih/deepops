@@ -359,6 +359,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | thanos | Thanos | `v0.42.5` | 5 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 5 requirements |  |
+| tigervnc | tigervnc-server (Rocky Linux package) | `rocky-9` | 3 requirements |  |
 | warewulf | Warewulf | `4.7.2` | 37 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 4 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |

@@ -25,15 +25,16 @@ tigervnc_localhost: true
 # leaves Xvnc in a loop that writes to its log until the disk is full: the refusal
 # cannot be sent, the socket stays writable, and VNCServerST::processSocketWriteEvent
 # does not know a socket that is closing (1.16.2, and master on 2026-12-12).
+# session: the name of a file of /usr/share/xsessions, an X11 session of the desktop below.
 tigervnc_options:
-  session: ubuntu
+  session: "{{ {'Debian': 'ubuntu', 'RedHat': 'gnome'}[ansible_facts.os_family] }}"
   alwaysshared: null
   UseBlacklist: 0
 
 # The desktop the displays run (tigervnc_options session): its packages from the
 # distribution. While TigerVNC is here roles/host_baseline keeps its desktop set
 # (host_baseline_server_sets), and removes it after TigerVNC.
-tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]
+tigervnc_desktop_packages: "{{ {'Debian': ['ubuntu-session'], 'RedHat': ['gnome-session-xsession']}[ansible_facts.os_family] + ['gnome-terminal'] }}"
 # The desktop's applications from their vendors' repositories, removed with TigerVNC,
 # the repositories too. Each: repo, the repository (roles/package_repos
 # package_repos_repo), packages, what it installs from there, and what the vendor's
@@ -42,15 +43,17 @@ tigervnc_desktop_packages: [ubuntu-session, gnome-terminal]
 # ([{question, vtype, value}], debconf-set-selections(1)), and files, {path: content}.
 # config.example/group_vars/server-cluster.yml has Google Chrome and VS Code.
 tigervnc_desktop_apps: []
-# The desktop's snaps (Ubuntu's Firefox and Thunderbird are snaps), each from its stable
+# The desktop's snaps (Ubuntu alone; its Firefox and Thunderbird are snaps), each from its stable
 # channel; any other application snap is removed (snapd keeps a snapshot of its data,
 # snap-saved, for 31 days). Nothing here installs snapd: the distribution's own does.
 tigervnc_desktop_snaps: []
 
 # upstream: manual https://github.com/TigerVNC/tigervnc/releases
 tigervnc_version: "1.16.2"
-# The project's own package for the host's Ubuntu release (the archive's is older and
-# starts its servers another way), by release and architecture, with its sha256.
+# Ubuntu: the project's own package for the host's release (the archive's is older and
+# starts its servers another way), by release and architecture, with its sha256. The RHEL
+# family takes its own (AppStream's tigervnc-server, the same version, whose maintainers
+# rebuild it for the X server's security fixes).
 tigervnc_url: >-
   https://downloads.sourceforge.net/project/tigervnc/stable/{{ tigervnc_version }}/ubuntu-{{
   ansible_facts.distribution_version }}LTS/{{ tigervnc_arch }}/{{ tigervnc_package_file }}
