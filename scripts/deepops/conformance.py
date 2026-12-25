@@ -225,6 +225,14 @@ def resolve(tree, anchor):
     return None if name in tree.text(path) else f"{path}: no text {name!r}"
 
 
+def known_platforms(tree, record):
+    """Every platform of the table, for a record whose pin it is; none for any other."""
+    if record["pin"] != PLATFORMS:
+        return set()
+    path, _, key = PLATFORMS.partition("#")
+    return set(tree.top(path).get(key) or {})
+
+
 def pin_value(tree, record):
     """The version the record's pin says now (a list of platforms for scheme distro)."""
     path, _, key = record["pin"].partition("#")
@@ -467,7 +475,9 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
         if unaudited and not r.get("unaudited_reason"):
             bad("unaudited platforms need unaudited_reason")
         new = sorted(set(pinned) - set(wrote) - set(unaudited))
-        gone = sorted((set(wrote) | set(unaudited)) - set(pinned))
+        # A platform of the table a role is still pending on may be named already: its
+        # documents are read before its scenarios can pass (docs/deepops/platforms.md).
+        gone = sorted((set(wrote) | set(unaudited)) - set(pinned) - known_platforms(tree, r))
         if new:
             problems.append(
                 "\n".join(

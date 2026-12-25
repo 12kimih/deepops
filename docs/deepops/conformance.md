@@ -101,7 +101,9 @@ upstreams:
   platforms the record was written for, `unaudited` the others, with
   `unaudited_reason`). A package taken from the distribution without a version pin is
   each platform's own package: its record uses `distro`, and a role ported to a new
-  platform needs the record read again for it, from that distribution's documents.
+  platform needs the record read again for it, from that distribution's documents. A
+  platform the role is still pending on may be named already: the documents are read
+  first, and the scenarios pass after.
   `packages` (a package name per platform of the record) with `upstream` (where its
   project's releases are published, as a pin's upstream line: `git` or `pypi`) lets
   `scripts/deepops/upstream.py --distro` show how far the distribution's version is
