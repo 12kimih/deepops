@@ -22,6 +22,10 @@ HostbasedAuthentication yes
 # AcceptEnv: "The default is not to accept any environment variables"). The client's value wins over a site's default
 # (user_environment: COLORTERM).
 AcceptEnv COLORTERM NO_COLOR
+# A deploy's connections say with SHLVL that their commands need none of the login's
+# startup files (ansible.cfg ssh_args). A person who sends it loses only their own: a
+# command they run over ssh then has no default modules and nothing of their ~/.bashrc.
+AcceptEnv SHLVL
 {% for key, value in _sshd_settings | dictsort %}
 {{ setting(key, value) -}}
 {% endfor %}

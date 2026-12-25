@@ -66,6 +66,18 @@ upstreams:
         code: [roles/login_shells/molecule/default/verify.yml]
         verdict: conforms
     assumptions:
+      - id: shell-within-a-shell
+        kind: other
+        text: >-
+          bash run by sshd reads its startup files only as the top shell: with SHLVL=1 in
+          its environment it is a shell within a shell and reads none. Its manual page does
+          not say so. A bash that read them all the same would make a deploy slower and
+          change nothing else.
+        source: >-
+          observed: bash -c with SSH_CLIENT set and no SHLVL, SHLVL=0 and SHLVL=1, in the
+          images of Rocky Linux 9 (5.1.8) and 10 (5.2.26), Ubuntu 22.04 (5.1.16) and 24.04
+          (5.2.21) (2026-12-26)
+        code: ["ansible.cfg#SetEnv=SHLVL=1", "roles/sshd/templates/10-deepops.conf.j2#AcceptEnv SHLVL", tests/ssh-connection/test_ssh_connection.py#test_a_command_reads_no_startup_file]
       - id: package-names
         kind: other
         text: >-
