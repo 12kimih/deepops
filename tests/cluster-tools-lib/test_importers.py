@@ -243,6 +243,29 @@ class Preflight(unittest.TestCase):
                 found.add(rel[0])
         self.assertEqual(found, set(release.PROGRAMS))
 
+    def test_a_unit_that_stays_active_on_the_package_says_it_imports_it(self):
+        """2026-12-26: the unit that keeps the system's memory (a oneshot that stays active)
+        did not say so, so four servers kept what its older code had set at their boot."""
+        commands = set()
+        for path in tracked("roles/*/tasks/*.yml"):
+            text = path.read_text(errors="replace")
+            commands |= set(re.findall(r"cluster_tools_lib_command:\n\s+dest: \"\{\{ (\w+) \}\}\"", text))
+        self.assertGreater(len(commands), 20, "the commands' names are read")
+        staying, silent = 0, []
+        for path in tracked("roles/*/templates/*.service.j2"):
+            text = path.read_text()
+            if not any(re.search(rf"(?m)^ExecStart=\S*\{{\{{ {c}\b", text) for c in commands):
+                continue
+            if "Type=oneshot" in text and "RemainAfterExit=yes" not in text:
+                continue  # it runs the new code at its next start
+            if "It keeps the module it started with" in " ".join(text.replace("#", "").split()):
+                continue  # its own unit says why
+            staying += 1
+            if release.CONSUMER not in text:
+                silent.append(path.name)
+        self.assertGreater(staying, 3)
+        self.assertEqual(silent, [])
+
 
 if __name__ == "__main__":
     unittest.main()

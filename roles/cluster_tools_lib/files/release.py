@@ -38,7 +38,8 @@ refused its calls, and the bot was down until its own playbook ran (2026-12-07).
 
 stale names each service that imports the package and has run since before LIVE last
 switched: a long-running process keeps the modules it loaded, and would load the rest
-from the new release. A service says it imports the package in its own unit file
+from the new release, and a oneshot unit that stays active (RemainAfterExit) stands for
+what the older package set on the host. A service says it imports the package in its own unit file
 (X-Imports-Cluster-Tools=yes, which systemd ignores; consumers finds them), so no list of
 them is kept apart, and whichever play switched the package, the next run of the
 release restarts them. SHOW is what `systemctl show --timestamp=unix -p

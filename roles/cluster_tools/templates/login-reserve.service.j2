@@ -9,6 +9,8 @@
 [Unit]
 Description=Keep CPUs and memory of this host for its system (deepops)
 Before=systemd-user-sessions.service
+# It ran cluster_tools: a new release of the package runs it again (roles/cluster_tools_lib).
+X-Imports-Cluster-Tools=yes
 
 [Service]
 Type=oneshot

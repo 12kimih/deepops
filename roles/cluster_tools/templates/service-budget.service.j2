@@ -10,6 +10,8 @@ Description=Give deepops' services the CPUs and memory Slurm keeps for the syste
 # CoreSpecCount or MemSpecLimit reaches the budget with the restart that applies it.
 After={{ _cluster_tools_budget_slurmd_unit }}
 PartOf={{ _cluster_tools_budget_slurmd_unit }}
+# It ran cluster_tools: a new release of the package runs it again (roles/cluster_tools_lib).
+X-Imports-Cluster-Tools=yes
 
 [Service]
 Type=oneshot
