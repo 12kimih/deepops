@@ -121,6 +121,41 @@
         group: adm
         mode: "0640"
 
+# The bans so far go along to a new place: fail2ban starts an empty database where it
+# finds none, and would let them all in.
+- name: Read where the running fail2ban keeps its database
+  ansible.builtin.command:
+    argv: [fail2ban-client, get, dbfile]
+  register: fail2ban_dbfile
+  changed_when: false
+  failed_when: false  # not running yet: no bans to take along
+  check_mode: false  # read-only
+  when: fail2ban_state_moved | bool and not deepops_image_build | bool
+
+- name: Take the bans along to the database's place
+  vars:
+    _from: "{{ fail2ban_dbfile.stdout | default('') | regex_findall('(?m)(/\\S+)$') | first | default('') }}"
+    _to: "{{ fail2ban_state_dir }}/fail2ban.sqlite3"
+  when: _from | length > 0 and _from != _to
+  block:
+    - name: Create the database's directory
+      ansible.builtin.file:
+        path: "{{ fail2ban_state_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy the database
+      ansible.builtin.copy:
+        src: "{{ _from }}"
+        dest: "{{ _to }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Restart fail2ban
+
 # The bans outlive a restart in fail2ban's database, so they outlive a reboot only where
 # the database does (fail2ban_state_dir).
 - name: Set where fail2ban keeps its database
