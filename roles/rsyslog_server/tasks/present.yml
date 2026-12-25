@@ -36,14 +36,17 @@
   notify:
     - Restart rsyslog
 
-# Owned by the account rsyslogd writes as (rsyslog_server_log_owner).
+# Owned by the account rsyslogd writes as (rsyslog_server_log_owner). Closed to everyone
+# else but adm, the distributions' group for who reads logs: the lines say who logged in
+# and what ran, and rsyslog makes a file world-readable where its rsyslog.conf sets no
+# mode (omfile's fileCreateMode, 0644; the RHEL family's).
 - name: Create the directory of the clients' logs
   ansible.builtin.file:
     path: "{{ rsyslog_log_file_path }}"
     state: directory
     owner: "{{ rsyslog_server_log_owner }}"
-    group: "{{ rsyslog_server_log_owner }}"
-    mode: "0755"
+    group: adm
+    mode: "0750"
 
 - name: Expire old client logs
   ansible.builtin.copy:

@@ -81,7 +81,7 @@ upstreams:
         code: [roles/rsyslog_defaults/defaults/main.yml#rsyslog_server_tcp_port, roles/rsyslog_server/tasks/present.yml#Check the listener accepts connections, docs/misc/syslog.md]
         verdict: conforms
       - id: rhel-log-tree
-        text: 'The clients'' tree is owned by the account rsyslogd writes as: Ubuntu''s rsyslog.conf drops to syslog ($PrivDropToUser syslog, $PrivDropToGroup syslog), Rocky Linux''s drops no privileges and has no syslog account (root). Under SELinux the tree is var_log_t, as everything under /var/log (matchpathcon), a logfile type syslogd_t may create directories and files in.'
+        text: 'The clients'' tree is owned by the account rsyslogd writes as: Ubuntu''s rsyslog.conf drops to syslog ($PrivDropToUser syslog, $PrivDropToGroup syslog), Rocky Linux''s drops no privileges and has no syslog account (root). Under SELinux the tree is var_log_t, as everything under /var/log (matchpathcon), a logfile type syslogd_t may create directories and files in. omfile makes a file 0644 unless rsyslog.conf says otherwise (Ubuntu''s: 0640, group adm; Rocky Linux''s says nothing), so the tree itself is 0750 with the group adm, the distributions'' own for who reads logs.'
         source: "observed: /etc/rsyslog.conf of rsyslog 8.2312.0-3ubuntu9.7 (Ubuntu 24.04), 8.2512.0-1ubuntu4.5 (Ubuntu 26.04) and 8.2604 (Rocky Linux 9.9, 10.3); matchpathcon and sesearch on both Rocky Linux releases"
         code: [roles/rsyslog_server/vars/main.yml#rsyslog_server_log_owner, "roles/rsyslog_server/tasks/present.yml#Create the directory of the clients' logs"]
         verdict: conforms
