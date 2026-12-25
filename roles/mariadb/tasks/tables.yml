@@ -1,6 +1,7 @@
 ---
 # mariadb-upgrade at each start (_mariadb_dropin), as root, whom the server knows by its
-# socket: it returns at once where the tables are of the server's version (--version-check).
+# socket: it returns at once where the tables are of the server's version (--version-check),
+# the distribution's server before its upgrade included.
 - name: Bring the tables to the server's version at each start
   systemd_dropin:
     path: "{{ _mariadb_dropin }}"
