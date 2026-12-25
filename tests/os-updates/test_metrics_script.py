@@ -219,7 +219,33 @@ class UnattendedTests(unittest.TestCase):
         self.assertIn('os_updates_pending_packages{kind="unattended"} 2', prom, "jq and libexpat1")
 
 
+def pending_packages(prom):
+    return re.findall(r'^os_updates_pending_package_info\{package="(.*)"\} 1$', prom, re.M)
+
+
 class PackageInfoTests(unittest.TestCase):
+    def test_a_pending_package_is_named_as_its_installed_series_is(self):
+        """The fleet comparison leaves out a package its host has yet to take, so the two
+        series must share the name; a kernel not installed yet has apt's."""
+        query = "printf 'ii |libc6:amd64|1\\nii |libc6:i386|1\\nii |jq|1\\nii |linux-image-generic|1\\n'\n"
+        plan = "".join(f"echo 'Inst {p} (2 Ubuntu:24.04/noble-updates [amd64])'\n"
+                       for p in ("libc6", "libc6:i386", "linux-image-6.8.0-2-generic", "linux-image-generic"))  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, "out")
+
+            def measure(apt_get):
+                stubs = {"dpkg-query": query, "apt-get": apt_get}
+                env = environment(Path(d, "bin"), Path(d, "state"), **stubs)
+                subprocess.run(["sh", str(SCRIPT), str(out)], env=env, check=True, capture_output=True)
+                return pending_packages((out / "os-updates.prom").read_text())
+
+            self.assertEqual(
+                measure(plan),
+                ["libc6:amd64", "libc6:i386", "linux-image-6.8.0-2-generic", "linux-image-generic"],
+            )
+            self.assertEqual(measure("exit 0\n"), [])
+            self.assertEqual(measure(plan + "exit 100\n"), [], "no plan, nothing known to be pending")
+
     def test_every_installed_package_is_one_series_and_removed_ones_are_not(self):
         with tempfile.TemporaryDirectory() as d:
             bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
@@ -292,6 +318,7 @@ class DnfTests(unittest.TestCase):
             text = self.measure(d)
             for kind, count in (("all", 3), ("security", 2), ("unattended", 1)):
                 self.assertIn(f'os_updates_pending_packages{{kind="{kind}"}} {count}\n', text)
+            self.assertEqual(pending_packages(text), ["openssl", "kernel-core", "vim"])
             self.assertIn("os_updates_apt_ok 1\n", text)
             self.assertNotIn("os_updates_lists_last_success_timestamp_seconds 0\n", text)
             self.assertNotIn("os_updates_dpkg_problems", text, "a state rpm does not have")

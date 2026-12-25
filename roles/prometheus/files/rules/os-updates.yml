@@ -237,11 +237,17 @@ groups:
       # that installs into it) is no host's series (os-updates-metrics): the version a
       # node's image recorded for it is no file the node runs. A node behind its image
       # (NodeImageNotBooted) is left out: its versions are its earlier build's, and the
-      # image it boots next is what counts.
+      # image it boots next is what counts. So is a package its host still has pending
+      # (os_updates_pending_package_info): a controller upgraded in its window is ahead of
+      # nodes that take the same update in their rolling round, every month, and
+      # OsUpdatesOverdue and OsSecurityUpdatesPending say when that wait is too long. What
+      # is left is a difference no upgrade ends.
       - alert: OsPackageVersionsDiffer
         expr: |
           count by (package, source) (count by (package, version, source) (
-            os_updates_package_info unless on (host) deepops:node_image_behind:info
+            os_updates_package_info
+            unless on (host) deepops:node_image_behind:info
+            unless on (host, package) os_updates_pending_package_info
           )) > 1
           unless on (package) max by (package) (
             os_updates_package_component_info
@@ -258,7 +264,7 @@ groups:
             {{ range printf "max by (component, playbook) (deepops:component_playbook:info and on (component) os_updates_package_component_info{package=%q})" $labels.package | query }}
             {{- .Labels.component }} installs it, and `ansible-playbook -K {{ .Labels.playbook }}` brings its hosts level.{{ else -}}
             no host's component record names what installed it (a package installed by hand?).{{ end }}
-            {{- else }}An update some hosts took and others did not. On Ubuntu, `sudo unattended-upgrade -v` on a host behind brings a missed security update level and takes no held-back stack; a held-back one (os_updates_held_back) is the maintenance upgrade's, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`. On the RHEL family, `sudo dnf upgrade {{ $labels.package }}` on a host behind. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot.{{ end }}
+            {{- else }}No host behind has the newer version pending, so no upgrade levels them: a package held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), a pin or a repository only some hosts have (`apt-cache policy {{ $labels.package }}`; RHEL family: `dnf repoquery --location {{ $labels.package }}`), or a version installed by hand. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot.{{ end }}
           # evidence: rows('Versions', 'max by (host, version) (os_updates_package_info{package=%q})', '{host} {version}', by='package');
           #   rows('Installed by', 'max by (component) (os_updates_package_component_info{package=%q})', '{component}', by='package', none='no component record')
           evidence: "Versions: {{ with printf `max by (host, version) (os_updates_package_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Installed by: {{ with printf `max by (component) (os_updates_package_component_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no component record{{ end }}."
@@ -460,14 +466,21 @@ groups:
       # Compared within one OS release and kernel flavour (the release's last word:
       # generic, nvidia, nvidia-64k, +rt; "standard" for a release that ends in its
       # version, as RHEL's do): hosts of another release or flavour run another kernel by
-      # design, and counted fleet-wide the alert never ended on a mixed fleet.
+      # design, and counted fleet-wide the alert never ended on a mixed fleet. A host with a
+      # kernel update pending, or one installed that waits for its reboot, is left out as
+      # above: OsUpdatesOverdue and OsRebootPending watch those waits.
       - alert: OsKernelsDiffer
         expr: |
           count by (id, version_id, flavour) (
             count by (id, version_id, flavour, release) (
               label_replace(
                 label_replace(
-                  max by (host, release) (node_uname_info unless on (host) deepops:node_image_behind:info)
+                  max by (host, release) (
+                    node_uname_info
+                    unless on (host) deepops:node_image_behind:info
+                    unless on (host) os_updates_pending_package_info{package=~"(linux-image|kernel).*"}
+                    unless on (host) (os_updates_reboot_required == 1)
+                  )
                   * on (host) group_left (id, version_id)
                   topk by (host) (1, max by (host, id, version_id) (node_os_info)),
                   "flavour", "$1", "release", ".*[-+]([a-z][a-z0-9-]*)"
@@ -482,8 +495,9 @@ groups:
         annotations:
           summary: "{{ $value }} different {{ $labels.flavour }} kernels run on the {{ $labels.id }} {{ $labels.version_id }} hosts"
           description: >-
-            A node left out of the last maintenance reboot runs the old one.
-            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` reboots each into the installed kernel.
+            None of them waits for a kernel update or a reboot, so none comes level by itself:
+            a kernel held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), or a host that
+            booted an older one than it has installed (`sudo grub-editenv list`; its boot menu).
           # evidence: rows('Kernels', 'max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))', '{host} {release}', by=('id', 'version_id'));
           #   rows('Reboot asked', 'os_updates_reboot_required == 1', '{host}', none='nowhere')
           evidence: "Kernels: {{ with printf `max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))` $labels.id $labels.version_id | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"release\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with query `os_updates_reboot_required == 1` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}nowhere{{ end }}."

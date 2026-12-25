@@ -369,7 +369,7 @@ tests:
             exp_annotations:
               evidence: "Versions: n1 1.1, n2 1.0. Installed by: no component record."
               summary: "libfoo is installed at 2 different versions across the hosts"
-              description: "An update some hosts took and others did not. On Ubuntu, `sudo unattended-upgrade -v` on a host behind brings a missed security update level and takes no held-back stack; a held-back one (os_updates_held_back) is the maintenance upgrade's, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`. On the RHEL family, `sudo dnf upgrade libfoo` on a host behind. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot."
+              description: "No host behind has the newer version pending, so no upgrade levels them: a package held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), a pin or a repository only some hosts have (`apt-cache policy libfoo`; RHEL family: `dnf repoquery --location libfoo`), or a version installed by hand. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot."
           - exp_labels: {severity: warning, package: vendortool, source: local}
             exp_annotations:
               evidence: "Versions: n1 4.2, n2 4.1. Installed by: no component record."
@@ -382,7 +382,45 @@ tests:
             exp_annotations:
               evidence: "Kernels: g1 6.8.0-1015-nvidia, n1 6.8.0-149-generic, n2 6.8.0-147-generic. Reboot asked: nowhere."
               summary: "2 different generic kernels run on the ubuntu 24.04 hosts"
-              description: "A node left out of the last maintenance reboot runs the old one. `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` reboots each into the installed kernel."
+              description: "None of them waits for a kernel update or a reboot, so none comes level by itself: a kernel held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), or a host that booted an older one than it has installed (`sudo grub-editenv list`; its boot menu)."
+
+  # The controller took an update its nodes have pending (libfoo, the kernel), or installed
+  # a kernel n2 has too and waits to boot: no drift. libbar is behind on n1 with nothing
+  # pending there, and that is.
+  - name: a host that has yet to take an update is no drift, one with nothing pending is
+    interval: 1h
+    input_series:
+      - series: 'os_updates_package_info{host="hub", instance="hub:9100", package="libfoo", source="repo", version="1.1"}'
+        values: '1x40'
+      - series: 'os_updates_package_info{host="n1", instance="n1:9100", package="libfoo", source="repo", version="1.0"}'
+        values: '1x40'
+      - series: 'os_updates_pending_package_info{host="n1", instance="n1:9100", package="libfoo"}'
+        values: '1x40'
+      - series: 'os_updates_package_info{host="hub", instance="hub:9100", package="libbar", source="repo", version="2.1"}'
+        values: '1x40'
+      - series: 'os_updates_package_info{host="n1", instance="n1:9100", package="libbar", source="repo", version="2.0"}'
+        values: '1x40'
+      - series: 'os_updates_pending_package_info{host="n1", instance="n1:9100", package="linux-image-generic"}'
+        values: '1x40'
+      - series: 'os_updates_reboot_required{host="n2", instance="n2:9100"}'
+        values: '1x40'
+      - series: 'node_uname_info{host="hub", instance="hub:9100", release="6.8.0-3-generic"}'
+        values: '1x40'
+      - series: 'node_uname_info{host="n1", instance="n1:9100", release="6.8.0-2-generic"}'
+        values: '1x40'
+      - series: 'node_uname_info{host="n2", instance="n2:9100", release="6.8.0-1-generic"}'
+        values: '1x40'
+      - series: 'node_os_info{host="hub", instance="hub:9100", id="ubuntu", version_id="24.04", name="Ubuntu"}'
+        values: '1x40'
+      - series: 'node_os_info{host="n1", instance="n1:9100", id="ubuntu", version_id="24.04", name="Ubuntu"}'
+        values: '1x40'
+      - series: 'node_os_info{host="n2", instance="n2:9100", id="ubuntu", version_id="24.04", name="Ubuntu"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count by (alertname, package) (ALERTS{alertname=~"Os.*Differ", alertstate="firing"})
+        eval_time: 30h
+        exp_samples:
+          - {labels: '{alertname="OsPackageVersionsDiffer", package="libbar"}', value: 1}
 
   # A diskless node booted before its image was built again runs the earlier build: it is
   # behind its image (its fingerprint is not the image's now), no drift, until it boots.

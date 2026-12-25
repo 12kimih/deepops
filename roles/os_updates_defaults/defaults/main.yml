@@ -34,7 +34,8 @@ os_updates_reboot_boot_seconds: 1800
 os_updates_reboot_seconds: "{{ os_updates_reboot_upgrade_seconds | int + os_updates_reboot_boot_seconds | int }}"
 
 # Pending updates and whether a reboot is needed, as node_exporter textfile metrics
-# (os_updates_pending_packages{kind="security"|"all"}, os_updates_security_pending_since_seconds,
+# (os_updates_pending_packages{kind="security"|"all"}, os_updates_pending_package_info per
+# package pending, os_updates_security_pending_since_seconds,
 # os_updates_reboot_required and _since_seconds, os_updates_dpkg_problems for an
 # interrupted dpkg, os_updates_apt_ok when apt cannot simulate (it says nothing of the
 # age of the lists apt simulates from: os_updates_lists_last_success_timestamp_seconds

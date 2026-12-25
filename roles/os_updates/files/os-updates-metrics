@@ -301,6 +301,8 @@ esac
 security_since=$(since security "$security")
 unattended_since=$(since unattended "$unattended")
 all_since=$(since all "$all")
+pending=  # the names, for their own series below; an upgrade that could not be planned has none
+[ "$plan_ok" = 1 ] && pending=$all
 all=$(count "$all"); security=$(count "$security"); unattended=$(count "$unattended")
 reboot_state
 # One series per installed package; label values escaped as the format requires. source:
@@ -369,8 +371,19 @@ shared_packages() {
     done | awk '/^!/ { no[substr($0, 2)] = 1; next } { s[$0] = 1 } END { for (p in s) if (!(p in no)) print p }'
 }
 shared=$(shared_packages)
-packages=$(packages_$family | awk -F'|' -v shared="$shared" '
-    BEGIN { n = split(shared, s, "\n"); for (i = 1; i <= n; i++) skip[s[i]] = 1 } !($1 in skip)' \
+installed=$(packages_$family)
+# The packages an upgrade would change, one series each, so a comparison of hosts can tell
+# a package this host has yet to take from one it holds back or was given by hand. Named
+# as in os_updates_package_info where installed (apt plans libc6, dpkg lists libc6:amd64;
+# dnf adds .x86_64), as the package manager names it where it would be new (a kernel).
+pending=$({ printf '%s\n' "$installed" | sed 's/^/I|/'; printf '%s\n' "$pending"; } | awk -F'|' -v family="$family" '
+    $1 == "I" { name = $2; sub(/:.*/, "", name); as[name] = as[name] " " $2; as[$2] = $2; next }
+    NF { name = $1; if (family == "dnf") sub(/\.[a-z0-9_]+$/, "", name)
+         n = split((name in as) ? as[name] : name, found, " ")
+         for (i = 1; i <= n; i++) if (!(found[i] in done)) {
+             done[found[i]] = 1; printf "os_updates_pending_package_info{package=\"%s\"} 1\n", found[i] } }')
+packages=$(printf '%s\n' "$installed" | awk -F'|' -v shared="$shared" '
+    BEGIN { n = split(shared, s, "\n"); for (i = 1; i <= n; i++) skip[s[i]] = 1 } NF && !($1 in skip)' \
     | awk -F'|' '{ gsub(/\\/, "\\\\", $2); gsub(/"/, "\\\"", $2);
     printf "os_updates_package_info{package=\"%s\",version=\"%s\",source=\"%s\"} 1\n", $1, $2, $3 }')
 problems=${problems:+"# HELP os_updates_dpkg_problems Packages dpkg --audit reports half-installed or half-configured.
@@ -383,6 +396,9 @@ cat > "$tmp" <<METRICS
 os_updates_pending_packages{kind="all"} $all
 os_updates_pending_packages{kind="security"} $security
 os_updates_pending_packages{kind="unattended"} $unattended
+# HELP os_updates_pending_package_info A package a full upgrade would install or change (value always 1).
+# TYPE os_updates_pending_package_info gauge
+$pending
 # HELP os_updates_security_pending_since_seconds When the security update pending longest was first seen pending (0 = none).
 # TYPE os_updates_security_pending_since_seconds gauge
 os_updates_security_pending_since_seconds $security_since
