@@ -48,6 +48,7 @@ class FakeSlack:
         if method == "conversations.info":
             tab = {"type": "canvas", "label": c.get("tab", ""), "data": {"file_id": c["canvas"]}}
             props = {"tabs": [tab]} if c["canvas"] else {}
+            props["who_can_manage_tabs"] = c.get("tabs_by", "everyone")
             return {
                 "channel": {
                     "topic": {"value": c["topic"]},
@@ -59,6 +60,8 @@ class FakeSlack:
             c["topic"] = p["topic"]
         elif method == "conversations.setPurpose":
             c["purpose"] = p["purpose"]
+        elif method == "conversations.canvases.create" and c.get("tabs_by") == "managers":
+            raise Refused("Slack conversations.canvases.create failed: restricted_action")
         elif method == "conversations.canvases.create":
             if c["canvas"]:
                 raise Refused("Slack conversations.canvases.create failed: channel_canvas_already_exists")
@@ -243,6 +246,18 @@ class Guides(unittest.TestCase):
         made = len(slack.made("conversations.canvases.create"))
         self.run_round(slack, "2026-01-02")
         self.assertEqual(len(slack.made("conversations.canvases.create")), made)
+
+    def test_a_canvas_that_could_not_be_made_again_is_kept(self):
+        """A channel whose tabs only its managers may change lost its canvas: Slack let the
+        bot delete the old one and refused the new (2026-12-26)."""
+        slack = FakeSlack()
+        self.run_round(slack)
+        slack.chan["C1"]["tabs_by"] = "managers"
+        canvas = slack.chan["C1"]["canvas"]
+        self.doc["channels"]["announce"]["canvas"].update(title="The channel's guide", markdown="# New")
+        self.run_round(slack)
+        self.assertEqual((slack.chan["C1"]["canvas"], slack.canvases[canvas]), (canvas, "# New"))
+        self.assertTrue([line for line in self.log if "only the channel's managers" in line])
 
     def test_a_canvas_the_bot_did_not_record_is_taken_over(self):
         slack = FakeSlack(existing_canvas="F9")

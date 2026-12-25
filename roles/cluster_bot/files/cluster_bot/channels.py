@@ -18,7 +18,10 @@ describes and the config names:
   a day (a hand edit lasts a day at most), and kept read-only for the channel's members
   (canvases.access.set; a refusal is logged, never fatal); one deleted in Slack is made
   again at that replace (its ID forgotten), and so is one whose title changed: Slack
-  names a canvas's tab when it is made and a rename leaves the tab as it was (2026-12);
+  names a canvas's tab when it is made and a rename leaves the tab as it was (2026-12).
+  Not in a channel whose tabs only its managers may change: Slack lets the bot delete the
+  canvas there and refuses the new one (restricted_action), so it stays, and the log says
+  what to change;
 - the bookmarks the bot made (their IDs kept): added, edited or removed to match; a
   bookmark a person added is never touched.
 A site that cannot be read changes nothing; one channel's failure is logged and the
@@ -95,6 +98,11 @@ def _tab_label(info, canvas_id):
     return next((t.get("label") for t in tabs if (t.get("data") or {}).get("file_id") == canvas_id), None)
 
 
+def _tabs_closed(info):
+    """Whether only the channel's managers may add a tab to it (a channel setting)."""
+    return (info.get("properties") or {}).get("who_can_manage_tabs") == "managers"
+
+
 def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone=None):
     """The channel's canvas, made now or, when the channel has one the bot did not record,
     taken over: {id, hash, day}. GONE: the ID Slack said is gone, never taken over."""
@@ -135,7 +143,11 @@ def _canvas(slack, cid, info, spec, names, ids, path, role, today, log, urls):
         # Its tab under another title: made again, once for each title (the record says which
         # it was made under, so a label Slack writes its own way starts no loop). The text is
         # the docs' in full, so nothing is lost.
-        if held and held.get("title") != title and _tab_label(info, held["id"]) not in (None, "", title):
+        stale = held and held.get("title") != title and _tab_label(info, held["id"]) not in (None, "", title)
+        if stale and _tabs_closed(info):
+            log(f"{role}: canvas {held['id']} keeps its old title on its tab: only the channel's managers may "
+                "manage its tabs (its settings in Slack)")  # fmt: skip
+        elif stale:
             log(f"{role}: canvas {held['id']} has its old title on its tab; making it again")
             try:
                 slack.call("canvases.delete", canvas_id=held["id"])
