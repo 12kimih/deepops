@@ -9,7 +9,8 @@ fail2ban_state: present
 # upstream: git https://github.com/fail2ban/fail2ban (\d+)\.(\d+)\.(\d+)
 fail2ban_version: "1.1.1"
 # fail2ban's own package, where the platform takes it (roles/fail2ban vars, deb): the
-# archive's is older (Ubuntu 24.04: 1.0.2, in universe, which has no security support).
+# archive's is older (Ubuntu 24.04: 1.0.2, 26.04: 1.1.0, in universe, which has no
+# security support).
 # Its file name and sha256; its maintainer's signature (key
 # 8738559E26F671DF9E2C6D9E683BF1BEBD0A882C, every release since 1.0.2) is checked when
 # the pin moves (conformance/fail2ban.yml).
