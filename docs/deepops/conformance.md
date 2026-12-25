@@ -347,7 +347,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | raid_metrics | Broadcom StorCLI | `rocky-9, ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
 | rdma_core | rdma-core (distribution packages) | `rocky-9, rocky-10, ubuntu-24.04` | 4 requirements |  |
 | root_access | OpenSSH server, root's authorized_keys (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
-| rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 7 requirements |  |
+| rsyslog_client | rsyslog (client) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
 | rsyslog_server | rsyslog (server) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 12 requirements | `rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
 | runai | KAI Scheduler chart | `v0.18.11` | pending |  |
 | runai | Run:ai control plane chart | `3.0.33` | pending |  |

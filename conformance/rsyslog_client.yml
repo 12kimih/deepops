@@ -22,7 +22,13 @@ upstreams:
       - {url: "https://github.com/fedora-selinux/selinux-policy/blob/c10s/policy/modules/system/logging.te", title: "selinux-policy logging.te, CentOS Stream 10 (the same ports)", read: 2026-12-12}
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2312.0 (a size parameter's suffixes)", read: 2026-12-15}
       - {url: https://github.com/rsyslog/rsyslog/blob/v8.2512.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2512.0 (the same suffixes)", read: 2026-12-26}
+      - {url: https://github.com/rsyslog/rsyslog/blob/v8.2604.0/doc/source/configuration/templates.rst, title: "Templates, reserved names (8.2604)", read: 2026-12-26}
     requirements:
+      - id: forward-format
+        text: 'RSYSLOG_ForwardFormat is the reserved "High-precision forwarding format", the time with its fraction and zone, where omfwd''s own default has whole seconds and no zone or year; the log server''s parser reads both, and its files show the fraction where their format has one. A search (roles/log_search) then shows several hosts'' lines in their order.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2604.0/doc/source/configuration/templates.rst
+        code: [roles/rsyslog_client/templates/99-forward-syslog.conf#RSYSLOG_ForwardFormat]
+        verdict: conforms
       - id: el-forward
         text: 'Red Hat forwards over TCP with one omfwd action in a file of /etc/rsyslog.d: queue.type="linkedlist", a queue.filename in the global workDirectory (Rocky''s rsyslog.conf sets /var/lib/rsyslog), action.resumeRetryCount="-1" and queue.saveOnShutdown="on".'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_configuring-a-remote-logging-solution_security-hardening"
