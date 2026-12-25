@@ -54,6 +54,8 @@ ALLOWED = {
     (BOT + "app.py", "<module>"): "reply",  # NOT_IN_ROSTER
     (BOT + "app.py", "data_command"): "reply",
     (BOT + "app.py", "decide"): "reply",
+    (BOT + "app.py", "increase_ask"): "reply",
+    (BOT + "app.py", "increase_command"): "reply",
     (BOT + "app.py", "join_command"): "reply",
     (BOT + "app.py", "leave_command"): "reply",
     (BOT + "app.py", "project_command"): "reply",
@@ -69,6 +71,9 @@ ALLOWED = {
     (BOT + "data.py", "decide"): "reply",
     (BOT + "data_blocks.py", "form"): "form",
     (BOT + "home_blocks.py", "help_text"): "help",  # an example question, as a person asks it
+    (BOT + "increase.py", "decide"): "reply",
+    (BOT + "increase_blocks.py", "ask_form"): "form",
+    (BOT + "increase_blocks.py", "back_form"): "form",
     (BOT + "onboarding.py", "join_text"): "help",
     (BOT + "projects.py", "_project"): "reply",
     (BOT + "projects.py", "decide"): "reply",

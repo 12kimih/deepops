@@ -427,7 +427,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, increase=
         user = user_of(body["user_id"])
         if increase is None or not user:
             text = (NOT_IN_ROSTER if increase
-                    else "이 클러스터에서는 Slack으로 디스크 임시 증량을 신청할 수 없습니다.")  # fmt: skip
+                    else "이 클러스터에서는 Slack으로 스토리지 임시 증량을 신청할 수 없습니다.")  # fmt: skip
             answer(respond, text)
             return
         try:

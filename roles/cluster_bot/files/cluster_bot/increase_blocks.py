@@ -11,7 +11,7 @@ DAY = disk_increase.DAY
 WHY = {
     disk_increase.MAX: "최대 기간",
     disk_increase.HANDOVER: "다음 대기자에게 양보",
-    disk_increase.FULL: "디스크 사용률 기준 초과",
+    disk_increase.FULL: "스토리지 사용률 기준 초과",
 }
 WHY_EN = {
     disk_increase.MAX: "longest time reached",
@@ -23,7 +23,7 @@ WHY_EN = {
 def _view(callback, submit, blocks):
     return {
         "type": "modal", "callback_id": callback,
-        "title": {"type": "plain_text", "text": "디스크 임시 증량"},
+        "title": {"type": "plain_text", "text": "스토리지 임시 증량"},
         "submit": {"type": "plain_text", "text": submit},
         "close": {"type": "plain_text", "text": "취소"},
         "blocks": blocks,
@@ -34,11 +34,12 @@ def ask_form(filesystem, now, longest):
     """The request, with the rule NOW (disk_increase.listing) and who has one."""
     rule = now["rule"]
     text = "\n".join([
-        f"- {filesystem} 한도 {size(rule['amount'])} 증가, 동시에 최대 {rule['places']}명 "
-        f"(사용 중 {len(now['running'])}명, 대기 {len(now['waiting'])}명)",
-        f"- {rule['guaranteed_days']}일 보장, 최장 {rule['max_days']}일, 종료 {rule['notice_days']}일 전 DM 알림",
-        f"- 자동 승인. 자리나 {filesystem} 여유가 부족하면 대기 후 자동 시작 (최근 1년 사용 일수가 적은 순)",
-        "- 사유는 현황 채널에 공개",
+        f"- 승인 없이 {filesystem} 한도가 {size(rule['amount'])} 늘어납니다. 동시에 {rule['places']}명까지 쓸 수 있습니다 "
+        f"(지금 사용 {len(now['running'])}명, 대기 {len(now['waiting'])}명).",
+        f"- 자리나 {filesystem}의 여유가 부족하면 대기했다가 자동으로 시작합니다. 최근 1년 동안 적게 쓴 사람이 먼저입니다.",
+        f"- {rule['guaranteed_days']}일은 보장되고 최장 {rule['max_days']}일입니다. "
+        f"끝나기 {rule['notice_days']}일 전에 DM으로 알려 드립니다.",
+        "- 사유는 현황 채널에 공개됩니다.",
     ])  # fmt: skip
     return _view("increase.ask", "신청", [
         *rich.blocks(text),
@@ -49,14 +50,13 @@ def ask_form(filesystem, now, longest):
 def back_form(filesystem, row):
     """What the person has, and giving it back."""
     if not row["started"]:
-        text = f"{filesystem} 임시 증량 대기 중 ({dates.day(row['asked'])} 신청)."
+        text = f"{filesystem} 임시 증량을 기다리는 중입니다 ({dates.day(row['asked'])} 신청)."
     elif row["ends"]:
-        text = f"{filesystem} 임시 증량 사용 중, {dates.minute(row['ends'])} 종료 예정."
+        text = f"{filesystem} 임시 증량을 쓰는 중이고 {dates.minute(row['ends'])}에 끝납니다."
     else:
-        text = f"{filesystem} 임시 증량 사용 중 ({dates.day(row['started'])} 시작)."
-    kept = (
-        f"반납하면 한도가 바로 {size(row['limit'])}로 돌아가고, 그보다 많이 쓰고 있으면 새 쓰기가 실패합니다."
-    )
+        text = f"{filesystem} 임시 증량을 쓰는 중입니다 ({dates.day(row['started'])} 시작)."
+    kept = (f"반납하면 한도가 바로 {size(row['limit'])}로 돌아갑니다. "
+            "그보다 많이 쓰고 있으면 줄일 때까지 새로 쓸 수 없습니다.")  # fmt: skip
     return _view("increase.back", "반납", rich.blocks(text + ("\n" + kept if row["started"] else "")))
 
 
@@ -68,7 +68,7 @@ def started(filesystem, row, rule):
 
 
 def waiting(filesystem, place):
-    return f"{filesystem} 임시 증량 대기: {place}번째. 시작하면 DM 알림."
+    return f"{filesystem} 임시 증량 대기: {place}번째. 시작 시 DM 알림."
 
 
 def event(filesystem, e, now):
@@ -80,7 +80,7 @@ def event(filesystem, e, now):
         return waiting(filesystem, place)
     if e["kind"] == disk_increase.ENDING:
         return (f"{filesystem} 임시 증량 종료 예정: {dates.minute(e['ends'])} ({WHY.get(e['why'], '반납')}). "
-                f"종료 후 한도 {size(e['limit'])}, 초과 상태면 새 쓰기 실패.")  # fmt: skip
+                f"종료 후 한도 {size(e['limit'])}, 초과분은 정리 전까지 새 쓰기 실패.")  # fmt: skip
     return f"{filesystem} 임시 증량 종료: 한도 {size(e['limit'])}."
 
 

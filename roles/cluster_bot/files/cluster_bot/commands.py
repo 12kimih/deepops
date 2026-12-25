@@ -50,7 +50,7 @@ SUBCOMMANDS = (
     Sub(
         "increase",
         "increase",
-        "디스크 한도 임시 증량 신청, 반납",
+        "스토리지 한도 임시 증량 신청, 반납",
         "ask for a temporary larger disk limit, or give it back",
     ),
     Sub(

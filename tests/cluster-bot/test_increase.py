@@ -107,10 +107,12 @@ class Increase(unittest.TestCase):
 
     def test_the_forms_say_the_rule_and_what_a_person_has(self):
         now = self.host("list")
-        self.assertIn("30일 보장, 최장 90일", str(increase_blocks.ask_form("/home", now, increase.REASON)))
+        self.assertIn(
+            "30일은 보장되고 최장 90일", str(increase_blocks.ask_form("/home", now, increase.REASON))
+        )
         self.ask("ann")
         mine, _ = self.feature.of("ann")
-        self.assertIn("사용 중", str(increase_blocks.back_form("/home", mine)))
+        self.assertIn("쓰는 중", str(increase_blocks.back_form("/home", mine)))
 
     def test_no_list_while_nobody_asked(self):
         self.round()
