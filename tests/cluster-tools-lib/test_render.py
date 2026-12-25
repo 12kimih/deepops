@@ -215,6 +215,12 @@ class FitTests(unittest.TestCase):
     def widest(self, text):
         return max(render.width(line) for line in text.splitlines())
 
+    def test_a_character_wider_than_the_line_has_one_to_itself(self):
+        """balanced tries ever narrower lines, down to one column, where a wide character
+        never fitted: wrap cut nothing off the line and went on for ever."""
+        self.assertEqual(render.wrap("가나", 1), ["가", "나"])
+        self.assertEqual(render.balanced("가나", 2), ["가", "나"])
+
     def test_wrap_breaks_at_spaces_commas_and_slashes(self):
         self.assertEqual(render.wrap("100 sessions in 10 min", 12), ["100 sessions", "in 10 min"])
         self.assertEqual(render.wrap("high_t1,high_t2,low", 9), ["high_t1,", "high_t2,", "low"])
