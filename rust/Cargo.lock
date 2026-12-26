@@ -348,15 +348,18 @@ name = "ct-usage"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
+ "ct-notify",
  "ct-prom",
  "ct-queue",
  "ct-site",
  "ct-slurm",
+ "ct-storage",
  "ct-sys",
  "ct-term",
  "ct-text",
  "indexmap",
  "nix",
+ "thiserror",
 ]
 
 [[package]]

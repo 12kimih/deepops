@@ -130,7 +130,7 @@ pub struct Slurm {
 
 /// Fields of a job a tool reads that a reply need not have, kept beside those of the table. One
 /// that is in neither is not in the record: whoever needs another names it here.
-const JOB_EXTRAS: &[&str] = &["admin_comment", "end_time", "gres_detail"];
+const JOB_EXTRAS: &[&str] = &["admin_comment", "end_time", "gres_detail", "suspend_time"];
 
 /// One reply, its records checked for their fields.
 #[derive(Debug, Clone, Default)]

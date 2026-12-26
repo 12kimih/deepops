@@ -16,6 +16,8 @@ pub mod shared_data;
 pub mod shared_data_adopt;
 pub mod storage_scale;
 
+pub use fault::Error;
+
 use ct_cli::Program;
 
 /// The programs of this crate.
