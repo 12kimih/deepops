@@ -25,6 +25,8 @@ upstreams:
       - {url: https://docs.kernel.org/networking/ip-sysctl.html, title: "IP Sysctl (ip_local_reserved_ports)", read: 2026-12-14}
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: "nft(8) (nftables 1.0.9; META EXPRESSIONS, skuid)", read: 2026-12-14}
       - {url: https://www.freedesktop.org/software/systemd/man/255/systemd.resource-control.html, title: "systemd.resource-control(5), systemd 255 (SocketBindDeny=)", read: 2026-12-14}
+      - {url: "https://www.freedesktop.org/software/systemd/man/252/systemd-system.conf.html", title: "systemd-user.conf(5), systemd 252 (DefaultOOMScoreAdjust=)", read: 2026-12-26}
+      - {url: https://docs.kernel.org/filesystems/proc.html, title: "The /proc Filesystem (3.1 oom_adj and oom_score_adj)", read: 2026-12-26}
     requirements:
       - id: cron-allow
         text: >-
@@ -58,6 +60,23 @@ upstreams:
           failed", while 255 fails it. The check exits 0 or 1 only.
         source: https://www.freedesktop.org/software/systemd/man/252/systemd.service.html
         code: [roles/node_user_policy/tasks/main.yml#Ask the check before each user manager starts, roles/node_user_policy/templates/user-manager-allowed.j2]
+        verdict: conforms
+      - id: service-oom-score
+        text: >-
+          DefaultOOMScoreAdjust=: "if the service manager is run for an unprivileged user"
+          it "defaults to the service manager's OOM adjustment value plus 100", and has "no
+          effect on the OOM score adjustment value of the service manager process itself",
+          which user@.service sets (OOMScoreAdjust=100): both are set to 0.
+        source: https://www.freedesktop.org/software/systemd/man/252/systemd-system.conf.html
+        code: [roles/node_user_policy/tasks/main.yml#Weigh a user manager by its memory, roles/node_user_policy/tasks/main.yml#Weigh a user manager's services by their memory]
+        verdict: conforms
+      - id: oom-score-share
+        text: >-
+          oom_score_adj is added in thousandths of the "allowed" memory, a cgroup's limit
+          where that limit was reached: 100 counts a process of a few MiB as a tenth of its
+          person's limit more than it holds.
+        source: https://docs.kernel.org/filesystems/proc.html
+        code: [roles/node_user_policy/tasks/main.yml#Weigh the running ones by their memory]
         verdict: conforms
     assumptions:
       - id: stop-timeout
@@ -118,6 +137,8 @@ upstreams:
       - {url: "man:at.allow(5)", title: "at.allow(5), at 3.2.5-2.1ubuntu3 and 3.2.5-2.2ubuntu2", read: 2026-12-26}
       - {url: "https://manpages.ubuntu.com/manpages/resolute/man8/polkit.8.html", title: "polkit(8), polkitd 127 (Ubuntu 26.04; AUTHORIZATION RULES)", read: 2026-12-26}
       - {url: "file:/usr/lib/systemd/system/user@.service", title: "user@.service and its user@.service.d of systemd 255.4-1ubuntu8.19 and 259.9-0ubuntu0.1", read: 2026-12-26}
+      - {url: "https://www.freedesktop.org/software/systemd/man/255/systemd-system.conf.html", title: "systemd-user.conf(5), systemd 255 (DefaultOOMScoreAdjust=)", read: 2026-12-26}
+      - {url: https://docs.kernel.org/filesystems/proc.html, title: "The /proc Filesystem (3.1 oom_adj and oom_score_adj)", read: 2026-12-26}
     requirements:
       - id: ubuntu-cron-allow
         text: 'crontab(1): "If the /etc/cron.allow file exists, then you must be listed (one user per line) therein in order to be allowed to use this command"; it governs the command alone, and cron(8) runs every crontab it finds.'
@@ -138,6 +159,23 @@ upstreams:
         text: polkitd reads .rules files from /etc/polkit-1/rules.d, a directory its package ships on both releases, beside /usr/share/polkit-1/rules.d.
         source: https://manpages.ubuntu.com/manpages/resolute/man8/polkit.8.html
         code: [roles/node_user_policy/tasks/main.yml#Allow only root to enable lingering]
+        verdict: conforms
+      - id: ubuntu-service-oom-score
+        text: >-
+          DefaultOOMScoreAdjust=: "if the service manager is run for an unprivileged user"
+          it "defaults to the service manager's OOM adjustment value plus 100", and has "no
+          effect on the OOM score adjustment value of the service manager process itself",
+          which user@.service sets (OOMScoreAdjust=100): both are set to 0.
+        source: https://www.freedesktop.org/software/systemd/man/255/systemd-system.conf.html
+        code: [roles/node_user_policy/tasks/main.yml#Weigh a user manager by its memory, roles/node_user_policy/tasks/main.yml#Weigh a user manager's services by their memory]
+        verdict: conforms
+      - id: ubuntu-oom-score-share
+        text: >-
+          oom_score_adj is added in thousandths of the "allowed" memory, a cgroup's limit
+          where that limit was reached: 100 counts a process of a few MiB as a tenth of its
+          person's limit more than it holds.
+        source: https://docs.kernel.org/filesystems/proc.html
+        code: [roles/node_user_policy/tasks/main.yml#Weigh the running ones by their memory]
         verdict: conforms
     assumptions:
       - id: ubuntu-refusals

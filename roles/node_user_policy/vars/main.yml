@@ -2,6 +2,9 @@
 _node_user_policy_manager_check: /usr/local/libexec/deepops-user-manager-allowed
 _node_user_policy_manager_allow: /etc/deepops/user-managers.allow
 _node_user_policy_manager_dropin: /etc/systemd/system/user@.service.d/50-deepops-user-managers.conf
+# The kernel's choice at a memory limit (tasks/main.yml "Weigh a user manager by its memory").
+_node_user_policy_oom_dropin: /etc/systemd/system/user@.service.d/50-deepops-user-oom.conf
+_node_user_policy_oom_default: /etc/systemd/user.conf.d/50-deepops-user-oom.conf
 _node_user_policy_sysctl_file: "{{ deepops_sysctl_prefix }}node_user_policy.conf"
 # What this role writes, for its claim (roles/component_record tasks_from: claim): each
 # while its setting asks for it, and the kept textfile (roles/textfile_keep) always.
@@ -15,6 +18,7 @@ node_user_policy_items: >-
         if node_user_policy_user_manager_users is not none else [])
      + ('node_user_policy' | nft_table_items + ['file:' ~ _node_user_policy_sysctl_file]
         if not deepops_containerized | bool else [])
+     + ['file:' ~ _node_user_policy_oom_dropin, 'file:' ~ _node_user_policy_oom_default]
      + ['file:' ~ node_exporter_prom_dir ~ '/node-user-policy.prom',
         'file:' ~ node_exporter_prom_keep_dir ~ '/node-user-policy.prom',
         'file:/etc/tmpfiles.d/deepops-textfile-node-user-policy.conf'] }}

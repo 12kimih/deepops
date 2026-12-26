@@ -297,6 +297,70 @@
       vars:
         marked_files_absent: ["{{ _node_user_policy_manager_check }}", "{{ _node_user_policy_manager_allow }}"]
 
+# At a memory limit (a person's, everyone's: user.slice) the kernel ends the process with
+# the most memory, after adding oom_score_adj thousandths of the limit to each. systemd
+# gives a user manager 100 and the services it starts 200, so under a 32 GiB limit the
+# manager of 12 MiB counted as 3.2 GiB, went before the program that filled the memory, and
+# took every tmux and service of its person with it (2026-12-26). At 0, as a login's
+# processes have, each counts as what it holds.
+- name: Weigh a user manager by its memory
+  systemd_dropin:
+    path: "{{ _node_user_policy_oom_dropin }}"
+    content: |
+      # Managed by roles/node_user_policy: at a memory limit the largest process goes, not
+      # the manager and every session with it.
+      [Service]
+      OOMScoreAdjust=0
+
+- name: Create the user managers' configuration directory
+  ansible.builtin.file:
+    path: "{{ _node_user_policy_oom_default | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Weigh a user manager's services by their memory
+  ansible.builtin.copy:
+    dest: "{{ _node_user_policy_oom_default }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by roles/node_user_policy: unset, a service gets its manager's own plus 100.
+      [Manager]
+      DefaultOOMScoreAdjust=0
+
+# A manager reads both as it starts, and one with a tmux in it runs for months: those
+# running, and what a session cannot do without (session.slice: its D-Bus), are set as they
+# run. A service one of them starts later still gets 200, until its person logs out.
+- name: Find the running user managers weighed over their memory
+  ansible.builtin.shell:
+    cmd: |
+      for unit in /sys/fs/cgroup/user.slice/user-*.slice/user@*.service; do
+        for group in "$unit"/init.scope "$unit"/session.slice/*; do
+          [ -r "$group/cgroup.procs" ] || continue
+          while read -r pid; do
+            score=$(cat "/proc/$pid/oom_score_adj" 2>/dev/null) || continue
+            [ "$score" -le 0 ] || echo "$pid"
+          done < "$group/cgroup.procs"
+        done
+      done
+  register: node_user_policy_overweighed
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: not deepops_containerized | bool
+
+# One that ended since is no failure (choom: no such process).
+- name: Weigh the running ones by their memory
+  change_command:
+    argv: [choom, -n, "0", -p, "{{ item }}"]
+  loop: "{{ node_user_policy_overweighed.stdout_lines | default([]) }}"
+  register: node_user_policy_weighed
+  failed_when: >-
+    not ansible_check_mode and (node_user_policy_weighed.rc != 0
+    and node_user_policy_weighed.stderr is not search('No such file or directory|No such process'))
+
 # deepops' service ports here (service_ports_reserved): a person's process on one answers
 # in the service's place (2026-12-14: a member's own server on the loopback port of the
 # monitoring's Grafana, which the web gateway then published). Packets a person's socket
