@@ -89,7 +89,11 @@ class Way:
         self.settles, self.words, self.writes, self.masks, self.never = settles, words, writes, masks, never
 
 
-WRITTEN = ("textfile", "textfile_kept", "state", "history")
+# What the configs name of the files a program writes, and of those what it remembers from one run
+# to the next (tests/cluster-tools-lib/test_shadow_config.py: every path a role writes in one).
+STATE = ("state", "state_file", "history")
+WRITTEN = ("textfile", "textfile_kept", "scan_textfile", "scan_textfile_kept", *STATE)
+REFUSED_WRITE = "Read-only file system"  # how a write in the box ends that has no copy to go to
 BUDGET = (r"timed out after \d+(\.\d+)? seconds", "timed out after N seconds")
 WAYS = {
     "host_evidence": Way("the real answers of nvidia-smi, systemctl, loginctl, ipmitool and nft; the size, the order and the odd names of a whole /proc; cgroup files of the kernel that runs; how long a run takes on them",
@@ -409,7 +413,7 @@ def files_of(top):
 class Shadow:
     """The runs of one program of this host."""
 
-    def __init__(self, module, unit, command, words, binary, private):
+    def __init__(self, module, unit, command, words, binary, private, forget=False):
         self.module, self.unit, self.way = module, unit, WAYS[module]
         self.binary, self.private = binary, private
         _, first, self.library = launched(command)
@@ -418,6 +422,7 @@ class Shadow:
             raise LookupError(f"{unit} does something else than what is run here")
         self.first = first
         self.config, self.config_path = self.read_config()
+        self.states, self.forget = set(), forget
         self.writes = self.written()
 
     def read_config(self):
@@ -439,6 +444,8 @@ class Shadow:
                     look(value)
                 elif key in WRITTEN and isinstance(value, str) and value.startswith("/"):
                     named.append(value)
+                    if key in STATE:
+                        self.states.add(os.path.realpath(value))
 
         look(self.config if isinstance(self.config, dict) else {})
         directories = {os.path.realpath(os.path.dirname(path)) for path in named}
@@ -447,6 +454,12 @@ class Shadow:
                 raise LookupError(f"{directory} is no directory of its own here")
         # One inside another is in the other's mount: the outer one first.
         return sorted(directories)
+
+    def copy_of(self, directory, into):
+        copied(directory, into, ACCOUNT)
+        for path in self.states if self.forget else ():
+            if os.path.dirname(path) == directory:
+                (into / os.path.basename(path)).unlink(missing_ok=True)
 
     def argv(self, side):
         # The launcher puts its own first words before these, the binary is given them.
@@ -462,7 +475,7 @@ class Shadow:
         before = {}
         for n, directory in enumerate(self.writes):
             copy = place / f"written-{n}"
-            copied(directory, copy, ACCOUNT)
+            self.copy_of(directory, copy)
             writable[directory] = str(copy)
             before[n] = files_of(copy)
         if self.config_path:
@@ -630,9 +643,18 @@ def report(shadow, rounds, took, refused, last, shown):
     )
     rows = [row for row in rounds[-1] if (row[1], shape(row)) in lasting]
     empty = "" if rows else nothing_in(last)
+    # A program whose write has nowhere to go says so in its own words, which differ: that is no
+    # difference of the port, and a run that ended there showed nothing.
+    refused_write = any(REFUSED_WRITE in text for one in last for text in one.values())
+    verdict = "differs" if rows else "nothing compared" if empty else "same" if not rounds[-1] else "moved"
+    if refused_write:
+        verdict, empty = (
+            "write refused",
+            "the box refused a write: the tool does not know a file it writes (WRITTEN)",
+        )
     said = {
         "program": shadow.module,
-        "verdict": "differs" if rows else "nothing compared" if empty else "same" if not rounds[-1] else "moved",
+        "verdict": verdict,
         "why": empty,
         "rounds": len(rounds),
         "seconds": {side: round(min(times), 2) for side, times in took.items()},
@@ -740,7 +762,7 @@ def run(args):
                 tell(module, "no unit of this host runs it")
             for unit, command, words in units.get(module, ()) if module in WAYS and module in has else ():
                 try:
-                    shadow = Shadow(module, unit, command, words, binary, private)
+                    shadow = Shadow(module, unit, command, words, binary, private, args.forget)
                 except LookupError as e:
                     tell(module, Shown(launched(command)[2])(str(e)))
                     continue
@@ -750,7 +772,7 @@ def run(args):
                     worst = 1
                     continue
                 said = {**compared(shadow, private, args.rounds), "versions": sides}
-                worst = max(worst, said["verdict"] in ("differs", "nothing compared"))
+                worst = max(worst, said["verdict"] in ("differs", "nothing compared", "write refused"))
                 print(json.dumps(said, ensure_ascii=False), flush=True)
     finally:
         if args.keep:
@@ -801,6 +823,7 @@ def main(argv=None):
     parser.add_argument("programs", nargs="*")
     parser.add_argument("--binary", required=True, help="the Rust binary")
     parser.add_argument("--rounds", type=int, default=3, help="at most so many of Python, Rust, Python")
+    parser.add_argument("--forget", action="store_true", help="without what each remembers of its last run")
     parser.add_argument("--keep", action="store_true", help="leave the outputs in a directory of root's")
     args = parser.parse_args(argv)
     return {"plan": plan, "run": run}[args.action](args)

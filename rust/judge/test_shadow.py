@@ -472,6 +472,47 @@ class Commands(unittest.TestCase):
             self.assertEqual((commands.refused, live.read_text()), (["?"], '["systemctl", "list-units"]'))
 
 
+class Written(unittest.TestCase):
+    def made(self, top, **more):
+        """A shadow of a program whose config names a textfile and a state."""
+        for name in ("prom", "lib"):
+            Path(top, name).mkdir()
+        Path(top, "lib/state.json").write_text("{}")
+        Path(top, "lib/other").write_text("x")
+        config = Path(top, "c.json")
+        config.write_text(
+            json.dumps({"textfile": f"{top}/prom/x.prom", "state_file": f"{top}/lib/state.json"})
+        )
+        with mock.patch.object(shadow, "launched", return_value=("io_usage", [], top)):
+            return shadow.Shadow("io_usage", "x.service", "/x", [str(config)], "b", Path(top), **more)
+
+    def test_each_directory_it_writes_in_is_a_copy_and_a_state_can_be_left_out(self):
+        for forget, there in ((False, ["other", "state.json"]), (True, ["other"])):
+            with tempfile.TemporaryDirectory() as top, mock.patch.object(shadow.os, "chown"):
+                top = os.path.realpath(top)
+                made = self.made(top, forget=forget)
+                self.assertEqual(made.writes, [f"{top}/lib", f"{top}/prom"])
+                made.copy_of(f"{top}/lib", Path(top, "copy"))
+                self.assertEqual(sorted(path.name for path in Path(top, "copy").iterdir()), there)
+                self.assertTrue(Path(top, "lib/state.json").exists())
+
+    def test_a_write_the_box_refused_is_no_difference_of_the_port(self):
+        """io_usage told its state in a key the tool did not know, and "differs" was read of it."""
+        way = shadow.WAYS["io_usage"]
+        said = "OSError: [Errno 30] Read-only file system: 'x'"
+        runs = [
+            {"status": "1", "stdout": "", "stderr": text}
+            for text in (f"Traceback\n{said}", f"io-usage: {said}", f"Traceback\n{said}")
+        ]
+        rounds = [shadow.differences(*runs)]
+        self.assertTrue(rounds[0])
+        told = shadow.report(
+            mock.Mock(module="io_usage", way=way), rounds, {"python": [1], "rust": [1]}, [], runs, str
+        )
+        self.assertEqual(told["verdict"], "write refused")
+        self.assertIn("WRITTEN", told["why"])
+
+
 class Differences(unittest.TestCase):
     def test_what_the_host_changed_meanwhile_is_no_difference(self):
         first, second = {"stdout": "a 1\nb 2\nc 3"}, {"stdout": "a 1\nb 5\nc 3"}

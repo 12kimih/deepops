@@ -48,8 +48,9 @@ copy. This is not what makes it safe; it makes the two say what they would do, w
 `enforce` they would say what they failed to do.
 
 **What it costs the host.** At most three rounds of three runs of each program, at nice 19, one
-after the other, and each reading command once a round: `rpm -Va` for `host_drift` reads every
-packaged file each time (`--rounds 1` for one round). A program has 180 s and a command 60 s. The
+after the other, and each reading command once a round. With `--forget`, which leaves what each
+program remembers of its last run out of its copy, `host_drift` asks `rpm -Va --configfiles`, which
+reads every packaged configuration file (`--rounds 1` for one round). A program has 180 s and a command 60 s. The
 outputs are in memory (`/run`), in a directory of root's, and go with the run.
 
 ## What is a difference
@@ -61,7 +62,10 @@ between theirs. It must come in every one of three rounds; else the program is t
 
 Runs that are alike and show nothing are no agreement: a program that did not start, or that
 said, asked and wrote nothing, is told as `nothing compared`, and the exit status is 1 as for a
-difference.
+difference. So is `write refused`: the program writes a file the tool does not know, for which it
+had no copy, and what the two say of that differs by itself. The names of such files in the configs
+are `WRITTEN`; `tests/cluster-tools-lib/test_shadow_config.py` holds it to every path the roles
+write in a config.
 
 Every report has the version of both sides: the release of the live Python, which is the name of its
 directory and made from its content, and the commit of the binary with the release that was judged
@@ -86,7 +90,7 @@ at on the host.
 | `host_evidence` | the real words of nvidia-smi, systemctl, loginctl, ipmitool and nft; a whole `/proc` with its size, order and odd names; the kernel's cgroup files; the time a run takes on them | dockerd's list (no socket); kernel stacks (they need CAP_SYS_ADMIN); an end carried out |
 | `egress_metrics` | nft's JSON of the loaded tables, ip's of the addresses, every socket of the host and who holds it | what a tailscaled answers: each is held to share |
 | `neighbour_metrics` | ip's JSON of the neighbour table | - |
-| `host_drift` | the package database, changed files, the histories of apt and dnf, the audit log | - |
+| `host_drift` | the package database, changed files, the histories of apt and dnf, the audit log | with its state: `rpm -Va --configfiles`, which it asks once in `full_hours` and remembers between; `--forget` shows it |
 | `package_copies` | the copies packages left | a copy removed |
 | `container_gc` | the stores, their times and owners, what it would remove | a removal |
 | `metrics` | slurmctld's JSON of every job and node | - |
