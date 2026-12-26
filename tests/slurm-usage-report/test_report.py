@@ -880,7 +880,10 @@ class ConfigTests(unittest.TestCase):
                          ' "3": {"since": 5}, "4": {"since": true, "notified": null}}}'):  # fmt: skip
                 Path(f"{d}/s").write_text(text)
                 state = report.load_state(f"{d}/s")
-                self.assertEqual(set(state), {"idle", "users", "day", "site_day", "site_past", "io_recorded"})
+                self.assertEqual(
+                    set(state),
+                    {"idle", "users", "day", "site_day", "site_past", "io_recorded", "idle_cancels"},
+                )
                 self.assertEqual(state["day"], {})
                 self.assertEqual(set(state["idle"]) - {"2", "3"}, set())
 
@@ -1056,6 +1059,93 @@ class CancelTests(unittest.TestCase):
                     slack.dm.assert_not_called()
                     if what != "ended":
                         self.assertEqual(ctld.marked(), [], "its owner's own cancel is told by its notice")
+
+    def killed(self, at, ctld):
+        """What a run killed AT ("before the scancel", "after it") on CTLD leaves in its
+        state file, by its last save."""
+        saved = []
+
+        def run(*cmd):
+            if cmd[0] == "scancel" and at == "before the scancel":
+                raise KeyboardInterrupt
+            out = ctld(*cmd)
+            if cmd[0] == "scancel":
+                raise KeyboardInterrupt
+            return out
+
+        cancels, slack = {}, mock.Mock(token="t")
+        with mock.patch.object(report, "run", run), self.assertRaises(KeyboardInterrupt):
+            report.act({"idle": [self.job("7")]}, dict(self.CFG), slack, {}, NOW, [], cancels,
+                       lambda: saved.append(json.dumps(cancels)))  # fmt: skip
+        slack.dm.assert_not_called()
+        return json.loads(saved[-1])
+
+    def after(self, cancels, run, now=NOW + 3600, idle=(), **cfg):
+        """(jobs cancelled, DMs, failures) of the next run, with CANCELS as it read them."""
+        slack, failures = mock.Mock(token="t"), []
+        with mock.patch.object(report, "run", run), mock.patch.object(report, "slack_id", lambda *_: "UU"), \
+                mock.patch("sys.stderr"):  # fmt: skip
+            done = report.act({"idle": list(idle)}, dict(self.CFG, **cfg), slack, {}, now, failures, cancels)
+        return [j["id"] for j in done], [c.args[1] for c in slack.dm.call_args_list], failures
+
+    def test_a_cancel_whose_run_was_killed_is_told_by_the_next_and_once(self):
+        """The mark holds the job's own end notice back: without this nobody ever said it."""
+        ctld = Controller(record(7, "RUNNING", user_name="u", **HELD))
+        cancels = self.killed("after it", ctld)
+        for mode in ("enforce", "report"):
+            left = json.loads(json.dumps(cancels))
+            done, dms, failures = self.after(left, ctld, idle_cancel=mode)
+            self.assertEqual((done, len(dms), failures, left), (["7"], 1, [], {}))
+            self.assertIn("1장 중 1장, 1일 6시간", dms[0], "idle as long as it was at the cancel")
+        self.assertEqual(self.after(left, ctld), ([], [], []), "told once")
+
+    def test_a_cancel_never_asked_is_not_told_and_its_mark_goes(self):
+        ctld = Controller(record(7, "RUNNING", user_name="u", **HELD))
+        cancels = self.killed("before the scancel", ctld)
+        self.assertEqual(ctld.marked(), [7])
+        self.assertEqual((self.after(cancels, ctld), cancels), (([], [], []), {}))
+        self.assertEqual(ctld.marked(), [], "its owner's own cancel is told by its notice")
+
+    def test_one_slurm_forgot_is_looked_up_in_its_accounting(self):
+        ctld = Controller(record(7, "RUNNING", user_name="u", **HELD))
+        cancels = self.killed("after it", ctld)
+        ctld.jobs.clear()
+        mark = "cluster-rule-cancel gpu-idle"
+        for state, start, note, told in (("CANCELLED", 0, mark, 1), ("COMPLETED", 0, mark, 0),
+                                         ("CANCELLED", 5, mark, 0), ("CANCELLED", 0, "", 0)):  # fmt: skip
+            fields = dict.fromkeys(slurm.FIELDS["accounting"])
+            job = dict(fields, job_id=7, state={"current": [state]}, time={"start": start},
+                       comment={"administrator": note})  # fmt: skip
+
+            def run(*cmd, job=job):
+                return json.dumps({"jobs": [job]}) if cmd[0] == "sacct" else ctld(*cmd)
+
+            with self.subTest(state=state, start=start, note=note):
+                left = json.loads(json.dumps(cancels))
+                done, dms, failures = self.after(left, run)
+                self.assertEqual((len(done), len(dms), failures, left), (told, told, [], {}))
+
+    def test_one_slurm_does_not_answer_for_is_asked_again_for_two_days(self):
+        def silent(*_):
+            raise slurm.Failed("no answer")
+
+        cancels = self.killed("after it", Controller(record(7, "RUNNING", user_name="u", **HELD)))
+        self.assertEqual(self.after(cancels, silent)[2], ["asking whether 7 was cancelled: no answer"])
+        self.assertEqual(list(cancels), ["7"])
+        self.after(cancels, silent, now=NOW + 2 * 86400)
+        self.assertEqual(cancels, {})
+
+    def test_a_dm_that_failed_is_not_tried_again(self):
+        """Out of the record before the DM is tried: a run killed in it tells nobody twice."""
+        cancels, saved = {}, []
+        slack = mock.Mock(token="t")
+        slack.dm.side_effect = lambda *_, **__: saved.append("dm")
+        ctld = Controller(record(7, "RUNNING", user_name="u", **HELD))
+        with mock.patch.object(report, "run", ctld), mock.patch.object(report, "slack_id", lambda *_: "UU"), \
+                mock.patch("sys.stderr"):  # fmt: skip
+            report.act({"idle": [self.job("7")]}, dict(self.CFG), slack, {}, NOW, [], cancels,
+                       lambda: saved.append(sorted(cancels)))  # fmt: skip
+        self.assertEqual(saved, [["7"], [], "dm"])
 
     def test_batch_and_interactive_alike(self):
         batch = dict(self.job("7"), interactive=False)

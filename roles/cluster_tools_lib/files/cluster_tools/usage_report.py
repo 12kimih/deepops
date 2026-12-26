@@ -111,6 +111,7 @@ from . import (
     rules,
     scratch_space,
     site_usage,
+    slurm,
     ssh_rate,
     usage_bill,
     vocab,
@@ -1330,7 +1331,8 @@ def stands_by(cfg, args):
 
 def load_state(path):
     """What earlier runs recorded, {"idle": {job: {since, seen}}, "users": {...}, "day":
-    the day message's (record_day: date, samples, kept), "site_day": the site's
+    the day message's (record_day: date, samples, kept), "idle_cancels": the cancels begun
+    and not told yet (begun), "site_day": the site's
     (record_site_day: date, kept), "site_past": {date: samples} of the days whose summary
     lacked a server (complete)}. A missing or damaged file, or
     a damaged entry, is a fresh start for what it held; a file written before 2026-12-14
@@ -1364,6 +1366,11 @@ def load_state(path):
             k: v
             for k, v in (state["site_past"].items() if isinstance(state.get("site_past"), dict) else ())
             if isinstance(v, list)
+        },
+        "idle_cancels": {
+            k: v
+            for k, v in (state["idle_cancels"].items() if isinstance(state.get("idle_cancels"), dict) else ())
+            if isinstance(v, dict) and set(v) == set(BEGUN)
         },
         "io_recorded": {k: v for k, v in recorded.items() if notices.told_at(recorded, k) is not None},
         "idle": {
@@ -1511,8 +1518,12 @@ def report_once():
     # From here the state is saved whatever fails: when each job turned idle, so a
     # failure does not restart its clock.
     failures = []
+
+    def save():
+        write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
+
     try:
-        cancelled = act(report, cfg, slack, state["users"], now, failures)
+        cancelled = act(report, cfg, slack, state["users"], now, failures, state["idle_cancels"], save)
         cancelled += rule_cancelled(cfg, state["io_recorded"])
         if posts and site:
             try:
@@ -1523,7 +1534,7 @@ def report_once():
         elif posts:
             record_day(slack, cfg, state, report, cancelled, hot, failures)
     finally:
-        write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
+        save()
     if failures:
         raise RuntimeError("; ".join(failures))
     if slack.counts is not None:  # the hourly run came through: SlackDmSenderStale reads it
@@ -2720,29 +2731,109 @@ def idle_of(j):
     return f"{len(j['idle_on'])} of its {len(j['gpus'])} GPUs ({gpus_text(j['idle_on'])})"
 
 
-def act(report, cfg, slack, cache, now, failures):
+# What a cancel begun is remembered by, enough to name it in its DM and in the hour's
+# record: when, and the job's fields those take.
+BEGUN = ("t", "id", "label", "user", "run", "runtime", "gpus", "idle_on", "util_peak", "since")
+# How long a cancel nobody could tell the outcome of is asked about.
+BEGUN_DAYS = 2
+
+
+def begun(j, now):
+    """The record of the cancel of J begun NOW: written before the scancel, so that a run
+    that ends between the cancel and its DM (killed at its unit's time, its host gone)
+    leaves it to the next one (unfinished)."""
+    known = {"t": int(now), "since": j["state"]["since"], "util_peak": j.get("util_peak")}
+    return {k: known[k] if k in known else j[k] for k in BEGUN}
+
+
+def went(record, failures):
+    """Whether the run of a job that RECORD (begun) names was cancelled by the rule, whose
+    mark it carries then (ladder.cancel): by Slurm's own record of it, or its accounting's
+    once Slurm forgot it. A mark on one that still runs is taken off (FAILURES says one that
+    stays): its cancel was never asked."""
+
+    def by_the_rule(state, start, comment):
+        return (
+            "CANCELLED" in (state or []) and num(start) == record["run"][0] and vocab.rule_cancelled(comment)
+        )
+
+    job = slurm.with_id(record["id"], slurm.job_records(record["id"], run))
+    if job is not None:
+        marked, states = vocab.rule_cancelled(job["admin_comment"]), job["job_state"]
+        if marked and "CANCELLED" not in states and (job_holds(states) or "PENDING" in states):
+            ladder.unmark(job, failures, run)
+        return by_the_rule(job["job_state"], job["start_time"], job["admin_comment"])
+    jobs = slurm.parse("accounting", run(*slurm.QUERIES["accounting"][0], record["id"]))["jobs"]
+    return any(
+        by_the_rule(
+            (r["state"] or {}).get("current"),
+            (r["time"] or {}).get("start"),
+            (r.get("comment") or {}).get("administrator"),
+        )
+        for r in jobs
+        if str(r["job_id"]) == record["id"]
+    )
+
+
+def unfinished(cancels, now, failures):
+    """The jobs of CANCELS ({job: begun}), those an earlier run began and did not come to
+    tell, that did go: as act()'s jobs, to be told now as they were then. One that was not
+    cancelled leaves CANCELS; one Slurm does not answer for stays, BEGUN_DAYS at most."""
+    out = []
+    for key, r in sorted(cancels.items()):
+        try:
+            if went(r, failures):
+                # The clock as it stood at the cancel, for a DM of a later hour.
+                state = {"since": r["since"] + now - r["t"]}
+                out.append({**{k: r[k] for k in BEGUN if k not in ("t", "since")}, "state": state})
+                journal(
+                    f"cancelled {r['label']} of {r['user']} (gpu-idle) at {dates.minute(r['t'])}: told now"
+                )
+                continue
+        except slurm.Error as e:
+            failures.append(f"asking whether {r['label']} was cancelled: {e}")
+            if now - r["t"] < BEGUN_DAYS * 86400:
+                continue
+        del cancels[key]
+    return out
+
+
+def act(report, cfg, slack, cache, now, failures, cancels=None, save=lambda: None):
     """Cancel the jobs idle idle_hours (idle_cancel on enforce), then tell each owner by
     one DM what went. No DM comes before. The cancels come first: a
     Slack that hangs (bounded by the client's budget, SLACK_BUDGET) cannot keep a run
     that ends at its unit's time from them. On report the journal says once per job what
     it would have cancelled, and nobody is told. One failed DM or cancellation does not
-    stop the rest (FAILURES collects them). The jobs cancelled."""
+    stop the rest (FAILURES collects them). The jobs cancelled.
+
+    CANCELS ({job: begun}), written by SAVE before each scancel and again before the DMs,
+    is what an earlier run cancelled and did not tell: told with this run's (unfinished).
+    A job is out of it before its DM is tried, so none is told twice, whatever ends a run."""
+    cancels = {} if cancels is None else cancels
     ends = [j for j in report["idle"] if idle_cancel_due(j, cfg, now)]
-    cancelled = []
+    cancelled = unfinished(cancels, now, failures)
     if not enforcement.acts(cfg["idle_cancel"]):
         for j in ends:
             if not j["state"].get("reported"):
                 j["state"]["reported"] = int(now)
                 journal(f"would have cancelled {j['label']} of {j['user']} (gpu-idle, report): {idle_of(j)} idle "
                         f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
-        return cancelled
+        ends = []
     for j in ends:
+        cancels[j["id"]] = begun(j, now)
+        save()
         same = as_judged(j)
-        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"], same=same):
+        gone = ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"], same=same)
+        if gone is False:
+            del cancels[j["id"]]
+        if gone:
             cancelled.append(j)
             journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): {idle_of(j)} idle "
                     f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
 
+    for j in cancelled:
+        del cancels[j["id"]]
+    save()
     if made(cfg) and slack.token:
         for user, jobs in by_owner(cancelled).items():
             try:
