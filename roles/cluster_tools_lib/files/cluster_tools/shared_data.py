@@ -517,6 +517,8 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
         entry = doc.get(f"{kind}/{name}")
         if (entry and entry.get("state") != "failed") or os.path.lexists(where):
             raise Error(f"{kind}/{name} exists already")
+        if os.path.lexists(adopting_of(cfg, kind, name)):
+            raise Error(f"{kind}/{name} is being adopted: run the same adopt again to finish it")
         doc[f"{kind}/{name}"] = {"kind": kind, "name": name, "url": url, "sha256": sha256,
                                  "max_bytes": limit, "requester": requester, "asked": int(now),
                                  "state": "fetching"}  # fmt: skip
@@ -549,7 +551,7 @@ def adopt(cfg, kind, name, source, manifest, requester, now, part=False, start=N
     """What REQUESTER has below SOURCE of the published MANIFEST (with PART, the part of
     it SOURCE has) becomes the entry KIND/NAME (shared_data_adopt), recorded as theirs;
     its contents are then read and compared by a unit of its own (verify)."""
-    where, partial = path_of(cfg, kind, name), partial_of(cfg, kind, name)
+    where, partial = path_of(cfg, kind, name), adopting_of(cfg, kind, name)
     if not logins.valid(requester):
         raise Error(f"not a login: {requester!r}")
     if writer is None:
@@ -660,6 +662,12 @@ def file_name(url):
 def partial_of(cfg, kind, name):
     """Where a download is written until it is whole: hidden, beside its place."""
     return os.path.join(cfg["root"], kind, f".{name}.partial")
+
+
+def adopting_of(cfg, kind, name):
+    """Where adopt collects a person's files until all are there: not a download's
+    directory, which every download begins by removing. What is in it is nowhere else."""
+    return os.path.join(cfg["root"], kind, f".{name}.adopting")
 
 
 def download(cfg, kind, name, now=time.time, opener=None, resolve=socket.getaddrinfo):

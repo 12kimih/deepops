@@ -270,6 +270,17 @@ class Adopt(unittest.TestCase):
         with mock.patch.object(shared_data_adopt, "take", cut), self.assertRaises(OSError):
             self.adopt()
         self.assertFalse(self.place.exists())
+        # A download of the same name would begin by removing what was brought so far.
+        aside = Path(shared_data.adopting_of(self.cfg, "datasets", "set"))
+        self.assertTrue(aside.is_dir())
+        self.assertNotEqual(str(aside), shared_data.partial_of(self.cfg, "datasets", "set"))
+        with (
+            mock.patch.object(shared_data, "public_url"),
+            self.assertRaisesRegex(shared_data.Error, "being adopted"),
+        ):
+            shared_data.fetch(
+                {**self.cfg, "hosts": []}, "datasets", "set", "https://example.org/x", "-", "10", ME, 0
+            )
         self.adopt()
         self.verify()
 
