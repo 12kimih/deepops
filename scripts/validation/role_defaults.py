@@ -55,10 +55,11 @@ def role_list(role, name, part="defaults"):
 
 
 def role_mapping(role, name, part="defaults"):
-    """The block mapping NAME: of `  KEY: VALUE` scalar lines in roles/ROLE/PART/main.yml."""
+    """The block mapping NAME: of `  KEY: VALUE` scalar lines in roles/ROLE/PART/main.yml
+    (a key may be quoted: "13.0")."""
     _, body = role_block(role, name, part)
-    found = (re.match(r"  (\w+):\s*(\S.*)$", line) for line in body)
-    return {m.group(1): _scalar(m.group(2)) for m in found if m}
+    found = (re.match(r"""  (["']?)([\w.]+)\1:\s*(\S.*)$""", line) for line in body)
+    return {m.group(2): _scalar(m.group(3)) for m in found if m}
 
 
 def role_list_mapping(role, name, part="defaults"):
