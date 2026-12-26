@@ -35,6 +35,11 @@ def _listed(results, prefix):
     return found
 
 
+def install_set(results):
+    """The transaction's install set, each package as its NEVRA."""
+    return [str(line)[len(INSTALLED) :].strip() for line in results or [] if str(line).startswith(INSTALLED)]
+
+
 def installs(results):
     """The packages the transaction installs, upgrades or downgrades to, by name."""
     return _listed(results, INSTALLED)

@@ -141,6 +141,16 @@ deepops_package_mark: "DeepOps::Run"
 # upgrade holds dpkg's for minutes, longer than the modules' own minute (repo_package
 # applies it; the package modules name it).
 deepops_package_lock_timeout: 600
+# How long the download of one apt or dnf transaction may take in all, in seconds, its
+# tries again included: a server that sends a few bytes a second is no error to either, and
+# held a run for ever. What came stays in the package manager's cache, so a rerun goes on
+# from there. An hour takes DCGM's 830 MB at 240 KB/s.
+deepops_package_download_limit: 3600
+# What a dnf or apt-get command line that installs is run by, before its first word
+# (plugins/packages/bounded.sh): its download first, within the limit, then the
+# transaction from the cache. With --fetch after it, the download alone. repo_package
+# does the same for every install of its own.
+deepops_package_bounded: ["sh", "-c", "{{ lookup('ansible.builtin.file', role_path ~ '/../../plugins/packages/bounded.sh') }}", "bounded", "{{ deepops_package_download_limit | string }}"]
 # The command search path of a script a daemon runs with little or no environment
 # (slurmd's prolog and epilog, systemd-shutdown's hooks): set and exported by the script,
 # so a program it runs through timeout, xargs or env is found in sbin too (glibc's own

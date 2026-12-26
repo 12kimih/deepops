@@ -152,8 +152,11 @@ unknown; the install then shows as the change it will be ("would install X from 
 instead of failing the preview. Where it matters what the run would remove (the database
 server's upgrade), the preview resolves against a throwaway copy of the host's repositories
 with that one in it (`roles/package_repos`, `tasks_from: preview`) and lists the whole
-transaction. An install dnf could not download every package for (a connection that breaks
-or stalls) runs again as often as `roles/download` fetches a file (`download_retries`).
+transaction. What a run installs or upgrades is downloaded first, broken transfers tried again, within
+`deepops_package_download_limit` in all (an hour, `roles/deepops_paths`), and installed from
+the package manager's cache: a download that is not through by then fails with nothing
+installed, and what came stays for the next run (`plugins/packages/bounded.sh`, for
+`repo_package` and for every `apt-get` and `dnf` command line of the roles).
 And every install names its packages for the host's
 record, so no role lists them a second time
 ([component state](component-state.md#the-packages-a-role-installs)). Removing a
