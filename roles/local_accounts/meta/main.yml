@@ -1,0 +1,6 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: local_accounts
+dependencies:
+  - role: deepops_paths  # deepops_warewulf_booted, deepops_image_build

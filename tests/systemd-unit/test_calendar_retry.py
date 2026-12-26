@@ -32,7 +32,6 @@ NO_RETRY = {
     "roles/container_storage_gc/templates/container-storage-gc.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",
     "roles/disk_quota/templates/disk-quota-scan.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",
     "roles/energy_ledger/templates/energy-ledger.service.j2": "runs up to an hour: a failure stays failed (HostSystemdUnitFailed)",
-    "roles/gpu_diag_idle/templates/gpu-diag-idle.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",
     "roles/ldap_server/templates/ldap-backup@.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",
     "roles/ldap_server/templates/slapd-backup.service.j2": "runs up to an hour: a failure stays failed (HostSystemdUnitFailed)",
     "roles/package_mirror/templates/package-mirror.service.j2": "runs for hours: a failure stays failed (HostSystemdUnitFailed)",

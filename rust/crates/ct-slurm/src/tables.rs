@@ -218,6 +218,14 @@ pub const QUERIES: &[Query] = &[
         of_one_cluster: false,
     },
     Query {
+        kind: "reservations",
+        command: &["scontrol", "--all", "--json", "show", "reservations"],
+        list: "reservations",
+        fields: &["name", "node_list", "start_time", "end_time"],
+        shared: false,
+        of_one_cluster: false,
+    },
+    Query {
         kind: "qos",
         command: &["sacctmgr", "--json", "show", "qos"],
         list: "qos",

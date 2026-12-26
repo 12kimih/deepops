@@ -1,10 +1,12 @@
 # Managed by roles/gpu_diag_idle.
 [Unit]
-Description=DCGM diagnostics on the idle GPU nodes ({{ gpu_diag_idle_schedule }})
+Description=Look for a GPU node to diagnose {{ gpu_diag_idle_interval }} after the last look
 
 [Timer]
-OnCalendar={{ gpu_diag_idle_schedule }}
-Persistent=true
+OnBootSec=5min
+# After the end of a look, not its start: jobs waiting for a node get one between two.
+OnUnitInactiveSec={{ gpu_diag_idle_interval }}
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target

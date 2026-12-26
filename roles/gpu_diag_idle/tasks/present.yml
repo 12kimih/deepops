@@ -25,8 +25,8 @@
     group: root
     mode: "0700"
 
-# The program's own check refuses a level without a time limit, so the deploy fails,
-# not the Sunday run.
+# The program's own check refuses a level without a time limit, or ages out of order, so
+# the deploy fails, not every look.
 - name: Write the diagnostics configuration
   ansible.builtin.copy:
     dest: "{{ gpu_diag_idle_config }}"
@@ -43,7 +43,7 @@
   vars:
     cluster_tools_lib_config: {role: gpu_diag_idle, module: cluster_tools.gpu_diag_idle, file: "{{ gpu_diag_idle_config }}", playbook: playbooks/slurm-cluster/gpu-diag-idle.yml}
 
-- name: Install the service and its weekly timer
+- name: Install the service and its timer
   ansible.builtin.template:
     src: "{{ item }}.j2"
     dest: "/etc/systemd/system/{{ item }}"
@@ -66,7 +66,7 @@
     argv: ["{{ gpu_diag_idle_command }}", publish, "{{ gpu_diag_idle_config }}"]
     creates: "{{ node_exporter_prom_dir }}/{{ gpu_diag_idle_textfile }}"
 
-- name: Enable the weekly timer
+- name: Enable the timer
   systemd_unit:
     name: gpu-diag-idle.timer
     enabled: true

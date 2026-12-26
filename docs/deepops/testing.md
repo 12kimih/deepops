@@ -78,7 +78,9 @@ configuration (which syntax-checks every playbook and role) and the unit suites.
 ([`scripts/deepops/lint_paths.py`](../../scripts/deepops/lint_paths.py)): side by side they
 take a minute where one run over the tree took ten, and a run lints again only the parts
 whose files changed. The commit hook's parts are the push's, so what passed at the commit
-is not linted again. The few tools it runs from
+is not linted again. [`scripts/deepops/ansible_lint.py`](../../scripts/deepops/ansible_lint.py)
+is `ansible-lint` without its own syntax check of each playbook an import names: each is a
+part that checks it. The few tools it runs from
 outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
 missing ones (`scripts/check.sh --missing-tools`). CI runs it in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
@@ -111,11 +113,12 @@ is predictable, so it is used only as the account's own directory (`private_dir`
 check slots below live in it.
 
 A run's copy of the tree is a git worktree in that directory, locked with the host's
-name (`git worktree add --lock`). The clone may be on shared storage that several hosts
-use, each with its own `/tmp`: `git worktree prune` drops every worktree it cannot see,
-so on one host it dropped the worktrees of another host's runs, and git failed in them.
-These scripts never prune; each removes only its own host's entries of runs that are
-gone (`scratch_prune_worktrees`). A worktree of your own in a host's `/tmp`, beside a
+name and the run's process (`git worktree add --lock`). The clone may be on shared storage
+that several hosts use, each with its own `/tmp`: `git worktree prune` drops every worktree
+it cannot see, so on one host it dropped the worktrees of another host's runs, and git
+failed in them. These scripts never prune; each removes only the entries of runs that are
+gone (`scratch_prune_worktrees`): of its own host's, those whose process ended, since a
+Slurm job there may have a `/tmp` of its own; of any host's, those two days old. A worktree of your own in a host's `/tmp`, beside a
 clone on shared storage, wants the same: `git worktree lock` it.
 
 The caches the checks read (uv, pip, pre-commit, Go, Python bytecode
@@ -158,9 +161,13 @@ branch checked out is then no input, and a hook's tree, a push's and a checkout 
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
 (`.venv`, the collections, the interpreters, `/etc`) by size, modification time and
-inode. The command and its environment are part of the key, with
+inode, a directory by its names. A name looked up counts the host's addresses and routes,
+which `getaddrinfo` reads to order its answers. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
-the same tree, and a step that passed in one is cached in the others.
+the same tree, and a step that passed in one is cached in the others. For that each has the
+same links (`.venv`, `config/`, the collections), judged by where they lead, the
+environment and the site config count as one place under every name a step has for them,
+and `check.sh` always names the config (`DEEPOPS_CONFIG_DIR`).
 
 A pass is not kept when the step failed, reached the network or a service on the host it
 did not start itself, changed a file it had read, found an input changed while it ran,

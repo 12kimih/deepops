@@ -96,7 +96,7 @@ class DmKeepsTests(unittest.TestCase):
 
     def test_kept_for_a_person_not_linked_and_where_nobody_is_told(self):
         with self.assertRaises(slack.NotDelivered):
-            slack.Slack("", ledger=self.ledger()).dm(
+            slack.Slack("", tells=True, ledger=self.ledger()).dm(
                 "", "x", kind="ssh", login="kim", events=[("ssh-rate", "k")]
             )
         with self.assertRaises(slack.NotDelivered):
@@ -107,18 +107,20 @@ class DmKeepsTests(unittest.TestCase):
 
     def test_nothing_kept_in_a_dry_run_nor_of_a_notice_of_no_action(self):
         with mock.patch("urllib.request.urlopen"), self.assertRaises(slack.NotDelivered):
-            slack.Slack("", dry_run=True, ledger=self.ledger()).dm(
+            slack.Slack("", dry_run=True, tells=True, ledger=self.ledger()).dm(
                 "", "x", kind="ssh", login="kim", events=[("ssh-rate", "k")]
             )
         with self.assertRaises(slack.NotDelivered):
-            slack.Slack("", ledger=self.ledger()).dm("", "x", kind="job", login="kim")
+            slack.Slack("", tells=True, ledger=self.ledger()).dm("", "x", kind="job", login="kim")
         self.assertEqual(self.kept(), {})
 
     def test_a_ledger_that_cannot_be_written_never_stops_the_message(self):
         broken = actions.Ledger("/nonexistent-dir/a/actions.json", "/nonexistent-dir/a.prom", 7)
         with mock.patch("os.makedirs", side_effect=PermissionError("no")), \
                 mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(slack.NotDelivered):  # fmt: skip
-            slack.Slack("", ledger=broken).dm("", "x", kind="ssh", login="kim", events=[("ssh-rate", "k")])
+            slack.Slack("", tells=True, ledger=broken).dm(
+                "", "x", kind="ssh", login="kim", events=[("ssh-rate", "k")]
+            )
         self.assertIn("the ssh actions of kim were not kept", err.getvalue())
 
 

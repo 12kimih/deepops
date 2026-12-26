@@ -227,10 +227,12 @@ running jobs:
 ansible-playbook -K playbooks/slurm-cluster/mariadb-upgrade.yml
 ```
 
-It takes a backup (`slurm-backup@backup.service`; without one it refuses), stops slurmdbd
-and MariaDB, upgrades the packages and starts both again. slurmctld keeps what it has for
-slurmdbd meanwhile, a minute or two. An older series does not read a newer one's data: the
-way back is that backup.
+It downloads every package the upgrade installs, takes a backup
+(`slurm-backup@backup.service`; without one it refuses), stops slurmdbd and MariaDB,
+installs the packages from the cache and starts both again. slurmctld keeps what it has for
+slurmdbd meanwhile, a minute or two, however slow the mirror. An older series does not read
+a newer one's data: the way back is that backup. With `--check` it lists what the upgrade
+would install and remove, on a host that does not have MariaDB's repository yet too.
 
 On the RHEL family MariaDB's packages (`MariaDB-server` and its parts) take the place of the
 distribution's (`mariadb-server`), and a plugin of the distribution's server goes with it

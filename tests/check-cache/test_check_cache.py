@@ -126,7 +126,8 @@ class Steps(unittest.TestCase):
         os.utime(self.outside, (1000, 1000))  # long before the steps (one changed while it ran is not kept)
         self.runs = 0
         self.env = {**os.environ, "DEEPOPS_SCRATCH_ROOT": str(self.tmp / "scratch")}
-        self.env.pop("DEEPOPS_CONFIG_DIR", None)
+        for name in ("DEEPOPS_CONFIG_DIR", "UV_PROJECT_ENVIRONMENT"):  # the check's own, in a hook
+            self.env.pop(name, None)
         patch = unittest.mock.patch.dict(os.environ, self.env, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
@@ -189,6 +190,31 @@ class Steps(unittest.TestCase):
         self.assertKept("test -e maybe.txt || echo none")
         (self.tree / "maybe.txt").write_text("here\n")
         self.assertEqual(self.plan("test -e maybe.txt || echo none")[0], "trace")
+
+    def test_a_directory_outside_the_tree_is_listed_by_its_names(self):
+        # A file of /etc written anew (a rename over it) moves the directory's time and no name.
+        d = self.tmp / "etc"
+        d.mkdir()
+        (d / "conf").write_text("x")
+        os.utime(d, (1000, 1000))
+        self.assertKept(f"ls {d}")
+        os.utime(d, (2000, 2000))
+        self.assertEqual(self.plan(f"ls {d}")[0], "cached")
+        os.utime(d)  # now: what it held as the step listed it is not known
+        self.assertIn("etc changed while it ran", self.run_step(f"ls {d} | cat")[1][0])
+        (d / "more").write_text("x")
+        self.assertEqual(self.plan(f"ls {d}")[0], "trace")
+
+    def test_a_name_looked_up_reads_the_hosts_routes(self):
+        ask = ("python3 -c \"import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); "
+               "s.connect(('192.0.2.1', 0)); s.close()\" || true")  # fmt: skip
+        with unittest.mock.patch.dict(cc.ROUTES, AF_INET=str(self.tmp / "routes")):
+            (self.tmp / "routes").write_text("one")
+            os.utime(self.tmp / "routes", (1000, 1000))
+            self.assertKept(ask)
+            (self.tmp / "routes").write_text("another")
+            self.assertEqual(self.plan(ask)[0], "trace")
+        self.assertTrue(cc._content(cc.ROUTES["AF_INET"], "s").startswith("c:"), "the kernel shows them")
 
     def test_a_file_outside_the_tree_that_changed_runs_it_again(self):
         self.assertKept(f"cat {self.outside}")
@@ -295,6 +321,56 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.plan(names)[0], "cached")
         (self.tree / ".git" / "HEAD").write_text("nothing\n")  # no repository to git
         self.assertEqual(cc._head(self.tree / ".git" / "HEAD"), "v:no")
+
+    def test_the_environment_is_one_place_under_every_name_it_has(self):
+        """A worktree has a link .venv and a commit hook's tree has none: it runs in the
+        repository's (UV_PROJECT_ENVIRONMENT). Every step reads it, so no pass of the one
+        was ever found by the other (2026-12-26)."""
+        env = self.tmp / "env"
+        (env / "lib").mkdir(parents=True)
+        module = env / "lib" / "module.py"
+        module.write_text("x\n")
+        for path in (module, module.parent):  # long before the step
+            os.utime(path, (1000, 1000))
+        (self.tree / ".git" / "info" / "exclude").write_text(".venv\n")
+        (self.tree / ".venv").symlink_to(env)
+        command = (
+            "cat ${UV_PROJECT_ENVIRONMENT:-.venv}/lib/module.py; ls ${UV_PROJECT_ENVIRONMENT:-.venv}/lib"
+        )
+        self.assertKept(command)
+        (self.tree / ".venv").unlink()
+        with unittest.mock.patch.dict(os.environ, UV_PROJECT_ENVIRONMENT=str(env)):
+            self.assertEqual(self.plan(command)[0], "cached")
+            os.utime(module, (2000, 2000))
+            self.assertEqual(self.plan(command)[0], "trace")
+            os.utime(module, (1000, 1000))
+            (env / "lib" / "more.py").write_text("")
+            self.assertEqual(self.plan(command)[0], "trace")
+
+    def test_the_git_variables_a_step_drops_are_not_its_own(self):
+        self.assertKept("env -u GIT_EDITOR -u GIT_DIR cat a.txt")
+        self.assertEqual(self.plan("env cat a.txt")[0], "cached")
+        self.assertEqual(self.plan("env -u HOME cat a.txt")[0], "trace")
+
+    def test_the_trees_config_is_the_config_it_links_to(self):
+        """A hook's tree, a push's and a checkout each link config/ to another checkout of
+        the same site config."""
+        for name in ("one", "other"):
+            (self.tmp / name).mkdir()
+            (self.tmp / name / "inventory").write_text("h1\n")
+        link = self.tree / "config"
+
+        def at(name):
+            link.unlink(missing_ok=True)
+            link.symlink_to(self.tmp / name)
+            return unittest.mock.patch.dict(os.environ, DEEPOPS_CONFIG_DIR=str(self.tmp / name))
+
+        with at("one"):
+            self.assertKept("cat config/inventory")
+        with at("other"):
+            self.assertEqual(self.plan("cat config/inventory")[0], "cached")
+            (self.tmp / "other" / "inventory").write_text("h2\n")
+            self.assertEqual(self.plan("cat config/inventory")[0], "trace")
 
     def test_a_pass_ends_at_the_next_midnight(self):
         self.assertKept("cat a.txt")

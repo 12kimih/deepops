@@ -7,12 +7,14 @@
 # asked, a changed configuration file kept as the admin left it, the lock waited for;
 # and deepops' mark (deepops_package_mark), so apt's history tells the run from a person's.
 #
-#   deepops-upgrade      prints apt's output; exit status apt's
+#   deepops-upgrade              prints apt's output; exit status apt's
+#   deepops-upgrade --refreshed  from the package lists as they are: the caller refreshed
+#                                them, and stopped a database since (roles/maintenance)
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 # An interrupted dpkg refuses every later change (roles/maintenance apt_health).
 dpkg --configure -a
-apt-get -q -o DPkg::Lock::Timeout=600 update
+[ "${1:-}" = --refreshed ] || apt-get -q -o DPkg::Lock::Timeout=600 update
 apt-get -q -y -o {{ deepops_package_mark }}=deepops-upgrade -o DPkg::Lock::Timeout=600 \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     dist-upgrade

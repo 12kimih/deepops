@@ -1,6 +1,8 @@
 ---
-# Before the upgrade (upgrade.yml): the stateful databases whose packages it changes are
-# backed up and stopped, their users first (maintenance_stateful_packages says why).
+# Before the upgrade (upgrade.yml): where it changes the packages of a stateful database,
+# all it installs is downloaded, then the database is backed up and stopped, its users
+# first (maintenance_stateful_packages says why): it is down for the backup's end, the
+# install and the start, never for a slow mirror.
 # Sets maintenance_stateful_stopped, the units stateful_after.yml starts again on the
 # new version.
 
@@ -17,7 +19,7 @@
   ansible.builtin.command:
     argv: >-
       {{ ['apt-get', '-s', '-q', '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold']
-         + (['install'] + maintenance_upgrade_packages if maintenance_upgrade_packages | length > 0 else ['dist-upgrade']) }}
+         + _maintenance_apt_upgrade }}
   environment:
     LC_ALL: C
   register: maintenance_upgrade_plan
@@ -31,18 +33,26 @@
 # The transaction as the upgrade itself resolves it (allowerasing and the held packages of
 # dnf.conf left in only where the caller names what it upgrades).
 - name: Resolve the upgrade (RHEL family)
-  ansible.builtin.dnf:
+  ansible.builtin.dnf: &stateful_dnf_upgrade
     name: "{{ maintenance_upgrade_packages or '*' }}"
-    state: latest  # noqa: package-latest -- nothing is installed, check_mode
+    state: latest  # noqa: package-latest -- nothing is installed: check_mode, or download_only below
     update_only: "{{ maintenance_upgrade_packages | length == 0 }}"
     allowerasing: "{{ maintenance_upgrade_packages | length > 0 }}"
     disable_excludes: "{{ 'all' if maintenance_upgrade_packages | length > 0 else omit }}"
     nobest: "{{ maintenance_dnf_nobest | bool }}"
+    conf_file: "{{ package_repos_preview.dnf_conf | default(omit) }}"  # a preview's (roles/package_repos)
     lock_timeout: "{{ deepops_package_lock_timeout }}"
   register: maintenance_dnf_plan
   check_mode: true
   changed_when: false
   when: ansible_facts.os_family == 'RedHat'
+
+- name: Say what the upgrade of the named packages installs and removes
+  ansible.builtin.debug:
+    msg: >-
+      {{ maintenance_upgrade_plan.stdout_lines | select('match', '(Inst|Remv|Purg) ') | list
+         if ansible_facts.os_family == 'Debian' else maintenance_dnf_plan.results }}
+  when: ansible_check_mode and maintenance_upgrade_packages | length > 0
 
 - name: Note the stateful packages the upgrade changes
   vars:
@@ -84,6 +94,23 @@
           | map(attribute='backups') | flatten | join(', ') }}): deploy the backups first, or
           -e maintenance_stateful_unbacked_ok=true to upgrade without one.
         quiet: true
+
+    # The same upgrade as resolved above, into the package manager's own cache, which it is
+    # then installed from (apt-get(8) --download-only; the dnf module's download_only,
+    # which checks the packages' signatures too).
+    - name: Download the upgrade while the databases serve (Debian)
+      ansible.builtin.command:
+        argv: "{{ ['apt-get', '-q', '-y', '--download-only', '-o', 'DPkg::Lock::Timeout=' ~ deepops_package_lock_timeout] + _maintenance_apt_upgrade }}"
+      environment: "{{ proxy_env }}"
+      changed_when: false  # apt's cache alone
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Download the upgrade while the databases serve (RHEL family)
+      ansible.builtin.dnf:
+        <<: *stateful_dnf_upgrade
+        download_only: true
+      changed_when: false  # dnf's cache alone
+      when: ansible_facts.os_family == 'RedHat'
 
     # A oneshot's start returns once it has run, and fails when it failed.
     - name: Back up each database first

@@ -37,7 +37,7 @@ lint)
     cargo clippy --workspace --all-targets --locked --quiet
     cargo test --workspace --locked --quiet
     if cargo deny --version >/dev/null 2>&1; then
-        # The advisories need the network: CI looks at them (.github/workflows/rust.yml).
+        # The advisories need the network: "cargo deny check advisories", by hand.
         cargo deny --offline check bans licenses sources
     else
         echo "summary: dependencies not judged, no cargo-deny on this host"
@@ -53,6 +53,7 @@ judge)
     export CLUSTER_TOOLS_BINARY="${CARGO_TARGET_DIR}/release/cluster-tools"
     python="${JUDGE_PYTHON:-/usr/bin/python3}"
     "${python}" tools/unicode_tables.py | cmp - crates/ct-text/src/unicode.rs
+    "${python}" judge/test_host.py
     "${python}" judge/judge.py run
     "${python}" judge/judge.py probe
     cd "${root}/tests/cluster-tools"

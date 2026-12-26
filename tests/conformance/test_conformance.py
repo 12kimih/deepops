@@ -426,6 +426,14 @@ class Gate(unittest.TestCase):
         self.edit("roles/platforms/vars/main.yml", "pending: [app]", "pending: []")
         self.assertFails("now names ubuntu-26.04")
 
+    def test_a_distro_record_may_be_read_for_a_platform_before_the_role_is_ported(self):
+        ahead = DISTRO.replace("[ubuntu-24.04]", "[ubuntu-24.04, ubuntu-26.04]")
+        self.write("conformance/app.yml", RECORD + ahead)
+        self.assertEqual(self.problems(), [])
+        # Only one the table knows.
+        self.write("conformance/app.yml", RECORD + ahead.replace("ubuntu-26.04", "ubuntu-22.04"))
+        self.assertFails("no longer names ubuntu-22.04")
+
     def test_a_distro_record_names_its_packages_and_their_upstream_together(self):
         named = DISTRO.replace(
             "    roles: [app]\n",

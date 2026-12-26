@@ -37,7 +37,6 @@ NOT_AT_DEPLOY = {
     "rolling_updates": "its run asks Slurm to reboot a compute node",
     "disk_quota": "its weekly pass weighs every folder of the shared filesystem",
     "energy_ledger": "its run computes days from Prometheus and Slurm's accounting; the deploy publishes the days kept",
-    "gpu_diag_idle": "its run is a GPU diagnostic on idle nodes",
     "ldap_server": "its run is the off-host backup; its metrics report backups",
     "package_mirror": "its run fetches tens of GB over the site's line, in the quiet hours",
     "scratch_space": "its run purges old files",

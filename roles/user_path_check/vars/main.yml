@@ -14,6 +14,7 @@ _user_path_check_files:
   - roles/deploy_defaults/defaults/main.yml
   - roles/deploy_defaults/vars/main.yml
   - roles/enroot/defaults/main.yml
+  - roles/enroot/vars/main.yml
   - roles/nvidia_versions/defaults/main.yml
   - roles/user_environment_defaults/defaults/main.yml
   - roles/user_environment_defaults/vars/main.yml

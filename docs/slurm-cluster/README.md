@@ -206,7 +206,7 @@ several (`gpu_partitions` lists it under each): a request that names its type pa
 one that does not is refused with the types, also when the job names no partition and
 Slurm's default one is such. What the policy notes about a job it
 changed reaches the user only when it accepts the job.
-root's jobs (the weekly GPU diagnostics, an administrator's) skip the rules that share the
+root's jobs (the GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`
 on the result. A site's own Lua file still works: point `slurm_job_submit_template` at
 a path not ending in `.j2` and it is installed as it is.

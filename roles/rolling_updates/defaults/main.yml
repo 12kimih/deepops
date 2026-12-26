@@ -26,8 +26,8 @@ rolling_updates_nodes: "{{ groups | machines('slurm-node') | select('in', slurm_
 # for a node it has no fresh measurement of, or whose package lists are older than the
 # node declares (os_updates_lists_max_age_days), the node is taken as having updates.
 rolling_updates_prometheus_url: "{{ prometheus_url }}"
-# Each GPU node diagnosed once it is back, before anyone's job, as the weekly pass does the
-# idle ones (roles/gpu_diag_idle, its level; without that component none is).
+# Each GPU node diagnosed once it is back, before anyone's job, as roles/gpu_diag_idle does
+# the others between their jobs (at its level; without that component none is).
 rolling_updates_gpu_diagnosis: true
 # When a round begins: the first Monday of each month, in the morning (systemd.time(7)).
 rolling_updates_start_on_calendar: "Mon *-*-01..07 10:00:00"

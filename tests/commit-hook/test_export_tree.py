@@ -58,6 +58,19 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(listed.splitlines()), 1, listed)
         self.assertEqual((self.repo / "config" / "page.md").read_text(), "a peer's edit\n")
 
+    def test_what_no_commit_holds_is_linked_the_environment_too(self):
+        """A step looks up .venv in the tree it runs in: in a tree without one no pass of a
+        worktree's check was found, and each commit ran every test (2026-12-26)."""
+        for name in (".venv", "collections"):
+            (self.repo / name).mkdir()
+        tree = self.base / "linked" / "tree"
+        tree.parent.mkdir()
+        sh('export_tree "$1" HEAD "$2"', str(self.repo), str(tree))
+        for name in (".venv", "collections"):
+            self.assertEqual((tree / name).resolve(), (self.repo / name).resolve())
+        sh('drop_tree "$1" "$2"', str(self.repo), str(tree))
+        self.assertTrue((self.repo / ".venv").is_dir())
+
     def test_a_killed_runs_tree_goes_and_no_other_hosts_or_persons(self):
         """The trees are locked with this host's name, so a prune on another host, which
         cannot see this host's /tmp, keeps them; the next run here drops the entry of a

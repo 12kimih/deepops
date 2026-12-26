@@ -15,6 +15,8 @@ upstreams:
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/gpg, title: GPG, read: 2026-12-24}
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/upgrading/upgrading-between-major-mariadb-versions, title: Upgrading Between Major MariaDB Versions, read: 2026-12-24}
       - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/rpm/yum, title: Installing MariaDB with yum/dnf, read: 2026-12-26}
+      - {url: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/mariadb-package-repository-setup-and-usage, title: MariaDB Package Repository Setup and Usage, read: 2026-12-26}
+      - {url: https://downloads.mariadb.com/MariaDB/mariadb_repo_setup, title: "mariadb_repo_setup 2026-12-01 (the repositories it writes)", read: 2026-12-26}
     requirements:
       - id: long-term-series
         text: '"A new long-term release (LTS) of MariaDB Server is announced yearly. ... MariaDB Community LTS binaries are released for 3 years after the GA date": the newest is 12.3 (GA 28 May 2026, maintained until 12 June 2029).'
@@ -27,8 +29,13 @@ upstreams:
         source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/gpg
         code: [roles/mariadb/vars/main.yml#mariadb_repo, roles/mariadb/tasks/main.yml#Set MariaDB's repository]
         verdict: conforms
+      - id: repository-address
+        text: 'mariadb_repo_setup writes https://dlm.mariadb.com/repo/mariadb-server/<series>: /repo/ubuntu with the release''s codename (noble, resolute), /yum/rhel/<major>/<arch> with module_hotfixes = 1 and gpgcheck = 1 on RHEL and Rocky Linux 8, 9 and 10 ("Remove ambiguous $releasever and $basearch from rhel repo", 2021-01-22). The Foundation''s configuration tool gives deb.mariadb.org and rpm.mariadb.org instead, which send each request on to a mirror.'
+        source: https://downloads.mariadb.com/MariaDB/mariadb_repo_setup
+        code: [roles/mariadb/vars/main.yml#mariadb_repo]
+        verdict: conforms
       - id: rpm-repository
-        text: '"sudo dnf install MariaDB-server MariaDB-server-galera galera-4 MariaDB-client MariaDB-shared MariaDB-backup MariaDB-common": the rpm packages, from the RHEL family''s repository (rhel/$releasever/$basearch), signed with the same key.'
+        text: '"sudo dnf install MariaDB-server MariaDB-server-galera galera-4 MariaDB-client MariaDB-shared MariaDB-backup MariaDB-common": the rpm packages, from the RHEL family''s repository, signed with the same key.'
         source: https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/rpm/yum
         code: [roles/mariadb/vars/main.yml#mariadb_repo, roles/mariadb/vars/main.yml#mariadb_server_packages, roles/galera/vars/main.yml#_galera_packages]
         verdict: conforms
@@ -73,5 +80,20 @@ upstreams:
         text: 'The rpm unit starts mariadbd and nothing after it, so the system tables stay of the old version until mariadb-upgrade runs; with --version-check it returns at once (0.03 s) where they are current, and root is known by the socket.'
         source: "observed: MariaDB-server 12.3.4-1.el9 (mariadb.service) in a throwaway rockylinux:9 container, 2026-12-26"
         code: [roles/mariadb/tasks/tables.yml#Bring the tables to the server's version at each start, roles/mariadb/vars/main.yml#_mariadb_dropin]
+      - id: ubuntu-2604-data
+        kind: path
+        text: 'Ubuntu 26.04''s mariadb-server (from 1:11.8.6-5) keeps the data of a new server in /var/lib/mariadb and an older one''s in /var/lib/mysql by a drop-in (99-legacy-datadir.cnf); MariaDB''s own packages read /var/lib/mysql alone: 12.3.4 installed over it started an empty server. In /var/lib/mysql MariaDB''s preinst tells the series by debian-<series>.flag, which Ubuntu 26.04''s postinst removes and 24.04''s writes; with none and an undo_001 it assumes MySQL 8.0 and moves the directory aside (read in the scripts, not run). The role refuses the distribution''s server from 11.0 on.'
+        source: "observed: preinst and postinst of mariadb-server 1:11.8.6-5ubuntu0.1, 1:10.11.14-0ubuntu0.24.04.1 and 1:12.3.4+maria~ubu2604, and the upgrade from the first to the last in a throwaway ubuntu:26.04 container, 2026-12-26"
+        code: ["roles/mariadb/tasks/main.yml#Refuse to take over a server whose data MariaDB's packages would not read (Debian)", roles/mariadb/tasks/upgrade.yml#Require every database there still]
+      - id: rpm-library-and-policy
+        kind: other
+        text: 'On Rocky Linux 9 MariaDB-shared takes the place of mariadb-connector-c and its -config, which it provides, libmariadb.so.3 with every symbol version included: Slurm''s accounting_storage/mysql and perl-DBD-MariaDB go on with it. perl-DBD-MySQL, mysql-libs and mysql-common stay; mysql-selinux too, which MariaDB-server requires (1.0.14 or newer) where selinux-policy-targeted is installed. mariadb-gssapi-server goes with the distribution''s server.'
+        source: "observed: the playbook from 10.5.29 to 12.3.4 with 200,000 rows in a throwaway rockylinux:9 container (every table as before by CHECKSUM TABLE, ldd of each), and the repository's metadata, 2026-12-26"
+        code: [roles/mariadb/tasks/upgrade.yml#Upgrade MariaDB, roles/mariadb/vars/main.yml#mariadb_server_packages]
+      - id: installs-from-the-cache
+        kind: other
+        text: 'The dnf module''s download_only and apt-get --download-only leave the packages where the install finds them, dnf''s too with keepcache off: with the network cut from the server''s stop to its start the upgrade ran whole, the server down about 10 s.'
+        source: "observed: the playbook in throwaway rockylinux:9 and ubuntu:26.04 containers, every route unreachable while the server was down, 2026-12-26"
+        code: ["roles/maintenance/tasks/stateful_before.yml#Download the upgrade while the databases serve (RHEL family)", "roles/maintenance/tasks/stateful_before.yml#Download the upgrade while the databases serve (Debian)"]
     own_settings:
       mariadb_upgrade_together: how roles/galera asks for its cluster to be started after all of its servers stopped, no upstream capability

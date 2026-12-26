@@ -1,0 +1,33 @@
+{
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ },
+ "reservations": [
+  {
+   "end_time": {
+    "infinite": false,
+    "number": 1798448400,
+    "set": true
+   },
+   "flags": [
+    "MAINT",
+    "SPEC_NODES"
+   ],
+   "name": "resv1",
+   "node_list": "gpu1",
+   "start_time": {
+    "infinite": false,
+    "number": 1798416000,
+    "set": true
+   }
+  }
+ ]
+}

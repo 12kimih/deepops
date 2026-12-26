@@ -40,6 +40,8 @@ pub enum Kind {
     Partitions,
     Jobs,
     JobsDetail,
+    /// Those of every partition and person, begun or to begin.
+    Reservations,
     Qos,
     Config,
     Associations,
@@ -55,6 +57,7 @@ impl Kind {
             Kind::Partitions => "partitions",
             Kind::Jobs => "jobs",
             Kind::JobsDetail => "jobs_detail",
+            Kind::Reservations => "reservations",
             Kind::Qos => "qos",
             Kind::Config => "config",
             Kind::Associations => "associations",
@@ -83,7 +86,7 @@ impl Kind {
     /// named in either is passed over as the reply is read.
     fn optional(self) -> &'static [&'static str] {
         match self {
-            Kind::Nodes => &["gres_used"],
+            Kind::Nodes => &["gres_used", "address", "boot_time", "reservation"],
             Kind::Jobs => &["gres_detail"],
             Kind::Partitions => &["flags", "groups"],
             Kind::Associations => &["partition", "max"],

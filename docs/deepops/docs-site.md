@@ -16,7 +16,7 @@ No site keeps a copy of a script.
 | `docs/` | the pages; its `policy/ai-agents.md` is exported as the agent rules |
 | `news/posts/` in `docs/` | the notices, one file each, `YYYY-MM-DD-slug.md`; a site without `docs/news/` keeps none, its policy page the only notice |
 | `snippets/` | the parts several pages include (`--8<-- "file.md"`) |
-| `slack/` | each Slack channel's guide, only on a cluster with Slack channels |
+| `slack/` | each Slack channel's guide, only on a cluster with Slack channels ([those people do not read](#channels-people-do-not-read) too) |
 | `data/site.json` | the cluster's public facts, written by `scripts/docs/site_facts.py` from the site config |
 | `.pre-commit-config.yaml` | the deepops pin and its hooks |
 | `.github/workflows/docs.yml` | written by the toolkit (`scripts/docs/site/workflow.yml`), the same in every site |
@@ -82,13 +82,27 @@ without a notice, and the policy page is the notice; job notices follow it too).
 The data carries only what the cluster runs, and no page names the rest
 (`services`: the bot, the shared space's data and collaboration folders, job notices, and
 `slack`, whether people use the cluster's Slack at all: where it neither means to tell
-them there, `cluster_notify_medium` slack, nor runs the bot, its channels are the
-administrators' alone). The bot's requests, Slack's channels and reports, and the policy
+them there, `cluster_notify_medium` slack, nor runs the bot for them, `cluster_bot_people`,
+its channels are the administrators' alone). The bot's requests, Slack's channels and reports, and the policy
 of what is off are left out of the data; a generated block that names one is refused, and
 so is a page's prose that does (the `features_off` check, `scripts/docs/site/checks.py`
 `OFF_WORDS`). The cluster's commands word their help the same way on the cluster and in
 the data: `usage storage` names no scratch files without a scratch space
 (`cluster_tools.cli` `FEATURES`).
+
+## Channels people do not read
+
+A cluster that tells nobody may still have its bot keep the administrators' channels
+([cluster-bot.md](../slurm-cluster/cluster-bot.md#two-sides)). Its data then holds
+`chat.kept`, the purposes of those channels (`admin`, `status`) and never a name, and the
+site holds a guide for each, `slack/<purpose>.md`, in the form every site's have; one
+missing, or one of a channel nobody keeps, is refused (`channel_guides`). No page tells
+people of them: a page's prose that names Slack or the bot is refused as before, a generated
+block of a channel or a report too, and a guide gives no `table:` line. A guide itself may
+name Slack and the bot that keeps the channel, but no DM and no slash command, which that
+cluster does not have; `[[#purpose]]` names only a channel the cluster has. `channels.json` is
+published with the site, where the bot reads it, and no page links it: a guide holds
+nothing that is not public.
 
 ## The notices
 

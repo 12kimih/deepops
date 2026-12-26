@@ -369,6 +369,24 @@ class EachCheck(unittest.TestCase):
             news.write_text(news.read_text() + "\n봇이 생겼습니다.\n")
             self.assertEqual(checks.features_off(root, data), [], "a notice tells of its day")
 
+    def test_a_guide_of_the_administrators_channel_names_slack_and_a_page_does_not(self):
+        data = sitekit.data()
+        data["services"].update(slack=False, bot=False)
+        data["chat"] = {"kept": ["help"]}
+        with sitekit.site() as root:
+            page, guide = root / "docs/guide/index.md", root / "slack/help.md"
+            guide.write_text("Slack 앱(봇)이 이 채널을 갱신합니다.\n")
+            before = checks.features_off(root, data)
+            self.assertEqual([line for line in before if line.startswith("slack/")], [])
+            guide.write_text("봇이 DM으로 알립니다: `/lab-cluster unban`\n")
+            page.write_text(page.read_text() + "\nSlack 채널\n")
+            found = {tuple(line.split(": ")[:2]) for line in checks.features_off(root, data)}
+            self.assertLessEqual({("slack/help.md", "DM"), ("slack/help.md", "/lab-cluster"),
+                                  ("docs/guide/index.md", "Slack")}, found)  # fmt: skip
+            self.assertNotIn(("slack/help.md", "봇"), found)
+            shutil.rmtree(root / "slack")
+            self.assertIn("no guide here", " ".join(checks.channel_guides(root, data)))
+
     def test_a_date_no_page_announces(self):
         data = dict(sitekit.data(), dates={"limits_from": "2026-12-09"})
         with sitekit.site() as root:

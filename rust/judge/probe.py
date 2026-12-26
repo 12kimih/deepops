@@ -11,10 +11,12 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
 import random
 import subprocess
 import sys
+import re
 import tempfile
 import time
 from collections import Counter
@@ -24,10 +26,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import (
+    accounts,
+    blockdev,
     cleanup,
     config,
     dates,
     enforcement,
+    files,
     fstypes,
     gres_topology,
     i18n,
@@ -39,6 +44,7 @@ from cluster_tools import (
     site,
     sizes,
     slurm,
+    state,
     vocab,
 )  # noqa: E402, F401
 
@@ -156,7 +162,123 @@ def _folders(bases, files, stale, top):
     return [prom.render(values), dict(sorted(folders.under("/home/a").items()))]
 
 
+def _failed(argv, how, number):
+    """The words of a program that failed, as cluster_tools.proc raises it."""
+    if how == "ended":
+        return str(subprocess.CalledProcessError(number, argv))
+    if how == "timeout":
+        return str(subprocess.TimeoutExpired(argv, number))
+    return str(OSError(number, os.strerror(number), argv[0]))
+
+
+def _count(path, text, add, n, put, first, drop):
+    Path(path).write_text(text)
+    dropped = files.count_in_textfile(
+        path, dict.fromkeys(prom.parse(add), n), prom.parse(put), prom.parse(first), sorted(prom.parse(drop))
+    )
+    return [Path(path).read_text(), [prom.series(name, dict(labels), "") for name, labels in dropped]]
+
+
+def _people(text, services, uids):
+    with tempfile.TemporaryDirectory() as directory:
+        defs, facts = Path(directory, "login.defs"), Path(directory, "cluster.json")
+        defs.write_text(text)
+        facts.write_text(json.dumps({"service_uids": services}))
+        first, last, own = accounts.uid_min(defs), accounts.uid_max(defs), accounts.service_uids(facts)
+        return [[uid < first or uid in own, accounts.is_person(uid, first, last, own)] for uid in uids]
+
+
+def _disk(mount, sys_root):
+    try:
+        disk = blockdev.disk_of(mount, sys_root)
+    except blockdev.Unusable as e:
+        disk = str(e)
+    return [disk, blockdev.whole_disk_of(mount, sys_root)]
+
+
+def _defaults(text):
+    """Without a default of 0, which is as none."""
+    return {part: {k: v for k, v in d.items() if v} for part, d in slurm.partition_defaults(text).items()}
+
+
+def _off_default(job, text, nodes, config, gpu_jobs, cpu_jobs):
+    return slurm.off_default(job, _defaults(text), {"nodes": nodes}, config, gpu_jobs, cpu_jobs)
+
+
+def _listing(directory):
+    """The files of DIRECTORY with what each holds."""
+    return {p.name: p.read_text() for p in sorted(Path(directory).iterdir())}
+
+
+def _hold(directory, who, held_by):
+    """A state file asked for while another has it, and once it is free."""
+    path, said = str(Path(directory, "a", "state.json")), []
+    if held_by is not None:
+        with files.held(path, held_by), files.held(path, who, 0) as theirs:
+            said.append(theirs)
+    with files.held(path, who, 0) as theirs:
+        said.append(theirs)
+    return [said, _listing(Path(path).parent)]
+
+
+def _state(directory, text, steps):
+    """A document as it stands, then changed: STEPS of [key, value, fails, partial]."""
+    path = Path(directory, "a", "doc.json")
+    if text is not None:
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+    said = [state.read(str(path), None)]
+    for key, value, fails, partial in steps:
+        try:
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                state.locked(str(path), {}, partial=partial) as doc,
+            ):
+                doc[key] = value
+                if fails:
+                    raise ValueError("stopped")
+            said.append("changed")
+        except ValueError as e:
+            said.append(str(e))
+    return [said, _listing(path.parent) if path.parent.exists() else {}]
+
+
+def _rename(directory, other, missing):
+    """An entry renamed after it was looked at; with OTHER, another has its name by then."""
+    base = Path(directory)
+    base.mkdir()
+    (base / "from").mkdir()
+    (base / "to").mkdir()
+    (base / "from/x").write_text("seen")
+    source, target = (os.open(base / name, os.O_RDONLY) for name in ("from", "to"))
+    try:
+        with files.held_open("x", dir_fd=source) as seen:
+            if other or missing:
+                (base / "from/x").unlink()
+            if other:
+                (base / "from/x").write_text("another")
+            try:
+                moved = files.rename_seen("x", "y", seen, src_dir_fd=source, dst_dir_fd=target)
+            except OSError as e:
+                moved = e.strerror
+    finally:
+        os.close(source)
+        os.close(target)
+    return [moved, _listing(base / "from"), _listing(base / "to")]
+
+
 FUNCTIONS = {
+    "failed": _failed,
+    "people": _people,
+    "disk": _disk,
+    "device_name": blockdev.device_name,
+    "partition_defaults": _defaults,
+    "off_default": _off_default,
+    "job_ends": lambda jobs: {k: None if v == math.inf else v for k, v in slurm.job_ends(jobs).items()},
+    "hold": _hold,
+    "state": _state,
+    "rename_seen": _rename,
+    "count_series": _count,
     "plain": _plain,
     "cgroup": lambda text: list(job_cgroup.classify(text)),
     "job_path": job_cgroup.job_path,
@@ -279,11 +401,6 @@ class MadeUp:
 
     def line(self):
         return self.r.choice((" ", ", ", "/")).join(self.r.choice(WORDS) for _ in range(self.r.randint(0, 9)))
-
-    def narrow(self):
-        """A line without wide characters: the Python never ends where a column is narrower
-        than one (render.balanced tries a width of 1)."""
-        return "".join(c for c in self.line() if c.isascii())
 
     def number(self):
         r = self.r
@@ -472,6 +589,137 @@ class MadeUp:
 
         return "\n".join(r.choice((line(), line(), "# HELP x y", "")) for _ in range(r.randint(0, 6)))
 
+    def kept(self):
+        """A value whose text is whole: half a character is judged with the function json."""
+        while "\\ud" in json.dumps(value := self.value()).lower():
+            pass
+        return value
+
+    def own(self):
+        """A directory for one call, not made yet."""
+        self.files += 1
+        return str(Path(self.directory, f"own{self.files}"))
+
+    def login_defs(self):
+        r = self.r
+        lines = (
+            "UID_MIN 1000",
+            "UID_MIN\t\t 500",
+            "UID_MAX  2000",
+            "UID_MAX x",
+            "#UID_MIN 7",
+            "UID_MIN",
+            " UID_MAX 70000 # x",
+            "SYS_UID_MIN 201",
+            "",
+        )
+        return "\n".join(r.choice(lines) for _ in range(r.randint(0, 6)))
+
+    def disks(self, mount):
+        """A tree of /sys in which the disk of MOUNT is a partition, a stack or a plain disk."""
+        r, root = self.r, Path(self.own())
+        device = os.stat(mount).st_dev
+        disk = root / "devices" / r.choice(("sda", "nvme0n1", "dm-0"))
+        disk.mkdir(parents=True)
+        for name in r.sample(("queue", "queue", "queue", "dm", "md"), r.randint(1, 3)):
+            (disk / name).mkdir(exist_ok=True)
+        (disk / "dev").write_text("8:0\n")
+        node = disk / "sda1" if r.random() < 0.5 else disk
+        node.mkdir(exist_ok=True)
+        if node != disk:
+            (node / "partition").write_text("1\n")
+            (node / "dev").write_text("8:1\n")
+        (root / "dev/block").mkdir(parents=True)
+        if r.random() < 0.9:
+            (root / "dev/block" / f"{os.major(device)}:{os.minor(device)}").symlink_to(node)
+        return str(root)
+
+    def device(self):
+        r, root = self.r, Path(self.own())
+        node = root / "dev/block/8:16"
+        node.mkdir(parents=True)
+        lines = ("MAJOR=8", "DEVNAME=sdb", "DEVNAME=", "XDEVNAME=sdc", "DEVNAME=a=b", "")
+        (node / "uevent").write_text("\n".join(r.choice(lines) for _ in range(r.randint(0, 4))))
+        return [str(root), r.choice(("8:16", "8:16", "8:17", ""))]
+
+    def partitions(self):
+        """`scontrol show partition -o` of a few partitions."""
+        r = self.r
+
+        def line(name):
+            said = [
+                f"{key}={r.choice((0, 1, 4, 8, 4000, 64000))}"
+                for key in ("DefMemPerCPU", "DefMemPerGPU")
+                if r.random() < 0.7
+            ]
+            said += (
+                [f"JobDefaults=DefCpuPerGPU={r.choice((1, 8, 16))},DefMemPerGPU={r.choice((8000, 64000))}"]
+                if r.random() < 0.6
+                else []
+            )
+            said += [r.choice(("State=UP", "MaxDefCpuPerGPU=3", "DefMemPerCPU=UNLIMITED", "TRES=cpu=8"))]
+            return " ".join(
+                (r.choice((f"PartitionName={name}", f"PartitionName={name}", "PartitionName=")), *said)
+            )
+
+        return "\n".join(line(name) for name in ("cpu", "gpu", "gpu2") if r.random() < 0.8)
+
+    def gpu_nodes(self):
+        r = self.r
+        return [
+            {
+                "partitions": r.sample(("cpu", "gpu", "gpu2"), r.randint(0, 2)),
+                "gres": r.choice(("", "gpu:h100:8", "gpu:a100:4", None)),
+                "threads": r.choice((1, 2, 0)),
+            }
+            for _ in range(r.randint(0, 3))
+        ]
+
+    def sized(self):
+        """A job with what it holds or asks for, near its partition's defaults or not."""
+        r = self.r
+        cpus, gpus = r.choice((0, 1, 4, 8, 16, 32)), r.choice((0, 0, 1, 2, 4))
+        tres = [f"cpu={cpus}"] if cpus else []
+        tres += [f"mem={r.choice((4000, 8000, 64000, 128000, 32000))}M"] if r.random() < 0.9 else []
+        tres += [f"gres/gpu={gpus}"] if gpus else []
+        tres += [f"gres/gpu:{r.choice(('h100', 'a100'))}={gpus}"] if gpus and r.random() < 0.6 else []
+        return {
+            "job_state": r.choice(
+                (["RUNNING"], ["RUNNING"], ["PENDING"], ["COMPLETED"], ["pending"], ["SUSPENDED"])
+            ),
+            "partition": r.choice(("cpu", "gpu", "gpu,gpu2", "", None, "cpu,gpu")),
+            "tres_alloc_str": ",".join(tres),
+            "tres_req_str": r.choice((",".join(tres), "", None)),
+            "cpus_per_tres": r.choice(("", "", None, "gres/gpu:8")),
+        }
+
+    def ending(self):
+        r = self.r
+        number = {"set": r.random() < 0.8, "infinite": r.random() < 0.2, "number": r.choice((0, 1798250000))}
+        return {
+            "job_state": self.sized()["job_state"],
+            "nodes": r.choice(("gpu[1-3]", "gpu2", "", "cpu1,gpu[3-4]")),
+            "end_time": r.choice((None, 0, 1798240000, r.randint(1, 2 * 10**9), number, number)),
+        }
+
+    def counting(self):
+        """A textfile of counters and what changes in it: series that are there and new ones."""
+        r = self.r
+        self.files += 1
+        some = lambda: "\n".join(  # noqa: E731
+            f'{r.choice(("a_total", "b_total"))}{{k="{r.choice("xyz")}"}} {r.choice(("0", "7", "2.5", "3e2", "NaN"))}'
+            for _ in range(r.randint(0, 4))
+        )
+        return [
+            str(Path(self.directory, f"{self.files}.prom")),
+            some(),
+            some(),
+            r.randint(0, 9),
+            some(),
+            some(),
+            some(),
+        ]
+
     def cgroup(self):
         r = self.r
         parts = ("system.slice", "slurmstepd.scope", "n1_slurmstepd.scope", "slurmstepd_x.scope", "job_7", "system", "slurm", "slurm_n1", "uid_10", "uid_x",
@@ -593,7 +841,9 @@ class MadeUp:
         r = self.r
         words = ("--config", "--config=x", "--conf", "-j", "-jq", "--js", "--dry-run", "--dry", "--d", "-r", "-r3", "-r=3", "--host", "3", "x", "run", "show", "day", "report", "it's", "-5", "--", "-h", "--help",
                  "--from-day", "--from", "--quiet=1", "", "two words", "-z", "--nope", "/etc/y")  # fmt: skip
-        return [r.choice(words) for _ in range(r.choice((0, 1, 2, 2, 3, 4)))]
+        said = [r.choice(words) for _ in range(r.choice((0, 1, 2, 2, 3, 4)))]
+        # A second "--" differs, and is written down (rust/PORTING.md, Known differences).
+        return [word for i, word in enumerate(said) if word != "--" or "--" not in said[:i]]
 
     def codes(self):
         """The bytes of a text, most often with some that are no UTF-8: cut, overlong, half a
@@ -673,7 +923,17 @@ class MadeUp:
         def moment():
             return r.choice((0, 1798240000, 1798240000 + r.randint(-(10**5), 10**5), r.randint(0, 2 * 10**9)))
 
+        def failed():
+            how = r.choice(("ended", "ended", "timeout", "not started"))
+            number = {"ended": r.randint(-70, 255) or 1, "timeout": r.choice((1, 5, 3600, 21600))}
+            return [
+                [self.text() for _ in range(r.randint(1, 4))],
+                how,
+                number.get(how, r.choice((2, 13, 8))),
+            ]
+
         return {
+            "failed": failed,
             "plain": lambda: [self.parser(), self.words()],
             "cgroup": lambda: [self.cgroup()], "job_path": lambda: [self.cgroup()], "job_owner": lambda: [[r.choice((0, 0, 7, 9, 12)) for _ in range(r.randint(0, 6))]],
             "gres_files": lambda: [r.choice(("/dev/nvidia0", "/dev/nvidia[0-3]", "/dev/nvidia[0,2-3],/dev/x", "a,b", "", " /dev/a , ", "/dev/n[x]", "/dev/n[0-1]b", "/dev/n[]", "/dev/n[3-1]"))],
@@ -693,7 +953,7 @@ class MadeUp:
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
             "shell_words": lambda: [self.text().replace("#", "")], "natural": lambda: [self.hosts() + sample(kinds)],
             "width": lambda: [self.text()], "truncated": lambda: [self.text(), r.randint(0, 20)],
-            "wrap": lambda: [r.choice((self.line(), self.line(), self.text())), r.randint(2, 40)], "balanced": lambda: [self.narrow(), r.randint(2, 40)],
+            "wrap": lambda: [r.choice((self.line(), self.line(), self.text())), r.randint(1, 40)], "balanced": lambda: [self.line(), r.randint(1, 40)],
             "duration": lambda: [self.number(), r.random() < 0.5], "span": lambda: [abs(self.number()), language()], "size": lambda: [r.choice((self.fraction(), self.number()))],
             "count": lambda: [r.choice((abs(self.number()), r.randint(1, 99999) * 10**4)), language()], "files": lambda: [r.randint(0, 10**9), language()],
             "paint": lambda: [r.choice(flavours), r.choice((24, 256, 16))], "bar": lambda: ["mocha", r.randint(0, 500), r.randint(0, 500), r.randint(0, 12)],
@@ -715,7 +975,14 @@ class MadeUp:
             "order_key": lambda: [self.hosts(), self.hosts()], "host_key": lambda: [self.hosts(), self.hosts()],
             "names": lambda: [r.choice(("", "lab-cluster", "x")), r.choice(("", "Lab cluster", "Lab", " cluster", "A-1 cluster", "김 cluster", "it's cluster"))],
             "mode": lambda: [r.choice((True, False, "enforce", "report", "off", "on", None, 1, "it's", ["x"])), r.random() < 0.5], "config": lambda: [self.file()],
-            "prom_parse": lambda: [self.metrics()], "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],
+            "people": lambda: [self.login_defs(), sample((997, 1500, "1501", "x", 70000)), [r.choice((0, 996, 997, 999, 1000, 1500, 1501, 60000, 60001, 65534, 70000, r.randint(0, 70000))) for _ in range(6)]],
+            "disk": lambda: [mount := r.choice((self.directory, "/", "/proc", "/dev/shm")), self.disks(mount)], "device_name": self.device,
+            "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], "CR_SOCKET"))}}, r.random() < 0.9, r.random() < 0.9],
+            "job_ends": lambda: [[self.ending() for _ in range(r.randint(0, 5))]],
+            "hold": lambda: [self.own(), self.text(8), r.choice((None, "", "a deploy", self.text(8)))], "rename_seen": lambda: [self.own(), r.random() < 0.4, r.random() < 0.2],
+            "state": lambda: [self.own(), r.choice((None, "{}", '{"a": 1}', "[1]", "{", "", '"x"', json.dumps(self.kept(), ensure_ascii=False))), [[r.choice("abc"), self.kept(), r.random() < 0.3, r.random() < 0.5] for _ in range(r.randint(0, 3))]],
+            "prom_parse": lambda: [self.metrics()], "count_series": self.counting,
+            "prom_render": lambda: [self.metrics()], "label_value": lambda: [self.text()],
         }  # fmt: skip
 
 
@@ -736,7 +1003,13 @@ def _whole(value):
     return {_whole(k): _whole(v) for k, v in value.items()} if isinstance(value, dict) else value
 
 
+# Of what a process writes down about itself: its PID, and the time.
+OWN = re.compile(r"PID \d+, since [0-9: -]+|(?<=\.bad\.)\d+")
+
+
 def _alike(name, ours, theirs):
+    if name in ("hold", "state"):
+        return OWN.sub("N", json.dumps(ours)) == OWN.sub("N", json.dumps(theirs))
     if name == "json":
         ours = _whole(ours)
     if name in WORDLESS and "no" in ours and "no" in theirs:
@@ -763,7 +1036,9 @@ def main(python, binary, seed):
             [str(binary)], input=asked, capture_output=True, text=True, errors="replace", check=False
         )
         answers = [python_answer(name, arguments) for name, arguments in calls]
-    if done.returncode or done.stderr:
+    # What `state` says of a damaged file it set aside.
+    unasked = [line for line in done.stderr.splitlines() if not line.startswith("cluster-bot: ")]
+    if done.returncode or unasked:
         print(f"probe: {binary} ended with {done.returncode}: {done.stderr[-2000:]}", file=sys.stderr)
     said, wrong = done.stdout.split("\n")[:-1], {}
     for (name, arguments), ours, theirs in zip(calls, answers, said):

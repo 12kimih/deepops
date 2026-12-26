@@ -13,6 +13,7 @@ Python, and with them every module they import.
 - [Porting a program, step by step](#porting-a-program-step-by-step)
 - [Decisions](#decisions)
 - [Known differences](#known-differences)
+- [What the pilot measured](#what-the-pilot-measured)
 - [The map](#the-map)
 
 ## What is ported, and in what order
@@ -38,9 +39,9 @@ The packages of one wave share no file and no crate, so each has one agent:
 | 4 | bot | `crates/ct-bot` | 15,000, if it is ported at all |
 
 The estimate is twice the Python's lines: what the pilot and the shared crates came to, formatted and
-with their unit tests, the tables both languages share aside. `operations` may start in wave 1 with what stands on the base alone (failover_lease,
-gpu_diag_idle, ldap_*, node_recovery, package_mirror, shadow_mirror, slurm_backup, slurm_share, bans)
-and end with maintenance_window and rolling_updates. `reports` may start with accounting,
+with their unit tests, the tables both languages share aside. `operations` may start in wave 1 with what
+stands on the base alone (failover_lease, gpu_diag_idle, ldap_*, node_recovery, package_mirror,
+shadow_mirror, slurm_backup, slurm_share) and end with bans, maintenance_window and rolling_updates. `reports` may start with accounting,
 energy_ledger, xlsx, usage_bill and ladder. `storage` can be two agents: the quotas and the scratch
 space (disk_*, scratch_space, storage_scale) apart from the trees of people and projects.
 
@@ -125,7 +126,22 @@ programs it has, so the Python tests that call a command from outside judge the 
 
 Both programs see one clock, which stands still (`judge/clock.c`, preloaded), the environment the case
 gives and nothing of the host's; the programs they start are stand-ins that write down how they were
-called. A case that must move the clock names a file as `JUDGE_NOW`.
+called. A case that must move the clock names a file as `JUDGE_NOW`. The stand-ins of a group of
+programs are a directory of [`judge/fakes`](judge/fakes), which a case names.
+
+A program that acts on people's files is judged on a tree the case makes (`FILES`, then `PREPARE` for
+links, times and modes) and on a host it makes up (`HOST`, the settings of [`judge/host.c`](judge/host.c)):
+other owners and filesystems, the accounts, the mount table, how full a filesystem is, a call that
+fails, and a command run just before the nth act on a name, which is how a case swaps a directory for
+a link at the worst moment. No owner is changed on the disk and nobody has to be root. It works by a
+preloaded library, so it sees only what goes through the C library: code that is judged so uses the
+standard library or `nix`, never `rustix`, whose system calls it cannot see. A setting neither run
+came by fails the case.
+
+What cannot be equal is masked by the case, wherever a run leaves it (its outputs, its calls, its files),
+with the reason, and each mask used is printed; of a made-up name only the made-up part. A `.gz` file is
+compared by its header and by what it holds. A failure the Python leaves to a traceback is a case with
+`UNCAUGHT`: the exception's own text and the status 1 are compared, the frames are not.
 
 ## The rules of the translation
 
@@ -146,7 +162,8 @@ The guides these come from agree on them; where they did not, one was chosen.
 7. **One place for each thing the host is asked**: programs through `ct_sys::proc`, files that are
    replaced through `ct_sys::files`, accounts through `ct_sys::accounts`, output through
    `ct_sys::output`, HTTP through `ct_web`. A root program on a tree people write in works on open
-   handles (`rustix`'s `openat`, `O_NOFOLLOW`), never on a path twice.
+   handles (`nix`'s `openat`, `O_NOFOLLOW`), never on a path twice. `rustix` is for the terminal and for
+   process handles alone: it makes its system calls itself, where nothing the judge preloads sees them.
 8. **Python's arithmetic by its helper**: `//` and `%` are `div_euclid` and `rem_euclid` for a positive
    divisor, `ct_text::number::floor_div` for any; `round`, `:g`, `repr` of a float, `int()` and
    `str.split` are in `ct_text`.
@@ -224,8 +241,8 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 |---|---|---|---|
 | any program | ends with a traceback on input Slurm never gives (a GRES index list that is no list, a count that is no number) | takes it as none | a traceback is no contract |
 | JSON input | keeps half a surrogate pair | reads it as "?", as the Python prints it | a Rust string cannot hold it |
-| `render.balanced` | never ends on a wide character in a column one wide | keeps the character | an endless loop |
 | a program it starts | in a session of its own | in a process group of its own; a timeout kills the group as it did the session | the standard library has no stable way to start a session, and `unsafe` is not worth one |
+| a second `--` on a command line | gives the next word the value `[]`, which no program expects | is that word | a fault of argparse, mended in later Pythons |
 | the site facts | always `/etc/cluster-tools/cluster.json` | `$CLUSTER_TOOLS_SITE` names another file | the judge and the tests set it; the Python's tests patch the module |
 | `sq -G` with a figure of NaN | a traceback | 0% | as the first |
 | TLS failures | OpenSSL's words | rustls' words | two libraries |
@@ -234,20 +251,39 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 Not judged: a live Slurm of thousands of jobs, a shared read's socket that answers, HTTPS and proxies,
 Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 
+Written in the shared crates, but not judged and without a test of their own, for `sq` does not use them:
+`ct_state` with a database (its files are judged), `ct_sys::proc::Stream`, `ct_slurm::accounting` and
+`ct_slurm::acting`, and of `ct_site::people` `home_owner` and `all`. The first package that uses one puts
+it in the probe or in a case, and takes it off this list.
+
+## What the pilot measured
+
+`sq` on one node of a cluster, its Slurm commands stand-ins, the median of 15 runs:
+
+| Run | Python | Rust |
+|---|---|---|
+| `--help` | 122 ms, 28 MiB | 1.8 ms, 1 MiB |
+| 28 nodes, 40 jobs | 163 ms, 29 MiB | 16 ms, 6 MiB |
+| 1,000 nodes, 5,000 jobs | 1,044 ms, 78 MiB | 172 ms, 39 MiB |
+
+A live Slurm takes its own time to answer on top, the same for both. The one binary is 6.3 MB, built for
+`x86_64-unknown-linux-gnu` against glibc 2.34: it starts on Rocky 9 and 10 and on Ubuntu 24.04 and 26.04,
+and finds a directory's account through NSS on each. A build for musl does not find one.
+
 ## The map
 
 <!-- port_map.py: begin -->
 | Wave | Package | Lines | Crates | Stands on | Why Rust helps |
 |---|---|---|---|---|---|
-| 0 | base | 5,360 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
+| 0 | base | 5,380 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
 | 1 | queue | 1,629 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
-| 1 | notify | 4,035 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
+| 1 | notify | 4,062 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
 | 1 | storage | 6,048 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
 | 1 | hosts | 5,992 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,763 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
 | 2 | usage | 5,493 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
-| 2 | operations | 4,889 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
-| 3 | reports | 5,408 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
+| 2 | operations | 5,094 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
+| 3 | reports | 5,412 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
 
 | Module | Lines | Package | Uses | Python that stays needs it | State |
 |---|---|---|---|---|---|
@@ -285,12 +321,12 @@ Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 | enforcement | 66 | base | config, exits | `enforcement.py` | ported |
 | exits | 39 | base | - | - | ported |
 | failover_lease | 185 | operations | exits, files, mariadb, proc | - | Python |
-| files | 143 | base | dates, prom | - | ported |
+| files | 146 | base | dates, prom | - | ported |
 | forbidden | 142 | hosts | enforcement, prom | `validate_monitoring.py` | Python |
 | fs_rule | 191 | reports | enforcement, ladder, login_procs | - | Python |
 | fs_usage | 499 | devices | config, files, io_usage, job_cgroup, nfsd_usage, proc, prom | - | Python |
 | fstypes | 60 | base | - | `mounts.py`, `validate_user_paths.py` | ported |
-| gpu_diag_idle | 508 | operations | cli, config, exits, files, prom, slurm, vocab | - | Python |
+| gpu_diag_idle | 727 | operations | cli, config, dates, exits, files, prom, slurm, vocab | - | Python |
 | gpu_live | 106 | base | prometheus | - | ported |
 | gpu_usage | 348 | usage | cli, exits, prometheus, render, rules, site, slurm, usage, usage_report | - | Python |
 | gres_topology | 276 | devices | exits, slurm | `slurm_gres.py` | Python |
@@ -304,7 +340,7 @@ Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 | io_report | 358 | usage | disk_report, enforcement, i18n, render, slack, vocab | `nfs_stalls.py` | Python |
 | io_usage | 548 | devices | blockdev, config, files, job_cgroup, proc, prom | - | Python |
 | job_cgroup | 132 | base | - | - | ported |
-| job_notice | 227 | notify | config, files, render, slack, slurm, vocab | - | Python |
+| job_notice | 231 | notify | config, files, notices, render, slack, slurm, vocab | - | Python |
 | journald | 85 | devices | cli, exits, files, proc, prom, tmpfiles_age | - | Python |
 | ladder | 121 | reports | slurm, vocab | - | Python |
 | ldap_backup | 260 | operations | config, proc, slurm_backup | - | Python |
@@ -342,7 +378,7 @@ Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 | record_archive | 215 | reports | cleanup, config, dates, files | - | Python |
 | render | 834 | base | i18n | `blocks.py` | ported |
 | rich | 618 | notify | - | `notices.py` | Python |
-| rolling_updates | 540 | operations | cli, config, disk_report, exits, files, gpu_diag_idle, prom, prometheus, slurm, vocab | - | Python |
+| rolling_updates | 526 | operations | cli, config, disk_report, exits, files, gpu_diag_idle, prom, prometheus, slurm, vocab | - | Python |
 | rules | 1,206 | usage | config, dates, disk_report, emoji, enforcement, exits, i18n, io_report, notices, person_alerts, prometheus, qos, render, site, sizes, slurm, ssh_rate, submit_holds, usage_report, user_quota, vocab | `blocks.py`, `site_facts.py` | Python |
 | scratch_space | 1,341 | storage | accounts, bot_serve, cleanup, cli, config, enforcement, exits, files, proc, prom, prometheus, render, slurm, vocab | - | Python |
 | service_budget | 135 | devices | cli, exits, proc | - | Python |
@@ -352,9 +388,9 @@ Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 | site | 81 | base | - | `config_lint.py`, `checks.py`, `readme.py`, `site_facts.py`, `validate_user_paths.py` | ported |
 | site_usage | 356 | reports | cards, config, dates, prometheus, render, slack | - | Python |
 | sizes | 273 | base | - | `byte_sizes.py`, `config_lint.py`, `validate_user_paths.py` | ported |
-| slack | 1,425 | notify | cards, dates, files, prom, render, rich | `validate_monitoring.py` | Python |
+| slack | 1,448 | notify | cards, dates, files, prom, render, rich | `validate_monitoring.py` | Python |
 | slack_apps | 299 | notify | cli, config, exits, files, prom, slack | - | Python |
-| slurm | 901 | base | exits, proc, render, sizes, vocab | `slurm_conf.py`, `slurm_gres.py`, `slurm_node.py`, `slurm_snapshot.py`, `generate.py`, `site_facts.py`, `job_qos_history.py`, `validate_finetune.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
+| slurm | 918 | base | exits, proc, render, sizes, vocab | `slurm_conf.py`, `slurm_gres.py`, `slurm_node.py`, `slurm_snapshot.py`, `generate.py`, `site_facts.py`, `job_qos_history.py`, `validate_finetune.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
 | slurm_backup | 566 | operations | cleanup, config, files, proc, prom | - | Python |
 | slurm_share | 124 | operations | exits, slurm | - | Python |
 | sq | 1,629 | queue | cli, dates, exits, gpu_live, live, qos, render, site, slurm, vocab | - | ported |
@@ -372,7 +408,7 @@ Ctrl-Z in the live view, locales other than UTF-8 and C, Pythons newer than 3.9.
 | unix_http | 51 | hosts | - | - | Python |
 | usage | 240 | usage | cli, config, exits, prometheus, render, rules, site | - | Python |
 | usage_bill | 531 | reports | accounting, config, dates, energy_ledger, files, mail, site, slurm, xlsx | - | Python |
-| usage_report | 2,731 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | Python |
+| usage_report | 2,735 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | Python |
 | user_path_check | 142 | devices | cli, config, exits, files, proc, prom, state | - | Python |
 | user_quota | 52 | usage | - | - | Python |
 | vocab | 468 | base | - | `slurm_node.py`, `site_facts.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_slurm.py` | ported |

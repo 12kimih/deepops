@@ -28,6 +28,8 @@ import concurrent.futures
 import dataclasses
 import difflib
 import fcntl
+import gzip
+import hashlib
 import importlib
 import os
 import pty
@@ -42,6 +44,8 @@ import sys
 import tempfile
 import termios
 import time
+import zlib
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -81,8 +85,23 @@ class Case:
     """One run: PROGRAM (a module of the package) with ARGS and ENV, in a directory that
     FILES ({name: text, bytes or Path}) are put in. {dir} in an argument or a value of ENV is
     that directory. TTY, (columns, lines), gives it a terminal, to which KEYS types:
-    [(a pattern to wait for, what is typed then)]. MASKS, [(pattern, what stands for it, why)],
-    take out what cannot be equal."""
+    [(a pattern to wait for, what is typed then)]. PREPARE(directory) is called once the files
+    are there: links, times, modes, texts that name the directory. With HOST, lines of
+    judge/host.c's settings or a function of the directory that gives them, called last, the
+    program sees the owners, accounts, filesystems and doings of others that they say
+    ({fakes} is where the stand-ins are). A line a run never came by fails the case, unless
+    it starts with "?": the owner of each file of a tree, of which some are not looked at.
+    MASKS, [(pattern, what stands for it, why)], take out what cannot be equal, wherever a run leaves it: its outputs, the calls it made and
+    the text of its files; of a made-up name only the made-up part.
+
+    A function in FILES is given the path and makes what stands there (a directory of a mode, a
+    link). PATHS, {path: name of FILES}, puts a file of the case where the programs look for one
+    of the host's (a `path` of HOST). THROUGH is a program that starts the one judged, whose words
+    come after its own.
+
+    UNCAUGHT, the program's name, is for a failure the Python has no words for: its traceback is
+    taken down to the exception's own text, which the Rust says after its name. Both must end
+    with 1, and the case is listed in PORTING.md, Known differences."""
 
     name: str
     program: str
@@ -95,10 +114,17 @@ class Case:
     keys: tuple = ()
     signal: tuple = ()  # (a pattern to wait for, the signal sent then)
     masks: tuple = ()
+    prepare: object = None
+    host: object = None
+    paths: dict = dataclasses.field(default_factory=dict)
+    through: tuple = ()
+    uncaught: str = ""
 
 
+# The Python tests' own, and each directory of judge/fakes by its name.
 FAKES = {"slurm": ROOT / "tests/cluster-tools/bin"}
-TOOLS = ("bash", "env", "cat", "sleep")
+FAKES.update((path.name, path) for path in (HERE / "fakes").glob("*/"))
+TOOLS = ("bash", "env", "cat", "gzip", "sleep")
 
 
 @dataclasses.dataclass
@@ -110,6 +136,8 @@ class Seen:
     status: object
     files: dict
     calls: list
+    unused: list  # the lines of the case's HOST the program never came by
+    folded: int = 0  # tracebacks taken down to their exception's text (Case.uncaught)
 
 
 def reference():
@@ -133,11 +161,13 @@ class Runner:
         self.lib = ROOT / "roles/cluster_tools_lib/files"
         self.holder = tempfile.TemporaryDirectory(prefix="judge-")
         self.top = Path(self.holder.name)
-        self.clock = self.top / "clock.so"
-        subprocess.run(
-            ["cc", "-shared", "-fPIC", "-O2", "-o", str(self.clock), str(HERE / "clock.c"), "-ldl"],
-            check=True,
-        )
+        self.clock, self.host = self.top / "clock.so", self.top / "host.so"
+        self.made_up = Counter()  # {a kind of HOST's settings: how many runs came by one}
+        for library in (self.clock, self.host):
+            source = HERE / f"{library.stem}.c"
+            subprocess.run(
+                ["cc", "-shared", "-fPIC", "-O2", "-o", str(library), str(source), "-ldl"], check=True
+            )
         self.paths = {"": sandbox_path(None, TOOLS)}
         for name, directory in FAKES.items():
             recorded = self.top / f"fakes-{name}"
@@ -155,16 +185,23 @@ class Runner:
 
     def run(self, case, argv, place):
         """What CASE leaves when ARGV runs it, in PLACE made anew."""
-        shutil.rmtree(place, ignore_errors=True)
+        cleared(place)
         inside, calls = place / "run", place / CALLS
         inside.mkdir(parents=True)
         for name, content in case.files.items():
             path = inside / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            if isinstance(content, Path):
-                (shutil.copytree if content.is_dir() else shutil.copy)(content, path)
+            if isinstance(content, Path) and content.is_dir():
+                shutil.copytree(content, path, symlinks=True)
+            elif isinstance(content, Path):
+                shutil.copy(content, path)
+            elif callable(content):
+                content(path)
             else:
                 path.write_bytes(content if isinstance(content, bytes) else content.encode())
+        # One age for all of them, that of the judge's clock: a program may write it down.
+        for path in (*inside.rglob("*"), inside):
+            os.utime(path, (NOW, NOW), follow_symlinks=False)
 
         def filled(text):
             return str(text).replace("{dir}", str(inside))
@@ -175,17 +212,56 @@ class Runner:
                "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock)}  # fmt: skip
         env.update({k: filled(v) for k, v in case.env.items() if v is not None})
         env = {k: v for k, v in env.items() if case.env.get(k, "") is not None}
-        argv = [*argv, *map(filled, case.args)]
+        if case.prepare:
+            case.prepare(inside)
+        settings, used = place / "host", place / "host.used"
+        lines = [f"path\t{path}\t{inside / name}" for path, name in case.paths.items()]
+        if case.host is not None:
+            fakes = self.paths[case.fakes].partition(":")[0]
+            own = case.host(inside) if callable(case.host) else case.host
+            lines += [filled(line).replace("{fakes}", fakes) for line in own]
+        if lines:
+            settings.write_text("".join(line.removeprefix("?") + "\n" for line in lines))
+            env.update(JUDGE_HOST=str(settings), LD_PRELOAD=f"{self.clock}:{self.host}")
+        argv = [*map(filled, case.through), *argv, *map(filled, case.args)]
         if case.tty:
             out, err, status = on_terminal(argv, env, inside, case)
         else:
             out, err, status = plainly(argv, env, inside, case)
         called = calls.read_bytes().split(b"\0\n")[:-1] if calls.exists() else []
-        seen = Seen(out, err, status, tree(inside), called)
+        came_by = {int(number) for number in used.read_text().split()} if used.exists() else set()
+        self.made_up.update(
+            {line.removeprefix("?").split("\t")[0] for n, line in enumerate(lines) if n in came_by}
+        )
+        unused = [line for n, line in enumerate(lines) if n not in came_by and not line.startswith("?")]
+        seen = Seen(out, err, status, tree(inside), called, unused)
+        if case.uncaught:
+            seen.stderr, seen.folded = TRACEBACK.subn(case.uncaught.encode() + b": ", seen.stderr)
         for pattern, stands, _ in case.masks:
-            seen.stdout = re.sub(pattern.encode(), stands.encode(), seen.stdout)
-            seen.stderr = re.sub(pattern.encode(), stands.encode(), seen.stderr)
+
+            def masked(data, pattern=pattern.encode(), stands=stands.encode()):
+                return re.sub(pattern, stands, data)
+
+            seen.stdout, seen.stderr = masked(seen.stdout), masked(seen.stderr)
+            seen.calls = [masked(call) for call in seen.calls]
+            seen.files = {name: (mode, masked(content) if isinstance(content, bytes) else content)
+                          for name, (mode, content) in seen.files.items()}  # fmt: skip
         return seen
+
+
+# A traceback up to the exception's own text: its frames name files and lines of the Python.
+# Of one raised while another was handled only the last is the program's end.
+_FRAMES = rb"Traceback \(most recent call last\):\n(?: .*\n)+"
+_BEFORE = _FRAMES + rb"(?:(?!Traceback ).*\n)+?\n(?:During handling|The above exception) .*:\n\n"
+TRACEBACK = re.compile(rb"(?:" + _BEFORE + rb")*" + _FRAMES + rb"[\w.]+(?:: |(?=\n))")
+
+
+def cleared(place):
+    """PLACE removed, whatever modes a case gave to what is in it."""
+    if place.is_dir():
+        for _ in entries(place):
+            pass
+    shutil.rmtree(place, ignore_errors=True)
 
 
 def plainly(argv, env, cwd, case):
@@ -252,14 +328,45 @@ def on_terminal(argv, env, cwd, case):
     return seen, err, status
 
 
-def tree(top):
-    """{name: (mode, content)} of everything under TOP."""
-    found = {}
-    for path in sorted(top.rglob("*")):
+def entries(top):
+    """(path, its lstat) of everything under TOP, each made readable once it was looked at."""
+    for path in sorted(top.iterdir()):
         st = path.lstat()
+        if stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode):
+            path.chmod(st.st_mode | 0o700)
+        yield path, st
+        if stat.S_ISDIR(st.st_mode):
+            yield from entries(path)
+
+
+def tree(top):
+    """{name: (mode, content)} of everything under TOP. Of a gzip file the content is what it
+    holds: two libraries that deflate the same text give other bytes. A checksum of such a
+    file, in a list beside it (sha256sum's), is compared by being right."""
+    found, packed = {}, {}
+    for path, st in entries(top):
         content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
-        found[str(path.relative_to(top))] = (stat.filemode(st.st_mode), content)
-    return found
+        if path.suffix == ".gz" and isinstance(content, bytes):
+            packed[path] = hashlib.sha256(content).hexdigest()
+            content = unpacked(content)
+        found[path] = (stat.filemode(st.st_mode), content)
+    for path, digest in packed.items():
+        for beside, (mode, content) in list(found.items()):
+            if beside.parent == path.parent and beside not in packed and isinstance(content, bytes):
+                name = f"  {path.name}\n".encode()
+                found[beside] = (mode, content.replace(digest.encode() + name, b"(its checksum)" + name))
+    return {str(path.relative_to(top)): left for path, left in found.items()}
+
+
+def unpacked(data):
+    """What a gzip file says and holds: the start of its header (its flags, time and name), then
+    the content; its bytes, marked, where it is not a whole one."""
+    try:
+        held = gzip.decompress(data)
+    except (OSError, EOFError, zlib.error) as e:
+        return f"[judge: no whole gzip file: {e}]\n".encode() + data
+    name = data[10:].split(b"\0")[0] if data[3] & 8 else b""
+    return f"[gzip {data[:10].hex()} {name!r}]\n".encode() + held
 
 
 def differences(old, new):
@@ -288,10 +395,13 @@ def shown(data):
 def judge(runner, case, place, ours, theirs):
     """The differences between the two programs' runs of one case."""
     old, new = runner.run(case, ours, place), runner.run(case, theirs, place)
-    shutil.rmtree(place, ignore_errors=True)
+    cleared(place)
     if old.status == "hung":
         return [("status", "the Python hung: no case")]
-    return differences(old, new)
+    if case.uncaught and (old.status != 1 or not old.folded):
+        return [("status", f"no traceback, or the status {old.status}: Case.uncaught is not for this one")]
+    unused = [(who, line) for who, run in (("first", old), ("second", new)) for line in run.unused]
+    return differences(old, new) + [("host", f"the {who} run never came by {line!r}") for who, line in unused]
 
 
 def every(runner, cases, jobs, ours, theirs, stop_at=None):
@@ -320,7 +430,7 @@ def programs(names):
     return {name: importlib.import_module(f"cases.{name}") for name in names or found}
 
 
-def said(results):
+def said(results, made_up):
     """Prints what differed, grouped by what of a run it was; the exit status."""
     failed = sorted((r for r in results if r[1]), key=lambda r: r[0].name)
     for case, found in failed[:20]:
@@ -330,9 +440,13 @@ def said(results):
             print(f"  -- {what}\n" + "\n".join(f"     {line}" for line in how.split("\n")))
     if len(failed) > 20:
         print(f"... and {len(failed) - 20} more: " + ", ".join(case.name for case, _ in failed[20:]))
+    for kind, runs in sorted(made_up.items()):
+        print(f"made up: {kind} (judge/host.c), in {runs} runs")
     masks = sorted({(pattern, why) for case, _ in results for pattern, _, why in case.masks})
     for pattern, why in masks:
         print(f"masked: {pattern} ({why})")
+    if uncaught := sum(1 for case, _ in results if case.uncaught):
+        print(f"{uncaught} cases of a failure the Python leaves to a traceback: its last line is compared")
     print(f"summary: {len(results)} cases, {len(failed)} differ")
     return 1 if failed or not results else 0
 
@@ -345,11 +459,14 @@ def broken_copy(top, module, old, new):
             shutil.copytree(ROOT / "roles/cluster_tools_lib" / part, role / part)
         for part in ("module_utils", "filter"):
             shutil.copytree(ROOT / "plugins" / part, top / "plugins" / part)
-    original = ROOT / "roles/cluster_tools_lib/files/cluster_tools" / f"{module}.py"
-    text = original.read_text()
+    # Its own, or one it has from Ansible's (roles/cluster_tools_lib/vars, the shared modules).
+    directories = ("roles/cluster_tools_lib/files/cluster_tools", "plugins/module_utils", "plugins/filter")
+    places = (f"{directory}/{module}.py" for directory in directories)
+    place = next(place for place in places if (ROOT / place).exists())
+    text = (ROOT / place).read_text()
     if text.count(old) != 1:
         sys.exit(f"judge: {module}.py has {old!r} {text.count(old)} times, not once")
-    (role / "files/cluster_tools" / f"{module}.py").write_text(text.replace(old, new))
+    (top / place).write_text(text.replace(old, new))
     return role / "files"
 
 
@@ -411,7 +528,7 @@ def main(argv=None):
     twice = {name for name in names if names.count(name) > 1}
     if twice:
         sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
-    return said(every(runner, cases, args.jobs, runner.python_argv, theirs))
+    return said(every(runner, cases, args.jobs, runner.python_argv, theirs), runner.made_up)
 
 
 if __name__ == "__main__":

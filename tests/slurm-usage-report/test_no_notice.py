@@ -232,7 +232,7 @@ class StatusChannel(unittest.TestCase):
     class Client:
         """Posts are recorded; a DM or a member lookup fails the test."""
 
-        token, counts = "xoxb", None
+        token, counts, tells = "xoxb", None, False
 
         def __init__(self, *_, **__):
             self.posts = []
@@ -386,6 +386,11 @@ class Recorded(StatusChannel):
                 mock.patch.object(report, "purged_due", lambda *_: None):  # fmt: skip
             code, _, _, err = self.run_(d, "--alerts")
             self.assertEqual((code, self.made), (0, [("tunnel", "alice")]), err)
+
+    def test_a_preview_goes_to_a_channel_never_to_a_person(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as stop:
+            self.run_(d, "--weekly", "--to", "U0PERSON", client=self.fail)
+        self.assertEqual(stop.exception.code, 2)
 
 
 class IoNone(unittest.TestCase):

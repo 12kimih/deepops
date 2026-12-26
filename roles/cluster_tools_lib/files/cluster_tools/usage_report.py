@@ -1389,6 +1389,10 @@ def report_once():
         ap.error("--bill takes --dry-run and --force alone")
     if args.bill and not cfg["bill"]:
         ap.error("this cluster mails no usage bill (bill in the config, slurm_usage_report_bill_recipients)")
+    if args.to and MEMBER.fullmatch(args.to) and not notices.tells(notify_of(cfg)):
+        ap.error(
+            "this cluster tells no one (notify_medium none): --to previews in a channel, not to a person"
+        )
     posts = bool(cfg["channel"])
     if stands_by(cfg, args):
         # Another host posts the site's messages now; this one still acts on its own jobs.

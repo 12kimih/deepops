@@ -1,7 +1,7 @@
 #!/bin/sh
 {{ ansible_managed | comment }}
 # roles/cluster_bot: the administrators' command, run with sudo. It runs the bot's code as
-# the bot's user, with the interpreter, path and config of its unit (cluster-bot.service).
+# the bot's user, with the interpreter, path and config of its units.
 #
 #   cluster-bot notices --dry-run   say what a notices round would do to the announcement
 #                                   channel (edit, delete, post, pin); change nothing
@@ -21,11 +21,13 @@
 #                                   the messages the delete log of DAY holds whole, to post
 #                                   back (--ts TS: those that had TS); nothing changed
 #   cluster-bot restore --day DAY   post them back in their channels (cluster_bot.restore)
+#   cluster-bot unban ADDRESS       lift ADDRESS's ban on every host (cluster_bot.bans)
 set -eu
-usage() { echo "usage: cluster-bot notices|tidy|restyle|restore [--dry-run]" >&2; exit 2; }
+usage() { echo "usage: cluster-bot notices|tidy|restyle|restore [--dry-run] | unban ADDRESS" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage
 case "$1" in
   notices|tidy|restyle|restore) module="cluster_bot.$1"; shift ;;
+  unban) module=cluster_bot.bans; shift ;;
   *) usage ;;
 esac
 if [ "$(id -u)" -ne 0 ]; then

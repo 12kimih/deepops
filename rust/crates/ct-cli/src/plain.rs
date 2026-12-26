@@ -740,7 +740,10 @@ impl Reading<'_> {
             at += length;
             match place {
                 Place::Word(arg) => {
-                    if let Some(end) = own.iter().position(|word| word == "--") {
+                    // A second "--" is a word like another (PORTING.md, Known differences).
+                    let end = own.iter().position(|word| word == "--");
+                    if let Some(end) = end.filter(|_| own.len() > 1 || arg.count == Count::Optional)
+                    {
                         own.remove(end);
                     }
                     self.seen.push(arg.name.clone());

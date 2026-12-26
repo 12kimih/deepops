@@ -43,6 +43,7 @@ class AdminCommand(unittest.TestCase):
         self.assertEqual(argv[7:10], ["-m", "$module", exec_start[-1]], "the config")
         # Each subcommand is the bot's module of that name.
         self.assertIn('notices|tidy|restyle|restore) module="cluster_bot.$1"', script)
+        self.assertIn("unban) module=cluster_bot.bans", script)
         for sub in ("notices", "tidy", "restyle"):
             self.assertTrue((ROOT / f"roles/cluster_bot/files/cluster_bot/{sub}.py").is_file())
         self.assertEqual(exec_start[1:3], ["-m", "cluster_bot.app"])

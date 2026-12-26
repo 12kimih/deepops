@@ -1,15 +1,42 @@
 # Cluster bot (Slack)
 
-`roles/cluster_bot` runs the cluster's Slack app: slash commands, forms and buttons for
-requests users make themselves. It is installed on every `slurm-master` the failover group
+`roles/cluster_bot` runs the cluster's Slack app: it keeps the cluster's channels, and
+where the cluster tells people, serves them slash commands, forms and buttons for the
+requests they make themselves ([Two sides](#two-sides)). It is installed on every `slurm-master` the failover group
 lists (the first without one) and runs on one at a time, the host running the cluster's
 one-host services (`roles/failover_lease`), with its state in the database those hosts
 keep together, so the next host takes over where it stopped; each host's key is let in
-on the hosts it acts on. It connects to Slack in
-Socket Mode, an outbound WebSocket, so no port is opened and no public URL is needed.
+on the hosts it acts on. No port is opened and no public URL is needed: it calls Slack's Web
+API, and people reach it over Socket Mode, an outbound WebSocket.
 It runs as its own account (`cluster_bot_user`, from `system_accounts`) under a hardened
 systemd unit, and acts on other hosts only over its SSH key, whose one forced command
 there runs only the services the host offers (below).
+
+## Two sides
+
+| | What it does | Runs as | Needs |
+|---|---|---|---|
+| The channels and the hosts | each channel's purpose, topic, canvas and bookmarks; the docs site's notices in the announcement channel, the current ones pinned; the bans passed between the hosts (`cluster_bot_share_bans`) and their pinned list; the shared data's cleanup and the temporary disk limits, where the cluster has them | rounds, each a timer of its own ([below](#how-the-bot-acts-on-other-hosts)) | `slack_bot_token`; the rounds that act on hosts act without it too |
+| People | the slash command, forms and buttons, the Home tab, the message shortcut, reminders and every answer | `cluster-bot.service`, over Socket Mode | both tokens, `slack_bot_token` and `slack_app_token` |
+
+People's side is `cluster_bot_people` (`roles/slack_defaults`), on where the cluster tells
+people by Slack (`cluster_notify_medium: slack`). Where it tells nobody (`none`: many of
+its users may not even be in the workspace) it is off, and a deploy refuses it on: every
+answer of the bot is a message to a person. Off, the service, the app-level token and
+the GitHub App's key are not on the host (a deploy that turns it off takes them away), no
+message names the slash command, and the channels are kept all the same, from the same
+state. An administrator lifts a ban there with `sudo cluster-bot unban <address>`, on every
+host at once, as an approved request does.
+
+With `cluster_notify_medium: none` no tool of the cluster can send a DM. There is one
+client for Slack (`cluster_tools.slack.Slack`); it tells nobody unless its maker says the
+cluster does, and one that tells nobody refuses, before Slack is asked, to open a DM and
+to post or edit in one, whichever tool asks. The app cannot either: its token has no
+`im:write` ([Turning it on](#turning-it-on)). A deploy refuses a channel setting that holds
+a person's ID. `tests/slack/test_tells_no_one.py` names every maker of a client, fails on
+a new one, and drives each on such a cluster with the network recorded.
+
+## What people ask for
 
 Every request is a subcommand of ONE slash command, `cluster_bot_command` (by default
 the cluster's name, `/<cluster>`; alone, it is the help):
@@ -162,8 +189,9 @@ pinned and any other pin of the bot's taken off. No Slack
 token is ever on those hosts: the bot reads them over the `bans` service. Invite the bot
 to the admin channel so it can pin the list.
 
-The user docs' notices: when `cluster_info.docs_url` is set, the bot reads
-`<docs_url>/notices.json` every `NOTICES_EVERY` seconds (`cluster_bot/app.py`) and posts
+The user docs' notices: when `cluster_info.docs_url` is set and there is an announcement
+channel, the bot reads `<docs_url>/notices.json` every 15 minutes (its `docs-notices` round)
+and posts
 each notice in `slack_channels.announce` once, on its date. A notice comes as Markdown
 (its title, lead, link and small print) and the bot renders it with
 `cluster_tools.rich`, the one renderer of every Slack text; the docs keep no converter
@@ -308,7 +336,9 @@ app) for the shortcut.
 The channels' guides: each channel `slack_channels` names gets its purpose, topic, a
 canvas (the channel's README tab) and bookmarks from `<docs_url>/channels.json` (the docs
 site's build writes it, keyed by the channel's purpose, the keys of `slack_channels`),
-read every `GUIDES_EVERY` seconds (`cluster_bot/app.py`). The purpose and topic are set
+read every 15 minutes (its `channel-guides` round). A channel nobody but the
+administrators reads has a guide like any other
+([docs-site.md](../deepops/docs-site.md#channels-people-do-not-read)). The purpose and topic are set
 only when they differ. The canvas
 is created once and replaced in full when its text changes and once a day, so a hand
 edit lasts a day at most; it is kept read-only for the channel's members (a refusal is
@@ -319,9 +349,16 @@ guide writes `[[url:dashboard]]`, and the bot fills it from
 `cluster_bot_connect` (`dashboard_url`: `grafana_root_url`, the same address
 the GPU usage report links). A line or bookmark whose address the bot has not is left out.
 
+A channel may let only its managers change its tabs (the channel's details in Slack,
+Settings, "Choose who can add, remove, and reorder tabs"; everyone by default). A canvas is
+a tab, so Slack then refuses the bot a new one (`restricted_action`): the round keeps the
+channel's purpose, topic and bookmarks, says in its journal what a manager has to change, and
+counts as failed until the canvas is there. A canvas made before stays and is kept up to
+date; only a new title cannot reach its tab.
+
 ### How the bot acts on other hosts
 
-What the bot does on other hosts by itself is not the Socket Mode bot's
+What the bot does by itself, on other hosts and in the channels, is not the Socket Mode bot's
 (`cluster-bot.service`) but a round's, each a oneshot on a timer of its own
 (`cluster_bot.rounds`, as the bot's user, with its config and key):
 
@@ -330,6 +367,8 @@ What the bot does on other hosts by itself is not the Socket Mode bot's
 | `cluster-bot-bans` | 5 min | bans on every banning host what any of them bans (`cluster_bot_share_bans`), then keeps the ban list |
 | `cluster-bot-shared-data` | 10 min | tells whose download ended; the shared data's cleanup notices and removals |
 | `cluster-bot-disk-increases` | 5 min | tells who the temporary disk limits' rule started, told an end or ended; keeps their list in the status channel |
+| `cluster-bot-docs-notices` | 15 min | keeps the announcement channel like the docs site's `notices.json` |
+| `cluster-bot-channel-guides` | 15 min | keeps each channel's purpose, topic, canvas and bookmarks like its `channels.json` |
 
 A round acts whether or not Slack answers: a token Slack refuses, Slack unreachable or
 the Slack libraries missing stop the Socket Mode bot alone, and a round needs neither
@@ -337,17 +376,21 @@ Socket Mode nor the token checked first. Its notices (the requester's DM, the
 administrators' channel) are best effort: one not delivered is logged and counted
 (`slack_dm_messages_total{result="failed"}`), and what was due is done (a removal follows
 the notice tried). What a ban round passed to each host is recorded before its list is
-posted, so nothing the list does can lose it. A round's timer is on while a host offers
-the service it uses, with the bot's tokens or without.
+posted, so nothing the list does can lose it. A round that acts on hosts has its timer on
+while a host offers the service it uses, with the bot's tokens or without; one that keeps
+channels, while there is a bot token and a docs site (`cluster_info.docs_url`).
 
 Each round records its last success
 (`cluster_bot_round_last_success_timestamp_seconds{round}` in
 `node_exporter_unprivileged_dir`/`cluster-bot-rounds.prom`) only when it did all it had
 to: every host read, each ban passed on, each removal due done (a banning host that is off is
-said and fails nothing: `HostDown` tells of it). The Socket Mode bot's own
-rounds (reminders, the alert notices, the docs notices, the channel guides) record theirs
+said and fails nothing: `HostDown` tells of it). The two that read the docs site leave a
+failure to the age of that success, their unit never failed: the way to a site on the
+internet fails for a moment now and then. The Socket Mode bot's own
+rounds (reminders, account and project notices, the join form's teams) record theirs
 there after each that raised nothing. `ClusterBotRoundStale` fires when one has not
 succeeded for 3 hours; `journalctl -u cluster-bot-<round>` (or `-u cluster-bot`) says why.
+A deploy drops the figure of a round that runs there no more.
 
 A role that lets the bot do something on its hosts offers a service through
 `roles/cluster_bot_access`: a file `/etc/cluster-bot-access/<service>.json` naming the
@@ -451,21 +494,41 @@ on, since Slurm would send them as local mail instead.
 The cluster has ONE Slack app, whose bot token (`slack_bot_token`) the usage reports (with the disk,
 I/O and scratch cleanup notices), the job notices, Alertmanager (`alertmanager_slack_bot`) and
 this bot all use. Each deploy writes its manifest,
-`/etc/cluster-bot/slack-app-manifest.json`, from the subcommand table: the command, the
+`/etc/cluster-bot/slack-app-manifest.json`, by what the app is for
+(`cluster_bot.commands` `SHAPES`), each shape with the scopes of the ones before it:
+
+| Shape | The app of a cluster that | Scopes it adds |
+|---|---|---|
+| `posts` | runs no cluster bot: alerts and status reports | `chat:write` (post, edit, delete its own), `pins:write` (the open alerts, the day's reports), `channels:history`, `groups:history` (its own messages and threads again), `channels:read`, `groups:read` (a channel's ID by its name, its topic and canvas), `users:read` (`bots.info`: which messages are its own) |
+| `channels` | runs this bot and tells nobody (`cluster_bot_people` false, `cluster_notify_medium: none`) | `channels:write.topic`, `groups:write.topic` (purpose and topic), `canvases:write`, `bookmarks:read`, `bookmarks:write` |
+| `dms` | runs this bot and tells people by DM, without people's side | `im:write` (open a DM), `users:read.email` (a member by email) |
+| `people` | runs all of it | `commands`, `chat:write.public`, `usergroups:read`, and the command, the shortcut, the Home tab, events, interactivity and Socket Mode |
+
+The `groups:` scopes are the same for a private channel. The first three have nothing that
+listens: no command, event, form or Socket Mode, so no app-level token, and no Messages tab a
+person could write to unanswered. They have no `usergroups:read` either, so name the
+administrators' group by its ID (`slack_admin_group_id`): a mention needs no scope, only the
+lookup of an ID by the handle does. A manifest of `people` has the slash command, the
 app's and bot user's name (`cluster_bot_app_name`, `<cluster_info.name>-bot`; importing the manifest
 into an existing app renames it and keeps its tokens and webhook), interactivity, Socket Mode and every bot scope the cluster's Slack features
 need (`cluster_bot.commands.SCOPES`, each with why; a test fails when the code calls a
-Slack method whose scope is missing). The same file without a deploy:
-`cd roles/cluster_bot/files && python3 -m cluster_bot.commands manifest /<cluster> <cluster>-bot [EXTRA SCOPE ...]`
+Slack method whose scope is missing). The same file without a deploy, a shape's name in
+place of the command for the others:
+
+```bash
+cd roles/cluster_bot/files
+export PYTHONPATH=../../cluster_tools_lib/files
+python3 -m cluster_bot.commands manifest /<cluster> <cluster>-bot [EXTRA SCOPE ...]
+python3 -m cluster_bot.commands manifest channels <cluster>-bot
+```
+
 (`cluster_bot_extra_scopes`: scopes the app keeps for other tools, incoming-webhook when
-Alertmanager posts through the app's webhook). A cluster that only posts (alerts,
-reports) runs no bot and takes `manifest --posts-only` instead
-([slurm-monitor.md](slurm-monitor.md#alertmanager)).
+Alertmanager posts through the app's webhook).
 
 The manifest changes the app only when it is imported, so the bot checks what Slack
 granted: `cluster-bot-scopes.service` (`cluster_bot.scopes`, as root, daily, after each
 boot and at the end of every deploy of the bot) reads the token's scopes and compares
-them with `SCOPES`. Each one missing is a series (`cluster_bot_scope_missing{scope}`, the
+them with those its shape needs. Each one missing is a series (`cluster_bot_scope_missing{scope}`, the
 ClusterBotScopeMissing alert), and the administrators' channel is told once when the
 missing set changes, with what to import; ClusterBotScopesUnchecked fires when Slack has
 not answered for two days (the check failing or not running).
@@ -493,7 +556,8 @@ does not manage yet is connected to it first (`apps.connectManager`, once). It r
 one host (the cluster bot's: the first `slurm-master`, or the first `server-metric`)
 at each deploy of an app's role (`roles/slack_defaults/tasks/app_manifest.yml` declares
 the app there) and daily (`slack-apps.timer`), so an app edited by hand in Slack is
-back within a day. It covers the cluster bot's app (its ID from the bot token) and the
+back within a day. It covers the cluster bot's app, whatever its shape (its ID from the bot
+token), and the
 Grafana sign-in app (`grafana_slack_app_id`). New scopes still need the app reinstalled
 from its "OAuth & Permissions" page; the run says so. It is switched on with the token
 (`slurm_enable_slack_apps`, or `server_enable_slack_apps`, `true` beside
@@ -528,6 +592,8 @@ days. `sudo systemctl start slack-apps` runs it now; `sudo slack-apps
    servers) and deploy `playbooks/generic/slack-apps.yml`, then the bot's playbook and
    Grafana's. The first run connects each app and applies its manifest.
 
+A cluster that tells nobody needs steps 1, 5 and 6 alone, with the `channels` manifest.
+
 1. In the app's settings (api.slack.com/apps, the app, "App Manifest"), paste the
    manifest and save; reinstall the app to the workspace when Slack asks (new scopes).
    The first time, the bot is still off and no deploy has written the file: generate it
@@ -547,13 +613,14 @@ days. `sudo systemctl start slack-apps` runs it now; `sudo slack-apps
 5. Name the administrators' user group (roles/slack_defaults): `slack_admin_group`, the
    @handle people tag in the help channel. Each deploy then asks Slack for its ID
    (`usergroups.list`, the manifest's usergroups:read), uses it for the run and says it;
-   pin it as `slack_admin_group_id` to skip the lookup (a set ID always wins). Slack
+   pin it as `slack_admin_group_id` to skip the lookup (a set ID always wins), and give it
+   there wherever the bot serves nobody: its app has no scope to look one up. Slack
    notifies a group only by its ID; none found, the notices mention no one.
 6. Set `slurm_enable_cluster_bot: true` and run `playbooks/generic/cluster-bot.yml` (it
    also authorizes its key on every host that offers a service: fail2ban's bans, the shared
    space's shared-data, and ends by proving each as the bot; a host deployed before the
    bot fails it with the playbook to run there). A deploy that still
-   lacks a setting says which, by name; without both tokens the bot is installed but
+   lacks a setting says which, by name; without both tokens people's side is installed but
    stopped. Invite the app to every channel `slack_channels` names: it posts and pins in them and keeps their guides.
 
 A config the bot cannot use or a token Slack refuses exits at once with status 78 and
@@ -572,13 +639,13 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 
 | Path | What |
 |---|---|
-| `/usr/local/sbin/cluster-bot` | The administrators' command (`sudo cluster-bot notices [--dry-run]`): the bot's code as its user, with its unit's interpreter, path and config |
+| `/usr/local/sbin/cluster-bot` | The administrators' command (`sudo cluster-bot notices [--dry-run]`, `unban <address>`): the bot's code as its user, with its unit's interpreter, path and config |
 | `/etc/cluster-bot/config.json` | Channels, members, admins, feature settings (0640, the bot's group) |
 | `/etc/cluster-bot/bot.token`, `app.token` | The tokens, read by the bot alone; never on a command line |
 | `/etc/cluster-bot/github-app.pem` | The GitHub App's private key, read by the bot alone |
 | `/etc/cluster-bot/known_hosts` | The host keys of the hosts it reaches, read from each host |
 | `/var/lib/cluster-bot/` | Its SSH key, and its state where its host holds no database server: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
 | Database `cluster_bot` | Its state where its host holds the cluster's database server (`is_db_host`): the same documents, a row each in `documents`, reached as the bot's account (unix_socket); the files there are moved in once. With the database on every failover host (`roles/galera`), the host that takes the bot over takes its state too |
-| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*`, `cluster-bot-disk-increases.*` | The rounds that act on other hosts, each a oneshot and its timer (`cluster_bot.rounds`) |
+| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*`, `cluster-bot-disk-increases.*`, `cluster-bot-docs-notices.*`, `cluster-bot-channel-guides.*` | The rounds that act on other hosts and those that keep the channels, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |
 | `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only, and each other client's (`cluster_bot_access_clients`) for its services alone |

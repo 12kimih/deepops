@@ -4,26 +4,36 @@
 //! `{"ok": value}`, or `{"no": why}` where the function refuses. `rust/judge/probe.py` has the
 //! same names for the Python's functions, and the values both are asked with.
 
-use std::io::stdin;
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, stdin};
+use std::os::fd::AsFd as _;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::Value;
 use ct_cli::plain::{Arg, Ended, Parser};
 use ct_prom::textfile;
 use ct_site::config::{Keys, Kind as ConfigKind, require};
 use ct_site::facts::{Place, place};
+use ct_site::people::People;
 use ct_site::{Site, enforcement};
 use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
-    Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus,
+    Defaults, Judged, Select, array_has, array_task_ids, array_tasks, expected_cpus, job_ends,
+    label, node_cpus, off_default, partition_defaults,
 };
 use ct_slurm::order::{gpu_place, qos_place, qos_tier};
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
 use ct_slurm::{Kind, Reply, cgroup, gres, gres_conf, sizes};
+use ct_state::{OnFailure, Store};
 use ct_sys::digest::{self, Algorithm};
-use ct_sys::{output, time};
+use ct_sys::exits::Failure;
+use ct_sys::files::{self, At, Entry, Hold, Identity};
+use ct_sys::proc::{Failed, How, Raw};
+use ct_sys::{blockdev, output, time};
 use ct_term::measure::{self, Clock};
 use ct_term::palette::Role;
 use ct_term::theme::{Depth, Style as Look, Theme};
@@ -33,6 +43,117 @@ use ct_text::text::{self, Part};
 use ct_text::{Json, number};
 
 type Answer = Result<Json, String>;
+
+/// The files of a directory with what each holds.
+fn listing(directory: &Path) -> io::Result<Json> {
+    let mut found = BTreeMap::new();
+    for entry in directory.read_dir()? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        found.insert(name, Json::from(fs::read_to_string(entry.path())?));
+    }
+    Ok(Json::Map(found.into_iter().collect()))
+}
+
+/// The directory of a call, beside the one the Python has.
+fn own(call: &Call<'_>) -> PathBuf {
+    PathBuf::from(format!("{}.rust", call.text(0)))
+}
+
+fn hold(call: &Call<'_>) -> Result<Json, Failure> {
+    let path = own(call).join("a/state.json");
+    let mut said = Vec::new();
+    let ask = |who, said: &mut Vec<Json>| {
+        files::hold(&path, who, Some(Duration::ZERO)).map(|held| match held {
+            Hold::Ours(held) => {
+                said.push("".into());
+                Some(held)
+            }
+            Hold::Theirs(holder) => {
+                said.push(holder.into());
+                None
+            }
+        })
+    };
+    if *call.at(2) != Json::Null {
+        let holder = files::hold(&path, call.text(2), None)?;
+        ask(call.text(1), &mut said)?;
+        drop(holder);
+    }
+    let _held = ask(call.text(1), &mut said)?;
+    let left = listing(&own(call).join("a")).map_err(|error| Failure::file(&path, error))?;
+    Ok(Json::List(vec![Json::List(said), left]))
+}
+
+fn state(call: &Call<'_>) -> Result<Json, ct_state::Error> {
+    let directory = own(call).join("a");
+    let path = directory.join("doc.json");
+    let failed = |error| Failure::file(&path, error);
+    if *call.at(1) != Json::Null {
+        fs::create_dir_all(&directory).map_err(failed)?;
+        files::write_atomic(&path, call.text(1), 0o600)?;
+    }
+    let store = Store::in_files();
+    let mut said = vec![store.read(&path)?.unwrap_or(Json::Null)];
+    for step in call.at(2).items() {
+        let [key, value, fails, partial] =
+            [0, 1, 2, 3].map(|i| step.items().get(i).unwrap_or(&Json::Null));
+        let on_failure = if partial.truthy() {
+            OnFailure::Keep
+        } else {
+            OnFailure::Forget
+        };
+        let changed = store.change(&path, 0o600, on_failure, |document| {
+            document.insert(key.text(), value.clone());
+            if fails.truthy() {
+                return Err(ct_state::Error::Config("stopped".to_owned()));
+            }
+            Ok(())
+        });
+        said.push(match changed {
+            Ok(()) => "changed".into(),
+            Err(error) => error.to_string().into(),
+        });
+    }
+    let left = if directory.exists() {
+        listing(&directory).map_err(failed)?
+    } else {
+        Json::Map(Map::new())
+    };
+    Ok(Json::List(vec![Json::List(said), left]))
+}
+
+fn rename_seen(call: &Call<'_>) -> io::Result<Json> {
+    let base = own(call);
+    let (from, to) = (base.join("from"), base.join("to"));
+    fs::create_dir_all(&from)?;
+    fs::create_dir(&to)?;
+    let entry = from.join("x");
+    let write = |text| files::write_atomic(&entry, text, 0o600).map_err(io::Error::other);
+    write("seen")?;
+    let (source, target) = (File::open(&from)?, File::open(&to)?);
+    let source_entry = At {
+        directory: source.as_fd(),
+        name: Path::new("x"),
+    };
+    let target_entry = At {
+        directory: target.as_fd(),
+        name: Path::new("y"),
+    };
+    let seen = Entry::hold(source_entry)?;
+    let identity = Identity::from(&seen.metadata()?);
+    if call.on(1) || call.on(2) {
+        fs::remove_file(&entry)?;
+    }
+    if call.on(1) {
+        write("another")?;
+    }
+    let moved = match files::rename_seen(source_entry, target_entry, identity) {
+        Ok(moved) => moved.into(),
+        Err(error) => ct_sys::exits::reason(&error).into(),
+    };
+    Ok(Json::List(vec![moved, listing(&from)?, listing(&to)?]))
+}
 
 /// The arguments of a call, each read as its function needs it.
 struct Call<'a>(&'a [Json]);
@@ -162,6 +283,22 @@ fn text_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             );
         }
         "natural" => in_order(call.texts(0), |name| natural(name)),
+        "failed" => {
+            let number = call.int(2);
+            let how = match call.text(1) {
+                "ended" => How::Ended(Raw {
+                    status: i32::try_from(number).unwrap_or_default(),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                }),
+                "timeout" => How::Timeout(Duration::from_secs(number.unsigned_abs())),
+                _ => How::NotStarted(std::io::Error::from_raw_os_error(
+                    i32::try_from(number).unwrap_or_default(),
+                )),
+            };
+            let argv = call.texts(0);
+            Failed { argv, how }.to_string().into()
+        }
         _ => return None,
     }))
 }
@@ -389,6 +526,103 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                     })
                     .collect(),
             )
+        }
+        "people" => {
+            let site = Site::new(object([("service_uids", call.at(1).clone())]));
+            let people = People::new(call.text(0), &site);
+            let told = |uid: &Json| {
+                let uid = uid.as_int().unwrap_or_default();
+                Json::List(vec![
+                    people.is_service(uid).into(),
+                    people.is_person(uid).into(),
+                ])
+            };
+            Json::List(call.at(2).items().iter().map(told).collect())
+        }
+        "disk" => {
+            let (mount, sys) = (Path::new(call.text(0)), Path::new(call.text(1)));
+            let disk = blockdev::disk_of(mount, sys).unwrap_or_else(|why| why.to_string());
+            Json::List(vec![
+                disk.into(),
+                blockdev::whole_disk_of(mount, sys).into(),
+            ])
+        }
+        "device_name" => blockdev::device_name(Path::new(call.text(0)), call.text(1)).into(),
+        "partition_defaults" => {
+            let told = |(name, of): (String, Defaults)| {
+                let said = [
+                    ("DefCpuPerGPU", of.cpu_per_gpu),
+                    ("DefMemPerCPU", of.mem_per_cpu),
+                    ("DefMemPerGPU", of.mem_per_gpu),
+                ];
+                let said = said.into_iter().filter(|&(_, n)| n != 0);
+                (
+                    name,
+                    Json::Map(said.map(|(key, n)| (key, n.into())).collect()),
+                )
+            };
+            Json::Map(
+                partition_defaults(call.text(0))
+                    .into_iter()
+                    .map(told)
+                    .collect(),
+            )
+        }
+        "off_default" => {
+            let nodes = Reply::of(Kind::Nodes, call.at(2).items().to_vec());
+            let mut config = Reply::of(Kind::Config, Vec::new());
+            config.data = call.at(3).clone();
+            let off = off_default(
+                call.at(0),
+                &partition_defaults(call.text(1)),
+                &nodes,
+                Select::of(Some(&config)),
+                Judged {
+                    gpu_jobs: call.on(4),
+                    cpu_jobs: call.on(5),
+                },
+            );
+            let shares = [("cpu", off.cpu), ("memory", off.memory)].into_iter();
+            Json::Map(
+                shares
+                    .filter_map(|(what, share)| Some((what, share?.into())))
+                    .collect(),
+            )
+        }
+        "job_ends" => {
+            let ends = job_ends(call.at(0).items()).into_iter();
+            Json::Map(ends.map(|(node, end)| (node, end.into())).collect())
+        }
+        "hold" => return Some(hold(call).map_err(|error| error.to_string())),
+        "state" => return Some(state(call).map_err(|error| error.to_string())),
+        "rename_seen" => return Some(rename_seen(call).map_err(|error| error.to_string())),
+        "count_series" => {
+            // A file of its own, beside the one the Python wrote.
+            let path = PathBuf::from(format!("{}.rust", call.text(0)));
+            let read = |i| textfile::parse(call.text(i));
+            if let Err(error) = files::write_atomic(&path, call.text(1), 0o600) {
+                return Some(Err(error.to_string()));
+            }
+            let change = textfile::Change {
+                add: read(2)
+                    .into_keys()
+                    .map(|series| (series, call.int(3)))
+                    .collect(),
+                put: read(4),
+                first: read(5),
+                drop: read(6).into_keys().collect(),
+            };
+            let dropped = match textfile::count(&path, change) {
+                Ok(dropped) => dropped,
+                Err(error) => return Some(Err(error.to_string())),
+            };
+            let line = |series: textfile::Series| {
+                Json::from(textfile::line(&series.name, &series.labels, ""))
+            };
+            Json::List(vec![
+                std::fs::read_to_string(&path).unwrap_or_default().into(),
+                Json::List(dropped.into_iter().map(line).collect()),
+            ])
         }
         "prom_render" => textfile::render(&textfile::parse(call.text(0))).into(),
         "label_value" => textfile::label_value(call.text(0)).into(),

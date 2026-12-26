@@ -2,6 +2,25 @@
 - name: Read which MariaDB the host has
   ansible.builtin.include_tasks: version.yml
 
+# Before the repository is there, as a maintenance upgrade would take the server over from
+# it too. Ubuntu 26.04's MariaDB (11.8) keeps its data in /var/lib/mariadb, MariaDB's own in
+# /var/lib/mysql, where it started an empty server beside the data (measured, 2026-12-26);
+# and Ubuntu's leaves no debian-<series>.flag in a data directory of the old name, without
+# which MariaDB's preinst takes undo files for MySQL 8.0's and moves the directory aside.
+- name: Refuse to take over a server whose data MariaDB's packages would not read (Debian)
+  ansible.builtin.assert:
+    that: "'maria' in mariadb_version.stdout or mariadb_installed_branch is version('11.0', '<')"
+    fail_msg: >-
+      {{ inventory_hostname }} runs its distribution's MariaDB {{ mariadb_installed_branch }}, whose
+      data MariaDB's own packages do not take over: they would start an empty server. Dump
+      its databases (mariadb-dump --all-databases), remove the package and its data, run again
+      and load the dump; or keep the distribution's server with mariadb_branch "".
+    quiet: true
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - mariadb_from_vendor | bool
+    - mariadb_installed_branch | length > 0
+
 - name: Set MariaDB's repository
   ansible.builtin.include_role:
     name: package_repos

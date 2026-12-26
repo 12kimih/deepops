@@ -68,6 +68,14 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
 fi
 python=python3
 
+# The site config the checks read is named the same way however this was started: a commit
+# hook's tree has it as config/, scripts/push.sh names one, and a step's command and
+# environment are what its kept pass is found by (scripts/deepops/check_cache.py).
+if [ -z "${DEEPOPS_CONFIG_DIR:-}" ] && [ -d config ]; then
+    DEEPOPS_CONFIG_DIR="$(readlink -f config)"
+    export DEEPOPS_CONFIG_DIR
+fi
+
 names=()
 commands=()
 # step NAME COMMAND...: one check; it runs later, with the others.
@@ -165,14 +173,15 @@ done < <(if [ "${#test_files[@]}" -gt 0 ]; then printf '%s\n' "${test_files[@]}"
 # ansible-lint in parts, side by side on a CPU each: a step for every role, every playbook
 # and every other top directory (scripts/deepops/lint_paths.py), which together lint what
 # one run over the tree lints and syntax-check every role and playbook (the whole deploys,
-# scripts/deepops/repo_files.py DEPLOYS, with all they import, Kubespray's too). The step
+# scripts/deepops/repo_files.py DEPLOYS, with all they import, Kubespray's too).
+# scripts/deepops/ansible_lint.py is ansible-lint, asking once for each playbook. The step
 # cache keeps each by what it read, so a run lints again only what changed, and a push
 # not what its commits' hooks passed. ansible-lint renders every template, which nothing
 # else in --fast does: it lints the parts this branch changes (against main, and what is
 # staged), the full check every part.
 if ! "${config_only}"; then
     while IFS=$'\t' read -r -a lint_part; do
-        step "ansible-lint (${lint_part[0]})" ansible-lint -q "${lint_part[@]:1}"
+        step "ansible-lint (${lint_part[0]})" "${python}" scripts/deepops/ansible_lint.py "${lint_part[@]:1}"
     done < <(
         if "${fast}"; then
             base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"

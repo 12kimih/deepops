@@ -11,3 +11,6 @@ maintenance_node_jobs_argv:
   - "{{ inventory_hostname }}"
   - -o
   - "%i"
+# What apt-get does for the upgrade, simulated, downloaded (stateful_before.yml) and done
+# alike: the packages the caller names, or all of them as deepops-upgrade does.
+_maintenance_apt_upgrade: "{{ ['install'] + maintenance_upgrade_packages if maintenance_upgrade_packages | length > 0 else ['dist-upgrade'] }}"

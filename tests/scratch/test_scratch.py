@@ -5,6 +5,7 @@ directories and worktree copies of killed runs had stayed in /tmp)."""
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -47,6 +48,42 @@ class Scratch(unittest.TestCase):
 
     def entries(self):
         return sorted(p.name for p in self.root.iterdir())
+
+    def test_only_the_worktrees_of_runs_that_ended_are_removed(self):
+        """Two Slurm jobs on one host may have a /tmp each: one job's check removed the
+        entry of the other's tree, which it could not see (2026-12-26). A job killed
+        outright still leaves its entry to the next run."""
+        base = self.root.parent
+        repo = base / "repo"
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "c"], check=True)
+        lib = f'set -euo pipefail; . "{LIB}"; repo="{repo}"; '
+        add = 'git -C "$repo" worktree add -q --detach --lock --reason "$(scratch_worktree_reason)" '
+
+        def left():
+            subprocess.run(["bash", "-c", lib + 'scratch_prune_worktrees "$repo"'], check=True, env=self.env)
+            listed = subprocess.run(
+                [*git, "worktree", "list"], check=True, capture_output=True, text=True
+            ).stdout
+            return {name for name in ("running", "here", "elsewhere") if f"/{name} " in listed}
+
+        run, _ = self.start(lib + add + f'"{base}/running"; echo made; read -r _')
+        shutil.rmtree(base / "running")  # not to be seen from here, as in another job's /tmp
+        self.assertEqual(left(), {"running"})
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", "--lock", "--reason",
+                        "scratch run on another-host by 1-1", str(base / "elsewhere")], check=True)  # fmt: skip
+        shutil.rmtree(base / "elsewhere")
+        subprocess.run(["bash", "-c", lib + add + f'"{base}/here"'], check=True, env=self.env)
+        self.assertEqual(left(), {"running", "here", "elsewhere"}, "a directory that is there is swept first")
+        shutil.rmtree(base / "here")
+        self.assertEqual(left(), {"running", "elsewhere"})
+        run.kill()  # as with its job
+        run.wait(timeout=bounds.CHILD)
+        self.assertEqual(left(), {"elsewhere"})
+        old = time.time() - 4 * 86400
+        os.utime(repo / ".git/worktrees/elsewhere/locked", (old, old))
+        self.assertEqual(left(), set())
 
     def test_a_run_has_its_directory_under_the_one_root_and_takes_it_along(self):
         proc, path = self.start()
