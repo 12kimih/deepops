@@ -27,7 +27,8 @@ the writer, at a low CPU priority, so a long download outlives the
 bot's request and never runs as root.
 
 Public sources only: an https URL whose host resolves to global addresses alone (no
-private, loopback or link-local network, and every redirect is checked the same way),
+private, loopback or link-local network, no multicast group, and of an IPv6 address that
+stands for an IPv4 one that one; every redirect is checked the same way),
 and, when the site names hosts, one of them or below it. The connection goes to the
 address that was checked (TLS still verifies the name), never to a second lookup that
 could answer otherwise, and no proxy from the environment is used. The file is kept as it is
@@ -107,7 +108,6 @@ import http.client
 import ipaddress
 import json
 import os
-import pwd
 import re
 import shutil
 import signal
@@ -222,6 +222,23 @@ def load_config(path):
     return cfg
 
 
+# The IPv6 addresses a NAT64 gateway makes of IPv4 ones (RFC 6052 2.1).
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def public_address(address):
+    """Whether ADDRESS is one host's on the public internet. An IPv6 address that stands for
+    an IPv4 one (mapped, 6to4, behind a NAT64 gateway) leads there, so that one is judged."""
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if ip.version == 6:
+        inside = ip.ipv4_mapped or ip.sixtofour
+        if ip in NAT64:
+            inside = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if inside is not None:
+            return public_address(str(inside))
+    return ip.is_global and not ip.is_multicast
+
+
 def public_url(url, hosts=(), resolve=socket.getaddrinfo):
     """URL when it is a public source, else an Error (checked())."""
     checked(url, hosts, resolve)
@@ -234,20 +251,20 @@ def checked(url, hosts=(), resolve=socket.getaddrinfo):
     global addresses only."""
     try:
         parts = urllib.parse.urlsplit(url)
-        host = (parts.hostname or "").lower()
-    except ValueError:
+        host, port = (parts.hostname or "").lower(), parts.port or 443
+    except ValueError:  # no address in its brackets, no number for a port
         raise Error(f"not a URL: {url!r}") from None
     if parts.scheme != "https" or not host or parts.username or parts.password:
         raise Error(f"only an https URL without credentials: {url!r}")
     if hosts and not any(host == h or host.endswith("." + h) for h in hosts):
         raise Error(f"{host} is not one of the sources this cluster takes ({', '.join(hosts)})")
     try:
-        found = {ai[4][0] for ai in resolve(host, parts.port or 443, proto=socket.IPPROTO_TCP)}
+        found = {ai[4][0] for ai in resolve(host, port, proto=socket.IPPROTO_TCP)}
     except OSError as e:
         raise Unanswered(f"{host} does not resolve: {e}") from None
-    if not found or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
+    if not found or not all(map(public_address, found)):
         raise Error(f"{host} is not a public host ({', '.join(sorted(found))})")
-    return host, parts.port or 443, sorted(found)
+    return host, port, sorted(found)
 
 
 def path_of(cfg, kind, name):
@@ -555,7 +572,7 @@ def adopt(cfg, kind, name, source, manifest, requester, now, part=False, start=N
     if not logins.valid(requester):
         raise Error(f"not a login: {requester!r}")
     if writer is None:
-        account = pwd.getpwnam(cfg["writer"])
+        account = shared_data_adopt.account_of(cfg["writer"])
         writer = (account.pw_uid, account.pw_gid)
     published = shared_data_adopt.load_manifest(manifest)
     settle(cfg, now)
@@ -766,6 +783,8 @@ def unused(cfg, entries):
         with open(used_file(cfg)) as f:
             used = json.load(f)["used"]
     except (OSError, ValueError, KeyError, TypeError):
+        return out
+    if not isinstance(used, dict):
         return out
     for part, e in sorted(entries.items()):
         if e.get("state") == "done" and isinstance(used.get(part), (int, float)):

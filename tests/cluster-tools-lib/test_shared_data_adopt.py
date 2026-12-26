@@ -220,6 +220,18 @@ class Adopt(unittest.TestCase):
             "not a whole zip archive", shared_data_adopt.zip_fault(str(self.home / "cut.zip"), lambda n: None)
         )
 
+    def test_a_member_whose_name_is_no_text_is_a_fault_not_the_end(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("\u00e9.obj", b"v 0 0 0\n")
+            z.writestr("b.obj", b"v 1 1 1\n")
+        name, broken = "\u00e9".encode(), b"\xff\xfe"
+        path = self.home / "set.zip"
+        path.write_bytes(buf.getvalue().replace(name, broken))  # in both places it is written
+        self.assertIn("not a whole zip archive", shared_data_adopt.zip_fault(str(path), lambda n: None))
+        path.write_bytes(buf.getvalue().replace(name, broken, 1))  # in the member's own header
+        self.assertIn("1 of its 2 members damaged", shared_data_adopt.zip_fault(str(path), lambda n: None))
+
     def test_a_file_of_the_right_size_and_another_content_is_found(self):
         (self.home / "B/EN/0.tar").write_bytes(b"c" * 9000)
         self.adopt()
@@ -283,6 +295,42 @@ class Adopt(unittest.TestCase):
             )
         self.adopt()
         self.verify()
+
+    def test_a_file_cut_short_between_its_steps_is_finished_too(self):
+        """Stopped right after the rename, the file is the requester's still and has no link:
+        the next run found it nowhere, or left no link where its owner's programs look."""
+        for step in ("fchown", "symlink", "chown"):
+            with self.subTest(step):
+                self.setUp()
+                with (
+                    mock.patch.object(shared_data_adopt.os, step, side_effect=OSError(28, "No space left")),
+                    self.assertRaises(OSError),
+                ):
+                    self.adopt()
+                self.adopt()
+                self.verify()
+                for path, (content, _) in FILES.items():
+                    self.assertEqual((self.place / path).read_bytes(), content)
+                    self.assertEqual(os.readlink(self.home / path), str(self.place / path))
+
+    def test_what_its_owner_put_there_since_stays(self):
+        first = sorted(FILES)[0]
+        with (
+            mock.patch.object(shared_data_adopt.os, "symlink", side_effect=OSError(28, "No space left")),
+            self.assertRaises(OSError),
+        ):
+            self.adopt()
+        (self.home / first).write_text("a new one")
+        self.adopt()
+        self.assertEqual((self.home / first).read_text(), "a new one")
+
+    def test_an_account_that_is_not_there_is_a_refusal(self):
+        with self.assertRaisesRegex(shared_data_adopt.Error, "no account 'nobody-by-this-name'"):
+            shared_data.adopt({**self.cfg, "writer": "nobody-by-this-name"}, "datasets", "set", str(self.home),
+                              str(self.manifest), ME, 1000)  # fmt: skip
+        with self.assertRaisesRegex(shared_data_adopt.Error, "no account 'nobody-by-this-name'"):
+            shared_data.adopt(self.cfg, "datasets", "set", str(self.home), str(self.manifest), "nobody-by-this-name",
+                              1000, start=self.started.append, writer=(os.getuid(), os.getgid()))  # fmt: skip
 
     def test_an_entry_there_or_past_the_budget_is_refused(self):
         with self.assertRaisesRegex(shared_data.Error, "budget"):

@@ -71,6 +71,27 @@ class SharedData(unittest.TestCase):
         with self.assertRaises(shared_data.Error):
             shared_data.public_url("https://huggingface.co.evil.example/x", hosts, self.resolve)
 
+    def test_an_address_that_stands_for_another_is_judged_as_that_one(self):
+        """A NAT64 gateway, a mapped and a 6to4 address lead to the IPv4 address inside: a
+        private host behind one was taken for a public one."""
+        for address, public in (
+            ("93.184.215.14", True), ("10.1.2.3", False), ("192.0.0.9", True), ("100.64.0.1", False),
+            ("224.0.0.251", False), ("ff0e::1", False), ("2606:4700::1111", True), ("fe80::1%eth0", False),
+            ("64:ff9b::5db8:d70e", True), ("64:ff9b::a01:203", False), ("64:ff9b::7f00:1", False),
+            ("::ffff:93.184.215.14", True), ("::ffff:10.1.2.3", False),
+            ("2002:5db8:d70e::1", True), ("2002:a01:203::1", False), ("64:ff9b:1::a01:203", False),
+        ):  # fmt: skip
+            with self.subTest(address):
+                self.assertEqual(shared_data.public_address(address), public)
+        behind = resolver({"nat.example": ["64:ff9b::a01:203"]})
+        with self.assertRaisesRegex(shared_data.Error, "not a public host"):
+            shared_data.public_url("https://nat.example/a", (), behind)
+
+    def test_a_port_that_is_no_number_is_a_refusal(self):
+        for url in ("https://data.example:x/a", "https://data.example:99999/a"):
+            with self.subTest(url), self.assertRaisesRegex(shared_data.Error, "not a URL"):
+                shared_data.public_url(url, (), self.resolve)
+
     def test_a_refused_url_could_not_run_and_a_silent_resolver_is_retry_later(self):
         with self.assertRaises(shared_data.Error) as refused:
             shared_data.public_url("http://data.example/a.tar", (), self.resolve)
@@ -421,6 +442,13 @@ class Cleanup(SharedData):
         shared_data.listing(self.cfg, clock_known=lambda root, clock: (False, "noatime"))
         shared_data.metrics(self.cfg, 5000, clock_known=known)
         self.assertEqual(exported(), [f"shared_data_stale_seconds{{}} {60 * 86400}"], "an unknown clock")
+
+    def test_last_uses_that_are_no_record_export_none(self):
+        for text in ('{"used": [1]}', '{"used": 5}', "[]", "{", '{"at": 5}'):
+            with self.subTest(text):
+                Path(shared_data.used_file(self.cfg)).write_text(text)
+                done = {"datasets/a": {"state": "done"}}
+                self.assertEqual(shared_data.unused({**self.cfg, "stale_days": None}, done), {})
 
     def test_a_noatime_filesystem_is_said_unknown(self):
         seen = shared_data.listing(self.cfg, clock_known=lambda root, clock: (False, "noatime"))
