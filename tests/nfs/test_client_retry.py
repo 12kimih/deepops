@@ -11,6 +11,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,7 +76,7 @@ class MountMissing(unittest.TestCase):
         host = Host(mounted={"/home"}, serving={"master"})
         status, lines = host.main()
         self.assertEqual(host.started, ["/sw"])
-        self.assertEqual(status, 1)  # /scratch is still missing
+        self.assertEqual(status, nmm.MISSING)  # /scratch is still missing
         self.assertIn("/scratch: gpu8 does not serve NFS (port 2049); not mounted", lines)
         self.assertIn("/sw: mounted", lines)
 
@@ -98,7 +100,7 @@ class MountMissing(unittest.TestCase):
     def test_a_failed_start_is_reported_not_raised(self):
         host = Host(mounted=set(), serving={"master", "gpu8"}, start_status=124)
         status, lines = host.main()
-        self.assertEqual(status, 1)
+        self.assertEqual(status, nmm.MISSING)
         self.assertIn("/home: mount failed (home.mount: systemctl status 124)", lines)
 
     def test_wait_polls_a_server_until_it_serves(self):
@@ -131,6 +133,17 @@ class MountMissing(unittest.TestCase):
         host = Host(mounted={"/home", "/sw", "/scratch"}, serving=set())
         self.assertEqual(host.main("--textfile", "/nonexistent/nfs-client.prom"), (0, []))
 
+    def test_a_program_that_breaks_is_no_share_still_missing(self):
+        """Python ends an error nobody caught with 1, once the unit's success too: the last
+        metrics, every share mounted, then stood for good with nothing failed."""
+        broken = subprocess.run([sys.executable, "-c", "raise ValueError"], capture_output=True, check=False)
+        self.assertNotEqual(broken.returncode, nmm.MISSING)
+        for status in (124, 127):
+            with self.subTest(findmnt=status), mock.patch.object(nmm, "run", return_value=(status, "")):
+                with self.assertRaises(SystemExit) as ended:
+                    nmm.fstab_entries()
+                self.assertIsInstance(ended.exception.code, str, "said, and exit status 1")
+
     def test_server_names(self):
         self.assertEqual(nmm.server("master:/home"), "master")
         self.assertEqual(nmm.server("[fd00::1]:/data"), "fd00::1")
@@ -151,7 +164,7 @@ class Units(unittest.TestCase):
     def test_the_timer_runs_it_and_still_missing_is_no_unit_failure(self):
         service = (ROOT / "roles/nfs_client/templates/nfs-client-retry.service.j2").read_text()
         timer = (ROOT / "roles/nfs_client/templates/nfs-client-retry.timer.j2").read_text()
-        self.assertIn("SuccessExitStatus=1", service)
+        self.assertIn(f"SuccessExitStatus={nmm.MISSING}\n", service)
         self.assertIn("TimeoutStartSec=", service)
         self.assertIn("LogLevelMax=notice", service)
         self.assertIn("OnUnitInactiveSec=1min", timer)
