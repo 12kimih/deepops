@@ -21,6 +21,7 @@ use jiff::Span;
 use jiff::civil::Date;
 
 use crate::alertmanager::{Alertmanager, Place, rfc3339, unix};
+use crate::slack::as_said;
 
 const USAGE: &str = "usage: alert-acknowledged CONFIG.json apply [--check] | CONFIG.json metrics";
 /// Who made a silence that is ours to end.
@@ -273,20 +274,13 @@ fn is_ours(silence: &Json) -> bool {
 
 /// `str` of a value of Alertmanager's, "" for one that is absent.
 fn said(silence: &Json, key: &str) -> String {
-    match silence.find(key) {
-        Some(Json::Str(text)) => text.clone(),
-        Some(other) => other.repr(),
-        None => String::new(),
-    }
+    silence.find(key).map(as_said).unwrap_or_default()
 }
 
 /// A silence's matchers as `name=value` each.
 fn matchers(silence: &Json) -> Vec<String> {
     let one = |matcher: &Json| {
-        let part = |key: &str| match matcher.get(key) {
-            Json::Str(text) => text.clone(),
-            other => other.repr(),
-        };
+        let part = |key: &str| as_said(matcher.get(key));
         format!("{}={}", part("name"), part("value"))
     };
     silence.get("matchers").items().iter().map(one).collect()

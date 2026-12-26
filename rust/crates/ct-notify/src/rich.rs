@@ -25,7 +25,7 @@ mod quiet;
 mod shown;
 
 use ct_text::Json;
-use ct_text::json::object;
+use ct_text::json::{Map, object};
 
 pub use layout::{RichText, blocks};
 pub use problems::{of_blocks as problems, of_message as message_problems};
@@ -67,6 +67,13 @@ impl Content {
 /// The type a block or an element says it is.
 pub(crate) fn kind(node: &Json) -> &str {
     node.get("type").text()
+}
+
+/// An object of Slack's with one value put in, its other fields as they were.
+pub(crate) fn with(own: &Json, key: &str, value: Json) -> Json {
+    let mut map = own.as_map().cloned().unwrap_or_else(Map::new);
+    map.insert(key, value);
+    Json::Map(map)
 }
 
 /// The blocks with each divider kept only where it parts two parts: none first, last, under a
