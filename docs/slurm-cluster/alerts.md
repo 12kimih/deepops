@@ -1158,6 +1158,40 @@ Whether the directory on {host} follows the others is not checked (severity `war
 
 Evidence: Checked, Units, Host up for.
 
+### LdapBackupFailed
+
+The last backup of the directory to {destination} failed (severity `critical`)
+
+`journalctl -u ldap-backup@backup` on {host} says why; the accounts and their passwords have no fresh copy there.
+
+Evidence: Last run, Last success, Last size, Units.
+
+### LdapBackupStale
+
+No backup of the directory to {destination} has succeeded for 36 hours (severity `critical`)
+
+The daily backup did not run or stopped before writing its result: `systemctl list-timers 'ldap-backup*'` and `journalctl -u ldap-backup@backup` on {host}.
+
+Evidence: Last run, Last success, Units, Host up for.
+
+Why: Counted from the last success or, while there is none, from when the destination was configured, as SlurmBackupStale.
+
+### LdapBackupRestoreTestFailed
+
+The monthly restore test of the directory's backup failed on {host} (severity `warning`)
+
+A backup that does not restore is no backup: `journalctl -u ldap-backup@restore-test`.
+
+Evidence: Last run, Last success, Units.
+
+### LdapBackupRestoreTestStale
+
+No restore test of the directory's backup has passed on {host} for 40 days (severity `warning`)
+
+The monthly restore test did not run, or never has: `systemctl list-timers 'ldap-backup*'`.
+
+Evidence: Last run, Last success, Units, Host up for.
+
 ## log-search.yml
 
 ### LogSearchNotIngesting

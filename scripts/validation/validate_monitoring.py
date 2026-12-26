@@ -122,6 +122,7 @@ SLURM_METRICS = set(re.findall(r"^# TYPE (\S+) ", slurm_metrics.textfile({"jobs"
 SOURCES = {
     "slurm_metrics": "|".join(map(re.escape, sorted(SLURM_METRICS))),
     "slurm_backup": r"slurm_backup_\w+",
+    "ldap_backup": r"ldap_backup_\w+",  # the directory's dumps off its host (roles/ldap_server)
     # Whether the directory servers hold the same, with more than one (roles/ldap_server).
     "ldap_replication": r"ldap_replication_\w+",
     "slurmctld": r"slurm_\w+",

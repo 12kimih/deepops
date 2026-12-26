@@ -234,6 +234,77 @@ tests:
               summary: "No Slurm backup to /b has succeeded for 36 hours"
               description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on m."
 
+  # The directory's dumps off the host keep the same series under ldap_backup_
+  # (cluster_tools.ldap_backup), which no rule read: a destination that took nothing any
+  # more was told to nobody (2026-12-26).
+  - name: the directory's backup pages as the Slurm controller's does, failed or stopped
+    interval: 1h
+    input_series:
+      - series: 'ldap_backup_last_run_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0+3600x48'
+      - series: 'ldap_backup_last_status{host="m", instance="m:9100", destination="/failed"}'
+        values: '0x1100'
+      - series: 'ldap_backup_destination_configured_timestamp_seconds{host="m", instance="m:9100", destination="/failed"}'
+        values: '0x1100'
+      - series: 'ldap_backup_last_status{host="m", instance="m:9100", destination="/stopped"}'
+        values: '1x1100'
+      - series: 'ldap_backup_last_success_timestamp_seconds{host="m", instance="m:9100", destination="/stopped"}'
+        values: '0x1100'
+      - series: 'ldap_backup_last_size_bytes{host="m", instance="m:9100", destination="/stopped"}'
+        values: '1024x1100'
+      - series: 'ldap_backup_destination_configured_timestamp_seconds{host="m", instance="m:9100", destination="/never"}'
+        values: '0x1100'
+      - series: 'ldap_backup_restore_test_status{host="m", instance="m:9100"}'
+        values: '0x1100'
+      - series: 'ldap_backup_restore_test_configured_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x1100'
+      - series: 'ldap_backup_restore_test_configured_timestamp_seconds{host="m2", instance="m2:9100"}'
+        values: '0x1100'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: LdapBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /failed}
+            exp_annotations:
+              evidence: "Last run: 0s ago. Last success: never. Last size: no data. Units: no data."
+              summary: "The last backup of the directory to /failed failed"
+              description: "`journalctl -u ldap-backup@backup` on m says why; the accounts and their passwords have no fresh copy there."
+      - eval_time: 30h
+        alertname: LdapBackupStale
+        exp_alerts: []
+      - eval_time: 40h
+        alertname: LdapBackupStale
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /never}
+            exp_annotations: &directory_stale
+              evidence: "Last run: 0s ago. Last success: never. Units: no data. Host up for: no data."
+              summary: "No backup of the directory to /never has succeeded for 36 hours"
+              description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers 'ldap-backup*'` and `journalctl -u ldap-backup@backup` on m."
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /stopped}
+            exp_annotations:
+              <<: *directory_stale
+              evidence: "Last run: 0s ago. Last success: 1d 16h 0m 0s ago. Units: no data. Host up for: no data."
+              summary: "No backup of the directory to /stopped has succeeded for 36 hours"
+      - eval_time: 1h
+        alertname: LdapBackupRestoreTestFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              evidence: "Last run: never. Last success: never. Units: no data."
+              summary: "The monthly restore test of the directory's backup failed on m"
+              description: "A backup that does not restore is no backup: `journalctl -u ldap-backup@restore-test`."
+      - eval_time: 39d
+        alertname: LdapBackupRestoreTestStale
+        exp_alerts: []
+      - eval_time: 41d
+        alertname: LdapBackupRestoreTestStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m2, instance: "m2:9100"}
+            exp_annotations:
+              evidence: "Last run: never. Last success: never. Units: no data. Host up for: no data."
+              summary: "No restore test of the directory's backup has passed on m2 for 40 days"
+              description: "The monthly restore test did not run, or never has: `systemctl list-timers 'ldap-backup*'`."
+
   - name: restore test failure warns; a stale or never-run test warns after 40 days
     interval: 1d
     input_series:

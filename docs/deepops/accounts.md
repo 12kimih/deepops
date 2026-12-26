@@ -390,7 +390,9 @@ directory of both dumps and their checksums each day, under `<path>/ldap/daily/`
 take both; sets from before the folders move in at the next run), an NFS export with
 root_squash written as its `owner`, a monthly restore test that loads the newest set
 into a scratch directory with `slapadd`, and the same metrics as the Slurm backups' under the prefix
-`ldap_backup_` (last run, success, size and status per destination; the restore test's).
+`ldap_backup_` (last run, success, size and status per destination; the restore test's),
+and the same alerts (`LdapBackupFailed`, `LdapBackupStale`, `LdapBackupRestoreTestFailed`,
+`LdapBackupRestoreTestStale`).
 A destination holds every password hash: choose one only administrators can read.
 
 ### On Rocky Linux: 389 Directory Server
