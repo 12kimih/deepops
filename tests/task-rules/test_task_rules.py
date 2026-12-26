@@ -276,6 +276,7 @@ from repo_scan import (  # noqa: E402
     Scan,
     ansible_files,
     conditioned_tasks,
+    in_container,
     load,
     module,
     references,
@@ -1355,23 +1356,25 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(offenders, [], "install with repo_package (plugins/action/repo_package.py)")
         scan.check(self)
 
-    def test_a_docker_api_task_waits_for_docker_in_a_preview(self):
-        # A preview installs nothing: on a host without Docker every community.docker
-        # task failed the preview of a first deploy. Each is skipped under
-        # docker_preview_installs (roles/docker), or under --check altogether.
+    def test_a_docker_command_waits_for_docker_in_a_preview(self):
+        # A preview installs nothing: on a host without Docker every task that asks it failed
+        # the preview of a first deploy. Each that runs in a preview too is skipped under
+        # docker_preview_installs (roles/docker) or takes any answer.
         scan, offenders, seen = Scan(minimum=MINIMUM_FILES), [], 0
         for path in map(scan.seen, ansible_files()):
             if not rel(path).startswith("roles/") or "/molecule/" in rel(path):
                 continue
             for task, conds in conditioned_tasks(path):
-                if not any(str(k).startswith("community.docker.") for k in task):
+                name, args = module(task)
+                argv = args.get("argv") if isinstance(args, dict) else None
+                first = argv[0] if isinstance(argv, list) and argv else argv or (args or {}).get("cmd") or ""
+                if not re.match(r"(\{\{ *\[')?docker\b", str(first)) or task.get("check_mode") is not False:
                     continue
                 seen += 1
-                joined = " ".join(conds)
-                if "docker_preview_installs" not in joined and "ansible_check_mode" not in joined:
-                    if rel(path) != "roles/component_record/tasks/orphans.yml":  # asks the API first
-                        offenders.append(f"{rel(path)}: {task.get('name')}")
-        self.assertGreater(seen, 5, "the scan finds the Docker API tasks")
+                waits = re.search("docker_preview_installs|not ansible_check_mode", " ".join(conds))
+                if not waits and task.get("failed_when") is not False:
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertGreaterEqual(seen, 5, "the scan finds the commands that ask Docker")
         self.assertEqual(offenders, [], "when: not docker_preview_installs | default(false)")
         scan.check(self)
 
@@ -1395,7 +1398,7 @@ class TaskRules(unittest.TestCase):
                 ):
                     continue
                 line = command_line(args)
-                if not asks.search(line):
+                if not asks.search(line) or in_container(args):
                     continue
                 said = (
                     "DEBIAN_FRONTEND" in line

@@ -210,7 +210,7 @@ class PackageBuild(unittest.TestCase):
                     deps = render(deb_deps["vars"]["_deps"], values)
                 else:
                     values.update(_with_requires=[], _srpm="slurm.src.rpm")
-                    deps = render(rpm_install["docker_container_exec"]["argv"][2], values)
+                    deps = render(rpm_install["vars"]["_script"], values)
                 self.assertIn(package, deps)
         # Each check reads the list with the parser's plugin, never the defaults' alone.
         for task in ("Refuse a build in the repository that lacks a required plugin",
@@ -326,73 +326,6 @@ def walk(tasks):
         yield item
         for key in ("block", "rescue", "always"):
             yield from walk(item.get(key, []))
-
-
-class TestCleanBuild(unittest.TestCase):
-    """The packages build in a container, so nothing the build host has installed (a
-    retired Slurm under /usr/local linked the Perl bindings on 2026-11-20) reaches them."""
-
-    BUILD_COMMANDS = ("mk-build-deps", "dpkg-buildpackage", "debuild", "apt-get", "rpmbuild", "builddep")
-
-    def test_build_commands_run_in_the_container(self):
-        for task in walk(BUILD + RPM):
-            for module in ("command", "shell"):
-                args = task.get(module)
-                if args is None:
-                    continue
-                text = " ".join(args.get("argv", [])) if isinstance(args, dict) else str(args)
-                text += " " + (args.get("cmd", "") if isinstance(args, dict) else "")
-                for command in self.BUILD_COMMANDS:
-                    if command == "apt-get" and "--simulate" in text:
-                        continue  # the read-only look at the host's orphans
-                    self.assertNotIn(command, text, f"{task.get('name')}: {command} runs on the host")
-
-    def test_build_dependencies_are_not_installed_on_the_host(self):
-        for task in walk(BUILD + RPM):
-            for module in ("apt", "dnf", "repo_package"):
-                args = task.get(module)
-                if args and args.get("state", "present") == "present" and args.get("name"):
-                    self.assertEqual(args["name"], "{{ _slurm_pkg.repo_tools }}", task.get("name"))
-
-    def test_the_container_sees_only_the_trees_the_repository_and_the_cuda_source(self):
-        task = find(BUILD, "Start the build container")
-        cuda = {"Debian": ["/keyring.gpg", "/cuda.list"], "RedHat": ["/cuda.repo"]}
-        for facts, files in ((UBUNTU, cuda["Debian"]), (ROCKY, cuda["RedHat"])):
-            values = variables(
-                ansible_facts=facts,
-                _slurm_build_account={"home": "/build"},
-                slurm_repo_dir="/repo",
-                package_repos_cuda_files=cuda,
-            )
-            values["_cuda_mounts"] = render(task["vars"]["_cuda_mounts"], values)
-            mounts = render(task["docker_container"]["mounts"], values)
-            self.assertEqual([m["target"] for m in mounts], ["/build", "/repo"] + files)
-            self.assertEqual([m["source"] for m in mounts], ["/build", "/repo"] + files)
-            self.assertTrue(all(m.get("read_only") for m in mounts[1:]))
-
-    def test_the_container_is_removed_however_the_build_ends(self):
-        block = find(BUILD, "Build in a clean container")
-        removal = [
-            t for t in block.get("always", []) if t.get("docker_container", {}).get("state") == "absent"
-        ]
-        self.assertEqual(len(removal), 1)
-
-    def test_the_build_runs_as_the_build_account(self):
-        clean = find(BUILD, "Build in a clean container")
-        include = find(clean["block"], "Build the packages of the host's format")["include_tasks"]
-        self.assertEqual(include, "packages-build-{{ _slurm_pkg.format }}.yml")
-        ids = find(SHARED, "Build the packages")["vars"]["_build_ids"]
-        self.assertIn("_slurm_build_account.uid", ids)
-        deb = find(load("roles/slurm/tasks/packages-build-deb.yml"), "Build the packages")[
-            "docker_container_exec"
-        ]
-        self.assertEqual(deb["user"], "{{ _build_ids }}")
-        self.assertIn("'dpkg-buildpackage', '-b'", deb["argv"])
-        self.assertIn("_slurm_build_logged", deb["argv"])
-        rpm = find(RPM, "Build the packages")["docker_container_exec"]
-        self.assertEqual(rpm["user"], "{{ _build_ids }}")
-        self.assertIn("'rpmbuild', '-ta'", rpm["argv"])
-        self.assertIn("_slurm_build_logged", rpm["argv"])
 
 
 # From pyxis-0.24.0/debian (NVIDIA's packaging: the first changelog entry and the

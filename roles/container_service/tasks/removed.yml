@@ -1,0 +1,19 @@
+---
+# Remove a container by its name, also where there is none: with its anonymous volumes, a
+# named one stays. Docker lists what there is; where it does not answer, the removal itself
+# runs and says so.
+#   ansible.builtin.include_role:
+#     name: container_service
+#     tasks_from: removed
+#   vars:
+#     container_service_removed: registry
+- name: Remove the container {{ container_service_removed }}
+  change_command:
+    argv: [docker, container, rm, --force, --volumes, "{{ container_service_removed }}"]
+    unless:
+      - sh
+      - -c
+      - 'names=$(docker container ls --all --format "$1") && ! printf "%s\n" "$names" | grep -Fxq -- "$2"'
+      - sh
+      - "{{ '{{.Names}}' }}"
+      - "{{ container_service_removed }}"
