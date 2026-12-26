@@ -26,6 +26,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+from platform_images import PLATFORMS  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 ROLE = ROOT / "roles" / "egress_policy"
@@ -47,6 +48,9 @@ spec.loader.exec_module(machines)
 spec = importlib.util.spec_from_file_location("people", ROOT / "plugins" / "filter" / "people.py")
 people = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(people)
+spec = importlib.util.spec_from_file_location("platforms", ROOT / "plugins" / "filter" / "platforms.py")
+platforms = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(platforms)
 
 
 NETWORK = ROOT / "roles" / "network_defaults"
@@ -84,6 +88,7 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters.update(bmc.FilterModule().filters())
     env.filters.update(machines.FilterModule().filters())
     env.filters.update(people.FilterModule().filters())
+    env.filters.update(platforms.FilterModule().filters())
     env.filters["to_json"] = json.dumps
     env.filters["comment"] = lambda text: "# " + text
     env.filters["regex_escape"] = re.escape
@@ -102,6 +107,7 @@ def render(role, name, host="n1", groups=None, **overrides):
         "egress_policy_accounts": {"ansible_facts": {"getent_passwd": {}}},
     }
     values["ansible_facts"] = {"os_family": "Debian"}
+    values["deepops_platforms"] = PLATFORMS
     values.update(inventory_hostname=host, groups=groups or {"slurm-login": ["login1"]})
     nets = ["192.0.2.0/24", "198.51.100.7", "2001:db8::/32"]
     values.update(cluster_networks=nets)
@@ -495,10 +501,10 @@ class Ingress(unittest.TestCase):
         self.assertIn(
             "set inbound_tcp { type inet_service; flags interval; auto-merge; elements = { 2222 }; }", text
         )
-        self.assertIn("tcp dport { 22, 2222 } ct state new meter ssh_new4", text)
+        self.assertIn("tcp dport { 22, 2222 } ct state new update @ssh_new4", text)
         off = self.nft(ingress_policy_tcp_ports=[], sshd_ports=[22], sshd_door_port=0)
         self.assertNotIn("2222", off)
-        self.assertIn("tcp dport { 22 } ct state new meter ssh_new4", off)
+        self.assertIn("tcp dport { 22 } ct state new update @ssh_new4", off)
 
     def test_the_trusted_sources_may_be_the_inventory_hosts_alone(self):
         text = self.nft(ingress_policy_internal_sources=["192.0.2.7", "192.0.2.8"])
