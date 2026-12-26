@@ -565,8 +565,8 @@ looks at a job it judged never to run no more (priority 0), so a good job judged
 `slurm.conf` wrong for a moment would wait for good: it is asked to judge the job anew
 (`slurm.judge_again`, an update of the job that changes nothing), and the run ten minutes
 or more later cancels only what it judged so again. A job back in the queue is told nobody
-and counted (`slurm_usage_report_jobs_rejudged_total`): many at once mean a `slurm.conf`
-that was wrong for a while.
+and counted (`slurm_usage_report_jobs_rejudged_total`): more than five within an hour mean a
+`slurm.conf` that was wrong for a while, and warn the administrators (`SlurmJobsRejudgedMany`).
 
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.

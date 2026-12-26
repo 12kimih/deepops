@@ -160,6 +160,16 @@ Evidence: Units, Host up for.
 
 Why: The usage report's runs (roles/slurm_usage_report) enforce rules whoever is told: the hourly one cancels jobs leaving their GPUs idle, the I/O one the jobs holding a slow disk. One every few minutes (io, fs, ssh, alerts) fails and passes too quickly for its unit's failed state to last until HostSystemdUnitFailed reads it, so each run says its own last success (cluster_tools.usage_report succeeded), written only when nothing failed: a dozen runs in a row of the frequent ones, three of the hourly one.
 
+### SlurmJobsRejudgedMany
+
+{value} jobs Slurm had judged never to run were back in its queue within an hour (severity `warning`)
+
+slurm.conf was probably wrong for a while (nodes, partitions or GPU types that were not there): compare it with its last change, and slurmctld's log of that time. The jobs wait or run again. The usage report's alerts run counts them on {host} (slurm_usage_report_jobs_rejudged_total).
+
+Evidence: Still judged so.
+
+Why: A job Slurm judged never to run is judged anew before its rule cancels it (cluster_tools.usage_report judged_again), and one that comes back to the queue is told nobody. One or a few are a node or a partition changed for a while. Many within the hour were judged by a slurm.conf that was wrong: the jobs are mended, whatever made it wrong may not be. The increase is rounded, for Prometheus stretches it to the edges of the hour and five jobs would read as a little more.
+
 ## container-storage.yml
 
 ### ContainerStorageCleanupStale
