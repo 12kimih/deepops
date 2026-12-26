@@ -100,8 +100,8 @@ config_pages=""
 config_tree=""
 config_base=""
 config_scratch=""
-# shellcheck source=scripts/deepops/scratch.sh
-. scripts/deepops/scratch.sh
+# shellcheck source=scripts/deepops/export-tree.sh
+. scripts/deepops/export-tree.sh  # and scratch.sh
 drop_config_tree() {
     if [[ -n "${config_tree}" ]]; then
         scratch_worktree_remove "${config}" "${config_tree}"
@@ -134,8 +134,7 @@ check_tree=""
 check_scratch=""
 drop_check_tree() {
     if [[ -n "${check_tree}" ]]; then
-        scratch_worktree_remove . "${check_tree}"
-        git branch -q -D "push-check-$$" >/dev/null 2>&1 || true
+        drop_tree . "${check_tree}"
         scratch_drop "${check_scratch}"
         check_tree=""
     fi
@@ -148,18 +147,15 @@ check_commit() {
     scratch_prune_worktrees .
     scratch_dir check_scratch check || return 1
     check_tree="${check_scratch}/tree"
-    if [[ -f scripts/deepops/worktree.py ]]; then  # with the links and the environment the check reads
-        python3 scripts/deepops/worktree.py add "${check_tree}" "push-check-$$" --from "${commit}" --lock "$(scratch_worktree_reason)" >/dev/null
-    else
-        git worktree add -q --lock --reason "$(scratch_worktree_reason)" -b "push-check-$$" "${check_tree}" "${commit}"
-    fi || { drop_check_tree; return 1; }
-    # Its config/ is the config it is checked with, as in a commit hook's tree: linked to
-    # the clone's, a step that reads config/ judged another one, and no pass of the hook's
-    # was found.
-    if [[ -L "${check_tree}/config" && -d "${config_tree_dir:-}" ]]; then
-        ln -sfn "${config_tree_dir}" "${check_tree}/config"
-    fi
-    (cd "${check_tree}" && "$@") || rc=$?
+    # As a commit hook's copy (export-tree.sh): what no commit holds linked from here, the
+    # submodules too. A worktree made ready anew (worktree.py add) cloned Kubespray from its
+    # origin each time, twenty seconds of every push and minutes where the network was slow
+    # (2026-12-26). Its config/ is the config it is checked with: linked to the clone's, a
+    # step that reads config/ judged another one, and no pass of the hook's was found.
+    local linked=""
+    [[ ! -d "${config_tree_dir:-}" ]] || linked="${config_tree_dir}"
+    export_tree "${PWD}" "${commit}" "${check_tree}" "${linked}" || { drop_check_tree; return 1; }
+    (cd "${check_tree}" && DEEPOPS_CHECK_TREE="$(git rev-parse "${commit}^{tree}")" "$@") || rc=$?
     drop_check_tree
     return "${rc}"
 }

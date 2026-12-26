@@ -163,6 +163,28 @@ def point(tree, quiet=False):
     return env
 
 
+def here_already(clone, path):
+    """git's options that have PATH's submodules cloned from the clone's own copies, where
+    those hold the commit PATH asks for: from their origins every new worktree fetched all
+    of Kubespray over the network."""
+    common = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    out = []
+    for line in git(
+        path, "config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"
+    ).splitlines():
+        key, _, where = line.partition(" ")
+        name = key[len("submodule.") : -len(".path")]
+        commit = git(path, "rev-parse", f"HEAD:{where}", check=False)
+        copy = common / "modules" / name
+        held = subprocess.run(
+            ["git", "--git-dir", os.fspath(copy), "cat-file", "-e", f"{commit}^{{commit}}"],
+            capture_output=True, check=False,
+        )  # fmt: skip
+        if commit and held.returncode == 0:
+            out += ["-c", f"submodule.{name}.url={copy}"]
+    return out
+
+
 def add(args):
     here = Path.cwd()
     clone = clone_root(here)
@@ -189,7 +211,8 @@ def add(args):
         # path: offline and quick), which git clones over the file transport, refused
         # for submodules by default since 2.38 (CVE-2022-39253): the copies are this
         # clone's own, so it is allowed here (2026-12-14: push.sh's check tree failed).
-        git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--quiet")
+        git(path, "-c", "protocol.file.allow=always", *here_already(clone, path),
+            "submodule", "update", "--init", "--quiet")  # fmt: skip
     point(path)
     print(path)
 

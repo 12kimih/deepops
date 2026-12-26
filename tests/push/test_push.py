@@ -56,9 +56,8 @@ class Base(unittest.TestCase):
         git(self.tmp, "clone", "-q", str(self.origin), str(self.clone))
         (self.clone / "scripts" / "deepops").mkdir(parents=True)
         shutil.copy(PUSH, self.clone / "scripts" / "push.sh")
-        shutil.copy(
-            ROOT / "scripts" / "deepops" / "scratch.sh", self.clone / "scripts" / "deepops" / "scratch.sh"
-        )
+        for name in ("scratch.sh", "export-tree.sh"):
+            shutil.copy(ROOT / "scripts" / "deepops" / name, self.clone / "scripts" / "deepops" / name)
         self.check(self.clone, "true")
         self.guards(self.clone, "cat >/dev/null")
         git(self.clone, "add", "-A")

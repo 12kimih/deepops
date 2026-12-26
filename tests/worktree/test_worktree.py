@@ -99,6 +99,22 @@ class Add(Base):
         self.assertFalse(tree.exists())
         self.assertEqual(self.git(self.clone, "branch", "--list", "topic"), "")
 
+    def test_a_submodule_the_clone_holds_comes_from_the_clone(self):
+        """Its origin gone: Kubespray was fetched over the network for each new worktree, a
+        push's check among them, minutes on a bad evening (2026-12-26)."""
+        sub = self.tmp / "sub"
+        self.git(self.tmp, "init", "-q", "-b", "main", str(sub))
+        (sub / "f").write_text("x\n")
+        self.git(sub, "add", "f")
+        self.git(sub, "commit", "-q", "-m", "sub")
+        allowed = ("-c", "protocol.file.allow=always")
+        self.git(self.clone, *allowed, "submodule", "add", "-q", str(sub), "submodules/sub")
+        self.git(self.clone, "commit", "-q", "-m", "with a submodule")
+        self.git(self.clone, "push", "-q", "origin", "HEAD:main")
+        sub.rename(self.tmp / "gone")
+        tree = self.add("wt-a")
+        self.assertEqual((tree / "submodules" / "sub" / "f").read_text(), "x\n")
+
     def test_a_worktree_has_the_links_and_the_environment_of_its_lock(self):
         tree = self.add("wt-a")
         self.assertEqual(self.git(tree, "rev-parse", "--abbrev-ref", "HEAD"), "wt-a")

@@ -71,6 +71,17 @@ class Tree(unittest.TestCase):
         sh('drop_tree "$1" "$2"', str(self.repo), str(tree))
         self.assertTrue((self.repo / ".venv").is_dir())
 
+    def test_a_config_named_is_the_trees_and_no_copy_is_made(self):
+        """push.sh's: its origin's main with the checkout's own commits, a tree it made itself."""
+        named, tree = self.base / "named", self.base / "push" / "tree"
+        named.mkdir()
+        tree.parent.mkdir()
+        sh('export_tree "$1" HEAD "$2" "$3"', str(self.repo), str(tree), str(named))
+        self.assertEqual((tree / "config").resolve(), named.resolve())
+        self.assertFalse(Path(f"{tree}.config").exists())
+        sh('drop_tree "$1" "$2"', str(self.repo), str(tree))
+        self.assertTrue(named.is_dir())
+
     def test_every_submodule_is_the_repositorys_checkout(self):
         """One left an empty directory: thirty steps look at each, and no pass of a commit
         was good for the check of its push."""
