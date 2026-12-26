@@ -924,6 +924,11 @@ that cannot run jobs, waiting jobs and each person's GPUs. The first run after m
 edits the last day's message once more into the day's summary (under the same title: peak and
 mean GPUs allocated, mean use, the jobs leaving their GPUs idle, the cancellations, the
 day's GPU-hours by person); its thread stays as it was.
+What a run keeps for the next (whom it told, since when each job is idle) is in
+`/var/lib/slurm-usage-report/`, a file for each kind of run. A file that is not there is a fresh
+start; one that cannot be read or is damaged is refused: that kind of run does nothing and fails,
+naming the file, until it is put back or moved away, since begun afresh it would tell everybody
+again and forget the cancels it has not told.
 Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the

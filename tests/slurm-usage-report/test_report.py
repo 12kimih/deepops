@@ -889,9 +889,9 @@ class ConfigTests(unittest.TestCase):
             Path(f"{d}/s").write_text(json.dumps({"site_day": day}))
             self.assertEqual(json.dumps(report.load_state(f"{d}/s")["site_day"]), json.dumps(day))
 
-    def test_a_damaged_state_file_is_a_fresh_start(self):
+    def test_a_damaged_entry_of_the_state_is_a_fresh_start_for_it(self):
         with tempfile.TemporaryDirectory() as d:
-            for text in ("[1]", "{bad", '{"idle": [], "users": 3}',
+            for text in ("{}", '{"idle": [], "users": 3}',
                          '{"idle": {"1": {"since": "x"}, "2": {"since": 5, "notified": null},'
                          ' "3": {"since": 5}, "4": {"since": true, "notified": null}}}'):  # fmt: skip
                 Path(f"{d}/s").write_text(text)

@@ -88,13 +88,23 @@ def set_aside(path):
     return aside
 
 
-def read_state(path, who, then="starting afresh", holding=False):
+class Damaged(OSError):
+    """The state file PATH is there and is not what a program wrote (WHY): it stays as it is and
+    is refused until a person puts it back or, with nothing to put back, moves it away."""
+
+    def __init__(self, path, why):
+        what = f"{why}; left as it is, and refused until it is put back or, to begin without it, moved: mv {path} {path}.bad"
+        super().__init__(errno.EBADMSG, what, path)
+
+
+def read_state(path, who, then="starting afresh", holding=False, refuse=False):
     """The state a program keeps in PATH (a JSON object), or None where it has none: no file
     yet, or a damaged one (no JSON, or no object), which is said on stderr as WHO's, with what
     the run does THEN. A run that writes the file after is HOLDING it (its lock, or it is the
     only one that writes it): the damaged file is set aside first. One that is there and
     cannot be read (an I/O error, no permission) raises its OSError: taken for none, what it
-    holds was written over by the next save."""
+    holds was written over by the next save. REFUSE: a damaged one raises too (Damaged), for a
+    state that people would be told or billed by again without it."""
     try:
         with open(path) as f:
             state = json.load(f)
@@ -106,6 +116,8 @@ def read_state(path, who, then="starting afresh", holding=False):
         if isinstance(state, dict):
             return state
         why = "not a JSON object"
+    if refuse:
+        raise Damaged(path, why)
     damaged(path, who, why, then, holding)
     return None
 

@@ -83,11 +83,14 @@ KEEPERS = {
     "node recovery": recovery,
     "raid metrics": raid,
     "rolling updates": lambda p: tool("rolling_updates").load(p, holding=True),
-    "usage report": lambda p: tool("usage_report").load_state(p, holding=True),
+    "usage report": lambda p: tool("usage_report").load_state(p),
     "usage report's others": lambda p: tool("usage_report").side_state(
-        {"state_file": str(Path(p).parent / "x.json")}, Path(p).name, holding=True
+        {"state_file": str(Path(p).parent / "x.json")}, Path(p).name
     ),
 }
+
+# Those that refuse a damaged one too: begun afresh, people are told or billed by it again.
+REFUSE = {"usage report", "usage report's others"}
 
 
 class Kept(unittest.TestCase):
@@ -103,7 +106,7 @@ class Kept(unittest.TestCase):
     def path_of(self, name):
         where = self.dir / name.replace(" ", "-").replace("'", "")
         where.mkdir()
-        if name == "energy ledger":
+        if name.startswith("energy ledger"):
             (where / "days").mkdir()
             return str(where), where / "days" / f"{DAY}.json"
         return str(where / "state.json"), where / "state.json"
@@ -118,21 +121,33 @@ class Kept(unittest.TestCase):
                 self.assertNotIn(str(path), [str(c.args[-1]) for c in moved.call_args_list])
                 self.assertNotIn(str(path), [str(c.args[0]) for c in moved.call_args_list])
 
+    def test_a_damaged_one_is_refused_and_stays_where_people_would_be_told_or_billed_again(self):
+        for name in sorted(REFUSE):
+            for text in ('{"half": ', "[1]", ""):
+                with self.subTest(name, text=text), tempfile.TemporaryDirectory() as d:
+                    self.dir = Path(d)
+                    given, path = self.path_of(name)
+                    path.write_text(text)
+                    for _ in range(2):  # by every run, not the first alone
+                        with self.assertRaises(files.Damaged) as raised:
+                            KEEPERS[name](given)
+                        self.assertEqual(raised.exception.filename, str(path))
+                        self.assertIn(f"mv {path} {path}.bad", raised.exception.strerror)
+                    self.assertEqual(
+                        [(p.name, p.read_text()) for p in path.parent.iterdir()], [(path.name, text)]
+                    )
+
     def test_a_damaged_one_is_set_aside_as_it_was(self):
-        for name, run in KEEPERS.items():
+        for name, run in ((n, r) for n, r in KEEPERS.items() if n not in REFUSE):
             for text in ('{"half": ', "[1]"):
                 with self.subTest(name, text=text):
-                    given, path = self.path_of(f"{name} {len(text)}" if name != "energy ledger" else name)
+                    given, path = self.path_of(f"{name} {len(text)}")
                     path.write_text(text)
                     with contextlib.suppress(Exception):  # what follows has no host to look at
                         run(given)
-                    aside = [p.read_text() for p in path.parent.glob("state.json.bad.*")] or [
-                        p.read_text() for p in path.parent.glob("*.json.bad.*")
-                    ]
+                    aside = [p.read_text() for p in path.parent.glob("*.json.bad.*")]
                     self.assertEqual(aside, [text])
                     self.assertIn("set aside as", self.err.getvalue())
-                    if name == "energy ledger":
-                        break
 
     def test_a_run_that_only_reads_leaves_a_damaged_one(self):
         path = self.dir / "s.json"

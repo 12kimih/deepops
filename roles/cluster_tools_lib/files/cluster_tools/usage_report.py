@@ -1331,17 +1331,17 @@ def stands_by(cfg, args):
     return out != "active"
 
 
-def load_state(path, holding=False):
+def load_state(path):
     """What earlier runs recorded, {"idle": {job: {since, seen}}, "users": {...}, "day":
     the day message's (record_day: date, samples, kept), "idle_cancels": the cancels begun
     and not told yet (begun), "site_day": the site's
     (record_site_day: date, kept), "site_past": {date: samples} of the days whose summary
-    lacked a server (complete)}. A missing or damaged file, or
-    a damaged entry, is a fresh start for what it held (HOLDING the file, to write it after,
-    a damaged one is set aside first), and one that cannot be read ends the run
-    (files.read_state); a file written before 2026-12-14 also holds "told" (whom the idle notice reached) and each record's notified, read by
-    nothing now."""
-    state = read_state(path, SENDER, holding=holding) or {}
+    lacked a server (complete)}. A missing file, or a damaged entry, is a fresh start for what it
+    held. A file that is there and cannot be read or is no state ends the run and stays as it
+    is (files.read_state): without it people are told again and what is due them is lost. A file
+    written before 2026-12-14 also holds "told" (whom the idle notice reached) and each
+    record's notified, read by nothing now."""
+    state = read_state(path, SENDER, refuse=True) or {}
     idle, users = state.get("idle"), state.get("users")
     number = (int, float)
     recorded = state.get("io_recorded")
@@ -1478,7 +1478,7 @@ def report_once():
             succeeded(cfg, args, name)
             return
     preview = args.dry_run or bool(args.to)
-    state = load_state(cfg["state_file"], holding=not preview)
+    state = load_state(cfg["state_file"])
 
     now = time.time()
     window = int(cfg["idle_hours"] * 3600)
@@ -1500,7 +1500,14 @@ def report_once():
     reach = idle_reach(cfg) if new else window
     held = idle_for(report["idle"], prom, window, cfg["idle_util_threshold"], reach)
     track_idle(report["idle"], state["idle"], now, window, held)
-    hot = io_recent(cfg, now - 3600)
+    failures = []
+    # The states of other runs: one refused (files.Damaged) or unread fails this run at its end,
+    # and holds no cancel back.
+    try:
+        hot = io_recent(cfg, now - 3600)
+    except OSError as e:
+        hot = []
+        failures.append(f"the hour's heavy disks: {e}")
     if preview:  # a preview notifies, cancels and records nothing
         channel = preview_channel(slack, args.to) or cfg["channel"]
         if channel and site:
@@ -1521,17 +1528,21 @@ def report_once():
             for j in report["idle"]:
                 if idle_cancel_due(j, cfg, now):
                     print(f"would cancel {j['label']} of {j['user']} (gpu-idle)")
+        if failures:
+            raise RuntimeError("; ".join(failures))
         return
     # From here the state is saved whatever fails: when each job turned idle, so a
     # failure does not restart its clock.
-    failures = []
 
     def save():
         write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
 
     try:
         cancelled = act(report, cfg, slack, state["users"], now, failures, state["idle_cancels"], save)
-        cancelled += rule_cancelled(cfg, state["io_recorded"])
+        try:
+            cancelled += rule_cancelled(cfg, state["io_recorded"])
+        except OSError as e:
+            failures.append(f"what the other rules cancelled: {e}")
         if posts and site:
             try:
                 record_site_day(slack, cfg, state, now)
@@ -1676,7 +1687,7 @@ def weekly(cfg, args):
     now = time.time()
     rows = week_message(slack, cfg, args, now)
     preview = args.dry_run or bool(args.to)
-    path, state = side_state(cfg, "weekly.json", holding=not preview)
+    path, state = side_state(cfg, "weekly.json")
     weeks = state.get("weeks", {})
     remember_week(weeks, per_person(rows), now)
     heavy = repeaters(weeks, cfg)
@@ -1717,13 +1728,13 @@ def post_period(slack, cfg, args, key, card, rows, missing):
         keep(slack, cfg["channel"], key, card, thread, about={"lacks": site_usage.silent(missing)})
 
 
-def side_state(cfg, name, holding=False):
+def side_state(cfg, name):
     """(path, {key: dict}) of a run's own state file beside the hourly one's (weekly.json,
-    disk.json), so runs on different timers never race over one file; a missing or
-    damaged file, or a damaged entry, is a fresh start for what it held. HOLDING it: the run
-    whose file it is, about to write it (files.read_state)."""
+    disk.json), so runs on different timers never race over one file; a missing file, or a
+    damaged entry, is a fresh start for what it held, and a file that cannot be read or is no
+    state is refused, as the hourly one's (load_state)."""
     path = os.path.join(os.path.dirname(cfg["state_file"]), name)
-    state = read_state(path, SENDER, holding=holding) or {}
+    state = read_state(path, SENDER, refuse=True) or {}
     return path, {k: v for k, v in state.items() if isinstance(v, dict)}
 
 
@@ -1788,7 +1799,7 @@ def disk(cfg, args):
     slack = client(cfg, args)
     preview = args.dry_run or bool(args.to)
     quiet = preview or again or not made(cfg)  # nothing told or recorded
-    path, state = side_state(cfg, "disk.json", holding=not quiet)
+    path, state = side_state(cfg, "disk.json")
     cache = state.get("users", {})
     failures = []
     # The scratch cleanup's notices first, whatever the disk card has: the cleanup waits
@@ -1842,7 +1853,7 @@ def disk_due(cfg, now):
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
     if data is None:
         return None
-    path, state = side_state(cfg, "disk-notices.json", holding=True)
+    path, state = side_state(cfg, "disk-notices.json")
     told = state.get("told")
     if told is None:
         told = side_state(cfg, "disk.json")[1].get("told", {})
@@ -1875,7 +1886,7 @@ def purged_due(cfg, now):
     own record of that run (removed_parts). The record is purged.json; a key is forgotten
     disk_report.PURGE_FORGET after it was told."""
     done = disk_report.collect_removed(Prometheus(cfg["prometheus_url"]))
-    path, state = side_state(cfg, "purged.json", holding=True)
+    path, state = side_state(cfg, "purged.json")
     told = state.get("told", {})
     entries = {disk_report.removed_key(k, e): (k, e) for k, e in done.items()}
     keys = notices.due(sorted(entries), told, now, clear=disk_report.PURGE_FORGET, seen=False)
@@ -2013,7 +2024,7 @@ def io(cfg, args):
     people = io_report.heavy(report, cfg["io_minutes"] * 60)
     slack = client(cfg, args)
     preview, failures = args.dry_run or bool(args.to), []
-    path, state = side_state(cfg, "io.json", holding=not preview)
+    path, state = side_state(cfg, "io.json")
     cache = state.get("users", {})
     holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
     procs = state.get("procs") if isinstance(state.get("procs"), dict) else {}
@@ -2197,7 +2208,7 @@ def fs(cfg, args):
     if cfg["fs_cancel_jobs"] == cfg["fs_end_processes"] == enforcement.OFF:
         return
     preview = args.dry_run or bool(args.to)
-    path, state = side_state(cfg, "fs.json", holding=not preview)
+    path, state = side_state(cfg, "fs.json")
     lines, failures = fs_rule.act(cfg, Prometheus(cfg["prometheus_url"]), state, time.time(), run,
                                   here=cfg["io_login_host"], preview=preview)  # fmt: skip
     for line in lines:
@@ -2282,7 +2293,7 @@ def ssh(cfg, args):
         for (host, user), start in sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))
     ]
     slack = client(cfg, args)
-    path, state = side_state(cfg, "ssh.json", holding=not args.dry_run)
+    path, state = side_state(cfg, "ssh.json")
     cache, told = state.get("users", {}), state.get("told", {})
     # A record of a warning (before 2026-12-14) has no notice any more: forgotten.
     told = {k: v for k, v in told.items() if not k.startswith("ssh warn ")}
@@ -2508,7 +2519,7 @@ def alerts(cfg, args):
         for item in items:
             to_channel(slack, args.to, "", person_alerts.dm_text(item), cls="report")
         return
-    path, state = side_state(cfg, "alerts.json", holding=not args.dry_run)
+    path, state = side_state(cfg, "alerts.json")
     # A kind no rule has any more: its notices are dropped here.
     cache = state.get("users", {})
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
