@@ -22,8 +22,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 import data_manifest  # noqa: E402
-from cluster_tools import prom, shared_data, shared_data_adopt  # noqa: E402
+import swaps  # noqa: E402
+from cluster_tools import files, prom, shared_data, shared_data_adopt  # noqa: E402
 
 ME = pwd.getpwuid(os.getuid()).pw_name
 FILES = {
@@ -299,11 +301,11 @@ class Adopt(unittest.TestCase):
     def test_a_file_cut_short_between_its_steps_is_finished_too(self):
         """Stopped right after the rename, the file is the requester's still and has no link:
         the next run found it nowhere, or left no link where its owner's programs look."""
-        for step in ("fchown", "symlink", "chown"):
+        for owner, step in ((os, "fchown"), (os, "symlink"), (files, "give")):
             with self.subTest(step):
                 self.setUp()
                 with (
-                    mock.patch.object(shared_data_adopt.os, step, side_effect=OSError(28, "No space left")),
+                    mock.patch.object(owner, step, side_effect=OSError(28, "No space left")),
                     self.assertRaises(OSError),
                 ):
                     self.adopt()
@@ -323,6 +325,44 @@ class Adopt(unittest.TestCase):
         (self.home / first).write_text("a new one")
         self.adopt()
         self.assertEqual((self.home / first).read_text(), "a new one")
+
+    def test_what_takes_the_name_of_the_link_left_is_not_given(self):
+        """Both ways to the link: of a file moved now, and of one a run cut short had moved."""
+        for cut in (False, True):
+            with self.subTest(cut=cut):
+                self.setUp()
+                first = sorted(FILES)[0]
+                if cut:
+                    broken = mock.patch.object(
+                        shared_data_adopt.os, "symlink", side_effect=OSError(28, "full")
+                    )
+                    with broken, self.assertRaises(OSError):
+                        self.adopt()
+                other = self.home / "another's"
+                other.write_text("theirs")
+                there = other.stat().st_ino
+
+                def act(*_, first=first, other=other):
+                    os.unlink(self.home / first)
+                    os.rename(other, self.home / first)
+
+                with swaps.given() as given, swaps.after("symlink", act) as done:
+                    self.adopt()
+                self.assertTrue(done)
+                self.assertNotIn(there, given)
+                self.assertEqual((self.home / first).read_text(), "theirs")
+
+    def test_a_directory_cut_short_while_it_was_made_is_whole_in_the_end(self):
+        with (
+            mock.patch.object(shared_data_adopt.os, "fchown", side_effect=OSError(28, "No space left")),
+            self.assertRaises(OSError),
+        ):
+            self.adopt()
+        aside = Path(shared_data.adopting_of(self.cfg, "datasets", "set"))
+        with swaps.anothers(aside) as ino, swaps.given() as given:
+            self.adopt()
+        self.assertIn(ino, given)
+        self.assertEqual(self.place.stat().st_mode & 0o7777, 0o2755)
 
     def test_an_account_that_is_not_there_is_a_refusal(self):
         with self.assertRaisesRegex(shared_data_adopt.Error, "no account 'nobody-by-this-name'"):

@@ -1,13 +1,15 @@
 """files: writing a file so a reader sees the old one or the new one, never half of it;
-and moving an entry out of a directory others write in only if it is the one looked at
-(rename_seen), never over one somebody made meanwhile (rename_new). Python 3.9 or newer,
-standard library only.
+moving an entry out of a directory others write in only if it is the one looked at
+(rename_seen), never over one somebody made meanwhile (rename_new); and making a directory
+or a link for a person where they write, given to them only as the one made
+(made_directory, made_link). Python 3.9 or newer, standard library only.
 """
 
 import ctypes
 import errno
 import fcntl
 import os
+import stat
 import tempfile
 import time
 from contextlib import contextmanager
@@ -55,8 +57,15 @@ def held_open(path, dir_fd=None):
         os.close(fd)
 
 
+def same(st, seen):
+    """Whether two stats are of one entry that is still its owner's. One of the two is of an
+    entry held open (held_open)."""
+    return (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid)
+
+
 # renameat2(2): the directory of a path given alone, and its flag that replaces nothing.
-_AT_FDCWD, _RENAME_NOREPLACE = -100, 1
+# fchownat(2): the flag that takes the open descriptor itself for the entry.
+_AT_FDCWD, _RENAME_NOREPLACE, _AT_EMPTY_PATH = -100, 1, 0x1000
 _libc = ctypes.CDLL(None, use_errno=True)
 
 
@@ -102,7 +111,7 @@ def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
     OSError says so: neither of the two entries is lost."""
     rename_new(src, dst, src_dir_fd, dst_dir_fd)
     st = os.stat(dst, dir_fd=dst_dir_fd, follow_symlinks=False)
-    if (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid):
+    if same(st, seen):
         return True
     try:
         rename_new(dst, src, dst_dir_fd, src_dir_fd)
@@ -110,6 +119,54 @@ def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
         why = "it changed hands while it was moved and stays where it went: its name is taken again"
         raise OSError(errno.EEXIST, why, src, None, dst) from None
     return False
+
+
+def give(fd, uid, gid):
+    """The entry open as FD, of any kind, UID's and GID's (-1 leaves one as it is): of a link
+    itself too (held open with O_PATH), which no other call reaches but by its name."""
+    whose = [ctypes.c_uint(n & 0xFFFFFFFF) for n in (uid, gid)]
+    if _libc.fchownat(fd, b"", *whose, _AT_EMPTY_PATH) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def made_directory(name, uid, gid, mode=0o700, dir_fd=None):
+    """A new directory NAME (relative to DIR_FD, when given) of UID's and GID's with MODE: its
+    descriptor. FileExistsError when the name is taken.
+
+    Who writes in the directory above can put another one in its place before it is open.
+    So only what is open is given, and only while it is still this process' own account's
+    with nothing in it, as it was made: a directory of anybody else's stays as it is, an
+    empty one too, and the OSError says so."""
+    os.mkdir(name, 0o700, dir_fd=dir_fd)
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+    try:
+        if os.fstat(fd).st_uid != os.geteuid() or os.listdir(fd):
+            raise OSError(errno.ESTALE, "another has the name of the directory just made", name)
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def made_link(to, name, uid, gid, dir_fd=None):
+    """A new link NAME (relative to DIR_FD, when given) to TO, of UID's and GID's. As for
+    made_directory only what is held open is given, and only when it is the link as it was
+    made: where its directory's owner put something else in its place by then, that stays
+    as it is."""
+    os.symlink(to, name, dir_fd=dir_fd)
+    try:
+        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return
+    try:
+        st = os.fstat(fd)
+        if stat.S_ISLNK(st.st_mode) and st.st_uid == os.geteuid() and os.readlink("", dir_fd=fd) == to:
+            give(fd, uid, gid)
+    finally:
+        os.close(fd)
 
 
 def write_textfile(path, text, kept=""):

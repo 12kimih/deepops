@@ -13,6 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
+import swaps  # noqa: E402
 from cluster_tools import files, move_to_owners, private_dirs  # noqa: E402
 
 ME = os.getuid()
@@ -299,6 +301,54 @@ class Moves(unittest.TestCase):
         self.assertEqual((done["moved"], done["blocked"]), ([], [str(data / "set.tar")]))
         self.assertEqual((data / "set.tar").read_text(), "another's", "put back where it was")
         self.assertFalse((home / "alice/from-data/set.tar").exists())
+
+    def test_a_directory_put_in_the_new_ones_place_is_not_given(self):
+        """The subdirectory a person's entries move into, and the directory a file is carried
+        through: each made in a place its owner writes in."""
+        data, home, others = self.dir / "data", self.dir / "home", self.dir / "others"
+        for path in (data, home / "alice", others):
+            path.mkdir(parents=True)
+        (data / "set.tar").write_text("mine")
+        (others / "inner").write_text("theirs")
+        os.chmod(others, 0o711)
+        cfg = {"source": str(data), "home_root": str(home), "subdir": "from-data",
+               "logins": {str(ME): "alice"}, "home_mode": "0750"}  # fmt: skip
+
+        def act(*_):
+            os.rename(home / "alice/from-data", home / "alice/aside")
+            os.rename(others, home / "alice/from-data")
+
+        with swaps.given() as given, swaps.after("mkdir", act, lambda name, *_: name == "from-data"):
+            done = move_to_owners.apply(cfg)
+        self.assertEqual((given, done["moved"], done["blocked"]), ([], [], [str(data / "set.tar")]))
+        st = (home / "alice/from-data").stat()
+        self.assertEqual((stat.S_IMODE(st.st_mode), os.listdir(home / "alice/from-data")), (0o711, ["inner"]))
+
+    def test_a_directory_on_the_way_that_changed_hands_takes_and_gives_nothing(self):
+        """The two sides of a merge are looked at, then opened: each may be another by then."""
+        for side in ("source", "target"):
+            with self.subTest(side):
+                top = self.dir / side
+                dirs = {name: top / name / "work" for name in ("source", "target", "others")}
+                for name, path in dirs.items():
+                    path.mkdir(parents=True)
+                    (path / name).write_text(name)
+                fds = [os.open(dirs[name].parent, os.O_RDONLY) for name in ("source", "target")]
+                self.addCleanup(lambda fds=fds: [os.close(fd) for fd in fds])
+                out = {"moved": [], "failed": []}
+
+                def act(*_, dirs=dirs, side=side, top=top):
+                    os.rename(dirs[side], top / "aside")
+                    os.rename(dirs["others"], dirs[side])
+
+                look = private_dirs._lstat  # the last look before the two are opened
+                with mock.patch.object(
+                    private_dirs, "_lstat", lambda *a, look=look, act=act: (look(*a), act())[0]
+                ):
+                    private_dirs._merge(*fds, str(top / "source"), str(top / "target"), out)
+                self.assertEqual(out["moved"], [])
+                self.assertEqual(out["failed"], [[str(dirs["source"]), private_dirs.CHANGED]])
+                self.assertEqual(os.listdir(dirs[side]), ["others"])
 
 
 if __name__ == "__main__":

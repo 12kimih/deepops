@@ -29,7 +29,7 @@ import sys
 from . import config, logins
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
-from .files import held_open, rename_seen
+from .files import held_open, made_directory, rename_seen
 
 CONFIG_KEYS = {"source": str, "home_root": str, "subdir": str, "logins": dict, "home_mode": str}
 CONFIG_OPTIONAL = {"remove_source": bool}
@@ -147,19 +147,14 @@ def _move(source_fd, name, move, cfg):
         if os.fstat(home).st_uid != uid:
             return False
         try:
-            os.mkdir(cfg["subdir"], mode, dir_fd=home)
-            made = True
+            sub = made_directory(cfg["subdir"], uid, _group(uid), mode, dir_fd=home)
         except FileExistsError:
-            made = False
-        try:
-            sub = os.open(cfg["subdir"], _DIR, dir_fd=home)
-        except OSError:  # a link or a file has the name
-            return False
+            try:
+                sub = os.open(cfg["subdir"], _DIR, dir_fd=home)
+            except OSError:  # a link or a file has the name
+                return False
         fds.append(sub)
-        if made:
-            os.fchown(sub, uid, _group(uid))
-            os.fchmod(sub, mode)  # mkdir's mode passes the umask
-        elif os.fstat(sub).st_uid != uid:
+        if os.fstat(sub).st_uid != uid:
             return False
         try:
             with held_open(name, dir_fd=source_fd) as seen:

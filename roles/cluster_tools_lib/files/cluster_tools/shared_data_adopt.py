@@ -51,7 +51,7 @@ import zipfile
 import zlib
 
 from .exits import CannotRun
-from .files import rename_seen, write_atomic
+from .files import made_directory, made_link, rename_seen, write_atomic
 
 CHUNK = 4 << 20
 # Bytes a second verify reads: a fraction of what the shared disks give, as people work on them.
@@ -160,14 +160,13 @@ class Tree:
             above = self.dir(up)
             if self.make:
                 try:
-                    os.mkdir(name, 0o755, dir_fd=above)
-                    made = os.open(name, _DIR, dir_fd=above)
-                    os.fchown(made, *self.make)
-                    os.fchmod(made, 0o2755)  # mkdir's mode passes the umask
-                    os.close(made)
+                    os.close(made_directory(name, *self.make, 0o2755, dir_fd=above))
                 except FileExistsError:
                     pass
-            self.fds[rel] = os.open(name, _DIR, dir_fd=above)
+            self.fds[rel] = fd = os.open(name, _DIR, dir_fd=above)
+            if self.make and os.fstat(fd).st_uid != self.make[0]:  # made by a run cut short right there
+                os.fchown(fd, *self.make)
+                os.fchmod(fd, 0o2755)
         return self.fds[rel]
 
     def at(self, path):
@@ -219,8 +218,7 @@ def take(source, staged, path, want, uid, dev, writer, link):
         _hand_over(fd, writer)
     finally:
         os.close(fd)
-    os.symlink(link, name, dir_fd=up)
-    os.chown(name, uid, st.st_gid, dir_fd=up, follow_symlinks=False)
+    made_link(link, name, uid, st.st_gid, dir_fd=up)
 
 
 def _hand_over(fd, writer):
@@ -244,10 +242,9 @@ def finish(source, staged, path, owner, writer, link):
         os.close(fd)
     try:
         up, name = source.at(path)
-        os.symlink(link, name, dir_fd=up)
+        made_link(link, name, *owner, dir_fd=up)
     except (FileExistsError, FileNotFoundError, NotADirectoryError):
-        return  # the link, or what its owner did there since
-    os.chown(name, *owner, dir_fd=up, follow_symlinks=False)
+        pass  # the link, or what its owner did there since
 
 
 def _not_as_published(wrong, total):

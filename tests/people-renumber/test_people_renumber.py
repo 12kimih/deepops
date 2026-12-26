@@ -30,6 +30,9 @@ for name in [m for m in sys.modules if m == "cluster_tools" or m.startswith("clu
     del sys.modules[name]
 sys.path.insert(0, str(PACKAGE))
 pr = importlib.import_module("cluster_tools.people_renumber")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import swaps  # noqa: E402
+
 sys.path.remove(str(PACKAGE))
 
 UID, GID = os.getuid(), os.getgid()
@@ -222,19 +225,27 @@ class Walking(unittest.TestCase):
         os.chmod(self.tmp / "s", 0o4755)
         os.symlink("d", self.tmp / "l")
         self.calls = []
-        real = {n: getattr(pr.os, n) for n in ("lchown", "chmod", "setxattr")}
-        for name in real:
-            setattr(
-                pr.os,
-                name,
-                lambda *a, n=name, **k: self.calls.append((n, os.path.relpath(a[0], self.tmp)) + a[1:]),
-            )
-            self.addCleanup(setattr, pr.os, name, real[name])
+
+        def noted(name):
+            def call(entry, *more):  # what is changed is an entry held open: which one, by its path
+                self.calls.append((name, os.path.relpath(self.held(entry), self.tmp), *more))
+
+            return call
+
+        for owner, name in ((pr.files, "give"), (pr.os, "chmod"), (pr.os, "setxattr")):
+            patch = mock.patch.object(owner, name, noted(name))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @staticmethod
+    def held(entry):
+        """The path of the entry held open as ENTRY, a descriptor or its name in /proc."""
+        return os.readlink(entry if isinstance(entry, str) else f"/proc/self/fd/{entry}")
 
     def test_every_entry_once_bits_back(self):
         uid = pr.mapper({UID: UID + 1}, [])
         counts = pr.Walk("0:0", str(self.tmp), uid, pr.mapper({}, []), workers=3).run()
-        chowned = sorted(c[1] for c in self.calls if c[0] == "lchown")
+        chowned = sorted(c[1] for c in self.calls if c[0] == "give")
         self.assertEqual(len([p for p in chowned if p in ("d/e/f", "d/g")]), 1)
         self.assertEqual(sorted(set(chowned) - {"d/e/f", "d/g"}), [".", "d", "d/e", "l", "s"])
         self.assertIn(("chmod", "s", 0o4755), self.calls)
@@ -245,15 +256,36 @@ class Walking(unittest.TestCase):
         self.addCleanup(setattr, pr.os, "getxattr", real)
 
         def getxattr(path, name, **kw):
-            if name == pr.CAPABILITY and path.endswith("/s"):
+            if name == pr.CAPABILITY and self.held(path).endswith("/s"):
                 return b"caps"
             return real(path, name, **kw)
 
         pr.os.getxattr = getxattr
         pr.Walk("0:0", str(self.tmp), pr.mapper({UID: UID + 1}, []), pr.mapper({}, []), workers=2).run()
         on_s = [c for c in self.calls if c[1] == "s"]
-        self.assertEqual([c[0] for c in on_s], ["lchown", "chmod", "setxattr"])
+        self.assertEqual([c[0] for c in on_s], ["give", "chmod", "setxattr"])
         self.assertEqual(on_s[-1][2:], (pr.CAPABILITY, b"caps"))
+
+    def test_a_file_put_in_anothers_place_is_judged_itself(self):
+        """The one looked at moves; what has its name by the time it is given keeps its own."""
+        other = self.tmp / "other"
+        other.write_text("x")
+        ino, moved = other.stat().st_ino, self.tmp / "s"
+        uid = pr.mapper({UID: UID + 1}, [])
+
+        def act(*_):
+            os.rename(moved, self.tmp / "aside")
+            os.rename(other, moved)
+
+        def of_s(name, *_):
+            return os.path.basename(str(name)) == "s"
+
+        with swaps.anothers(other), swaps.given() as given:
+            walk = pr.Walk("0:0", str(self.tmp), uid, pr.mapper({}, []), workers=1)
+            with swaps.after("getxattr", act, of_s) as done:
+                walk.run()
+        self.assertTrue(done)
+        self.assertNotIn(ino, given)
 
     def test_nothing_to_move_touches_nothing(self):
         pr.Walk("0:0", str(self.tmp), pr.mapper({}, []), pr.mapper({}, []), workers=2).run()

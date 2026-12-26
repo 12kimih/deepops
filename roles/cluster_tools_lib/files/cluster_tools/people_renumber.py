@@ -62,7 +62,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import cleanup, config, procfs
+from . import cleanup, config, files, procfs
 from .cli import run_main
 from .exits import CannotRun
 from .files import write_atomic
@@ -337,45 +337,67 @@ class Walk:
 
     def directory(self, directory):
         seen = changed = 0
-        try:  # read without moving the directory's access time (cleanup.scandir)
-            with cleanup.scandir(directory) as found:
-                names = [e.name for e in found]
+        try:  # read without moving the directory's access time
+            fd = cleanup.open_dir(directory)
         except OSError as e:
             return self.error(directory, e)
-        for name in names:
-            path = os.path.join(directory, name)
-            try:
-                st = os.lstat(path)
-            except OSError as e:
-                self.error(path, e)
-                continue
-            if st.st_dev != self.device:  # another filesystem's mount point: its own walk
-                continue
-            seen += 1
-            try:
-                changed += self.fix(path, st)
-            except OSError as e:
-                self.error(path, e)
-            if stat.S_ISDIR(st.st_mode):
-                self.todo.put(path)
+        try:
+            for name in cleanup.names(".", dir_fd=fd):
+                path = os.path.join(directory, name)
+                try:
+                    st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                except OSError as e:
+                    self.error(path, e)
+                    continue
+                if st.st_dev != self.device:  # another filesystem's mount point: its own walk
+                    continue
+                seen += 1
+                try:
+                    changed += self.fix(name, st, fd)
+                except OSError as e:
+                    self.error(path, e)
+                if stat.S_ISDIR(st.st_mode):
+                    self.todo.put(path)
+        except OSError as e:
+            self.error(directory, e)
+        finally:
+            os.close(fd)
         with self.lock:
             self.counts["seen"] += seen
             self.counts["changed"] += changed
 
-    def fix(self, path, st):
-        """1 when PATH got a new owner, group or ACL."""
+    def moves(self, path, st):
+        """What of PATH moves, as ST (its stat) and its ACLs say: (UID, GID, [(ACL, value)])."""
+        acls = [] if stat.S_ISLNK(st.st_mode) else self.acls(path, stat.S_ISDIR(st.st_mode))
+        return self.uid(st.st_uid), self.gid(st.st_gid), acls
+
+    def fix(self, name, st, dir_fd=None):
+        """1 when NAME (relative to DIR_FD, when given), whose stat is ST, got a new owner,
+        group or ACL. Most files keep theirs and are looked at by name; one that does not is
+        held open and looked at again, and what is changed is what is held: whoever writes
+        in its directory can put another file in its place at any time."""
         if not stat.S_ISDIR(st.st_mode) and st.st_nlink > 1:
             with self.lock:
                 if st.st_ino in self.links:  # one filesystem: the inode number is the file
                     return 0
                 self.links.add(st.st_ino)
-        uid, gid = self.uid(st.st_uid), self.gid(st.st_gid)
-        acls = [] if stat.S_ISLNK(st.st_mode) else self.acls(path, stat.S_ISDIR(st.st_mode))
+        if self.moves(name if dir_fd is None else f"/proc/self/fd/{dir_fd}/{name}", st) == (None, None, []):
+            return 0
+        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            return self.fix_held(fd, os.fstat(fd))
+        finally:
+            os.close(fd)
+
+    def fix_held(self, fd, st):
+        """fix() of the entry open as FD (O_PATH), whose stat is ST."""
+        path = f"/proc/self/fd/{fd}"  # the entry itself, whatever has its name by now
+        uid, gid, acls = self.moves(path, st)
         if uid is None and gid is None and not acls:
             return 0
         if uid is not None or gid is not None:
             caps = self.capabilities(path) if stat.S_ISREG(st.st_mode) else None
-            os.lchown(path, -1 if uid is None else uid, -1 if gid is None else gid)
+            files.give(fd, -1 if uid is None else uid, -1 if gid is None else gid)
             # chown clears the set-ID bits and the file's capabilities (chown(2),
             # capabilities(7)): both are put back as they were.
             if not stat.S_ISLNK(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
@@ -383,7 +405,7 @@ class Walk:
             if caps is not None:
                 os.setxattr(path, CAPABILITY, caps)
         for name, value in acls:
-            os.setxattr(path, name, value, follow_symlinks=False)
+            os.setxattr(path, name, value)
         return 1
 
     @staticmethod
