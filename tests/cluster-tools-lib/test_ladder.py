@@ -79,6 +79,15 @@ class OneJob(unittest.TestCase):
         self.assertEqual(self.failures, ["7 is not cancelled: it is bob's, not alice's"])
         self.assertTrue(ladder.cancel("7", "io-heavy", self.failures, ctld, user="bob"))
 
+    def test_nothing_is_cancelled_of_one_without_a_name(self):
+        """Slurm writes the UID for a user the directory did not answer it."""
+        for user in ("2004", ""):
+            ctld = Controller(record(7, "RUNNING", user_name=user))
+            self.failures = []
+            self.assertFalse(ladder.cancel("7", "gpu-idle", self.failures, ctld, user=user))
+            self.assertEqual((ctld.cancelled(), ctld.marked()), ([], []))
+            self.assertIn("has no name", self.failures[0])
+
     def test_one_that_no_longer_runs_is_left_alone(self):
         for state in (("COMPLETED",), ("COMPLETED", "COMPLETING"), ("PENDING",)):
             ctld = Controller(record(7, *state))

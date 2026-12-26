@@ -29,6 +29,7 @@ _job_signal). Python 3.9 or newer, standard library only.
 """
 
 from . import slurm
+from .accounts import unnamed
 from .vocab import job_holds, rule_cancel_comment
 
 
@@ -80,6 +81,10 @@ def _look(job_id, run, label, user, same, waiting):
         raise slurm.NotOneJob("Slurm has no record of it")
     if label is not None and slurm.job_label(job) != label:
         raise slurm.NotOneJob(f"it is {slurm.job_label(job)} now, not {label}")
+    if user is not None and unnamed(user):
+        raise slurm.NotOneJob(
+            f"whose it is has no name ({user or 'none given'}): the directory did not answer"
+        )
     if user is not None and job.get("user_name") != user:
         raise slurm.NotOneJob(f"it is {job.get('user_name') or 'nobody'}'s, not {user}'s")
     slurm.address(job, waiting)  # refuses the record of tasks not started
@@ -100,8 +105,8 @@ def cancel(job_id, rule_id, failures, run, label=None, user=None, same=None, wai
     nothing is done, and FAILURES says so, when Slurm does not answer, has no record of it,
     names it other than LABEL (slurm.job_label, when the caller knows it), says it is not
     USER's (the person the rule judged: a job id taken from a measure may be another job's
-    after Slurm's ids start again) or would end other jobs with it. One that no longer runs is
-    left alone, and so is one that SAME, called with its record (its GPUs in it), says is not
+    after Slurm's ids start again), has no name for whose it is (accounts.unnamed: nobody
+    could be told) or would end other jobs with it. One that no longer runs is left alone, and so is one that SAME, called with its record (its GPUs in it), says is not
     as it was judged: a job requeued has the same id, label and person. WAITING: the rule is
     on jobs that wait, so one that does is cancelled, an array's tasks not started together,
     and one that runs is not.
