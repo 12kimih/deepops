@@ -333,14 +333,19 @@ def slurm_clusters(config, groups):
     return _filter("slurm_conf").slurm_clusters(hosts, named)
 
 
+# desired()'s word for a component a host should have where it has the hardware for it.
+IF_HARDWARE = "if-hardware"
+
+
 def desired(tree, config, owner_map, hosts=None):
     """{host: {component: present, absent, kept or unmanaged}}: the state a deploy gives
     each component on each host, by the registry's own filter (components_desired, as
     deepops_components in roles/deploy_defaults computes it) over the registry of TREE
     with its switches and the site's removals resolved for the host. The file's other
     variables (cluster_person_notices, which a switch may read) beat the site's, as role
-    vars do in Ansible. A component whose switch or managed needs what only the host knows,
-    or that names the hardware it needs (its facts say), is left out (no state known)."""
+    vars do in Ansible. A component whose switch or managed needs what only the host knows
+    is left out (no state known); one the host should have if it has the hardware the
+    component names is IF_HARDWARE there, as only its facts say."""
     managed = component_source._load(tree.text(component_source.MANAGED_FILE)) or {}
     registry = managed.get(component_source.REGISTRY) or {}
     derived = {k: v for k, v in managed.items() if isinstance(v, str)}
@@ -356,8 +361,6 @@ def desired(tree, config, owner_map, hosts=None):
         resolved, unknown = {}, set()
         for name, entry in registry.items():
             got = value(entry or {}, values)
-            if (entry or {}).get("hardware"):  # what the host has: only its facts say
-                unknown.add(name)
             if isinstance(got, Unchecked):
                 unknown.add(name)
                 got = {k: v for k, v in (entry or {}).items() if k not in ("rules", "managed")}
@@ -365,7 +368,11 @@ def desired(tree, config, owner_map, hosts=None):
         removals = value(values.get("deepops_component_removals") or [], values)
         removals = [] if isinstance(removals, Unchecked) else list(removals)
         states = components.components_desired(resolved, groups, host, removals, clusters=clusters)
-        out[host] = {name: state for name, state in states.items() if name not in unknown}
+        out[host] = {
+            name: IF_HARDWARE if state == "present" and (registry[name] or {}).get("hardware") else state
+            for name, state in states.items()
+            if name not in unknown
+        }
     return out
 
 
@@ -428,7 +435,9 @@ class State:
     playbook of each component on each host (an expression resolved there), the
     components the site holds back (deepops_deploy_holds, {name: reason}; a part of one
     that is not held is no hold: component_playbooks.parts()), the state
-    the deploy gives each component on each host (desired()), what the config promises
+    the deploy gives each component on each host (desired()), but those that hang on the
+    host's hardware, whose components are in if_hardware ({host: [component]}: no state is
+    known, and a host never deployed gets each tried), what the config promises
     (promised()), the playbooks to run before the others (component_playbooks.movers) and
     those no inventory host is in (idle())."""
 
@@ -436,7 +445,13 @@ class State:
                  first=(), nowhere=()):  # fmt: skip
         self.promises = promises or {}
         self.versions, self.sources = versions, sources
-        self.playbooks, self.holds, self.states = playbooks or {}, holds or {}, states or {}
+        self.playbooks, self.holds = playbooks or {}, holds or {}
+        self.states = {
+            h: {c: s for c, s in row.items() if s != IF_HARDWARE} for h, row in (states or {}).items()
+        }
+        self.if_hardware = {
+            h: sorted(c for c, s in row.items() if s == IF_HARDWARE) for h, row in (states or {}).items()
+        }
         self.first, self.nowhere = first, nowhere
 
 

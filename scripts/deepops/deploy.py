@@ -549,12 +549,18 @@ def undeployed(state, hosts):
     its rule deepops:component_pending:info (reason never) has them, from the config's
     expected STATE (component_expected.state): every component the deploy wants present
     on a host and the site does not hold back is behind, with its playbook; and the
-    site's holds."""
+    site's holds. So is one it wants where the host has the hardware (the GPU and BMC
+    exporters): the config cannot say whether it has, its playbook reads it there and
+    leaves a host without it as it is. Left out, a new cluster had neither exporter and
+    nothing said so (2026-12-26)."""
     behind = [
         {"host": host, "component": component, "playbook": state.playbooks.get(host, {}).get(component, "")}
         for host in hosts
-        for component, want in sorted(state.states.get(host, {}).items())
-        if want == "present" and component not in state.holds
+        for component in sorted(
+            {c for c, want in state.states.get(host, {}).items() if want == "present"}
+            | set(state.if_hardware.get(host, ()))
+        )
+        if component not in state.holds
     ]  # fmt: skip
     held = [{"component": c, "reason": r} for c, r in sorted(state.holds.items())]
     return behind, held
@@ -616,11 +622,18 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
 
 
 def names(text):
-    return tuple(n for n in re.split(r"[,\s]+", text or "") if n)
+    """The names TEXT lists; none for an option not given. One given with nothing in it (an
+    unset variable of a script) is refused: it read as every host and every playbook."""
+    if text is None:
+        return ()
+    listed = tuple(n for n in re.split(r"[,\s]+", text) if n)
+    if not listed:
+        raise Unknown("--limit, --only and --skip name something, or are left out")
+    return listed
 
 
 class Unknown(ValueError):
-    """A name of --only, --skip or --limit that names nothing here."""
+    """A name of --only, --skip or --limit that names nothing here, or no name at all."""
 
 
 def known(asked, there, what):
@@ -654,19 +667,23 @@ def limited(text, config_dir=CONFIG):
     return tuple(dict.fromkeys(h for n in asked for h in config.group_hosts.get(n, [n])))
 
 
+SYNC = " (uv run scripts/deepops/sync.py)"
+
+
 def unsynced(config_dir=CONFIG, root=ROOT):
-    """What this clone lacks of its origins, or holds of its own, in sync.py's words: a
-    deploy brings what is here, and would call a change pushed and not synced nothing."""
-    said = []
+    """What this clone lacks of its origins, or holds of its own, in sync.py's words, and
+    the collections it pins and does not have installed: a deploy brings what is here, and
+    would call a change pushed and not synced nothing."""
+    said = sync.uninstalled()
     for repo in (root, config_dir):
         if not (repo / ".git").exists():
             continue
         if why := sync.fetch(repo):
-            said.append(f"{repo.name}: its origin could not be asked ({why.splitlines()[-1]})")
+            said.append(f"{repo.name}: its origin could not be asked ({why.splitlines()[-1]}){SYNC}")
             continue
         words, _, _ = sync.forward(repo, True)
         if "up to date" not in words and "detached HEAD" not in words:
-            said.append(words)
+            said.append(words + SYNC)
     return said
 
 
@@ -688,14 +705,15 @@ def main(argv):
     parser.add_argument(
         "--check", action="store_true", help="preview each run (--check --diff), change nothing"
     )
-    parser.add_argument("-l", "--limit", default="", help="these hosts alone (comma-separated)")
-    parser.add_argument("--only", default="", help="these playbooks alone, by name (nhc,coredump)")
-    parser.add_argument("--skip", default="", help="not these playbooks")
+    parser.add_argument("-l", "--limit", help="these hosts alone (comma-separated)")
+    parser.add_argument("--only", help="these playbooks alone, by name (nhc,coredump)")
+    parser.add_argument("--skip", help="not these playbooks")
     parser.add_argument(
         "--images", action="store_true", help="build the node images that are behind, and deploy nothing else"
     )
     args = parser.parse_args(argv)
-    if args.images and (args.limit or args.only or args.skip or args.check):
+    chosen = any(given is not None for given in (args.limit, args.only, args.skip))
+    if args.images and (chosen or args.check):
         parser.error(
             "--images builds every node image that is behind, by itself: no -l, --only, --skip or --check"
         )
@@ -704,7 +722,7 @@ def main(argv):
     except Unknown as why:
         parser.error(str(why))
     for line in unsynced():
-        print(f"not deployed by this: {line} (uv run scripts/deepops/sync.py)")
+        print(f"not deployed by this: {line}")
     behind, held, unreported, samples, asked = monitoring()
     images = images_behind(samples)
     notes = deploy_runs.unfinished(asked.cluster)

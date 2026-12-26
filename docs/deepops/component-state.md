@@ -180,7 +180,8 @@ or a run from another operator's machine.
   `scripts/deepops/deploy.py` brings every host level in one command (and runs again what
   its last run did not end well, [Ansible](ansible.md#a-run-that-did-not-end-well)): it reads what is
   behind here, orders the playbooks as the site's deploy does and runs each by itself on
-  the hosts that lack it, so a failure stops no other (`--list`, `-l`, `--only`, `--skip`).
+  the hosts that lack it, so a failure stops no other (`--list`, `-l`, `--only`, `--skip`;
+  one given with no name in it is refused, never read as everything).
   With `--check` each run is a preview (`--check --diff`) and changes nothing, so after the
   first they run eight at a time, each one's output shown whole in the same order. `--only X`
   brings `cluster-tools.yml` first where that package is behind on X's hosts: the other
@@ -222,9 +223,12 @@ A component that names the hardware it serves (`hardware: gpus` on the DCGM expo
 `hardware: bmc` on the IPMI exporter, `hardware: infiniband` on rdma-core) is present
 only on a host whose own facts
 (`roles/facts`, kept between runs for `-l`) show that hardware. The host's play and
-Prometheus's scrape targets (`component_hosts` with `hostvars`) read the same facts, so
+Prometheus's scrape targets (`component_hosts` over the facts `roles/peer_read` reads from
+each host) go by the same facts, so
 an exporter is scraped exactly where it runs. `component_expected.py`, which reads no
-facts, leaves such a component's state out. A component with `not_with` is absent where
+facts, leaves such a component's state out, so no alert says it was never deployed;
+`deploy.py` runs its playbook on a host never deployed (no Prometheus yet, or no record
+exported), which installs it where the hardware is. A component with `not_with` is absent where
 a component it names is present: the log client never runs on the log server
 (`not_with: [rsyslog_server]`), which would forward its own lines to itself.
 
@@ -426,7 +430,9 @@ kind (What a deploy records), so a fix to it is tracked like a component's.
   /etc/hosts, swapoff, bootstrap-python, Kubespray itself.
 - **Policies** are enums, not present/absent: os_updates (security, off, unmanaged:
   off disables unattended upgrades, it does not purge the package), node_user_policy,
-  ai_agent_rules (`ai_agent_rules_state: absent` removes the files it installed), and `disable-cloud-init` (off re-enables cloud-init). The test keeps
+  ai_agent_rules (`ai_agent_rules_state: absent` removes the files it installed). `disable-cloud-init` is one-way: off
+  (`deepops_disable_cloud_init: false`) leaves cloud-init as it is, disabled where an
+  earlier run disabled it. The test keeps
   them on an explicit list and checks each value has its own converging path.
 
 ## Enforcement (tests/component-state)
