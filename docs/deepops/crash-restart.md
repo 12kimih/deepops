@@ -19,9 +19,10 @@ A hardware watchdog is a timer that resets the machine when it runs out. systemd
 to it at least twice per `crash_restart_watchdog`, so it runs out only when the system
 manager itself no longer runs: a load, a slow disk or a full memory does not stop it for
 minutes. The role uses the chipset's watchdog where the host has one (`/dev/watchdog0`), else
-the BMC's (`crash-restart-watchdog.service` loads its driver); a host with neither is named by the deploy. In a node image the
-setting is written and that unit is not, as the image does not know which of its
-nodes needs it: a deploy to the running node installs it.
+the BMC's (`crash-restart-watchdog.service` loads its driver); a host with neither is named
+by the deploy. A node image has the setting and that unit, whatever its nodes have: at each
+boot the unit loads the driver where there is a BMC (`/dev/ipmi0`, which `roles/bmc` or the
+IPMI exporter has the kernel make) and no chipset watchdog.
 
 ```bash
 systemctl show -p RuntimeWatchdogUSec -p WatchdogLastPingTimestamp   # how long it waits (0 is off), and the last write
