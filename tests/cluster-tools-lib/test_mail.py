@@ -1,7 +1,11 @@
 """cluster_tools.mail: which server settings are refused, what a message holds, and how it
 is handed to the server; the server is a stand-in."""
 
+import contextlib
+import smtplib
+import socket
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -93,6 +97,30 @@ class Mail(unittest.TestCase):
                 self.assertEqual(list(refused), ["b@example.org"])
                 self.assertEqual([s[0] for s in Server.said], steps)
                 self.assertEqual(Server.said[0][3], security == "ssl")
+
+    def test_an_answer_without_an_end_is_a_server_that_failed(self):
+        """A server that says "250-" for ever filled the memory: smtplib bounds a line alone."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        sent = [0]
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn, contextlib.suppress(OSError):
+                conn.sendall(b"220 here\r\n")
+                conn.recv(1024)
+                while sent[0] < 200 * mail.ANSWER:  # an end after all, for a client without one
+                    sent[0] += conn.send(b"250-more\r\n" * 100)
+                conn.sendall(b"250 end\r\n")
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        smtp = {"host": "127.0.0.1", "port": listener.getsockname()[1], "security": "none", "user": ""}
+        msg = mail.build("s", "a@example.org", ["b@example.org"], "t")
+        with self.assertRaisesRegex(smtplib.SMTPServerDisconnected, f"longer than {mail.ANSWER} bytes"):
+            mail.send(smtp, msg)
+        thread.join(20)
+        self.assertFalse(thread.is_alive())
 
 
 if __name__ == "__main__":

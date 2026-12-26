@@ -22,6 +22,9 @@ from email.policy import EmailPolicy
 from .config import ConfigError
 
 TIMEOUT = 60
+# The bytes of one answer of the server, all its lines: the longest a server gives (its
+# features, at EHLO) are a few hundred. smtplib bounds a line and not how many follow it.
+ANSWER = 65536
 SECURITY = ("starttls", "ssl", "none")
 
 
@@ -80,14 +83,48 @@ def build(subject, sender, recipients, text, page="", attachments=()):
     return msg
 
 
+class _Lines:
+    """The server's lines (FILE, as smtplib reads them), ANSWER bytes of them an answer."""
+
+    def __init__(self, file):
+        self.file, self.left = file, ANSWER
+
+    def readline(self, size):
+        line = self.file.readline(size)
+        self.left -= len(line)
+        if self.left < 0:
+            raise OSError(f"its answer is longer than {ANSWER} bytes")
+        return line
+
+    def close(self):
+        self.file.close()
+
+
+class _Bounded:
+    """smtplib's client, but a server that never ends its answer ("250-" for ever) is one that
+    failed (SMTPServerDisconnected), not one that is read until the memory is full."""
+
+    def getreply(self):
+        if self.file is None:
+            self.file = _Lines(self.sock.makefile("rb"))
+        self.file.left = ANSWER
+        return super().getreply()
+
+
+class _Smtp(_Bounded, smtplib.SMTP):
+    pass
+
+
+class _SmtpSsl(_Bounded, smtplib.SMTP_SSL):
+    pass
+
+
 def send(smtp, msg, smtp_class=None):
     context = ssl.create_default_context()
     if smtp["security"] == "ssl":
-        server = (smtp_class or smtplib.SMTP_SSL)(
-            smtp["host"], smtp["port"], timeout=TIMEOUT, context=context
-        )
+        server = (smtp_class or _SmtpSsl)(smtp["host"], smtp["port"], timeout=TIMEOUT, context=context)
     else:
-        server = (smtp_class or smtplib.SMTP)(smtp["host"], smtp["port"], timeout=TIMEOUT)
+        server = (smtp_class or _Smtp)(smtp["host"], smtp["port"], timeout=TIMEOUT)
     with server:
         if smtp["security"] == "starttls":
             server.starttls(context=context)
