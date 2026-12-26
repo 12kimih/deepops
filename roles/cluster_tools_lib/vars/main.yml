@@ -20,6 +20,9 @@ _cluster_tools_lib_shared_modules:
   # sizes: the one reading of a size in each tool's form and the rule of a well-formed
   # one (plugins/filter/byte_sizes.py for the roles, config_lint's sizes check).
   - "{{ role_path }}/../../plugins/module_utils/sizes.py"
+  # host_reserve: what a host people log in to may keep for its system (login_reserve sets
+  # it; roles/preflight says before a deploy where it does not fit).
+  - "{{ role_path }}/../../plugins/module_utils/host_reserve.py"
   # logins: the one rule of a login name, the roster's (plugins/filter/people.py), for a
   # tool that takes a login from a request (shared_data's requester).
   - "{{ role_path }}/../../plugins/filter/logins.py"

@@ -76,6 +76,22 @@ from the inventory (`ansible_become_password`) is not a typed one and is not tri
 Where one host's password differs from the others', give that host its own
 `ansible_become_password` (vaulted), or leave it out with `-l`.
 
+A whole deploy (`slurm-cluster.yml`, `server-cluster.yml`, `slurm-cluster/slurm.yml` and the
+Slurm upgrade) first looks for what would stop it later (`playbooks/generic/preflight.yml`,
+`roles/preflight`) and names all of it at once, for every host, before any of them changes:
+
+- a password the site config has to set (`slurm_db_password`, `grafana_cfg_pass`);
+- the account Ansible connects as, left out of `slurm_allow_ssh_user` or
+  `node_user_policy_jobs_only_users`: a compute node would refuse its next login, or end the
+  deploy's own connection as a process outside every job;
+- a `cluster_tools_system_reserve` that would leave people less than half of a login node or
+  a standalone server;
+- a port of a service the host gets for the first time that another program holds;
+- a role the deploy runs there that is not ported to the host's platform.
+
+Run `playbooks/generic/preflight.yml` alone to ask only that. A run of chosen `--tags` leaves
+it out. The role that needs each of these still asks for it itself.
+
 ## Ansible Playbooks
 
 [Ansible playbooks](https://docs.ansible.com/ansible/latest/user_guide/playbooks.html) are files which manage the configuration of remote machines.

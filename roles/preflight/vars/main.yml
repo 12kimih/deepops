@@ -1,0 +1,29 @@
+---
+# The components whose service is a container on a port of its own, which refuses to start on
+# one another holds (roles/container_service tasks/port.yml), and that this host gets for the
+# first time: one the host's record already has holds its port itself. What another program
+# serves there by its own configuration (rsyslog, nginx) is no conflict to know of here.
+_preflight_port_components:
+  - prometheus
+  - alertmanager
+  - grafana
+  - thanos
+  - node_exporter
+  - ipmi_exporter
+  - dcgm_exporter
+  - log_search
+  - nginx_docker_cache
+  - standalone_container_registry
+_preflight_recorded: "{{ ((ansible_facts.ansible_local | default({})).deepops_components | default({})).components | default({}) }}"
+_preflight_new: >-
+  {{ deepops_components | dict2items | selectattr('value', 'equalto', 'present') | map(attribute='key')
+     | select('in', _preflight_port_components) | reject('in', _preflight_recorded) | list }}
+# {component: its ports}, a port turned off (0) left out.
+_preflight_ports: >-
+  {{ service_ports | dict2items | selectattr('key', 'in', _preflight_new) | items2dict }}
+# Whether roles/slurm lets only some in to this host without a job, and roles/node_user_policy
+# ends what a person runs there outside one.
+_preflight_ssh_listed: >-
+  {{ inventory_hostname in groups['slurm-node'] | default([]) and 'slurm' not in deepops_deploy_holds
+     and slurm_enable_pam_slurm_adopt | bool and slurm_restrict_node_access | bool }}
+_preflight_connects: "{{ ansible_user | default(lookup('ansible.builtin.env', 'USER'), true) }}"

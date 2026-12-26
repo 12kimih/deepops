@@ -279,18 +279,6 @@ slurm_stale_files_rules:
 slurm_sysconf_dir: /etc/sysconfig
 slurm_contain_ssh: true
 
-
-# Users who may SSH to a compute node without a job there (pam_slurm_adopt with
-# slurm_restrict_node_access), besides root: /etc/localusers; the roster's administrators
-# (the admin role grants it, as it grants running outside jobs there,
-# node_user_policy_jobs_only_users). The list is the whole
-# answer for people, the same whoever runs the play (the cluster bot's own way in to
-# the hosts is listed beside them where there is one, cluster_bot_access_logins); the user Ansible connects as must be on it
-# (or be root), or the next run could not log in, and the play stops to say so. It must
-# name at least one operator: pam_slurm_adopt also refuses on its own failures
-# (action_adopt_failure and action_generic_failure deny, tasks/node-access.yml), and only
-# this list, evaluated before it, lets an operator in then.
-slurm_allow_ssh_user: "{{ people_admins }}"
 slurm_db_username: slurm
 # The accounting database's server settings (MariaDB), which accounting.html asks to
 # review before slurmdbd first runs and upgrades.html before each upgrade (the database
@@ -613,11 +601,3 @@ slurm_fix_shm: true
 # deliberate key change (docs/slurm-cluster/munge-key.md); otherwise a host holding
 # another key is refused before anything is written. For one run (-e), never in config.
 slurm_munge_key_rotate: false
-
-# Configure pam_slurm_adopt to adopt processes from user SSH into a job cgroup: on a
-# compute node people reach only through their jobs. A login host that is a compute node
-# too (a server that is a whole cluster) has none: people work there outside jobs, and a
-# login adopted into one of their jobs would see that job's GPUs alone.
-slurm_enable_pam_slurm_adopt: "{{ inventory_hostname not in groups['slurm-login'] | default([]) }}"
-# Restrict user SSH access to only allow users with a running job
-slurm_restrict_node_access: true

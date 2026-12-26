@@ -1,0 +1,5 @@
+---
+# The units a deploy masks here (tasks/masked.yml), for a reader before it runs (roles/preflight).
+- name: Note the units the deploy masks
+  ansible.builtin.set_fact:
+    host_baseline_masks: "{{ host_baseline_masked_units }}"

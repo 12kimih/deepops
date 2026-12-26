@@ -25,6 +25,7 @@ import unrecorded  # noqa: E402
 from ansible_yaml import role_defaults  # noqa: E402
 
 mod = in_tree.load("roles/container_service/library/port_holders.py")
+listeners = sys.modules["ansible.module_utils.port_listeners"]
 PEOPLE = [int(role_defaults("people_defaults")[k]) for k in ("people_uid_min", "people_uid_max")]
 
 CID = "c0ffee" * 10 + "abcd"
@@ -66,11 +67,11 @@ class Proc(unittest.TestCase):
         )
 
     def holder(self, pid):
-        return mod.describe(str(self.proc), str(pid), mod.cgroup(str(self.proc), str(pid)), CID)
+        return listeners.describe(str(self.proc), str(pid), listeners.cgroup(str(self.proc), str(pid)), CID)
 
     def test_listening_sockets_of_the_port_alone(self):
-        self.assertEqual(mod.listening_inodes(str(self.proc), 3000), {"111", "444"})
-        self.assertEqual(mod.listening_inodes(str(self.proc), 9100), set())
+        self.assertEqual(listeners.listening_inodes(str(self.proc), 3000), {"111", "444"})
+        self.assertEqual(listeners.listening_inodes(str(self.proc), 9100), set())
 
     def test_a_member_s_server_is_foreign_the_container_s_is_ours(self):
         self.process(
@@ -81,20 +82,22 @@ class Proc(unittest.TestCase):
         )
         self.process(4000, ["444"], f"/system.slice/docker-{CID}.scope", 472)
         self.process(4100, ["333"], "/system.slice/prometheus.service", 65534)  # another port
-        pids = mod.holders_of(str(self.proc), mod.listening_inodes(str(self.proc), 3000))
+        pids = listeners.holders_of(str(self.proc), listeners.listening_inodes(str(self.proc), 3000))
         self.assertEqual(pids, ["3551", "4000"])
         member, container = (
-            mod.describe(str(self.proc), p, mod.cgroup(str(self.proc), p), CID) for p in pids
+            listeners.describe(str(self.proc), p, listeners.cgroup(str(self.proc), p), CID) for p in pids
         )
         self.assertFalse(member["ours"])
         self.assertEqual(member["unit"], "gpumon-grafana.service")
         self.assertEqual(member["label"], "grafana (pid 3551, uid 1001, gpumon-grafana.service)")
         self.assertTrue(container["ours"])
         # No container running: every holder is another's.
-        self.assertFalse(mod.describe(str(self.proc), "4000", mod.cgroup(str(self.proc), "4000"), "")["ours"])
+        self.assertFalse(
+            listeners.describe(str(self.proc), "4000", listeners.cgroup(str(self.proc), "4000"), "")["ours"]
+        )
         # Docker is asked only when a holder runs in a container.
-        self.assertTrue(mod.SCOPE.search(mod.cgroup(str(self.proc), "4000")))
-        self.assertFalse(mod.SCOPE.search(mod.cgroup(str(self.proc), "3551")))
+        self.assertTrue(listeners.SCOPE.search(listeners.cgroup(str(self.proc), "4000")))
+        self.assertFalse(listeners.SCOPE.search(listeners.cgroup(str(self.proc), "3551")))
 
     def test_a_person_is_an_account_of_the_people_range_wherever_it_runs(self):
         self.process(
@@ -172,7 +175,7 @@ class Terminate(unittest.TestCase):
         self.addCleanup(child.stdout.close)
         self.addCleanup(end, child)
         self.assertEqual(child.stdout.readline().strip(), "ready")
-        holder = {"pid": child.pid, "started": mod.started("/proc", child.pid), "user_unit": None}
+        holder = {"pid": child.pid, "started": listeners.started("/proc", child.pid), "user_unit": None}
         return child, holder
 
     def test_sigterm_first(self):
@@ -221,9 +224,9 @@ class Role(unittest.TestCase):
         self.addCleanup(child.stdout.close)
         self.addCleanup(end, child)
         port = int(child.stdout.readline())
-        path = mod.cgroup("/proc", str(child.pid))
-        person = mod.people_of([mod.describe("/proc", str(child.pid), path, "")], PEOPLE)
-        where = "unit" if mod.USER_UNIT.search(path) else "person" if person else "system"
+        path = listeners.cgroup("/proc", str(child.pid))
+        person = mod.people_of([listeners.describe("/proc", str(child.pid), path, "")], PEOPLE)
+        where = "unit" if listeners.USER_UNIT.search(path) else "person" if person else "system"
         return child, port, where
 
     def test_a_person_s_port_is_freed_and_any_other_refused_in_a_preview(self):

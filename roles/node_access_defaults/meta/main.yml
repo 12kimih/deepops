@@ -1,0 +1,8 @@
+---
+# Reads people_admins of people_defaults, which the role that uses this one names
+# (docs/deepops/ansible.md, What a task costs the controller).
+dependencies: []
+
+galaxy_info:
+  namespace: deepops
+  role_name: node_access_defaults

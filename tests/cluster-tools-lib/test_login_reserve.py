@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 
+from cluster_tools import host_reserve  # noqa: E402
 from cluster_tools import login_reserve as lr  # noqa: E402
 
 
@@ -36,7 +37,7 @@ def sysfs(root, sockets, cores_per_socket, threads, offline=()):
 
 class Lists(unittest.TestCase):
     def test_a_list_reads_and_writes_as_the_kernel_writes_it(self):
-        self.assertEqual(lr.parse_list("0-2,8,10-11\n"), {0, 1, 2, 8, 10, 11})
+        self.assertEqual(host_reserve.parse_list("0-2,8,10-11\n"), {0, 1, 2, 8, 10, 11})
         self.assertEqual(lr.cpu_list({0, 1, 2, 8, 10, 11}), "0-2,8,10-11")
         self.assertEqual(lr.cpu_list({5}), "5")
 

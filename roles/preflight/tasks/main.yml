@@ -1,0 +1,57 @@
+---
+# Everything known beforehand that would stop this deploy later, on every host, named at once
+# and before any of them changes: a first deploy found these one at a time, each up to an hour
+# in (2026-12-26). The role that needs each asks for it again where it uses it, as it may run
+# by itself; the rule is one (the filter and the module_utils both read).
+- name: Look at what the deploy meets on this host
+  host_look:
+    ports: "{{ _preflight_ports.values() | flatten | map('int') | select('>', 0) | unique | list }}"
+    account: "{{ _preflight_connects }}"
+    reserve_cpus: "{{ cluster_system_reserve.cpus | default(0, true) | int }}"
+    reserve_memory: "{{ (cluster_system_reserve.memory | default(0, true) | string) | size_bytes }}"
+  register: preflight_look
+  become: true
+
+# What host_baseline masks is gone by the time a service wants its port. Asked only where a
+# port is held.
+- name: Read the units the deploy masks
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: masks
+  when: preflight_look.ports | length > 0
+
+- name: Read which roles not ported to its platform the deploy runs here
+  site_roles:
+    playbook: "{{ role_path }}/../../playbooks/{{ preflight_site }}.yml"
+    roles: "{{ deepops_platforms | platform_pending_roles(ansible_facts) }}"
+  register: preflight_roles
+
+- name: Note what would stop the deploy on this host
+  ansible.builtin.set_fact:
+    preflight_found: >-
+      {{ preflight_look | preflight_refusals(
+           unset=dict(preflight_secrets | zip(query('ansible.builtin.vars', *preflight_secrets, default=''))) | unset_secrets,
+           account=_preflight_connects,
+           people=[people_uid_min | int, people_uid_max | int],
+           services=system_account_uids,
+           ssh_users=slurm_allow_ssh_user if _preflight_ssh_listed | bool else none,
+           outside_users=node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none,
+           reserve=deepops_components.cluster_tools == 'present',
+           ports=_preflight_ports,
+           masked=host_baseline_masks | default([]))
+         + (preflight_roles.names | map('platform_refusal_of', deepops_platforms, ansible_facts) | list) }}
+
+- name: Refuse a deploy that would stop later
+  ansible.builtin.assert:
+    that: _said | length == 0
+    fail_msg: "{{ ['Nothing was changed. This deploy would stop later:'] + _said }}"
+    quiet: true
+  vars:
+    _said: "{{ dict(_asked | zip(_asked | map('extract', hostvars, 'preflight_found'))) | preflight_said }}"
+    _asked: "{{ ansible_play_hosts }}"
+  run_once: true
+  any_errors_fatal: true
+
+- name: Note that this run was looked at
+  ansible.builtin.set_fact:
+    preflight_judged: true

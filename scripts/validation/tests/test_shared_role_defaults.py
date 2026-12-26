@@ -99,6 +99,9 @@ ROLE_READS_OK = {
     # The order every list has the partitions in is of those the site names; the role's own
     # one partition has none.
     ("slurm_paths", "slurm_partitions"),
+    # Settings alone, whose readers each name people_defaults: one more role brought by this
+    # one is one more pass over every host for all of them (tests/role-dependencies).
+    ("node_access_defaults", "people_admins"),
 }
 # Plays that read a role default without its role, where the fallback they write is
 # that default.

@@ -39,10 +39,10 @@ class Shipped(unittest.TestCase):
         # unit_guard is shared too, for units_kept and host_evidence (tests/cluster-tools-lib);
         # dpkg_status for host_audit; logins (plugins/filter) for shared_data's requester;
         # storage_scale for disk_quota on a Storage Scale file system; sizes for every size
-        # the tools read.
+        # the tools read; host_reserve for login_reserve and a deploy's first play.
         self.assertEqual(sorted(Path(p).name for p in SHARED),
-                         ["deepops_marks.py", "dpkg_status.py", "fstypes.py", "host_audit.py", "logins.py",
-                          "package_files.py", "sizes.py", "storage_scale.py", "unit_guard.py"])  # fmt: skip
+                         ["deepops_marks.py", "dpkg_status.py", "fstypes.py", "host_audit.py", "host_reserve.py",
+                          "logins.py", "package_files.py", "sizes.py", "storage_scale.py", "unit_guard.py"])  # fmt: skip
         shipped = importlib.import_module("cluster_tools.units_kept")
         self.assertTrue(
             shipped.unit_guard.__name__.startswith("cluster_tools."), "the shipped copy, not Ansible's"

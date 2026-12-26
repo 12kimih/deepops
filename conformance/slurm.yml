@@ -12,7 +12,7 @@ upstreams:
     pin: "roles/slurm/defaults/main.yml#slurm_version"
     scheme: calendar
     version: "26.11.1"
-    roles: [slurm, slurm_paths]
+    roles: [slurm, slurm_paths, node_access_defaults]
     release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.11/CHANGELOG/slurm-26.11.md
     documents:
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Release tarball 26.11.1 (doc/man, debian/, etc/, src/)", read: 2026-12-23}
@@ -167,7 +167,7 @@ upstreams:
       - id: adopt-last
         text: pam_slurm_adopt is the last module of the account stack; -account is allowed. On every compute node; a login host that is a compute node too keeps it off, as people work there outside jobs (slurm_enable_pam_slurm_adopt's default, refused there by node-access.yml).
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml, roles/slurm/defaults/main.yml#slurm_enable_pam_slurm_adopt, roles/slurm/defaults/main.yml#slurm_restrict_node_access]
+        code: [roles/slurm/tasks/node-access.yml, roles/node_access_defaults/defaults/main.yml#slurm_enable_pam_slurm_adopt, roles/node_access_defaults/defaults/main.yml#slurm_restrict_node_access]
         expect: {slurm_restrict_node_access: true}
         verdict: conforms
       - id: pam-systemd-off
@@ -185,7 +185,7 @@ upstreams:
       - id: admin-bypass
         text: Operators keep access through pam_listfile stacked before pam_slurm_adopt ("Administrative Access"); the doc's onerr=fail equals Linux-PAM's default (PAM_SERVICE_ERR).
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/localusers.yml#Install /etc/localusers, roles/slurm/defaults/main.yml#slurm_allow_ssh_user]
+        code: [roles/slurm/tasks/localusers.yml#Install /etc/localusers, roles/node_access_defaults/defaults/main.yml#slurm_allow_ssh_user]
         verdict: conforms
       - id: sshd-usepam
         text: sshd has UsePAM on and keyboard-interactive removed from AuthenticationMethods ("SSH Configuration").

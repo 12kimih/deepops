@@ -35,22 +35,12 @@ from pathlib import Path
 from . import proc
 from .cli import run_main
 from .exits import CANNOT_RUN, OK
+from .host_reserve import parse_list
 
 CGROUP = "/sys/fs/cgroup"
 ONLINE = "/sys/devices/system/cpu/online"
 SLURMD = "slurmd.service"
 TIMEOUT = 60
-
-
-def parse_list(text):
-    """The CPUs of a kernel CPU list ("0-3,8"), as a set."""
-    out = set()
-    for part in text.strip().split(","):
-        if not part:
-            continue
-        first, _, last = part.partition("-")
-        out.update(range(int(first), int(last or first) + 1))
-    return out
 
 
 def cpu_list(cpus):

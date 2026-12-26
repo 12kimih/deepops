@@ -300,7 +300,7 @@ file), with its kind and the one playbook that brings its hosts level:
 | oneshot | a migration or a setting made once | deepops_hosts, move-home-dirs, site_secrets |
 | permanent | converged on every run, no removal path yet | slurm (with MUNGE), sshd, people, host_baseline, mofed |
 | shared | a role many roles pull in whole (a meta dependency), whose run is the same on a host whichever of them runs it: its own digest, left out of theirs | cluster_tools_lib |
-| operation | a step run on request; registered, never recorded | maintenance, nvidia-dgx-firmware |
+| operation | a step run on request; registered, never recorded | maintenance, nvidia-dgx-firmware, preflight |
 
 Only components enter the present/absent map: the other kinds are never removed by a
 switch. Whole means the play's `roles:` or an include_role/import_role in its tasks

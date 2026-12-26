@@ -13,7 +13,7 @@ upstreams:
     version: [rocky-9, rocky-10]
     unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: Ubuntu's packages are the record below.
-    roles: [node_user_policy]
+    roles: [node_user_policy, node_access_defaults]
     release_notes: https://github.com/cronie-crond/cronie/releases
     documents:
       - {url: "man:crontab(1)", title: "crontab(1), cronie-1.5.7-16.el9 (Rocky Linux 9.9) and cronie-1.7.0-15.el10 (10.3)", read: 2026-12-11}
@@ -129,7 +129,7 @@ upstreams:
     version: [ubuntu-24.04, ubuntu-26.04]
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: Rocky Linux's packages are the record above.
-    roles: [node_user_policy]
+    roles: [node_user_policy, node_access_defaults]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "man:crontab(1)", title: "crontab(1), cron 3.0pl1-184ubuntu2 (Ubuntu 24.04) and 3.0pl1-200ubuntu1 (26.04)", read: 2026-12-26}

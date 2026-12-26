@@ -87,11 +87,11 @@ def _module_util(name):
 
 
 sizes = _module_util("sizes")
+SHARE = _module_util("host_reserve").SHARE
 _accounting_spec = _module_util("slurm_accounting_spec")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 from cluster_tools import pools  # noqa: E402
-from cluster_tools.login_reserve import SHARE  # noqa: E402
 from cluster_tools.slurm import TWIN, expand_ranges, hostnames  # noqa: E402
 
 try:
@@ -390,7 +390,7 @@ def slurm_threads_per_core(hostvars, nodes, local=None):
 
 def system_cores(cores, one_in, least):
     """The cores a host of CORES keeps for its system: one in ONE_IN, rounded down, and at
-    least LEAST; none where that would leave less than half (cluster_tools.login_reserve
+    least LEAST; none where that would leave less than half (module_utils/host_reserve.py
     SHARE). The one place of the rule (cluster_tools_system_cores), for the jobs of every
     Slurm node (CoreSpecCount: auto) and the logins of a standalone server
     (cluster_tools_system_reserve cpus: auto)."""
