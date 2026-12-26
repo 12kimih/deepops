@@ -330,7 +330,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | 1 | storage | 6,041 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
 | 1 | hosts | 5,924 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,747 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
-| 2 | usage | 5,493 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
+| 2 | usage | 5,550 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
 | 2 | operations | 5,148 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
 | 3 | reports | 5,411 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
 
@@ -342,7 +342,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | actions | 112 | notify | files, notices, prom | `site_facts.py` | Python |
 | alert_acknowledged | 353 | notify | cli, config, exits, files, prom | `validate_monitoring.py` | Python |
 | alert_notices | 360 | notify | alert_acknowledged, cards, cli, config, dates, emoji, exits, rich, site, slack | - | Python |
-| banner | 110 | usage | render | - | Python |
+| banner | 128 | usage | cli, config, render | - | Python |
 | bans | 139 | operations | bot_serve, cli, exits, proc | `tool_modules.py` | Python |
 | blockdev | 70 | base | - | - | ported |
 | bmc_reachability | 161 | devices | cli, config, exits, files, prom | `validate_monitoring.py` | ported |
@@ -444,7 +444,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | slurm_backup | 566 | operations | cleanup, config, files, proc, prom | - | Python |
 | slurm_share | 133 | operations | exits, slurm | - | Python |
 | sq | 1,629 | queue | cli, dates, exits, gpu_live, live, qos, render, site, slurm, vocab | - | ported |
-| ssh_rate | 326 | usage | accounts, config, dates, files, prom, render | `site_facts.py` | Python |
+| ssh_rate | 365 | usage | accounts, config, dates, exits, files, prom, render | `site_facts.py` | Python |
 | state | 202 | base | config, exits, mariadb | - | ported |
 | status_mail | 303 | reports | config, files, mail, prometheus, site | - | Python |
 | storage_scale | 101 | storage | - | `storage_scale.py` | ported |

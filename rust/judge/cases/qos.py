@@ -1,0 +1,253 @@
+"""qos on the recorded and made-up clusters: every column, quota, cap and default, and Slurm's
+replies cut short."""
+
+import json
+import random
+
+import scenario
+from cases import sq
+from common import FIXTURES
+from judge import Case
+
+RULES = {"prometheus_url": ""}
+ARGS = [
+    (), ("-h",), ("--help",), ("--completion", "bash"), ("--themes",), ("--json",), ("-a",), ("--all", "--json"), ("-m",), ("--me",), ("--mine",), ("-m", "--json"),
+    ("-u", "user4"), ("-u", "user14", "-m"), ("--user=nobody",), ("-u", "nobody", "-m"), ("-u", ""), ("-u", "root"), ("--no-usage",), ("--no-usage", "--json"),
+    ("--usage",), ("--ascii",), ("--ascii", "--no-usage", "-a"), ("--wide",), ("--color", "always"), ("--color", "always", "-a", "--theme", "latte"),
+    ("--color=always", "-m", "--no-usage"), ("--theme", "nosuch"), ("--json", "--color", "always"),
+]  # fmt: skip
+WRONG = [
+    ("--bogus",),
+    ("stray",),
+    ("-u",),
+    ("--completion", "zsh"),
+    ("--no-me",),
+    ("--json=1",),
+    ("--us",),
+    ("-mz",),
+]
+
+
+def limited(seed):
+    """Changes to a cluster's replies: QoS with every kind of limit, partitions that take only some
+    of them, and accounts of accounts with caps on jobs."""
+    r = random.Random(seed)
+    no = sq.UNSET
+    maybe = lambda *some: r.choice((no, no, sq.ENDLESS, *map(sq.value, some)))  # noqa: E731
+
+    def qos(data):
+        names = [q["name"] for q in data["qos"]]
+        for q in data["qos"]:
+            kinds = [("cpu", "", (1, 256, 255)), ("mem", "", (2048, 1500, 524288)), ("node", "", (0, 1, 4)), ("gres", "gpu", (1, 8)),
+                     ("gres", "gpu:a10", (0, 1, 2)), ("gres", "gpu:odd-gpu", (3,)), ("license", "high", (1, 3)), ("billing", "", (100,)), ("fs", "disk", (7,))]  # fmt: skip
+            user = [
+                {"type": t, "name": n, "count": r.choice(c)}
+                for t, n, c in r.sample(kinds, r.choice((0, 0, 1, 3, 9)))
+            ]
+            q["description"] = r.choice((q["name"], "", None, "a QoS, 설명"))
+            q["preempt"] = {
+                "list": r.sample(names, r.randint(0, len(names))),
+                "exempt_time": maybe(0, 60, 86400),
+            }
+            q["flags"] = r.choice(([], [], ["PARTITION_TIME_LIMIT"], ["DENY_LIMIT", "partition_time_limit"]))
+            most = q["limits"].setdefault("max", {})
+            most.setdefault("tres", {})["per"] = {"user": user}
+            most["wall_clock"] = {"per": {"job": maybe(0, 1, 1440, 43200)}}
+            most["jobs"] = {
+                "active_jobs": {"per": {"user": maybe(0, 1, 30)}},
+                "per": {"user": maybe(0, 1, 200)},
+            }
+            q["limits"]["grace_time"] = r.choice((0, 0, 30, 3600))
+        long = {
+            "name": "a_name_of_more_than_twenty_letters",
+            "description": "",
+            "priority": sq.value(5),
+            "preempt": {},
+            "flags": [],
+            "limits": {},
+        }
+        data["qos"] += [long] if r.random() < 0.3 else []
+        if r.random() < 0.3:
+            data["qos"].append({"name": "gpuq", "description": "", "priority": sq.value(0), "preempt": {}, "flags": [], "limits": {
+                "max": {"tres": {"total": [], "per": {"user": r.choice(([], [{"type": "license", "name": "high", "count": 1}],
+                                                                        [{"type": "cpu", "name": "", "count": 64}]))}}}}})  # fmt: skip
+
+    same = {"jobs": {"total": sq.value(200), "active": sq.value(1)}}
+
+    def assoc(data):
+        for a in data["associations"]:
+            a["max"] = (
+                {"jobs": {"total": maybe(0, 1, 200), "active": maybe(0, 1, 9)}}
+                if r.random() < 0.7
+                else r.choice((None, {}))
+            )
+            if a["user"]:
+                a["qos"] = r.sample(a["qos"], r.randint(0, len(a["qos"])))
+                a["qos"] += r.choice(([], ["a_name_of_more_than_twenty_letters"]))
+                a["default"] = r.choice(({}, None, {"qos": r.choice(a["qos"] or [""])}))
+                a["partition"] = r.choice(("", "", "", "debug"))
+        some = (
+            r.sample([a for a in data["associations"] if a["user"]], 3)
+            if len(data["associations"]) > 8
+            else []
+        )
+        for a in some:  # people charged in several accounts, some of the same caps
+            for account in r.sample(["root", "lab", "lab-sub", "other", "a-10", "a-9"], 4):
+                data["associations"].append(
+                    {**a, "account": account, "partition": "", "max": r.choice((a["max"], same))}
+                )
+        if r.random() < 0.2:  # accounts one below the other in a ring: no caps to find, and an end
+            for a in data["associations"]:
+                if not a["user"]:
+                    a.update(
+                        parent_account="lab-sub" if a["account"] == "root" else a["parent_account"], max={}
+                    )
+        if r.random() < 0.15:
+            data["associations"] = [a for a in data["associations"] if not a["user"] or a["user"] == "root"]
+
+    def partitions(data):
+        names = [f"q{n}" for n in range(3)]
+        for p in data["partitions"]:
+            known = r.sample(
+                ["high_a", "high_b", "high", "medium", "low", "normal", "lab1", "urgent", *names], 4
+            )
+            p["qos"] = {
+                "allowed": r.choice(("", "", ",".join(known), known[0] + ",")),
+                "assigned": r.choice(("", "", "gpuq", known[1])),
+            }
+            p["maximums"] = {
+                "time": r.choice(
+                    (sq.value(0), sq.value(60), sq.value(1440), sq.value(1440), sq.ENDLESS, sq.UNSET)
+                )
+            }
+
+    return {"qos": qos, "assoc": assoc, "partitions": partitions}
+
+
+def ordered(seed):
+    r = random.Random(seed)
+    names = ["high_a", "high_b", "high", "medium", "low", "normal", "lab1", "urgent", "gone"]
+    some = lambda of: r.sample(of, r.randint(0, len(of)))  # noqa: E731
+    accounts = ["root", "lab", "lab-sub", "other"]
+    return {
+        **RULES,
+        "qos_order": some(names),
+        "account_order": some(accounts),
+        "job_accounts": r.choice(([], [], some(accounts))),
+    }
+
+
+def cases():
+    busy = sq.scene("busy", scenario.write)
+    drained, recorded = FIXTURES, sq.REPLIES / "slurm-26.05"
+    out = []
+
+    def add(name, args, replies=busy, rules=None, **kw):
+        files = {"slurm": replies, **kw.pop("files", {})}
+        env = {"FIXTURES": "{dir}/slurm", **kw.pop("env", {})}
+        if rules is not None:
+            files["rules.json"] = rules if isinstance(rules, str) else json.dumps(rules)
+            env["CLUSTER_TOOLS_USAGE_CONFIG"] = "{dir}/rules.json"
+        out.append(Case(name, "qos", tuple(args), env, files, **kw))
+
+    for args in (*ARGS, *WRONG):
+        add(f"busy {' '.join(args) or 'plain'}", args)
+    for args in ((), ("--json",), ("-a", "-u", "user14"), ("-m", "-u", "user14", "--json")):
+        add(f"drained {' '.join(args) or 'plain'}", args, drained)
+        add(f"recorded {' '.join(args) or 'plain'}", args, recorded)
+    for columns in (30, 50, 64, 72, 80, 90, 100, 120, 200):
+        add(f"{columns} columns", ("-a",), env={"COLUMNS": str(columns)})
+        add(f"a terminal of {columns} columns", (), tty=(columns, 30), env={"TERM": "xterm-256color"})
+    for name, env in (
+        ("options of one's own", {"QOS_OPTIONS": "-a --ascii"}), ("which a script's reading ignores", {"QOS_OPTIONS": "-a --ascii"}),
+        ("options that are no words", {"QOS_OPTIONS": "'-a"}), ("a wrong option of one's own", {"QOS_OPTIONS": "--bogus"}),
+        ("a theme of its own", {"QOS_THEME": "latte"}), ("the cluster's theme first", {"QOS_THEME": "latte", "CLUSTER_THEME": "frappe"}),
+        ("no user named", {"USER": ""}),
+    ):  # fmt: skip
+        args = ("--json",) if "script" in name else ("--color", "always") if "theme" in name else ()
+        add(name, args, env=env)
+    order = {
+        **RULES,
+        "qos_order": ["low", "hotfix"],
+        "account_order": ["acct8", "acct1"],
+        "job_accounts": ["acct1", "acct8"],
+    }
+    for name, rules in (
+        ("the site's order", order),
+        ("an order nobody can read", "{"),
+        ("an order with a mistake", {**order, "nosuch": 1}),
+    ):
+        add(name, ("-a", "-u", "user14"), rules=rules)
+        add(f"{name}, as JSON", ("-u", "user14", "--json"), rules=rules)
+    add("the site's defaults", (), files={"site.json": json.dumps({"command_defaults": {"qos": {"usage": False, "all": True}}})},
+        env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
+    # Slurm that fails, a reply at a time.
+    broken = {"errors": '{"errors": [{"description": "a mistake", "error": "E"}], "meta": {"slurm": {"release": "26.05.6"}}}', "no JSON": "{", "nothing": "",
+              "no list": '{"meta": {}}', "a record without its fields": None}  # fmt: skip
+    keys = {
+        "qos": "qos",
+        "assoc": "associations",
+        "jobs": "jobs",
+        "partitions": "partitions",
+        "nodes": "nodes",
+    }
+    for file, key in keys.items():
+        for what, content in broken.items():
+            content = json.dumps({"meta": {}, key: [{"name": "x"}]}) if content is None else content
+            place = sq.scene(f"qos-{file}-{what}", sq.edited(busy, **{file: content}))
+            add(f"{file}: {what}", (), place)
+            add(f"{file}: {what}, as JSON", ("--json",), place)
+        add(f"{file}: gone", (), sq.scene(f"qos-{file}-gone", sq.edited(busy, **{file: None})))
+    add("no Slurm here", (), fakes="")
+    add("no Slurm here, no usage", ("--no-usage",), fakes="")
+    add("a database that does not answer", (), env={"FAKE_DBD_SLEEP": "30", "CLUSTER_TOOLS_TIMEOUT": "1"})
+    add("a reader that has gone", ("-a",), unread=True)
+    empty = sq.scene("qos-empty", sq.edited(busy, qos=lambda d: d.update(qos=[]), assoc=lambda d: d.update(associations=[]),
+                                            partitions=lambda d: d.update(partitions=[]), jobs=lambda d: d.update(jobs=[])))  # fmt: skip
+    for args in ((), ("--json",), ("-a",), ("-m",)):
+        add(f"an empty cluster {args}", args, empty)
+    for seed in range(260):
+        r = random.Random(seed)
+        base = sq.scene(f"made-{seed % 65}", sq.made_up(seed % 65))
+        place = sq.scene(f"qos-made-{seed}", sq.edited(base, **limited(seed)))
+        args = r.choice(((), (), ("-a",), ("-m",), ("--no-usage",), ("-a", "--ascii"), ("--color", "always")))
+        who = f"user{r.randint(1, 5)}"
+        env = {"COLUMNS": str(r.choice((40, 60, 80, 100, 140, 220)))}
+        rules = ordered(seed) if r.random() < 0.7 else None
+        add(f"made up {seed} {args} {who}", (*args, "-u", who), place, rules, env=env)
+        add(f"made up {seed} as JSON {who}", (*args, "-u", who, "--json"), place, rules)
+    return out
+
+
+BREAKS = [
+    ("qos", "BAR = 6  #", "BAR = 7  #"),
+    ("qos", "BAR_MIN = 3", "BAR_MIN = 2"),
+    ("qos", "NAME_MAX = 20", "NAME_MAX = 8"),
+    ("qos", 'if a.get("user") and a.get("user") != "root":', 'if a.get("user"):'),
+    ("qos", 'if d and not a.get("partition"):', "if d:"),
+    ("qos", "if name in assigned and name not in mine:", "if name in assigned:"),
+    ("qos", "if mine_only and name not in mine:", "if mine_only and name not in granted:"),
+    ("qos", "if not show_all and name not in granted:", "if name not in granted:"),
+    ("qos", "min(wall or max(part_max), max(part_max))", "(wall or max(part_max))"),
+    ("qos", "if any(max_time.get(p) is None for p in parts):", "if False:"),
+    ("qos", "wall if over or not part_max", "wall if not part_max"),
+    ("qos", 'if "HIDDEN" in (p.get("flags") or []) and not show_all:', 'if "HIDDEN" in (p.get("flags") or []):'),
+    ("qos", "while value is None and parent in accounts and parent not in seen:", "if value is None and parent in accounts:"),
+    ("qos", 'if a.get("user") != who or a.get("partition") or', 'if a.get("user") != who or'),
+    ("qos", "or not rules.job_account(a[\"account\"], job_accounts)", ""),
+    ("qos", 'key=lambda x: order_key(x["account"], cfg.get("account_order"))', 'key=lambda x: x["account"]'),
+    ("qos", "return sorted(names, key=lambda n: (rank.get(n, len(rank)), n))", "return sorted(names)"),
+    ("qos", "return sorted(qos_list, key=lambda q: rank.get(q.get(\"name\"), len(rank)))", "return list(qos_list)"),
+    ("qos", 'usage = args.usage and not usage_error', 'usage = args.usage'),
+    ("qos", "bool(parts_data) and restricted", "bool(parts_data)"),
+    ("qos", 'if not k.startswith("license/")', ""),
+    ("qos", "{'s' * (n != 1)}\")\n        else:", "s\")\n        else:"),
+    ("qos", 'if threads > 1 and n % threads == 0 else ""', 'if threads > 1 else ""'),
+    ("qos", 'if pu["submitted_jobs"] is not None:', 'if pu["submitted_jobs"]:'),
+    ("qos", 'each = ", each" if len(accounts) > 1 else ""', 'each = ""'),
+    ("qos", "if mine and not only_mine:", "if mine:"),
+    ("qos", "out[p] = max(out.get(p, 1), slurm.num(n.get(\"threads\")) or 1)", "out[p] = slurm.num(n.get(\"threads\")) or 1"),
+    ("qos", "except (slurm.Failed, slurm.SchemaError):\n            parts = nodes = None", "except slurm.Failed:\n            parts = nodes = None"),
+    ("qos", "hang=4", "hang=2"),
+    ("qos", 'json.dump(model, sys.stdout, indent=1)', 'json.dump(model, sys.stdout, indent=1, ensure_ascii=False)'),
+]  # fmt: skip

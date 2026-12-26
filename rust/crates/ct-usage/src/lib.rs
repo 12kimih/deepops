@@ -24,4 +24,7 @@ use ct_cli::Program;
 /// The programs of this crate.
 #[rustfmt::skip]
 pub const PROGRAMS: &[Program] = &[
+    Program { name: "banner", main: banner::main },
+    Program { name: "qos", main: qos::main },
+    Program { name: "ssh_rate", main: ssh_rate::main },
 ];

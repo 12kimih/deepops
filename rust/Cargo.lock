@@ -266,11 +266,13 @@ version = "0.0.0"
 dependencies = [
  "ct-cli",
  "ct-prom",
+ "ct-queue",
  "ct-site",
  "ct-slurm",
  "ct-sys",
  "ct-term",
  "ct-text",
+ "indexmap",
  "nix",
 ]
 
