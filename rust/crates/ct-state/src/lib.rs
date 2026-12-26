@@ -1,11 +1,11 @@
 //! The state of a program that runs on one host at a time: small JSON documents read whole and
 //! replaced at once, in files or in the database every failover host has a copy of.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
@@ -108,8 +108,9 @@ pub struct Store {
     database: Option<Database>,
     /// The paths whose documents are the database's.
     kept: Vec<PathBuf>,
-    /// One change at a time in this process; the file's lock keeps other processes out.
-    changing: Mutex<()>,
+    /// One change of a document at a time in this process; the lock beside its file keeps other
+    /// processes out. A change of one document may change another.
+    changing: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
 }
 
 /// What a change leaves when it fails.
@@ -203,16 +204,21 @@ impl Store {
             && std::path::absolute(path).is_ok_and(|path| self.kept.contains(&path))
     }
 
-    /// The document the database holds; None for none, or one that is no JSON.
-    fn stored(&self, name: &str) -> Result<Option<Json>, Error> {
+    /// The document the database holds, None for none; or why what it holds is no JSON.
+    fn stored(&self, name: &str) -> Result<Result<Option<Json>, String>, Error> {
         let rows = self.sql(&format!(
             "SELECT HEX(doc) FROM {TABLE} WHERE name = {}",
             hexed(name)
         ))?;
-        Ok(rows
-            .first()
-            .and_then(|row| row.first())
-            .and_then(|digits| json::parse(&unhexed(digits)?).ok()))
+        let Some(digits) = rows.first().and_then(|row| row.first()) else {
+            return Ok(Ok(None));
+        };
+        let text = unhexed(digits).ok_or_else(|| "not text in hex".to_owned());
+        Ok(text.and_then(|text| {
+            json::parse(&text)
+                .map(Some)
+                .map_err(|error| error.to_string())
+        }))
     }
 
     fn put(&self, name: &str, document: &Json) -> Result<(), Error> {
@@ -228,7 +234,7 @@ impl Store {
     /// does not answer is an error: read as empty, what was posted would be posted again.
     pub fn read(&self, path: &Path) -> Result<Option<Json>, Error> {
         if self.in_db(path) {
-            return self.stored(&name_of(path));
+            return Ok(self.stored(&name_of(path))?.unwrap_or_default());
         }
         Ok(fs::read_to_string(path)
             .ok()
@@ -257,8 +263,12 @@ impl Store {
         on_failure: OnFailure,
         change: impl FnOnce(&mut Map) -> Result<T, E>,
     ) -> Result<T, E> {
+        let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         // A thread that panicked in a change ended the process; there is no half-changed state.
-        let _here = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut each = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = Arc::clone(each.entry(whole).or_default());
+        drop(each);
+        let _here = own.lock().unwrap_or_else(PoisonError::into_inner);
         let _elsewhere = lock_beside(path)?;
         let mut document = self.current(path)?;
         let done = change(&mut document);
@@ -272,10 +282,13 @@ impl Store {
     /// over, so what it holds can be read back.
     fn current(&self, path: &Path) -> Result<Map, Error> {
         if self.in_db(path) {
-            return Ok(match self.stored(&name_of(path))? {
-                Some(Json::Map(map)) => map,
-                _ => Map::new(),
-            });
+            // A damaged document is never written over: there is no file to set aside.
+            let damaged = |why| Error::Database(format!("{}: {why}", name_of(path)));
+            return match self.stored(&name_of(path))?.map_err(damaged)? {
+                None => Ok(Map::new()),
+                Some(Json::Map(map)) => Ok(map),
+                Some(_) => Err(damaged("not a JSON object".to_owned())),
+            };
         }
         let failed = |error| Error::File(Failure::file(path, error));
         let text = match fs::read_to_string(path) {

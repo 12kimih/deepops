@@ -2,12 +2,14 @@
 
 use std::fs::{self, File, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read as _, Write as _};
+use std::os::fd::BorrowedFd;
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use nix::fcntl::OFlag;
+use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, renameat};
+use nix::sys::stat::{Mode, fstatat};
 
 use crate::exits::Failure;
 use crate::{signals, time};
@@ -95,6 +97,22 @@ pub struct Entry {
     file: File,
 }
 
+/// An entry by its name in a directory held open, or by a path from the working directory.
+#[derive(Debug, Clone, Copy)]
+pub struct At<'a> {
+    pub directory: BorrowedFd<'a>,
+    pub name: &'a Path,
+}
+
+impl<'a, P: AsRef<Path> + ?Sized> From<&'a P> for At<'a> {
+    fn from(path: &'a P) -> Self {
+        At {
+            directory: AT_FDCWD,
+            name: path.as_ref(),
+        }
+    }
+}
+
 /// What tells an entry from another: its device, its inode and its owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Identity {
@@ -114,13 +132,10 @@ impl From<&Metadata> for Identity {
 }
 
 impl Entry {
-    pub fn hold(path: &Path) -> io::Result<Self> {
-        let flags = OFlag::O_PATH | OFlag::O_NOFOLLOW;
-        // O_PATH opens nothing to read, but the call asks for a mode.
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(flags.bits())
-            .open(path)?;
+    pub fn hold<'a>(entry: impl Into<At<'a>>) -> io::Result<Self> {
+        let At { directory, name } = entry.into();
+        let flags = OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let file = File::from(openat(directory, name, flags, Mode::empty())?);
         Ok(Entry { file })
     }
 
@@ -135,12 +150,18 @@ impl Entry {
 /// Root that looks at an entry of a directory everyone writes in and then renames it by name
 /// moves whatever has the name by then. Nothing renames by descriptor, so what arrived is
 /// looked at after the rename, and one that is not the entry seen is renamed back at once.
-pub fn rename_seen(from: &Path, to: &Path, seen: Identity) -> io::Result<bool> {
-    fs::rename(from, to)?;
-    if Identity::from(&fs::symlink_metadata(to)?) == seen {
+pub fn rename_seen<'a>(
+    from: impl Into<At<'a>>,
+    to: impl Into<At<'a>>,
+    seen: Identity,
+) -> io::Result<bool> {
+    let (from, to) = (from.into(), to.into());
+    renameat(from.directory, from.name, to.directory, to.name)?;
+    let arrived = fstatat(to.directory, to.name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
+    if (arrived.st_dev, arrived.st_ino, arrived.st_uid) == (seen.device, seen.inode, seen.owner) {
         return Ok(true);
     }
-    fs::rename(to, from)?;
+    renameat(to.directory, to.name, from.directory, from.name)?;
     Ok(false)
 }
 

@@ -258,10 +258,15 @@ pub struct Defaults {
 pub fn partition_defaults(text: &str) -> IndexMap<String, Defaults> {
     let mut out = IndexMap::new();
     for line in ct_text::text::lines(text) {
-        let Some(name) = line
-            .split_once("PartitionName=")
-            .and_then(|(_, rest)| ct_text::text::words(rest).first().copied())
-        else {
+        // Slurm writes the name right after its key; without one it is no partition.
+        let mut named = line.split("PartitionName=").skip(1);
+        let name = |rest: &str| {
+            let end = rest.find(ct_text::chars::is_space).unwrap_or(rest.len());
+            rest.get(..end)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+        };
+        let Some(name) = named.find_map(name) else {
             continue;
         };
         let figure = |key: &str| {
@@ -281,7 +286,7 @@ pub fn partition_defaults(text: &str) -> IndexMap<String, Defaults> {
             mem_per_cpu: figure("DefMemPerCPU"),
             mem_per_gpu: figure("DefMemPerGPU"),
         };
-        out.insert(name.to_owned(), defaults);
+        out.insert(name, defaults);
     }
     out
 }
