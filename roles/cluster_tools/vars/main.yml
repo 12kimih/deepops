@@ -272,3 +272,26 @@ _cluster_tools_usage_cfg:
   # Whether a person is told of a rule (roles/deploy_defaults): where nobody is (none),
   # no row promises a DM or a notice.
   notify_medium: "{{ cluster_notify_medium if cluster_person_notices | bool else 'none' }}"
+# What tasks/publish.yml installs at once (cluster_tools_lib tasks_from: command): the
+# built-in commands, and the ones this role's own files and units run, where they do.
+_cluster_tools_builtin_commands: >-
+  {%- set names = cluster_tools_commands_here -%}
+  {{ dict(names | map('regex_replace', '^', cluster_tools_bin_dir ~ '/')
+          | zip(names | map('replace', '-', '_') | map('regex_replace', '^', 'cluster_tools.')))
+     | dict2items(key_name='dest', value_name='module') }}
+_cluster_tools_own_commands:
+  # The thread counts, which the profile.d files and the task prolog run.
+  - dest: "{{ user_environment_cpus_command }}"
+    module: cluster_tools.cpus
+    when: "{{ user_environment_cpu_knobs | length > 0 }}"
+  - dest: "{{ _cluster_tools_share_command }}"
+    module: cluster_tools.slurm_share
+    when: "{{ _cluster_tools_share_on }}"
+  # A login node's CPUs and memory for its system.
+  - dest: "{{ _cluster_tools_reserve_command }}"
+    module: cluster_tools.login_reserve
+    when: "{{ _cluster_tools_reserve_on }}"
+  # What Slurm keeps for the system, for deepops' own services.
+  - dest: "{{ _cluster_tools_budget_command }}"
+    module: cluster_tools.service_budget
+    when: "{{ _cluster_tools_budget_slurmd }}"

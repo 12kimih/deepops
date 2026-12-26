@@ -295,6 +295,11 @@ class Preflight(unittest.TestCase):
         for path in tracked("roles/*/tasks/*.yml"):
             text = path.read_text(errors="replace")
             commands |= set(re.findall(r"cluster_tools_lib_command:\n\s+dest: \"\{\{ (\w+) \}\}\"", text))
+        # A role's list of them (cluster_tools_lib_commands), in its vars.
+        for path in tracked("roles/*/vars/main.yml"):
+            commands |= set(
+                re.findall(r"- dest: \"\{\{ (\w+) \}\}\"\n\s+module: cluster_tools\.", path.read_text())
+            )
         self.assertGreater(len(commands), 20, "the commands' names are read")
         staying, silent = 0, []
         for path in tracked("roles/*/templates/*.service.j2"):

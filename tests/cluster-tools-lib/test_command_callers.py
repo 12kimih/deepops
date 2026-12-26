@@ -93,7 +93,13 @@ def registrations():
             if isinstance(command, str):  # "{{ x }}", set by a set_fact before it
                 command = facts[next(iter(names(command)))]
             parts = Path(path).relative_to(ROOT).parts
-            found.append((parts[1] if parts[0] == "roles" else None, command))
+            if command:
+                found.append((parts[1] if parts[0] == "roles" else None, command))
+    # A role's list of them (cluster_tools_lib_commands), in its vars.
+    for path in repo_scan.tracked("roles/*/vars/main.yml"):
+        for name, value in (repo_scan.load(path) or {}).items():
+            if name.endswith("_own_commands"):
+                found += [(path.relative_to(ROOT).parts[1], command) for command in value]
     return found
 
 

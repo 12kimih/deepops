@@ -390,6 +390,9 @@ it dear, with the guard each has:
 - **A block's tasks are skipped one by one**, each on every host, at the price of a light
   task. A guard over many tasks is therefore an `include_tasks` under the same `when`,
   which is one skip; `tests/skipped-blocks` refuses a large guarded block.
+- **A loop of includes is paid once an item**, every task of it on every host. What a role
+  does to a list of files is one task whose module takes the list and writes what differs:
+  `cluster_commands` (a role's commands and their place in the record), `recorded_files`.
 - **Every fact of a host is copied again for each task on it.** So no play gathers every
   package or unit as facts: `installed` (`plugins/action`) answers for the ones asked, as a
   result. What no task reads of the gathered facts stays out of them

@@ -1,53 +1,43 @@
 ---
-# Install one command that runs a module from cluster_tools_lib_dir. Include it with
+# Install a command, or several at once, that each run a module from cluster_tools_lib_dir.
+# Include it with
 #   ansible.builtin.include_role:
 #     name: cluster_tools_lib
 #     tasks_from: command
 #   vars:
 #     cluster_tools_lib_command: {dest: /usr/local/bin/NAME, module: MODULE, args: [ARG, ...]}
+# or, for a role's list, cluster_tools_lib_commands: [{dest: ..., module: ..., when: ...}, ...]:
+# an include for each took ten seconds over 31 hosts (plugins/action/cluster_commands.py).
 # MODULE is a module on cluster_tools_lib_dir that defines main() -> exit status.
 # args (optional): strings the command passes before its caller's own arguments, for a
 # command another program runs with that program's fixed argv (Slurm's MailProg), which
 # can carry no argument of ours (tests/cluster-tools-lib/test_command_callers.py).
-- name: Check the arguments of a cluster command ({{ cluster_tools_lib_command.dest | basename }})
-  ansible.builtin.assert:
-    that:
-      - _args is sequence and _args is not string and _args is not mapping
-      - _args | reject('string') | list | length == 0
-    fail_msg: "cluster_tools_lib_command.args of {{ cluster_tools_lib_command.dest }} must be a list of strings, not {{ _args }}."
-    quiet: true
-  vars:
-    _args: "{{ cluster_tools_lib_command.args | default([]) }}"
+# when (optional): false where this host does not get it.
 
 # A role that includes this part alone (units_kept) has not run live.yml.
-- name: Look at the package behind a command whose role did not ({{ cluster_tools_lib_command.dest | basename }})
+- name: Look at the package behind the commands of a role that did not ({{ _commands }})
   ansible.builtin.include_tasks: command_alone.yml
-  when: _file not in cluster_tools_lib_verified | default([])
+  when: _files | difference(cluster_tools_lib_verified | default([])) | length > 0
   vars:
-    _file: "{{ cluster_tools_lib_command.module | split('.') | last }}.py"
+    _commands: "{{ cluster_tools_lib_commands | map(attribute='dest') | map('basename') | join(', ') }}"
+    _files: >-
+      {{ cluster_tools_lib_commands | map(attribute='module') | map('regex_replace', '^.*[.]', '')
+         | map('regex_replace', '$', '.py') | list }}
 
-# The destination directory may not exist on a fresh host (/usr/local/libexec, for one).
-# No owner or mode: an existing shared directory (/usr/local/bin) keeps its own; a new
-# one is root's with the default 0755.
-- name: Create the directory of a cluster command ({{ cluster_tools_lib_command.dest | basename }})
-  ansible.builtin.file:
-    path: "{{ cluster_tools_lib_command.dest | dirname }}"
-    state: directory
-
-- name: Install a cluster command ({{ cluster_tools_lib_command.dest | basename }})
-  ansible.builtin.template:
-    src: command.j2
-    dest: "{{ cluster_tools_lib_command.dest }}"
+# The directory may not exist on a fresh host (/usr/local/libexec, for one): it is made
+# root's with 0755, and one that exists (/usr/local/bin) keeps its own owner and mode. Each
+# command is claimed by its own name in the component record (cluster_command:DEST),
+# whichever role installs it, so the hand-change report and stale_files know it for deepops'.
+- name: Install the cluster commands ({{ cluster_tools_lib_commands | map(attribute='dest') | map('basename') | join(', ') }})
+  cluster_commands:
+    commands: "{{ cluster_tools_lib_commands }}"
+    template: command.j2
+    record: "{{ deepops_component_record }}"
     owner: root
     group: root
-    mode: "0755"
+  register: cluster_tools_lib_installed
 
-# Each command is claimed by its own name (component_record tasks_from: claim), whichever
-# role installs it, so the hand-change report and stale_files know it for deepops'.
-- name: Record the cluster command ({{ cluster_tools_lib_command.dest | basename }})
-  ansible.builtin.include_role:
-    name: component_record
-    tasks_from: claim
-  vars:
-    component_record_name: "cluster_command:{{ cluster_tools_lib_command.dest }}"
-    component_record_items: ["file:{{ cluster_tools_lib_command.dest }}"]
+- name: Note that this play wrote the record
+  ansible.builtin.set_fact:
+    component_record_play_wrote: true
+  when: cluster_tools_lib_installed.written | default(false)

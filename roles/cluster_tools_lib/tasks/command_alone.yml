@@ -1,17 +1,18 @@
 ---
 # The package behind a command whose role has not run live.yml (command.yml, which gives
-# _file, the command's module).
+# _files, the commands' modules).
 - name: Publish a missing package or check the live one
   ansible.builtin.include_tasks: live.yml
 
 # live.yml published or checked the module: the rest is skipped.
-- name: Hold the live package to what the command uses
-  when: _file not in cluster_tools_lib_verified | default([])
+- name: Hold the live package to what the commands use
+  when: _files | difference(cluster_tools_lib_verified | default([])) | length > 0
   block:
-    - name: Work out what the command uses of the package
+    - name: Work out what the commands use of the package
       ansible.builtin.command:
-        argv: ["{{ ansible_playbook_python }}", "{{ role_path }}/../../scripts/deepops/tool_modules.py", modules,
-               "{{ cluster_tools_lib_command.module }}"]
+        argv: >-
+          {{ [ansible_playbook_python, role_path ~ '/../../scripts/deepops/tool_modules.py', 'modules']
+             + cluster_tools_lib_commands | map(attribute='module') | list }}
       delegate_to: localhost
       become: false
       changed_when: false

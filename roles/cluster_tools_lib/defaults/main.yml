@@ -117,3 +117,5 @@ cluster_tools_lib_rust_shadow_hours: "{{ 12 if 'slurm-node' in group_names else 
 cluster_tools_lib_ahead: []
 # cluster_tools.site.PATH reads the same file; tests/cluster-tools-lib keeps them equal.
 cluster_tools_lib_info_file: "{{ cluster_tools_lib_config_dir }}/cluster.json"
+# What tasks_from: command installs: the one command a role names, or a list of them.
+cluster_tools_lib_commands: ["{{ cluster_tools_lib_command }}"]

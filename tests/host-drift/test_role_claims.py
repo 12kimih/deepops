@@ -49,7 +49,7 @@ RECORDED = [
         "'file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'",
     ),
     ("roles/package_repos/tasks/claim.yml", "'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc'"),
-    ("roles/cluster_tools_lib/tasks/command.yml", "file:{{ cluster_tools_lib_command.dest }}"),
+    ("roles/cluster_tools_lib/library/cluster_commands.py", "f\"file:{c['dest']}\""),
     ("roles/os_updates/vars/main.yml", "file:/etc/apt/apt.conf.d/51deepops-phased-updates"),
     ("roles/os_updates/vars/main.yml", "file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics"),
     (

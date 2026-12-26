@@ -3,16 +3,6 @@
 # and the service the first request starts. Off (cluster_tools_slurm_share_max_age 0, no
 # command published, or no Slurm here) takes both away; the tools then read Slurm
 # themselves.
-- name: Install the shared Slurm read's command
-  ansible.builtin.include_role:
-    name: cluster_tools_lib
-    tasks_from: command
-  vars:
-    cluster_tools_lib_command:
-      dest: "{{ _cluster_tools_share_command }}"
-      module: cluster_tools.slurm_share
-  when: _cluster_tools_share_on | bool
-
 - name: Install the shared Slurm read's units
   ansible.builtin.template:
     src: "slurm-share.{{ item }}.j2"

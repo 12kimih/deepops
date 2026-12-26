@@ -45,7 +45,7 @@ class Used(unittest.TestCase):
         """Every command module imported for real, each in a package of its set alone."""
         commands = {
             m
-            for p in tracked("roles/*/tasks/*.yml")
+            for p in tracked("roles/*/tasks/*.yml", "roles/*/vars/main.yml")
             for m in re.findall(r"module: cluster_tools\.(\w+)", p.read_text())
         }
         self.assertGreater(len(commands), 20)
@@ -242,10 +242,6 @@ class Package(unittest.TestCase):
             "    - ansible.builtin.include_role: {name: cluster_tools_lib, tasks_from: command}\n      vars:\n"
             f"        cluster_tools_lib_command: {{dest: {command}, module: cluster_tools.units_kept}}\n"
         )
-        # The claim writes root's record: left out, it is not what this tests.
-        tasks = self.dir / "roles" / "cluster_tools_lib" / "tasks" / "command.yml"
-        text = tasks.read_text()
-        tasks.write_text(text[: text.index("# Each command is claimed by its own name")])
         self.assertTrue(self.deploy()[0], self.said)
         self.assertTrue(command.exists() and (self.live / "units_kept.py").exists())
         command.unlink()

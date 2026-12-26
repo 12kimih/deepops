@@ -198,70 +198,15 @@ written:
   returned: always
 """
 
-import json
 import os
 import re
-import stat
-import tempfile
 
-from ansible.module_utils import deepops_command, deepops_diff, fstypes, package_files
-from ansible.module_utils import path_placement, textfile_producers
+from ansible.module_utils import component_records, deepops_command, deepops_diff, package_files
+from ansible.module_utils import textfile_producers
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.component_records import KINDS, PATHS, a_directory, bookkeeping, dump, load
+from ansible.module_utils.component_records import malformed, silent_shares
 from ansible.module_utils.deepops_marks import made_by, named_deepops
-
-KINDS = ("package", "unit", "container", "file", "dir", "tree", "mount", "edit")
-PATHS = ("file", "dir", "tree", "mount", "edit")
-# What a name of each kind is: a package (or a shell pattern of packages, as host_baseline
-# takes them, with an architecture), a systemd unit (systemd.unit(5) names, escapes
-# included), a container.
-NAMES = {
-    "package": re.compile(r"[A-Za-z0-9*?\[][A-Za-z0-9+._~:*?\[\]-]*"),
-    "unit": re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.\\@-]*"),  # a name without a suffix is a service
-    "container": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*"),
-}
-
-
-def malformed(item):
-    """Why ITEM is no item a removal may act on, or "" (a pure function, for the tests).
-    A path is absolute and normalised, never / itself; a name is its kind's shape. A
-    record item that is neither (a template's text, a task result's repr) once made a
-    component's real file an orphan, and the file was removed."""
-    kind, sep, ident = str(item).partition(":")
-    if not sep or kind not in KINDS:
-        return f"not KIND:ID with KIND one of {', '.join(KINDS)}"
-    if not ident or any(c in ident for c in "\n\r\t\0"):
-        return "an empty name, or one with a control character"
-    if kind in PATHS:
-        if (
-            not ident.startswith("/")
-            or ident.startswith("//")
-            or os.path.normpath(ident) != ident
-            or ident == "/"
-        ):
-            return "not an absolute, normalised path below /"
-        if kind == "tree" and ident.count("/") < 2:
-            return "a tree directly below /"
-        return ""
-    return "" if NAMES[kind].fullmatch(ident) else f"not the name of a {kind}"
-
-
-def silent_shares(items):
-    """The mounts below which ITEMS name a file, a directory or a tree (a CUDA tree on the
-    shared software prefix) and which do not answer: each is looked at from here on, and a
-    look there would not return."""
-    table = path_placement.mounts(path_placement.mount_text())
-    network = path_placement.network_types(fstypes.SHARED_PROMQL)
-    paths = {i.partition(":")[2] for i in items if i.startswith(("file:/", "dir:/", "tree:/"))}
-    found = [path_placement.placement(path, table, network) for path in paths]
-    return path_placement.silent({f["mount"] for f in found if f["network"]}, path_placement.ANSWER_SECONDS)
-
-
-def a_directory(path):
-    """Whether PATH is a directory on this host, its link not followed."""
-    try:
-        return stat.S_ISDIR(os.lstat(path).st_mode)
-    except OSError:
-        return False
 
 
 def still_named(kind, path, items):
@@ -275,35 +220,6 @@ def still_named(kind, path, items):
         if kind == "tree" and other == "tree" and path.startswith(ident + "/"):
             return True
     return False
-
-
-def dump(record):
-    """The record file's text: what is written and what a diff compares."""
-    return json.dumps(record, indent=1, sort_keys=True) + "\n"
-
-
-def load(path):
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        data = {}
-    except ValueError as e:  # cut short, or edited by hand
-        raise ValueError(f"{path} is not JSON ({e}): mend it, or restore it from a backup") from None
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} is not a component record: a mapping is expected")
-    data.setdefault("components", {})
-    data.setdefault("items", {})
-    if (
-        not isinstance(data["components"], dict)
-        or not isinstance(data["items"], dict)
-        or not all(
-            isinstance(owners, list) and all(isinstance(o, str) for o in owners)
-            for owners in data["items"].values()
-        )
-    ):
-        raise ValueError(f"{path} is not a component record: components and items must be mappings")
-    return data
 
 
 def legacy_match(text, patterns):
@@ -383,17 +299,6 @@ def _named(data, named, whole):
     return record
 
 
-def bookkeeping(record):
-    """RECORD without its source digests: what a change to the host is judged by (a new
-    digest alone is bookkeeping, as roles/deploy_record's is, never a change)."""
-    return {
-        "components": {
-            n: {k: v for k, v in e.items() if k != "source"} for n, e in record["components"].items()
-        },
-        "items": record["items"],
-    }
-
-
 def _release(owners, name, keep, components):
     """Component NAME lets go of every item of OWNERS it owns but KEEP. A shared writer's
     claim (KIND:ID, as cluster_command:<path> or package_repo:<name>) marks the files it
@@ -434,17 +339,17 @@ def apply(
     if action == "play":
         record = _sources(data, source or {}, managed or {}, record_source, without)
         return _named(record, named or {}, whole), {k: [] for k in KINDS}, {}
+    if action == "claim":
+        # A claim lets go and removes nothing; what it names malformed is dropped and said.
+        record = component_records.claimed(data, {name: items})
+        gone = sorted(set(data["items"]) - set(record["items"]))
+        dropped = [item for item in gone if malformed(item)]
+        return record, {**{k: [] for k in KINDS}, "malformed": dropped}, data["components"].get(name, {})
     components = dict(data["components"])
     owners = {item: set(names) for item, names in data["items"].items()}
     before = components.get(name, {})
     kept = before.get("source", "")
-    if action == "claim":
-        for item, names in owners.items():
-            if item not in items:
-                names.discard(name)
-        for item in items:
-            owners.setdefault(item, set()).add(name)
-    elif action == "begin":
+    if action == "begin":
         # A converged rerun (present at this version, every item already its own) leaves
         # the record as it is; new items or another version go through installing. A
         # begin given no version (most roles name it only once installed, at present)
@@ -488,8 +393,8 @@ def apply(
     # A malformed item the record held (written before items were checked) is dropped
     # from it once nothing needs it, and never removed: it names nothing real.
     grouped["malformed"] = [item for item in orphans if malformed(item)]
-    # A claim lets go and removes nothing; an edited file stays the package's.
-    for item in [] if action == "claim" else [o for o in orphans if not malformed(o)]:
+    # An edited file stays the package's.
+    for item in [o for o in orphans if not malformed(o)]:
         kind, _, ident = item.partition(":")
         if kind in ("file", "dir", "tree") and still_named(kind, ident, record["items"]):
             continue
@@ -565,7 +470,7 @@ def main():
         )
     silent = silent_shares([*p["items"], *(i for i, names in data["items"].items() if p["name"] in names)])
     if silent:
-        module.fail_json(msg=f"{path_placement.said(silent, path_placement.ANSWER_SECONDS)}; nothing done")
+        module.fail_json(msg=f"{component_records.said(silent)}; nothing done")
     # Before anything is worked out or removed: a malformed item would leave the real one
     # it stands for out of the record, and a removal would take that.
     bad = [f"{i!r} ({malformed(i)})" for i in p["items"] if malformed(i)]
@@ -637,12 +542,7 @@ def main():
     deferred = p["defer"] and any(orphans.values())
     written = record != data and not deferred and not module.check_mode
     if written:
-        os.makedirs(os.path.dirname(p["path"]), mode=0o755, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p["path"]))
-        with os.fdopen(fd, "w") as f:
-            f.write(dump(record))
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, p["path"])
+        component_records.write(p["path"], record)
     if p["readers"] and (written or p["wrote"]):
         textfile_producers.refresh(module, p["readers"], p["textfile_dir"], p["host"])
     diff = deepops_diff.text(p["path"], dump(data), dump(record))
