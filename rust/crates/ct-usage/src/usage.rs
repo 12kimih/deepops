@@ -45,6 +45,10 @@ const GROUP: Group = Group {
 /// Each by the module that has it.
 #[rustfmt::skip]
 const SUBS: &[Subcommand] = &[
+    Subcommand { word: "gpu", command: crate::gpu_usage::command, main: crate::gpu_usage::main },
+    Subcommand { word: "storage", command: crate::disk_usage::command, main: crate::disk_usage::main },
+    Subcommand { word: "io", command: crate::io_load::command, main: crate::io_load::main },
+    Subcommand { word: "actions", command: crate::action_usage::command, main: crate::action_usage::main },
 ];
 
 fn subcommands_note() -> Said {
