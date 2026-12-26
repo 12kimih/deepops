@@ -13,7 +13,7 @@ use ct_text::json::{Map, object};
 use indexmap::IndexMap;
 
 use crate::filters::Filters;
-use crate::pools::{self, Pools};
+use crate::pools::{self, PoolOrder, Pools};
 use crate::quota::Team;
 
 mod read;
@@ -51,6 +51,7 @@ pub(crate) struct View<'a> {
     /// The reader's groups: pools of partitions closed to them are left out, as sinfo does.
     /// None lists every partition.
     pub(crate) groups: Option<BTreeSet<String>>,
+    pub(crate) pool_order: PoolOrder,
     pub(crate) now: i64,
     pub(crate) site: &'a Site,
     pub(crate) order: &'a Order,

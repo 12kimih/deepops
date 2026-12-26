@@ -115,6 +115,7 @@ impl Session {
             },
             groups: (!everything)
                 .then(|| accounts::own_groups().into_iter().collect::<BTreeSet<_>>()),
+            pool_order: self.request.pool_order,
             now: time::seconds_now(),
             site: &self.site,
             order: &self.order,

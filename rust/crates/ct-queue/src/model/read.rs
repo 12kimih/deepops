@@ -386,6 +386,8 @@ impl Model {
             view.title
         };
         let shown = pools::Shown {
+            order: view.pool_order,
+            site: view.site,
             filters: &view.filters,
             groups: view.groups.as_ref(),
             title,

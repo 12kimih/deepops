@@ -10,6 +10,7 @@ use ct_text::text::strip;
 
 use crate::filters::{Filters, Typed};
 use crate::jobs::{List, SORT, Sort};
+use crate::pools::PoolOrder;
 use crate::resources::{Asked, Layout};
 use crate::run::MAX_BACKOFF;
 
@@ -161,6 +162,14 @@ fn layout() -> Vec<Opt> {
     );
     let layout = [
         Opt::switch(&["--cpu-nodes"], true, "the nodes of pools without GPUs, not only their totals").fallback(true),
+        Opt::valued(
+            &["--pool-order"],
+            "BY",
+            "the pools by their GPUs (gpus: the newest type first, those without any last) or by their \
+             nodes' numbers (nodes)",
+        )
+        .choices(&["gpus", "nodes"])
+        .fallback("gpus"),
         Opt::valued(&["--view"], "WHICH", "the resource table: grouped (pools, their nodes), partitions, nodes or gpus")
             .choices(&["grouped", "partitions", "nodes", "gpus"])
             .fallback("grouped"),
@@ -251,6 +260,7 @@ pub(crate) struct Request {
     pub(crate) detail: bool,
     /// None where there is no resource table.
     pub(crate) resources: Option<Asked>,
+    pub(crate) pool_order: PoolOrder,
     pub(crate) all: bool,
     pub(crate) json: bool,
     pub(crate) wide: bool,
@@ -289,6 +299,10 @@ impl Request {
             why: args.on("why"),
             detail,
             resources: args.on("resources").then_some(asked),
+            pool_order: match args.text("pool_order") {
+                Some("nodes") => PoolOrder::Nodes,
+                _ => PoolOrder::Gpus,
+            },
             all: args.on("all"),
             json: args.on("json"),
             wide: args.on("wide"),

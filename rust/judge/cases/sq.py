@@ -38,9 +38,11 @@ ARGS = [
     ("--theme", "nosuch"), ("--no-color", "--color", "always"), ("--themes", "--color", "always", "--theme", "macchiato"), ("--colour", "never"),
     ("--json", "-u", "user4", "--color", "always"), ("--json", "-w", "gpu6", "--view", "nodes"), ("--json", "-p", "debug"),
 ]  # fmt: skip
+# The pools in either order: apart from ARGS, which the made-up cases are drawn from.
+ORDERS = [("--pool-order", "nodes"), ("--pool-order=gpus", "-T"), ("-a", "--split", "--pool-order", "nodes"), ("--json", "--pool-order=nodes")]  # fmt: skip
 WRONG = [
     ("--bogus",), ("-z",), ("stray",), ("--", "stray"), ("-u",), ("-u", "-m"), ("--me=1",), ("-m1",), ("-mz",), ("-i", "1"), ("-i", "x"), ("-i", "-5"),
-    ("--view", "table"), ("--queue", "Mine"), ("--sort", "colour"), ("--sort", "-prio"), ("--sort", ","), ("-o", "%i"), ("-o%i",), ("--format=%i",),
+    ("--view", "table"), ("--pool-order", "names"), ("--pool-order",), ("--queue", "Mine"), ("--sort", "colour"), ("--sort", "-prio"), ("--sort", ","), ("-o", "%i"), ("-o%i",), ("--format=%i",),
     ("-l",), ("--noheader",), ("--no-jobs",), ("--completion", "zsh"), ("--color", "maybe"), ("-ux", "--us", "y"), ("--json", "--us"), ("-5",), ("two words",),
     ("--no-queue=1",), ("-Q", "--totals", "--bogus"), ("--theme",), ("-S",), ("-aQz",), ("a", "-m", "b"),
 ]  # fmt: skip
@@ -326,13 +328,20 @@ def cases():
             kw.setdefault("abrupt", "one of its clusters gives no answer")
         out.append(Case(name, "sq", tuple(args), env, {"slurm": replies, **(files or {})}, **kw))
 
-    for args in ARGS:
+    for args in (*ARGS, *ORDERS):
         said = " ".join(args) or "plain"
         add(f"busy {said}", args)
         add(f"recorded {said}", args, recorded)
         add(f"drained {said}", args, drained, env={"COLUMNS": "120"})
     for args in WRONG:
         add(f"refused {' '.join(args)}", args)
+
+    def loads(data):
+        for node, used in zip(data["nodes"], (0, 49, 50, 79, 80, 81, 100)):
+            node["effective_cpus"], node["alloc_cpus"] = 100, used
+
+    # The colours of a load at each level and to either side of it.
+    add("loads at their levels", ("-N", "--color", "always"), scene("loads", edited(busy, nodes=loads)))
     for cols in (1, 10, 30, 45, 60, 72, 80, 90, 100, 110, 130, 160, 250):
         for args in ((), ("-a", "-W", "-d", "--split"), ("-G", "--start"), ("--bogus",)):
             add(f"{cols} columns {' '.join(args)}", args, env={"COLUMNS": str(cols)})
@@ -475,6 +484,10 @@ def site_cases(add, several, recorded):
     site("a list", (), "[1]")
     site("hosts in order", ("-N",), {"hosts": ["gpu8", "gpu3", "gpu10"], "title": "김 cluster"})
     site("hosts in order", ("--json",), {"hosts": ["gpu8", "gpu3", "gpu10"]})
+    # The site's own order of its hosts says which node of a pool is the first.
+    site("pools by their nodes", ("-T",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
+    site("pools by their nodes", ("--json",), {"hosts": ["gpu8"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
+    site("an order of pools refused", (), {"command_defaults": {"sq": {"pool_order": "names"}}})
     order = {
         "prometheus_url": "",
         "qos_order": ["low", "high_t3", "high_t1"],
@@ -598,6 +611,8 @@ BREAKS = [
     ("sq", 'return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0', 'return max(0, n["gres_total"] - n["gres_used"])'),
     ("sq", "(-u[\"gres\"], -len(u[\"nodes\"]), -u[\"cpu\"], -u[\"pending\"], u[\"user\"])", "(-u[\"gres\"], -len(u[\"nodes\"]), u[\"cpu\"], -u[\"pending\"], u[\"user\"])"),
     ("sq", "occ = max(occ, 1000 * n[\"gres_used\"] // n[\"gres_total\"])", "occ = 1000 * n[\"gres_used\"] // n[\"gres_total\"]"),
+    ("sq", "return min(map(host_key, nodes))", "return max(map(host_key, nodes))"),
+    ("sq", "pool_order=args.pool_order", 'pool_order="gpus"'),
     ("sq", "MAX_BACKOFF = 60", "MAX_BACKOFF = 3"),
     ("sq", "return OK if model[\"nodes\"] else UNKNOWN", "return OK"),
     ("sq", 'return "crit" if margin <= TEMP_CRIT', 'return "crit" if margin < TEMP_CRIT - 1'),

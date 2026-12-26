@@ -3,8 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ct_site::Site;
+use ct_site::facts::Place;
 use ct_slurm::Reply;
-use ct_slurm::order::gpu_place;
+use ct_slurm::order::{GpuPlace, gpu_place};
 use ct_slurm::states::NodeState;
 use ct_text::Json;
 use ct_text::json::{Map, object};
@@ -140,8 +142,19 @@ pub(crate) struct Pools {
     pub(crate) families: Vec<Family>,
 }
 
-/// What of the pools is shown, and whose nodes are marked.
+/// What the pools stand in the order of (--pool-order).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PoolOrder {
+    /// The newest GPUs first, those without a GPU last.
+    Gpus,
+    /// By the first of their nodes, so the table under them counts the nodes up.
+    Nodes,
+}
+
+/// What of the pools is shown, in which order, and whose nodes are marked.
 pub(crate) struct Shown<'a> {
+    pub(crate) order: PoolOrder,
+    pub(crate) site: &'a Site,
     pub(crate) filters: &'a Filters,
     pub(crate) groups: Option<&'a BTreeSet<String>>,
     pub(crate) title: &'a str,
@@ -345,17 +358,11 @@ impl Pools {
             shown,
         };
         let mut families = gather(&listed, &builder.members);
-        // The newest GPUs first, those without a GPU last, each as slurm.conf lists it.
-        families.sort_by_cached_key(|(_, own)| {
-            let types = own
-                .iter()
-                .flat_map(|name| builder.nodes_of(name))
-                .flat_map(|node| node.gres_types.keys());
-            types
-                .map(|kind| gpu_place(kind))
-                .min()
-                .unwrap_or_else(|| gpu_place(""))
-        });
+        // Pools alike stay as slurm.conf lists them.
+        match shown.order {
+            PoolOrder::Gpus => families.sort_by_cached_key(|(_, own)| builder.newest_gpu(own)),
+            PoolOrder::Nodes => families.sort_by_cached_key(|(_, own)| builder.first_node(own)),
+        }
         let cluster = builder.pool(
             Kind::Cluster,
             shown.title,
@@ -434,6 +441,29 @@ impl<'a> Builder<'a> {
             .into_iter()
             .flatten()
             .filter_map(|&place| self.nodes.get(place))
+    }
+
+    /// The place of the newest type of GPU in a pool, that of no GPU where it has none.
+    fn newest_gpu(&self, partitions: &[&str]) -> GpuPlace {
+        let types = partitions
+            .iter()
+            .flat_map(|name| self.nodes_of(name))
+            .flat_map(|node| node.gres_types.keys());
+        types
+            .map(|kind| gpu_place(kind))
+            .min()
+            .unwrap_or_else(|| gpu_place(""))
+    }
+
+    /// The place of a pool's first node. The nodes stand in the site's order already; two whose
+    /// names say the same number (n1, n01) are alike in it.
+    fn first_node(&self, partitions: &[&str]) -> Option<Place> {
+        let places = partitions
+            .iter()
+            .filter_map(|name| self.members.get(name))
+            .flatten();
+        let first = self.nodes.get(*places.min()?)?;
+        Some(self.shown.site.host_key(&first.name))
     }
 
     /// The partition whose state a pool shows: the first, when every one of them is closed to
@@ -574,7 +604,72 @@ pub(crate) fn number(nodes: &[Node]) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use ct_slurm::Kind as Read;
+    use ct_text::json;
+
     use super::*;
+    use crate::model::{Snapshot, View};
+
+    /// The pools of made-up nodes, NAME PARTITION GRES each, in an order.
+    fn pools_in(order: PoolOrder, nodes: &[(&str, &str, &str)]) -> Vec<String> {
+        let site = Site::default();
+        let records = nodes.iter().map(|(name, partition, gres)| {
+            let text = format!(
+                r#"{{"name": "{name}", "partitions": ["{partition}"], "state": ["IDLE"],
+                "tres": "cpu=1{gres}", "tres_used": ""}}"#
+            );
+            json::parse(&text).unwrap()
+        });
+        let model = Model::build(
+            Snapshot {
+                nodes: Reply::of(Read::Nodes, records.collect()),
+                partitions: Reply::of(Read::Partitions, Vec::new()),
+                jobs: Reply::of(Read::Jobs, Vec::new()),
+                qos: None,
+                associations: None,
+                config: None,
+            },
+            View {
+                filters: Filters::default(),
+                me: String::new(),
+                gres: None,
+                title: "",
+                groups: None,
+                pool_order: order,
+                now: 0,
+                site: &site,
+                order: &ct_site::rules::Order::default(),
+                live: crate::model::Live::None,
+            },
+        );
+        let families = model.pools.families.iter();
+        families
+            .filter_map(|family| Some(family.partitions.first()?.0.name.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn pools_stand_by_their_gpus_or_by_their_nodes() {
+        let (h100, h200) = (",gres/gpu=8,gres/gpu:h100=8", ",gres/gpu=8,gres/gpu:h200=8");
+        let nodes = [
+            ("n28", "new", h200),
+            ("n23", "half", h100),
+            ("n9", "fast", h100),
+            ("n2", "cpu", ""),
+            ("n1", "cpu", ""),
+        ];
+        assert_eq!(
+            pools_in(PoolOrder::Gpus, &nodes),
+            ["new", "fast", "half", "cpu"]
+        );
+        assert_eq!(
+            pools_in(PoolOrder::Nodes, &nodes),
+            ["cpu", "fast", "half", "new"]
+        );
+        // One number written in two ways is one place: the pools stay as they are listed.
+        let alike = [("n01", "b", ""), ("n1", "a", ""), ("n01x", "a", "")];
+        assert_eq!(pools_in(PoolOrder::Nodes, &alike), ["b", "a"]);
+    }
 
     #[test]
     fn partitions_of_one_index_or_one_node_set_are_one_pool() {
