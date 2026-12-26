@@ -9,6 +9,8 @@
 #                                   ends short of SIGKILL (below)
 #   private_dir <path>              make PATH this account's own directory, or refuse
 #   local_caches                    the tools' caches on the root's filesystem (below)
+#   no_git_upkeep                   git's automatic upkeep for none of this run's commands
+#   dead_git_locks <repository>     say the lock files a killed git left there
 #
 # A trap removes a directory only when the script gets to run it. A run killed outright
 # (SIGKILL from a timeout, a closed session's process group) left its mktemp directory in
@@ -356,4 +358,37 @@ local_caches() {
         name="${pair%%=*}" current="${pair#*=}"
         [ "$(_filesystem "${current}")" = "${here}" ] || export "${name}=${root}/cache/${name}"
     done
+}
+
+# git's gc and maintenance after a commit, a fetch or a rebase: not in what a batch job runs,
+# whose end may come in the middle of it, nor under the push queue's lock.
+no_git_upkeep() {
+    local n="${GIT_CONFIG_COUNT:-0}"
+    export "GIT_CONFIG_KEY_${n}=maintenance.auto" "GIT_CONFIG_VALUE_${n}=false"
+    export "GIT_CONFIG_KEY_$((n + 1))=gc.auto" "GIT_CONFIG_VALUE_$((n + 1))=0"
+    export GIT_CONFIG_COUNT=$((n + 2))
+}
+
+# git holds its lock files for moments and says of one only "File exists". One of a minute or
+# more is a killed git's, or a stuck one's: said here by name, with its age, its owner and who
+# may hold it. Status 1 when there is one.
+dead_git_locks() {
+    local common own lock age may gc found=0
+    common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 0
+    own="$(git -C "$1" rev-parse --path-format=absolute --git-dir)"
+    while IFS= read -r lock; do
+        found=1 age=$(($(date +%s) - $(stat -c %Y -- "${lock}")))
+        # The gits of this host that were there when it was made.
+        may="$(ps -eo pid=,etimes=,comm=,args= | awk -v age="${age}" \
+            '$3 ~ /^git/ && $2 >= age { p = $1; $1 = $2 = $3 = ""; printf "; may be held by process %s here:%s", p, substr($0, 3, 100) }')"
+        echo "a lock of git's is in the way: ${lock}" >&2
+        echo "  made $(stat -c '%y by %U' -- "${lock}" | sed 's/\.[0-9]*//'), $((age / 60)) min ago${may}" >&2
+        if [ -z "${may}" ]; then
+            gc="$(cat "${common}/gc.pid" 2>/dev/null || true)"
+            echo "  no git of this host is as old: it was killed holding it, here or on another host (a batch job's end kills what the job started)${gc:+; the last upkeep was process ${gc% *} on ${gc#* }}" >&2
+            echo "  when no git of yours runs on another host either: rm '${lock}'" >&2
+        fi
+    done < <(find "${common}" "${own}" -maxdepth 1 -name '*.lock' ! -name 'deepops-*' -mmin +1 2>/dev/null | sort -u
+             find "${common}/refs" -name '*.lock' -mmin +1 2>/dev/null)
+    return "${found}"
 }

@@ -134,6 +134,24 @@ class Push(Base):
         self.assertEqual(out.returncode, 2)
         self.assertIn("uncommitted changes", out.stderr)
 
+    def test_a_dead_lock_of_gits_is_said_by_name(self):
+        """git said "Unable to create packed-refs.lock: File exists" to everybody for a quarter
+        of an hour, of a file a batch job's end had left (2026-12-26)."""
+        self.commit(self.wt, "a")
+        lock = self.clone / ".git" / "packed-refs.lock"
+        lock.touch()
+        os.utime(lock, (time.time() - 900,) * 2)
+        done = self.push(self.wt)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"in the way: {lock}", done.stderr)
+        self.assertRegex(done.stderr, r"made \d{4}-\d\d-\d\d .* by \w.*, 15 min ago")
+        self.assertRegex(done.stderr, r"was killed holding it|may be held by process \d+")
+        self.assertNotIn("a", self.origin_files())
+        lock.unlink()
+        young = self.clone / ".git" / "config.lock"  # a git at work holds one for a moment
+        young.touch()
+        self.assertEqual(self.push(self.wt).returncode, 0)
+
     def test_a_second_checkout_waits_for_the_first(self):
         lock = Path(git(self.clone, "rev-parse", "--absolute-git-dir")) / "deepops-push.lock"
         lock.write_text("pid 1, someone, /elsewhere, since then\n")

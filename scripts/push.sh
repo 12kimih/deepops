@@ -94,6 +94,8 @@ fi
 . scripts/deepops/export-tree.sh  # and scratch.sh
 # shellcheck source=scripts/deepops/config-tree.sh
 . scripts/deepops/config-tree.sh  # fetch, make_config_tree, drop_config_tree
+no_git_upkeep
+dead_git_locks . || { echo "push.sh: nothing done" >&2; exit 1; }
 ticket=""
 solo=""
 self="$(readlink -f "${BASH_SOURCE[0]}")"

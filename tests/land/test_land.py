@@ -122,6 +122,17 @@ class Land(test_push.Base):
         self.assertEqual(self.ran(), ["whole --fast"])
         self.assertIn("a", self.origin_files())
 
+    def test_gits_upkeep_runs_in_none_of_it(self):
+        """In a batch job it is killed with the job, holding the clone's packed-refs.lock."""
+        trace = self.tmp / "trace"
+        self.env["GIT_TRACE"] = str(trace)
+        (self.wt / "a").write_text("a")
+        self.elsewhere("other")
+        self.land("--here", "--check", "-m", "fix: a", "a")
+        said = trace.read_text()
+        self.assertIn("rebase", said)
+        self.assertNotRegex(said, r"(maintenance run|gc) --auto")
+
     def test_what_the_commit_would_leave_behind_is_refused_before_anything_runs(self):
         (self.wt / "a").write_text("a")
         (self.wt / "b").write_text("b")
