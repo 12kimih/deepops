@@ -88,7 +88,7 @@ upstreams:
       - id: no-reload
         text: systemd-resolved 255 has no reload (its signals are USR1, USR2 and RTMIN+1; the unit has no ExecReload); the role restarts it only when the drop-in changed. 256 added one (SIGHUP, "reload its configuration files"), so on 26.04 a restart is more than is needed, for the moment it takes; one way serves both.
         source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
-        code: ["roles/dns_resolver/tasks/resolved.yml#Restart systemd-resolved"]
+        code: ["roles/dns_resolver/tasks/resolved.yml#Run systemd-resolved with it"]
         verdict: conforms
       - id: no-bypass
         text: The block must not be bypassed by a link's resolver; the deploy queries the stub, and the egress table lets users send DNS only to loopback.

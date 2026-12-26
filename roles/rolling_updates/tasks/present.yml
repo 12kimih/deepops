@@ -86,7 +86,8 @@
   systemd_unit:
     name: "{{ item }}"
     enabled: true
-    state: "{{ 'restarted' if rolling_updates_units is changed else 'started' }}"
+    state: current
+    written: "{{ rolling_updates_units is changed }}"
     daemon_reload: true
   loop: [rolling-updates-start.timer, rolling-updates.timer]
 

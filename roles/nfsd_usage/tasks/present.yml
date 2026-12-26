@@ -84,9 +84,9 @@
   systemd_unit:
     name: nfsd-usage.service
     enabled: true
-    state: >-
-      {{ 'restarted' if (_nfsd_usage_unit_files is changed or _nfsd_usage_program_file is changed
-                          or _nfsd_usage_config_file is changed) else 'started' }}
+    state: current
+    reads: ["{{ _nfsd_usage_program }}", "{{ _nfsd_usage_config }}"]
+    written: "{{ _nfsd_usage_unit_files is changed or _nfsd_usage_program_file is changed or _nfsd_usage_config_file is changed }}"
     daemon_reload: true
 
 - name: Record the component as present

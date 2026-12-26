@@ -82,7 +82,8 @@
   systemd_unit:
     name: journal-retention.timer
     enabled: true
-    state: "{{ 'restarted' if journald_units is changed else 'started' }}"
+    state: current
+    written: "{{ journald_units is changed }}"
     daemon_reload: true
   when: _journald_persistent | bool
 

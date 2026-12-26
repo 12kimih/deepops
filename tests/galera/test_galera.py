@@ -147,14 +147,24 @@ class Settings(unittest.TestCase):
     def test_hosts_restart_one_at_a_time(self):
         self.assertEqual(task("Join the cluster or take its new settings one host at a time")["throttle"], 1)
 
-    def test_who_restarts(self):
-        when = task("Join the cluster or take its new settings one host at a time")["when"]
-        same = {"inventory_hostname": "h2", "galera_seed": "", "galera_formed": True, "galera_in_cluster": True,
-                "galera_unread": {"stdout": ""}, "galera_cnf_written": {"changed": False}, "galera_cert_changed": False}  # fmt: skip
-        self.assertFalse(condition(when, same))
-        for differs in ({"galera_unread": {"stdout": "/etc/x"}}, {"galera_in_cluster": False},
-                        {"galera_cnf_written": {"changed": True}}, {"galera_cert_changed": True}):  # fmt: skip
-            self.assertTrue(condition(when, {**same, **differs}), differs)
+    def test_a_server_in_the_cluster_restarts_only_for_what_it_has_not_read(self):
+        join = task("Join the cluster or take its new settings one host at a time")
+        unit = {
+            **role_variables("galera_defaults"),
+            **role_variables("galera"),
+            "ansible_facts": {"os_family": "RedHat"},
+        }
+        for inside, state in ((True, "current"), (False, "restarted")):
+            self.assertEqual(render(join["systemd_unit"]["state"], {"galera_in_cluster": inside}), state)
+        reads = render(join["systemd_unit"]["reads"], unit)
+        self.assertEqual(
+            [Path(r).name for r in reads], ["zz-deepops-galera.cnf", "ca.crt", "server.crt", "server.key"]
+        )
+        seed = {"inventory_hostname": "h2", "galera_seed": "h2"}
+        self.assertFalse(
+            condition(join["when"], {**seed, "galera_formed": False}), "it just started the cluster"
+        )
+        self.assertTrue(condition(join["when"], {**seed, "galera_formed": True}))
 
     def test_a_host_leaves_its_cluster_whole_or_goes_on_leaving(self):
         """What says that a host was in one goes last: with the settings gone and the server

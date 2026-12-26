@@ -78,7 +78,8 @@
       systemd_unit:
         name: cluster-tools-side.timer
         enabled: true
-        state: "{{ 'restarted' if cluster_tools_lib_side_unit_files is changed else 'started' }}"
+        state: current
+        written: "{{ cluster_tools_lib_side_unit_files is changed }}"
         daemon_reload: true
 
 - name: Take every program back to the Python

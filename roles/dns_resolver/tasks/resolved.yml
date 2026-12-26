@@ -29,11 +29,12 @@
       Domains=~.
   register: dns_resolver_dropin
 
-- name: Restart systemd-resolved
+- name: Run systemd-resolved with it
   systemd_unit:
     name: systemd-resolved
-    state: restarted
-  when: dns_resolver_dropin is changed
+    state: current
+    reads: "{{ _dns_resolver_resolved_dropin | dirname }}"
+    written: "{{ dns_resolver_dropin is changed }}"
 
 # Ubuntu's own link, the stub: a host set up before 2026-12-02 named unbound directly.
 - name: Name the systemd-resolved stub in /etc/resolv.conf

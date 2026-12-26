@@ -5,7 +5,7 @@
   systemd_unit:
     name: warewulfd
     enabled: true
-    state: started
+    state: current
 
 # The quickstart's services. The package's %post reloads firewalld for its warewulf
 # service file.

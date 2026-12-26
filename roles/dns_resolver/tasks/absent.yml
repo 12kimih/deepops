@@ -21,11 +21,16 @@
     state: absent
   register: dns_resolver_dropin
 
-- name: Restart systemd-resolved
+# By the directory's own time, for a run that stopped after the removal: the
+# configuration above goes last.
+- name: Restart systemd-resolved without it
   systemd_unit:
     name: systemd-resolved
-    state: restarted
-  when: dns_resolver_dropin is changed
+    state: current
+    start: false
+    reads: "{{ _dns_resolver_resolved_dropin | dirname }}"
+    written: "{{ dns_resolver_dropin is changed }}"
+  when: dns_resolver_dropin is changed or dns_resolver_conf_found.stat.exists
 
 - name: Remove the NetworkManager drop-in
   ansible.builtin.file:

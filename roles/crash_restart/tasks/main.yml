@@ -64,7 +64,7 @@
       systemd_unit:
         name: crash-restart-watchdog.service
         enabled: true
-        state: started
+        state: current
         daemon_reload: true
       when: _wanted | bool
 

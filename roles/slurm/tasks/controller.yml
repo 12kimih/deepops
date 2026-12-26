@@ -59,10 +59,11 @@
 # Boot-enable MariaDB on both families (slurmdbd + the mysql_user task depend on it,
 # and it must survive a reboot). On Debian the apt preset starts it but does not
 # guarantee enablement.
+# A Galera cluster's servers restart one host at a time (roles/galera), never here.
 - name: Start mariadb
   systemd_unit:
     name: mariadb
-    state: started
+    state: "{{ 'started' if slurm_db_galera | bool else 'current' }}"
     enabled: true
     daemon_reload: true
   when: is_db_host

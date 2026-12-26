@@ -67,7 +67,8 @@
       systemd_unit:
         name: cluster-tools-shadow.timer
         enabled: true
-        state: "{{ 'restarted' if cluster_tools_lib_shadow_unit_files is changed else 'started' }}"
+        state: current
+        written: "{{ cluster_tools_lib_shadow_unit_files is changed }}"
         daemon_reload: true
 
 - name: Take the shadows away

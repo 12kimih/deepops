@@ -56,7 +56,8 @@
   systemd_unit:
     name: home-links.timer
     enabled: true
-    state: "{{ 'restarted' if home_links_units is changed else 'started' }}"
+    state: current
+    written: "{{ home_links_units is changed }}"
     daemon_reload: true
 
 # Now, not at the timer's next run: an account added before the deploy gets its links,

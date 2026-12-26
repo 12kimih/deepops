@@ -85,9 +85,9 @@
   systemd_unit:
     name: fs-usage.service
     enabled: true
-    state: >-
-      {{ 'restarted' if (_fs_usage_unit_files is changed or _fs_usage_program_file is changed
-                          or _fs_usage_config_file is changed) else 'started' }}
+    state: current
+    reads: ["{{ _fs_usage_program }}", "{{ _fs_usage_config }}"]
+    written: "{{ _fs_usage_unit_files is changed or _fs_usage_program_file is changed or _fs_usage_config_file is changed }}"
     daemon_reload: true
 
 - name: Install the dashboards where Grafana runs

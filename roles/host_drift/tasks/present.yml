@@ -46,7 +46,8 @@
   systemd_unit:
     name: host-drift.timer
     enabled: true
-    state: "{{ 'restarted' if host_drift_units is changed else 'started' }}"
+    state: current
+    written: "{{ host_drift_units is changed }}"
     daemon_reload: true
 
 # Hourly, and its slow kinds daily: a deploy reads the host once now, so the alerts see

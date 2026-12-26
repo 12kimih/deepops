@@ -51,7 +51,8 @@
   systemd_unit:
     name: submit-holds.timer
     enabled: true
-    state: "{{ 'restarted' if submit_holds_units is changed else 'started' }}"
+    state: current
+    written: "{{ submit_holds_units is changed }}"
     daemon_reload: true
 
 - name: Record the component as present

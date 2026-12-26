@@ -101,7 +101,8 @@
   systemd_unit:
     name: package-mirror.timer
     enabled: true
-    state: "{{ 'restarted' if package_mirror_units is changed else 'started' }}"
+    state: current
+    written: "{{ package_mirror_units is changed }}"
     daemon_reload: true
 
 # The textfile directory is a tmpfs: the last run's metrics come back at boot.

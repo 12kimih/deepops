@@ -86,7 +86,8 @@
   systemd_unit:
     name: ssh-rate-metrics.timer
     enabled: true
-    state: "{{ 'restarted' if ssh_rate_units_written is changed else 'started' }}"
+    state: current
+    written: "{{ ssh_rate_units_written is changed }}"
     daemon_reload: true
 
 - name: Write the PAM profile

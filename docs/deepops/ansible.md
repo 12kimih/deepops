@@ -168,7 +168,8 @@ the task names (`reads`), or the program, when a package replaced it.
 
 `start: false` leaves a unit that is off as it is (a distribution's service a role takes
 its settings away from). A restart through a handler is looked for by
-`roles/restart_due` instead.
+`roles/restart_due` instead. `tests/restart-due/test_host_decides.py` holds both over the
+whole tree, with what does otherwise and why.
 
 A unit's drop-in (`/etc/systemd/system/<unit>.d/<name>.conf`) is written or removed
 through `systemd_dropin` (`plugins/action`, rule 30): it makes the directory no package

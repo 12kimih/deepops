@@ -44,7 +44,8 @@
   systemd_unit:
     name: bmc-reachability.timer
     enabled: true
-    state: "{{ 'restarted' if ipmi_exporter_reach_units is changed else 'started' }}"
+    state: current
+    written: "{{ ipmi_exporter_reach_units is changed }}"
     daemon_reload: true
 
 - name: Ask the BMCs now

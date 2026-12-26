@@ -40,7 +40,8 @@
   systemd_unit:
     name: directory-shadow-mirror.path
     enabled: true
-    state: "{{ 'restarted' if ldap_server_mirror_units is changed else 'started' }}"
+    state: current
+    written: "{{ ldap_server_mirror_units is changed }}"
     daemon_reload: "{{ ldap_server_mirror_units is changed }}"
 
 - name: Give the directory the passwords the source has now
