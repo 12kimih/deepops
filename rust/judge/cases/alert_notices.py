@@ -10,6 +10,7 @@ from slack_stub import SECURE, Fault, World, message
 
 KEPT = "cluster_kept"
 CRITICAL, WARNING = ":red_circle: Critical: {}", ":large_orange_circle: Warning: {}"
+INFO = ":large_blue_circle: Notice: {}"
 SIGINT, SIGTERM = 2, 15
 
 
@@ -117,6 +118,11 @@ def first_notices(add):
             )
         ],
     )
+    footers = ("Alertmanager: HostDown", "Alertmanager: ", "Alertmanager:HostDown", "Alertmanagers", "alertmanager: x", None)  # fmt: skip
+    add(
+        "footers of every form",
+        [notice(INFO.format("a host is down"), 100 + i, footer=f, **channel) for i, f in enumerate(footers)],
+    )
     fields = [{"title": "Host", "value": "<!here> n1", "short": True}, {"title": "x"}]
     odd = message(
         "",
@@ -164,6 +170,21 @@ def open_alerts(add):
            {"labels": {"alertname": "None"}, "receiver": None, "alerts": [{"startsAt": "2026-12-23T00:00:00Z"}]}, {"labels": {}, "receiver": {"name": "slack"}, "alerts": []},
            group("Two", {"host": "a", "start": "2026-12-26T03:00:00Z"}, {"host": "b", "start": "2026-12-25T03:00:00.5Z"})]  # fmt: skip
     add("groups of every shape", groups=odd)
+    places = [
+        {"host": "h1", "node": "n2", "target": "t"},
+        {"host": "h1", "target": "t1", "peer": "p"},
+        {"client": "c1", "host": "h1"},
+        {"node": "", "peer": "p1"},
+        {"severity": "info"},
+    ]
+    told = group("Placed", *places)
+    told["alerts"][1]["annotations"] = {"title": "A host & its <disk> are gone", "summary": "x"}
+    told["alerts"][2]["annotations"] = {"title": "another title"}
+    told["alerts"][0]["annotations"] = {"title": ""}
+    ranks = [group(f"R{i}", *({"host": f"n{i}", "severity": s} for s in said)) for i, said in enumerate((("info",), ("info", "warning"), ("info", "critical"), ("none",), ("",), ("warning", "critical")))]  # fmt: skip
+    for alike in ranks[2], ranks[5]:
+        alike["alerts"][0]["annotations"] = {"title": "One title"}
+    add("alerts told by their titles", groups=[told, *ranks])
     listed = message(
         "Open alerts: 1",
         5000,
@@ -225,6 +246,15 @@ def service(add):
     run("ended by Ctrl-C", minutes=2, signal=SIGINT)
     run("nothing open any more", [down, full], [])
     run("all still open", [down, full], [group(), group("DiskFull", {"severity": "warning"})])
+    plain = [
+        notice(CRITICAL.format("a host does not answer"), 5000, footer="Alertmanager: HostDown", **channel),
+        notice(INFO.format("a disk fills"), 4500, footer="Alertmanager: DiskFull", **channel),
+        notice(INFO.format("a disk fills"), 4400, footer="Alertmanager: ", **channel),
+        notice(INFO.format("DiskFull (3)"), 4300, **channel),
+        notice(":large_blue_circle: Info: x", 4200, footer="Alertmanager: X", **channel),
+    ]
+    run("told in plain words, all over", plain, [])
+    run("told in plain words, still open", plain, [group(), group("DiskFull", {"severity": "info"})])
     later = notice(CRITICAL.format("HostDown on n2"), 3000, **channel)
     run("a later message carries it", [down, later, full], [group()])
     run(
@@ -341,7 +371,7 @@ BREAKS = [
     ("alert_notices", 'if m.get("reply_count") and any(', "if any("),
     ("alert_notices", "OPEN_ROWS, OPEN_HOSTS = 40, 8", "OPEN_ROWS, OPEN_HOSTS = 40, 9"),
     ("alert_notices", '- {""}, key=order.host)', '- {""})'),
-    ("alert_notices", "return (\n        not critical,", "return (\n        critical,"),
+    ("alert_notices", "list(cards.SEVERITY).index(severity),", "0,"),
     ("alert_notices", "since = dates.minute(min(", "since = dates.minute(max("),
     ("alert_notices", "for ts in sorted(standing, key=float, reverse=True):", "for ts in sorted(standing, key=float):"),
     ("alert_notices", "critical = all((a", "critical = any((a"),
@@ -350,4 +380,7 @@ BREAKS = [
     ("alert_notices", "status = UNKNOWN", "status = OK"),
     ("alert_notices", 'if key[0] in names:', "if False:"),
     ("alert_notices", "listed, pin=True)", "listed)"),
+    ("alert_notices", 'WHERE = ("node", "target",', 'WHERE = ("target", "node",'),
+    ("alert_notices", "next(filter(None, titles), None)", "next(titles, None)"),
+    ("alert_notices", "if found and alert_name(a):", "if found:"),
 ]  # fmt: skip

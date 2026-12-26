@@ -4,7 +4,7 @@ import json
 import random
 
 from cases.rich import WRITTEN, lines, texts
-from judge import Case
+from judge import NOW, Case
 
 LABELS = ("Top users", "New bans: 3", "gpu8:/scratch", "3개 잡", "한도 (사용자)", "Users over 90%", "1.5 h", "1.5h", "v2", "12월 9일 점검", "a,1", "/1", "x 1,000", "3 명", "٣명", "٣", "node1", "1-2", "a.5", "5.", "", "h", "7일차", "10%", "2h left", "2hours", "대 2대", "-3", "x:3", "x: 3")  # fmt: skip
 COLUMNS = ("user", "account", "project", "place", "server", "mount", "kind", "folder", "owner", "gpu", "qos", "top", "node", "state", "since", "by", "reason", "util", "used", "size", "full", "day", "warn", "limit", "unused",
@@ -24,7 +24,10 @@ TITLES = (
     "peak_pending_jobs",
     "running_jobs",
     "by_kind",
+    "by_type",
     "open_alerts",
+    "missing",
+    "limits_ahead",
 )
 RULES = ("gpu-idle", "disk", "scratch-purge", "io-heavy", "login-limits", "ssh-rate", "container-outside-slurm", "container-cache", "tunnel", "gpu-outside-job", "process-outside-job", "login-leftovers", "login-load", "outbound-connections",
          "gpu-per-node", "unrunnable-job", "running-limits", "queued-jobs", "membership-end")  # fmt: skip
@@ -60,6 +63,16 @@ def written():
     )
     calls += [["notice", rule, "`42` **x**"] for rule in RULES] + [["note", t] for t in WRITTEN[:60]]
     calls += [["facts", [["Users", str(i), "warn"] for i in range(n)]] for n in (0, 1, 10, 11)]
+    words = ("Planned for 2026-12-27 09:00", "Nobody can run jobs.", "*x*: `a` <b> & 3 GB.", "Run `x --y`.")
+    for severity in ("critical", "warning", "info"):
+        for left in range(16):
+            said = ["" if left >> i & 1 else word for i, word in enumerate(words)]
+            calls.append(["said_call", severity, "Work **stopped**, cluster closed", *said])
+    calls += [
+        ["missing", said] for said in ([], ["n1: last figures 2026-12-26 07:00"], ["a", "", "**b** `c`"])
+    ]
+    calls += [["dashboard", url] for url in ("", "https://grafana.example.org/d/x?a=1&b=2")]
+    calls += [["pinned_reports"]] + [["days", NOW - ago, NOW] for ago in (0, 86400, 7 * 86400, 400 * 86400)]
     return calls
 
 
@@ -119,4 +132,9 @@ BREAKS = [
     ("cards", "if len(pairs) > MAX_FACTS:", "if len(pairs) >= MAX_FACTS:"),
     ("earlier_titles", '"GPU 사용 현황", "일간 GPU 사용"', '"GPU 사용 현황"'),
     ("emoji", '"warn": ":large_orange_circle:"', '"warn": ":small_orange_diamond:"'),
+    ("cards", '("Effect", effect), ("Now", now), ("To do", todo)', '("Effect", effect), ("To do", todo), ("Now", now)'),
+    ("cards", '"info": "Notice"', '"info": "Info"'),
+    ("cards", 'PINNED_REPORTS = ("usage", "disk", "weekly", "monthly")', 'PINNED_REPORTS = ("usage", "weekly", "disk", "monthly")'),
+    ("dates", "_local(end) - timedelta(days=1)", "_local(end)"),
+    ("emoji", '"info": ":large_blue_circle:"', '"info": ":large_orange_circle:"'),
 ]  # fmt: skip

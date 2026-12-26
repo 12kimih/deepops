@@ -85,6 +85,12 @@ pub fn period(start: DateTime, end: DateTime) -> String {
     format!("{} ~ {}", minute(start), minute(end))
 }
 
+/// "2026-11-30 ~ 2026-12-06": whole days, the end the midnight after the last.
+pub fn days(start: DateTime, end: DateTime) -> String {
+    let last = end.yesterday().unwrap_or(end);
+    format!("{} ~ {}", day(start), day(last))
+}
+
 /// "2026-12-09(수) 02:00": a moment people plan by, the weekday beside the date.
 pub fn weekday_minute(at: DateTime, language: Language) -> String {
     let names = match language {

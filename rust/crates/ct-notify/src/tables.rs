@@ -17,7 +17,15 @@ pub const STATE: &[(&str, &str)] = &[
 pub const ALERT: &[(&str, &str)] = &[
     ("critical", ":red_circle:"),
     ("warning", ":large_orange_circle:"),
+    ("info", ":large_blue_circle:"),
     ("resolved", ":white_check_mark:"),
+];
+
+/// The word of an alert's severity, the worst first.
+pub const SEVERITY: &[(&str, &str)] = &[
+    ("critical", "Critical"),
+    ("warning", "Warning"),
+    ("info", "Notice"),
 ];
 
 /// The title of each section and list.
@@ -36,15 +44,18 @@ pub const TITLES: &[(&str, &str)] = &[
     ("peak_pending_jobs", "Peak pending jobs"),
     ("running_jobs", "Running GPU jobs by user"),
     ("by_kind", "GPU hours by type and QoS"),
+    ("by_type", "GPU hours by type"),
     ("open_alerts", "Open alerts"),
+    ("missing", "Missing figures"),
+    ("limits_ahead", "Upcoming limits"),
 ];
 
 /// What each status message is the status of, and its period's word.
 pub const STATUS_MESSAGES: &[(&str, (&str, &str))] = &[
-    ("usage", ("GPU", "")),
+    ("usage", ("GPU", "Daily")),
     ("weekly", ("GPU", "Weekly")),
     ("monthly", ("GPU", "Monthly")),
-    ("disk", ("Storage", "")),
+    ("disk", ("storage", "Daily")),
 ];
 
 /// What a status message's title ends with.

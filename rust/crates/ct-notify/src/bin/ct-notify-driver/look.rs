@@ -1,14 +1,16 @@
 //! Cards, notices, the ledger and mail.
 
 use ct_notify::actions::Ledger;
-use ct_notify::cards::{self, Column, DayLog, Fact, Report};
+use ct_notify::cards::{self, Column, DayLog, Fact, Report, Said, Severity};
 use ct_notify::notices::{self, Kind, Mark, Medium, Memory, When};
 use ct_notify::slack::{Error, Tells};
 use ct_notify::{emoji, mail};
 use ct_site::Site;
 use ct_site::rules::{Rule, by_id};
 use ct_sys::exits::Failure;
+use ct_sys::time;
 use ct_text::Json;
+use ct_text::number::truncate;
 
 use crate::call::{Answer, Call, Held, No, events, ledger, list, pair, rows};
 
@@ -69,6 +71,30 @@ pub(crate) fn card_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         }
         "top" => cards::top(&Site::load()).into(),
         "note" => cards::note(call.text(0)),
+        "said_call" => {
+            let severity = Severity::ALL
+                .into_iter()
+                .find(|own| own.key() == call.text(0))?;
+            let [when, effect, now, todo] = [2, 3, 4, 5].map(|at| call.text(at));
+            let said = Said {
+                when,
+                effect,
+                now,
+                todo,
+            };
+            let (text, blocks) = cards::call(severity, call.text(1), &said);
+            pair(text, blocks)
+        }
+        "missing" => list(cards::missing(&call.texts(0))),
+        "dashboard" => list(cards::dashboard(call.text(0))),
+        "pinned_reports" => {
+            let keys = cards::PINNED_REPORTS.map(|report| Json::from(report.key()));
+            list(keys.to_vec())
+        }
+        "days" => {
+            let at = |i| time::local(truncate(call.time(i).unwrap_or(0.0)));
+            time::days(at(0), at(1)).into()
+        }
         "notice" => {
             let (text, blocks) = cards::notice(rule(call.at(0))?, call.text(1));
             pair(text, blocks)

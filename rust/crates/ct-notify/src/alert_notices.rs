@@ -23,16 +23,18 @@ use ct_site::config::{self, Error as ConfigError, Keys, Kind};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK, UNKNOWN, reason};
 use ct_sys::{output, signals, time};
 use ct_text::Json;
+use ct_text::chars::is_space;
 use ct_text::json::Map;
 use ct_text::text::strip;
 
-use self::open::{Group, Said, closed, open_card, says_open};
+use self::open::{Group, Said, closed, open_card, open_title, says_open};
 use crate::alertmanager::{self, Alertmanager, Place};
 use crate::rich;
 use crate::slack::{Error, Keep, Message, Own, Record, Reply, Setup, Slack, seconds, unmentioning};
 
 const USAGE: &str = "usage: alert-notices CONFIG.json [once]";
-/// The footer Alertmanager's notices have: what tells its messages from the bot's own.
+/// The footer Alertmanager's notices have, "Alertmanager: `NodeDown`": what tells its messages from
+/// the bot's own, and which alert each is about, as the title says it in plain words.
 const FOOTER: &str = "Alertmanager";
 /// How far back a round reads, in seconds: an older notice is long edited or kept.
 const WINDOW: f64 = 3600.0;
@@ -101,10 +103,22 @@ enum RoundError {
     Alertmanager(#[from] alertmanager::Error),
 }
 
+/// The alert an attachment of a notice is about, by its footer; None for any other attachment. A
+/// notice from before 2026-12-26 has the footer alone and its alert's name first in its title.
+fn alert_name(attachment: &Json) -> Option<&str> {
+    let named = attachment.get("footer").text().strip_prefix(FOOTER)?;
+    if named.is_empty() {
+        let said = open_title(attachment.get("title").text());
+        let name = said.and_then(|(_, said)| said.split(is_space).next());
+        return Some(name.unwrap_or_default());
+    }
+    named.strip_prefix(": ")
+}
+
 /// Whether a message is a notice of Alertmanager's through the bot's token, or a copy of one.
 fn is_alert(message: &Message, own: &Own) -> bool {
-    let footed = |a: &Json| a.get("footer").as_str() == Some(FOOTER);
-    message.is_own(own) && message.attachments().iter().any(footed)
+    let of_alert = |attachment: &Json| alert_name(attachment).is_some();
+    message.is_own(own) && message.attachments().iter().any(of_alert)
 }
 
 /// Whether it is an alert group's message, not a reply.

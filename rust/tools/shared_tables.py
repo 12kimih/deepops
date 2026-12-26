@@ -285,6 +285,7 @@ def ct_notify():
         "STATE", emoji.STATE.items(), "The mark of a rule's state, empty for one that needs nothing."
     )
     out += pairs("ALERT", emoji.ALERT.items(), "The mark of an alert's severity, and of one resolved.")
+    out += pairs("SEVERITY", cards.SEVERITY.items(), "The word of an alert's severity, the worst first.")
     out += pairs("TITLES", cards.TITLES.items(), "The title of each section and list.")
     status = [(k, (resource, period)) for k, (resource, period) in cards.STATUS_MESSAGES.items()]
     pair = "(&str, &str)"

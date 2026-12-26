@@ -2,8 +2,8 @@
 
 /// The titles each status message had before, newest first.
 pub const STATUS: &[(&str, &[&str])] = &[
-    ("usage", &["GPU 사용 현황", "일간 GPU 사용"]),
+    ("usage", &["GPU usage", "GPU 사용 현황", "일간 GPU 사용"]),
     ("weekly", &["주간 GPU 사용 현황", "주간 GPU 사용"]),
     ("monthly", &["월간 GPU 사용 현황"]),
-    ("disk", &["스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"]),
+    ("disk", &["Storage usage", "스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"]),
 ];

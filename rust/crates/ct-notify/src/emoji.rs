@@ -12,21 +12,12 @@ pub fn mark(state: &str) -> String {
     mark.map(|mark| format!("{mark} ")).unwrap_or_default()
 }
 
-/// What an alert is marked as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Alert {
-    Critical,
-    Warning,
-    Resolved,
+/// The mark of an alert's severity, by its label ([`crate::cards::Severity`]).
+pub(crate) fn alert(severity: &str) -> &'static str {
+    word(ALERT, severity).unwrap_or_default()
 }
 
-impl Alert {
-    pub fn mark(self) -> &'static str {
-        let key = match self {
-            Alert::Critical => "critical",
-            Alert::Warning => "warning",
-            Alert::Resolved => "resolved",
-        };
-        word(ALERT, key).unwrap_or_default()
-    }
+/// The mark of an alert that is over.
+pub fn resolved() -> &'static str {
+    alert("resolved")
 }

@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::ops::ControlFlow;
 
-use ct_sys::time;
+use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::Map;
+use ct_text::number::truncate;
 
 use super::Slack;
 use super::daily::{Reply, copies};
@@ -25,6 +26,31 @@ pub struct Lacking {
     pub key: String,
     pub lacks: Vec<String>,
     pub posted: f64,
+}
+
+/// A kind of kept message that a channel's pins show the newest of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PinKind<'a> {
+    /// The first word of its messages' keys ([`Message::family`]).
+    pub family: &'a str,
+    /// Whether one of it is to stand pinned.
+    pub is_on: bool,
+    /// The titles its messages had: while none of it is kept yet, the newest post of one of them is
+    /// taken for it.
+    pub titles: &'a [String],
+}
+
+/// What was done, or None for what Slack refused, which is said. A fault of this host, or a stop
+/// asked for, is given on.
+fn or_say<T>(done: Result<T, Error>, what: &str) -> Result<Option<T>, Error> {
+    match done {
+        Ok(done) => Ok(Some(done)),
+        Err(error @ Error::Host(_)) => Err(error),
+        Err(error) => {
+            output::say(&format!("slack: {what}: {error}"));
+            Ok(None)
+        }
+    }
 }
 
 impl Slack {
@@ -297,6 +323,92 @@ impl Slack {
             }
         }
         Ok(())
+    }
+
+    /// The one rule of what a channel's pins show: of each kind the bot's newest kept message since a
+    /// Unix time is pinned, and no pin the bot set on another of it stays; a kind that is off has
+    /// none. The kinds in the order they are to stand, the top one first.
+    ///
+    /// The newest by the day in its key, so a day drawn again later takes no pin. Read from the
+    /// channel itself, so a pin somebody took off, a run that failed before it moved one and a
+    /// message another host keeps all come right at the next call. What Slack refuses is said,
+    /// stops no other pin and is no failure of the caller's.
+    pub fn pin_newest(
+        &mut self,
+        channel: &str,
+        kinds: &[PinKind<'_>],
+        oldest: f64,
+    ) -> Result<(), Error> {
+        let read = self.own().and_then(|own| {
+            let mut read = self.history(channel, Some(oldest))?;
+            read.retain(|message| message.is_own(&own));
+            Ok(read)
+        });
+        let Some(mine) = or_say(read, "the pins were not looked at")? else {
+            return Ok(());
+        };
+        // Slack shows the latest pin on top.
+        for kind in kinds.iter().rev() {
+            let moved = self.pin_kind(channel, kind, &mine);
+            or_say(moved, &format!("{}: its pin was not moved", kind.family))?;
+        }
+        Ok(())
+    }
+
+    fn pin_kind(
+        &mut self,
+        channel: &str,
+        kind: &PinKind<'_>,
+        mine: &[Message],
+    ) -> Result<(), Error> {
+        let of_kind = mine
+            .iter()
+            .filter(|message| message.family() == kind.family);
+        let mut found: Vec<Message> = of_kind.cloned().collect();
+        if found.is_empty() && kind.is_on {
+            found.extend(self.adopted(channel, kind, mine)?);
+        }
+        found.sort_by(|a, b| b.key().cmp(&a.key()).then(b.time().total_cmp(&a.time())));
+        let standing = usize::from(kind.is_on).min(found.len());
+        let (stands, others) = found.split_at(standing);
+        for message in stands.iter().filter(|message| !message.is_pinned()) {
+            self.pin(channel, message.ts())?;
+        }
+        for message in others.iter().filter(|message| message.is_pinned()) {
+            // A person's pin is never taken off. One that does not say whose it is is the bot's.
+            let bot = self.own()?.user;
+            if message.pinned_by().is_none_or(|who| who == bot) {
+                self.unpin(channel, message.ts())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The newest of the messages posted before their kind was kept, by their titles: it is given
+    /// the kind's key with its day, what it says left as it is.
+    fn adopted(
+        &mut self,
+        channel: &str,
+        kind: &PinKind<'_>,
+        mine: &[Message],
+    ) -> Result<Option<Message>, Error> {
+        let mut found: Option<&Message> = None;
+        for message in mine {
+            let is_newer = found.is_none_or(|found| message.time() > found.time());
+            if is_newer && message.key().is_none() && message.is_titled(kind.titles) {
+                found = Some(message);
+            }
+        }
+        let Some(message) = found else {
+            return Ok(None);
+        };
+        let day = time::day(time::local(truncate(message.time())));
+        let mark = marked(&format!("{} {day}", kind.family), 0, &Map::new());
+        let (ts, text, blocks) = (message.ts(), message.text(), message.blocks());
+        self.update(channel, ts, text, blocks, Some(&mark), None)?;
+        let mut kept = message.0.as_map().cloned().unwrap_or_default();
+        kept.insert("metadata", mark);
+        Ok(Some(Message(Json::Map(kept))))
     }
 
     /// Replies under a message, in order, each marked a record with the key and its part: posted
