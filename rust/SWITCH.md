@@ -188,6 +188,51 @@ The programs that are not ported yet join by the same rule: `energy_ledger`, `sl
 the very end those that act on jobs, nodes or logins: `usage_report`, `node_recovery`,
 `rolling_updates`, `maintenance_window`, `failover_lease`, `bans`, `submit_holds`.
 
+## What the shadows have shown
+
+The evidence each program's turn stands on: a program starts its first step only with "same" here from
+a host of the kind it starts on. Later shadows are added as rows, with the release of the Python and
+the commit of the binary; a verdict stands for its release alone, and for a later one as far as the
+judge kept the program's verdict (`judged.json`, above). No name of a host stands here.
+
+**Release `e1ff7c4c4a45d2c8`, binary `8d61b01b2`, 2026-12-26**, one cluster, each host once, by an
+administrator:
+
+| Program | Compute node, idle | Compute node, two jobs | Login node, 43 people | Controller |
+|---|---|---|---|---|
+| `egress_metrics` | same | same | same | same |
+| `io_usage` | same | same | same | same |
+| `host_drift` | same, also with `--forget` | - | same | same |
+| `host_evidence` | same | same | same, see below | same |
+| `container_gc` | same | - | same | same |
+| `power_policy` | same | same | no card | no card |
+| `journald` | - | - | - | same |
+| `metrics` | - | - | - | same |
+| `disk_quota`, its metrics | - | - | - | same |
+| `tls_expiry` | - | - | - | none declared: nothing compared |
+| `raid_metrics`, `raid_policy` | - | - | - | same |
+
+`-`: no verdict from that host. Without one from any host, and so without evidence:
+
+| Program | Why |
+|---|---|
+| `neighbour_metrics`, `package_copies`, `log_search`, `scratch_space`, `home_links`, `io_fairness` | no unit on this cluster's hosts asked: the controller, one login node, compute nodes |
+| `pin_watch` | it has its unit on the controller and was not run: without a network both sides fail, and "same" would say no more |
+
+`host_evidence` among 43 people needed 3 rounds: 40 of its figures moved by themselves, and over the
+rounds the Rust's lay above both Pythons 21 times, between them 84 times and below them 15 times, with
+no series leaning to one side. An earlier form of the tool had told it as "differs", as it took a
+figure outside the two Pythons for a difference.
+
+In time the Rust took between a third of what the Python takes and nearly as long (`host_evidence` on
+the login node watches for 10 s in both): `container_gc` 0.06 s for 0.16,
+`metrics` 0.27 for 0.42, `disk_quota` 0.67 for 0.77, `host_drift` 1.20 for 1.63 on the controller.
+
+What no shadow shows, and the first live run of each has to: an end, a removal or a setting carried
+out; what a server answers (`pin_watch`, a tailscaled, dockerd); the kernel stacks in
+`host_evidence`; and every program without a way to run in the box, which `shadow.py plan` names with
+what shows it instead.
+
 ## When a program's Python goes
 
 Two of everything is for the way over, not for good. A program loses its Python when it has been on
@@ -245,4 +290,10 @@ proposal:
 `tests/cluster-tools-lib/test_side.py` and `test_release_build.py`: the launcher, the command and
 the release tool themselves, with stand-ins for the binary, the judge and systemctl. The molecule
 scenario `cluster_tools_lib/side` is for the same with systemd: a unit whose Rust fails, its next
-turn on the Python, the verdict, and a deploy over a person's hold.
+turn on the Python, the verdict, and a deploy over a person's hold. It has not run yet. Its plays
+have, with a stand-in for systemctl, in a mount namespace with every directory they write in memory:
+the program went over, an empty list took everything away again, and a second run of that changed
+nothing.
+
+`release_build.py judged` has built and judged the whole of one commit: 492 s on 32 CPUs, 40 programs
+without a difference, and 0.6 s where nothing had changed.
