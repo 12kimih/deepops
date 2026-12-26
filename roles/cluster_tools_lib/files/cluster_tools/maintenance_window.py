@@ -98,6 +98,7 @@ from . import (
     notices,
     private_dirs,
     proc,
+    procfs,
     rich,
     slurm,
 )
@@ -480,10 +481,11 @@ class Host:
                 return
             for base, _, _ in os.walk(group):
                 for pid in self.read(f"{base}/cgroup.procs").split():
-                    try:
-                        os.kill(int(pid), signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+                    procfs.signal_held(
+                        int(pid),
+                        signal.SIGTERM,
+                        lambda pid=pid, base=base: pid in self.read(f"{base}/cgroup.procs").split(),
+                    )
         except OSError:  # gone; what still stands is seen by populated()
             pass
 

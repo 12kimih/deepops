@@ -455,23 +455,19 @@ def ancestors(pid, proc_root="/proc"):
 
 def processes_of(uids, spared, proc_root="/proc"):
     """PIDs whose real, effective, saved or filesystem UID UIDS(uid) says moves, but SPARED."""
-    out = []
-    for name in os.listdir(proc_root):
-        if not name.isdigit() or int(name) in spared:
-            continue
-        said = procfs.fields(procfs.read(f"{proc_root}/{name}/status")).get("Uid", "")
-        if any(uids(int(u)) is not None for u in said.split()):
-            out.append(int(name))
-    return out
+    pids = [int(name) for name in os.listdir(proc_root) if name.isdigit()]
+    return [pid for pid in pids if pid not in spared and _moves(uids, pid, proc_root)]
+
+
+def _moves(uids, pid, proc_root="/proc"):
+    said = procfs.fields(procfs.read(f"{proc_root}/{pid}/status")).get("Uid", "")
+    return any(uids(int(u)) is not None for u in said.split())
 
 
 def end_processes(uids, spared, wait=10):
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for pid in processes_of(uids, spared):
-            try:
-                os.kill(pid, sig)
-            except ProcessLookupError:
-                pass
+            procfs.signal_held(pid, sig, lambda pid=pid: _moves(uids, pid))
         deadline = time.monotonic() + wait
         while processes_of(uids, spared) and time.monotonic() < deadline:
             time.sleep(0.5)

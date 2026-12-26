@@ -7,7 +7,9 @@ import io
 import json
 import os
 import shutil
+import signal
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -210,6 +212,36 @@ class Processes(unittest.TestCase):
         self.assertEqual(pr.ancestors(11, str(self.proc)), {10, 11})
         moves = pr.mapper({1001: 1002}, [[100000, 65536, 300000]])
         self.assertEqual(sorted(pr.processes_of(moves, {10, 11}, str(self.proc))), [12, 13])
+
+
+class Ending(unittest.TestCase):
+    """The end of a process of the old numbers: a child of the test's, the only one ever found."""
+
+    def end(self, moves):
+        """What became of the child, where the first look finds it and MOVES says whether what
+        has its number by the time of the signal is of a number that moves."""
+        child = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        looks = [[child.pid]]
+        with mock.patch.object(pr, "processes_of", lambda *_: looks.pop() if looks else []):
+            pr.end_processes(lambda uid: UID + 1 if moves else None, set(), wait=0)
+        try:
+            return child.wait(timeout=5 if moves else 0.3)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def test_one_that_moves_is_ended(self):
+        self.assertEqual(self.end(True), -signal.SIGTERM)
+
+    def test_another_that_has_its_number_by_then_is_not(self):
+        self.assertIsNone(self.end(False))
+
+    def test_one_that_ended_meanwhile_is_nothing(self):
+        child = subprocess.Popen(["true"])
+        child.wait()
+        with mock.patch.object(pr, "processes_of", side_effect=[[child.pid], [], [], [], []]):
+            pr.end_processes(lambda uid: None, set(), wait=0)
 
 
 class Walking(unittest.TestCase):
