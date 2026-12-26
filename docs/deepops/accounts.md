@@ -605,9 +605,10 @@ a second network such as IPoIB too), resolves each address's names on the host i
 writes (`/etc/hosts`: `<host>-ib0`), and writes from that one list
 `/etc/ssh/ssh_known_hosts`, `/etc/ssh/shosts.equiv` and the client setting
 (`/etc/ssh/ssh_config.d/20-hostbased.conf`, signing through `ssh-keysign`), so a member
-reached by any of its names or addresses is admitted the same way. On the
-RHEL family `ssh-keysign` reads the host keys as group `ssh_keys`; Warewulf's nodes get
-theirs that way from roles/warewulf (Warewulf 4 serves every node the same keys from
+reached by any of its names or addresses is admitted the same way. On
+Rocky Linux 9 `ssh-keysign` reads the host keys as group `ssh_keys` (0640), on 10 and on
+Ubuntu as root (0600), as each distribution's packages make them; Warewulf's nodes get
+theirs as their image needs them from roles/warewulf (Warewulf 4 serves every node the same keys from
 `/etc/warewulf/keys`, so they stay across reboots). It also retires the old login scripts
 that made every user an unprotected key pair and authorized it
 (`stale_files_login_key_scripts`: a hand-written `ssh-key.sh` and `.csh`, and Warewulf's

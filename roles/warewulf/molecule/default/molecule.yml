@@ -2,7 +2,8 @@
 # The Warewulf server in one container, with two nodes and a login host that exist only
 # in the inventory: the package, its settings, the node registry from the inventory, the
 # site overlays, each node set's image (the nodes', the login's) imported by digest and
-# built, the services configured; then absent.
+# built, the services configured, a host-based login on a node; then the nodes move to
+# the other release's image (side_effect.yml), and absent.
 # On Ubuntu, where Warewulf publishes no package, present is refused and absent changes
 # nothing.
 provisioner:
@@ -51,4 +52,4 @@ provisioner:
           # One the server keeps itself, root's alone (an IBM Storage Scale key file).
           - {src: /etc/shadow, remote_src: true, dest: /etc/test-secrets/server-secret}
 scenario:
-  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, side_effect, destroy]

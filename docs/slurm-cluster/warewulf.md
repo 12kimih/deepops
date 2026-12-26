@@ -162,10 +162,13 @@ drained first); it runs only on the machine running Ansible, through the node's 
   `{src, dest, mode}`, 0600 by default, in directories root's alone; one dropped from
   the list goes), for secrets that must never be in an image. The profile moves the SSH
   host keys to the runtime overlay too. `ssh.host_keys`, a site overlay of the
-  distribution's name: the nodes' host keys with each private key `root:ssh_keys`,
-  0640, as the RHEL family's sshd-keygen makes them, so `ssh-keysign` can sign a
-  host-based login (the distribution's gives them root alone; the group goes by number,
-  the server's, which an image imported with `--syncuser` shares).
+  distribution's name: the nodes' host keys as the images' own OpenSSH wants them, so
+  sshd takes them and `ssh-keysign` can sign a host-based login. On Rocky Linux 9 that is
+  each private key `root:ssh_keys`, 0640; on 10, which has no such group, root's alone,
+  0600 (its sshd refuses a key a group reads). The images decide, whatever release the
+  server is: the private keys' group is the number of the group `ssh-keysign` has in them.
+  Where that is `ssh_keys`, every image and the server, if it has the group, must agree
+  on the number, or the play stops and says what to do.
 - **The host overlay** (rendered onto the server by every `wwctl configure`): a clone
   without `/etc/hosts.ww` (roles/deepops_hosts writes `/etc/hosts`) and without
   `ssh_setup.sh` and `.csh`, Warewulf 3's login scripts that gave everyone who logged in
