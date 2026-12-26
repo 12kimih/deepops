@@ -77,6 +77,10 @@ inhibit_rules:
   - source_matchers: ['alertname="NfsClientStalled"']
     target_matchers: ['alertname=~"NfsClientSlow|NfsServerSlow"']
     equal: [mountpoint]
+  # A controller of Slurm that is gone says it itself, not its unit too.
+  - source_matchers: ['alertname="SlurmControllerDown"']
+    target_matchers: ['alertname=~"HostServiceStopped|HostSystemdUnitFailed"', 'name="slurmctld.service"']
+    equal: [host]
   # A GPU its heat holds down is also hot, off and on through the day: the slowdown is the
   # message, its evidence the temperature.
   - source_matchers: ['alertname="GpuSlowdown"']

@@ -56,8 +56,9 @@ groups:
           # evidence: rows('Unreachable now', 'max by (peer) (deepops:peer_down)', '{peer}')
           evidence: "Unreachable now: {{ with query `(max by (peer) (deepops:peer_down)) * on (peer) group_left (peer_place) deepops:peer_place:info or label_replace((max by (peer) (deepops:peer_down)) unless on (peer) deepops:peer_place:info, \"peer_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"peer_place\" (sortByLabel \"peer\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.peer }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # Slurm's controller serves its own figures: it is no exporter (SlurmControllerDown).
       - alert: ExporterDown
-        expr: up == 0 unless on (host) (max by (host) (up) == 0)
+        expr: up{module!="slurmctld"} == 0 unless on (host) (max by (host) (up) == 0)
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}

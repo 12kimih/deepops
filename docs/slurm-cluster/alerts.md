@@ -3040,6 +3040,18 @@ Evidence: GPUs allocated, Watched, Jobs holding its GPUs, Services.
 
 Why: The same in part: a node whose jobs hold more GPUs than have a job's utilisation (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs' idleness is not watched, so no cancel reaches their jobs, silently. A job starting or ending leaves a gap for a minute or two; none held 30 minutes.
 
+### SlurmControllerDown
+
+**Slurm's controller down.** Slurm's controller on {host} does not answer (severity `critical`, after `5m`)
+
+Effect: Nobody can submit, list or cancel jobs and none starts, unless a second controller has taken over. Running jobs go on.
+
+To do: `systemctl status slurmctld` and `journalctl -b -u slurmctld` on the host say why. Once that is mended, `systemctl restart slurmctld` starts it.
+
+Evidence: Last answered, Services, Host up for.
+
+Why: The controller serves its figures from its own process (roles/prometheus prometheus_slurmctld_metrics), so where none of them answers it is gone or hangs. A restart, and a request it was too busy for, pass within the five minutes.
+
 ### SlurmNodeOutOfService
 
 **Node takes no jobs.** {node} takes no jobs: it is down / drained after a fault in Slurm (severity `warning`, after `20m`)
@@ -3189,6 +3201,8 @@ Effect: Part of what is watched on this host goes unseen. The host itself answer
 To do: Check that `timeout 5 systemctl is-system-running` answers on the host, then its service: / Check its service on the host: `systemctl status '*{module}*'`.
 
 Evidence: Last answered, The same exporter down on, Services, Host up for.
+
+Why: Slurm's controller serves its own figures: it is no exporter (SlurmControllerDown).
 
 ## textfiles.yml
 

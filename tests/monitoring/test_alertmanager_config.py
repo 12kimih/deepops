@@ -170,6 +170,15 @@ class Inhibition(unittest.TestCase):
             ["device", "mountpoint"],
             "a shared filesystem has no host label",
         )
+        self.assertEqual(
+            rules[
+                (
+                    ('alertname="SlurmControllerDown"',),
+                    ('alertname=~"HostServiceStopped|HostSystemdUnitFailed"', 'name="slurmctld.service"'),
+                )
+            ],
+            ["host"],
+        )
         # Two certificates on one host, the web gateway's in its last week and the directory's
         # two weeks from its end: the second's warning is its own (2026-12-26).
         self.assertEqual(
