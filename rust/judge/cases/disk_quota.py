@@ -921,6 +921,12 @@ def scans():
         (directory / "home/bob/old/deep").chmod(0o444)
 
     found.append(run("directories nobody may read", "scan", walk, prepare=closed))
+
+    def barred(directory):
+        tree(directory)
+        (directory / "home").chmod(0)
+
+    found.append(run("homes nobody may list", "scan", walk, prepare=barred))
     found.append(
         run(
             "a directory that goes meanwhile",

@@ -13,11 +13,12 @@ use std::io;
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 
+use ct_sys::exits::Failure;
 use ct_text::number::{float, truncate};
 use ct_text::text::{lines, of_file, repr, words};
-use ct_walk::{names, open_directory};
+use ct_walk::{matching, names, open_directory};
 
-use crate::glob::glob;
+use crate::said::died;
 use crate::values::Values;
 
 /// The lines whose age cleans (tmpfiles.d(5)); x and X keep paths from being cleaned.
@@ -70,7 +71,7 @@ struct Rule {
 
 /// The series of every age rule in the files, by its path; an error in words for an age that is
 /// none.
-pub(crate) fn measure(paths: Vec<PathBuf>, values: &mut Values) -> Result<(), String> {
+pub(crate) fn measure(name: &str, paths: Vec<PathBuf>, values: &mut Values) -> Result<(), Failure> {
     let mut paths = paths;
     paths.sort();
     for path in paths {
@@ -78,11 +79,11 @@ pub(crate) fn measure(paths: Vec<PathBuf>, values: &mut Values) -> Result<(), St
         let Ok(bytes) = fs::read(&path) else {
             continue;
         };
-        let text = of_file(bytes).map_err(|error| error.to_string())?;
-        for rule in rules(&text)? {
+        let text = of_file(bytes).map_err(|error| died(name, &error.to_string()))?;
+        for rule in rules(&text).map_err(|why| died(name, &why))? {
             let own = [("path", rule.path.as_str())];
             values.put("deepops_tmpfiles_age_seconds", &own, truncate(rule.age));
-            if let Some(oldest) = oldest(&rule, BUDGET) {
+            if let Some(oldest) = oldest(&rule, BUDGET)? {
                 values.put("tmpfiles_entries_since_seconds", &own, truncate(oldest));
             }
         }
@@ -187,9 +188,8 @@ fn unit_seconds(unit: &str) -> Option<f64> {
 
 /// The oldest entry a rule keeps, by its newest age-by time: what the next cleanup would remove
 /// first. The rule's path may be a pattern.
-fn oldest(rule: &Rule, budget: usize) -> Option<f64> {
-    let mut tops = glob(&rule.path);
-    tops.sort();
+fn oldest(rule: &Rule, budget: usize) -> Result<Option<f64>, Failure> {
+    let tops = matching(&rule.path)?;
     let mut look = Look {
         rule,
         left: budget,
@@ -202,7 +202,7 @@ fn oldest(rule: &Rule, budget: usize) -> Option<f64> {
             look.walk(&top, entry.dev(), true);
         }
     }
-    look.oldest
+    Ok(look.oldest)
 }
 
 /// One look at the trees of a rule.

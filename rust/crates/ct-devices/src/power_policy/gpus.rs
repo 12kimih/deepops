@@ -222,7 +222,7 @@ impl NvidiaSmi {
 }
 
 /// How many NVIDIA GPUs the PCI buses hold, with or without a driver.
-fn on_the_bus(sys_root: &str) -> usize {
+fn on_the_bus(sys_root: &str) -> Result<usize, Failure> {
     let read = |device: &str, name: &str| fs::read_to_string(format!("{device}/{name}")).ok();
     let is_gpu = |device: &String| {
         let vendor = read(device, "vendor");
@@ -231,8 +231,8 @@ fn on_the_bus(sys_root: &str) -> usize {
         vendor.is_some_and(|vendor| strip(&vendor) == "0x10de")
             && class.is_some_and(|class| class.starts_with("0x0300") || class.starts_with("0x0302"))
     };
-    let devices = paths(&below(sys_root, "bus/pci/devices/*"));
-    devices.iter().filter(|device| is_gpu(device)).count()
+    let devices = paths(&below(sys_root, "bus/pci/devices/*"))?;
+    Ok(devices.iter().filter(|device| is_gpu(device)).count())
 }
 
 /// The rows of the GPUs' settings; none where there is no nvidia-smi.
@@ -247,7 +247,7 @@ pub(super) fn rows(gpu: &Gpu, sys_root: &str, action: Action) -> Result<Vec<Row>
         Err(why) => {
             // One image for nodes with and without GPUs: where the bus has none, no driver loads
             // and nvidia-smi fails as it does for a broken one.
-            if on_the_bus(sys_root) > 0 {
+            if on_the_bus(sys_root)? > 0 {
                 output::say(&format!("{NAME}: {why}"));
                 for row in &mut rows {
                     row.refused = 1;

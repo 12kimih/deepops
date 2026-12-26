@@ -32,7 +32,8 @@ pub struct Run {
 
 /// The runs of the jobs in a span of time, the earliest first. A job whose QoS differs between
 /// the clusters of one database is left out, as is one no record answers for. The window's read
-/// misses a job whose record has no eligible time: those few are read again by id. A database
+/// misses a job whose record has no eligible time: those are read again by id, in as many reads as
+/// their list needs. A database
 /// that does not answer leaves all out, said on standard error.
 pub fn runs(
     slurm: &Slurm,
@@ -71,6 +72,25 @@ fn add(found: &mut Found, slurm: &Slurm, selection: &[String]) -> Result<(), Err
     Ok(())
 }
 
+/// What one list of job ids in an argument holds at most, in bytes: the kernel starts no program
+/// with an argument past 128 KiB (`MAX_ARG_STRLEN`, execve(2)).
+const ID_LIST: usize = 100_000;
+
+/// The ids in comma-separated lists of [`ID_LIST`] bytes at most, in their order.
+pub fn id_lists<'i>(ids: impl IntoIterator<Item = &'i str>) -> Vec<String> {
+    let mut lists: Vec<String> = Vec::new();
+    for id in ids {
+        match lists.last_mut() {
+            Some(list) if list.len() + 1 + id.len() < ID_LIST => {
+                list.push(',');
+                list.push_str(id);
+            }
+            _ => lists.push(id.to_owned()),
+        }
+    }
+    lists
+}
+
 fn read(
     slurm: &Slurm,
     jobs: &BTreeSet<JobKey>,
@@ -86,9 +106,8 @@ fn read(
         .filter(|job| !known.contains(job))
         .map(String::as_str)
         .collect();
-    if !missed.is_empty() {
-        let missed: Vec<&str> = missed.into_iter().collect();
-        add(&mut found, slurm, &[format!("--jobs={}", missed.join(","))])?;
+    for missed in id_lists(missed) {
+        add(&mut found, slurm, &[format!("--jobs={missed}")])?;
     }
     let told = |key: &JobKey| {
         let records = found.get(key)?;

@@ -119,7 +119,7 @@ fn sync(config: &Config) -> Result<u8, Failure> {
             failed = true;
         }
         let took = float_repr(round_to(time::now() - began, 1));
-        let packages = fetch::count_packages(&into).to_string();
+        let packages = fetch::count_packages(&into)?.to_string();
         let mut put = |name, value| {
             values.insert(Series::new(name, &[("repo", &repository.name)]), value);
         };

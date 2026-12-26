@@ -11,7 +11,7 @@ mod links;
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ct_cli::run_main;
@@ -21,9 +21,8 @@ use ct_sys::exits::{CANNOT_RUN, Failure, OK, reason};
 use ct_sys::{files, output, time};
 use ct_text::Json;
 use ct_text::text::strip;
+use ct_walk::matching;
 
-use crate::glob::glob;
-use crate::said::unforeseen;
 use crate::sysfs::put;
 
 const NAME: &str = "power-policy";
@@ -74,9 +73,7 @@ pub(crate) fn main(words: &[String]) -> ExitCode {
         output::say(USAGE);
         return ExitCode::from(CANNOT_RUN);
     };
-    run_main(NAME, || {
-        run(action, &Config::load(config)?).map_err(|failure| unforeseen(NAME, failure))
-    })
+    run_main(NAME, || run(action, &Config::load(config)?))
 }
 
 fn run(action: Action, config: &Config) -> Result<u8, Failure> {
@@ -201,13 +198,9 @@ fn below(root: &str, path: &str) -> String {
 }
 
 /// The paths of a pattern, in order.
-fn paths(pattern: &str) -> Vec<String> {
-    let found = glob(pattern).into_iter();
-    let mut found: Vec<String> = found
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
-    found.sort();
-    found
+fn paths(pattern: &str) -> Result<Vec<String>, Failure> {
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    Ok(matching(pattern)?.into_iter().map(text).collect())
 }
 
 /// The value a file holds: the option in brackets of one that lists every choice ("[default]
@@ -227,7 +220,7 @@ impl Setting {
     fn row(&self, sys_root: &str, action: Action) -> Result<Row, Failure> {
         let mut row = Row::new(&self.path);
         let want = &self.value;
-        for path in paths(&below(sys_root, &self.path)) {
+        for path in paths(&below(sys_root, &self.path))? {
             row.files += 1;
             let have = match held(&path) {
                 Ok(have) => have,

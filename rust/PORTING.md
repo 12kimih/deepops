@@ -313,7 +313,6 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
 | any walk of a tree (`ct_walk::walk`): a directory swapped for a link once it was looked at | the link is followed | passed over | a path is never used twice |
-| fs_usage, nfsd_usage: bpftrace closes its output and does not end | waited for without a bound | killed after 5 s | a bound on every wait |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
 | disk_quota, scratch_space, shared_data: sizes whose sum is past 8 EiB (a person's sparse files) | counted on | the largest figure, 8 EiB less a byte | a figure has 64 bits, and none may end the run |

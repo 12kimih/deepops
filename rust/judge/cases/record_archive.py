@@ -83,6 +83,7 @@ def cases():
     ]
     blocks = {"tsdb": {"kind": "blocks", "path": "{dir}/data", "min_age_days": 31}}
     add("files old enough", old)
+    add("blocks nobody may list", [*block("01OLD", 60, 40), lambda top: (top / "data").chmod(0)], blocks)
     add(
         "an age past any clock",
         old,

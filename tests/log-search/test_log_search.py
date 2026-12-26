@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
@@ -178,6 +179,10 @@ class Queue(unittest.TestCase):
                 (Path(tmp) / name).write_bytes(b"x" * size)
             out = Path(tmp) / "q.prom"
             self.assertEqual(log_search.main([str(out), f"{tmp}/q", "4096"]), 0)
+            denied = PermissionError(13, "Permission denied", tmp)
+            with mock.patch("os.listdir", side_effect=denied), mock.patch("os.scandir", side_effect=denied):
+                self.assertEqual(log_search.main([f"{tmp}/unread.prom", f"{tmp}/q", "4096"]), 3)
+            self.assertFalse(Path(tmp, "unread.prom").exists(), "an unread queue is not an empty one")
             got = {name: float(value) for (name, _), value in prom.parse(out.read_text()).items()}
         self.assertEqual(got["log_search_queue_bytes"], 15)
         self.assertEqual(got["log_search_queue_max_bytes"], 4096)

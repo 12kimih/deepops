@@ -202,7 +202,7 @@ BREAKS = [
     ("package_mirror", '"--gpgcheck", "--download-metadata"', '"--download-metadata"'),
     ("package_mirror", "                os.link(a, b)", "                shutil.copy2(a, b)"),
     ("package_mirror", "shutil.copy2(a, b)\n", "shutil.copy(a, b)\n                os.chmod(b, 0o644)\n"),
-    ("package_mirror", "os.walk(src, onerror=unread)", "os.walk(src)"),
+    ("package_mirror", "    raise error\n", "    pass\n"),
     ("package_mirror", "            if os.path.islink(os.path.join(here, d)):", "            if False:"),
     ("package_mirror", "NAME.fullmatch(str(repo", "NAME.match(str(repo"),
     ("package_mirror", "NAME.fullmatch(str(arch))", "NAME.match(str(arch))"),

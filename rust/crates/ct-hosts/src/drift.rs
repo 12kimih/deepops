@@ -158,7 +158,7 @@ fn collect(config: &Config, now: f64, before: &State) -> Result<Collected, Failu
         (Kind::OrphanModules, orphan_modules(&owned)),
     ]);
     let since = day(now - float(config.history_days) * 86400.0);
-    let logs = config.apt_logs();
+    let logs = config.apt_logs()?;
     found.insert(
         Kind::HandApt,
         history::hand_apt(&logs, &since, &config.apt_tools),

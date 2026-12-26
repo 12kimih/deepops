@@ -14,13 +14,15 @@ use ct_cli::run_main;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::{files, output};
 use ct_text::chars::decimal;
+use ct_walk::names_in;
 
 use crate::values::Values;
 
 const NAME: &str = "log-search-queue";
 
 /// The bytes of the queue's files, QUEUE.00000001 and on. One rsyslog has just worked off is
-/// gone, and counts none; its .qi file, the queue's own state, is no line.
+/// gone, and counts none; its .qi file, the queue's own state, is no line. A directory that cannot
+/// be read is an error, never a queue that holds nothing.
 fn queued(queue: &str) -> Result<u64, Failure> {
     let (directory, prefix) = match queue.rsplit_once('/') {
         Some(("", prefix)) => ("/", prefix),
@@ -34,11 +36,10 @@ fn queued(queue: &str) -> Result<u64, Failure> {
     };
     let mut total = 0;
     // Without the directory there is no queue on disk.
-    for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
-        if !is_line(&entry.file_name()) {
-            continue;
-        }
-        let path = entry.path();
+    let mut names = names_in(Path::new(directory))?;
+    names.retain(|name| is_line(name.as_os_str()));
+    for name in names {
+        let path = Path::new(directory).join(name);
         match fs::metadata(&path) {
             Ok(found) => total += found.len(),
             Err(error) if error.kind() == ErrorKind::NotFound => {}

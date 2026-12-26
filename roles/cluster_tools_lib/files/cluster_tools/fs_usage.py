@@ -35,9 +35,11 @@ series stay GRACE seconds after its cgroup went, holding its final totals, then 
 
 And fs_usage_up (1 while the program prints), fs_usage_keys (keys in its fullest map),
 fs_usage_restarts_total, fs_usage_last_success_timestamp_seconds. When the program
-stops printing (stall_seconds) or exits, this exits non-zero (its unit restarts it) and
-the textfile is removed: no series is better than a frozen one. Python 3.9 or newer,
-standard library only.
+stops printing (stall_seconds) or exits, or the totals cannot be saved (a full disk), this
+exits non-zero (its unit restarts it) and the textfile is removed: no series is better than
+a frozen one. The totals are saved before they are shown, so a run that was killed never
+showed more than the next one begins with: a counter that goes back reads as new traffic.
+Python 3.9 or newer, standard library only.
 """
 
 import json
@@ -51,6 +53,7 @@ from collections import Counter, defaultdict
 
 from . import config, job_cgroup, proc, procfs
 from .cleanup import unescape_mount
+from .cli import run_main
 from .files import read_state, write_atomic, write_textfile
 from .io_usage import listpids
 from .nfsd_usage import kernel_device
@@ -245,7 +248,9 @@ class Tally:
         self.keys, self.current, self.dropped, self.devs = {}, parse([]), set(), {}
 
     def state(self):
-        return {"done": self.done, "node": self.node, "jobs": self.jobs, "restarts": self.restarts}
+        """What the next run begins with: everything counted, the running program's too."""
+        node = {json.dumps(list(k)): v for k, v in self.node_totals().items()}
+        return {"done": self.totals(), "node": node, "jobs": self.jobs, "restarts": self.restarts}
 
     def resolve(self, cg, paths, cfg, pids):
         """The source of the cgroup id CG: a dict of LABELS less mountpoint and fstype.
@@ -364,9 +369,8 @@ class Tally:
 
     def end_run(self):
         """The program stopped: what it counted joins done, and the next run starts from 0."""
-        self.done = self.totals()
-        for key, value in self.node_totals().items():
-            self.node[json.dumps(list(key))] = value
+        counted = self.state()
+        self.done, self.node = counted["done"], counted["node"]
         self.keys, self.current, self.dropped = {}, parse([]), set()
         self.restarts += 1
 
@@ -421,6 +425,14 @@ def save(cfg, tally):
 def run(cfg, once=None):
     """Run the program, writing the counts at every print, started again whenever a map
     nears its bound; ONCE: for that many seconds, printing the totals as JSON instead."""
+    try:
+        return _run(cfg, once)
+    finally:
+        if once is None:
+            remove(cfg["textfile"])  # whatever ended the run
+
+
+def _run(cfg, once):
     state = None
     if once is None:
         state = read_state(cfg["state_file"], "fs-usage", "every count begins at 0", holding=True) or {}
@@ -444,15 +456,15 @@ def run(cfg, once=None):
                         devs = mounts(cfg.get("mountinfo", "/proc/self/mountinfo"), cfg["filesystems"])
                         tally.update(maps, paths, devs, cfg, ask_pids, now)
                         if once is None:
-                            write_textfile(cfg["textfile"], textfile(tally, now))
                             save(cfg, tally)
+                            write_textfile(cfg["textfile"], textfile(tally, now))
                         elif now - started >= once:
                             break
                         if max(len(m) for m in maps.values()) >= MAX_KEYS * RESTART_AT:
                             full = True
                             break
                     else:
-                        print(f"fs-usage: bpftrace exited {child.wait()}", file=sys.stderr)
+                        print(f"fs-usage: bpftrace {proc.ending(child)}", file=sys.stderr)
                         return 1
             except proc.TimeoutExpired as e:
                 print(f"fs-usage: bpftrace printed nothing for {e.timeout} s: stopped", file=sys.stderr)
@@ -468,7 +480,6 @@ def run(cfg, once=None):
         if once is None:
             tally.end_run()
             save(cfg, tally)
-            remove(cfg["textfile"])
     report = [{**dict(zip(LABELS, json.loads(k))), **v} for k, v in sorted(tally.totals().items())]
     node = [
         {"mountpoint": m, "fstype": f, "op": op, "seconds": s}
@@ -488,7 +499,7 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"fs-usage: {e}", file=sys.stderr)
         return 2
-    return run(cfg, once=int(argv[2]) if len(argv) == 3 else None)
+    return run_main("fs-usage", lambda: run(cfg, once=int(argv[2]) if len(argv) == 3 else None))
 
 
 if __name__ == "__main__":

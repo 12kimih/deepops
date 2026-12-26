@@ -4,6 +4,7 @@ maps in text, then the end marker), over a cgroup tree of real directories (thei
 numbers are the cgroup ids the program keys by)."""
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -232,6 +234,38 @@ class Run(unittest.TestCase):
         self.assertIn(
             f'fs_usage_operations_total{{{JOB},op="read"}} 50', seen[-1], "and across the unit's restarts"
         )
+
+    def test_what_was_shown_is_saved_and_a_full_disk_leaves_no_frozen_counts(self):
+        """The totals shown are never past the ones the next run begins with: a counter that
+        goes back reads as that much new traffic. Totals that cannot be saved end the run,
+        and the textfile with it: it stayed, frozen, with what the last print had shown."""
+        h, saved = self.h, []
+        real = fs_usage.write_atomic
+
+        def disk(path, text, mode=0o644):
+            if len(saved) == 2:
+                raise OSError(errno.ENOSPC, "No space left on device", path)
+            saved.append(json.loads(text))
+            real(path, text, mode)
+
+        config = h.d / "fs-usage.json"
+        config.write_text(json.dumps(h.cfg()))
+        h.program([[lines(h.ids(), n) for n in (1, 2, 3)]])
+        shown = []
+        with mock.patch.object(fs_usage, "write_atomic", disk), \
+             mock.patch.object(fs_usage, "write_textfile", lambda path, text: (shown.append(text), real(path, text))), \
+             contextlib.redirect_stderr(io.StringIO()) as err:  # fmt: skip
+            rc = fs_usage.main([str(config)])
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(err.getvalue(), f"fs-usage: {h.d}/state.json: No space left on device\n")
+        self.assertFalse(Path(h.cfg()["textfile"]).exists())
+        self.assertEqual(len(shown), 2, "a print that is not saved is not shown")
+        for text, state in zip(shown, saved):
+            self.assertEqual(
+                fs_usage.textfile(fs_usage.Tally(state), 0).splitlines()[:3], text.splitlines()[:3]
+            )
+            job = next(v for k, v in state["done"].items() if json.loads(k)[2] == "77" and "read" in v["ops"])
+            self.assertIn(f'{{{JOB},op="read"}} {job["ops"]["read"]}', text)
 
     def test_a_program_that_stops_printing_is_stopped(self):
         h = self.h

@@ -99,11 +99,18 @@ def drop_users(api, people, check):
     return actions
 
 
+def unread(error):
+    """os.walk's onerror: it leaves out a directory it cannot read in silence, and a folder
+    without files counts as one to remove. One that is not there has none."""
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
 def shipped(dashboards_path, folders):
     """{uid: (folder, file)} of every dashboard file under a folder's directory."""
     found = {}
     for folder in folders:
-        for top, dirs, names in os.walk(os.path.join(dashboards_path, folder)):
+        for top, dirs, names in os.walk(os.path.join(dashboards_path, folder), onerror=unread):
             dirs.sort()
             for name in sorted(n for n in names if n.endswith(".json")):
                 path = os.path.join(top, name)

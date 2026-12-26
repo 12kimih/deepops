@@ -146,6 +146,11 @@ def cases():
     for mode in ("enforce", "report"):
         add(f"trash of a run cut short, {mode}", prepare=trash, cfg=config(mode=mode))
 
+    def shut(top):
+        (top / "raid/podman/2002/overlay").chmod(0)
+    for mode in ("enforce", "report"):
+        add(f"a store partly closed is in use, {mode}", prepare=shut, cfg=config(mode=mode, unused_days=1))
+
     def hard(top):
         store = top / "raid/podman/2002"
         (store / "a").write_bytes(b"x" * 200000)
@@ -176,6 +181,7 @@ def cases():
 
 BREAKS = [
     ("container_gc", "if seen.st_uid != uid or not rename_seen(path, os.path.join(trash, \"store\"), seen):", "if os.rename(path, os.path.join(trash, \"store\")):"),
+    ("container_gc", "return time.time()\n            else:", "continue\n            else:"),
     ("container_gc", "if uid < uid_min or not", "if not"),
     ("container_gc", "or st.st_uid != uid:", "or False:"),
     ("container_gc", "> unused:", ">= 0:"),

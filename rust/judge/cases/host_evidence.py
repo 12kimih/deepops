@@ -797,6 +797,7 @@ def tables(out):
     }.items():
         out.add(f"tables: {name} held", host(f"printf '{held}'\n", both))
     out.add("tables: nft fails", host("exit 1\n", both))
+    out.add("tables: notes nobody may list", host("echo asked\n", both), host=["at\tlist\trun\t1\terrno\t13"])
     out.add("tables: nothing loaded", host("echo asked\n", {"other": "yes"}))
 
 

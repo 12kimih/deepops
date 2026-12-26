@@ -132,12 +132,24 @@ def cases():
         for k, v in CONFIG.items()
         if k in ("bpftrace", "program", "textfile", "state_file", "filesystems")
     }
-    broken_configs(lambda name, args, files: plain(name, args, files, simple, uncaught="fs-usage" if name == "config bpftrace 'x'" else ""), ("config.json", "--once", "0"), needed, {
+    broken_configs(lambda name, args, files: plain(name, args, files, simple), ("config.json", "--once", "0"), needed, {
         "an unknown filesystem": {"filesystems": ["gpfs", "xfs", "ext4"]}, "filesystems of numbers": {"filesystems": ["nfs", 5, None]}, "seven kinds": {"filesystems": ["nfs", "gpfs", "lustre", "ceph", "cifs", "smb3", "9p"]},
         "six kinds": {"filesystems": ["nfs", "nfs4", "gpfs", "lustre", "ceph", "cifs", "smb3"]}, "a kind twice": {"filesystems": ["9p", "nfs", "9p"]}, "a grace of a text": {"grace_seconds": "5"},
     }, written=("bpftrace",))  # fmt: skip
     add("two prints", two)
     add("stopped by the service manager", two, end=STOPPED)
+    add("its output closed, and running on", two, end="exec >&-; pause 1500")
+    add("ended by a signal", two, end="kill -9 $$")
+    for turn, what in ((1, "first"), (2, "second")):
+        add(f"a full disk at the {what} save", two, once=False, host=[f"at\twrite\t.fs.json-*\t{turn}\terrno\t28"])  # fmt: skip
+    add(
+        "a state nobody may read",
+        two,
+        once=False,
+        files={"state/fs.json": "{}", "prom/fs.prom": "old\n"},
+        prepare=lambda top: (top / "state/fs.json").chmod(0),
+    )
+    add("no place for the state", two, once=False, files={"state": "a file"})
     add("silent for too long", [(30, rows())], end="pause 1500", keys={"stall_seconds": 1})
     for seconds in (0, -5):
         add(f"a silence of {seconds} seconds", two, keys={"stall_seconds": seconds})
@@ -150,7 +162,7 @@ def cases():
         add(f"processes with a name {name}", two, prepare=named)
     add("no print at all", [])
     add("killed", [(30, rows())], end="kill -9 $$")
-    add("no bpftrace", two, keys={"bpftrace": "/none/bpftrace"}, uncaught="fs-usage")
+    add("no bpftrace", two, keys={"bpftrace": "/none/bpftrace"})
     add("a print of nothing", [(30, ""), (30, rows())])
     odd = f"Attaching...\n@ops[1, 2]: 3\n@bytes[1, 2]: 4\n@ns[1, 2, 3]: 5\n@ops[1,2,3]: 4\n @ops[{{{JOB}}}, {GPFS}, 1]: 5 \n@ops[{{{JOB}}}, {GPFS}, 1]: 6\n@keys[1, 2, 3]: 1\n@ops[{{{JOB}}}, {GPFS}, 1]: -6\nfs-usage end\n@ops[٣, 1, 1]: 7"
     add("odd lines", [(30, odd)])
@@ -213,9 +225,9 @@ def cases():
         once=False,
     )
     states(add, two)
-    add("a state that cannot be", two, keys={"state_file": "/proc/fs.json"}, uncaught="fs-usage", once=False)
+    add("a state that cannot be", two, keys={"state_file": "/proc/fs.json"}, once=False)
     for name, lines in failing_writes("fs.prom", "fs.json"):
-        add(name, two, end=STOPPED, once=False, host=lines, uncaught="fs-usage")
+        add(name, two, end=STOPPED, once=False, host=lines)
     for seed in range(30):
         made_up(add, seed, random.Random(seed))
     return out
@@ -263,7 +275,6 @@ def states(add, two):
         files={"state/fs.json": unreadable},
         end=STOPPED,
         once=False,
-        uncaught="fs-usage",
     )
 
 
@@ -317,6 +328,10 @@ def made_up(add, seed, r):
 
 
 BREAKS = [
+    ("proc", 'return f"closed its output', 'return f"shut its output'),
+    ("proc", "else -end.si_status", "else end.si_status"),
+    ("fs_usage", '"done": self.totals()', '"done": self.done'),
+    ("fs_usage", 'remove(cfg["textfile"])  # whatever ended the run', "pass"),
     ("fs_usage", "unescape_mount(fields[4])", 'fields[4].replace("\\\\040", " ")'),
     ("fs_usage", 'cfg.get("stall_seconds", STALL) < 1', 'cfg.get("stall_seconds", STALL) < 0'),
     ("fs_usage", '"scontrol"), "fs-usage")', '"scontrol"))'),

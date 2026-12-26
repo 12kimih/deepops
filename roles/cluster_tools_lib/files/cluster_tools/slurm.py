@@ -594,6 +594,24 @@ def window(start, end):
     return (f"--starttime={sacct_time(start)}", f"--endtime={sacct_time(end)}")
 
 
+# What one list of job ids in an argument holds at most, in bytes: the kernel starts no
+# program with an argument past 128 KiB (MAX_ARG_STRLEN, execve(2)).
+ID_LIST = 100_000
+
+
+def id_lists(ids):
+    """IDS in comma-separated lists of ID_LIST bytes at most, in their order."""
+    part, size = [], 0
+    for job in ids:
+        if part and size + len(job) >= ID_LIST:
+            yield ",".join(part)
+            part, size = [], 0
+        part.append(job)
+        size += len(job) + 1
+    if part:
+        yield ",".join(part)
+
+
 def accounting_runs(jobs, start, end, read=None):
     """{(job id, user, account): ((start, end, QoS), ...)} of JOBS, such triples, from the
     job runs Slurm's accounting has from START to END (Unix times), the earliest first; an
@@ -604,8 +622,8 @@ def accounting_runs(jobs, start, end, read=None):
     clusters is left out (of the clusters one database holds, the job's own cannot be
     told), as is one no record answers for. The window's read misses a job whose record
     has no eligible time (slurmdbd selects a window by it; an array's task recorded with
-    none, 26.05): the ids it left out are read again by id, those few alone. A database
-    that does not answer leaves them all out, said on stderr: the hours stand without
+    none, 26.05): the ids it left out are read again by id, those alone, in as many reads
+    as their list needs (id_lists). A database that does not answer leaves them all out, said on stderr: the hours stand without
     their QoS."""
     if not jobs:
         return {}
@@ -620,9 +638,8 @@ def accounting_runs(jobs, start, end, read=None):
 
     try:
         add(*window(start, end))
-        missed = sorted({job for job, *_ in jobs} - {job for job, *_ in found})
-        if missed:
-            add(f"--jobs={','.join(missed)}")
+        for missed in id_lists(sorted({job for job, *_ in jobs} - {job for job, *_ in found})):
+            add(f"--jobs={missed}")
     except Error as e:
         print(f"the QoS of jobs recorded without it: {e}", file=sys.stderr)
         return {}

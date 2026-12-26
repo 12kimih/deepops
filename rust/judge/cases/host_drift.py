@@ -203,6 +203,7 @@ def cases():
     out = Cases()
     for args in (("-h",), ("--x",), ("run", "x"), ("bogus",), ("show",), ("--config",), ("--config", "/etc/none.json"), ("run", f"--config={CONFIG}"), ("--conf", CONFIG, "run")):
         out.add(f"called with {' '.join(args)}", debian(), args)
+    out.add("debian: a history nobody may list", debian(), host=["at\tlist\tapt\t1\terrno\t13"])
     for family, make in (("debian", debian), ("rhel", rhel)):
         out.add(f"{family}: a first run", make())
         h = make()

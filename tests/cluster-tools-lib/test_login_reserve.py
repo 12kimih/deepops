@@ -2,6 +2,9 @@
 whole cores, the last of each socket in turn, read from sysfs as the kernel lays it out; the
 rest of the memory is everyone's together, and with --no-swap their processes never swap."""
 
+import contextlib
+import io
+import shutil
 import sys
 import tempfile
 import unittest
@@ -172,6 +175,30 @@ class Main(unittest.TestCase):
         for args in (("8", "32G", "--budget"), ("8", "32G", "--budget", "deepops.service")):
             rc, calls = self.run_main(*args)
             self.assertEqual((rc, calls), (lr.CANNOT_RUN, []), args)
+
+    def test_cpus_that_cannot_be_read_are_not_none_to_keep(self):
+        """Path.glob takes a directory it may not read for an empty one: no CPU was kept
+        though asked for, the services' bound was lifted, and the run was a success. The
+        memory is kept, whose CPUs are whose is left alone, and the run fails."""
+        kept = [
+            [f"MemoryMax={32 << 30}"],
+            [f"MemoryMin={32 << 30}"],
+            [f"MemoryMin={32 << 30}"],
+            [f"MemoryMax={(125 - 32) << 30}"],
+            ["MemorySwapMax=infinity"],
+        ]
+        denied = PermissionError(13, "Permission denied", str(self.root))
+        unread = mock.patch("os.listdir", side_effect=denied), mock.patch("os.scandir", side_effect=denied)
+        for how, why in ((unread, "Permission denied"), ((), "no CPU's socket and core can be read")):
+            if not how:  # a sysfs without topology
+                for d in self.root.glob("cpu[0-9]*"):
+                    shutil.rmtree(d)
+            with contextlib.ExitStack() as held, contextlib.redirect_stderr(io.StringIO()) as err:
+                for patch in how:
+                    held.enter_context(patch)
+                rc, calls = self.run_main("8", "32G", "--budget", "system-deepops.slice", whole=True)
+            self.assertEqual((rc, [c[1:] for c in calls]), (lr.CANNOT_RUN, kept), why)
+            self.assertIn(f"{self.root}: {why}", err.getvalue())
 
     def test_a_dry_run_changes_nothing(self):
         rc, calls = self.run_main("8", "32G", "--dry-run")

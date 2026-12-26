@@ -138,21 +138,29 @@ fn createrepo(into: &str) -> Vec<String> {
     .to_vec()
 }
 
-/// The packages in a repository's directory; what cannot be read counts for none.
-pub(super) fn count_packages(directory: &Path) -> u64 {
-    let Ok(listing) = fs::read_dir(directory) else {
-        return 0;
-    };
-    listing
-        .filter_map(Result::ok)
-        .map(|entry| {
-            let path = entry.path();
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                return count_packages(&path);
-            }
-            let package = entry.file_name().to_string_lossy().ends_with(".rpm");
-            // A link to a directory is no file, and not gone into.
-            u64::from(package && !path.is_dir())
-        })
-        .sum()
+/// The packages in a repository's directory, 0 where there is none (never fetched); one that
+/// cannot be read is an error, never one without packages.
+pub(super) fn count_packages(directory: &Path) -> Result<u64, Failure> {
+    if directory.is_dir() {
+        packages_below(directory)
+    } else {
+        Ok(0)
+    }
+}
+
+fn packages_below(directory: &Path) -> Result<u64, Failure> {
+    let failed = |error| Failure::file(directory, error);
+    let mut found = 0;
+    for entry in fs::read_dir(directory).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found += packages_below(&path)?;
+            continue;
+        }
+        let package = entry.file_name().to_string_lossy().ends_with(".rpm");
+        // A link to a directory is no file, and not gone into.
+        found += u64::from(package && !path.is_dir());
+    }
+    Ok(found)
 }
