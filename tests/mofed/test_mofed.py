@@ -69,7 +69,8 @@ class CutShort(unittest.TestCase):
                 self.assertEqual(self.run_script("_mofed_initramfs_current"), 0)
                 (self.root / image).unlink()
                 (self.root / module).unlink()
-        self.assertNotEqual(self.run_script("_mofed_initramfs_current"), 0, "none there")
+        self.file(module, age=50)
+        self.assertEqual(self.run_script("_mofed_initramfs_current"), 0, "a host that boots without one")
 
     def test_a_reboot_is_asked_for_while_another_module_is_loaded(self):
         self.file("bin/modinfo", 0, "#!/bin/sh\necho AAAA\n")
