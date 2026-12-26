@@ -110,6 +110,24 @@
     - cluster_sudoers_local_members | length > 0
   tags: [people]
 
+# A person in an exclusive group may be the directory's alone, in no file of the host's: a
+# hand `gpasswd --add` takes any account the host resolves. So its members are asked of
+# every source; one that resolves nowhere now (exit 2) is judged by the roster's names.
+- name: Read the accounts of who is in the administrators' own groups
+  ansible.builtin.command:
+    cmd: getent passwd -- {{ _in_exclusive | map('quote') | join(' ') }}
+  register: cluster_sudoers_exclusive_accounts
+  changed_when: false
+  failed_when: cluster_sudoers_exclusive_accounts.rc not in [0, 2]
+  check_mode: false  # read-only; --check needs the result
+  when: _in_exclusive | length > 0
+  vars:
+    _in_exclusive: >-
+      {{ cluster_sudoers_local_exclusive_groups | select('in', ansible_facts.getent_group | default({}))
+         | map('extract', ansible_facts.getent_group | default({})) | map(attribute=2) | map('default', '', true)
+         | map('split', ',') | flatten | select | unique | sort }}
+  tags: [people]
+
 - name: Require the administrators' local groups to exist
   ansible.builtin.assert:
     that: cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | list == []
@@ -121,8 +139,8 @@
   when: cluster_sudoers_local_groups | length > 0
 
 # gpasswd -M sets the whole member list; the role computes it so the run is exact for
-# the roster's people (every person's account, in an exclusive group) and leaves everyone
-# else. The change is announced first because a command shows nothing under --check.
+# the roster's people (in an exclusive group every person, theirs or not) and leaves
+# everyone else. The change is announced first because a command shows nothing under --check.
 - name: Keep the administrators' local groups
   when: _cluster_sudoers_group_names | length > 0
   vars:
@@ -134,8 +152,15 @@
          + (cluster_sudoers_local_exclusive_groups | select('in', ansible_facts.getent_group)
             | cluster_sudoers_group_plan(ansible_facts.getent_group, _admins_here,
                                          cluster_sudoers_local_members,
-                                         ansible_facts.getent_passwd
-                                         | local_people(people_uid_min, people_uid_max, system_account_uids))) }}
+                                         cluster_sudoers_local_people
+                                         + _accounts | local_people(people_uid_min, people_uid_max, system_account_uids))) }}
+    # Every account the plan may meet, as getent's facts: the host's own, and the
+    # exclusive groups' members from wherever they are.
+    _lines: "{{ cluster_sudoers_exclusive_accounts.stdout_lines | default([]) }}"
+    _accounts: >-
+      {{ ansible_facts.getent_passwd
+         | combine(dict(_lines | map('split', ':') | map('first')
+                        | zip(_lines | map('regex_replace', '^[^:]*:', '') | map('split', ':')))) }}
   block:
     - name: Refuse to take every administrator out
       ansible.builtin.assert:

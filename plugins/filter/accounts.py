@@ -131,7 +131,7 @@ def cluster_sudoers_group_plan(groups, getent_group, accounts, members, people):
 
 
 def local_people(getent_passwd, uid_min, uid_max, services=()):
-    """The local accounts (GETENT_PASSWD, ansible's getent passwd facts: {name: [password,
+    """The accounts (GETENT_PASSWD, as ansible's getent passwd facts: {name: [password,
     uid, ...]}) whose UID is a person's, from UID_MIN to UID_MAX (login.defs UID_MIN and
     UID_MAX) and none of SERVICES (deepops' service accounts, system_account_uids, whose
     numbers may lie in that range): every person, roster or none; root and the system's
