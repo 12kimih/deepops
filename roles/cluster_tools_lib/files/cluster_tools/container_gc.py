@@ -57,7 +57,7 @@ from . import cleanup, config, enforcement, proc, procfs
 from .cli import run_main
 from .container_conf import enroot_value, podman_value
 from .exits import CANNOT_RUN
-from .files import read_textfile, write_textfile
+from .files import held_open, read_textfile, rename_seen, write_textfile
 from .prom import series
 
 UID_TOKENS = ("$(id -u)", "${UID}", "$UID")
@@ -250,7 +250,9 @@ def remove(path, uid, left, dry_run, mode=enforcement.ENFORCE):
     moved = True
     try:
         if left:
-            os.rename(path, os.path.join(trash, "store"))
+            with held_open(path) as seen:
+                if seen.st_uid != uid or not rename_seen(path, os.path.join(trash, "store"), seen):
+                    raise OSError(f"no longer uid {uid}'s")
         else:
             empty(path, uid, trash)
     except OSError as e:

@@ -3,7 +3,7 @@
 use std::fs::{self, File, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::BorrowedFd;
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _, fchown};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use nix::errno::Errno;
 use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, RenameFlags, openat, renameat2};
 use nix::sys::stat::{Mode, fstatat};
+use nix::unistd::geteuid;
 
 use crate::exits::{Failure, reason};
 use crate::{signals, time};
@@ -32,9 +33,13 @@ pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), Failure> {
         drop(fs::remove_file(&temporary));
         return Err(failed(error));
     }
-    File::open(directory)
-        .and_then(|directory| directory.sync_all())
-        .map_err(failed)
+    sync_directory(directory).map_err(failed)
+}
+
+/// What was made in a directory, renamed into it or removed from it is on its disk: a record
+/// that says so may be written now.
+pub fn sync_directory(path: &Path) -> io::Result<()> {
+    File::open(path)?.sync_all()
 }
 
 /// A new file in the directory, made by this call and by no link planted there.
@@ -261,6 +266,30 @@ fn beside(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Opens a lock file, made where missing: its directory's owner's, mode 0600. Whoever can open a
+/// file can hold its lock, reading being enough, so one that others may read is closed to them;
+/// and one root made is the account's whose state it guards, or that account's own runs could
+/// not open it.
+fn lock_file(path: &Path, directory: &Path) -> io::Result<File> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(OFlag::O_NOFOLLOW.bits())
+        .open(path)?;
+    let (own, above) = (lock.metadata()?, fs::metadata(directory)?);
+    let me = geteuid().as_raw();
+    if me == 0 && own.uid() != above.uid() {
+        fchown(&lock, Some(above.uid()), Some(above.gid()))?;
+    }
+    if (me == 0 || me == own.uid()) && own.mode() & 0o7777 != 0o600 {
+        lock.set_permissions(Permissions::from_mode(0o600))?;
+    }
+    Ok(lock)
+}
+
 /// Holds a state file by a lock beside it (PATH.lock), waiting so long for another holder, or
 /// as long as it takes. The holder's words (who, its PID, since when) are written into the
 /// lock file. Every writer of a state file holds it around its load, act and save.
@@ -272,14 +301,8 @@ pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Fail
     if let Some(directory) = whole.parent() {
         fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
     }
-    let options = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .to_owned();
-    let mut file = options.open(&lock_path).map_err(failed)?;
+    let directory = whole.parent().unwrap_or(Path::new("/"));
+    let mut file = lock_file(&lock_path, directory).map_err(failed)?;
     if !lock(&file, &lock_path, wait)? {
         let mut holder = String::new();
         file.read_to_string(&mut holder).map_err(failed)?;

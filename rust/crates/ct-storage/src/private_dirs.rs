@@ -189,14 +189,11 @@ pub fn check_nested(paths: &[String], nested: &[String]) -> Result<(), Failure> 
     Ok(())
 }
 
-/// Makes a directory of a name with the owner and mode of another, and opens it.
+/// Makes a directory of a name with the owner and mode of another.
 fn made_like(place: &Directory, name: &OsStr, like: &Look) -> io::Result<()> {
-    if !place.make(name, 0o700)? {
-        return Err(nix::errno::Errno::EEXIST.into());
-    }
-    place
-        .below(name)?
-        .give(like.owner(), Some(like.gid), like.permissions())
+    let made = place.make_for(name, like.owner(), Some(like.gid), like.permissions())?;
+    made.map(drop)
+        .ok_or_else(|| nix::errno::Errno::EEXIST.into())
 }
 
 /// Moves one entry, held open while it is judged; why it could not move. What is found gone is

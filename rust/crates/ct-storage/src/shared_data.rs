@@ -13,7 +13,6 @@ mod requests;
 mod source;
 mod usage;
 
-use std::fs::OpenOptions;
 use std::process::ExitCode;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
@@ -21,6 +20,7 @@ use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
+use ct_sys::files::hold;
 use ct_sys::{output, signals, time};
 use ct_text::Json;
 
@@ -61,18 +61,11 @@ fn one_listing(config: &Config, now: f64) -> Result<Json, Failure> {
     let own = config.clone();
     // A read of a disk that does not answer cannot be broken off: it ends with the process.
     thread::spawn(move || {
-        let path = own.beside_ledger(".list.lock");
-        let failed = |error| Failure::file(&path, error);
-        let listed = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&path)
-            .map_err(failed)
-            .and_then(|lock| {
-                lock.lock().map_err(failed)?;
-                ledger::settle(&own, now)?;
-                usage::listing(&own, now)
-            });
+        let one = own.beside_ledger(".list");
+        let listed = hold(&one, "shared-data list", None).and_then(|_held| {
+            ledger::settle(&own, now)?;
+            usage::listing(&own, now)
+        });
         // Nobody waits for it once the time is up.
         _ = tell.send(listed);
     });

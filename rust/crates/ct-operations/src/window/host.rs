@@ -16,9 +16,7 @@ use ct_sys::proc::{Call, Done, outcome};
 use ct_sys::{accounts, procfs};
 use ct_text::number::parse_int;
 use ct_text::text::{lines, strip, words};
-use nix::errno::Errno;
-use nix::sys::signal::{Signal, kill};
-use nix::unistd::Pid;
+use rustix::process::Signal;
 
 use super::run::Leave;
 
@@ -125,12 +123,11 @@ impl Group {
 }
 
 fn terminate(group: &Path) -> io::Result<()> {
-    for pid in words(&fs::read_to_string(group.join("cgroup.procs"))?) {
-        let Ok(pid) = pid.parse() else { continue };
-        match kill(Pid::from_raw(pid), Signal::SIGTERM) {
-            Ok(()) | Err(Errno::ESRCH) => {}
-            Err(error) => return Err(error.into()),
-        }
+    let list = group.join("cgroup.procs");
+    for pid in words(&fs::read_to_string(&list)?) {
+        let Ok(number) = pid.parse() else { continue };
+        let still = || fs::read_to_string(&list).is_ok_and(|now| words(&now).contains(&pid));
+        procfs::signal_held(number, Signal::TERM, still)?;
     }
     for below in fs::read_dir(group)?.flatten() {
         if below.file_type().is_ok_and(|kind| kind.is_dir()) {

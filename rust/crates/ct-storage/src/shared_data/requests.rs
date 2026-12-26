@@ -2,12 +2,12 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ct_sys::digest::{Algorithm, Digest};
 use ct_sys::exits::{Failure, numbered};
-use ct_sys::files::write_atomic;
+use ct_sys::files::{sync_directory, write_atomic};
 use ct_sys::proc::{Call, Error as CallError};
 use ct_sys::{output, signals, time};
 use ct_text::Json;
@@ -15,6 +15,7 @@ use ct_text::json::{Map, object};
 use ct_text::number::{parse_int, truncate};
 use ct_text::text::repr;
 
+use super::LIST_LIMIT;
 use super::config::Config;
 use super::ledger::{Ledger, is, oldest, settle, total, unit_name, whole};
 use super::source::{Opened, check_public, file_name, open};
@@ -147,7 +148,7 @@ pub(super) fn fetch(
     settle(config, now)?;
     let measured = Ledger::read(config)?.measured(config, Some(oldest(now)))?;
     let part = asked.part();
-    Ledger::change(config, |entries| {
+    Ledger::change_within(config, LIST_LIMIT, |entries| {
         check_budget(config, entries, total(&measured), limit)?;
         asked.check_free(entries, &place)?;
         if fs::symlink_metadata(config.adopting(asked.kind, asked.name)).is_ok() {
@@ -355,14 +356,16 @@ pub(super) fn download(config: &Config, kind: &str, name: &str) -> Result<Json, 
     remove_quietly(&partial);
     make_directory(&partial, 0o755).map_err(|error| Failure::file(&partial, error))?;
     let brought = bring(config, &entry, &partial).and_then(|brought| {
-        // BUG(port): the rename is not synced, and the ledger, which is, says done next: after a
-        // power cut a finished entry may not be in its place.
-        let renamed = fs::rename(&partial, &place);
-        renamed.map_err(|error| {
-            let paths = [&partial, &place].map(|path| names::text(path.as_os_str()));
-            let paths = paths.to_vec();
+        let failed = |paths: &[&PathBuf], error| {
+            let paths = paths.iter().map(|path| names::text(path.as_os_str()));
+            let paths = paths.collect();
             Failure::NoAnswer(Error::System { paths, error }.to_string())
-        })?;
+        };
+        sync_directory(&partial).map_err(|error| failed(&[&partial], error))?;
+        fs::rename(&partial, &place).map_err(|error| failed(&[&partial, &place], error))?;
+        // Before the ledger, which is synced, says so.
+        let kind = config.root.join(kind);
+        sync_directory(&kind).map_err(|error| failed(&[&kind], error))?;
         Ok(brought)
     });
     let ended = || Json::from(truncate(time::now()));

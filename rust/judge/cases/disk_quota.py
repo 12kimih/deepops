@@ -432,7 +432,7 @@ def projects():
     sets = {
         "one": {tree: PROJECT}, "of one id": {tree: PROJECT, other: {**PROJECT, "owners": ["carol", "alice"]}}, "of one id with two limits": {tree: PROJECT, other: {**PROJECT, "block_hard": "1T"}},
         "without a limit": {tree: {"filesystem": HOME, "id": 101}}, "of another id": {tree: {**PROJECT, "id": 9}, other: {**PROJECT, "id": "7"}},
-        "on xfs": {FAST + "/p": {**PROJECT, "filesystem": FAST}, tree: PROJECT}, "on Storage Scale": {DATA + "/p": {**PROJECT, "filesystem": DATA}},
+        "on xfs with spaces": {FAST + "/a p:q": {**PROJECT, "filesystem": FAST}}, "on xfs": {FAST + "/p": {**PROJECT, "filesystem": FAST}, tree: PROJECT}, "on Storage Scale": {DATA + "/p": {**PROJECT, "filesystem": DATA}},
         "with a count": {tree: {**PROJECT, "inode_hard": 5}}, "with a level": {tree: {**PROJECT, "block_warn": 5}}, "nowhere": {tree: {**PROJECT, "filesystem": "/none"}},
         "without quotas": {"{dir}/with space/p": {**PROJECT, "filesystem": "{dir}/with space"}}, "announced": {tree: {**PROJECT, "from": NOW + 5}},
         "of several": {other: {**PROJECT, "id": 8, "owners": None}, tree: PROJECT, FAST + "/q": {"filesystem": FAST, "id": 3, "block_hard": 5}},
@@ -1032,6 +1032,7 @@ def made_up():
 
 
 BREAKS = [
+    ("disk_quota", "host.xfs_project(mount, path, pid)", "host.xfs_quota(mount, f\"project -s -p {path} {pid}\")"),
     ("disk_quota", "if text.startswith(NEEDED):", "if False:"),
     ("disk_quota", "return OK if whole else 1", "return OK"),
     ("disk_quota", "            whole = False\n    return whole", "            return False\n    return whole"),
