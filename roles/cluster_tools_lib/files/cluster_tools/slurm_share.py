@@ -37,6 +37,7 @@ from .exits import CANNOT_RUN, OK
 # The PrivateData flags that hide from a person what the shared reads hold (slurm.conf(5)).
 PRIVATE_FLAGS = {"jobs", "nodes", "partitions"}
 CONFIG_AGE = 300
+CLIENT_SECONDS = 5
 LISTEN_FD = 3  # the first socket systemd passes (sd_listen_fds(3))
 
 
@@ -89,9 +90,17 @@ class Share:
 
 
 class _Handler(socketserver.StreamRequestHandler):
+    # A client that sends nothing, or does not read its reply, is let go after so many
+    # seconds: the server waits for every request it began before it leaves (serve), so
+    # one stopped client (Ctrl-Z) kept everybody of the host without an answer.
+    timeout = CLIENT_SECONDS
+
     def handle(self):
-        kind = self.rfile.readline(64).decode("ascii", "replace").strip()
-        self.wfile.write(self.server.share.answer(kind))
+        try:
+            kind = self.rfile.readline(64).decode("ascii", "replace").strip()
+            self.wfile.write(self.server.share.answer(kind))
+        except OSError:  # its time is over (TimeoutError), or it is gone
+            pass
 
 
 class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
