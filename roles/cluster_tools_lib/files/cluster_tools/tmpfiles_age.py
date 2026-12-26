@@ -85,8 +85,9 @@ def _newest(st, letters):
 
 def oldest(rule, budget=BUDGET):
     """The oldest entry under RULE's directories (its path may be a glob), by its newest
-    age-by time: what the next cleanup would remove first. None when there is none."""
-    found = []
+    age-by time: what the next cleanup would remove first. None when there is none, which is
+    not told of a share that gives no answer: NoAnswer names it (shares.require, Look)."""
+    found, look = [], shares.Look()
     seen = [0]
 
     def walk(path, dev, depth):
@@ -120,14 +121,17 @@ def oldest(rule, budget=BUDGET):
                     found.append(t)
         return False
 
+    # As far as the path is written out: a pattern's directories are listed to find the rest.
+    shares.require(os.path.abspath(re.split(r"[*?[]", rule.path, maxsplit=1)[0]))
     for top in matching(rule.path):
+        if not look.is_dir(os.path.abspath(top)):
+            continue
         try:
             dev = os.lstat(top).st_dev
         except OSError:
             continue
-        if os.path.isdir(top):
-            there = shares.below(top)
-            walk(top, dev, 0)
+        there = shares.below(top)
+        walk(top, dev, 0)
     return min(found) if found else None
 
 

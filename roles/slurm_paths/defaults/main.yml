@@ -245,7 +245,10 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # cpu_partitions naming none runs on, by its --time), gpu_partition_qos (the QoS a job in
 # a GPU partition naming none runs on, "" = its account's default), qos_licenses (QoS -> license: one
 # of it on each job of that QoS, for a per-person limit that counts several QoS
-# together), and gpus_per_node_by_qos (a QoS's own counts per node, over its
+# together; on its GPU jobs alone), cpu_job_license (a license each CPU-only job in
+# cpu_partitions carries, one for each CPU it will hold: a QoS's max_tres_per_user
+# {license/cpu: 256} then caps the CPUs of CPU-only jobs, where GPU jobs run on it too), and
+# gpus_per_node_by_qos (a QoS's own counts per node, over its
 # partition's). The site's keys go over the defaults, which route nothing and refuse
 # nothing, so it names only what differs; every reader takes slurm_submit_policy, the two
 # together.
@@ -271,6 +274,7 @@ slurm_job_submit_policy_defaults:
   time_qos: []
   gpu_partition_qos: ""
   qos_licenses: {}
+  cpu_job_license: ""
   gpus_per_node_by_qos: {}
 slurm_submit_policy: "{{ slurm_job_submit_policy_defaults | combine(slurm_job_submit_policy, recursive=True) }}"
 
@@ -291,6 +295,13 @@ slurm_db_archive_dir: /var/spool/slurmdbd-archive
 # reports, of this cluster and of another site that reads its share). An entry may go
 # once no window reaches back to the rename (prometheus_retention_time).
 slurm_gpu_types_renamed: {}
+
+# The QoS the site renamed ({old: new}), while jobs of the old name are left: Slurm changes
+# the QoS of a waiting job and of no running one, so the old stays declared in
+# slurm_accounting_file and in the partitions' AllowQos until the last has ended. The submit
+# policy gives and takes the new names alone, and `qos`, `sq` and `usage` show such a job
+# under its new one. An entry goes with the old QoS.
+slurm_qos_renamed: {}
 
 # slurm-upgrade.yml: whether a compute node is drained before its slurmd changes. Not
 # between this role's own packages, whose change its running jobs live through; a build of

@@ -57,3 +57,15 @@
   vars:
     host_baseline_absent_packages: "{{ host_baseline_orphans | difference(host_baseline_left) }}"
   ansible.builtin.include_tasks: absent.yml
+
+# A run that ended after the removal left the package gone, the record as it was, and perhaps a
+# daemon running on: this one finds no package to remove, and stops the daemon all the same
+# (2026-12-27). A removal that went through is in the record no more.
+- name: Stop what an earlier run's removal left running
+  ansible.builtin.include_tasks: removed_programs.yml
+  when:
+    - _asked | length > 0
+    - _asked | map('regex_replace', '^', 'package:') | select('in', component_record_read.get('items', {})) | length > 0
+  vars:
+    _asked: "{{ host_baseline_orphans | difference(host_baseline_left) }}"
+    host_baseline_removal_cut: true

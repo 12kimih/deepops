@@ -95,6 +95,7 @@ class SiteTests(unittest.TestCase):
                 "status_site",
                 "scratch_root",
                 "submit_policy",
+                "accounting",
                 "shared_root",
                 "folders_weighed",
                 "job_examples_dir",

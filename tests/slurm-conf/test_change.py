@@ -705,7 +705,7 @@ class Role(unittest.TestCase):
         names = [t.get("name") for t in load("roles/slurm/tasks/controller.yml")]
         block = next(
             t
-            for t in load("roles/slurm/tasks/controller.yml")
+            for t in load("roles/slurm/tasks/dbd_run.yml")
             if same_name(t.get("name"), "Run slurmdbd on its configuration")
         )
         steps = [t.get("name") for t in block["block"]]
@@ -734,7 +734,7 @@ class Role(unittest.TestCase):
         self.assertIs(read["no_log"], True)
         block = next(
             t
-            for t in load("roles/slurm/tasks/controller.yml")
+            for t in load("roles/slurm/tasks/dbd_run.yml")
             if same_name(t.get("name"), "Run slurmdbd on its configuration")
         )
         back = next(t for t in block["rescue"] if "copy" in t)

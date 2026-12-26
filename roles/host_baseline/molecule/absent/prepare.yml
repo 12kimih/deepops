@@ -15,3 +15,44 @@
       ansible.builtin.command:
         argv: "{{ ['apt-mark', 'auto', 'zip'] if ansible_facts.os_family == 'Debian' else ['dnf', '-q', 'mark', 'remove', 'zip'] }}"
       changed_when: true
+
+    # A component's removal that ended right after its package went: the daemon runs on from a
+    # program no longer there, and the record is as it was.
+    - name: Give the daemon of a removed package its program
+      ansible.builtin.copy:
+        src: /usr/bin/bash
+        dest: /usr/local/sbin/deepops-gone
+        remote_src: true
+        mode: "0755"
+
+    - name: Give it its unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/deepops-gone.service
+        content: |
+          [Service]
+          ExecStart=/usr/local/sbin/deepops-gone -c 'sleep infinity & wait'
+        mode: "0644"
+
+    - name: Start it
+      ansible.builtin.systemd_service:
+        name: deepops-gone.service
+        state: started
+        daemon_reload: true
+
+    - name: Take its files away
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: [/usr/local/sbin/deepops-gone, /etc/systemd/system/deepops-gone.service]
+
+    - name: Create the directory of the record
+      ansible.builtin.file:
+        path: /etc/ansible/facts.d
+        state: directory
+        mode: "0755"
+
+    - name: Leave the component in the record
+      ansible.builtin.copy:
+        dest: /etc/ansible/facts.d/deepops_components.fact
+        content: '{"components": {"gone": {"state": "present"}}, "items": {"package:deepops-gone": ["gone"]}}'
+        mode: "0644"

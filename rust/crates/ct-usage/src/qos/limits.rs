@@ -1,8 +1,7 @@
 //! Every limit a person's running jobs are held to, with what those jobs hold of it now.
 
-use ct_queue::quota::ANY;
+use ct_queue::quota::{ANY, Renamed};
 use ct_site::Site;
-use ct_site::rules::Order;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::Once;
 use ct_slurm::sizes::memory_mib;
@@ -72,6 +71,7 @@ struct Found {
     /// The `QoS` whose jobs the submit filter puts each license on: a count of those jobs.
     licensed: IndexMap<String, Vec<String>>,
     order: SiteOrder,
+    cpu_key: Option<String>,
 }
 
 impl Found {
@@ -91,7 +91,9 @@ impl Found {
                 continue;
             };
             let used = jobs.iter().map(|job| held(job, key)).sum();
-            if !key.starts_with(LICENSE) {
+            if self.cpu_key.as_deref() == Some(key) {
+                self.add(place, what("cpu"), used, limit);
+            } else if !key.starts_with(LICENSE) {
                 self.add(place, what(key), used, limit);
             } else if let Some(group) = self.licensed.get(key) {
                 self.add(&format!("QoS {}", group.join(", ")), JOBS, used, limit);
@@ -122,13 +124,14 @@ pub fn person_limits(
         who,
         mine_only: true,
         show_all: false,
-        order: &Order::of(rules),
+        rules,
         site,
     };
     Ok(limits(&Model::build(&replies, &asks), who, jobs, rules))
 }
 
 fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
+    let jobs = Renamed::of(rules).jobs(jobs);
     let holds = |job: &&Json| {
         job.get("user_name").text() == who && JobState::of(job.get("job_state")).holds()
     };
@@ -145,6 +148,7 @@ fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
         limits: Vec::new(),
         licensed,
         order: model.order.clone(),
+        cpu_key: model.cpu_key.clone(),
     };
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
     for row in &model.rows {

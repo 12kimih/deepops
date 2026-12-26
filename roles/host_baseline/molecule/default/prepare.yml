@@ -38,3 +38,43 @@
       ansible.builtin.command:
         argv: [systemctl, mask, "{{ masked_test.hand }}"]
       changed_when: true
+
+    # A removal of the site's that ended right after its package went left its note.
+    - name: Give the daemon of a removed package its program
+      ansible.builtin.copy:
+        src: /usr/bin/bash
+        dest: /usr/local/sbin/deepops-cut
+        remote_src: true
+        mode: "0755"
+
+    - name: Give it its unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/deepops-cut.service
+        content: |
+          [Service]
+          ExecStart=/usr/local/sbin/deepops-cut -c 'sleep infinity & wait'
+        mode: "0644"
+
+    - name: Start it
+      ansible.builtin.systemd_service:
+        name: deepops-cut.service
+        state: started
+        daemon_reload: true
+
+    - name: Take its files away
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: [/usr/local/sbin/deepops-cut, /etc/systemd/system/deepops-cut.service]
+
+    - name: Create the directory of the note
+      ansible.builtin.file:
+        path: /var/lib/deepops
+        state: directory
+        mode: "0755"
+
+    - name: Leave the note of it
+      ansible.builtin.copy:
+        dest: /var/lib/deepops/packages-removing
+        content: "deepops-cut\n"
+        mode: "0644"

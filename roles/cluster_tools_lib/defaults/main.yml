@@ -58,6 +58,18 @@ cluster_tools_lib_derived_info:
   # no job_submit.lua (configless).
   submit_policy: >-
     {{ slurm_submit_policy | combine({'partition_access': slurm_submit_policy.partition_access | list}) }}
+  # The QoS, accounts and clusters the site's accounting database is to have, where a file
+  # declares them: any other there is told of (cluster_tools.metrics undeclared()).
+  accounting: >-
+    {%- if slurm_accounting_file | length > 0 -%}
+    {%-   set spec = lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml -%}
+    {{ {'qos': spec.qos | default({}, true) | list,
+        'accounts': ['root'] | union(spec.accounts | default({}, true) | list),
+        'clusters': groups | machines('slurm-cluster') | map('extract', hostvars)
+                    | map(attribute='slurm_cluster_name', default='') | select | list | union([slurm_cluster_name])} }}
+    {%- else -%}
+    {{ {} }}
+    {%- endif -%}
   # Where the shared space is on (roles/shared_space): set or empty, what the commands' help
   # may name of it (cluster_tools.cli FEATURES).
   shared_root: "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}"

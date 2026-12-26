@@ -178,10 +178,18 @@ fn together(names: &[impl AsRef<str>]) -> String {
 }
 
 /// The limits a person reads. A license is how the site holds a `QoS` to some jobs at a time, not
-/// something a job asks for.
-fn per_person<'t>(tres: &'t Tres, order: &SiteOrder) -> Vec<(&'t str, &'t Json)> {
+/// something a job asks for; but `cpus`, the limit on one that counts CPUs, is so many CPUs.
+fn per_person<'t>(
+    tres: &'t Tres,
+    order: &SiteOrder,
+    cpus: Option<&'t Json>,
+) -> Vec<(&'t str, &'t Json)> {
     let mut items = in_order(tres, order);
     items.retain(|(key, _)| !key.starts_with("license/"));
+    if let Some(cpus) = cpus.filter(|_| !tres.contains_key("cpu")) {
+        let kind = |key: &str| key.split(':').next().unwrap_or(key) < "cpu";
+        items.insert(items.partition_point(|&(key, _)| kind(key)), ("cpu", cpus));
+    }
     items
 }
 
@@ -191,7 +199,7 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
     let line = |head: String, text: String| [piece(head, Role::Part), piece(text, Role::Sub)];
     let mut lines = Vec::new();
     for (name, own) in &model.partition_qos {
-        let limits = per_person(&own.per_user, &model.order);
+        let limits = per_person(&own.per_user, &model.order, None);
         if !limits.is_empty() {
             lines.push(line(
                 format!("On {} (their QoS {name}): ", together(&own.partitions)),
@@ -200,11 +208,17 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
         }
     }
     for row in &model.rows {
-        let limits = per_person(&row.per_user, &model.order);
+        let cpus = model.cpu_key.as_ref().and_then(|key| row.per_user.get(key));
+        let limits = per_person(&row.per_user, &model.order, cpus);
         let mut parts = Vec::new();
         if !limits.is_empty() {
             let words = tres_words(&limits, row.threads);
-            parts.push(format!("at most {words} per person"));
+            let alone = if cpus.is_some() {
+                " in jobs without GPUs"
+            } else {
+                ""
+            };
+            parts.push(format!("at most {words}{alone} per person"));
         }
         parts.extend(row.running_jobs.map(|n| jobs(n, "running")));
         parts.extend(row.submitted_jobs.map(|n| jobs(n, "queued")));

@@ -1,0 +1,6 @@
+---
+# Root's Docker configuration, named rather than found by $HOME, which sudo may leave.
+_docker_login_dir: /root/.docker
+docker_login_wanted: "{{ docker_login_registries | map(attribute='registry') | list if docker_login_state == 'present' else [] }}"
+_docker_login_auths: >-
+  {{ (docker_login_config.content | b64decode | from_json).auths | default({}) if docker_login_config.content is defined else {} }}

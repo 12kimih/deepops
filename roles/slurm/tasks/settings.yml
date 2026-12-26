@@ -1,0 +1,187 @@
+---
+# What of the settings of slurm.conf, cgroup.conf and slurmdbd.conf the Slurm that runs can
+# take without another version, for a site that holds Slurm back (deepops_deploy_holds;
+# playbooks/slurm-cluster/slurm-settings.yml). The files are those that run, as the ones the
+# role writes whole (controller.yml) are a newer release's: each setting the site has
+# otherwise goes in where that release reads it, a reconfigure (slurmdbd: its restart) takes
+# it, and it names nothing Slurm's own deploy brings; what stays is listed with why
+# (plugins/filter/slurm_conf.py slurm_conf_carry, _held). slurm_settings_only names a few.
+# What slurmctld or slurmdbd does not run on is put back by the role's own tasks
+# (controller_restart.yml, dbd_run.yml).
+- name: Read this host's platform
+  ansible.builtin.include_tasks: setup-role.yml
+
+- name: Read which Slurm runs here
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/sbin/slurmctld", -V]
+  register: slurm_held_version
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Note its release
+  ansible.builtin.set_fact:
+    slurm_held_release: "{{ slurm_held_version.stdout | regex_search('[0-9]+[.][0-9]+[.][0-9]+') | default('', true) }}"
+
+- name: Refuse a Slurm older than these are known for
+  ansible.builtin.assert:
+    that: slurm_held_release | length > 0 and slurm_held_release is version(_slurm_jobs_oldest, '>=')
+    fail_msg: "{{ inventory_hostname }} runs {{ slurm_held_version.stdout }}, not Slurm {{ _slurm_jobs_oldest }} or later. Nothing was changed."
+    quiet: true
+
+- name: Each node's TmpDisk, for slurm.conf
+  ansible.builtin.import_tasks: tmp-disk.yml
+
+- name: Read whether the one-host services run here
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ failover_target }}"]
+  register: slurm_dbd_target
+  changed_when: false
+  failed_when: false  # is-active exits non-zero for a stopped unit
+  check_mode: false  # read-only
+  when: is_dbd_host
+
+- name: Read the controller configuration this run may change
+  ansible.builtin.slurp:
+    src: "{{ slurm_config_dir }}/{{ item }}"
+  loop: [slurm.conf, cgroup.conf]
+  register: slurm_conf_before
+
+- name: Read slurmdbd's configuration
+  ansible.builtin.slurp:
+    src: "{{ slurm_config_dir }}/slurmdbd.conf"
+  register: slurm_dbd_conf_before
+  no_log: true  # it holds the database password
+  when: is_dbd_host
+
+- name: Work out the settings in the files that run
+  ansible.builtin.set_fact:
+    slurm_held:
+      slurm.conf: "{{ slurm_conf_before.results[0].content | b64decode | slurm_conf_carry(lookup('ansible.builtin.template', slurm_conf_template), 'slurm.conf', slurm_held_release, slurm_settings_only) }}"
+      cgroup.conf: "{{ slurm_conf_before.results[1].content | b64decode | slurm_conf_carry(lookup('ansible.builtin.template', slurm_cgroup_conf_template), 'cgroup.conf', slurm_held_release, slurm_settings_only) }}"
+
+# By itself: it holds the database password, so what it fails on is not shown either.
+- name: Work out the settings in the slurmdbd.conf that runs
+  ansible.builtin.set_fact:
+    slurm_held_dbd: "{{ slurm_dbd_conf_before.content | b64decode | slurm_conf_carry(lookup('ansible.builtin.template', slurm_dbd_conf_template), 'slurmdbd.conf', slurm_held_release, slurm_settings_only) }}"
+  no_log: true
+  when: is_dbd_host
+
+# The comparison shows a secret as that, never itself (slurm_conf_diff).
+- name: Note what changes and what stays
+  vars:
+    _files: >-
+      {{ [{'conf': 'slurm.conf', 'run': slurm_conf_before.results[0].content | b64decode, 'held': slurm_held['slurm.conf'],
+           'want': lookup('ansible.builtin.template', slurm_conf_template)},
+          {'conf': 'cgroup.conf', 'run': slurm_conf_before.results[1].content | b64decode, 'held': slurm_held['cgroup.conf'],
+           'want': lookup('ansible.builtin.template', slurm_cgroup_conf_template)}]
+         + ([{'conf': 'slurmdbd.conf', 'run': slurm_dbd_conf_before.content | b64decode, 'held': slurm_held_dbd,
+              'want': lookup('ansible.builtin.template', slurm_dbd_conf_template)}] if is_dbd_host else []) }}
+  ansible.builtin.set_fact:
+    slurm_conf_declared: >-
+      {%- set out = [] -%}
+      {%- for one in _files -%}{%- set _ = out.extend(one.run | slurm_conf_diff(one.held, one.conf)) -%}{%- endfor -%}
+      {{ out }}
+    slurm_held_kept: >-
+      {%- set out = [] -%}
+      {%- for one in _files -%}{%- set _ = out.extend(one.held | slurm_conf_kept(one.want, one.conf, slurm_held_release, slurm_settings_only)) -%}{%- endfor -%}
+      {{ out }}
+  no_log: true
+
+- name: Show what this run changes in the Slurm config files
+  ansible.builtin.debug:
+    msg: "{{ slurm_conf_declared | map('slurm_conf_difference_line') | list }}"
+  when: slurm_conf_declared | length > 0
+
+# A resource no longer counted would be gone from every later job's record.
+- name: Refuse to count less than the accounting does
+  vars:
+    _now: "{{ ((slurm_conf_before.results[0].content | b64decode | slurm_conf_values).accountingstoragetres | default('')).split(',') | select }}"
+    _then: "{{ ((slurm_held['slurm.conf'] | slurm_conf_values).accountingstoragetres | default('')).split(',') | select }}"
+  ansible.builtin.assert:
+    that: _now | difference(_then) | length == 0
+    fail_msg: >-
+      The slurm.conf that runs counts {{ _now | difference(_then) | join(', ') }} (AccountingStorageTRES) and the
+      settings do not. Nothing was written: add them to slurm_conf.AccountingStorageTRES.
+    quiet: true
+
+- name: Name what the hold keeps back
+  ansible.builtin.debug:
+    msg: "{{ ['Left as they run:'] + slurm_held_kept }}"
+  when: slurm_held_kept | length > 0
+
+- name: Read what slurmctld holds before the change
+  slurm_conf_guard:
+    state: snapshot
+    bin: "{{ slurm_install_prefix }}/bin"
+  register: slurm_effective_before
+  check_mode: false  # read-only
+
+# slurmctld stops at a partition whose AllowQos names a QoS the database lacks.
+- name: Create the QoS slurm.conf may name before slurmctld reads it
+  ansible.builtin.include_tasks:
+    file: accounting.yml
+    apply:
+      tags: [people]
+  vars:
+    slurm_accounting_new_qos_only: true
+  when:
+    - slurm_accounting_file | length > 0
+    - is_cluster_primary
+  tags: [people]
+
+# To go back by hand; the run itself puts back what slurmctld does not run on.
+- name: Keep the files that ran before
+  ansible.builtin.copy:
+    content: "{{ item.content | b64decode }}"
+    dest: "{{ slurm_config_dir }}/{{ item.item }}.before-settings"
+    mode: "0644"
+  diff: false
+  loop: "{{ slurm_conf_before.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: slurm_held[item.item] != (item.content | b64decode)
+
+- name: Put the settings into slurm.conf
+  ansible.builtin.copy:
+    content: "{{ slurm_held['slurm.conf'] }}"
+    dest: "{{ slurm_config_dir }}/slurm.conf"
+    mode: "0644"
+    validate: >-
+      /bin/sh -c 'conf=$0; for f in "$@"; do ln -sfn "{{ slurm_config_dir }}/$f" "$(dirname -- "$conf")/$f" || exit 1; done;
+      SLURM_CONF=$conf exec {{ slurm_install_prefix }}/bin/scontrol show hostnames localhost' %s {{ slurm_conf_includes | map('quote') | join(' ') }}
+  register: slurm_held_conf_written
+
+- name: Put the settings into cgroup.conf
+  ansible.builtin.copy:
+    content: "{{ slurm_held['cgroup.conf'] }}"
+    dest: "{{ slurm_config_dir }}/cgroup.conf"
+    mode: "0644"
+  register: slurm_held_cgroup_written
+
+- name: Note that slurmctld and the nodes read it again
+  ansible.builtin.set_fact:
+    slurm_reconfigure_pending: true
+  when: slurm_held_conf_written is changed or slurm_held_cgroup_written is changed
+
+- name: Run slurmctld on its configuration
+  ansible.builtin.include_tasks: controller_restart.yml
+  when: slurm_held_conf_written is changed or slurm_held_cgroup_written is changed
+
+- name: Put the settings into slurmdbd.conf
+  ansible.builtin.copy:
+    content: "{{ slurm_held_dbd }}"
+    dest: "{{ slurm_config_dir }}/slurmdbd.conf"
+    owner: "{{ slurm_username }}"
+    mode: "0600"
+  diff: false  # the file holds a secret; --diff would print it
+  no_log: true
+  register: slurm_dbd_conf_written
+  notify: Restart slurmdbd
+  when: is_dbd_host
+
+# slurmctld keeps what it has to record until slurmdbd is back.
+- name: Apply a pending slurmdbd restart
+  ansible.builtin.meta: flush_handlers
+
+- name: Run slurmdbd on its configuration
+  ansible.builtin.include_tasks: dbd_run.yml

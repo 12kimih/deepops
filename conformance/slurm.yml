@@ -332,6 +332,16 @@ upstreams:
         source: https://slurm.schedmd.com/prolog_epilog.html
         code: [roles/slurm/tasks/jobs.yml, roles/slurm/vars/main.yml#_slurm_jobs_oldest, plugins/filter/slurm_conf.py#slurm_jobs_unmet, plugins/filter/slurm_conf.py#slurm_conf_policy]
         verdict: conforms
+      - id: cpu-job-license
+        text: 'A QoS limit on cpu counts every job of the QoS. A license counts as a TRES (license/NAME) once AccountingStorageTRES lists it, and MaxTRESPerUser holds it, so jobs without GPUs carry one license a CPU where GPU jobs run on their QoS too. One job over the limit is refused at submission under DenyOnLimit, the next waits (QOSMaxLicensePerUser), and a GPU job of any CPUs counts nothing. No shape of job tried got more CPUs than its licenses (26.05.6 and 26.11.1). A waiting job''s QoS and licenses may be changed; a running one''s QoS may not ("Job is no longer pending execution", 26.05.6 and 26.11.1).'
+        source: https://slurm.schedmd.com/accounting.html
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#cpus_held, roles/slurm/templates/etc/slurm/job_submit.lua.j2#counts_cpus]
+        verdict: conforms
+      - id: held-settings
+        text: 'Licenses, AccountingStorageTRES and a partition''s AllowQos are read again by scontrol reconfigure, and slurmctld then registers a new license as a TRES with slurmdbd, so a site that holds Slurm back gets them without another version, as any setting the older release reads that takes effect by a reconfigure (slurm.conf(5): "unless otherwise noted"); DefaultQOS is read when slurmdbd starts, and slurmctld keeps its records for it meanwhile. Tried on 26.05.6 and 26.11.1 with a job running and one waiting: both were there afterwards. A counted TRES the settings lack would leave every later job''s record, so that is refused.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/tasks/settings.yml, plugins/filter/slurm_conf.py#slurm_conf_carry]
+        verdict: conforms
       - id: whole-core-tasks
         text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
@@ -641,6 +651,11 @@ upstreams:
         text: A preempted job gets SIGCONT and SIGTERM at once, then SIGCONT, SIGTERM and SIGKILL at its new end time after GraceTime (KillWait after); --signal is sent at preemption only with PreemptParameters=send_user_signal; batch jobs requeue with JobRequeue=1.
         source: https://slurm.schedmd.com/preempt.html
         code: [roles/slurm/defaults/main.yml#KillWait]
+      - id: preempt-requeue-count
+        kind: other
+        text: "_job_complete adds one to batch_flag at every requeue in which the batch script ended by itself, a preempted job's within its grace time (GRACE_PREEMPT) as well as a failed launch; over MaxBatchRequeue, 5 by default, _handle_requeue_limit holds the job (JOB_REQUEUE_HOLD, launch failure limit exceeded requeued held). A job killed at the end of its grace time is not counted. slurm.conf(5) names the limit for failed launches alone."
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/job_mgr.c
+        code: [roles/slurm/defaults/main.yml#MaxBatchRequeue]
       - id: sacctmgr-option-prefix
         kind: other
         text: "sacctmgr takes an option (set) and a format field by case-insensitive prefix, the first of its parser's list that matches: MinPrioThreshold, the man page's name, is too long for the QoS set parser's MinPrioThresh, so the table uses MinPrioThresh, which both parsers resolve; the header -P prints differs from the name for some (GrpSubmit, MaxSubmit, MaxSubmitPA, MaxSubmitPU, MinPrioThres, UsageThres, Share, Def QOS, Descr, Org)."

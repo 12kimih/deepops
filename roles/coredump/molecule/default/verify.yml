@@ -6,6 +6,8 @@
     # The handler's package, and whether it is the component's own (removed with it).
     handler: "{{ 'systemd-coredump' if ansible_facts.os_family == 'Debian' else 'systemd-udev' }}"
     handler_owned: "{{ ansible_facts.os_family == 'Debian' }}"
+  roles:
+    - role: deploy_defaults  # as in every play that runs the role
   tasks:
     - name: Read the installed packages
       ansible.builtin.package_facts:
@@ -51,6 +53,15 @@
           - "'apport-core-dump-handler' not in ansible_facts.packages"
           - "'apport' in ansible_facts.packages"
       when: ansible_facts.os_family == 'Debian'
+
+    - name: Look for the enable link of the unit that went with it
+      ansible.builtin.stat:
+        path: /etc/systemd/system/multi-user.target.wants/apport.service
+      register: coredump_replaced_link
+
+    - name: Check it is gone
+      ansible.builtin.assert:
+        that: not coredump_replaced_link.stat.exists
 
     - name: Remove the component
       ansible.builtin.include_role:

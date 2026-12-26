@@ -276,6 +276,7 @@ from repo_scan import (  # noqa: E402
     Scan,
     ansible_files,
     conditioned_tasks,
+    in_container,
     load,
     module,
     references,
@@ -1355,23 +1356,46 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(offenders, [], "install with repo_package (plugins/action/repo_package.py)")
         scan.check(self)
 
-    def test_a_docker_api_task_waits_for_docker_in_a_preview(self):
-        # A preview installs nothing: on a host without Docker every community.docker
-        # task failed the preview of a first deploy. Each is skipped under
-        # docker_preview_installs (roles/docker), or under --check altogether.
+    def test_no_task_needs_a_python_library_for_docker(self):
+        # community.docker's modules need the library docker or requests on the host. A role
+        # that did not install it worked where another had: the removal of a container stopped
+        # on twenty nodes, and the Slurm build had it from the registry's role alone
+        # (2026-12-27). Docker's own command is there wherever Docker is (roles/docker,
+        # roles/container_service tasks_from: removed).
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            for task in tasks(path):
+                name, args = module(task)
+                short = str(name).rpartition(".")[2]
+                wants = str(args.get("name", "")) if isinstance(args, dict) else ""
+                if any(str(k).startswith("community.docker.") for k in task) or short.startswith("docker_"):
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+                elif re.search(r"python3?-(docker|requests)\b", wants) or (
+                    short == "pip" and "docker" in wants
+                ):
+                    offenders.append(f"{rel(path)}: {task.get('name')} (the library)")
+        self.assertEqual(offenders, [], "use Docker's own command")
+        scan.check(self)
+
+    def test_a_docker_command_waits_for_docker_in_a_preview(self):
+        # A preview installs nothing: on a host without Docker every task that asks it failed
+        # the preview of a first deploy. Each that runs in a preview too is skipped under
+        # docker_preview_installs (roles/docker) or takes any answer.
         scan, offenders, seen = Scan(minimum=MINIMUM_FILES), [], 0
         for path in map(scan.seen, ansible_files()):
             if not rel(path).startswith("roles/") or "/molecule/" in rel(path):
                 continue
             for task, conds in conditioned_tasks(path):
-                if not any(str(k).startswith("community.docker.") for k in task):
+                name, args = module(task)
+                argv = args.get("argv") if isinstance(args, dict) else None
+                first = argv[0] if isinstance(argv, list) and argv else argv or (args or {}).get("cmd") or ""
+                if not re.match(r"(\{\{ *\[')?docker\b", str(first)) or task.get("check_mode") is not False:
                     continue
                 seen += 1
-                joined = " ".join(conds)
-                if "docker_preview_installs" not in joined and "ansible_check_mode" not in joined:
-                    if rel(path) != "roles/component_record/tasks/orphans.yml":  # asks the API first
-                        offenders.append(f"{rel(path)}: {task.get('name')}")
-        self.assertGreater(seen, 5, "the scan finds the Docker API tasks")
+                waits = re.search("docker_preview_installs|not ansible_check_mode", " ".join(conds))
+                if not waits and task.get("failed_when") is not False:
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertGreaterEqual(seen, 5, "the scan finds the commands that ask Docker")
         self.assertEqual(offenders, [], "when: not docker_preview_installs | default(false)")
         scan.check(self)
 
@@ -1395,7 +1419,7 @@ class TaskRules(unittest.TestCase):
                 ):
                     continue
                 line = command_line(args)
-                if not asks.search(line):
+                if not asks.search(line) or in_container(args):
                     continue
                 said = (
                     "DEBIAN_FRONTEND" in line

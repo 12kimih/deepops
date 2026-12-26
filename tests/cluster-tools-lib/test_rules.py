@@ -580,6 +580,20 @@ class Agreement(unittest.TestCase):
         self.assertEqual(row.state, "ok", "a full limit makes the next job wait, no risk")
         self.assertEqual(rules.running("none", cfg, jobs, data.__getitem__).state, "off")
 
+    def test_a_qos_of_both_kinds_of_jobs_caps_the_cpus_of_those_without_gpus(self):
+        """The submit policy's cpu_job_license: Slurm counts it, not the GPU job's CPUs."""
+        per = {"max": {"tres": {"per": {"user": [{"type": "license", "name": "cpu", "count": 256}]}}}}
+        data = {
+            "qos": {"qos": [{"name": "high", "priority": {"set": True, "number": 1}, "limits": per}]},
+            "associations": {"associations": [{"user": "kim", "account": "a", "qos": ["high"], "max": {}}]},
+            "partitions": {"partitions": []},
+        }
+        jobs = {"jobs": [{"user_name": "kim", "account": "a", "qos": "high", "partition": "p", "job_state": ["RUNNING"],
+                          "tres_alloc_str": tres} for tres in ("cpu=192,gres/gpu=8,license/high=1", "cpu=64,license/cpu=64")]}  # fmt: skip
+        cfg = {"qos_licenses": {"high": "high"}, "cpu_job_license": "cpu"}
+        parts = rules.running("kim", cfg, jobs, data.__getitem__).parts
+        self.assertEqual([(p.name, p.mine, p.limit) for p in parts], [("QoS high CPU", "64개", "256개")])
+
     def test_a_person_with_a_roles_limits_is_shown_their_own(self):
         cfg = {"login": {"CPUQuota": "800%"}, "login_people": {"boss": {"CPUQuota": "1600%"}}}
         with tempfile.TemporaryDirectory() as root:

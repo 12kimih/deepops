@@ -29,45 +29,14 @@
   roles:
     - role: deploy_defaults  # ngc_ready_*
   tasks:
-    - name: Install docker python3 module
-      repo_package:
-        use: apt
-        name: python3-docker
-        state: present
-        update_cache: true
-      when: ansible_facts.distribution == "Ubuntu"
-    - name: Add EPEL (RHEL family)
-      ansible.builtin.include_role:
-        name: package_repos
-        tasks_from: epel
-    - name: Install package dependencies
-      repo_package:
-        name:
-          - python3-pip
-        state: present
-      when: ansible_facts.os_family == "RedHat"
-    - name: Install python3 dependencies
-      ansible.builtin.pip:
-        name:
-          - docker
-        state: present
-      when: ansible_facts.os_family == "RedHat"
     # -t test: each NGC container sees this server's GPUs. Docker hands a container GPUs
     # only when it asks (no nvidia default runtime), so each asks for all of them, and
     # each is removed once it exits.
     - name: Run the GPU check in each NGC container
-      community.docker.docker_container:
-        name: "ngc-ready-{{ item.name }}"
-        image: "{{ item.image }}"
-        command: "{{ item.command }}"
-        detach: false
-        cleanup: true
-        device_requests:
-          - driver: nvidia
-            count: -1
-            capabilities: [[gpu]]
+      change_command:
+        argv: "{{ ['docker', 'run', '--rm', '--gpus', 'all', '--name', 'ngc-ready-' ~ item.name, item.image] + item.command }}"
       loop:
-        - {name: cuda, image: "{{ ngc_ready_cuda_container }}", command: nvidia-smi -L}
+        - {name: cuda, image: "{{ ngc_ready_cuda_container }}", command: [nvidia-smi, -L]}
         - name: pytorch
           image: "{{ ngc_ready_pytorch_container }}"
           command: [python, -c, "import torch; assert torch.cuda.is_available(); print(torch.cuda.device_count(), 'GPUs')"]
@@ -83,7 +52,7 @@
 
     - name: Show what each container saw
       ansible.builtin.debug:
-        msg: "{{ item.item.name }}: {{ item.container.Output | default('') | trim }}"
+        msg: "{{ item.item.name }}: {{ item.stdout | default('') | trim }}"
       loop: "{{ ngc_ready_checks.results }}"
       loop_control:
         label: "{{ item.item.name }}"

@@ -38,7 +38,8 @@ value with blanks is quoted. The lines come in the man page's (alphabetical) ord
 Every key must be one that Slurm reads in that file and part, for the Slurm the role
 installs (`slurm_version`): `plugins/filter/slurm_parameters.json` holds Slurm's own
 parameter tables, pinned from its source by `scripts/deepops/slurm_parameters.py`
-(rerun it when `slurm_version` changes). A misspelt key (`KilWait`), one of another part
+(rerun it when `slurm_version` changes, with `--older` for each release a site may be held
+at). A misspelt key (`KilWait`), one of another part
 (`Weight` outside a node) or one Slurm retired (`AccountingStorageUser`,
 `CgroupAutomount`) fails the rendering, before slurmctld reads it.
 

@@ -94,7 +94,8 @@ local function as_slurm(d)
         end,
     })
 end
-local function submit(d) LOG = {} return slurm_job_submit(as_slurm(d), {}, 1000) end
+local PARTS = {}  -- slurmctld's partitions, where a case has them
+local function submit(d) LOG = {} return slurm_job_submit(as_slurm(d), PARTS, 1000) end
 local function modify(d, rec, uid)
     LOG = {}
     return slurm_job_modify(as_slurm(d), as_slurm(rec or {}), {}, uid or 1000)
@@ -1181,6 +1182,94 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X20 the license goes", t.licenses, "")
     rec = {partition = "big", qos = "lab", tres_per_node = "gres/gpu:h200:2"}
     check("X21 a 2-GPU lab job cannot move off its QoS's counts", modify({partition = "big", qos = "low"}, rec), slurm.ERROR)
+
+    -- One ladder for both kinds of jobs: CPU-only ones by their time, GPU ones by name, and
+    -- a license of each kind, so neither counts in the other's limit (tried on Slurm 26.05.6).
+    PLUGIN = saved
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
+    swap("local TIME_QOS%s*=%s*{.-\n}",
+         'local TIME_QOS = { { "high", "1-00:00:00" }, { "medium", "7-00:00:00" }, { "low", "" } }')
+    swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
+    swap("local QOS_LICENSES%s*=%s*{.-\n}", 'local QOS_LICENSES = { ["high"] = "high" }')
+    swap("local CPU_JOB_LICENSE%s*=%s*[^\n]*", 'local CPU_JOB_LICENSE = "cpu"')
+    swap("local GPU_PARTITION_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_QOS = "low"')
+    swap("local CORE_CPUS%s*=%s*%d+", "local CORE_CPUS = 2")
+    swap("local PARTITION_CORES%s*=%s*{.-\n}",
+         'local PARTITION_CORES = { ["cpu"] = { cpu_job_cpus = 188, cpu_jobs_cpus = 3760, restricted = false, core_cpus = 2 } }')
+    with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = false]])
+    PARTS = {cpu = {allow_qos = "low,medium,high"}, x8 = {allow_qos = "low,high"}}
+    for _, case in ipairs({
+        {"4 tasks", {num_tasks = 4, min_cpus = 4}, "high", "cpu:8"},
+        {"a task of 5 CPUs for 3 days", {cpus_per_task = 5, min_cpus = 5, time_limit = 3 * 1440}, "medium", "cpu:6"},
+        {"30 days", {time_limit = 30 * 1440}, "low", "cpu:2"},
+        {"4 tasks on each of 3 nodes", {ntasks_per_node = 4, min_nodes = 3, max_nodes = 3, min_cpus = 12}, "high", "cpu:24"},
+        {"a task on each of 5 nodes", {min_nodes = 5, max_nodes = 5}, "high", "cpu:10"},
+        {"--mincpus", {pn_min_cpus = 31}, "high", "cpu:32"},
+        {"one task a core", {num_tasks = 3, ntasks_per_core = 1, min_cpus = 3}, "high", "cpu:6"},
+        {"--overcommit", {num_tasks = 6, min_cpus = 1}, "high", "cpu:2"},
+        {"--hint=nomultithread", {num_tasks = 4, cpus_per_task = 2, threads_per_core = 1, min_cpus = 8}, "high", "cpu:16"},
+        {"two tasks a core", {num_tasks = 7, ntasks_per_core = 2, min_cpus = 7}, "high", "cpu:8"},
+        {"--exclusive", {shared = 0}, "high", "cpu:188"},
+        {"--exclusive on 2 to 4 nodes", {shared = 0, min_nodes = 2, max_nodes = 4}, "high", "cpu:752"},
+        {"its own cpu license", {licenses = "cpu:1,matlab:2"}, "high", "matlab:2,cpu:2"},
+        {"its own high license", {licenses = "high:1"}, "high", "cpu:2"},
+    }) do
+        t = case[2]
+        check("X22 " .. case[1], submit(t), slurm.SUCCESS)
+        check("X22 its QoS: " .. case[1], t.qos, case[3])
+        check("X22 its licenses: " .. case[1], t.licenses, case[4])
+    end
+    t = {gres = "gpu:h100:8", qos = "high"}
+    check("X23 a GPU job on high", submit(t), slurm.SUCCESS)
+    check("X23 one license for it, none for its CPUs", t.licenses, "high:1")
+    check("X24 a GPU job on medium", submit({gres = "gpu:h100:8", qos = "medium"}), slurm.ERROR)
+    check("X24 told", logged("for CPU%-only jobs"), true)
+    t = {partition = "x8", num_tasks = 8}
+    check("X25 a CPU job on GPU nodes", submit(t), slurm.SUCCESS)
+    check("X25 no license", t.licenses, nil)
+    check("X26 an old name", submit({num_tasks = 1, qos = "short"}), slurm.ERROR)
+    check("X26 told those there are", logged("high up to 1%-00:00:00, medium up to 7%-00:00:00, low"), true)
+    rec = {partition = "cpu", qos = "high", time_limit = 60, licenses = "cpu:8"}
+    t = {time_limit = 3 * 1440}
+    check("X27 more time", modify(t, rec), slurm.SUCCESS)
+    check("X27 the tier that holds it", t.qos, "medium")
+    check("X27 its CPUs' license as it was", t.licenses or rec.licenses, "cpu:8")
+    t = {licenses = ""}
+    check("X28 its license taken off", modify(t, rec), slurm.SUCCESS)
+    check("X28 put back", t.licenses, "cpu:8")
+    check("X29 more CPUs", modify({min_cpus = 64}, rec), slurm.ERROR)
+    check("X29 told", logged("cannot be changed; submit it again"), true)
+    check("X29 whole nodes", modify({shared = 0}, rec), slurm.ERROR)
+    t = {partition = "x8", shared = 1}
+    check("X30 onto GPU nodes", modify(t, rec), slurm.SUCCESS)
+    check("X30 on the QoS CPU jobs have there, which preempts no GPU job", t.qos, "low")
+    check("X30 its CPUs count no more", t.licenses, "")
+    check("X31 onto GPU nodes on high", modify({partition = "x8", shared = 1, qos = "high"}, rec), slurm.ERROR)
+    check("X32 submitted there on high", submit({partition = "x8", num_tasks = 1, qos = "high"}), slurm.ERROR)
+    check("X33 from GPU nodes to the CPU ones", modify({partition = "cpu"}, {partition = "x8", qos = "low", time_limit = 60}), slurm.ERROR)
+    check("X33 told", logged("Submit it again there instead"), true)
+    t = {partition = "cpu,x8", num_tasks = 8}
+    check("X34 either kind of nodes", submit(t), slurm.SUCCESS)
+    check("X34 its CPUs count", t.licenses, "cpu:16")
+    check("X34 its QoS", t.qos, "low")
+    rec = {partition = "cpu", qos = "long", time_limit = 20 * 1440}
+    check("X35 waiting on an old name, without the license", modify({time_limit = 60}, rec), slurm.SUCCESS)
+    check("X35 to a QoS that counts its CPUs", modify({qos = "low"}, rec), slurm.ERROR)
+    check("X35 told", logged("submitted before CPU jobs' CPUs were counted"), true)
+    rec.qos = "medium"
+    check("X35 by its time", modify({time_limit = 60}, rec), slurm.ERROR)
+    rec = {partition = "cpu", qos = "medium", time_limit = 5 * 1440, licenses = "cpu:8", job_state = 1}
+    t = {time_limit = 60}
+    check("X36 a running job's time is cut", modify(t, rec), slurm.SUCCESS)
+    check("X36 on the QoS it runs on", t.qos, nil)
+    check("X36 its license left", t.licenses, nil)
+    PARTS = {}
     PLUGIN = saved
 end
 

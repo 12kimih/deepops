@@ -3072,6 +3072,18 @@ To do: On the accounting host, `systemctl status slurmdbd` and `journalctl -u sl
 
 Evidence: Services.
 
+### SlurmAccountingUndeclared
+
+**Slurm has a name we did not set.** Slurm's accounting has the {kind} {name}, which our configuration does not (severity `warning`, after `2h`)
+
+Effect: People may see it in their commands and wonder. Slurm or a person made it, or a job on an old name is still there.
+
+To do: Preview the accounts, `playbooks/slurm-cluster/slurm-people.yml --check --diff`: it says what still uses it. A deploy removes it once nothing does.
+
+Evidence: In the accounting database.
+
+Why: Slurm makes a QoS of its own at a restart, and anyone with sacctmgr may add one: people are then shown a QoS or an account no file of the site knows.
+
 ### SlurmAccountingDatabaseDown
 
 **Slurm's database down.** Slurm's database ({name}) is not running on {host} (severity `critical`, after `2m`)

@@ -8,6 +8,7 @@
 //! of the change, so it counts only where a rule names it without the change.
 
 use std::collections::HashSet;
+use std::env;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use ct_sys::exits::Failure;
 use ct_sys::mounts::{MOUNTINFO, Table};
+use ct_sys::shares;
 use ct_text::number::{float, truncate};
 use ct_text::text::{lines, of_file, repr, words};
 use ct_walk::{matching, names, open_directory};
@@ -189,8 +191,15 @@ fn unit_seconds(unit: &str) -> Option<f64> {
 }
 
 /// The oldest entry a rule keeps, by its newest age-by time: what the next cleanup would remove
-/// first. The rule's path may be a pattern.
+/// first. The rule's path may be a pattern. That there is none is not told of a share that gives
+/// no answer.
 fn oldest(rule: &Rule, budget: usize) -> Result<Option<f64>, Failure> {
+    let mut asked = shares::Look::new()?;
+    // Whole, as a place has to be; an absolute one stays as it is.
+    let here = env::current_dir().map_err(|error| Failure::file(".", error))?;
+    // As far as the path is written out: a pattern's directories are listed to find the rest.
+    let written = rule.path.split(['*', '?', '[']).next();
+    shares::require([here.join(written.unwrap_or_default())])?;
     let tops = matching(&rule.path)?;
     let table = Table::read().map_err(|error| Failure::file(MOUNTINFO, error))?;
     let mut look = Look {
@@ -200,8 +209,8 @@ fn oldest(rule: &Rule, budget: usize) -> Result<Option<f64>, Failure> {
         oldest: None,
     };
     for top in tops {
-        if let Ok(entry) = fs::symlink_metadata(&top)
-            && top.is_dir()
+        if asked.is_dir(&here.join(&top))?
+            && let Ok(entry) = fs::symlink_metadata(&top)
         {
             look.shares = table.below(&top);
             look.walk(&top, entry.dev(), true);

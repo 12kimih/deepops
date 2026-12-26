@@ -191,6 +191,14 @@ def module(task):
     return None, {}
 
 
+def in_container(args):
+    """Whether a command task's ARGS run in a container that is up (docker exec), where a host's
+    own rules do not hold: written out, or by the Slurm build's two prefixes."""
+    argv = args.get("argv") if isinstance(args, dict) else None
+    text = " ".join(map(str, argv[:2])) if isinstance(argv, list) else str(argv or "")
+    return bool(re.match(r"docker exec\b|\{\{ *_as_(root|builder)\b", text.strip()))
+
+
 def text_of(task):
     """Everything a task would run or write, for checks that look at the words."""
     _, args = module(task)

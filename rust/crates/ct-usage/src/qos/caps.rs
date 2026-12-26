@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::rules::Order;
+use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
@@ -39,7 +39,7 @@ pub(super) fn caps(
     associations: &Reply,
     jobs: Option<&Reply>,
     who: &str,
-    (rules, order): (&Order, &SiteOrder),
+    (rules, order): (&JobAccounts, &SiteOrder),
 ) -> Vec<Account> {
     let records = associations.records();
     let of_accounts = records.iter().filter(|record| !record.get("user").truthy());
@@ -71,7 +71,7 @@ pub(super) fn caps(
     let own = records.iter().filter(|record| {
         record.get("user").text() == who
             && !record.get("partition").truthy()
-            && rules.is_job_account(record.get("account").text())
+            && rules.has(record.get("account").text())
     });
     let mut found: Vec<Account> = own
         .filter_map(|record| {

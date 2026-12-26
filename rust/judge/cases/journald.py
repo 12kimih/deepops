@@ -5,6 +5,7 @@ import random
 import socket
 from pathlib import Path
 
+import world
 from devices import ENV, answers
 from judge import NOW, Case
 
@@ -146,6 +147,13 @@ def cases():
         prepare=alone,
         host=alone_changes,
     )
+    # A file server that is gone (world.py, dead): a rule's own path there names it, and one that is
+    # only mounted below a rule's directory is passed over.
+    kept = [["/logs/n1/x", "file", {"mtime": NOW - 100 * DAY}], ["/way", "link", {"to": "/dead/logs"}], ["/run/prom", "dir", {}]]  # fmt: skip
+    for name, path in {"its directory": "/dead", "a directory in it": "/dead/logs", "a pattern in it": "/dead/*", "a link into it": "/way", "a pattern with a link into it": "/wa[xy]", "one mounted below": "/logs"}.items():  # fmt: skip
+        spec = {"ids": "range", "root": True, "dead": ["/dead", "/logs/n1/m"], "programs": {"journalctl": said(HEADER)}, "tree": [*kept, ["/etc/ages/x.conf", "file", {"text": f"e {path} - - - mM:90d\n"}]]}  # fmt: skip
+        out.append(Case(f"a server that is gone, {name}", "journald", ("/run/prom/j.prom", "14", "/etc/ages/*.conf"), files=world.files(spec), fakes="",
+                        through=world.THROUGH, env={"PATH": "/usr/sbin:/usr/bin", "JUDGE_PACE": "10", "JUDGE_NOW": str(NOW)}))  # fmt: skip
     ages = (
         "90d",
         "2w",
@@ -321,6 +329,7 @@ def cases():
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     ('journald', '0 < days < math.inf', '0 < days'),
     ("journald", "not 0 < days", "not 1 <= days"),
     ("journald", "return min(heads) if heads else None", "return max(heads) if heads else None"),

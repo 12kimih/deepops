@@ -5,8 +5,7 @@
 # dependencies installed the way "Handling Dependencies" says, by the package manager:
 # dnf builddep reads them from the source RPM, whose BuildRequires slurm.spec wrote for
 # these options. pyxis from NVIDIA's own pyxis.spec ("make rpm"), against the slurm-devel
-# just built or published. Run with the build container (_in_container) up, the trees on
-# the host.
+# just built or published. Run with the build container up, the trees on the host.
 #
 # SchedMD's daemons' scriptlets stay as shipped: %systemd_postun_with_restart restarts
 # a daemon running when its package is upgraded, which the upgrade playbook has stopped
@@ -53,8 +52,6 @@
   when: slurm_build_pyxis
 
 - name: Build in the container
-  # The container is up only outside --check (packages-build.yml).
-  when: not ansible_check_mode
   vars:
     _arch: "{{ ansible_facts.architecture | rpm_architecture }}"
     _rpmbuild_options: >-
@@ -78,85 +75,61 @@
     # that minor's image, reads that minor's vault tree, as the host's own files do
     # (roles/os_updates tasks/rocky_minor.yml, the same pattern), and is brought to it.
     - name: Install the packaging tools in the container
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        env: >-
-          {{ _in_container.env | combine({'MINOR': os_updates_rocky_minor, 'PATTERN': os_updates_rocky_baseurl_pattern,
-                                          'VAULT': os_updates_rocky_vault_url}) }}
-        argv:
-          - bash
-          - -ec
-          - |
-            if [ -n "$MINOR" ]; then
-                python3 - "$PATTERN" "$VAULT" <<'PY'
-            import glob, re, sys
-            for path in glob.glob("/etc/yum.repos.d/rocky*.repo"):
-                with open(path) as f:
-                    text = re.sub(r"^mirrorlist=", "#mirrorlist=", f.read(), flags=re.M)
-                with open(path, "w") as f:
-                    f.write(re.sub(sys.argv[1], "baseurl=" + sys.argv[2].replace("\\", "\\\\"), text, flags=re.M))
-            PY
-                dnf -y -q distro-sync
-            fi
-            dnf -y -q install dnf-plugins-core rpm-build gcc make perl
-            dnf -y -q config-manager --set-enabled {{ package_repos_crb_repo | quote }}
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_root + ['--env', 'MINOR=' ~ os_updates_rocky_minor, '--env', 'PATTERN=' ~ os_updates_rocky_baseurl_pattern,
+                         '--env', 'VAULT=' ~ os_updates_rocky_vault_url, slurm_build_container, 'bash', '-ec', _script] }}
+      vars:
+        _script: |
+          if [ -n "$MINOR" ]; then
+              python3 - "$PATTERN" "$VAULT" <<'PY'
+          import glob, re, sys
+          for path in glob.glob("/etc/yum.repos.d/rocky*.repo"):
+              with open(path) as f:
+                  text = re.sub(r"^mirrorlist=", "#mirrorlist=", f.read(), flags=re.M)
+              with open(path, "w") as f:
+                  f.write(re.sub(sys.argv[1], "baseurl=" + sys.argv[2].replace("\\", "\\\\"), text, flags=re.M))
+          PY
+              dnf -y -q distro-sync
+          fi
+          dnf -y -q install dnf-plugins-core rpm-build gcc make perl
+          dnf -y -q config-manager --set-enabled {{ package_repos_crb_repo | quote }}
 
     - name: Make the source package
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        user: "{{ _build_ids }}"
-        env:
-          HOME: "{{ _slurm_build_account.home }}"
-        argv: "{{ ['rpmbuild', '-ts'] + _rpmbuild_options + [_tarball] }}"
-        chdir: "{{ _slurm_build_account.home }}"
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_builder + ['--workdir', _slurm_build_account.home, slurm_build_container]
+             + ['rpmbuild', '-ts'] + _rpmbuild_options + [_tarball] }}
       when: slurm_build_slurm
 
     # The NVML package and the InfiniBand counters' libraries are no BuildRequires of
     # slurm.spec (NVML is found by path, ofed by its headers); what each option builds
     # against is installed for any release's spec (_slurm_rpm_build_with_requires).
     - name: Install the build dependencies in the container
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        env: "{{ _in_container.env }}"
-        argv:
-          - bash
-          - -ec
-          - |
-            dnf -y -q builddep {{ _srpm | quote }}
-            dnf -y -q install {{ ([_slurm_pkg.nvml_package, _slurm_http_parser.package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
-      changed_when: true
+      change_command:
+        argv: "{{ _as_root + [slurm_build_container, 'bash', '-ec', _script] }}"
       vars:
+        _script: |
+          dnf -y -q builddep {{ _srpm | quote }}
+          dnf -y -q install {{ ([_slurm_pkg.nvml_package, _slurm_http_parser.package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
         _with_requires: "{{ slurm_rpm_build_with | map('extract', _slurm_rpm_build_with_requires) | flatten | unique }}"
       when: slurm_build_slurm
 
     - name: Build the packages
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        user: "{{ _build_ids }}"
-        env:
-          HOME: "{{ _slurm_build_account.home }}"
-        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/slurm-build.log', 'rpmbuild', '-ta'] + _rpmbuild_options + [_tarball] }}"
-        chdir: "{{ _slurm_build_account.home }}"
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_builder + ['--workdir', _slurm_build_account.home, slurm_build_container]
+             + _slurm_build_logged + [_slurm_build_account.home ~ '/slurm-build.log', 'rpmbuild', '-ta'] + _rpmbuild_options + [_tarball] }}
       when: slurm_build_slurm
 
     - name: Install this Slurm and pyxis's build dependencies in the container
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        env: "{{ _in_container.env }}"
-        argv: "{{ ['dnf', '-y', '-q', 'install', 'make', 'gcc'] + _slurm_rpms }}"
-      changed_when: true
+      change_command:
+        argv: "{{ _as_root + [slurm_build_container, 'dnf', '-y', '-q', 'install', 'make', 'gcc'] + _slurm_rpms }}"
       when: slurm_build_pyxis
 
     - name: Build the pyxis package
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        user: "{{ _build_ids }}"
-        env:
-          HOME: "{{ _slurm_build_account.home }}"
-        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/pyxis-build.log', 'make', 'rpm'] }}"
-        chdir: "{{ _pyxis_tree }}"
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_builder + ['--workdir', _pyxis_tree, slurm_build_container]
+             + _slurm_build_logged + [_slurm_build_account.home ~ '/pyxis-build.log', 'make', 'rpm'] }}
       when: slurm_build_pyxis

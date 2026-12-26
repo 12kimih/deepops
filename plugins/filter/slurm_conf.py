@@ -1595,6 +1595,102 @@ def slurm_conf_policy(conf):
     }
 
 
+# What of Slurm's files does not go into the ones that run where a site holds Slurm back
+# (slurm_conf_carry), beside RISKY: a setting that names what another part of Slurm's own
+# deploy installs or listens on, each kind with its words.
+HELD_KINDS = (
+    (r"purge|archive", "decides which records are deleted"),
+    (r"pass$|auth|cred|user", "decides who is let in"),
+    (r"port|addr|host", "daemons and commands reach each other by it"),
+    (r"prog|prolog|epilog|plug|type|script|include|dir$|file$|tmpfs|location|jobcomp|runtime|mpidefault",
+     "names a program, plugin or file that comes with Slurm's own deploy"),
+)  # fmt: skip
+# Of RISKY, what is safe where it only grows (tasks/settings.yml refuses the rest).
+HELD_GROWS = {"accountingstoragetres"}
+
+
+def _held(d, release, only=()):
+    """Why difference D (slurm_conf_diff) stays as it runs under Slurm RELEASE, or None
+    where the running file takes it."""
+    conf, key = d["conf"], d["key"].lower()
+    kind, _, _name = d["where"].partition(" ")
+    part = "global" if d["where"] == conf else kind
+    if d.get("added") or d.get("removed") or part not in ("global", "partition"):
+        return "a node, a partition or its hardware changes with Slurm's own deploy"
+    if d["new"] is None:
+        return "the settings no longer give it; what runs is left to Slurm's own deploy"
+    major = "{:02d}.{:02d}".format(*_release(release))
+    if _release(release) != _release(PARAMETERS["version"]):
+        if major not in PARAMETERS["later"]:
+            raise Error(
+                f"slurm_conf: what Slurm {major} reads is not known (scripts/deepops/slurm_parameters.py --older)"
+            )
+        lacking = PARAMETERS["later"][major].get(conf, {}).get(part, [])
+        if key in {k.lower() for k in lacking}:
+            return f"Slurm {major} does not read it, or reads it as another kind of value"
+    if only and key not in {k.lower() for k in only}:
+        return "not asked for (slurm_settings_only)"
+    if " | " in d["new"]:
+        return "given several times"
+    if part == "partition":
+        return "moves nodes between partitions" if key == "nodes" else None
+    if key in RISKY.get(conf, {}) and key not in HELD_GROWS:
+        return RISKY[conf][key]
+    return next((why for word, why in HELD_KINDS if re.search(word, key)), None)
+
+
+def slurm_conf_carry(running, wanted, conf, release, only=()):
+    """The text RUNNING, the file a daemon of Slurm RELEASE runs on, with each setting that
+    the rendered text WANTED has otherwise and that is safe to change there (_held; ONLY
+    names some of them), and every other byte as it was. For a site that holds Slurm back
+    (roles/slurm/tasks/settings.yml), where the file the role writes is a newer release's.
+    Refused where a setting is written in a way this does not edit: over several lines,
+    twice, or, for a partition, on another line than its name."""
+    lines = str(running).splitlines()
+
+    def put(line, key, new):
+        """LINE with KEY=NEW, in place of what it says or at its end, before a comment."""
+        text = f'{key}="{new}"' if re.search(r"[\s#]", new) else f"{key}={new}"
+        found = re.compile(rf"(?i)(?<!\S){re.escape(key)}\s*=\s*(\"[^\"]*\"|\S+)")
+        code, mark, comment = line.partition("#")
+        if len(found.findall(code)) > 1 or line.rstrip().endswith("\\"):
+            raise Error(f"{conf}: {key} is on a line this does not edit: {line.strip()}")
+        code = found.sub(lambda _: text, code) if found.search(code) else f"{code.rstrip()} {text}"
+        return code + (f" {mark}{comment}" if mark and not code.endswith(" ") else mark + comment)
+
+    taken = []
+    for d in slurm_conf_diff(running, wanted, conf):
+        if d.get("same") or _held(d, release, only):
+            continue
+        name = None if d["where"] == conf else d["where"].split(" ", 1)[1]
+        lead = d["key"] if name is None else f"PartitionName\\s*=\\s*{re.escape(name)}"
+        start = rf"(?i)\s*{lead}\s*=" if name is None else rf"(?i)\s*{lead}(\s|$)"
+        at = [i for i, line in enumerate(lines) if re.match(start, line)]
+        if len(at) > 1 or (name is not None and not at):
+            raise Error(f"{conf}: {d['where']} {d['key']} is set on {len(at)} lines")
+        if at:
+            lines[at[0]] = put(lines[at[0]], d["key"], d["new"])
+        else:
+            lines.append(put("", d["key"], d["new"]).strip())
+        taken.append((d["where"], d["key"]))
+    out = "\n".join(lines) + "\n" if taken else str(running)
+    # What was meant and nothing else, by the comparison every deploy makes.
+    odd = [d for d in slurm_conf_diff(running, out, conf) if (d["where"], d["key"]) not in taken]
+    if odd:
+        raise Error(f"{conf}: " + "; ".join(slurm_conf_difference_line(d) for d in odd))
+    return out
+
+
+def slurm_conf_kept(held, wanted, conf, release, only=()):
+    """What the rendered text WANTED has otherwise than HELD, the file of slurm_conf_carry,
+    as lines, each with why it stays."""
+    return [
+        f"{slurm_conf_difference_line(d)} ({_held(d, release, only) or 'not taken'})"
+        for d in slurm_conf_diff(held, wanted, conf)
+        if not d.get("same")
+    ]
+
+
 # namespace.yaml(5): the directories of a file that names none.
 NAMESPACE_DIRS = "/tmp,/dev/shm"
 
@@ -1673,5 +1769,7 @@ class FilterModule:
             "slurm_partition_values": slurm_partition_values,
             "slurm_conf_predates": slurm_conf_predates,
             "slurm_conf_policy": slurm_conf_policy,
+            "slurm_conf_carry": slurm_conf_carry,
+            "slurm_conf_kept": slurm_conf_kept,
             "slurm_jobs_unmet": slurm_jobs_unmet,
         }

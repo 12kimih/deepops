@@ -343,6 +343,11 @@ slurm_conf_defaults:
   BatchStartTimeout: 600
   JobAcctGatherType: jobacct_gather/cgroup
   KillWait: 120
+  # Slurm holds a job for good at this many requeues in which its script ended by itself,
+  # and a preempted job that saves its state on the signal and exits does just that: at
+  # Slurm's 5, the job that did as told was held at its fifth preemption. What the limit
+  # is for, a job that fails at each launch, drains a node each time, which has its alert.
+  MaxBatchRequeue: 1000
   # Scheduler, job, node and partition metrics on slurmctld's port, /metrics/<set>, for
   # Prometheus. https://slurm.schedmd.com/metrics.html
   MetricsType: metrics/openmetrics
@@ -548,6 +553,9 @@ slurm_accounting_prune: false
 # the inventory does not have). The jobs it ran stay (`sacct -M <name>`). Never one with a
 # controller registered.
 slurm_accounting_retired_clusters: []
+# The settings slurm-settings.yml puts into the files that run where a site holds Slurm
+# back, by name ([Licenses, AllowQos]); [] is every one that is safe there.
+slurm_settings_only: []
 # The share of the cluster's associations and accounts one run may remove (at least five
 # whatever the share); a run that would remove more fails, in check mode too. Raise it
 # for one run (-e slurm_accounting_removal_limit=1) when a removal that large is meant.

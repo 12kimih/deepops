@@ -29,7 +29,7 @@ WRONG = [
 def limited(seed):
     """Changes to a cluster's replies: QoS with every kind of limit, partitions that take only some
     of them, and accounts of accounts with caps on jobs."""
-    r = random.Random(seed)
+    r, cpus = random.Random(seed), random.Random(f"cpus {seed}")
     no = sq.UNSET
     maybe = lambda *some: r.choice((no, no, sq.ENDLESS, *map(sq.value, some)))  # noqa: E731
 
@@ -42,6 +42,8 @@ def limited(seed):
                 {"type": t, "name": n, "count": r.choice(c)}
                 for t, n, c in r.sample(kinds, r.choice((0, 0, 1, 3, 9)))
             ]
+            if cpus.random() < 0.4:  # drawn apart: what the seeds gave before stays
+                user.append({"type": "license", "name": "cpu", "count": cpus.choice((1, 256, 255))})
             q["description"] = r.choice((q["name"], "", None, "a QoS, 설명"))
             q["preempt"] = {
                 "list": r.sample(names, r.randint(0, len(names))),
@@ -132,7 +134,9 @@ def ordered(seed):
         "qos_order": some(names),
         "account_order": some(accounts),
         "job_accounts": r.choice(([], [], some(accounts))),
-    }
+        **r.choice(({}, {"cpu_job_license": ""}, {"cpu_job_license": "cpu"}, {"cpu_job_license": "cpu"}, {"cpu_job_license": "high"})),
+        **r.choice(({}, {"qos_renamed": {}}, {"qos_renamed": {name: r.choice(names) for name in r.sample(names, 3)}})),
+    }  # fmt: skip
 
 
 def cases():
@@ -240,6 +244,12 @@ def cases():
 
 
 BREAKS = [
+    ("qos", '            if q["name"] in renamed:\n                continue\n', ""),
+    ("qos", 'for n in preempt.get("list") or [] if n not in renamed]', 'for n in preempt.get("list") or []]'),
+    ("qos", 'jobs = [{**j, "qos": renamed[j["qos"]]} if j.get("qos") in renamed else j', "jobs = [j"),
+    ("qos", 'return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out', "return out"),
+    ("qos", '" in jobs without GPUs" if cpu_key in pu["tres"] else ""', '""'),
+    ("qos", 'if cfg.get("cpu_job_license") else None', 'if "cpu_job_license" in cfg else None'),
     ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
     ("qos", "sorted(on, key=shown.index) for name", "sorted(on) for name"),
     ("qos", 'set(allowed.get("*", [])), key=shown.index)', 'set(allowed.get("*", [])), key=list(max_time).index)'),

@@ -228,11 +228,13 @@
       when: slurm_build_pyxis
 
     - name: Build in a clean container
-      when: not ansible_check_mode
+      when: not docker_preview_installs | default(false)  # roles/docker
       vars:
-        _in_container:
-          container: "{{ slurm_build_container }}"
-          env: "{{ proxy_env | combine({'DEBIAN_FRONTEND': 'noninteractive'}) }}"
+        # Each step's command, up to the container's name and what runs in it: as root, who
+        # installs, and as the build account, who builds. The container's own environment
+        # (the proxy's) comes with it.
+        _as_root: [docker, exec, --env, DEBIAN_FRONTEND=noninteractive, --workdir, "{{ _slurm_build_account.home }}"]
+        _as_builder: [docker, exec, --user, "{{ _build_ids }}", --env, "HOME={{ _slurm_build_account.home }}"]
       block:
         # The container runs outside the operator's slice: capped at what this run may
         # use there, and the build runs that many jobs.
@@ -241,37 +243,42 @@
             name: cluster_tools_lib
             tasks_from: usable_cpus
 
+        - name: Remove what a build that was stopped left
+          ansible.builtin.include_role:
+            name: container_service
+            tasks_from: removed
+          vars:
+            container_service_removed: "{{ slurm_build_container }}"
+
         # The build directory at the same path; the repository (for pyxis, the
         # published Slurm) and the CUDA repository's definition (package_repos, for the
-        # NVML package) read-only.
+        # NVML package) read-only. The proxy's variables go by name (--env NAME takes the
+        # value of docker's own environment): one may hold a password.
         - name: Start the build container
-          community.docker.docker_container:
-            name: "{{ slurm_build_container }}"
-            image: "{{ slurm_build_image }}"
-            pull: always
-            command: [sleep, infinity]
-            network_mode: host
-            recreate: true
-            state: started
-            cpus: "{{ cluster_tools_lib_usable_cpus }}"
-            env: "{{ proxy_env }}"
-            mounts: >-
-              {{ [{'type': 'bind', 'source': _slurm_build_account.home, 'target': _slurm_build_account.home},
-                  {'type': 'bind', 'source': slurm_repo_dir, 'target': slurm_repo_dir, 'read_only': true}]
-                 + _cuda_mounts }}
+          change_command:
+            argv: >-
+              {{ ['docker', 'run', '--detach', '--name', slurm_build_container, '--pull', 'always', '--network', 'host',
+                  '--cpus', cluster_tools_lib_usable_cpus | string]
+                 + (proxy_env | map('regex_replace', '^', '--env=') | list)
+                 + ['--mount', 'type=bind,src=' ~ _slurm_build_account.home ~ ',dst=' ~ _slurm_build_account.home]
+                 + (_read | map('regex_replace', '^(.*)$', '--mount=type=bind,src=\1,dst=\1,readonly') | list)
+                 + [slurm_build_image, 'sleep', 'infinity'] }}
+          environment: "{{ proxy_env }}"
           vars:
-            _cuda_mounts: >-
-              {% set out = [] %}{% for f in package_repos_cuda_files[ansible_facts.os_family] %}{%
-              set _ = out.append({'type': 'bind', 'source': f, 'target': f, 'read_only': true}) %}{% endfor %}{{ out }}
+            _read: "{{ [slurm_repo_dir] + package_repos_cuda_files[ansible_facts.os_family] }}"
 
+        # A preview has neither the tree unpacked nor the container up.
         - name: Build the packages of the host's format
           ansible.builtin.include_tasks: "packages-build-{{ _slurm_pkg.format }}.yml"
+          when: not ansible_check_mode
 
       always:
         - name: Remove the build container
-          community.docker.docker_container:
-            name: "{{ slurm_build_container }}"
-            state: absent
+          ansible.builtin.include_role:
+            name: container_service
+            tasks_from: removed
+          vars:
+            container_service_removed: "{{ slurm_build_container }}"
 
 - name: Find the built packages
   find_present:
