@@ -83,6 +83,16 @@ class Unit(unittest.TestCase):
         self.assertLessEqual({"nft_table", "nvidia_power_limit", "cluster_bot"}, set(seen))
         self.assertEqual({role: names for role, names in seen.items() if names}, {})
 
+    def test_a_node_image_asks_no_running_container(self):
+        """Its services start on its nodes: the build has no Docker to ask, and the check of
+        what the container reads asked it all the same."""
+        from ansible_yaml import load
+
+        checks = load("roles/container_service/tasks/verify.yml")
+        self.assertEqual(len(checks), 2)
+        for check in checks:
+            self.assertTrue(any(str(w).startswith("not deepops_image_build") for w in check["when"]), check["name"])  # fmt: skip
+
     def test_a_dead_api_fails_the_unit_visibly(self):
         self.assertIn("ExecStartPre=/usr/bin/docker info --format ok", TEMPLATE)
 
