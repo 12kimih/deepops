@@ -2,7 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: web_gateway}
-  - role: web_gateway_defaults  # web_gateway_server_name, web_gateway_port, web_gateway_access_log
+  # web_gateway_defaults, through prometheus_paths: web_gateway_server_name, web_gateway_port, web_gateway_access_log
   - role: prometheus_paths  # grafana_upstream
   - role: deploy_defaults  # what prometheus_paths reads of it
 

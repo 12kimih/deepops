@@ -3,8 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: host_drift}
   - role: cluster_tools_lib  # cluster_tools.host_drift
-  - role: prometheus_paths  # node_exporter_prom_dir, deepops_state_dir
-  - role: deepops_paths  # host_audit_config_dirs, deepops_component_record, source_build_manifests
+  # deepops_paths, through cluster_tools_lib: host_audit_config_dirs, deepops_component_record, source_build_manifests, node_exporter_prom_dir, deepops_state_dir
 
 galaxy_info:
   namespace: deepops

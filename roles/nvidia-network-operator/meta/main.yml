@@ -9,5 +9,5 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-network-operator}
-  - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
+  # deepops_paths, through deploy_defaults: deepops_cache_dir, deepops_state_dir
   - role: deploy_defaults  # deepops_gpu_operator_enabled

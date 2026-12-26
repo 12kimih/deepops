@@ -9,10 +9,9 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: egress_policy}
-  - role: deepops_paths  # deepops_image_build
-  - role: network_defaults  # cluster_networks
+  # deepops_paths, through cluster_tools_lib: deepops_image_build, node_exporter_prom_dir
+  # network_defaults, through cluster_tools_lib: cluster_networks
   - role: people_defaults  # people, people_uid_min, people_uid_max
-  - role: system_accounts  # system_account_uids (the services, never users)
-  - role: deploy_defaults  # cluster_end_tunnels
+  # system_accounts, through cluster_tools_lib: system_account_uids (the services, never users)
+  # deploy_defaults, through cluster_tools_lib: cluster_end_tunnels
   - role: cluster_tools_lib  # the metrics program
-  - role: prometheus_paths  # node_exporter_prom_dir

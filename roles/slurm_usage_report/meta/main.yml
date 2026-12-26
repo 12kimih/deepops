@@ -2,16 +2,16 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: slurm_usage_report}
-  - role: deploy_defaults  # slurm_enable_submit_holds, submit_holds_disk (the disk report says them), cluster_cancel_gpu_per_node, cluster_cancel_unrunnable_jobs, cluster_cancel_idle_gpus
+  # deploy_defaults, through slack_defaults: slurm_enable_submit_holds, submit_holds_disk (the disk report says them), cluster_cancel_gpu_per_node, cluster_cancel_unrunnable_jobs, cluster_cancel_idle_gpus
   - role: slack_defaults  # slack_bot_token, slack_channels, cluster_bot_access_clients
   - role: scratch_space_defaults  # scratch_space_removed_record
-  - role: network_defaults  # the scratch hosts' cluster addresses
+  # network_defaults, through cluster_tools_lib: the scratch hosts' cluster addresses
   - role: io_defaults  # io_fairness_models (the I/O rule's thresholds)
   - role: slurm_usage_report_defaults  # the idle GPU and I/O thresholds
-  - role: deepops_paths  # deepops_admin_group (the bill's maintenance partitions)
-  - role: slurm_paths  # energy_ledger_config (a bill by energy)
+  # deepops_paths, through slack_defaults: deepops_admin_group (the bill's maintenance partitions), node_exporter_prom_dir
+  # slurm_paths, through slack_defaults: energy_ledger_config (a bill by energy)
   - role: cluster_tools_lib
-  - role: prometheus_paths  # node_exporter_prom_dir, prometheus_port
+  # prometheus_paths, through cluster_tools_lib: prometheus_port
 
 galaxy_info:
   namespace: deepops

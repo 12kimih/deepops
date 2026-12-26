@@ -2,7 +2,7 @@
 # Reads deepops_components of deploy_defaults, which the role that uses this one names
 # (docs/deepops/ansible.md, What a task costs the controller).
 dependencies:
-  - role: network_defaults  # sshd_listen_ports
+  # network_defaults, through prometheus_paths: sshd_listen_ports
   - role: prometheus_paths  # the monitoring ports (web_gateway_port through web_gateway_defaults)
   - role: slurm_paths  # slurm_slurmctld_port, slurm_slurmd_port, slurm_slurmdbd_port, slurm_db_galera
   - role: galera_defaults  # galera_port, galera_ist_port, galera_sst_port

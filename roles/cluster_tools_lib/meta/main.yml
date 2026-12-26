@@ -8,9 +8,9 @@ dependencies:
   - role: scratch_space_defaults  # scratch_space_root
   - role: shared_space_defaults  # shared_space_root
   - role: deploy_defaults  # slurm_enable_scratch_space, slurm_enable_shared_space
-  - role: deepops_paths  # units_kept_program
-  - role: system_accounts  # system_account_uids (cluster_tools_lib_derived_info)
-  - role: slurm_paths  # slurm_job_submit_policy (cluster_tools_lib_derived_info)
+  # deepops_paths, through prometheus_paths: units_kept_program
+  # system_accounts, through shared_space_defaults: system_account_uids (cluster_tools_lib_derived_info)
+  # slurm_paths, through deploy_defaults: slurm_job_submit_policy (cluster_tools_lib_derived_info)
 
 galaxy_info:
   namespace: deepops

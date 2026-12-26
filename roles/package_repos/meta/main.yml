@@ -1,9 +1,9 @@
 ---
 dependencies:
-  - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
+  # deepops_paths, through deploy_defaults: deepops_cache_dir, deepops_state_dir
   - role: deploy_defaults  # package_mirror_read: the repositories read from the site's mirror
   # A site still setting a name this role read before stops the deploy.
-  - role: proxy_defaults  # proxy_env
+  # proxy_defaults, through deploy_defaults: proxy_env
 
 galaxy_info:
   namespace: deepops

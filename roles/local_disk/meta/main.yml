@@ -1,7 +1,7 @@
 ---
 dependencies:
   - role: slurm_paths  # slurm_job_private_base (job_scratch's root)
-  - role: deepops_paths  # deepops_image_build
+  # deepops_paths, through slurm_paths: deepops_image_build
 
 galaxy_info:
   namespace: deepops

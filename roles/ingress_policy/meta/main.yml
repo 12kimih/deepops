@@ -9,7 +9,6 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: ingress_policy}
-  - role: network_defaults  # cluster_networks, cluster_trusted_sources, cluster_hosts
-  - role: deepops_paths  # deepops_sysctl_prefix, deepops_image_build
+  # network_defaults, through cluster_tools_lib: cluster_networks, cluster_trusted_sources, cluster_hosts
+  # deepops_paths, through cluster_tools_lib: deepops_sysctl_prefix, deepops_image_build, node_exporter_prom_dir
   - role: cluster_tools_lib  # the neighbour metrics program
-  - role: prometheus_paths  # node_exporter_prom_dir

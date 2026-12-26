@@ -263,7 +263,7 @@ at an empty directory.
 ### What a task costs the controller
 
 A task that does nothing on a host still costs the controller its variables, and over
-many hosts that is most of what a deploy that changes little waits for. Two things made
+many hosts that is most of what a deploy that changes little waits for. Three things made
 it dear, and each has a guard:
 
 - **A setting is worked out again at every mention.** Ansible keeps no answer between
@@ -279,6 +279,12 @@ it dear, and each has a guard:
   a role that only holds settings: what uses such a role names it, a role in its
   `meta/main.yml`, a play in its `roles:`. `tests/role-dependencies` holds both sides of
   that, and refuses a role whose dependencies lead to its settings by too many ways.
+- **Each role behind a role is a pass over every host**, once for every way to it, also
+  when it only holds settings: Ansible marks its end for one host after the other. A role
+  names a dependency that another of its dependencies brings in a comment
+  (`# deepops_paths, through prometheus_paths: deepops_state_dir`), and one that many tasks
+  include (`component_record`) as few as it can. A default read of a role that is reached by
+  no dependency any more is refused (`scripts/validation/tests/test_shared_role_defaults.py`).
 
 What every play pays is kept as cheap: a host's platform is judged once in a run
 ([Platforms](platforms.md#what-a-deploy-does-on-a-platform)), and how the roles depend on

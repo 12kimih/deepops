@@ -9,9 +9,9 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: fail2ban}
-  - role: deepops_paths  # deepops_pam_configs_dir, deepops_image_build, deepops_warewulf_booted
-  - role: network_defaults  # cluster_networks, never banned
+  # deepops_paths, through local_disk: deepops_pam_configs_dir, deepops_image_build, deepops_warewulf_booted
+  # network_defaults, through cluster_tools_lib: cluster_networks, never banned
   - role: local_disk  # local_disk_uses, where a node in memory keeps the bans
-  - role: web_gateway_defaults  # web_gateway_access_log, the web jail's
+  # web_gateway_defaults, through cluster_tools_lib: web_gateway_access_log, the web jail's
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)
   - role: cluster_tools_lib  # an older package refuses the host here, before this role changes it

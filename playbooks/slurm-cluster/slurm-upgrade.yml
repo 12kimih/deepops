@@ -169,6 +169,7 @@
         - name: Stop the lease on the one-host services for the upgrade
           ansible.builtin.include_role:
             name: failover_lease
+            public: true  # its include arguments read its own variables
             tasks_from: pause
           when: is_dbd_host and slurm_dbd_on_lease | bool
 
@@ -279,6 +280,7 @@
     - name: Run the lease on the one-host services again
       ansible.builtin.include_role:
         name: failover_lease
+        public: true  # its include arguments read its own variables
         tasks_from: resume
       when: is_dbd_host and slurm_dbd_on_lease | bool
 

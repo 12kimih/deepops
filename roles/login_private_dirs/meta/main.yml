@@ -2,9 +2,9 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: login_private_dirs}
-  - role: deepops_paths  # deepops_pam_configs_dir, deepops_selinux
+  # deepops_paths, through cluster_tools_lib: deepops_pam_configs_dir, deepops_selinux
   - role: cluster_tools_lib  # cluster_tools.private_dirs
-  - role: system_accounts  # login_private_dirs_excluded
+  # system_accounts, through cluster_tools_lib: login_private_dirs_excluded
   - role: enroot_defaults  # enroot_user_dirs (login_private_dirs_nested)
   - role: people_defaults  # people_admins (login_private_dirs_admins)
 

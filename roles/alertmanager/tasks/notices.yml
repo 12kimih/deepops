@@ -60,6 +60,7 @@
 - name: Keep the notices on one host of the cluster while the alerts go through the bot
   ansible.builtin.include_role:
     name: failover_lease
+    public: true  # its include arguments read its own variables
     tasks_from: one_host_unit
   vars:
     failover_unit: "{{ _alert_notices_unit }}"

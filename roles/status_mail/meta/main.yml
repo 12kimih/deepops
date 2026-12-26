@@ -3,9 +3,9 @@ dependencies:
   - role: platforms
     vars: {platforms_role: status_mail}
   - role: cluster_tools_lib
-  - role: prometheus_paths  # prometheus_url
-  - role: deploy_defaults  # cluster_mail_smtp_*, cluster_mail_sender
-  - role: slurm_paths  # slurm_cluster_hosts
+  # prometheus_paths, through cluster_tools_lib: prometheus_url
+  # deploy_defaults, through cluster_tools_lib: cluster_mail_smtp_*, cluster_mail_sender
+  # slurm_paths, through cluster_tools_lib: slurm_cluster_hosts
 
 galaxy_info:
   namespace: deepops

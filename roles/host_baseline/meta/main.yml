@@ -2,7 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: host_baseline}
-  - role: deepops_paths  # deepops_containerized, deepops_image_build, deepops_warewulf_booted, deepops_root_in_memory
+  # deepops_paths, through deploy_defaults: deepops_containerized, deepops_image_build, deepops_warewulf_booted, deepops_root_in_memory
   - role: deploy_defaults  # deepops_components (the server sets a host keeps)
 
 galaxy_info:

@@ -303,7 +303,10 @@ class SharedRoleDefaultTests(unittest.TestCase):
 
     def test_a_role_reading_another_roles_default_depends_on_it(self):
         """Inside a role, another role's default exists only when that role is loaded
-        too: a meta dependency, or an include. A fallback to exactly the owner's empty
+        too: a meta dependency, an import, or an include with public: true (without it an
+        included role's settings end with it: ansible.builtin.include_role), and what an
+        include passes may read the included role's own. So a dependency taken out of a role
+        in between is refused here for each role that read what it brought. A fallback to exactly the owner's empty
         default is the one alternative (the reader works without the owner). A role of
         settings alone leaves deploy_defaults to the roles and plays that use it."""
         only_settings, of_every_play = role_dependencies.settings_only(), role_closure(["deploy_defaults"])
@@ -311,9 +314,11 @@ class SharedRoleDefaultTests(unittest.TestCase):
         scan, missing = Scan(ROLE_READS_OK, minimum=80), []
         roles = sorted({p.relative_to(ROOT).parts[1] for p in tracked("roles/*/*/*")} - {"galaxy"})
         for role in map(scan.seen, roles):
-            used, local, included = role_reads(role)
-            loaded = role_closure([role] + included)
-            for name in sorted(used - local):
+            used, local, exposed, passed = role_reads(role)
+            seen = role_closure([role] + exposed)
+            reads = [(name, seen) for name in used - local]
+            reads += [(n, seen | role_closure([to])) for to, names in passed for n in names - local]
+            for name, loaded in sorted(reads, key=lambda r: r[0]):
                 owner = owners.get(name)
                 if owner is None or owner.roles & loaded or scan.excuse((role, name)):
                     continue
@@ -325,11 +330,40 @@ class SharedRoleDefaultTests(unittest.TestCase):
         self.assertEqual(missing, [], "add the owning role (or a shared defaults role) to meta dependencies")
         scan.check(self)
 
+    def test_a_dependency_another_brings_is_said_not_named(self):
+        """Each role a role names, by each way to it, is one more pass of Ansible over every
+        host (tests/role-dependencies). So one that another of its dependencies brings is a
+        comment, "# <role>, through <role>: <what it reads>", where the test above would
+        refuse its loss: where the role reads a setting of it. Else it stays named."""
+        owners, named = settings.owners(), role_dependencies.named()
+        scan, wrong = Scan(minimum=150), []
+        for path in map(scan.seen, tracked("roles/*/meta/main.yml")):
+            role = path.relative_to(ROOT).parts[1]
+            used, local, _, passed = role_reads(role)
+            read = {o for n in used.union(*(names for _, names in passed)) - local if n in owners
+                    for o in owners[n].roles}  # fmt: skip
+            for name in named[role]:
+                through = [d for d in named[role] if d != name and name in role_dependencies.ways(d)]
+                if through and name in read:
+                    wrong.append(f"{role} names {name}, which {through[0]} brings")
+            for name, via in THROUGH.findall(path.read_text()):
+                if via not in named[role] or name not in role_dependencies.ways(via):
+                    wrong.append(f"{role}: {via} does not bring {name}")
+                elif name not in read:
+                    wrong.append(f"{role} reads nothing of {name} that a test sees: name it, or drop it")
+        self.assertEqual(wrong, [])
+        scan.check(self)
+
+
+# A role's meta/main.yml naming a dependency another brings.
+THROUGH = re.compile(r"(?m)^  # ([\w-]+), through ([\w-]+)(?::|$)")
+
 
 def role_reads(role):
     """(names ROLE's tasks, handlers, defaults, vars and templates use, names it defines
-    itself, roles it includes or imports)."""
-    used, local, included = set(), set(), []
+    itself, roles whose settings it sees by including or importing them, [(role, the names
+    an include passes it)])."""
+    used, local, exposed, passed = set(), set(), [], []
     for path in tracked(f"roles/{role}/**"):
         rel = path.relative_to(ROOT).as_posix()
         if "/molecule/" in rel or "/files/" in rel:
@@ -345,10 +379,26 @@ def role_reads(role):
             "vars",
         ):
             data = parsed(text)
-            used |= references(data)
             local |= defined_here(data) | (set(data) if isinstance(data, dict) else set())
-            included += [r for r in named_roles(data, INCLUDES)]
-    return used, local, included
+            exposed += imported_roles(data)
+            data, args = without_arguments(data)
+            used |= references(data)
+            passed += [(to, references(given)) for to, given in args]
+    return used, local, exposed, passed
+
+
+def without_arguments(node):
+    """(NODE without the vars its include_role tasks pass, [(role, those vars)])."""
+    if isinstance(node, list):
+        parts = [without_arguments(item) for item in node]
+        return [n for n, _ in parts], [a for _, args in parts for a in args]
+    if not isinstance(node, dict):
+        return node, []
+    include = next((node[k] for k in INCLUDES[:2] if isinstance(node.get(k), dict)), None)
+    if include and include.get("name") and "vars" in node:
+        return {k: v for k, v in node.items() if k != "vars"}, [(include["name"], node["vars"])]
+    parts = {k: without_arguments(v) for k, v in node.items()}
+    return {k: n for k, (n, _) in parts.items()}, [a for _, args in parts.values() for a in args]
 
 
 INCLUDES = ("include_role", "ansible.builtin.include_role", "import_role", "ansible.builtin.import_role")

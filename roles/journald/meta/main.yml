@@ -3,8 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: journald}
   - role: cluster_tools_lib  # cluster_tools.journald
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: deepops_paths  # deepops_memory_filesystems
+  # deepops_paths, through cluster_tools_lib: deepops_memory_filesystems, node_exporter_prom_dir
 
 galaxy_info:
   namespace: deepops

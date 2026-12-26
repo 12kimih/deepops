@@ -7,5 +7,4 @@ galaxy_info:
   license: BSD-3-Clause
   min_ansible_version: "2.17"
 dependencies:
-  - role: prometheus_paths  # tls_expiry_dir
-  - role: deploy_defaults  # what prometheus_paths reads of it
+  - role: deepops_paths  # tls_expiry_dir

@@ -2,20 +2,20 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: cluster_bot}
-  - role: deepops_paths  # deepops_dir, deepops_state_dir (the scopes check's record)
+  # deepops_paths, through cluster_tools_lib: deepops_dir, deepops_state_dir (the scopes check's record), node_exporter_prom_dir (the scopes check's metrics)
   - role: cluster_tools_lib  # cluster_tools.slack: every DM, and its log for the administrators
-  - role: deploy_defaults  # deepops_component_registry (cluster_bot_host), cluster_removal_requires_notice
+  # deploy_defaults, through cluster_tools_lib: deepops_component_registry (cluster_bot_host), cluster_removal_requires_notice
   - role: slack_defaults  # tokens, channels, cluster_bot_user, cluster_bot_key
-  - role: system_accounts  # the bot's account
-  - role: network_defaults  # cluster addresses
-  - role: people_defaults  # people (members, admins)
-  - role: shared_space_defaults  # shared_projects, the shared space's root, shared_space_data_cleanup
-  - role: slurm_paths  # slurm_accounting_file (the teams a new person picks), is_db_host, slurm_db_socket (its state)
-  - role: scratch_space_defaults  # the scratch space's root and stale period (project places)
+  # system_accounts, through cluster_tools_lib: the bot's account
+  # network_defaults, through cluster_tools_lib: cluster addresses
+  # people_defaults, through slack_defaults: people (members, admins)
+  # shared_space_defaults, through cluster_tools_lib: shared_projects, the shared space's root, shared_space_data_cleanup
+  # slurm_paths, through cluster_tools_lib: slurm_accounting_file (the teams a new person picks), is_db_host, slurm_db_socket (its state)
+  # scratch_space_defaults, through cluster_tools_lib: the scratch space's root and stale period (project places)
   - role: directory_defaults  # directory_groups (GIDs a new project avoids)
-  - role: cluster_info_defaults  # cluster_info (login host, SSH port, guide)
+  # cluster_info_defaults, through cluster_tools_lib: cluster_info (login host, SSH port, guide)
   - role: cluster_tools_defaults  # cluster_tools_commands_here (the help lists them)
-  - role: prometheus_paths  # node_exporter_prom_dir (the scopes check's metrics)
+  # prometheus_paths, through cluster_tools_lib: grafana_root_url
 
 galaxy_info:
   namespace: deepops

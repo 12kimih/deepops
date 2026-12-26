@@ -5,9 +5,9 @@ dependencies:
   - role: deploy_defaults  # slurm_enable_node_recovery
   - role: bmc_defaults  # bmc_user_name, bmc_password, bmc_cipher_suite
   - role: cluster_tools_lib
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: slurm_paths  # slurm_username
+  # slurm_paths, through cluster_tools_lib: slurm_username
   - role: os_updates_defaults  # os_updates_reboot_boot_seconds
+  # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir
 
 galaxy_info:
   namespace: deepops

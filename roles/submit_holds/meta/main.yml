@@ -2,11 +2,12 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: submit_holds}
-  - role: deploy_defaults  # submit_holds_disk
+  # deploy_defaults, through cluster_tools_lib: submit_holds_disk
   - role: people_defaults  # people_leave_grace_days
   - role: cluster_tools_lib  # cluster_tools.submit_holds
-  - role: prometheus_paths  # prometheus_url, node_exporter_prom_dir
-  - role: slurm_paths  # slurm_submit_holds_file
+  # prometheus_paths, through cluster_tools_lib: prometheus_url
+  # slurm_paths, through cluster_tools_lib: slurm_submit_holds_file
+  # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir
 
 galaxy_info:
   namespace: deepops

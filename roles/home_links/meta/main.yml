@@ -3,8 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: home_links}
   - role: cluster_tools_lib  # cluster_tools.home_links
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: deepops_paths  # deepops_image_build
+  # deepops_paths, through cluster_tools_lib: deepops_image_build, node_exporter_prom_dir
 
 galaxy_info:
   namespace: deepops

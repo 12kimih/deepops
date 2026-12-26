@@ -3,10 +3,10 @@ dependencies:
   - role: platforms
     vars: {platforms_role: record_archive}
   - role: cluster_tools_lib
-  - role: prometheus_paths  # prometheus_hosts, prometheus_docker_volume_name
+  # prometheus_paths, through cluster_tools_lib: prometheus_hosts, prometheus_docker_volume_name
   - role: rsyslog_defaults  # rsyslog_log_file_path
-  - role: slurm_paths  # slurm_db_keep_months, slurm_db_archive_dir
-  - role: deploy_defaults  # deepops_component_registry
+  # slurm_paths, through cluster_tools_lib: slurm_db_keep_months, slurm_db_archive_dir
+  # deploy_defaults, through cluster_tools_lib: deepops_component_registry
 
 galaxy_info:
   namespace: deepops
