@@ -294,19 +294,19 @@ enum Step {
 /// The steps that make Alertmanager hold exactly the acknowledged silences, each with what is said
 /// of it; none when it does.
 fn plan(config: &Config, silences: &[Json], now: f64) -> Vec<(String, Step)> {
-    let ours: Vec<&Json> = holding(silences)
+    let ours: Vec<(&Json, Shape)> = holding(silences)
         .filter(|silence| is_ours(silence))
+        .filter_map(|silence| Some((silence, Shape::of(silence.as_map()?))))
         .collect();
     let mut kept: BTreeSet<&str> = BTreeSet::new();
     let mut made = Vec::new();
     for entry in config.in_effect(now) {
         let wanted = entry.wanted();
         let shape = Shape::of(&wanted);
-        let standing = ours.iter().find(|silence| {
-            let own = silence.as_map().map(Shape::of);
-            !kept.contains(silence.get("id").text()) && own.as_ref() == Some(&shape)
-        });
-        if let Some(standing) = standing {
+        let standing = ours
+            .iter()
+            .find(|(silence, own)| !kept.contains(silence.get("id").text()) && *own == shape);
+        if let Some((standing, _)) = standing {
             kept.insert(standing.get("id").text());
         } else {
             let said = format!(
@@ -318,8 +318,8 @@ fn plan(config: &Config, silences: &[Json], now: f64) -> Vec<(String, Step)> {
             made.push((said, Step::Create(wanted)));
         }
     }
-    let ended = ours.iter().rev().map(|silence| silence.get("id").text());
-    let ended = ended.zip(ours.iter().rev());
+    let ended = ours.iter().rev();
+    let ended = ended.map(|(silence, _)| (silence.get("id").text(), silence));
     let mut steps: Vec<(String, Step)> = ended
         .filter(|(id, _)| !kept.contains(id))
         .map(|(id, silence)| {
