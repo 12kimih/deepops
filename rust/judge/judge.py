@@ -76,7 +76,8 @@ import os
 site.PATH = os.environ["CLUSTER_TOOLS_SITE"]
 cli.line_output()
 from importlib import import_module
-sys.exit(import_module("cluster_tools." + sys.argv.pop(1)).main())
+main = import_module("cluster_tools." + sys.argv.pop(1)).main
+sys.exit(main() if main.__defaults__ or not main.__code__.co_argcount else main(sys.argv))
 """
 
 # Stands before a fake program on PATH and writes down how it was called.

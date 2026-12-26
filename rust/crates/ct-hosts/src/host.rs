@@ -1,0 +1,108 @@
+//! What a host says of itself, in the words every program here uses.
+
+use std::path::Path;
+
+use ct_sys::procfs;
+use ct_text::text::{lines, strip};
+
+/// The processes there are now; none where there is no such /proc.
+pub(crate) fn pids(proc_root: &Path) -> Vec<u32> {
+    procfs::pids(proc_root).unwrap_or_default()
+}
+
+/// The text of a file of a process.
+pub(crate) fn of(proc_root: &Path, pid: u32, file: &str) -> Option<String> {
+    procfs::read(&proc_root.join(pid.to_string()).join(file))
+}
+
+/// The name of an account, its number where there is none.
+pub(crate) fn name_of(uid: i64) -> String {
+    u32::try_from(uid)
+        .ok()
+        .and_then(ct_sys::accounts::by_uid)
+        .map_or_else(|| uid.to_string(), |user| user.name)
+}
+
+/// The lines of a text that are not blank.
+pub(crate) fn filled(text: &str) -> Vec<&str> {
+    lines(text)
+        .into_iter()
+        .filter(|line| !strip(line).is_empty())
+        .collect()
+}
+
+/// A block of "Name=value" lines, the last of a name counting.
+pub(crate) fn property<'t>(block: &'t str, name: &str) -> Option<&'t str> {
+    lines(block)
+        .into_iter()
+        .filter_map(|line| line.split_once('='))
+        .rfind(|(own, _)| *own == name)
+        .map(|(_, value)| value)
+}
+
+/// `os.path.normpath`: without `.`, `..` and doubled slashes, nothing looked at. Two slashes at
+/// the start stay, as POSIX leaves them a meaning.
+pub(crate) fn normal(path: &str) -> String {
+    let root = match path.bytes().take_while(|&b| b == b'/').count() {
+        0 => "",
+        2 => "//",
+        _ => "/",
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            ".." if !root.is_empty() => {}
+            part => parts.push(part),
+        }
+    }
+    let whole = format!("{root}{}", parts.join("/"));
+    if whole.is_empty() {
+        ".".to_owned()
+    } else {
+        whole
+    }
+}
+
+/// `os.path.dirname`.
+pub(crate) fn parent(path: &str) -> &str {
+    let head = path.rfind('/').and_then(|at| path.get(..=at)).unwrap_or("");
+    let trimmed = head.trim_end_matches('/');
+    if trimmed.is_empty() { head } else { trimmed }
+}
+
+/// `os.path.basename`.
+pub(crate) fn base(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_are_taken_apart_as_posix_does() {
+        for (path, whole) in [
+            ("", "."),
+            ("/", "/"),
+            ("//a//b/", "//a/b"),
+            ("///a/../..", "/"),
+            ("../a/./..", ".."),
+            ("a/..", "."),
+        ] {
+            assert_eq!(normal(path), whole, "{path}");
+        }
+        for (path, up) in [
+            ("/a", "/"),
+            ("a", ""),
+            ("/a/b/", "/a/b"),
+            ("//a", "//"),
+            ("/", "/"),
+        ] {
+            assert_eq!(parent(path), up, "{path}");
+        }
+    }
+}

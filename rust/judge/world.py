@@ -22,6 +22,7 @@ the host is; it is taken away before the program starts. Its keys, all optional:
                 SIGTERM: "die" (default), "ignore", "exit"; "end": what then becomes of its
                 proc/PID in the run's directory: "gone" (default), "stay", "zombie", or
                 {path: text}, written there while proc/PID stays}
+    locked      [path]: SQLite databases another program is writing for as long as the run
     series      {path: [text, ...]}: a file that says something else at each reading, the
                 last text from then on
     sockets     {path: [{"asked": the start of "METHOD URL", "status", "body", "raw", "hang",
@@ -47,6 +48,7 @@ import pwd
 import re
 import signal
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -63,9 +65,11 @@ DEATH_SIGNAL = 1  # PR_SET_PDEATHSIG
 GET_FLAGS, SET_FLAGS, UP = 0x8913, 0x8914, 1  # of an interface
 # What the host's own programs are started with: nothing of the case's.
 SYSTEM = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
-STAND_IN = """#!/bin/bash
-printf '%s\\0' "${0##*/}" "$@" >>"$JUDGE_CALLS"
+# Before the script of a case's program, which has the host's own tools.
+STAND_IN = f"""#!/bin/bash
+printf '%s\\0' "${{0##*/}}" "$@" >>"$JUDGE_CALLS"
 printf '\\n' >>"$JUDGE_CALLS"
+PATH={SYSTEM["PATH"]}
 """
 
 libc = ctypes.CDLL(None, use_errno=True)
@@ -185,6 +189,7 @@ class World:
         self.spec, self.top = spec, os.path.dirname(os.path.abspath(path))
         self.place = os.path.dirname(self.top)
         self.lock = threading.Lock()
+        self.writers = []
         os.unlink(path)
 
     def at(self, path):
@@ -315,8 +320,12 @@ class World:
         os.rename(beside, path)
 
     def serve(self):
-        """The files that change, the visitors, the sockets and the servers, each by a thread
-        of its own."""
+        """The databases held, the files that change, the visitors, the sockets and the servers,
+        each by a thread of its own."""
+        for path in self.spec.get("locked", ()):
+            writer = sqlite3.connect(self.at(path), isolation_level=None)
+            writer.execute("BEGIN EXCLUSIVE")
+            self.writers.append(writer)
         for path, texts in self.spec.get("series", {}).items():
             path = self.at(path)
             if os.path.lexists(path):
