@@ -520,6 +520,16 @@ The DCGM diagnostics have looked at no GPU node for a day on {host} (severity `w
 
 Evidence: Last success, Units, Host up for.
 
+### GpuDiagNeverReported
+
+The DCGM diagnostics have never looked at the GPU nodes on {host} (severity `warning`, after `1d`)
+
+`journalctl -u gpu-diag-idle` on {host} says why each look fails.
+
+Evidence: Units, Host up for.
+
+Why: 0 is no look yet (cluster_tools.gpu_diag_idle publishes it at the deploy): a day of it, and every look since failed. GpuDiagOverdue cannot say so, as a node's wait is counted from the first look.
+
 ## host-drift.yml
 
 ### HostHandChanges
@@ -1773,6 +1783,16 @@ The energy ledger has computed no day for 2 days on {host} (severity `warning`)
 Evidence: Last success, Units, Host up for.
 
 Why: The energy ledger computes the day before each night; a day missed is computed by the next run (energy_ledger_catch_up_days), so two days without one is a fault.
+
+### EnergyLedgerNeverReported
+
+The energy ledger on {host} has never computed a day (severity `warning`, after `2d`)
+
+`journalctl -u energy-ledger` on {host} says why: Prometheus must answer and sacct work there (docs/slurm-cluster/energy-ledger.md).
+
+Evidence: Units, Host up for.
+
+Why: The unit installed, never a day computed: the alert above has no time to compare, and the ledger of a cluster whose first night failed, and every one since, was missed only when someone asked for a month of it.
 
 ### EnergyLedgerUnknownRuns
 
