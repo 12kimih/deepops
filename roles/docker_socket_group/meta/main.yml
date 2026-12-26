@@ -4,6 +4,7 @@ dependencies:
     vars: {platforms_role: docker_socket_group}
   - role: directory_defaults  # docker_socket_group, docker_socket_group_gid, docker_socket_group_create_local
   - role: docker_restart  # the handlers: Restart the docker socket unit, Restart dockerd
+  - role: deploy_defaults  # what directory_defaults, people_defaults and shared_space_defaults read of it
 
 galaxy_info:
   namespace: deepops

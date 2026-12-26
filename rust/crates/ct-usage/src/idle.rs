@@ -42,6 +42,10 @@ pub struct Job {
     pub running: bool,
     pub partition: String,
     pub qos: String,
+    /// Which run of its number this is: when it started, None where Slurm does not say, and when
+    /// it was last suspended or resumed, 0 for never.
+    pub start: Option<i64>,
+    pub resumed: i64,
     /// Seconds since it started.
     pub runtime: f64,
     /// Seconds it has been able to compute without a break: since its start, or since it was
@@ -68,7 +72,8 @@ pub fn jobs(records: &[Json], now: f64) -> (Vec<Job>, IndexMap<String, Waiting>)
     let mut queued: IndexMap<String, Waiting> = IndexMap::new();
     for job in records {
         let text = |field| job.get(field).text().to_owned();
-        let time = |field| num(job.get(field)).filter(|&time| time != 0).map(float);
+        let known = |field| num(job.get(field)).filter(|&time| time != 0);
+        let time = |field| known(field).map(float);
         let flags = job.get("job_state");
         if JobState::of(flags).holds() {
             let held = gres::of_job(job);
@@ -91,6 +96,8 @@ pub fn jobs(records: &[Json], now: f64) -> (Vec<Job>, IndexMap<String, Waiting>)
                 running: flags.items().iter().any(|flag| flag.text() == "RUNNING"),
                 partition: text("partition"),
                 qos: text("qos"),
+                start: known("start_time"),
+                resumed: known("suspend_time").unwrap_or(0),
                 runtime: (now - start).max(0.0),
                 awake: (now - start.max(resumed)).max(0.0),
                 gpus: held.into_iter().map(gpu).collect(),
@@ -174,16 +181,19 @@ impl Measured {
             "count_over_time((host_gpu:fault:bool == 0)[{window}s:1m])"
         ))?;
         let faulty = get(&format!("max_over_time(host_gpu:fault:bool[{window}s])"))?;
+        let recent = get("100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])")?;
         let known =
             |figures: &Figures, gpu: &Gpu| figures.get(gpu).is_some_and(|n| *n >= enough(window));
         highest.retain(|gpu, _| {
             known(&minutes, gpu)
                 && known(&healthy, gpu)
-                && faulty.get(gpu).is_none_or(|fault| *fault == 0.0)
+                && faulty.get(gpu).is_some_and(|fault| *fault == 0.0)
+                // An exporter silent at the window's end hides a job that has begun to use it.
+                && recent.contains_key(gpu)
         });
         Ok(Measured {
             highest,
-            recent: get("100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])")?,
+            recent,
             memory_gib: get("DCGM_FI_DEV_FB_USED_BYTES / 2^30")?,
         })
     }

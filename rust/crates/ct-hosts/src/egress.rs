@@ -29,10 +29,12 @@ use ct_text::text::{lines, partition};
 
 use crate::ask;
 use crate::forbidden::{Labels, Values, ended_series};
+use crate::host::name_of;
 use crate::metric_head;
 use crate::networks::Network;
 use crate::settings::{Settings, wrong};
 use policy::Policy;
+use tunnels::Spent;
 
 const NAME: &str = "egress-policy-metrics";
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -79,6 +81,7 @@ struct Config {
     networks: Vec<Network>,
     mode: Mode,
     limit: Option<Limit>,
+    spent: Spent,
 }
 
 /// "20/minute" as its two parts.
@@ -138,6 +141,7 @@ impl Config {
             hosts: texts("cluster_hosts")?,
             networks: networks.collect::<Result<_, _>>()?,
             mode,
+            spent: Spent::default(),
             limit: limited.zip(burst).map(|((rate, per), burst)| Limit {
                 rate,
                 per: per.to_owned(),
@@ -333,6 +337,17 @@ fn report(
             ("allowed", &allowed),
         ];
         out.put(name, &labels, count);
+    }
+    let name = "egress_policy_tailscaled_silent";
+    let help = "Tailscaleds of a user whose socket is on a filesystem that does not answer: a process of ours waits there in the kernel.";
+    out.head(name, "gauge", help);
+    let mut silent: BTreeMap<String, u64> = BTreeMap::new();
+    for whose in tunnels::waiting(proc_root) {
+        let uid = whose.split(':').next().and_then(parse_int);
+        *silent.entry(name_of(uid.unwrap_or(-1))).or_default() += 1;
+    }
+    for (user, count) in &silent {
+        out.put(name, &[("user", user)], count);
     }
     out.0 += &textfile::render(ends);
     let name = "egress_policy_metrics_timestamp_seconds";

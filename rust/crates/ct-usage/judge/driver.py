@@ -27,7 +27,10 @@ def by_gpu(values):
 
 def seen(jobs):
     """The jobs as the calls show them: every time a float, as the Rust counts it."""
-    return [{**j, **{k: float(j[k]) for k in ("runtime", "awake")}} for j in jobs]
+    return [
+        {**j, **{k: float(j[k]) for k in ("runtime", "awake")}, "run": [float(at) for at in j["run"]]}
+        for j in jobs
+    ]
 
 
 def listed(data):
