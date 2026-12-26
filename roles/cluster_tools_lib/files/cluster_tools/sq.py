@@ -38,6 +38,7 @@ OUTSIDE_ROOM = 24  # the columns the GPU view keeps for OUTSIDE_SLURM before its
 TEMP_HOT, TEMP_CRIT, TEMP_FALLBACK = 15, 5, 90
 # The resource table's layouts (--view).
 VIEWS = ("grouped", "partitions", "nodes", "gpus")
+POOL_ORDERS = ("gpus", "nodes")
 FAMILY = re.compile(r"^(.+)-[0-9]+$")  # partitions differing only by this index form one pool
 
 
@@ -135,6 +136,9 @@ COMMAND = Command(
             help="break each pool into the partitions it is split across"),
         Opt("--cpu-nodes", negate=True, fallback=True, section="Layout",
             help="the nodes of pools without GPUs, not only their totals"),
+        Opt("--pool-order", metavar="BY", choices=POOL_ORDERS, fallback="gpus", section="Layout",
+            help="the pools by their GPUs (gpus: the newest type first, those without any last) or by their "
+            "nodes' numbers (nodes)"),
         Opt("--view", metavar="WHICH", choices=VIEWS, fallback="grouped", section="Layout",
             help="the resource table: grouped (pools, their nodes), partitions, nodes or gpus"),
         Opt("-P", "--partitions", dest="view", action="store_const", const="partitions",
@@ -370,8 +374,8 @@ def _family(partition):
 
 
 def _pools(partitions, members):
-    """{pool name: [partition, ...]} in slurm.conf order (_newest_first then puts them in
-    the one order): the partitions differing only by
+    """{pool name: [partition, ...]} in slurm.conf order (_ordered then puts them in the
+    order asked for): the partitions differing only by
     an index (FAMILY), and those over the very same nodes (short, standard and long queues
     of one machine set), are one pool. A pool of several is named by what its partitions'
     names share (cpu-day and cpu-week: cpu), each group of them by its first word."""
@@ -388,12 +392,17 @@ def _pools(partitions, members):
     return out
 
 
-def _newest_first(families, members, by_name):
-    """The pools FAMILIES by their GPUs, the newest type first (vocab.gpu_order, the one
-    order every table has), those without a GPU after them, each as slurm.conf lists it."""
+def _ordered(families, members, by_name, order):
+    """The pools FAMILIES in ORDER (POOL_ORDERS): gpus, by their GPUs, the newest type first
+    (vocab.gpu_order, the one order every table has), those without a GPU after them; nodes,
+    by the first of their nodes as every list has them (host_key), so the table under them
+    counts the nodes up. Those alike are as slurm.conf lists them."""
 
     def key(name):
-        types = {t for p in families[name] for n in members[p] for t in by_name[n]["gres_types"]}
+        nodes = {n for p in families[name] for n in members[p]}
+        if order == "nodes":
+            return min(map(host_key, nodes))
+        types = {t for n in nodes for t in by_name[n]["gres_types"]}
         return min((vocab.gpu_order(t) for t in types), default=vocab.gpu_order(""))
 
     return {name: families[name] for name in sorted(families, key=key)}
@@ -529,8 +538,10 @@ def build(
     config=None,
     live=None,
     live_read=None,
+    pool_order="gpus",
 ):
-    """The model of one snapshot: jobs, users, why jobs wait, and the resource pools.
+    """The model of one snapshot: jobs, users, why jobs wait, and the resource pools, in
+    POOL_ORDER (_ordered).
     TITLE names the cluster row; Slurm's ClusterName otherwise. GROUPS, the reader's group
     names, leaves out the pools of partitions closed to them, as sinfo does; None lists
     every partition (sq -a, as sinfo -a). CONFIG, slurm.conf as Slurm holds it, says how
@@ -657,7 +668,7 @@ def build(
         exclusive[f"p/{p}"] = all(by_name[n]["partitions"] == [p] for n in members[p])
         for n in members[p]:
             add(f"p/{p}", by_name[n])
-    families = _newest_first(_pools(partitions, members), members, by_name)
+    families = _ordered(_pools(partitions, members), members, by_name, pool_order)
     family_members = {}
     for fam, parts in families.items():
         names = sorted({n for p in parts for n in members[p]}, key=host_key)
@@ -1504,6 +1515,7 @@ def snapshot(args, cluster=""):
         config=config,
         live=live,
         live_read=live_read,
+        pool_order=args.pool_order,
     )
 
 
