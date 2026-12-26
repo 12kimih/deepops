@@ -10,6 +10,8 @@ failover_lease_paused: false
 # How long a lease lasts without renewal, and how often each host renews or tries to take
 # it, in seconds: a host that stops answering loses it within ttl, and the next takes it
 # then; the holder stops its services two intervals before (cluster_tools.failover_lease MARGIN).
+# The next starts them once the host before says that they ended there, and a minute after the
+# lease ran out where it says nothing (END_SECONDS): they have been killed by then.
 failover_lease_ttl: 30
 failover_lease_interval: 5
 # The database of the lease, beside the cluster's own in the hosts' MariaDB servers.
