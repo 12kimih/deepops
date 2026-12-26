@@ -192,7 +192,7 @@ def run(cfg, once=None):
                 elif time.time() - started >= once:
                     break
             else:
-                print(f"nfsd-usage: bpftrace exited {child.wait()}", file=sys.stderr)
+                print(f"nfsd-usage: bpftrace {proc.ending(child)}", file=sys.stderr)
                 return 1
     except proc.TimeoutExpired as e:
         print(f"nfsd-usage: bpftrace printed nothing for {e.timeout} s: stopped", file=sys.stderr)

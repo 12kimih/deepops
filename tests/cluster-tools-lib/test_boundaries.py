@@ -117,6 +117,26 @@ class BoundaryTests(unittest.TestCase):
             with proc.stream(["true"], silence=0):
                 pass
 
+    def test_a_stream_waits_for_no_end_without_a_bound(self):
+        """A program that closes its output and runs on, or is stuck in the kernel past any
+        signal: both held the reader (and the unit's stop) for as long as they lived."""
+        for script, said in (("exit 3", "exited 3"), ("kill -9 $$", "exited -9")):
+            with proc.stream(["sh", "-c", script], silence=5) as (child, lines):
+                self.assertEqual((list(lines), proc.ending(child)), ([], said))
+            self.assertIsNotNone(child.returncode)
+        began = time.monotonic()
+        with mock.patch.object(proc, "REAP_TIMEOUT", 0.2):
+            with proc.stream(["sh", "-c", "exec >&-; sleep 8"], silence=5) as (child, lines):
+                self.assertEqual(list(lines), [])
+                self.assertIn("closed its output and did not exit in 0.2 s", proc.ending(child))
+            self.assertIsNotNone(child.returncode, "ended with the block all the same")
+            with mock.patch.object(os, "killpg"):  # no signal ends it
+                with proc.stream(["sleep", "8"], silence=5) as (stuck, _):
+                    pass
+        self.assertLess(time.monotonic() - began, 5)
+        os.killpg(stuck.pid, signal.SIGKILL)
+        os.waitpid(stuck.pid, 0)
+
     def test_proc_refuses_an_unbounded_call(self):
         for timeout in (None, 0, -1):
             with self.subTest(timeout=timeout), self.assertRaises(ValueError):

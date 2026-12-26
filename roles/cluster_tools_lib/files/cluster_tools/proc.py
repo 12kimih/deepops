@@ -29,7 +29,9 @@ stream() is for a program that runs until stopped and prints as it goes (a probe
 bound is silence, not an end. Its stdout lines come as they are printed; when it prints
 nothing for SILENCE seconds the reader gets TimeoutExpired. When the block ends, for any
 reason, its whole session gets SIGTERM, and SIGKILL once the program exited or
-REAP_TIMEOUT later, whichever comes first.
+REAP_TIMEOUT later, whichever comes first. A program can close its output and go on, or be
+stuck in the kernel past any signal: nothing here waits for its end without a bound, and
+ending(child) says in words how one whose lines ended did.
 
 become() is for a front command that only picks what runs (cluster-bot-serve): it
 starts nothing and waits for nothing, so it has no timeout of its own; whatever called
@@ -145,20 +147,37 @@ def stream(argv, *, silence):
                 os.killpg(child.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-            deadline = time.monotonic() + REAP_TIMEOUT
-            while time.monotonic() < deadline and not exited(child.pid):
-                time.sleep(0.05)
+            _exit_awaited(child.pid)
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        child.wait()
+        try:
+            child.wait(timeout=REAP_TIMEOUT)
+        except TimeoutExpired:  # stuck in the kernel, where no signal ends it
+            child.returncode = -signal.SIGKILL  # nobody waits for it: it is init's once we end
         child.stdout.close()
 
 
-def exited(pid):
-    """Whether child PID has exited, leaving it unreaped (a zombie still holds its pid)."""
-    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+def _exit_awaited(pid):
+    """How child PID exited (waitid's result), waited for REAP_TIMEOUT at most, None when it
+    has not; it is left unreaped, a zombie that still holds its pid."""
+    deadline = time.monotonic() + REAP_TIMEOUT
+    while True:
+        end = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if end is not None or time.monotonic() >= deadline:
+            return end
+        time.sleep(0.05)
+
+
+def ending(child):
+    """How the program of a stream() whose lines ended did, in words: "exited 3" (-9: by
+    that signal), or that it closed its output and runs on. The block's end still ends its
+    session."""
+    end = _exit_awaited(child.pid)
+    if end is None:
+        return f"closed its output and did not exit in {REAP_TIMEOUT} s: stopped"
+    return f"exited {end.si_status if end.si_code == os.CLD_EXITED else -end.si_status}"
 
 
 def become(argv, env):
