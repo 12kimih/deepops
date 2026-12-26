@@ -4,8 +4,8 @@
 # slurm_enable_warewulf). It boots the hosts of [warewulf-node] over the network from a
 # node image, each with the settings nodes.conf gives it from the inventory, and serves
 # them the Slurm client's settings in a site overlay (configless slurmd, MUNGE's key).
-# absent removes the package and the files this role wrote; the images, the overlays
-# Warewulf built and the server's keys stay (data, under /var/lib/warewulf and
+# absent removes the package, the files this role wrote and the overlays Warewulf built of
+# them; the images and the server's keys stay (data, under /var/lib/warewulf and
 # /etc/warewulf/keys). docs/slurm-cluster/warewulf.md.
 warewulf_state: present
 

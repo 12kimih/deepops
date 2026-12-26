@@ -26,6 +26,9 @@ warewulf_nodes_file: /etc/warewulf/nodes.conf
 # Site overlays live here; one of a distribution overlay's name shadows it (Overlays,
 # Distribution Overlays).
 warewulf_overlay_dir: /var/lib/warewulf/overlays
+# The overlay images Warewulf builds of them, a directory a node: what the runtime overlay
+# keeps to root (MUNGE's key, the nodes' SSH host keys) is in them too.
+_warewulf_built_overlays: /var/lib/warewulf/provision/overlays
 warewulf_chroot_dir: /var/lib/warewulf/chroots
 # An image's root (Images: chroots/<name>/rootfs), and beside it the mount points the
 # image play made for its run (tasks/image_open.yml: files), which image_close removes.
@@ -354,7 +357,8 @@ warewulf_items: >-
       'tree:' ~ warewulf_hosts_overlay,
       'tree:' ~ warewulf_host_keys_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay,
-      'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay]
+      'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay,
+      'tree:' ~ _warewulf_built_overlays]
      + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else [])
      + (['edit:/etc/dhcp/dhcpd.conf'] if _warewulf_platform.dhcp_service | default('') == 'dhcpd' else [])
      + (_warewulf_rebuild_unit_files | map(attribute='name') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list

@@ -1,7 +1,8 @@
 ---
-# The nodes stop booting from this server: the registry, the settings, the site overlays
-# and the package go. The node images, the overlay images Warewulf built and its keys
-# (/var/lib/warewulf, /etc/warewulf/keys) are data and stay; the services the package
+# The nodes stop booting from this server: the registry, the settings, the site overlays,
+# the overlay images Warewulf built of them (they hold the nodes' secrets, and any deploy
+# builds them again) and the package go. The node images and its keys
+# (/var/lib/warewulf/chroots, /etc/warewulf/keys) are data and stay; the services the package
 # brought in (DHCP, TFTP, NFS) go with it where nothing else needs them, as dnf removes
 # unneeded dependencies (clean_requirements_on_remove).
 - name: Take the nodes out of the hosts file
