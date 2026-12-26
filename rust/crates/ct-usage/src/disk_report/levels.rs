@@ -215,13 +215,13 @@ impl Row<'_> {
     }
 }
 
-/// The order of rows: at a hard limit first, then the most used, then by their names.
-fn worst_first(rows: &mut [Row<'_>]) {
+/// The order of rows: at a hard limit first, then the most used, then by their places.
+fn worst_first(rows: &mut [Row<'_>], site: &Site) {
     rows.sort_by(|one, other| {
         let by_level = one.worst.kind.cmp(&other.worst.kind);
         by_level
             .then_with(|| other.entry.used.total_cmp(&one.entry.used))
-            .then_with(|| one.holder.cmp(other.holder))
+            .then_with(|| one.holder.order(site).cmp(&other.holder.order(site)))
             .then_with(|| one.owner.cmp(&other.owner))
     });
 }
@@ -238,7 +238,7 @@ pub fn over_warn(report: &Report) -> Vec<Row<'_>> {
         })
     };
     let mut rows: Vec<Row<'_>> = report.users.iter().filter_map(row).collect();
-    worst_first(&mut rows);
+    worst_first(&mut rows, &report.site);
     rows
 }
 
@@ -259,7 +259,7 @@ pub fn projects_owned<'r>(report: &'r Report, only: Option<&str>) -> Vec<Row<'r>
             owner: Some(owner),
         }));
     }
-    worst_first(&mut rows);
+    worst_first(&mut rows, &report.site);
     rows
 }
 

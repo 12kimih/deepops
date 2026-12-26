@@ -344,7 +344,7 @@ impl Reports<'_> {
     /// The run on the alerts.
     pub(super) fn alerts(&self) -> Result<(), Failure> {
         let now = time::now();
-        let mut items = collect(&self.prometheus(), None)?;
+        let mut items = collect(&self.prometheus(), None, self.site)?;
         let mut slack = self.client();
         if self.asked.to.is_some() {
             for item in &items {

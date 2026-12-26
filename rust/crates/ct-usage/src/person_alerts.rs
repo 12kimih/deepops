@@ -11,6 +11,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 
 use ct_prom::api::{At, Error, Prometheus, host_of, value};
+use ct_site::Site;
 use ct_site::rules::BARRED;
 use ct_slurm::states::UNRUNNABLE_KO;
 use ct_text::Json;
@@ -278,7 +279,11 @@ impl Asked<'_> {
 
 /// The firing alerts that name a person and a rule (`user`'s alone when given), by rule, host
 /// and person. One of a rule nobody here knows is left out: a rule file newer than this.
-pub fn collect(prometheus: &Prometheus, user: Option<&str>) -> Result<Vec<Item>, Error> {
+pub fn collect(
+    prometheus: &Prometheus,
+    user: Option<&str>,
+    site: &Site,
+) -> Result<Vec<Item>, Error> {
     let user = user.filter(|user| !user.is_empty());
     let own = user.map_or_else(String::new, |user| format!(", user={}", quoted(user)));
     let expression = format!("ALERTS{{alertstate=\"firing\", user_rule!=\"\"{own}}}");
@@ -311,7 +316,8 @@ pub fn collect(prometheus: &Prometheus, user: Option<&str>) -> Result<Vec<Item>,
     }
     found.sort_by_cached_key(|item| {
         let fact = item.fact(Language::Korean);
-        (item.kind.id(), item.host.clone(), item.user.clone(), fact)
+        let host = site.host_key(&item.host);
+        (item.kind.id(), host, item.user.clone(), fact)
     });
     Ok(found)
 }
@@ -360,8 +366,8 @@ fn connections_level(prometheus: Option<&Prometheus>, language: Language) -> Res
 pub struct Firing(OnceCell<Result<Vec<Item>, Error>>);
 
 impl Firing {
-    fn of(&self, prometheus: &Prometheus, user: &str) -> Result<&[Item], Error> {
-        let found = self.0.get_or_init(|| collect(prometheus, Some(user)));
+    fn of(&self, prometheus: &Prometheus, user: &str, site: &Site) -> Result<&[Item], Error> {
+        let found = self.0.get_or_init(|| collect(prometheus, Some(user), site));
         found.as_deref().map_err(Clone::clone)
     }
 }
@@ -382,7 +388,7 @@ pub fn measure(asked: &rules::Asked<'_>, kind: Kind, firing: &Firing) -> Result<
         return Ok(Row::unknown(language, rule, why));
     };
     let limit = kind.limit(Some(prometheus), language)?;
-    let mine = firing.of(prometheus, asked.user)?.iter();
+    let mine = firing.of(prometheus, asked.user, asked.site)?.iter();
     let mine: Vec<&Item> = mine.filter(|item| item.kind == kind).collect();
     if mine.is_empty() {
         let none = say(language, NOTHING);

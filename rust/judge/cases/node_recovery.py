@@ -254,6 +254,13 @@ def cases():
         {n: kept() for n in odd},
         cfg=config(targets={n: bmc("x") for n in odd}, max_nodes=9),
     )
+    grown = ["n10", "n9", "n2", "x"]
+    add(
+        "more gone at once than may be, of numbers that grow",
+        [gone(n) for n in grown],
+        {n: kept() for n in grown},
+        cfg=config(targets={n: bmc("x") for n in grown}, max_nodes=2),
+    )
 
     # The state it is given, and what it leaves when it cannot write it.
     for name, state in {
@@ -407,6 +414,8 @@ def many_looks(add, seed):
 
 
 BREAKS = [
+    ("node_recovery", 'if s == "due"), key=host_key)', 'if s == "due"))'),
+    ("node_recovery", "sorted(found.items(), key=lambda r: host_key(r[0]))", "sorted(found.items())"),
     ("node_recovery", 'if now - rec["since"] < cfg["after_seconds"]:', 'if now - rec["since"] <= cfg["after_seconds"]:'),
     ("node_recovery", 'rec["since"] = rec["since"] or now', 'rec["since"] = now'),
     ("node_recovery", 'rec["since"], rec["status"] = None, ""', 'rec["status"] = ""'),

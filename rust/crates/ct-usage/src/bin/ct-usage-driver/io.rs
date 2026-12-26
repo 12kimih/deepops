@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use ct_site::Site;
 use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::object;
@@ -140,7 +141,8 @@ fn cancel(call: &Call<'_>) -> Json {
     };
     let person = read(call.at(0));
     let (share, gone, unnamed) = (call.float(1), set(2), set(3));
-    let targets = Targets::of(&person, share, &gone, &unnamed);
+    let site = Site::load();
+    let targets = Targets::of(&person, share, &gone, &unnamed, &site);
     let slow: Vec<String> = call
         .at(4)
         .items()
@@ -156,8 +158,8 @@ fn cancel(call: &Call<'_>) -> Json {
         after: 7260,
     };
     Json::List(vec![
-        list(&person.parts(&BTreeSet::new()), source),
-        list(&person.parts(&gone), source),
+        list(&person.parts(&BTreeSet::new(), &site), source),
+        list(&person.parts(&gone, &site), source),
         list(&targets.take, source),
         list(&targets.unmeasured, source),
         list(&targets.unproven, source),
@@ -179,7 +181,8 @@ fn words(call: &Call<'_>) -> Json {
 }
 
 fn alerts(call: &Call<'_>) -> Answer {
-    let items = collect(&call.prometheus(0), call.at(1).as_str()).map_err(|why| why.0)?;
+    let items =
+        collect(&call.prometheus(0), call.at(1).as_str(), &Site::load()).map_err(|why| why.0)?;
     Ok(list(items, |mut item| {
         let key = item.key();
         let facts =

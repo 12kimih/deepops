@@ -530,7 +530,7 @@ pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
         }
         let gone = BTreeSet::new();
         let takes = || {
-            !Targets::of(mine, judged.share, &gone, &unnamed)
+            !Targets::of(mine, judged.share, &gone, &unnamed, asked.site)
                 .take
                 .is_empty()
         };
