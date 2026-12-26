@@ -142,12 +142,21 @@ def createrepo_argv(dest):
 
 def link_tree(src, dst):
     """DST as a copy of SRC: each package a hard link (the same file, no second space),
-    the metadata (repodata) copied, since reposync may write it again in place."""
-    for here, dirs, files in os.walk(src):
+    the metadata (repodata) copied, since reposync may write it again in place, a link to a
+    directory (which os.walk does not follow) made anew. A directory that cannot be read
+    ends the copy: a snapshot that lacks part of its repository is never published."""
+
+    def unread(error):
+        raise error
+
+    for here, dirs, files in os.walk(src, onerror=unread):
         rel = os.path.relpath(here, src)
         target = os.path.join(dst, rel) if rel != "." else dst
         os.makedirs(target, mode=0o755, exist_ok=True)
         in_metadata = rel.split(os.sep)[0] == METADATA
+        for d in dirs:
+            if os.path.islink(os.path.join(here, d)):
+                os.symlink(os.readlink(os.path.join(here, d)), os.path.join(target, d))
         for f in files:
             a, b = os.path.join(here, f), os.path.join(target, f)
             if in_metadata:
