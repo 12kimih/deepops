@@ -1,7 +1,6 @@
 //! The Prometheus text format `node_exporter`'s textfile collector reads.
 
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::io;
 use std::path::Path;
 
@@ -148,15 +147,7 @@ pub struct Change {
 /// file is gone (a reboot of a directory in memory), which Prometheus' rate allows. Returns the
 /// series taken out, those that were there.
 pub fn count(path: &Path, change: Change) -> Result<Vec<Series>, Failure> {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".lock");
-    let failed = |error| Failure::file(&name, error);
-    let lock = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(&name)
-        .map_err(failed)?;
-    lock.lock().map_err(failed)?;
+    let _alone = files::lock_beside(path)?;
     let mut values = parse(&files::read_textfile(path, None)?);
     for (series, n) in change.add {
         let held = values.get(&series).map_or("0", String::as_str);
