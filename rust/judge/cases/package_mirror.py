@@ -4,6 +4,7 @@ one sync, many days of them over an upstream that moves and fails, and the snaps
 import json
 import random
 
+import world
 from judge import HOLDS, NOW, Case
 
 DAY = 86400
@@ -129,6 +130,11 @@ def cases():
         "modes and times",
         files={"upstream/epel/repodata/shut": lambda p: (p.write_text("x"), p.chmod(0o640))},
     )
+    gone = {"root": True, "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
+    asks = {"replies/stat": 'exec /usr/bin/stat "$@"\n'}
+    for root in ("/share/repos", "/way/repos", "/share"):
+        for action in ("sync", "show"):
+            add(f"the storage's server is gone: {action}, {root}", action, config(root=root), world.files(gone, **asks), through=world.THROUGH, env={"JUDGE_PACE": "10"})  # fmt: skip
     add("the storage is not there", cfg=config(root="{dir}/none/repos"))
     add("the storage is a file", files={"shared/x": None, "shared": "x"})
     add("a root with a slash at its end", cfg=config(root="{dir}/shared/repos/"))
@@ -194,6 +200,8 @@ def many_days(add, seed):
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
+    ("package_mirror", "        shares.require(cfg[\"root\"])\n", ""),
     ("package_mirror", "if code != 0:\n                        break", "if code != 0:\n                        continue"),
     ("package_mirror", '"--import", *repo["gpgkey"].split()', '"--import", repo["gpgkey"]'),
     ("package_mirror", 'f"--installroot={keyring}", "--releasever=/", ', 'f"--installroot={keyring}", '),

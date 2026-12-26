@@ -15,6 +15,7 @@ for reply in "replies/$me.${#count}" "replies/$me"; do
 done
 case $me in
     sh | ls | mkdir | mv | rm) exec "/usr/bin/$me" "$@" ;;
+    stat) exit ;; # each share answers, there or not
 esac
 echo "$me: the case has no reply for: $*" >&2
 exit 1

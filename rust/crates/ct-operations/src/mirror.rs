@@ -26,7 +26,7 @@ use ct_cli::run_main;
 use ct_prom::textfile::{Series, render};
 use ct_sys::exits::{Failure, OK};
 use ct_sys::files::{self, Hold};
-use ct_sys::{output, time};
+use ct_sys::{output, shares, time};
 use ct_text::number::{float_repr, round_to};
 
 use crate::ended::UNPLANNED;
@@ -58,6 +58,7 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
     };
     run_main(NAME, || {
         let config = Config::load(given.text("config").unwrap_or(CONFIG))?;
+        shares::require([&config.root])?;
         if given.text("action") == Some("sync") {
             sync(&config)
         } else {
