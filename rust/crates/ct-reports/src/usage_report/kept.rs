@@ -21,6 +21,8 @@ pub(super) struct Kept {
 }
 
 fn read(path: &PathBuf) -> Map {
+    // BUG(port): one that is there and cannot be read (no permission, a disk's error) is a fresh start
+    // too, without a word, and the save at the end writes over what it held.
     let text = fs::read_to_string(path).unwrap_or_default();
     match json::parse(&text) {
         Ok(Json::Map(state)) => state,
