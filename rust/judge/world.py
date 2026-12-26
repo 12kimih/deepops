@@ -365,7 +365,9 @@ class World:
             flags = struct.unpack("16sH14x", fcntl.ioctl(s, GET_FLAGS, asked))[1]
             fcntl.ioctl(s, SET_FLAGS, struct.pack("16sH14x", b"lo", flags | UP))
         for address in self.spec.get("addresses", ()):
-            subprocess.run(["ip", "addr", "add", address, "dev", "lo"], check=True, env=SYSTEM)
+            # An address of IPv6 cannot be bound while it is looked for elsewhere.
+            now = ["nodad"] if ":" in address else []
+            subprocess.run(["ip", "addr", "add", address, "dev", "lo", *now], check=True, env=SYSTEM)
 
     def mount(self):
         """The host's mounts read-only but for the run's own place (its own root has them so

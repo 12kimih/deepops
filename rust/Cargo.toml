@@ -31,8 +31,10 @@ ct-web = { path = "crates/ct-web" }
 # Every crate from outside the workspace, each with what it is for. A new one is a decision
 # (PORTING.md, Decisions); these programs run as root.
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }     # digests, from the cryptography rustls brings already
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }       # apt's rotated logs (ct-hosts), zip archives (ct-storage)
 indexmap = "2.15"                                                                         # maps in the order of insertion, as Python's dict
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }  # local time, by the host's own zone files
+md-5 = "0.11"                                                                             # the digest dpkg and ucf record of a file (ct-hosts) and S3 names a file by (ct-storage): compared with theirs, guarding nothing
 nix = { version = "0.32", default-features = false, features = ["dir", "fs", "hostname", "poll", "process", "sched", "signal", "user"] }  # accounts through NSS, signals, pipes
 rustix = { version = "1.1", default-features = false, features = ["fs", "std", "termios"] }    # the terminal: its size and its settings; attributes of files (ACLs)
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }  # its cryptography named outright (ct-web alone)
