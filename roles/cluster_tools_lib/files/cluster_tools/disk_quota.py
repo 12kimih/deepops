@@ -7,7 +7,10 @@
     disk-quota CONFIG.json serve             the bot's requests about the temporary
                                              increases (cluster_tools.disk_increase)
 
-Each step is printed as it is taken (or would be, with --check), one line each. CONFIG
+Each step is printed as it is taken (or would be, with --check), one line each. A limit
+that cannot be set is said, and the rest are set all the same: one person's refusal leaves
+nobody else without theirs. The run ends with 1 then. What later steps stand on (NEEDED: a
+count, the quotas on or off) ends the run where it fails. CONFIG
 "-" is read from standard input (a preview of a configuration not written yet):
 
     {"filesystems": {"/": {},
@@ -160,6 +163,9 @@ TIMEOUT = 600
 # administration commands are (gpfs.base).
 GPFS = "gpfs"
 MMFS_BIN = "/usr/lpp/mmfs/bin"
+# The steps those after them stand on: limits on quotas that are not counted or not on hold
+# nobody, and the quota file of quotas still on must stay.
+NEEDED = ("quotacheck ", "quotaon ", "quotaoff ")
 # The most users one mmsetquota or mmedquota names (a list on one command line).
 GPFS_USERS_PER_COMMAND = 50
 # quotacheck and chattr -R read every inode of a filesystem or tree: hours for hundreds
@@ -1121,6 +1127,23 @@ CONFIG_OPTIONAL = {"scan_textfile_kept": str, "unreported": list, "scan_folders"
 INCREASE_KEYS = {"filesystem": str, "state": str, "rule": dict}
 
 
+def take_steps(steps, check):
+    """Say each of STEPS and, unless CHECK, take it: whether all of them were."""
+    whole = True
+    for text, action in steps:
+        print(text)
+        if check:
+            continue
+        try:
+            action()
+        except Exception as e:  # noqa: BLE001 - the others' limits still follow
+            print(f"disk-quota: {text}: {e}", file=sys.stderr)
+            if text.startswith(NEEDED):
+                return False
+            whole = False
+    return whole
+
+
 def load_config(path):
     """The config roles/disk_quota writes (cluster_tools.config); "-" reads it from stdin."""
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
@@ -1183,13 +1206,10 @@ def main(argv=None):
                     cfg.get("scan_textfile_kept", ""),
                 )
             return OK
-        for text, action in steps_for(host, cfg, args[1], time.time()):
-            print(text)
-            if not check:
-                action()
+        whole = take_steps(steps_for(host, cfg, args[1], time.time()), check)
         if args[1] == "apply":
             for line in left_as_is_lines(host, cfg):
                 print(line)
-        return OK
+        return OK if whole else 1
 
     return run_main("disk-quota", body)
