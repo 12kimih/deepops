@@ -6,6 +6,7 @@ dependencies:
   - role: prometheus_paths
   # deepops_paths, through prometheus_paths: sm_prefix, sm_storage
   - role: deploy_defaults  # the component map: where Prometheus runs
+  # slurm_paths, through deploy_defaults: slurm_job_private_base (each job's own directory)
 
 galaxy_info:
   namespace: deepops
