@@ -670,8 +670,9 @@ def compared(shadow, private, most):
         finally:
             commands.stop()
         refused += commands.refused
-        if any("shadow-box: no box here" in one["stderr"] for one in seen):
-            refuse(seen[0]["stderr"].strip() or "the box did not hold")
+        none = [one["stderr"].strip() for one in seen if "shadow-box: no box here" in one["stderr"]]
+        if none:
+            refuse(none[0])
         rounds.append(differences(*seen))
         if not rounds[-1]:
             break

@@ -9,6 +9,7 @@ these are. Skipped where a host gives no such namespace; run in a job, not on a 
 import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -217,8 +218,10 @@ def whole(top):
     given = os.environ.get("CLUSTER_TOOLS_BINARY")
     judged = {"same": RELEASE, "broken": RELEASE, "older": "01de5", "untold": "unknown"}
     for name in (*judged, *(["given"] if given else [])):
-        binary = Path(given) if name == "given" else top / name
-        if name in judged:
+        binary = top / name
+        if name == "given":  # a copy, as the library is
+            shutil.copy(given, binary)
+        else:
             broken = name == "broken"
             text = BINARY.format(
                 python=sys.executable, launcher=str(launcher), broken=broken, judged=judged[name]
@@ -232,6 +235,13 @@ def whole(top):
                 mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
             print(name, end=" ", flush=True)
             shadow.main(["run", "neighbour_metrics", "--binary", str(binary)])
+    (top / "same").chmod(0o700)  # root runs it and the box's account may not
+    with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units), \
+            mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
+        try:
+            shadow.main(["run", "neighbour_metrics", "--binary", str(top / "same")])
+        except SystemExit as e:
+            print("unreadable", json.dumps(str(e)))
     left = sorted(path.name for path in place.iterdir())
     print("live", json.dumps([(prom / "neighbours.prom").read_text(), left]))
 
@@ -255,6 +265,7 @@ class Whole(unittest.TestCase):
         said = dict(line.split(" ", 1) for line in done.stdout.splitlines() if " " in line)
         said = {name: json.loads(text) for name, text in said.items()}
         self.assertEqual(said.get("same", {}).get("verdict"), "same", done.stderr + done.stdout)
+        self.assertIn("Permission denied", said["unreadable"], "why there is no box, and not nothing")
         broken = said["broken"]
         self.assertEqual(said["same"]["compared"]["calls"], 2)
         sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}

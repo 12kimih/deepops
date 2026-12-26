@@ -111,7 +111,8 @@ processes and files are real in a namespace, and on the first live host.
 ## Before the first run
 
 1. Build the binary with `rust/tools/release_build.py` from the commit that was judged against the live
-   Python. Read `READS`: each line is run by root on the host.
+   Python, and put it on a disk of the host, not a home, where any account may run it. Read `READS`:
+   each line is run by root on the host.
 2. Run `plan` on the host. It reads the units and runs nothing of ours.
 3. Run one program that only measures (`neighbour_metrics`), then the rest of the host's.
 4. Read the reports for a name before they leave the host.
