@@ -1389,7 +1389,7 @@ def load_state(path):
 
 
 def report_once():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog=SENDER, description=__doc__.splitlines()[0])
     ap.add_argument("--config", default=CONFIG)
     ap.add_argument("--dry-run", action="store_true", help="print instead of posting")
     ap.add_argument(
@@ -1409,12 +1409,12 @@ def report_once():
     other.add_argument(
         "--bill", action="store_true", help="mail the usage bill of the last period that ended instead"
     )
-    ap.add_argument("--force", action="store_true", help="with --bill: mail it even if that period was sent")
     other.add_argument(
         "--alerts",
         action="store_true",
         help="tell the people the firing alerts name as the ones to act instead",
     )
+    ap.add_argument("--force", action="store_true", help="with --bill: mail it even if that period was sent")
     ap.add_argument(
         "--at",
         type=local_time,
