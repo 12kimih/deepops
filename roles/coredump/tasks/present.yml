@@ -11,6 +11,20 @@
   repo_package:
     name: "{{ coredump_handler_packages }}"
     state: present
+  register: coredump_installed
+
+# apt removes apport's core handler for it and keeps the enable link of its apport.service
+# until a purge: a unit not found at every boot, which the next deploy cleaned up (2026-12-26).
+- name: Remove the enable link of the handler it replaced (Debian)
+  ansible.builtin.include_role:
+    name: stale_files
+  vars:
+    stale_files_state: absent
+    stale_files_rules:
+      - name: enable links of the units that went with apport's core handler
+        type: unit_links
+        dirs: [/etc/systemd/system]
+  when: ansible_facts.os_family == 'Debian' and coredump_installed is changed
 
 - name: Read the handler package's core pattern
   ansible.builtin.slurp:
