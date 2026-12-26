@@ -260,7 +260,7 @@ deepops_component_registry:
   slurm_backup:
     user: false
     rules:
-      - {switch: "{{ slurm_enable_backup }}", group: slurm-master, first: cluster}
+      - {switch: "{{ slurm_enable_backup and slurm_backup_destinations | length > 0 }}", group: slurm-master, first: cluster}
   # Weekly DCGM diagnostics on the idle GPU nodes, run from the first controller; only
   # where the nodes have DCGM. Each node's last result stays.
   gpu_diag_idle:
@@ -391,6 +391,7 @@ deepops_component_registry:
   nvidia_driver:
     user: [cuda_default_vs_driver, gpu_visible, gpu_cuda_default, gpu_graphics]
     removal: explicit
+    idle_without: gpus
     rules:
       - {switch: "{{ slurm_cluster_install_nvidia_driver }}", group: slurm-cluster}
       - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
@@ -400,6 +401,7 @@ deepops_component_registry:
   # brings it with the driver.
   nvidia_container_toolkit:
     user: [gpu_pyxis, gpu_podman_cdi]
+    idle_without: gpus
     rules:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
       - {switch: "{{ server_enable_nvidia_container_toolkit }}", group: server-cluster}
@@ -548,6 +550,7 @@ deepops_component_registry:
   dcgm:
     user: false
     role: nvidia_dcgm
+    idle_without: gpus
     rules:
       - {switch: "{{ install_dcgm }}", group: slurm-node}
       - {switch: "{{ server_enable_dcgm }}", group: server-cluster}

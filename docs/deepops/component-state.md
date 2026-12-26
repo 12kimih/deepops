@@ -241,9 +241,13 @@ only on a host whose own facts
 Prometheus's scrape targets (`component_hosts` over the facts `roles/peer_read` reads from
 each host) go by the same facts, so
 an exporter is scraped exactly where it runs. `component_expected.py`, which reads no
-facts, leaves such a component's state out, so no alert says it was never deployed;
-`deploy.py` runs its playbook on a host never deployed (no Prometheus yet, or no record
-exported), which installs it where the hardware is. A component with `not_with` is absent where
+facts, says `if-hardware` of it, and the host is behind until a whole deploy looked there:
+that notes in the record (`looked`) the digest it had, the hardware the host lacks and the
+fact it read. While the fact reads the same, `deploy.py` and the alerts leave the host be;
+one that gets the hardware later, or whose component changed, is behind again.
+A component whose role records "nothing to install" for want of hardware
+(`component_record` tasks_from `nothing`) names it as `idle_without`: the same note, and no
+version is asked of the packages an image brought to a node without the hardware. A component with `not_with` is absent where
 a component it names is present: the log client never runs on the log server
 (`not_with: [rsyslog_server]`), which would forward its own lines to itself.
 

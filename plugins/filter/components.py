@@ -90,6 +90,17 @@ def hardware_known(local):
     return isinstance(local, dict) and all(name in local for name in HARDWARE)
 
 
+def hardware_lacking(needs, local):
+    """{component: {kind, fact}} for those of NEEDS ({component: a kind of HARDWARE}) whose
+    hardware a host with the ansible_local LOCAL lacks, with its fact as it reads. One whose
+    fact is not there is left out: what the host has is not known."""
+    return {
+        name: {"kind": kind, "fact": local[kind]}
+        for name, kind in (needs or {}).items()
+        if kind in (local or {}) and not HARDWARE[kind](local)
+    }
+
+
 def nodes_hardware(nodes):
     """The hardware facts (HARDWARE's) of an image that NODES boot ({node: its
     ansible_local}): what any of them has, so a component one of them needs is in the
@@ -163,8 +174,11 @@ def check(registry, roles=None):
         for other in (c or {}).get("not_with") or []:
             if other not in registry:
                 problems.append(f"{name}.not_with: unknown component {other}")
-        if "hardware" in (c or {}) and (c or {})["hardware"] not in HARDWARE:
-            problems.append(f"{name}.hardware: one of {', '.join(HARDWARE)}")
+        for key in ("hardware", "idle_without"):
+            if key in (c or {}) and (c or {})[key] not in HARDWARE:
+                problems.append(f"{name}.{key}: one of {', '.join(HARDWARE)}")
+        if {"hardware", "idle_without"} <= set(c or {}):
+            problems.append(f"{name}: hardware makes it absent without, idle_without leaves it: not both")
         if roles and not (Path(roles) / component_role(registry, name)).is_dir():
             problems.append(f"{name}.role: no role {component_role(registry, name)}")
     return problems
@@ -417,6 +431,7 @@ class FilterModule:
             "component_phase": component_phase,
             "component_role_acts": component_role_acts,
             "nodes_hardware": nodes_hardware,
+            "hardware_lacking": hardware_lacking,
             "hardware_known": hardware_known,
             "component_hosts": component_hosts,
         }

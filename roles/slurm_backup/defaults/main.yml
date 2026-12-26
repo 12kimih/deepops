@@ -28,15 +28,6 @@
 # deepops_components.
 slurm_backup_state: present
 
-# Each destination: {path, owner, munge_key, daily, weekly}.
-#   owner      who writes there: root for a local disk; for an NFS export with
-#              root_squash, a service account the server lets write (the directory is
-#              created on prepare_host, the export's server).
-#   munge_key  copy the MUNGE key here (only where few can read it).
-#   daily, weekly  how many dated sets to keep (14 and 8 if unset; at least 1).
-#   prepare_host   host that creates the directory (the NFS server), if not this one.
-slurm_backup_destinations: []
-
 # The restore test fetches the newest set of the first destination listed. The database
 # dumped is slurm_accounting_database (roles/slurm_paths).
 slurm_backup_munge_key: /etc/munge/munge.key

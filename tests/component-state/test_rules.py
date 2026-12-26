@@ -612,6 +612,26 @@ class Desired(unittest.TestCase):
         self.assertEqual(components.component_hosts(reg, groups, "asked"), ["h1", "h3"])
         self.assertEqual(sorted(read), ["a", "b", "c"])
 
+    def test_the_hardware_a_host_lacks_is_said_with_its_fact(self):
+        needs = {"toolkit": "gpus", "ipmi": "bmc", "rdma": "infiniband"}
+        local = {"gpus": {"count": 0}, "bmc": {"present": True}}
+        self.assertEqual(
+            components.hardware_lacking(needs, local), {"toolkit": {"kind": "gpus", "fact": {"count": 0}}},
+            "had: no note; not read: not known",
+        )  # fmt: skip
+        self.assertEqual(components.hardware_lacking(needs, {}), {})
+
+    def test_a_role_that_records_nothing_to_install_names_the_hardware(self):
+        """roles/component_record tasks_from: nothing, for want of GPUs: the registry says so,
+        or the host would be asked for its image's version, and one that gets a GPU missed."""
+        found = set()
+        for path in tracked("roles/*/tasks/*.yml"):
+            text = path.read_text()
+            for m in re.finditer(r"tasks_from: nothing\n(?:.*\n){1,3}?\s+component_record_name: (\w+)", text):
+                found.add(m.group(1))
+        self.assertGreaterEqual(found, {"nvidia_driver", "nvidia_container_toolkit", "dcgm"})
+        self.assertEqual({n for n in found if REGISTRY[n].get("idle_without") != "gpus"}, set())
+
     def test_hardware_makes_a_component_present_only_where_the_host_has_it(self):
         # The IPMI exporter's role skipped a host without /dev/ipmi0 and the DCGM
         # exporter's one without GPUs, while the map still had Prometheus scrape both:
@@ -647,6 +667,8 @@ class Desired(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "absent or present"):
             components.component_hosts(reg, self.GROUPS, "gpu", (), {}, "kept")
         self.assertTrue(components.check({"x": {"rules": [], "hardware": "tpu"}}))
+        self.assertTrue(components.check({"x": {"rules": [], "idle_without": "tpu"}}))
+        self.assertTrue(components.check({"x": {"rules": [], "hardware": "gpus", "idle_without": "gpus"}}))
 
     def test_the_exporters_name_what_their_roles_need(self):
         self.assertEqual(REGISTRY["dcgm_exporter"].get("hardware"), "gpus")
