@@ -73,6 +73,21 @@ def lines(text):
     return [x for x in text.splitlines() if x and not x.startswith("#")]
 
 
+class DefaultQos(unittest.TestCase):
+    """2026-12-26: slurmdbd makes the QoS `normal` anew at each start unless DefaultQOS names
+    the site's own, so one deleted at a deploy was back at the next restart."""
+
+    def line(self, default, **site):
+        values = variables({"_slurm_accounting_default_qos": default, **site})
+        values["slurm_db_password"] = "x"
+        return [x for x in lines(rendered("slurmdbd.conf", values)) if x.startswith("DefaultQOS")]
+
+    def test_slurmdbd_keeps_the_accounting_files_own(self):
+        self.assertEqual(self.line("low"), ["DefaultQOS=low"])
+        self.assertEqual(self.line("low", slurm_dbd_conf={"DefaultQOS": "x"}), ["DefaultQOS=x"])
+        self.assertEqual(self.line(""), [])
+
+
 class Retention(unittest.TestCase):
     """Every kind of accounting record kept 24 months, archived first;
     one figure (slurm_db_keep_months)."""

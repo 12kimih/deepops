@@ -31,6 +31,20 @@ class Values(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 conf.slurm_time_seconds(bad)
 
+    def test_the_qos_its_partitions_name(self):
+        text = (
+            "PartitionName=DEFAULT AllowQos=ALL\nPartitionName=a QOS=part AllowQos=low,High\n"
+            "PartitionName=b DenyQos=long\nQOS=no\n"
+        )
+        self.assertEqual(conf.slurm_conf_qos(text), ["high", "long", "low", "part"])
+
+    def test_the_accounting_files_default_qos(self):
+        default = conf.slurm_accounting_default_qos
+        self.assertEqual(default({"accounts": {"root": {"qos": ["low"], "default_qos": "low"}}}), "low")
+        self.assertEqual(
+            [default(s) for s in (None, {}, {"accounts": {"root": {"qos": ["normal"]}}})], [""] * 3
+        )
+
     def test_the_backfill_window_covers_the_longest_time_limit(self):
         bf = conf.slurm_backfill_parameters
         self.assertIsNone(bf([{"PartitionName": "a", "MaxTime": "1-00:00:00"}]), "Slurm's default suffices")

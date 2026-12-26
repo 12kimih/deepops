@@ -4,12 +4,14 @@ The module is tested through its pure functions: parse sacctmgr -nP output,
 compare it with a spec, and plan commands. Data here is synthetic.
 """
 
+import contextlib
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
@@ -334,7 +336,7 @@ class Plan(unittest.TestCase):
         _, unmanaged = plan(s)
         self.assertEqual(unmanaged["qos"], ["normal"])
         cmds, _ = plan(s, prune=True)
-        self.assertIn(["delete", "qos", "where", "name=normal"], cmds)
+        self.assertIn("normal", unmanaged["qos"])  # Converge: when it goes
 
     def test_a_departing_member_goes_before_the_account_takes_its_default(self):
         # Live, 2026-12-14: a member leaving the account still held its own QoS list
@@ -418,7 +420,9 @@ class Plan(unittest.TestCase):
         everywhere = "c1|root|\nc1|root|root\nc1|a|alice\nold|b|bob\nold|b|"
         accounts = "\n".join(["root|r|r", "a|a|a", "b|b|b", "stale|s|s"])
         users = "root\nalice\nbob\ncarol"
-        elsewhere, orphans = acct.assoc_scope(everywhere, accounts, users, "C1")
+        elsewhere, orphans = acct.assoc_scope(
+            acct.rows(everywhere, "cluster,account,user"), accounts, users, "C1"
+        )
         self.assertEqual(elsewhere, {"accounts": {"b"}, "users": {"bob"}})
         self.assertEqual(orphans, {"accounts": {"stale"}, "users": {"carol"}})
         cmds, _ = acct.plan(SPEC, *current(), CLUSTER, elsewhere=elsewhere,
@@ -882,6 +886,211 @@ class UserNames(unittest.TestCase):
             acct.user_name_problems(self.spec(False), True),
             ["False is not a user name: YAML read it as bool; quote it"],
         )
+
+
+class Ended(Exception):
+    pass
+
+
+class Database:
+    """A module run against made-up sacctmgr, scontrol and squeue answers: HOLDERS the
+    associations (cluster, account, user, qos, default), REGISTERED the clusters with a
+    controller, RECORDS and JOBS what scontrol and squeue say of one."""
+
+    def __init__(
+        self, holders, registered=("c1",), clusters=("c1",), records=None, jobs=None, check=False, **params
+    ):
+        self.holders, self.registered, self.clusters = list(holders), registered, clusters
+        self.records, self.jobs, self.check_mode = records or {}, jobs or {}, check
+        self.ran, self.warned, self.result = [], [], {}
+        spec = {"qos": {"low": {}, "part": {}}, "accounts": {"root": {"qos": ["low"], "default_qos": "low"}}}
+        self.params = {"spec": spec, "cluster": "c1", "sacctmgr": "sacctmgr", "prune": True, "new_qos_only": False,
+                       "revoke": [], "priority_weights": {}, "priority_flags": [], "preempted_grace_time": None,
+                       "accounting_storage_tres": None, "preserve_case_user": True, "removal_limit": 0.25,
+                       "clusters": list(clusters), "retired_clusters": [], "conf_qos": ["part"], **params}  # fmt: skip
+
+    def warn(self, text):
+        self.warned.append(text)
+
+    def exit_json(self, **result):
+        self.result = result
+        raise Ended
+
+    def fail_json(self, msg, **result):
+        self.result = {"failed": True, "msg": msg, **result}
+        raise Ended
+
+    def run(self, _module, argv):
+        tool, args = argv[0], argv[1:]
+        if args[:1] == ["-i"]:
+            self.ran.append(args[1:])
+            if args[1:3] == ["modify", "account"]:
+                self.holders = [
+                    (c, a, u, "low", "low") if c == "c1" else (c, a, u, q, d)
+                    for c, a, u, q, d in self.holders
+                ]
+            return 0, "", ""
+        if tool in ("scontrol", "squeue"):
+            name = args[1] if args[0] == "-M" else "c1"
+            if tool == "scontrol" and args[-1] == "reservation":
+                return 0, "", ""
+            said = (self.records if tool == "scontrol" else self.jobs).get(name, "")
+            return (1, "", "cannot reach it") if said is None else (0, said, "")
+        kind, given = args[2], next((a[7:] for a in args if a.startswith("format=")), "")
+        if kind == "qos":
+            return 0, psv(given, [{"name": n} for n in ("low", "normal", "part")]), ""
+        if kind == "cluster":
+            every = dict.fromkeys([*(h[0] for h in self.holders), *self.registered])
+            return 0, "\n".join(f"{c}|{'10.0.0.1' if c in self.registered else ''}" for c in every), ""
+        if kind == "assoc":
+            columns = ("cluster", "account", "user", "qos", "defaultqos")
+            found = [dict(zip(columns, h)) for h in self.holders]
+            if any(a.startswith("cluster=") for a in args):
+                found = [
+                    {**h, "QOS": h["qos"], "DefaultQOS": h["defaultqos"]}
+                    for h in found
+                    if h["cluster"] == "c1"
+                ]
+            return 0, psv(given, found), ""
+        return 0, "root|default root account|root" if kind == "account" else "", ""
+
+    def converge(self):
+        with mock.patch.object(acct.deepops_command, "run", self.run), self.end():
+            acct.converge(self)
+        return self
+
+    end = staticmethod(lambda: contextlib.suppress(Ended))
+
+
+ROOTS = [("c1", "root", "", "normal", ""), ("c1", "root", "root", "normal", "")]
+GONE = ["delete", "qos", "where", "name=normal"]
+
+
+class UndeclaredQos(unittest.TestCase):
+    """2026-12-26: two sites showed people a QoS `normal` that only root's associations held.
+    A QoS is every cluster's of the database, and slurmdbd deletes one under a partition or
+    another cluster's associations without a word."""
+
+    def test_it_goes_last_once_nothing_holds_it(self):
+        done = Database(ROOTS).converge()
+        self.assertEqual(done.ran[-1], GONE)
+        self.assertEqual((done.result["kept"], done.warned), ({}, []))
+
+    def test_roots_own_association_is_given_its_accounts_qos_first(self):
+        """26.05.6 and 26.11.1 refuse the account a default its member root may not use, where
+        root has a QoS list of its own; the spec need not list root as a member."""
+        ran = Database(ROOTS).converge().ran
+        self.assertEqual(ran[0], ["modify", "user", "where", "name=root", "account=root", "cluster=c1",
+                                  "set", "qos=low", "defaultqos=low"])  # fmt: skip
+        self.assertEqual(ran[1][:4], ["modify", "account", "where", "name=root"])
+
+    def test_the_preview_shows_the_same_and_changes_nothing(self):
+        shown = Database(ROOTS, check=True).converge()
+        self.assertEqual(shown.ran, [])
+        self.assertIn("sacctmgr -i delete qos where name=normal", shown.result["commands"])
+
+    def test_what_still_needs_it_keeps_it_and_is_named(self):
+        other = ("c2", "root", "root", "normal", "")
+        for how, why in (
+            ({"holders": [*ROOTS, other], "registered": ("c1", "c2")}, "held by root in root on cluster c2"),
+            ({"holders": [*ROOTS, other], "clusters": ("c1", "c2")}, "held by root in root on cluster c2"),
+            (
+                {"records": {"c1": "PartitionName=p1 AllowQos=ALL QoS=normal"}},
+                "named by partition p1 on cluster c1",
+            ),
+            (
+                {"records": {"c1": "PartitionName=p1 AllowQos=low,normal"}},
+                "named by partition p1 on cluster c1",
+            ),
+            (
+                {"records": {"c1": "ReservationName=r Users=x QOS=-normal"}},
+                "named by reservation r on cluster c1",
+            ),
+            ({"jobs": {"c1": "low 1\nnormal 7\nnormal 8"}}, "used by the jobs 7, 8 on cluster c1"),
+            ({"registered": ("c1", "c2"), "jobs": {"c2": "normal 9"}}, "used by the jobs 9 on cluster c2"),
+            (
+                {"registered": ("c1", "c2"), "jobs": {"c2": None}},
+                "cluster c2 does not answer: cannot reach it",
+            ),
+        ):
+            for check in (False, True):
+                with self.subTest(why=why, check=check):
+                    kept = Database(**{"holders": ROOTS, **how}, check=check).converge()
+                    self.assertNotIn(GONE, kept.ran)
+                    self.assertEqual(kept.result["kept"], {"normal": why})
+                    self.assertIn(f"kept for now: QoS normal, {why}", kept.result["diff"]["prepared"])
+
+    def test_a_cluster_that_is_no_more_keeps_nothing(self):
+        done = Database([*ROOTS, ("old", "root", "", "normal", "")]).converge()
+        self.assertEqual(done.ran[-1], GONE)
+        self.assertEqual(done.result["unmanaged"]["clusters"], ["old"])
+
+    def test_without_prune_it_is_reported_alone(self):
+        left = Database(ROOTS, prune=False).converge()
+        self.assertNotIn(GONE, left.ran)
+        self.assertEqual(left.result["unmanaged"]["qos"], ["normal"])
+
+    def test_one_declared_for_a_partition_alone_stays(self):
+        """No association holds a partition's own QoS and no job names it."""
+        self.assertNotIn(["delete", "qos", "where", "name=part"], Database(ROOTS).converge().ran)
+
+    def test_one_slurm_conf_names_has_to_be_declared(self):
+        failed = Database(ROOTS, conf_qos=["part", "old"]).converge()
+        self.assertIn("slurm.conf names the QoS old", failed.result["msg"])
+        self.assertEqual(failed.ran, [])
+
+
+class RetiredClusters(unittest.TestCase):
+    def test_one_of_no_controller_goes_with_its_associations(self):
+        old = [*ROOTS, ("old", "root", "", "normal", "")]
+        done = Database(old, retired_clusters=["old", "never-there"]).converge()
+        self.assertIn(["delete", "cluster", "where", "name=old"], done.ran)
+        self.assertEqual(len([c for c in done.ran if c[1] == "cluster"]), 1)
+        self.assertEqual(done.result["unmanaged"]["clusters"], [])
+
+    def test_one_that_runs_or_is_the_sites_is_refused(self):
+        for clusters, registered, why in (
+            (("c1", "c2"), ("c1",), "one of the site's"),
+            (("c1",), ("c1", "c2"), "a controller registered"),
+        ):
+            with self.subTest(why=why):
+                failed = Database(ROOTS, registered, clusters, retired_clusters=["C2"]).converge()
+                self.assertIn(why, failed.result["msg"])
+                self.assertEqual(failed.ran, [])
+
+
+class JobWithoutQos(unittest.TestCase):
+    """slurmctld gives a job that names none its association's default, which accounts inherit
+    from root; with none at all, `normal`."""
+
+    def problems(self, **accounts):
+        spec = {"qos": {"low": {}, "high": {}}, "accounts": accounts}
+        return spec_utils.default_qos_problems(spec)
+
+    def test_a_spec_without_normal_says_what_root_runs_on(self):
+        self.assertIn("accounts.root", self.problems()[0])
+        self.assertIn("accounts.root", self.problems(root={"qos": ["low"]})[0])
+        self.assertEqual(self.problems(root={"qos": ["low"], "default_qos": "low"}), [])
+        self.assertEqual(spec_utils.default_qos_problems({"qos": {"normal": {}, "low": {}}}), [])
+        self.assertEqual(spec_utils.default_qos_problems({}), [])
+
+    def test_each_association_may_use_what_it_falls_to(self):
+        root = {"qos": ["low"], "default_qos": "low"}
+        for lab, said in (
+            ({"qos": ["low", "high"]}, None),
+            ({"qos": ["high"], "default_qos": "high"}, None),
+            ({"parent": "root"}, None),
+            ({"qos": ["high"]}, "account lab: a job without a QoS would run on low"),
+            ({"qos": ["high"], "default_qos": "low"}, "account lab: a job without a QoS would run on low"),
+            (
+                {"qos": ["low"], "members": [{"user": "kim", "qos": ["high"], "default_qos": "low"}]},
+                "kim@lab",
+            ),
+        ):
+            with self.subTest(lab=lab):
+                found = self.problems(root=root, lab=lab)
+                self.assertEqual(len(found), 1 if said else 0, found)
+                self.assertIn(said or "", "".join(found))
 
 
 if __name__ == "__main__":

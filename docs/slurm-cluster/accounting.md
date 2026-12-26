@@ -155,6 +155,24 @@ Besides `parent` (root by default) and `members`:
 | `organization` | `Organization` | text | left as it is |
 <!-- END GENERATED: accounting-fields:account -->
 
+## The QoS of a job that names none
+
+Such a job takes its association's `default_qos`, which accounts and members inherit down
+from the root account; where nothing gives one it falls to `normal`, a QoS of Slurm's own.
+Give the root account the site's default and leave `normal` out of the file:
+
+```yaml
+accounts:
+  root: {qos: [low, high], default_qos: low}    # root's own jobs run on it too
+```
+
+The deploy then writes it to `slurmdbd.conf` as `DefaultQOS`. Without that slurmdbd makes
+`normal` anew at every start, whoever deleted it, and gives it to the root account of each
+new cluster (`accounting_storage_mysql.c`; seen with 26.05.6 and 26.11.1). With
+`slurm_accounting_prune: true` the run refuses a file that leaves out `normal` and gives
+root no default, or one by which an account's or a member's jobs would fall to a QoS they
+may not use.
+
 ## An emergency tier
 
 An administrator who must test a node now cannot wait behind the queue. Give one QoS the
@@ -210,6 +228,20 @@ large is meant, read it with `--check --diff` and run once with
 
 A user's jobs keep running: an association they still run under is kept, with a warning,
 and goes at the next deploy.
+
+A QoS is the whole database's, not one cluster's, and slurmdbd takes a deleted one out of
+every association without a word. So one the file does not list goes last, and only once no
+cluster that runs has a use for it: an association, a partition (its own QoS, which no
+association holds and no job names) or a reservation that names it, a job that waits or
+runs. Until then it stays, and the run says what holds it, in the preview too. Of several
+clusters converged together the last one deletes it. A QoS that `slurm.conf` names and the
+file does not list fails the run: slurmctld does not start without it. Jobs that ended keep
+its name in `sacct`.
+
+A cluster the inventory does not have (the old name of a renamed one, or one an early
+deploy made) is reported. `slurm_accounting_retired_clusters: [old-name]` deletes it, with
+its associations and the accounts and users that only it had, unless a controller of it is
+registered. The jobs it ran stay: `sacct -M old-name`.
 
 ## The database server
 

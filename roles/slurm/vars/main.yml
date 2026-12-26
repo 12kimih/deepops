@@ -291,6 +291,11 @@ _slurm_dbd_conf_computed:
   StorageUser: "{{ slurm_db_username }}"
   StorageLoc: "{{ slurm_accounting_database }}"
   StoragePass: "{{ slurm_db_password | required_secret('slurm_db_password') }}"
+# The QoS slurmdbd keeps and gives a new cluster's root (DefaultQOS); "" leaves it Slurm's
+# own, `normal`.
+_slurm_accounting_default_qos: >-
+  {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml | slurm_accounting_default_qos)
+     if slurm_accounting_file else '' }}
 # Whether slurmdbd keeps a user name's case (slurmdbd.conf Parameters PreserveCaseUser,
 # slurm_dbd_conf_defaults): without it a login with an upper case letter is lowered into
 # a name no login has (sacctmgr(1) "user"), so the accounting tasks refuse such a login.

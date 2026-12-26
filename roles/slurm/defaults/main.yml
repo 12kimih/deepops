@@ -476,6 +476,9 @@ slurm_dbd_conf_defaults:
   # a login with an upper case letter, lowered, is no login (docs/deepops/accounts.md,
   # "Login names"). A site's own Parameters must keep it, or such a login fails the run.
   Parameters: PreserveCaseUser
+# DefaultQOS follows the accounting file (slurm_accounting_file): its root account's
+# default_qos. Without one slurmdbd makes Slurm's own QoS `normal` anew at every start,
+# whoever deleted it, and gives it to each new cluster's root.
 slurm_dbd_conf: {}
 # A deploy that changes these files on a running controller is held to what the change
 # says (tasks/conf-change.yml, tasks/controller_restart.yml; docs/slurm-cluster/slurm-conf.md):
@@ -533,6 +536,11 @@ slurm_job_submit_template: "etc/slurm/job_submit.lua.j2"
 # they are reported, and a run with -e slurm_accounting_prune=true --check --diff shows
 # exactly what would go.
 slurm_accounting_prune: false
+# Old names of a cluster, or others, to take out of the accounting database with their
+# associations (`sacctmgr show cluster` lists what it holds, and a deploy reports each one
+# the inventory does not have). The jobs it ran stay (`sacct -M <name>`). Never one with a
+# controller registered.
+slurm_accounting_retired_clusters: []
 # The share of the cluster's associations and accounts one run may remove (at least five
 # whatever the share); a run that would remove more fails, in check mode too. Raise it
 # for one run (-e slurm_accounting_removal_limit=1) when a removal that large is meant.

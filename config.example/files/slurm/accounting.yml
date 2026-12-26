@@ -25,8 +25,6 @@ require_qos_tiers: true
 require_gres_totals: true
 
 qos:
-  normal:
-    description: Slurm's default QoS
   low:
     max_wall: 1-00:00:00
     description: Default tier; preempted by the high tiers
@@ -53,6 +51,9 @@ defaults:
   account: {fairshare: parent}
   member: {fairshare: 1}
 accounts:
+  root:                            # Slurm's top account: converged, never made or deleted
+    qos: [low, urgent]             # what root's own jobs may use, the validators' among them
+    default_qos: low               # and what any job without a QoS falls to
   lab:
     max_submit_jobs: 500           # per user, queued plus running; inherited downwards
     qos: [low]
