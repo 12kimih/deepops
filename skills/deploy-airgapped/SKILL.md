@@ -724,7 +724,7 @@ DeepOps code change. Do not claim that the current playbook is turnkey offline.
 Run the machine-readable doctor from the isolated provisioning machine:
 
 ```bash
-python3 scripts/validation/deepops_doctor.py --remote --json
+uv run python scripts/validation/deepops_doctor.py --remote --json
 ```
 
 Require exit code `0` and top-level `"ok": true`. Review the reported host

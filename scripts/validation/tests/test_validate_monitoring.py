@@ -83,6 +83,9 @@ class Checks(unittest.TestCase):
         self.assertNotIn("slurm_backup_destination_configured_timestamp_seconds", missing)
         self.assertNotIn("slurm_metrics_updated_timestamp_seconds", missing)
         self.assertIn("slurm_nodes_down", missing, "slurmctld's own names are one source")
+        silent = vm.check(FakePrometheus(names, {WATCHDOG: [{}]}))["metrics"]["detail"]["not_reporting"]
+        self.assertLessEqual({"slurm_backup", "slurm_metrics"}, set(silent), "but each is named")
+        self.assertNotIn("slurmctld", silent)
         self.assertEqual(vm.source("slurm_gpu_configured"), "slurm_metrics")
         self.assertEqual(vm.source("slurm_node_gpus"), "slurmctld")
         self.assertEqual(vm.source("slurm_backup_last_status"), "slurm_backup")

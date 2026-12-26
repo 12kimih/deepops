@@ -30,18 +30,18 @@ description: Deploy a Slurm GPU cluster with DeepOps and prove it works. Use whe
 3. Preflight: must pass before deploying:
 
    ```bash
-   python3 scripts/validation/deepops_doctor.py --remote --json
+   uv run python scripts/validation/deepops_doctor.py --remote --json
    ```
 
    Fix anything in `failures` (each check's `detail` says how) and rerun. New
    hosts that only accept a password get the controller's key once, on purpose:
-   `ansible-playbook -k playbooks/bootstrap/bootstrap-ssh.yml -l <new hosts>`
+   `uv run ansible-playbook -k playbooks/bootstrap/bootstrap-ssh.yml -l <new hosts>`
    (no deploy does this for you).
 
 4. Deploy:
 
    ```bash
-   ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
+   uv run ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
    ```
 
    This installs NVIDIA drivers, builds and configures Slurm, and sets up
@@ -63,7 +63,7 @@ description: Deploy a Slurm GPU cluster with DeepOps and prove it works. Use whe
 - **Playbook fails on a transient error** (mirror timeout, apt lock,
   network blip): rerun the same playbook; it is idempotent. A converged
   rerun ends with `changed=0`.
-- **`nvidia-smi` works in the validator's srun job but "fails" over SSH**:
+- **`nvidia-smi` works in the validator's job but "fails" over SSH**:
   that is the login GPU-hide behavior, not an error (see AGENTS.md
   gotchas).
 - **`gpu_job_ok: false` with driver errors**: follow

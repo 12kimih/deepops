@@ -18,7 +18,9 @@ Checks:
   metrics      every metric the repository's alert rules and dashboards read exists,
                except those that may be absent (ABSENT_OK, by why). A metric missing while
                others from its exporter exist is a rollout gap: a newer rule or
-               dashboard reached Prometheus before the exporter config it needs.
+               dashboard reached Prometheus before the exporter config it needs. An
+               exporter that reports nothing at all is no failure, as one switched off
+               does: not_reporting names each, for a person to say which are meant.
   gpu_join     every host that should have GPUs (Slurm's GRES inventory) reports DCGM
                metrics, and every GPU DCGM reports joins Slurm's device numbering (the
                join the allocation alerts, the dashboard and the energy ledger stand on).
@@ -397,7 +399,7 @@ def check(prom):
     # data, so a metric gone since (a renamed field, a broken exporter) would count.
     present = set(prom.get("/api/v1/label/__name__/values", start=time.time() - PRESENT_WINDOW)["data"])
     reads, recorded = repo_metrics()
-    gaps, allowed = {}, {}
+    gaps, allowed, silent = {}, {}, set()
     reporting_sources = {source(m) for m in present}
     for name, where in sorted(reads.items()):
         for metric in sorted(recorded.get(name, {name})):
@@ -409,7 +411,14 @@ def check(prom):
                 continue
             if source(metric) and source(metric) in reporting_sources:
                 gaps.setdefault(metric, sorted(set(where)))
-    detail = {"read": len(reads), "missing": gaps, "absent_ok": {w: sorted(m) for w, m in allowed.items()}}
+            else:
+                silent.add(source(metric) or metric)
+    detail = {
+        "read": len(reads),
+        "missing": gaps,
+        "not_reporting": sorted(silent),
+        "absent_ok": {w: sorted(m) for w, m in allowed.items()},
+    }
     record("metrics", not gaps, detail)
 
     ok, detail = gpu_join(prom)

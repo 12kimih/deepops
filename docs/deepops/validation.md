@@ -19,14 +19,15 @@ Run from the DeepOps repository root on the provisioning machine before
 running cluster playbooks:
 
 ```bash
-python3 scripts/validation/deepops_doctor.py
-python3 scripts/validation/deepops_doctor.py --remote   # adds SSH checks
-python3 scripts/validation/deepops_doctor.py --json
+uv run python scripts/validation/deepops_doctor.py            # uv run: Ansible is in .venv
+uv run python scripts/validation/deepops_doctor.py --remote   # adds SSH checks
+uv run python scripts/validation/deepops_doctor.py --json
 ```
 
-Local checks: Ansible present, Galaxy dependencies installed, the Kubespray
-submodule initialized, the configuration directory present, and the inventory
-parseable with at least one host. With `--remote` it also verifies host
+Local checks: Ansible present, Galaxy dependencies installed at their pinned versions,
+the Kubespray submodule checked out at the commit this checkout records, the
+configuration directory present, the vault password file present (Ansible starts nothing
+without it), and the inventory parseable with at least one host. With `--remote` it also verifies host
 reachability (`ansible -m ping`), reports which hosts have NVIDIA PCI
 devices, and reports sshd systemd overrides (see the GPU visibility note
 below).

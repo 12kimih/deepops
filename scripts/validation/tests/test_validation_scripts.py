@@ -87,6 +87,28 @@ class TestSlurmNodes(unittest.TestCase):
                 self.assertEqual(sum(states.values()), len(nodes))
 
 
+class TestK8sSmokeAskedFor(unittest.TestCase):
+    def test_one_that_could_not_run_is_no_pass(self):
+        # --allow-no-gpus --cuda-smoke on a cluster without GPUs said ok: true, unrun.
+        node = {"metadata": {"name": "n"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+
+        def run(argv, **_):
+            return 0, json.dumps({"items": [node] if "nodes" in argv else []}), ""
+
+        for argv, ok in ((["--allow-no-gpus"], True), (["--allow-no-gpus", "--cuda-smoke"], False)):
+            out = io.StringIO()
+            with (
+                self.subTest(argv=argv),
+                mock.patch.object(validate_k8s, "run", run),
+                mock.patch.object(validate_k8s.shutil, "which", return_value="kubectl"),
+                mock.patch.object(sys, "argv", ["validate_k8s", "--json", *argv]),
+                contextlib.redirect_stdout(out),
+            ):
+                self.assertEqual(validate_k8s.main(), 0 if ok else 1)
+                said = json.loads(out.getvalue())
+                self.assertEqual((said["ok"], said["cuda_smoke_ran"]), (ok, False))
+
+
 class TestK8sParsers(unittest.TestCase):
     def test_summarize_nodes(self):
         doc = {
@@ -217,6 +239,71 @@ class TestDoctorParsers(unittest.TestCase):
     def test_reached_hosts(self):
         results = {"n1": {"ping": "pong"}, "n2": {"unreachable": True}, "n3": {"failed": True}}
         self.assertEqual(deepops_doctor.reached(results), ["n1"])
+
+
+class TestDoctorLocalChecks(unittest.TestCase):
+    """What a new administrator's first run stops on, said before a playbook stops on it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_the_vault_password_file_ansible_needs_to_start(self):
+        (self.root / "ansible.cfg").write_text(
+            "[defaults]\nvault_password_file = ./config/.vault-pass\n[ssh_connection]\ncontrol_path = %%r\n"
+        )
+        found = deepops_doctor.vault_password_file(str(self.root), {})
+        self.assertEqual(os.path.normpath(found), str(self.root / "config/.vault-pass"))
+        other = {"ANSIBLE_VAULT_PASSWORD_FILE": "/x/pass"}
+        self.assertEqual(deepops_doctor.vault_password_file(str(self.root), other), "/x/pass")
+        (self.root / "ansible.cfg").write_text("[defaults]\n")
+        self.assertEqual(deepops_doctor.vault_password_file(str(self.root), {}), "")
+
+    def test_ansible_in_the_environment_but_on_no_path(self):
+        self.assertIn("setup.sh", deepops_doctor.missing_ansible(str(self.root)))
+        (self.root / ".venv/bin").mkdir(parents=True)
+        (self.root / ".venv/bin/ansible").touch()
+        self.assertIn("uv run python", deepops_doctor.missing_ansible(str(self.root)))
+
+    def test_a_kubespray_left_at_the_commit_before_a_bump(self):
+        self.assertFalse(deepops_doctor.kubespray(str(self.root))[0])
+        (self.root / "submodules/kubespray").mkdir(parents=True)
+        (self.root / "submodules/kubespray/cluster.yml").touch()
+        for said, ok in (
+            (" 1111 submodules/kubespray (v1)", True),
+            ("+1111 submodules/kubespray (v1)", False),
+        ):
+            with mock.patch.object(deepops_doctor, "run", return_value=(0, said, "")):
+                self.assertEqual(deepops_doctor.kubespray(str(self.root))[0], ok, said)
+        with mock.patch.object(deepops_doctor, "run", return_value=(128, "", "not a git repository")):
+            self.assertTrue(deepops_doctor.kubespray(str(self.root))[0], "an exported tree has no git")
+
+    def test_every_failure_is_listed_and_no_host_answering_is_one(self):
+        (self.root / "playbooks").mkdir()
+        (self.root / "config").mkdir()
+        (self.root / "config/inventory").write_text("n1\n")
+        (self.root / "ansible.cfg").write_text("[defaults]\nvault_password_file = ./config/.vault-pass\n")
+        inventory = json.dumps({"all": {"hosts": ["n1"]}})
+
+        def run(argv, **_):
+            return (0, inventory if argv[0] == "ansible-inventory" else "ansible 2", "")
+
+        out = io.StringIO()
+        with (
+            mock.patch.object(deepops_doctor, "run", run),
+            mock.patch.object(deepops_doctor.os, "getcwd", return_value=str(self.root)),
+            mock.patch.dict(os.environ, {"DEEPOPS_CONFIG_DIR": str(self.root / "config")}),
+            mock.patch.object(sys, "argv", ["doctor", "--json", "--remote"]),
+            contextlib.redirect_stdout(out),
+        ):
+            os.environ.pop("ANSIBLE_VAULT_PASSWORD_FILE", None)
+            self.assertEqual(deepops_doctor.main(), 1)
+        said = json.loads(out.getvalue())
+        failed = {f.split(":")[0] for f in said["failures"]}
+        self.assertEqual(failed, {c["name"] for c in said["checks"] if not c["ok"]})
+        # An answer Ansible's exit code calls a success, with no host in it, reaches none.
+        self.assertLessEqual({"vault_password_file", "hosts_reachable"}, failed)
 
 
 class TestRunDecodes(unittest.TestCase):

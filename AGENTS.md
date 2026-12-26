@@ -28,11 +28,11 @@ handling.
 
 ```bash
 git submodule update --init --recursive
-./scripts/setup.sh                      # uv, the locked .venv, Galaxy collections, .venv-kubespray, config/
+./scripts/setup.sh                      # uv, the locked .venv, Galaxy collections, .venv-kubespray, config/ with its vault password
 $EDITOR config/inventory                # setup.sh started config/ from config.example
 ansible-playbook -k playbooks/bootstrap/bootstrap-ssh.yml   # only for hosts that still take a password
 ansible-playbook -K playbooks/utilities/ara-server.yml    # once: the run history's server, the shared deploy locks
-python3 scripts/validation/deepops_doctor.py --json   # verify before deploying
+uv run python scripts/validation/deepops_doctor.py --json   # verify before deploying
 ```
 
 Commands below are written as plain `ansible-playbook`; run them as
