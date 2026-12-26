@@ -1,0 +1,26 @@
+---
+# One declaration (verify_wrong) the role has to refuse.
+- name: Expect the role to refuse it
+  block:
+    - name: Declare it
+      ansible.builtin.include_role:
+        name: local_accounts
+      vars:
+        local_accounts: "{{ verify_wrong }}"
+        local_accounts_absent: {}
+        local_accounts_member_groups: {}
+        local_accounts_groups_absent: {}
+
+    - name: Note that nothing refused it
+      ansible.builtin.set_fact:
+        verify_accepted: "{{ verify_wrong }}"
+  rescue:
+    - name: Check it is the numbers it was refused for
+      ansible.builtin.assert:
+        that: ansible_failed_result.results | selectattr('failed') | map(attribute='msg') | join is search('would orphan its files')
+        fail_msg: "{{ ansible_failed_result | to_json }}"
+
+- name: Fail where nothing refused it
+  ansible.builtin.assert:
+    that: verify_accepted is not defined
+    fail_msg: "{{ verify_wrong }} was accepted"
