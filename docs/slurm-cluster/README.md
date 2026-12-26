@@ -200,7 +200,7 @@ Every job's tasks ask for their CPUs in whole cores where a task takes whole cor
 what the job is allocated. Requests slurmctld would refuse with a message that hides why
 are refused with the reason: GPUs on a CPU partition, a QoS the policy's account does not
 hold, more CPUs on a node than its cores leave a CPU-only job (after `CoreSpecCount` and
-`RestrictedCoresPerGPU`), `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
+`RestrictedCoresPerGPU`), or in all than the partition's nodes leave together, `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
 GPUs of no named type where the partitions hold different types. One partition may hold
 several (`gpu_partitions` lists it under each): a request that names its type passes there,
 one that does not is refused with the types, also when the job names no partition and

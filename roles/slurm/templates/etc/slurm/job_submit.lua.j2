@@ -115,7 +115,8 @@
 --   PARTITION_CORES        each partition's cores (slurm.conf): cpu_job_cpus, the most
 --                          CPUs a CPU-only job gets on one of its nodes, its cores but
 --                          those kept for the system (CoreSpecCount) and for its GPUs
---                          (RestrictedCoresPerGPU); restricted, whether its nodes keep
+--                          (RestrictedCoresPerGPU); cpu_jobs_cpus, those of all its nodes;
+--                          restricted, whether its nodes keep
 --                          cores for their GPUs. A request slurmctld would refuse without
 --                          a reason ("Requested node configuration is not available") is
 --                          refused with one. core_cpus, CORE_CPUS as its own nodes have it:
@@ -200,7 +201,7 @@ local DEF_MEM_PER_GPU       = {
 }
 local PARTITION_CORES       = {
 {% for part, cores in _slurm_partition_cores | dictsort %}
-    [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }}, core_cpus = {{ cores.core_cpus | int }}, cpu_memory = {{ cores.cpu_memory | int }} },
+    [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, cpu_jobs_cpus = {{ cores.cpu_jobs_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }}, core_cpus = {{ cores.core_cpus | int }}, cpu_memory = {{ cores.cpu_memory | int }} },
 {% endfor %}
 }
 local CPU_TWIN              = { {% for part, twin in _slurm_cpu_twins | dictsort %}[{{ lua_str(part) }}] = {{ lua_str(twin) }}{{ ", " if not loop.last }}{% endfor %} }
@@ -1649,18 +1650,33 @@ local function cpus_per_node(job_desc)
 end
 
 -- A CPU-only job asking for more CPUs on one node than a node of its partitions gives a
--- job without GPUs (PARTITION_CORES cpu_job_cpus): it would never start.
+-- job without GPUs (PARTITION_CORES cpu_job_cpus), or more in all than its nodes together
+-- (cpu_jobs_cpus): it would never start.
 local function check_cpu_job_fits(job_desc, partition)
-    local most, names = nil, {}
+    local most, all, names = nil, 0, {}
     for name in string.gmatch(partition or "", "[^,]+") do
         local cores = PARTITION_CORES[open_twin[name] or name]
         if cores == nil then return slurm.SUCCESS end
         if most == nil or cores.cpu_job_cpus > most then most = cores.cpu_job_cpus end
+        if cores.cpu_jobs_cpus > all then all = cores.cpu_jobs_cpus end
         names[#names + 1] = name
     end
     if most == nil then return slurm.SUCCESS end
     local need = cpus_per_node(job_desc)
-    if need <= most then return slurm.SUCCESS end
+    if need <= most then
+        local tasks, cpus = job_desc.num_tasks, job_desc.min_cpus
+        if not is_set(tasks, slurm.NO_VAL) then return slurm.SUCCESS end
+        -- Fewer CPUs than tasks: --overcommit, whose tasks share them (check_overcommit).
+        if is_set(cpus, slurm.NO_VAL) and cpus < tasks then return slurm.SUCCESS end
+        local cpt = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
+        local total = tasks * whole_cores(cpt)
+        if total <= all then return slurm.SUCCESS end
+        slurm.log_user("CPU-only jobs get at most %d CPUs of partition '%s' together (the other " ..
+                       "cores are kept for the system or for GPU jobs); this one asks for %d. " ..
+                       "Ask for fewer tasks (-n) or CPUs a task (-c).",
+                       all, table.concat(names, ","), total)
+        return slurm.ERROR
+    end
     slurm.log_user("A CPU-only job gets at most %d CPUs on one node of partition '%s' (the " ..
                    "other cores are kept for the system or for GPU jobs); this one asks for " ..
                    "%d on a node. Ask for at most %d CPUs a task and a node, or spread the " ..

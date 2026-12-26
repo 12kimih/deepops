@@ -724,12 +724,13 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
 
 
 def slurm_partition_cores(records, partitions, layers=(), cluster=None, *, core_cpus):
-    """{partition: {cpu_job_cpus, restricted, core_cpus, cpu_memory}} of each partition whose
+    """{partition: {cpu_job_cpus, cpu_jobs_cpus, restricted, core_cpus, cpu_memory}} of each partition whose
     nodes' shape is known: cpu_job_cpus, the most CPUs a job without GPUs may hold on one of
     its nodes, its largest node's: its cores but those kept for the system (_system_cores)
     and those kept for its GPUs (RestrictedCoresPerGPU each, slurm.conf(5)), times its
     threads per core, at most the partition's MaxCPUsPerNode; slurmctld refuses a larger
-    request ("Requested node configuration is not available"). restricted: whether any of
+    request ("Requested node configuration is not available"); cpu_jobs_cpus, those of all its
+    nodes, past which a job waits for ever (PartitionCpuLimit). restricted: whether any of
     its nodes keeps cores for its GPUs. core_cpus: the CPUs a task gets for each core it
     takes there (_partition_core_cpus of CORE_CPUS). cpu_memory: its DefMemPerCPU in MiB, 0
     unknown (_partition_memory). RECORDS the nodes' (slurm_node_records), PARTITIONS
@@ -753,9 +754,10 @@ def slurm_partition_cores(records, partitions, layers=(), cluster=None, *, core_
         if known and len(known) == len(members):
             most = record.get("MaxCPUsPerNode")
             limit = int(most) if str(most or "").isdigit() else None
-            cpus = max(usable[n] for n in known)
+            cpus = [usable[n] if limit is None else min(usable[n], limit) for n in known]
             out[str(record["PartitionName"])] = {
-                "cpu_job_cpus": cpus if limit is None else min(cpus, limit),
+                "cpu_job_cpus": max(cpus),
+                "cpu_jobs_cpus": sum(cpus),
                 "restricted": any(restricted[n] for n in known),
                 "core_cpus": _partition_core_cpus(record, records, core_cpus)[0],
                 "cpu_memory": _partition_memory(partition, layers, cluster or {}, records)[0] or 0,

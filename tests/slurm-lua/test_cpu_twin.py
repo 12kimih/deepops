@@ -172,6 +172,19 @@ class TheirWay(unittest.TestCase):
         for desc in ({"shared": 0}, {"min_mem_per_node": 0}, {"cpus_per_task": 10}):
             self.assertNotEqual(self.submit(variables, {**desc, "partition": "batch.cpu"})["rc"], 0, desc)
 
+    def test_a_job_the_partition_could_never_hold_is_refused(self):
+        """2026-12-26, 26.11.1: on a server of one node -n 3 of a core each, where CPU jobs have
+        two, waited for ever (PartitionCpuLimit); -n 3 -N 1 was refused with the reason."""
+        variables = server(cores=28, system=2, per_gpu=3)
+        for desc, taken in (
+            ({"num_tasks": 2}, True),
+            ({"num_tasks": 3}, False),
+            ({"num_tasks": 3, "min_cpus": 1}, True),
+            ({"num_tasks": 2, "cpus_per_task": 3}, False),
+        ):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.submit(variables, desc)["rc"] == 0, taken)
+
     def test_a_partition_no_cpu_job_is_sent_to_has_its_limit_too(self):
         """A CPU job may name a GPU partition cpu_partitions leaves out, or, where that is
         empty, land in Slurm's default one: it had every core there, those of free GPUs too."""
