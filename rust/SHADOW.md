@@ -47,18 +47,33 @@ the packages, as root, which `host_drift` does in each live run too.
 copy. This is not what makes it safe; it makes the two say what they would do, where on
 `enforce` they would say what they failed to do.
 
-**What it costs the host.** At most three rounds of three runs of each program, at nice 19, one
-after the other, and each reading command once a round. With `--forget`, which leaves what each
-program remembers of its last run out of its copy, `host_drift` asks `rpm -Va --configfiles`, which
-reads every packaged configuration file (`--rounds 1` for one round). A program has 180 s and a command 60 s. The
-outputs are in memory (`/run`), in a directory of root's, and go with the run.
+**What it costs the host.** At most twelve rounds of three runs of each program, most need one, at
+nice 19, one after the other, and each reading command once a round. A program has 180 s and a
+command 60 s. The outputs are in memory (`/run`), in a directory of root's, and go with the run. Two
+programs read much: `scratch_space` walks the scratch space, on storage that others share, in each
+run, so it is named by itself at a quiet hour with `--rounds 1`; and with `--forget`, which leaves what
+each program remembers of its last run out of its copy, `host_drift` asks `rpm -Va --configfiles`,
+which reads every packaged configuration file.
 
 ## What is a difference
 
 Exit status, output, errors, the commands asked for and every file written are compared. The
-Rust runs between two Pythons. A line counts if neither Python has it, or if both have it and the
-Rust does not, and a number that moved between the Pythons counts only if the Rust's is not
-between theirs. It must come in every one of three rounds; else the program is told as `moved`.
+Rust runs between two Pythons, round after round, and a round is the last one as soon as nothing is
+left open: one, for a program without a difference.
+
+- **Words, their form, their order and how often they come** differ if both Pythons have a line and
+  the Rust does not, or the other way round, in each of three rounds.
+- **A number on which the Pythons agree** differs if the Rust has another in each of three rounds.
+- **A number that moves by itself** (a person's memory, a job's) lies outside the two Pythons by
+  chance: above both in a third of the rounds and below both in a third. So its side is counted. It
+  differs if the Rust's is on the same side in every round, once there were enough rounds that chance
+  would do that to any of the numbers in fewer than one shadow of a hundred: 5 rounds for one such
+  number, 11 for 340. Up to 12 are run. If they are not enough the verdict is `moved`.
+- **A series of many such numbers** differs if more of them lean to one side than chance allows
+  (`leans`): a small fault in everybody's figure, which no single figure would show.
+
+A fault smaller than what a number moves by, in that number alone, is not seen. `figures` in the
+report says how the moving ones lay: above, between, below.
 
 Runs that are alike and show nothing are no agreement: a program that did not start, or that
 said, asked and wrote nothing, is told as `nothing compared`, and the exit status is 1 as for a
@@ -118,6 +133,9 @@ processes and files are real in a namespace, and on the first live host.
    Python, and put it on a disk of the host, not a home, where any account may run it. Read `READS`:
    each line is run by root on the host.
 2. Run `plan` on the host. It reads the units and runs nothing of ours.
+   Every `run` is a unit: `systemd-run --pipe --wait --collect --quiet -- /usr/bin/python3 -I -B
+   shadow.py run ...`, with whole paths. From a session it refuses: its own reads and memory would
+   count for that person's slice, which the programs measure.
 3. Run one program that only measures (`neighbour_metrics`), then the rest of the host's.
 4. Read the reports for a name before they leave the host.
 

@@ -9,6 +9,7 @@ these are. Skipped where a host gives no such namespace; run in a job, not on a 
 import atexit
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -231,12 +232,12 @@ def whole(top):
         # A build of the judge's does not say what it is; what it does is compared all the same.
         sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}
         said = {"versions": lambda *_: sides} if name == "given" else {}
-        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, **said), \
+        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, in_a_session=lambda: False, **said), \
                 mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
             print(name, end=" ", flush=True)
             shadow.main(["run", "neighbour_metrics", "--binary", str(binary)])
     (top / "same").chmod(0o700)  # root runs it and the box's account may not
-    with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units), \
+    with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, in_a_session=lambda: False), \
             mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
         try:
             shadow.main(["run", "neighbour_metrics", "--binary", str(top / "same")])
@@ -504,26 +505,110 @@ class Written(unittest.TestCase):
             {"status": "1", "stdout": "", "stderr": text}
             for text in (f"Traceback\n{said}", f"io-usage: {said}", f"Traceback\n{said}")
         ]
-        rounds = [shadow.differences(*runs)]
-        self.assertTrue(rounds[0])
+        judged = shadow.Judged()
+        judged.add(*runs)
+        self.assertTrue(judged.differs())
         told = shadow.report(
-            mock.Mock(module="io_usage", way=way), rounds, {"python": [1], "rust": [1]}, [], runs, str
+            mock.Mock(module="io_usage", way=way), judged, {"python": [1], "rust": [1]}, [], runs, str
         )
         self.assertEqual(told["verdict"], "write refused")
         self.assertIn("WRITTEN", told["why"])
 
 
 class Differences(unittest.TestCase):
+    def judged(self, *rounds):
+        """What is said after ROUNDS, each the three runs' stdout, and whether another could say more."""
+        judged = shadow.Judged()
+        for runs in rounds:
+            judged.add(*({"stdout": text} for text in runs))
+        return [(sign, line) for _, sign, line in judged.differs()], judged
+
     def test_what_the_host_changed_meanwhile_is_no_difference(self):
-        first, second = {"stdout": "a 1\nb 2\nc 3"}, {"stdout": "a 1\nb 5\nc 3"}
-        self.assertEqual(shadow.differences(first, {"stdout": "a 1\nb 2\nc 3"}, second), [])
-        self.assertEqual(shadow.differences(first, {"stdout": "a 1\nb 5\nc 3"}, second), [])
-        self.assertEqual(shadow.differences(first, {"stdout": "a 1\nb 3\nc 3"}, second), [])  # between them
+        for rust in (2, 5, 3):  # as the first Python, as the second, between them
+            found, judged = self.judged(("a 1\nb 2", f"a 1\nb {rust}", "a 1\nb 5"))
+            self.assertEqual((found, judged.open(), judged.undecided()), ([], False, False))
+        found, judged = self.judged(("a 1\nb 2", "a 1\nb 6", "a 1\nb 5"))
         self.assertEqual(
-            shadow.differences(first, {"stdout": "a 1\nb 6\nc 3"}, second), [("stdout", "+", "b 6")]
+            (found, judged.open(), judged.undecided()), ([], True, True), "outside, once: not yet"
         )
-        found = shadow.differences(first, {"stdout": "a 1\nb 2\nc 4"}, second)
-        self.assertEqual(found, [("stdout", "+", "c 4"), ("stdout", "-", "c 3")])
+        found, judged = self.judged(("b 2", "b 6", "b 5"), ("b 7", "b 6", "b 5"))
+        self.assertEqual((found, judged.open()), ([], False))
+
+    def test_a_number_on_which_the_pythons_agree_has_to_be_the_rusts(self):
+        rounds = [("c 3", "c 4", "c 3")] * 2
+        self.assertEqual(self.judged(*rounds)[0], [("|", "c 3 | 4 | 3")])
+        self.assertEqual(self.judged(*rounds, ("c 3", "c 3", "c 3"))[0], [], "it moved, once each")
+        # In a line of words, by its place in it.
+        self.assertEqual(len(self.judged(("read 5 of 9", "read 5 of 8", "read 5 of 9"))[0]), 1)
+
+    def test_words_their_form_their_order_and_how_often_are_compared(self):
+        for python, rust in (("a", "b"), ("x 1", "y 1"), ('m{u="1"} 1', 'm{u="2"} 1'), ("m 1", "m 1.0"), ("m 1\nn 2", "n 2\nm 1"),
+                             ("took 5 s", "took 5 s\ntook 5 s"), ("took 5 s\ntook 6 s", "took 5 s"), ("a\nb", "a")):  # fmt: skip
+            found, judged = self.judged(*[(python, rust, python)] * 2)
+            self.assertTrue(found, (python, rust))
+            self.assertTrue(judged.open())
+            self.assertEqual(
+                self.judged((python, rust, python), (python, python, python))[0], [], "in every round"
+            )
+
+    def many(self, rounds, rust, people=343, seed=1):
+        """Rounds of PEOPLE's memory, which moves by itself; RUST makes the Rust's of a true one."""
+        some = random.Random(seed)
+        own = [some.randint(10**6, 10**9) for _ in range(people)]
+
+        def run(change=lambda who, value: value):
+            return "\n".join(
+                f'memory{{user="u{who}"}} {change(who, value * some.uniform(0.99, 1.01)):.0f}'
+                for who, value in enumerate(own)
+            )
+
+        return self.judged(*[(run(), run(rust), run()) for _ in range(rounds)])
+
+    def test_many_figures_that_move_are_no_difference_by_chance(self):
+        for seed in range(12):
+            for rounds in (1, 2, 3, 8, 12):
+                found, judged = self.many(rounds, lambda _, value: value, seed=seed)
+                self.assertEqual((found, judged.leans()), ([], []))
+            self.assertFalse(judged.undecided())
+        self.assertEqual(sorted(judged.figures()), ["above", "below", "between", "moving"])
+
+    def test_a_series_that_leans_and_one_person_on_one_side_are_differences(self):
+        # Each a little more than it is, within what it moves by: no single one shows it.
+        _, judged = self.many(3, lambda _, value: value * 1.008)
+        ((what, name, above, below),) = judged.leans()
+        self.assertEqual((what, name), ("stdout", "memory"))
+        self.assertGreater(above, 3 * below)
+        found, judged = self.many(12, lambda who, value: value * 1.1 if who == 7 else value)
+        self.assertEqual([line.split(" ")[0] for _, line in found], ['memory{user="u7"}'])
+        self.assertEqual(judged.leans(), [])
+        found, judged = self.many(3, lambda who, value: value * 1.1 if who == 7 else value)
+        self.assertEqual((found, judged.undecided()), ([], True), "three rounds are too few among so many")
+
+    def test_it_runs_as_a_unit_and_not_from_a_session(self):
+        with tempfile.TemporaryDirectory() as top:
+            for text, session in (("0::/user.slice/user-0.slice/session-3.scope\n", True), ("0::/system.slice/run-u5.service\n", False),
+                                  ("4:memory:/user.slice/user-0.slice\n0::/\n", True)):  # fmt: skip
+                Path(top, "cgroup").write_text(text)
+                self.assertEqual(shadow.in_a_session(Path(top, "cgroup")), session)
+        with (
+            mock.patch.object(shadow.os, "getuid", return_value=0),
+            mock.patch.object(shadow, "in_a_session", return_value=True),
+        ):
+            with self.assertRaisesRegex(SystemExit, "systemd-run --pipe --wait"):
+                shadow.main(["run", "--binary", "/x", "io_usage"])
+
+    def test_the_programs_stand_before_or_after_the_options(self):
+        seen = []
+        with mock.patch.object(
+            shadow, "run", side_effect=lambda args: seen.append((args.programs, args.binary)) or 0
+        ):
+            for words in (
+                ["run", "a", "b", "--binary", "/x"],
+                ["run", "--binary", "/x", "a", "b"],
+                ["--binary", "/x", "run", "a", "b"],
+            ):
+                shadow.main(words)
+        self.assertEqual(seen, [(["a", "b"], "/x")] * 3)
 
     def test_no_name_and_no_number_of_the_host_is_shown(self):
         with tempfile.TemporaryDirectory() as library:
