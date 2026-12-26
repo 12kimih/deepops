@@ -195,7 +195,7 @@ def pd_metrics(values, cid, data, details):
                         media=pd.get("Med", ""), model=str(pd.get("Model", "")).strip())] = 1  # fmt: skip
         values[prom.key("raid_pd_failed", controller=c, slot=slot)] = int(state in FAILED)
         values[prom.key("raid_pd_rebuilding", controller=c, slot=slot)] = int(state == "Rbld")
-        d = details.get(slot) or details.get(slot.lstrip(":")) or {}
+        d = details.get(slot) or {}
         for name, field in (("raid_pd_media_errors", "Media Error Count"), ("raid_pd_other_errors", "Other Error Count"),
                             ("raid_pd_predictive_failures", "Predictive Failure Count")):  # fmt: skip
             n = number(d.get(field))
