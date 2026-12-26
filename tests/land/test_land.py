@@ -42,7 +42,7 @@ IN_JOB=1 exec bash >"$out" 2>&1
 class Land(test_push.Base):
     def setUp(self):
         super().setUp()
-        for name in ("land.py", "check_cache.py", "cli.py"):
+        for name in ("land.py", "check_cache.py", "cli.py", "commit_message.py", "push_range.py"):
             shutil.copy(ROOT / "scripts/deepops" / name, self.clone / "scripts/deepops" / name)
         (self.clone / "scripts/check.sh").write_text("#!/bin/bash" + CHECK)
         self.git(self.clone, "add", "-A")
@@ -139,6 +139,8 @@ class Land(test_push.Base):
         self.assertIn("?? b", self.land("--here", "-m", "fix: a", "a", status=2))
         self.assertIn("needs its message", self.land("--here", "a", status=2))
         self.git(self.wt, "reset", "-q")
+        said = self.land("--here", "-m", "a, without its type\n\n" + "x " * 40, "a", status=2)
+        self.assertRegex(said, r"the message: subject: not .*; line 3: \d+ characters")
         self.assertIn("nothing is staged", self.land("--here", "-m", "fix: a", status=2))
         self.assertEqual(self.ran(), [])
 

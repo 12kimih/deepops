@@ -50,6 +50,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_cache  # noqa: E402
 import cli  # noqa: E402
+import commit_message  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = "origin/main"
@@ -230,6 +231,9 @@ def land(args):
     folder.mkdir(mode=0o700, exist_ok=True)
     if args.message is not None:
         text = args.message
+        # git asks its commit-msg hook last, after minutes of checks.
+        if wrong := commit_message.problems(text):
+            raise Stop("the message: " + "; ".join(wrong), 2)
         (folder / "commit-message").write_text(text)
         args.message = str(folder / "commit-message")
     message = ready(args)
