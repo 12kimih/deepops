@@ -126,7 +126,9 @@ def cases():
     for login in ("root", "svc", "bot", "boss", "gone", "lee", "", "a/b", "..", ".kim", "kim ", "학습"):
         for act in ("account", "session"):
             record = many if login and "/" not in login and not login.startswith(".") else None
-            found.append(run(f"{act}: {login!r}", act, record, login=login))
+            # An account of each name, but for those meant to have none: the name alone is refused.
+            odd = "" if record or login == "gone" else f"{login}:x:5003:5003::/:/bin/bash\n"
+            found.append(run(f"{act}: {login!r}", act, record, login=login, files={"passwd": PASSWD + odd}))
     for act in ("account", "session"):
         found += [
             run(f"{act}: another service", act, many, env={"PAM_SERVICE": "sudo"}),
@@ -228,6 +230,8 @@ def unlisted(at):
 
 
 BREAKS = [
+    ("ssh_rate", 'if "/" in login or login.startswith("."):\n        return 0\n    return account', "return account"),
+    ("ssh_rate", 'or not os.environ.get("PAM_USER"):', 'or os.environ.get("PAM_USER") is None:'),
     ("ssh_rate", "if now - t < window]", "if now - t <= window]"),
     ("ssh_rate", 'if now < data["blocked_until"]:', 'if now <= data["blocked_until"]:'),
     ("ssh_rate", 'if len(data["refused"]) >= refuse:', 'if len(data["refused"]) > refuse:'),
