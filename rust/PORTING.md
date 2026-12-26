@@ -125,7 +125,17 @@ programs it has, so the Python tests that call a command from outside judge the 
 
 Both programs see one clock, which stands still (`judge/clock.c`, preloaded), the environment the case
 gives and nothing of the host's; the programs they start are stand-ins that write down how they were
-called. A case that must move the clock names a file as `JUDGE_NOW`.
+called. A case that must move the clock names a file as `JUDGE_NOW`. The stand-ins of a group of
+programs are a directory of [`judge/fakes`](judge/fakes), which a case names.
+
+A program that acts on people's files is judged on a tree the case makes (`FILES`, then `PREPARE` for
+links, times and modes) and on a host it makes up (`HOST`, the settings of [`judge/host.c`](judge/host.c)):
+other owners and filesystems, the accounts, the mount table, how full a filesystem is, a call that
+fails, and a command run just before the nth act on a name, which is how a case swaps a directory for
+a link at the worst moment. No owner is changed on the disk and nobody has to be root. It works by a
+preloaded library, so it sees only what goes through the C library: code that is judged so uses the
+standard library or `nix`, never `rustix`, whose system calls it cannot see. A setting neither run
+came by fails the case.
 
 ## The rules of the translation
 

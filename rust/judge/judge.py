@@ -42,6 +42,7 @@ import sys
 import tempfile
 import termios
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -81,8 +82,13 @@ class Case:
     """One run: PROGRAM (a module of the package) with ARGS and ENV, in a directory that
     FILES ({name: text, bytes or Path}) are put in. {dir} in an argument or a value of ENV is
     that directory. TTY, (columns, lines), gives it a terminal, to which KEYS types:
-    [(a pattern to wait for, what is typed then)]. MASKS, [(pattern, what stands for it, why)],
-    take out what cannot be equal."""
+    [(a pattern to wait for, what is typed then)]. PREPARE(directory) is called once the files
+    are there: links, times, modes, texts that name the directory. With HOST, lines of
+    judge/host.c's settings or a function of the directory that gives them, called last, the
+    program sees the owners, accounts, filesystems and doings of others that they say
+    ({fakes} is where the stand-ins are). A line a run never came by fails the case, unless
+    it starts with "?": the owner of each file of a tree, of which some are not looked at.
+    MASKS, [(pattern, what stands for it, why)], take out what cannot be equal."""
 
     name: str
     program: str
@@ -95,9 +101,13 @@ class Case:
     keys: tuple = ()
     signal: tuple = ()  # (a pattern to wait for, the signal sent then)
     masks: tuple = ()
+    prepare: object = None
+    host: object = None
 
 
+# The Python tests' own, and each directory of judge/fakes by its name.
 FAKES = {"slurm": ROOT / "tests/cluster-tools/bin"}
+FAKES.update((path.name, path) for path in (HERE / "fakes").glob("*/"))
 TOOLS = ("bash", "env", "cat", "sleep")
 
 
@@ -110,6 +120,7 @@ class Seen:
     status: object
     files: dict
     calls: list
+    unused: list  # the lines of the case's HOST the program never came by
 
 
 def reference():
@@ -133,11 +144,13 @@ class Runner:
         self.lib = ROOT / "roles/cluster_tools_lib/files"
         self.holder = tempfile.TemporaryDirectory(prefix="judge-")
         self.top = Path(self.holder.name)
-        self.clock = self.top / "clock.so"
-        subprocess.run(
-            ["cc", "-shared", "-fPIC", "-O2", "-o", str(self.clock), str(HERE / "clock.c"), "-ldl"],
-            check=True,
-        )
+        self.clock, self.host = self.top / "clock.so", self.top / "host.so"
+        self.made_up = Counter()  # {a kind of HOST's settings: how many runs came by one}
+        for library in (self.clock, self.host):
+            source = HERE / f"{library.stem}.c"
+            subprocess.run(
+                ["cc", "-shared", "-fPIC", "-O2", "-o", str(library), str(source), "-ldl"], check=True
+            )
         self.paths = {"": sandbox_path(None, TOOLS)}
         for name, directory in FAKES.items():
             recorded = self.top / f"fakes-{name}"
@@ -161,8 +174,10 @@ class Runner:
         for name, content in case.files.items():
             path = inside / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            if isinstance(content, Path):
-                (shutil.copytree if content.is_dir() else shutil.copy)(content, path)
+            if isinstance(content, Path) and content.is_dir():
+                shutil.copytree(content, path, symlinks=True)
+            elif isinstance(content, Path):
+                shutil.copy(content, path)
             else:
                 path.write_bytes(content if isinstance(content, bytes) else content.encode())
 
@@ -175,13 +190,27 @@ class Runner:
                "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock)}  # fmt: skip
         env.update({k: filled(v) for k, v in case.env.items() if v is not None})
         env = {k: v for k, v in env.items() if case.env.get(k, "") is not None}
+        if case.prepare:
+            case.prepare(inside)
+        lines, settings, used = [], place / "host", place / "host.used"
+        if case.host is not None:
+            fakes = self.paths[case.fakes].partition(":")[0]
+            lines = case.host(inside) if callable(case.host) else case.host
+            lines = [filled(line).replace("{fakes}", fakes) for line in lines]
+            settings.write_text("".join(line.removeprefix("?") + "\n" for line in lines))
+            env.update(JUDGE_HOST=str(settings), LD_PRELOAD=f"{self.clock}:{self.host}")
         argv = [*argv, *map(filled, case.args)]
         if case.tty:
             out, err, status = on_terminal(argv, env, inside, case)
         else:
             out, err, status = plainly(argv, env, inside, case)
         called = calls.read_bytes().split(b"\0\n")[:-1] if calls.exists() else []
-        seen = Seen(out, err, status, tree(inside), called)
+        came_by = {int(number) for number in used.read_text().split()} if used.exists() else set()
+        self.made_up.update(
+            {line.removeprefix("?").split("\t")[0] for n, line in enumerate(lines) if n in came_by}
+        )
+        unused = [line for n, line in enumerate(lines) if n not in came_by and not line.startswith("?")]
+        seen = Seen(out, err, status, tree(inside), called, unused)
         for pattern, stands, _ in case.masks:
             seen.stdout = re.sub(pattern.encode(), stands.encode(), seen.stdout)
             seen.stderr = re.sub(pattern.encode(), stands.encode(), seen.stderr)
@@ -253,12 +282,22 @@ def on_terminal(argv, env, cwd, case):
 
 
 def tree(top):
-    """{name: (mode, content)} of everything under TOP."""
-    found = {}
-    for path in sorted(top.rglob("*")):
-        st = path.lstat()
-        content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
-        found[str(path.relative_to(top))] = (stat.filemode(st.st_mode), content)
+    """{name: (mode, content)} of everything under TOP, what nobody may read too: once its mode
+    is noted down it is opened, which also lets the directory be removed."""
+    found, left = {}, [top]
+    while left:
+        for path in sorted(left.pop().iterdir()):
+            st, content = path.lstat(), None
+            if stat.S_ISLNK(st.st_mode):
+                content = os.readlink(path)
+            elif stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode):
+                if st.st_mode & 0o700 != 0o700:
+                    path.chmod(0o700)
+                if stat.S_ISDIR(st.st_mode):
+                    left.append(path)
+                else:
+                    content = path.read_bytes()
+            found[str(path.relative_to(top))] = (stat.filemode(st.st_mode), content)
     return found
 
 
@@ -291,7 +330,8 @@ def judge(runner, case, place, ours, theirs):
     shutil.rmtree(place, ignore_errors=True)
     if old.status == "hung":
         return [("status", "the Python hung: no case")]
-    return differences(old, new)
+    unused = [(who, line) for who, run in (("first", old), ("second", new)) for line in run.unused]
+    return differences(old, new) + [("host", f"the {who} run never came by {line!r}") for who, line in unused]
 
 
 def every(runner, cases, jobs, ours, theirs, stop_at=None):
@@ -320,7 +360,7 @@ def programs(names):
     return {name: importlib.import_module(f"cases.{name}") for name in names or found}
 
 
-def said(results):
+def said(results, made_up):
     """Prints what differed, grouped by what of a run it was; the exit status."""
     failed = sorted((r for r in results if r[1]), key=lambda r: r[0].name)
     for case, found in failed[:20]:
@@ -330,6 +370,8 @@ def said(results):
             print(f"  -- {what}\n" + "\n".join(f"     {line}" for line in how.split("\n")))
     if len(failed) > 20:
         print(f"... and {len(failed) - 20} more: " + ", ".join(case.name for case, _ in failed[20:]))
+    for kind, runs in sorted(made_up.items()):
+        print(f"made up: {kind} (judge/host.c), in {runs} runs")
     masks = sorted({(pattern, why) for case, _ in results for pattern, _, why in case.masks})
     for pattern, why in masks:
         print(f"masked: {pattern} ({why})")
@@ -345,11 +387,14 @@ def broken_copy(top, module, old, new):
             shutil.copytree(ROOT / "roles/cluster_tools_lib" / part, role / part)
         for part in ("module_utils", "filter"):
             shutil.copytree(ROOT / "plugins" / part, top / "plugins" / part)
-    original = ROOT / "roles/cluster_tools_lib/files/cluster_tools" / f"{module}.py"
-    text = original.read_text()
+    # Its own, or one it has from Ansible's (roles/cluster_tools_lib/vars, the shared modules).
+    directories = ("roles/cluster_tools_lib/files/cluster_tools", "plugins/module_utils", "plugins/filter")
+    places = (f"{directory}/{module}.py" for directory in directories)
+    place = next(place for place in places if (ROOT / place).exists())
+    text = (ROOT / place).read_text()
     if text.count(old) != 1:
         sys.exit(f"judge: {module}.py has {old!r} {text.count(old)} times, not once")
-    (role / "files/cluster_tools" / f"{module}.py").write_text(text.replace(old, new))
+    (top / place).write_text(text.replace(old, new))
     return role / "files"
 
 
@@ -411,7 +456,7 @@ def main(argv=None):
     twice = {name for name in names if names.count(name) > 1}
     if twice:
         sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
-    return said(every(runner, cases, args.jobs, runner.python_argv, theirs))
+    return said(every(runner, cases, args.jobs, runner.python_argv, theirs), runner.made_up)
 
 
 if __name__ == "__main__":
