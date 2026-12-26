@@ -88,6 +88,7 @@ from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, r
 )
 
 from . import bans_blocks, remove, scopes, status_english
+from . import blocks as shared
 from .sender import tells
 
 KOREAN = status_english.TITLES  # the lists' names the rules of before 2026-12-24 write
@@ -1116,6 +1117,19 @@ def _request_kept(m):
             "blocks": [rich.section(f"**Approval needed**: {what}"), rich.section(line)]}  # fmt: skip
 
 
+def _approval_headline(m):
+    """A held request under the headline every message of the administrators' channel has
+    (cluster_bot.blocks.held_admin): its first line held both until 2026-12-26."""
+    out = []
+    for block in m["blocks"]:
+        said = rich.markdown(block) if block.get("type") == "rich_text" else ""
+        if said.startswith(f"**{shared.APPROVAL}**: "):
+            out += [cards.title(shared.APPROVAL), rich.section(said.split(": ", 1)[1])]
+        else:
+            out.append(block)
+    return {**m, "blocks": out}
+
+
 # The fold notice before it named the hour's end (slack.FOLD_TEXT, 2026-11-28), by
 # language: the hour is its key's (slack.marked: "fold YYYY-MM-DD HH").
 EARLIER_FOLDS = {
@@ -1449,6 +1463,7 @@ RULES = (
     Rule("the fold's hour", "2026-11-29", _fold_until),
     Rule("a limit's start in the note", "2026-11-29", _announced),
     Rule("a decided request kept", "2026-11-29", _request_kept),
+    Rule("a request's headline", "2026-12-26", _approval_headline),
     Rule("today's words", "2026-11-30", _todays_words),
     Rule("a day log titled by its name", "2026-12-07", _day_log),
     Rule("a count below its title", "2026-12-07", _count_below_title),
