@@ -59,9 +59,9 @@ class Upgrade(unittest.TestCase):
 
 
 class Reboot(unittest.TestCase):
-    def test_the_upgrade_has_a_path_though_slurmd_gives_none(self):
-        """slurmd starts RebootProgram with SLURM_NODE_NAME alone, and "dpkg: error: PATH is
-        not set" ended every rolling update's upgrade on Ubuntu."""
+    def rebooted(self, **booted):
+        """What the rolling update's reboot of a node ran: the upgrade's environment (None:
+        no upgrade) and what systemctl was asked. BOOTED: what else the node's settings are."""
         reason = role_variables("os_updates")["os_updates_rolling_reason"]
         with tempfile.TemporaryDirectory() as tmp:
             record = f"NodeName=n State=DOWN+REBOOT_ISSUED Reason={reason} 1 "
@@ -78,15 +78,27 @@ class Reboot(unittest.TestCase):
                 Path(tmp, tool).chmod(0o755)
             text = render(
                 (TEMPLATE.parent / "deepops-reboot.j2").read_text(),
-                {**values("Debian"), "units_kept_program": f"{tmp}/units-kept", "_os_updates_upgrade_command": f"{tmp}/upgrade"},
+                {**values("Debian"), "units_kept_program": f"{tmp}/units-kept", "_os_updates_upgrade_command": f"{tmp}/upgrade", **booted},
             )  # fmt: skip
             text = text.replace("PATH=/usr/local/sbin:", f"PATH={tmp}:/usr/local/sbin:")
             Path(tmp, "reboot").write_text(text.replace("/bin/systemctl", f"{tmp}/systemctl") + "\n")
             done = subprocess.run(["/bin/sh", f"{tmp}/reboot"], timeout=bounds.CHILD, capture_output=True,
                                   check=False, env={"SLURM_NODE_NAME": "n"})  # fmt: skip
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertRegex(Path(tmp, "env").read_text(), r"(?m)^PATH=.")
-            self.assertEqual(Path(tmp, "asked").read_text(), "reboot\n")
+            upgraded = Path(tmp, "env")
+            return upgraded.read_text() if upgraded.exists() else None, Path(tmp, "asked").read_text()
+
+    def test_the_upgrade_has_a_path_though_slurmd_gives_none(self):
+        """slurmd starts RebootProgram with SLURM_NODE_NAME alone, and "dpkg: error: PATH is
+        not set" ended every rolling update's upgrade on Ubuntu."""
+        environment, asked_of_systemd = self.rebooted()
+        self.assertRegex(environment, r"(?m)^PATH=.")
+        self.assertEqual(asked_of_systemd, "reboot\n")
+
+    def test_a_node_warewulf_boots_takes_its_image_and_upgrades_nothing(self):
+        """Its root is memory: an upgrade there is gone at the reboot that follows it, and one
+        that failed kept the node from that reboot and stopped the round."""
+        self.assertEqual(self.rebooted(deepops_warewulf_booted=True), (None, "reboot\n"))
 
 
 class Installed(unittest.TestCase):
