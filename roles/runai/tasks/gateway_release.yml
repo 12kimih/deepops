@@ -6,6 +6,23 @@
   changed_when: false
   check_mode: false
 
+# Before the release: a run that stopped after the install, with nothing recorded, left a
+# release every later run took for somebody else's, never upgraded and never removed. In
+# the namespace the release goes to, which a first record comes to before Helm does.
+- name: "Make the namespace of the record ({{ runai_gw_release }})"
+  change_command:
+    argv: ["{{ runai_kubectl }}", apply, --filename, '-']
+    stdin: "{{ {'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': runai_gateway_controller_namespace}} | to_json }}"
+  register: runai_gw_namespace
+  changed_when: ansible_check_mode or 'created' in runai_gw_namespace.stdout
+  when: runai_gw_release not in runai_gw_releases_before
+
+- name: "Record ownership of new release ({{ runai_gw_release }})"
+  change_command:
+    argv: ["{{ runai_kubectl }}", apply, --filename, '-']
+    stdin: "{{ {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'deepops-runai-' ~ runai_gw_release, 'namespace': runai_gateway_controller_namespace}, 'data': {'release': runai_gw_release }} | to_json }}"
+  when: runai_gw_release not in runai_gw_releases_before
+
 - name: "Install only missing or owned release ({{ runai_gw_release }})"
   ansible.builtin.include_role:
     name: helm_release
@@ -17,9 +34,3 @@
       version: "{{ runai_gateway_controller_version }}"
       helm_values: {}
   when: runai_gw_release not in runai_gw_releases_before or runai_gw_owner.stdout | length > 0
-
-- name: "Record ownership of new release ({{ runai_gw_release }})"
-  change_command:
-    argv: ["{{ runai_kubectl }}", apply, --filename, '-']
-    stdin: "{{ {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'deepops-runai-' ~ runai_gw_release, 'namespace': runai_gateway_controller_namespace}, 'data': {'release': runai_gw_release }} | to_json }}"
-  when: runai_gw_release not in runai_gw_releases_before

@@ -167,7 +167,7 @@ unset STATE
 # existing Gateway API CRDs are neither replaced nor removed
 STATE="$(mktemp -d)"; echo gateways.gateway.networking.k8s.io > "$STATE/gwcrds"
 gw g4 -e runai_platform_exposure=gateway -e runai_gateway_install_controller=false
-grep -q "^apply --filename http" "$STATE/kubectl.log" && bad "pre-existing CRDs were re-applied" || pass "pre-existing Gateway API CRDs are left alone"
+grep -q "standard-install.yaml" "$STATE/kubectl.log" && bad "pre-existing CRDs were re-applied" || pass "pre-existing Gateway API CRDs are left alone"
 gw g5 -e runai_platform_exposure=gateway -e runai_gateway_install_controller=false -e runai_test_action=remove
 [ -e "$STATE/gwcrds" ] && pass "pre-existing Gateway API CRDs survive uninstall" || bad "foreign CRDs removed"
 unset STATE

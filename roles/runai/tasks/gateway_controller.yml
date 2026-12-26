@@ -11,22 +11,19 @@
   changed_when: false
   check_mode: false
 
-- name: Install the Gateway API CRDs (standard channel, pinned)
-  change_command:
-    cmd: "{{ runai_kubectl }} apply --filename {{ runai_gateway_api_crds_url }}"
-  environment: "{{ proxy_env }}"
-  register: runai_gw_crds_apply
-  when: runai_gw_crds_before.stdout_lines | length == 0
-
-- name: Mark the CRDs this role installed
+# Marked as they are made: a run that stopped between the two left CRDs that no later run
+# took for this role's, and removing it left them.
+- name: Install the Gateway API CRDs (standard channel, pinned), marked as this role's
   change_shell:
     cmd: >-
       set -o pipefail;
-      {{ runai_kubectl }} get crd --output name | grep -E '\.gateway\.networking\.k8s\.io$'
-      | xargs -r -I{} {{ runai_kubectl }} annotate --overwrite {} deepops.nvidia.com/runai-installed=true
+      {{ runai_kubectl }} annotate --local --overwrite --filename {{ runai_gateway_api_crds_url | quote }}
+      deepops.nvidia.com/runai-installed=true --output yaml
+      | {{ runai_kubectl }} apply --filename -
   args:
     executable: /bin/bash
-  when: runai_gw_crds_apply is not skipped
+  environment: "{{ proxy_env }}"
+  when: runai_gw_crds_before.stdout_lines | length == 0
 
 - name: Look for existing KGateway releases
   ansible.builtin.command: "{{ helm_bin }} list --all --namespace {{ runai_gateway_controller_namespace }} --output json"
