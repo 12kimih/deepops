@@ -19,6 +19,7 @@ pub const RULES_OPTIONAL: &[(&str, Kind)] = &[
     ("login_people", Kind::Map),
     ("login_tmp", Kind::Map),
     ("qos_licenses", Kind::Map),
+    ("cpu_job_license", Kind::Text),
     ("ssh", Kind::Map),
     ("queued", Kind::Map),
     ("person_alerts", Kind::List),
@@ -26,6 +27,7 @@ pub const RULES_OPTIONAL: &[(&str, Kind)] = &[
     ("warn_fraction", Kind::Number),
     ("notify_medium", Kind::Text),
     ("qos_order", Kind::List),
+    ("qos_renamed", Kind::Map),
     ("account_order", Kind::List),
     ("job_accounts", Kind::List),
 ];

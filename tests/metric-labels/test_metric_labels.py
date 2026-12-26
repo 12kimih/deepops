@@ -154,6 +154,10 @@ REVIEWED = {
         "what Slack names a request the bot did not answer as asked: the app's slash command, an action, form "
         "or shortcut ID of the bot's own messages, an event type; never text a person typed, cut to 64 characters"
     ),
+    (
+        CT + "metrics.py",
+        "name",
+    ): "a QoS, account or cluster of Slurm's accounting, as an administrator named it",
     (CT + "pin_watch.py", "name"): (
         "a pinned download's declaration name, refused unless lowercase letters, digits and underscores "
         "(pin_watch.NAME)"

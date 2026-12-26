@@ -248,7 +248,7 @@ judged by `judge/probe.py`, which calls each pair with the same values at every 
 5. A shared function that is new goes to its crate and to `ct-probe` with its Python in `judge/probe.py`.
 6. `rust/tools/port_map.py ported <module>` writes down that its Rust is there.
 7. `rust/tools/check.sh lint`, then commit, then `rust/tools/check.sh judge` in a batch job
-   (`sbatch --qos=short -c 16 -t 1:30:00`), on the commit: it judges what is not judged as it is now.
+   (`sbatch -c 16 -t 1:30:00`), on the commit: it judges what is not judged as it is now.
 
 **Each program is judged by itself.** What a judgement proves holds for three things as they were: the
 program's Python with every module of the package it can load, its crate with those it stands on (and

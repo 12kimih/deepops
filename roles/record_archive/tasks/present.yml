@@ -20,7 +20,7 @@
   register: _record_archive_volume
   changed_when: false
   check_mode: false
-  when: _record_archive_has.metrics | bool
+  when: _record_archive_has.metrics | bool and not docker_preview_installs | default(false)  # roles/docker
 
 # The program is cluster_tools.record_archive, shipped with the library it imports.
 - name: Install the record archive command

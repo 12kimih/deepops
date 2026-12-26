@@ -561,6 +561,7 @@ def build(
     job uses is vocab.OUTSIDE_SLURM. LIVE_READ says whether they were read (True), why not (a
     line), or that the cluster has no monitoring stack (None)."""
     now = int(time.time() if now is None else now)  # whole seconds, as Slurm keeps time
+    qos_data, jobs_data = quota.current(qos_data, jobs_data, quota.site_config().get("qos_renamed"))
     nodes, key = _read_nodes(nodes_data, gres)
     by_name = {n["name"]: n for n in nodes}
     has_gres = any(n["gres_total"] for n in nodes)

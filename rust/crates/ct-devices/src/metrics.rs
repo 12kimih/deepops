@@ -5,6 +5,7 @@
 //! series has a name slurmctld serves, or every sum would count it twice. On a failure of
 //! Slurm's the old file stays, whose own timestamp shows how old it is.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -60,6 +61,13 @@ const FAULTS: [&str; 12] = [
     "Low socket",
 ];
 
+/// What of the accounting database the site declares: its word there, and sacctmgr's for it.
+const DECLARED: [(&str, &str, &str); 3] = [
+    ("qos", "qos", "Name"),
+    ("accounts", "account", "Account"),
+    ("clusters", "cluster", "Cluster"),
+];
+
 pub(crate) fn main(words: &[String]) -> ExitCode {
     let (max_age, path) = match words {
         [flag, age, path] if flag == "--max-age" => (
@@ -99,6 +107,7 @@ fn measured(max_age: i64) -> Result<String, Failure> {
     let mut file = Textfile::default();
     file.of_cluster(&jobs, &nodes, &limits, max_age, ordered);
     let site = Site::load();
+    file.undeclared(&slurm, site.get("accounting"));
     let policy = site.get("submit_policy");
     let judged = Judged {
         gpu_jobs: policy.get("gpu_jobs_use_defaults").truthy(),
@@ -229,6 +238,38 @@ impl Textfile {
     fn series<V: AsRef<str>>(&mut self, name: &str, labels: &[(&str, V)], value: &str) {
         self.0 += &line(name, labels, value);
         self.0.push('\n');
+    }
+
+    /// Each `QoS`, account and cluster of the accounting database that the site's files do not
+    /// declare. None where the database does not answer, which has an alert of its own, or where
+    /// no file declares them.
+    fn undeclared(&mut self, slurm: &Slurm, declared: &Json) {
+        const NAME: &str = "slurm_accounting_undeclared";
+        if !declared.truthy() {
+            return;
+        }
+        let mut found = Vec::new();
+        for (key, kind, column) in DECLARED {
+            let format = format!("format={column}");
+            let Ok(names) = slurm.run(&["sacctmgr", "-nP", "show", kind, &format]) else {
+                return;
+            };
+            let names: BTreeSet<&str> = names.split_whitespace().collect();
+            let own = declared.get(key).items();
+            let missing = names
+                .iter()
+                .filter(|&&name| !own.is_empty() && !own.iter().any(|own| own.text() == name));
+            found.extend(
+                missing.map(|name| [("kind", kind.to_owned()), ("name", (*name).to_owned())]),
+            );
+        }
+        self.family(
+            NAME,
+            "1 for a QoS, account or cluster in Slurm's accounting that no file declares.",
+        );
+        for labels in &found {
+            self.series(NAME, labels, "1");
+        }
     }
 
     /// A family of one series without labels.

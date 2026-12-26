@@ -2,6 +2,8 @@
 - name: Converge
   hosts: all
   become: true
+  roles:
+    - role: deploy_defaults  # as in every play that runs the role
   tasks:
     - name: Include coredump
       ansible.builtin.include_role:

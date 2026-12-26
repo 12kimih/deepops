@@ -52,6 +52,9 @@ _host_baseline_manual_claimed: >-
 # by it; a package apt marked automatic itself is not its business) and what was
 # installed by name again after it (named: kept), each with its day, as JSON.
 _host_baseline_unmarked_record: "{{ deepops_state_dir }}/manual-packages-unmarked"
+# There from before packages go until the services that ran their programs are stopped
+# (tasks/removed_programs.yml): what was going.
+_host_baseline_removing_note: "{{ deepops_state_dir }}/packages-removing"
 # The packages left removed but not purged, {name: [reasons]} (tasks/purge_plan.yml): what
 # the record said of packages still in rc and not judged now, and what this plan left.
 _host_baseline_purge_held_record: "{{ deepops_state_dir }}/packages-left-removed.json"

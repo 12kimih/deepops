@@ -1920,5 +1920,54 @@
    }
   }
  },
+ "later": {
+  "26.05": {
+   "cgroup.conf": {
+    "global": [
+     "ConstrainDeviceMemory"
+    ]
+   },
+   "gres.conf": {
+    "line": [
+     "ChunkOrder",
+     "ChunkSizes",
+     "DmemRegion",
+     "Name",
+     "UUID"
+    ]
+   },
+   "slurm.conf": {
+    "global": [
+     "DefRuntimePlugin",
+     "DefSegmentSize",
+     "RelayIODefaultEnabled",
+     "RelayIOParameters",
+     "RelayIOPlugin",
+     "ResumeTimeout",
+     "SerializerParameters",
+     "SerializerPlugins",
+     "SlurmrestdHttpAuthParameters",
+     "SlurmrestdParameters",
+     "SlurmstepdParameters"
+    ],
+    "node": [
+     "HRES",
+     "MaxDrainedTres"
+    ],
+    "partition": [
+     "DefSegmentSize",
+     "ResumeTimeout"
+    ]
+   },
+   "slurmdbd.conf": {
+    "global": [
+     "DisableArchiveAnalyze",
+     "HttpAuthParameters",
+     "SerializerParameters",
+     "SerializerPlugins"
+    ]
+   }
+  }
+ },
  "version": "26.11.1"
 }

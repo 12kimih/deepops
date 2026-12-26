@@ -23,6 +23,7 @@ WHOLE = {
     "login_people": {"user2": {"CPUQuota": "1600%", "MemoryMax": "128G"}},
     "login_tmp": {"bytes": 50 << 30, "files": 1000000},
     "qos_licenses": {"high_t1": "high", "high_t2": "high"},
+    "cpu_job_license": "cpu",
     "ssh": {"on": True},
     "queued": {"on": True},
     "ends_dir": "{dir}/ends",
@@ -328,6 +329,41 @@ def of_slurm(add, prom, busy):
 
         return {"assoc": assoc, "qos": levels}
 
+    # A cap on the CPUs of the jobs without GPUs, and jobs still on the old name of a QoS.
+    def of_both_kinds(data):
+        for q in data["qos"]:
+            limits = [
+                {"type": "license", "name": "cpu", "count": 48},
+                {"type": "license", "name": "high", "count": 1},
+            ]
+            q["limits"].setdefault("max", {}).setdefault("tres", {})["per"] = {"user": limits}
+
+    def holding(data):
+        for n, j in enumerate(data["jobs"]):
+            j["tres_alloc_str"] = f"{j['tres_alloc_str']},license/{'cpu=16' if n % 2 else 'high=1'}"
+
+    both = sq.scene("usage-both-kinds", sq.edited(busy, qos=of_both_kinds, jobs=holding))
+    for name, config in (("counted", {}), ("not counted", {"cpu_job_license": ""}), ("on an old name", {"qos_renamed": {"high_t1": "low", "normal": "high_t2"}})):  # fmt: skip
+        for user in ("user1", "user4"):
+            for shown in ((), ("--json",)):
+                add(
+                    f"the CPUs of CPU jobs {name}, {user} {shown}",
+                    "submit",
+                    "-u",
+                    user,
+                    *shown,
+                    replies=both,
+                    config=config,
+                )
+
+    def of_a_lab(data):
+        for a in data["associations"]:
+            a.update(account="실험실", parent_account="", max={"jobs": {"total": cap(3), "active": cap(1)}})
+
+    lab = sq.scene("usage-a-lab", sq.edited(busy, assoc=of_a_lab))
+    for shown in ((), ("--json",)):
+        add(f"an account of another script {shown}", "submit", "-u", "user1", *shown, replies=lab)
+
     for number, caps in enumerate(
         ((None, 1), (0, 0), (1, 1), (2, 2), (3, 3, 2), (10, 10, 10), (None, 1, 5), (200, 5, 0), (3, 9, 1000))
     ):
@@ -557,6 +593,8 @@ BREAKS = [
     ("rules", "if isinstance(error, PermissionError):", "if isinstance(error, OSError):"),
     ("submit_holds", 'today > str(e["ends"])', 'today >= str(e["ends"])'),
     ("qos", "group = [n for n in licensed.get(key, []) if n in names]", "group = licensed.get(key, [])"),
+    ("qos", "if key == _cpu_key(cfg):", "if False:"),
+    ("qos", 'current(load("qos"), jobs_data, cfg.get("qos_renamed"))', 'load("qos"), jobs_data'),
     ("qos", 'quota["used"],\n                )', "mine,\n                )"),
     ("qos", '[j for j in held if j.get("partition") in entry["partitions"]]', "held"),
 ]  # fmt: skip

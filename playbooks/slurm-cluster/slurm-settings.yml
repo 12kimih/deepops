@@ -1,0 +1,29 @@
+---
+# For a site that holds Slurm back (deepops_deploy_holds), where slurm.yml, which writes
+# Slurm's files whole, does not run: the settings the Slurm that runs can take without
+# another version, put into the files that run (roles/slurm tasks/settings.yml). No package
+# and no version changes. Run it before slurm-people.yml and slurm-jobs.yml, which bring
+# what counts on them. The preview lists each setting it changes and each it leaves.
+#
+#   ansible-playbook -K playbooks/slurm-cluster/slurm-settings.yml --check --diff
+#   ... -e '{"slurm_settings_only": [Licenses, AccountingStorageTRES, AllowQos, DefaultQOS]}'
+- name: Put the settings into the Slurm configuration that runs
+  hosts: "slurm-master:&{{ hostlist | default('all') }}"
+  become: true
+  roles:
+    - role: deploy_defaults  # deepops_deploy_holds
+  tasks:
+    - name: Leave it to Slurm's own deploy where that runs
+      ansible.builtin.assert:
+        that: "'slurm' in deepops_deploy_holds"
+        fail_msg: >-
+          Nothing holds Slurm back here (deepops_deploy_holds), so its own deploy writes these with the
+          rest: playbooks/slurm-cluster/slurm.yml.
+        quiet: true
+      run_once: true
+
+    - name: Put the settings into Slurm's files
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: settings
+        public: true  # its include arguments read its own variables

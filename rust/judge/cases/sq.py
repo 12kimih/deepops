@@ -628,7 +628,7 @@ def site_cases(add, several, recorded):
         "account_order": ["acct5", "t1"],
     }
     for name, rules in {
-        "an order": order, "an unknown key": {**order, "x": 1}, "a retired key": {**order, "submit_policy": {}, "_comment": "x"}, "no url": {"qos_order": ["low"]},
+        "an order": order, "two QoS renamed": {**order, "qos_renamed": {"low": "high_t1", "high_t2": "new"}}, "an unknown key": {**order, "x": 1}, "a retired key": {**order, "submit_policy": {}, "_comment": "x"}, "no url": {"qos_order": ["low"]},
         "a wrong kind": {**order, "qos_order": "low"}, "a flag for a number": {**order, "warn_fraction": True}, "no JSON": "{",
     }.items():  # fmt: skip
         site(f"rules, {name}", (), {}, rules=rules)
@@ -788,6 +788,7 @@ BREAKS = [
     ("slurm", 'cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])', 'cmd = (cmd[0], *cmd[1:], f"--clusters={cluster}")'),
     ("vocab", 'for flag in ("COMPLETING", "CONFIGURING"):', 'for flag in ("CONFIGURING",):'),
     ("vocab", '"over",\n        (\n            "*PerJob*",', '"over",\n        ('),
+    ("sq", 'quota.site_config().get("qos_renamed")', "None"),
     ("qos", 'r["high"] = r["priority"] > floor', 'r["high"] = r["priority"] >= floor'),
     ("gpu_live", 'g["outside"].sort(key=lambda p: (-p["bytes"], p["user"], p["process"]))', "pass"),
     ("live", '"page down": rows', '"page down": rows - 1'),

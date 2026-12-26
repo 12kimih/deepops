@@ -387,6 +387,26 @@
             host_baseline_units_packages: "{{ host_baseline_removal + host_baseline_removed_already }}"
             host_baseline_units_own: "{{ host_baseline_absent_units }}"
 
+        # Before anything goes: a run that ends between the removal and the look for the
+        # services left them running for good, as the next one finds nothing to remove.
+        - name: Create the directory of the note
+          ansible.builtin.file:
+            path: "{{ _host_baseline_removing_note | dirname }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+          when: host_baseline_removal | length > 0
+
+        - name: Note what is going
+          ansible.builtin.copy:
+            dest: "{{ _host_baseline_removing_note }}"
+            content: "{{ host_baseline_removal | join('\n') }}\n"
+            owner: root
+            group: root
+            mode: "0644"
+          when: host_baseline_removal | length > 0
+
         - name: Take the snaps out before snapd
           ansible.builtin.include_tasks: snaps.yml
           when: "'snapd' in host_baseline_removal | map('regex_replace', ':.*$', '') | list"
@@ -492,24 +512,5 @@
         - ansible_check_mode
         - (host_baseline_removed_native is changed or host_baseline_removed_foreign is changed)
 
-# Only after this run removed something, and only daemons whose own main process runs
-# a removed program (files/orphan-services): stopped, never disabled.
 - name: Stop the services still running a removed program
-  when: (host_baseline_removed_native is changed or host_baseline_removed_foreign is changed)
-  block:
-    - name: Look for services still running a removed program
-      ansible.builtin.script: orphan-services
-      register: host_baseline_still_running
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-
-    # systemctl directly: the systemd module refuses a unit whose file went with the
-    # package, which is exactly this case. Only lines in the script's own form, a
-    # service and an absolute path, name a unit to stop: nothing else that reaches its
-    # output (a line a shell startup file printed) ever stops a unit.
-    - name: Stop the services still running a removed program
-      change_command:
-        argv: [systemctl, stop, "{{ item.split()[0] }}"]
-      loop: "{{ host_baseline_still_running.stdout_lines | map('trim') | select('match', '[^ ]+[.]service /') | list }}"
-      loop_control:
-        label: "{{ item }}"
+  ansible.builtin.include_tasks: removed_programs.yml

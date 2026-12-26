@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use ct_cli::{Command, Opt, run_main};
 use ct_site::Site;
-use ct_site::rules::Order;
+use ct_site::rules;
 use ct_slurm::{Error, Kind, Reply, Slurm};
 use ct_sys::exits::{Failure, OK};
 use ct_sys::{accounts, output, signals};
@@ -125,7 +125,7 @@ pub fn main(words: Vec<String>) -> ExitCode {
             who: &who,
             mine_only: args.on("me"),
             show_all: args.on("all"),
-            order: &Order::load(),
+            rules: &rules::load(&rules::path()).unwrap_or_default(),
             site: &site,
         };
         let mut model = Model::build(&replies, &asks);

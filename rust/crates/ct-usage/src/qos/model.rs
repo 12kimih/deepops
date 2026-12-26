@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_queue::quota::{GpusUsed, Quota, gpu_limits, gpu_used};
+use ct_queue::quota::{GpusUsed, Quota, Renamed, gpu_limits, gpu_used};
 use ct_site::Site;
-use ct_site::rules::Order;
+use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::pools::{By, partitions};
@@ -33,7 +33,8 @@ pub(super) struct Asks<'a> {
     pub(super) mine_only: bool,
     /// Those nobody holds too.
     pub(super) show_all: bool,
-    pub(super) order: &'a Order,
+    /// The rules file: whose jobs are charged where, and what the submit policy puts on them.
+    pub(super) rules: &'a Map,
     /// Whose order the partitions and GPU types have.
     pub(super) site: &'a Site,
 }
@@ -86,6 +87,9 @@ pub(super) struct Model {
     /// Whether some partition takes only some `QoS`.
     pub(super) partitions_shown: bool,
     pub(super) partition_qos: IndexMap<String, Own>,
+    /// The TRES that counts the CPUs of the jobs without GPUs, where the submit policy puts a
+    /// license on each: a `QoS` that GPU jobs run on too caps those so.
+    pub(super) cpu_key: Option<String>,
     /// Why the use is unknown where it was asked for.
     pub(super) usage_error: Option<String>,
 }
@@ -235,6 +239,11 @@ impl Granted {
     }
 }
 
+fn cpu_key(rules: &Map) -> Option<String> {
+    let license = rules.get("cpu_job_license")?.text();
+    (!license.is_empty()).then(|| format!("license/{license}"))
+}
+
 /// What stands around a `QoS` that its row tells of.
 struct Beside<'a> {
     partitions: Partitions,
@@ -303,6 +312,14 @@ impl Beside<'_> {
 
 impl Model {
     pub(super) fn build(replies: &Replies<'_>, asks: &Asks<'_>) -> Self {
+        let renamed = Renamed::of(asks.rules);
+        let qos = renamed.qos(replies.qos);
+        let jobs = replies.jobs.map(|jobs| renamed.jobs(jobs));
+        let replies = &Replies {
+            qos: &qos,
+            jobs: jobs.as_deref(),
+            ..*replies
+        };
         let granted = Granted::of(replies.associations, asks.who);
         // With nothing read of them, a filter by them would hide every one.
         let show_all = asks.show_all || granted.anyone.is_empty();
@@ -359,7 +376,7 @@ impl Model {
                 replies.associations,
                 replies.jobs,
                 asks.who,
-                (asks.order, &order),
+                (&JobAccounts::of(asks.rules), &order),
             ),
             default_qos: granted.defaults,
             gpu_types: types,
@@ -369,6 +386,7 @@ impl Model {
             rows,
             partitions_shown: replies.partitions.is_some() && beside.partitions.restrict(),
             partition_qos,
+            cpu_key: cpu_key(asks.rules),
             usage_error: None,
         }
     }
@@ -405,6 +423,7 @@ impl Model {
                         .collect(),
                 ),
             ),
+            ("cpu_key", self.cpu_key.clone().into()),
             (
                 "usage_error",
                 self.usage_error.as_deref().unwrap_or_default().into(),

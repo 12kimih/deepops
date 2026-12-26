@@ -631,6 +631,26 @@ groups:
           #   units("slurmdbd|mariadb|mysql|mysqld", None)
           evidence: "{{ printf \"%.0f\" $value }} records queued. Services: {{ with query `(node_systemd_unit_state{name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((node_systemd_unit_state{name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"state\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-scheduler?"
+      # Slurm makes a QoS of its own at a restart, and anyone with sacctmgr may add one:
+      # people are then shown a QoS or an account no file of the site knows.
+      - alert: SlurmAccountingUndeclared
+        expr: max by (kind, name) (slurm_accounting_undeclared) == 1
+        for: 2h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          title: "Slurm has a name we did not set"
+          summary: "Slurm's accounting has the {{ $labels.kind }} {{ $labels.name }}, which our configuration does not"
+          description: >-
+            People may see it in their commands and wonder. Slurm or a person made it, or a
+            job on an old name is still there.
+          action: >-
+            Preview the accounts, `playbooks/slurm-cluster/slurm-people.yml --check --diff`:
+            it says what still uses it. A deploy removes it once nothing does.
+          # dashboard: scheduler()
+          # evidence: fact('In the accounting database: {kind} {name}')
+          evidence: "In the accounting database: {{ $labels.kind }} {{ $labels.name }}."
+          dashboard: "d/slurm-scheduler?"
       # The database beside slurmdbd is not running though slurmdbd is: named at once,
       # before the queue's ten minutes. A database on another host has no unit here and is
       # told by the queue alone.

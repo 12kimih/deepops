@@ -3,6 +3,27 @@
   hosts: all
   become: true
   tasks:
+    # First: each removal below looks for such daemons too.
+    - name: Finish a component's removal an earlier run did not
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: orphans
+      vars:
+        host_baseline_orphans: [deepops-gone]
+        host_baseline_released_by: [gone]
+
+    - name: Ask for the daemon whose package an earlier run removed
+      ansible.builtin.command:
+        argv: [systemctl, is-active, deepops-gone.service]
+      register: gone_daemon
+      changed_when: false
+      failed_when: false
+
+    - name: Check it runs no more
+      ansible.builtin.assert:
+        that: gone_daemon.stdout in ['inactive', 'unknown']
+        fail_msg: "{{ gone_daemon.stdout }}"
+
     # A role that names only packages not installed (docker's conflicting packages on
     # every host): nothing runs past the query.
     - name: Remove only packages that are not installed
@@ -52,12 +73,13 @@
         host_baseline_protected_packages: ["{{ absent_test.pattern }}"]
       when: absent_test.tool in ansible_facts.packages
 
+    # As a component that goes takes its own along (roles/component_record).
     - name: Remove the tool, the library it shares with the host kept
       ansible.builtin.include_role:
         name: host_baseline
-        tasks_from: absent
+        tasks_from: orphans
       vars:
-        host_baseline_absent_packages: ["{{ absent_test.tool }}"]
+        host_baseline_orphans: ["{{ absent_test.tool }}"]
         host_baseline_protected_packages: ["{{ absent_test.needed }}"]
 
     # What a server set the host keeps holds is kept as a protected pattern's is: the tool goes,

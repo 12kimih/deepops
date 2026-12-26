@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from repo_scan import ansible_files, module, tasks, tracked  # noqa: E402
+from repo_scan import ansible_files, in_container, module, tasks, tracked  # noqa: E402
 
 # A command line that runs apt-get or dnf as root (sudo, or setup.sh's as_sudo), not a
 # message; dnf's own commands that change nothing (config-manager) need no mark.
@@ -79,7 +79,7 @@ class AptMarks(unittest.TestCase):
         for path in ansible_files():
             for task in tasks(path):
                 name, args = module(task)
-                if name in (None, "docker_container_exec", "community.docker.docker_container_exec"):
+                if name is None or in_container(args):
                     continue
                 if name.rpartition(".")[2] not in ("command", "shell") and not args.get("argv"):
                     continue

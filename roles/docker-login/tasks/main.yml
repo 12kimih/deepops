@@ -1,46 +1,49 @@
 ---
-# python3-docker is EPEL's on Rocky Linux; a no-op elsewhere.
-- name: Add EPEL (RHEL family)
-  ansible.builtin.include_role:
-    name: package_repos
-    tasks_from: epel
-
-- name: Ensure python3 docker module is installed
-  repo_package:
-    name: python3-docker
-    state: present
-
+# Docker's own command: community.docker's docker_login needs a Python library of the host.
 - name: Read the registries this role logged into
   ansible.builtin.slurp:
     src: "{{ docker_login_record }}"
   register: docker_login_recorded
   failed_when: false
 
-- name: Note the registries to be logged into and out of
-  ansible.builtin.set_fact:
-    docker_login_wanted: "{{ docker_login_registries | map(attribute='registry') | list if docker_login_state == 'present' else [] }}"
-    docker_login_before: "{{ (docker_login_recorded.content | b64decode | from_json) if docker_login_recorded.content is defined else [] }}"
+- name: Read what root's Docker is logged into
+  no_log: true
+  ansible.builtin.slurp:
+    src: "{{ _docker_login_dir }}/config.json"
+  register: docker_login_config
+  failed_when: false
 
-# Credentials are never logged, whatever the verbosity.
+# A password goes on stdin and is never logged, whatever the verbosity. Docker keeps
+# user:password in its file, by the registry's name, so a login that is there and the same is
+# left alone. With a credential store of the site's the file holds no password: the login is
+# made each run, and is a change where there was none.
 - name: Log into the listed registries
-  community.docker.docker_login:
-    registry: "{{ item.registry }}"
-    username: "{{ item.username }}"
-    password: "{{ item.password }}"
+  no_log: true
+  change_command:
+    argv: [docker, --config, "{{ _docker_login_dir }}", login, --username, "{{ item.username }}", --password-stdin, "{{ item.registry }}"]
+    stdin: "{{ item.password }}"
   loop: "{{ docker_login_registries if docker_login_state == 'present' else [] }}"
   loop_control:
     label: "{{ item.registry }}"
-  no_log: true
-  when: not docker_preview_installs | default(false)  # roles/docker
+  vars:
+    _kept: "{{ _docker_login_auths | docker_login_kept(item.registry) }}"
+  changed_when: _kept is none or 'auth' in _kept
+  when:
+    - not docker_preview_installs | default(false)  # roles/docker
+    - (_kept or {}).auth | default('') != (item.username ~ ':' ~ item.password) | b64encode
 
 # A registry dropped from the list keeps its credential in root's Docker config otherwise.
 - name: Log out of the registries no longer listed
-  community.docker.docker_login:
-    registry: "{{ item }}"
-    state: absent
-  loop: "{{ (docker_login_before + (docker_login_registries | map(attribute='registry') | list if docker_login_state == 'absent' else []))
-            | unique | difference(docker_login_wanted) }}"
-  when: not docker_preview_installs | default(false)  # roles/docker
+  change_command:
+    argv: [docker, --config, "{{ _docker_login_dir }}", logout, "{{ item }}"]
+  loop: "{{ docker_login_before | difference(docker_login_wanted) | unique }}"
+  vars:
+    docker_login_before: >-
+      {{ ((docker_login_recorded.content | b64decode | from_json) if docker_login_recorded.content is defined else [])
+         + (docker_login_registries | map(attribute='registry') | list) }}
+  when:
+    - not docker_preview_installs | default(false)  # roles/docker
+    - _docker_login_auths | docker_login_kept(item) is not none
 
 - name: Create deepops' state directory
   ansible.builtin.file:

@@ -2,8 +2,7 @@
 # The Debian packages (packages-build.yml), SchedMD's procedure (quickstart_admin.html,
 # "Building Debian Packages"): unpack the release, install debian/control's build
 # dependencies with mk-build-deps, build binary packages; pyxis from NVIDIA's own
-# debian/ directory ("make deb"). Run with the build container (_in_container) up, the
-# trees on the host.
+# debian/ directory ("make deb"). Run with the build container up, the trees on the host.
 - name: Prepare the Slurm tree
   when: slurm_build_slurm
   block:
@@ -147,8 +146,6 @@
       when: not ansible_check_mode
 
 - name: Build in the container
-  # The container is up only outside --check (packages-build.yml).
-  when: not ansible_check_mode
   vars:
     # pyxis builds against the slurm-smd-dev of this version: just built, or published.
     _slurm_debs: >-
@@ -159,62 +156,41 @@
     # A bare image has no CA certificates, so the HTTPS repositories (CUDA) are read
     # only after the first install.
     - name: Install the packaging tools in the container
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        env: "{{ _in_container.env }}"
-        argv:
-          - bash
-          - -ec
-          - |
-            apt-get update -q
-            apt-get install -y -q --no-install-recommends ca-certificates
-            apt-get update -q -o APT::Update::Error-Mode=any
-            apt-get install -y -q --no-install-recommends build-essential fakeroot devscripts equivs
-      changed_when: true
+      change_command:
+        argv: "{{ _as_root + [slurm_build_container, 'bash', '-ec', _script] }}"
+      vars:
+        _script: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ca-certificates
+          apt-get update -q -o APT::Update::Error-Mode=any
+          apt-get install -y -q --no-install-recommends build-essential fakeroot devscripts equivs
 
     - name: Install the build dependencies in the container
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        env: "{{ _in_container.env }}"
-        argv: [mk-build-deps, --install, --remove, --tool, apt-get -y -q --no-install-recommends, "{{ _tree }}/debian/control"]
-        chdir: "{{ _slurm_build_account.home }}"
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_root + [slurm_build_container, 'mk-build-deps', '--install', '--remove', '--tool',
+                         'apt-get -y -q --no-install-recommends', _tree ~ '/debian/control'] }}
       when: slurm_build_slurm
 
     - name: Build the packages
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        user: "{{ _build_ids }}"
-        env:
-          HOME: "{{ _slurm_build_account.home }}"
-          DEB_BUILD_OPTIONS: "parallel={{ cluster_tools_lib_usable_cpus }}"
-        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/slurm-build.log', 'dpkg-buildpackage', '-b', '-uc', '-us'] }}"
-        chdir: "{{ _tree }}"
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_builder + ['--workdir', _tree, '--env', 'DEB_BUILD_OPTIONS=parallel=' ~ cluster_tools_lib_usable_cpus, slurm_build_container]
+             + _slurm_build_logged + [_slurm_build_account.home ~ '/slurm-build.log', 'dpkg-buildpackage', '-b', '-uc', '-us'] }}
       when: slurm_build_slurm
 
     - name: Install this Slurm and pyxis's build dependencies in the container
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        env: "{{ _in_container.env }}"
-        argv:
-          - bash
-          - -ec
-          - |
-            apt-get install -y -q --no-install-recommends {{ _slurm_debs | map('quote') | join(' ') }}
-            mk-build-deps --install --remove --tool 'apt-get -y -q --no-install-recommends' {{ (_pyxis_tree ~ '/debian/control') | quote }}
-        chdir: "{{ _slurm_build_account.home }}"
-      changed_when: true
+      change_command:
+        argv: "{{ _as_root + [slurm_build_container, 'bash', '-ec', _script] }}"
+      vars:
+        _script: |
+          apt-get install -y -q --no-install-recommends {{ _slurm_debs | map('quote') | join(' ') }}
+          mk-build-deps --install --remove --tool 'apt-get -y -q --no-install-recommends' {{ (_pyxis_tree ~ '/debian/control') | quote }}
       when: slurm_build_pyxis
 
     - name: Build the pyxis package
-      community.docker.docker_container_exec:
-        container: "{{ _in_container.container }}"
-        user: "{{ _build_ids }}"
-        env:
-          HOME: "{{ _slurm_build_account.home }}"
-          DEB_BUILD_OPTIONS: "parallel={{ cluster_tools_lib_usable_cpus }}"
-        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/pyxis-build.log', 'dpkg-buildpackage', '-b', '-uc', '-us'] }}"
-        chdir: "{{ _pyxis_tree }}"
-      changed_when: true
+      change_command:
+        argv: >-
+          {{ _as_builder + ['--workdir', _pyxis_tree, '--env', 'DEB_BUILD_OPTIONS=parallel=' ~ cluster_tools_lib_usable_cpus, slurm_build_container]
+             + _slurm_build_logged + [_slurm_build_account.home ~ '/pyxis-build.log', 'dpkg-buildpackage', '-b', '-uc', '-us'] }}
       when: slurm_build_pyxis

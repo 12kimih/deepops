@@ -154,7 +154,13 @@
 --                          (their QOS=, MaxTRESPerUser=license/high=1) counts the jobs of
 --                          every QoS that carries it together, across those partitions.
 --                          Set here, never by the user: an update of the QoS or of the
---                          licenses keeps it. {} = none.
+--                          licenses keeps it. {} = none. A CPU-only job carries none: a
+--                          QoS both kinds of jobs run on counts its GPU jobs alone.
+--   CPU_JOB_LICENSE        the license a CPU-only job in CPU_PARTITIONS carries, one of it
+--                          for each CPU it will hold: "cpu". A limit on it in each QoS
+--                          (MaxTRESPerUser=license/cpu=256) is then one on the CPUs of
+--                          CPU-only jobs, where the QoS is GPU jobs' too and a limit on cpu
+--                          would count theirs. "" = none.
 --   GPUS_PER_NODE_BY_QOS   a QoS's own GPU counts per node, over those of its partition:
 --                          {lab = {1, 2, 4, 8}}. {} = none.
 --   SUBMIT_HOLDS_FILE      the submission holds (roles/submit_holds writes it): people
@@ -228,6 +234,7 @@ local QOS_LICENSES          = {
     [{{ lua_str(qos) }}] = {{ lua_str(license) }},
 {% endfor %}
 }
+local CPU_JOB_LICENSE       = {{ lua_str(p.cpu_job_license) }}
 local GPUS_PER_NODE_BY_QOS  = {
 {% for qos, counts in p.gpus_per_node_by_qos | dictsort %}
     [{{ lua_str(qos) }}] = { {{ counts | map('int') | join(', ') }} },
@@ -282,6 +289,7 @@ for _, account in ipairs(ACCOUNTS_KEPT) do KEPT_ACCOUNT[account] = true end
 for name in string.gmatch(CPU_PARTITIONS, "[^,]+") do CPU_PARTITION[name] = true end
 local LICENSED = {}
 for _, license in pairs(QOS_LICENSES) do LICENSED[license] = true end
+if CPU_JOB_LICENSE ~= "" then LICENSED[CPU_JOB_LICENSE] = true end
 
 -- Whether QOS, as named with --qos, is one an interactive GPU session may run on.
 local function interactive_qos(qos)
@@ -1563,6 +1571,16 @@ local function partition_kind(partition)
     return all_cpu and "cpu" or nil
 end
 
+-- Whether a CPU-only job for PARTITION carries CPU_JOB_LICENSE: where it may start in a CPU
+-- one, though the list names a GPU one too.
+local function counts_cpus(partition)
+    if CPU_JOB_LICENSE == "" then return false end
+    for name in string.gmatch(partition or "", "[^,]+") do
+        if CPU_PARTITION[name] then return true end
+    end
+    return false
+end
+
 -- The account of a job of KIND ("cpu" or "gpu"), unless it named a kept one.
 local function set_account(job_desc, kind)
     local account = ACCOUNTS[kind]
@@ -1579,16 +1597,63 @@ local function time_tier(limit)
     return nil
 end
 
--- LICENSES with the license QOS carries (QOS_LICENSES) and none of the others: every
--- token of a license the policy hands out is the policy's alone.
-local function with_qos_license(licenses, qos)
+-- The CPUs a CPU-only job will hold in PARTITION, a CPU one, for CPU_JOB_LICENSE: those of
+-- its tasks and of --mincpus on each node, in whole cores, more of them where it uses some
+-- of a core's threads alone (--hint=nomultithread), and every CPU its nodes give such a job
+-- where it takes them to itself. Never fewer than Slurm allocates (each shape measured on
+-- 26.05.6 and 26.11.1). nil where that is not to be told.
+local function cpus_held(job_desc, partition)
+    local nodes = is_set(job_desc.min_nodes, slurm.NO_VAL) and math.max(job_desc.min_nodes, 1) or 1
+    if is_set(job_desc.shared, slurm.NO_VAL16) and job_desc.shared ~= 1 then
+        if is_set(job_desc.max_nodes, slurm.NO_VAL) then nodes = math.max(nodes, job_desc.max_nodes) end
+        local most = nil
+        for name in string.gmatch(partition, "[^,]+") do
+            local cores = PARTITION_CORES[name]
+            if cores == nil then return nil end
+            most = math.max(most or 0, cores.cpu_job_cpus)
+        end
+        return most ~= nil and most * nodes or nil
+    end
+    local per_task = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
+    local tasks = 1
+    if is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks > 0 then tasks = job_desc.num_tasks end
+    if is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) and job_desc.ntasks_per_node > 0 then
+        tasks = math.max(tasks, job_desc.ntasks_per_node * nodes)
+    end
+    -- --overcommit: one CPU a node (check_overcommit says how it is told).
+    if is_set(job_desc.min_cpus, slurm.NO_VAL) and is_set(job_desc.num_tasks, slurm.NO_VAL) and
+       job_desc.min_cpus < job_desc.num_tasks then
+        tasks = nodes
+    end
+    local threads = is_set(job_desc.threads_per_core, slurm.NO_VAL16) and job_desc.threads_per_core or core_cpus
+    local cpus
+    if threads > 0 and threads < core_cpus then
+        cpus = math.ceil(per_task / threads) * core_cpus * tasks
+    elseif is_set(job_desc.ntasks_per_core, slurm.NO_VAL16) and job_desc.ntasks_per_core > 1 then
+        cpus = whole_cores(math.ceil(tasks / nodes) * per_task) * nodes  -- its tasks share cores
+    else
+        cpus = whole_cores(per_task) * tasks
+    end
+    cpus = math.max(cpus, core_cpus * nodes)
+    if is_set(job_desc.min_cpus, slurm.NO_VAL) then cpus = math.max(cpus, whole_cores(job_desc.min_cpus)) end
+    if is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) then
+        cpus = math.max(cpus, whole_cores(job_desc.pn_min_cpus) * nodes)
+    end
+    return cpus
+end
+
+-- LICENSES with the licenses the job carries (QOS_LICENSES of QOS for one with GPUs, and
+-- CPUS of CPU_JOB_LICENSE) and none of the others: every token of a license the policy hands
+-- out is the policy's alone.
+local function with_licenses(licenses, qos, gpu, cpus)
     local out = {}
     for token in string.gmatch(licenses or "", "[^,]+") do
         local name = string.match(token, "^([^:@]+)")
         if not LICENSED[name] then out[#out + 1] = token end
     end
-    local license = qos ~= nil and QOS_LICENSES[qos] or nil
+    local license = gpu and qos ~= nil and QOS_LICENSES[qos] or nil
     if license ~= nil then out[#out + 1] = license .. ":1" end
+    if cpus ~= nil then out[#out + 1] = string.format("%s:%d", CPU_JOB_LICENSE, cpus) end
     return table.concat(out, ",")
 end
 
@@ -1599,8 +1664,22 @@ end
 -- The QoS a job of KIND bound for PARTITION may name, where the policy hands it its
 -- account (ACCOUNTS, not one of ACCOUNTS_KEPT) and so knows the QoS that account holds:
 -- a CPU-only job the time tiers in a CPU partition and GPU_PARTITION_QOS on GPU nodes; a
--- GPU job any but a time tier, which is for CPU-only jobs. Root's jobs are left to Slurm.
-local function check_qos(job_desc, partition, kind, admin)
+-- GPU job one its partitions take (their AllowQos in PARTS), so a time tier only where GPU
+-- jobs run on it too. Root's jobs are left to Slurm.
+local function gpu_takes(partition, qos, parts)
+    local known = false
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local part = (parts or {})[name]
+        local allowed = part ~= nil and part.allow_qos or nil
+        if is_nonempty(allowed) then
+            known = true
+            if string.find("," .. string.lower(allowed) .. ",", "," .. qos .. ",", 1, true) then return true end
+        end
+    end
+    return not known and not TIME_TIER_OF[qos]
+end
+
+local function check_qos(job_desc, partition, kind, admin, parts)
     local qos = job_desc.qos
     if admin or not is_nonempty(qos) or ACCOUNTS[kind] == nil
        or KEPT_ACCOUNT[job_desc.account or ""] then
@@ -1621,7 +1700,8 @@ local function check_qos(job_desc, partition, kind, admin)
                        "Remove --qos and submit again.", qos, GPU_PARTITION_QOS)
         return slurm.ERROR
     end
-    if kind == "gpu" and TIME_TIER_OF[qos] and qos ~= GPU_PARTITION_QOS then
+    if kind == "gpu" and TIME_TIER_OF[qos] and qos ~= GPU_PARTITION_QOS
+       and not gpu_takes(partition, qos, parts) then
         slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job runs on %s. Remove --qos " ..
                        "and submit again.", qos, GPU_PARTITION_QOS ~= "" and
                        string.format("QoS '%s' or its team's", GPU_PARTITION_QOS) or "its team's QoS")
@@ -1728,10 +1808,20 @@ local function settle_job(job_desc, partition, kind, admin)
             job_desc.qos = GPU_PARTITION_QOS
         end
     end
-    if next(QOS_LICENSES) ~= nil then
-        local licenses = with_qos_license(job_desc.licenses, job_desc.qos)
+    if next(LICENSED) ~= nil then
+        local cpus = nil
+        if kind == "cpu" and counts_cpus(partition) then
+            cpus = cpus_held(job_desc, partition)
+            if cpus == nil then
+                slurm.log_user("A CPU-only job cannot take whole nodes (--exclusive) in partition '%s', " ..
+                               "whose size is not known. Ask for the CPUs it uses.", partition)
+                return slurm.ERROR
+            end
+        end
+        local licenses = with_licenses(job_desc.licenses, job_desc.qos, kind == "gpu", cpus)
         if licenses ~= (job_desc.licenses or "") then job_desc.licenses = licenses end
     end
+    return slurm.SUCCESS
 end
 
 local function job_submit(job_desc, part_list, submit_uid)
@@ -1802,7 +1892,8 @@ local function job_submit(job_desc, part_list, submit_uid)
         if rc ~= slurm.SUCCESS then return rc end
         rc = check_qos(job_desc, job_desc.partition, "cpu", admin)
         if rc ~= slurm.SUCCESS then return rc end
-        settle_job(job_desc, job_desc.partition, "cpu", admin)
+        rc = settle_job(job_desc, job_desc.partition, "cpu", admin)
+        if rc ~= slurm.SUCCESS then return rc end
         job_desc.partition = renamed(job_desc.partition, open_twin)
         settle_step_environment(job_desc)
         return slurm.SUCCESS
@@ -1897,7 +1988,7 @@ local function job_submit(job_desc, part_list, submit_uid)
     end
     local socket_rc = check_gpus_per_socket(req, target)
     if socket_rc ~= slurm.SUCCESS then return socket_rc end
-    local qos_rc = check_qos(job_desc, target, "gpu", admin)
+    local qos_rc = check_qos(job_desc, target, "gpu", admin, part_list)
     if qos_rc ~= slurm.SUCCESS then return qos_rc end
     if GPU_JOBS_USE_DEFAULTS then
         if wants_memory(job_desc) then
@@ -1940,8 +2031,7 @@ local function job_submit(job_desc, part_list, submit_uid)
     if routed ~= nil then note("%s", routed) end
     job_desc.partition = target
     if not admin then pin_gpu_shape(job_desc, gpu_request(job_desc), target) end
-    settle_job(job_desc, target, "gpu", admin)
-    return slurm.SUCCESS
+    return settle_job(job_desc, target, "gpu", admin)
 end
 
 -- [4] Modify hook (scontrol update). A pending job's GPU request can be rewritten
@@ -1997,16 +2087,43 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
     -- The account, the QoS by time and the license follow the job as it will be.
     if job_rec ~= nil then
         local partition = is_nonempty(job_desc.partition) and job_desc.partition or rec_partition
-        if #TIME_TIERS > 0 and is_set(job_desc.time_limit, slurm.NO_VAL) and not is_nonempty(job_desc.qos) and
+        -- Slurm changes the QoS of no job but a waiting one (its base state 0), so a running
+        -- one whose time is cut keeps its own, or the cut itself would be refused.
+        local waits = (job_rec.job_state or 0) % 256 == 0
+        if waits and #TIME_TIERS > 0 and is_set(job_desc.time_limit, slurm.NO_VAL) and not is_nonempty(job_desc.qos) and
            TIME_TIER_OF[job_rec.qos or ""] and partition_kind(partition) == "cpu" then
             local tier = time_tier(job_desc.time_limit)
             if tier ~= job_rec.qos then job_desc.qos = tier end
         end
-        if next(QOS_LICENSES) ~= nil and (is_nonempty(job_desc.qos) or job_desc.licenses ~= nil) then
+        -- Moved between CPU and GPU nodes, a CPU-only job takes the QoS it would have been
+        -- given there: a time tier may be one that preempts GPU jobs.
+        local before, after = partition_kind(rec_partition), partition_kind(partition)
+        if before ~= after and after ~= nil and not rec.want and not is_nonempty(job_desc.qos) and
+           (TIME_TIER_OF[job_rec.qos or ""] or job_rec.qos == GPU_PARTITION_QOS) then
+            local limit = is_set(job_desc.time_limit, slurm.NO_VAL) and job_desc.time_limit or job_rec.time_limit
+            local own = after == "gpu" and GPU_PARTITION_QOS or (#TIME_TIERS > 0 and time_tier(limit) or "")
+            if own ~= "" and own ~= job_rec.qos then job_desc.qos = own end
+        end
+        if waits and next(LICENSED) ~= nil and (is_nonempty(job_desc.qos) or job_desc.licenses ~= nil
+                                      or is_nonempty(job_desc.partition)) then
             local qos = is_nonempty(job_desc.qos) and job_desc.qos or job_rec.qos
             local base = job_desc.licenses
             if base == nil then base = job_rec.licenses end
-            local licenses = with_qos_license(base, qos)
+            -- Its CPUs do not change in an update (below), so neither does their license.
+            local own = counts_cpus(partition) and not rec.want and
+                        string.match("," .. (job_rec.licenses or ""), "," .. CPU_JOB_LICENSE .. ":(%d+)")
+            if not own and counts_cpus(partition) and not counts_cpus(rec_partition) and not rec.want then
+                slurm.log_user("A CPU-only job cannot move from GPU nodes to partition '%s', which counts " ..
+                               "its CPUs from when it is submitted. Submit it again there instead.", partition)
+                return slurm.ERROR
+            end
+            -- One submitted before the license was: on another QoS its CPUs would count nowhere.
+            if not own and counts_cpus(partition) and not rec.want and is_nonempty(job_desc.qos) then
+                slurm.log_user("This job cannot move to QoS '%s', by name or by its time limit: it was submitted " ..
+                               "before CPU jobs' CPUs were counted there. Submit it again instead.", job_desc.qos)
+                return slurm.ERROR
+            end
+            local licenses = with_licenses(base, qos, rec.want, tonumber(own or nil))
             if job_desc.licenses ~= nil or licenses ~= (job_rec.licenses or "") then
                 job_desc.licenses = licenses
             end
@@ -2023,6 +2140,14 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
     if not req.named and not rec_gpu then
         if CPU_JOBS_USE_DEFAULT_MEMORY and wants_memory(job_desc) then
             return reject_memory(true, true)
+        end
+        if counts_cpus(rec_partition) and
+           (changes_cpus(job_desc) or is_set(job_desc.min_nodes, slurm.NO_VAL) or
+            is_set(job_desc.max_nodes, slurm.NO_VAL) or
+            (is_set(job_desc.shared, slurm.NO_VAL16) and job_desc.shared ~= 1)) then
+            -- The record shows no layout to count the CPUs of the job as it will be.
+            slurm.log_user("The CPUs, tasks or nodes of a job cannot be changed; submit it again instead.")
+            return slurm.ERROR
         end
         round_task_cpus(job_desc, false)
         if is_nonempty(job_desc.qos) and job_rec ~= nil then

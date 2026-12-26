@@ -28,6 +28,11 @@ case "$*" in *nodes*) exec cat "$FIXTURES/nodes.json";; *jobs*) exec cat "$FIXTU
 *"show partition -o"*) exec cat "$FIXTURES/partitions.txt";; *partitions*) exec cat "$FIXTURES/partitions.json";; esac
 echo "unsupported call: $*" >&2; exit 1
 """
+# The accounting database's names, a file for each kind it is asked for.
+SACCTMGR = """[ ! -e "$FIXTURES/$3.fails" ] || { echo "$3" >&2; exit 1; }
+[ "$1 $2 $4" = "-nP show format=$(echo "$3" | sed 's/./\\U&/')" ] || { [ "$3 $4" = "qos format=Name" ] || exit 2; }
+exec cat "$FIXTURES/$3.names"
+"""
 PARTITIONS = """PartitionName=big Nodes=n1 TotalNodes=1 JobDefaults=DefCpuPerGPU=12 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED
 PartitionName=small Nodes=n2 TotalNodes=1 JobDefaults=DefCpuPerGPU=8 DefMemPerCPU=9280 MaxMemPerNode=UNLIMITED
 PartitionName=whole Nodes=n4 TotalNodes=1 JobDefaults=DefCpuPerGPU=4,DefMemPerGPU=64000 MaxMemPerNode=UNLIMITED
@@ -98,7 +103,7 @@ def cases():
         spec = {
             "mounts": {"/etc": "etc", "/run": "run"},
             "dirs": ["etc/slurm", "run"],
-            "programs": {} if bare else {"scontrol": SCONTROL},
+            "programs": {} if bare else {"scontrol": SCONTROL, "sacctmgr": SACCTMGR},
         }
         out.append(
             Case(
@@ -158,6 +163,7 @@ def cases():
     )
     add("a gres.conf that is a directory", busy, etc={"gres.conf/x": ""})
     add("another clock", busy, env={"JUDGE_NOW": str(NOW + 99999)})
+    undeclared(add, busy)
     return out
 
 
@@ -431,7 +437,30 @@ PartitionName=nothing Nodes=n1 JobDefaults=DefCpuPerGPU=0 DefMemPerCPU=0 MaxMemP
     )
 
 
+def undeclared(add, busy):
+    """What the accounting database has and the site's files do not declare."""
+    whole = {f"slurm/{file.name}": file.read_bytes() for file in busy.glob("*.json")}
+    names = {"qos": "normal\nlow\nhigh\n", "account": "root\ncpu\ncpu\n gpu \nold\n", "cluster": "a\nb\n"}
+    own = {"qos": ["low", "high"], "accounts": ["root", "cpu", "gpu"], "clusters": ["a", "b"]}
+    for name, declared, more in (
+        ("some", own, {}), ("nothing said", {}, {}), ("null", None, {}), ("all there", {**own, "qos": ["normal", "low", "high"], "accounts": ["root", "cpu", "gpu", "old", "new"]}, {}),
+        ("no accounts said", {"qos": ["low"], "accounts": []}, {}), ("a database without any", own, {"qos": "", "account": "", "cluster": ""}),
+        ("one that fails", own, {"account.fails": ""}), ("one that fails at first", own, {"qos.fails": ""}), ("a name with a quote", own, {"qos": 'a"b\\c\n'}),
+    ):  # fmt: skip
+        said = {f"slurm/{k if '.' in k else k + '.names'}": v for k, v in {**names, **more}.items()}
+        for policy in ({}, {"submit_policy": POLICY}):
+            files = {**whole, **said, "slurm/partitions.txt": PARTITIONS}
+            add(
+                f"undeclared: {name}{', by a policy' if policy else ''}",
+                files,
+                site={"accounting": declared, **policy},
+            )
+
+
 BREAKS = [
+    ("metrics", "for name in sorted(set(names) - set(declared.get(key) or names)):", "for name in sorted(set(names) - set(declared.get(key) or ())):"),
+    ("metrics", '    except slurm.Error:\n        return ""\n', "    except slurm.Error:\n        pass\n"),
+    ("metrics", "    if not declared:\n        return \"\"\n", ""),
     ("slurm", ' or bool(num(job.get("restart_cnt")))', ""),
     ("slurm", "or not (holds or core > 1):", "or not holds:"),
     ("slurm", "or not (holds or core > 1):", "or False:"),

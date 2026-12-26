@@ -66,11 +66,6 @@ COLLECTION = {
     "pam_limits": "community.general",
     "alternatives": "community.general",
     "make": "community.general",
-    "docker_container": "community.docker",
-    "docker_volume": "community.docker",
-    "docker_login": "community.docker",
-    "docker_image": "community.docker",
-    "docker_network": "community.docker",
     "mariadb_user": "ansible.mariadb",
     "mariadb_db": "ansible.mariadb",
 }

@@ -2124,6 +2124,29 @@ tests:
               evidence: "Slurm's reason: disk since 1970-01-01 01:00. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n3&"
 
+  - name: a QoS no file declares is told of once, whichever controllers see it
+    interval: 10m
+    input_series:
+      - series: 'slurm_accounting_undeclared{host="a", instance="a:9100", kind="qos", name="normal"}'
+        values: '1x20'
+      - series: 'slurm_accounting_undeclared{host="b", instance="b:9100", kind="qos", name="normal"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: SlurmAccountingUndeclared
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: SlurmAccountingUndeclared
+        exp_alerts:
+          - exp_labels: {severity: warning, kind: qos, name: normal}
+            exp_annotations:
+              evidence: "In the accounting database: qos normal."
+              dashboard: "d/slurm-scheduler?"
+              title: "Slurm has a name we did not set"
+              summary: "Slurm's accounting has the qos normal, which our configuration does not"
+              description: "People may see it in their commands and wonder. Slurm or a person made it, or a job on an old name is still there."
+              action: "Preview the accounts, `playbooks/slurm-cluster/slurm-people.yml --check --diff`: it says what still uses it. A deploy removes it once nothing does."
+
   - name: a lost GPU is still missing after the week that saw it, by what Slurm has configured; MIG parts are no GPUs
     interval: 1h
     input_series:

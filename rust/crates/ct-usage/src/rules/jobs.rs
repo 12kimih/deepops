@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::rules::Order;
+use ct_site::rules::JobAccounts;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
 use ct_slurm::{Error, Kind, Reply};
@@ -79,7 +79,7 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     let associations = asked.slurm.load(Kind::Associations)?;
     let qos = asked.slurm.load(Kind::Qos)?;
     let language = asked.language;
-    let (rules, order) = (Order::of(asked.rules), SiteOrder::of(asked.site));
+    let (rules, order) = (JobAccounts::of(asked.rules), SiteOrder::of(asked.site));
     let (of_account, of_qos) = (counts(asked, jobs, "account"), counts(asked, jobs, "qos"));
     let has = |counts: &BTreeMap<&str, i64>, name: &str| counts.get(name).copied().unwrap_or(0);
     let own = associations.records().iter();
@@ -88,7 +88,7 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     for record in own {
         granted.extend(record.get("qos").items().iter().map(Json::text));
         let account = record.get("account").text();
-        if !rules.is_job_account(account) && has(&of_account, account) == 0 {
+        if !rules.has(account) && has(&of_account, account) == 0 {
             continue;
         }
         if let Some(cap) = num(record.dig(&["max", "jobs", "total"])) {

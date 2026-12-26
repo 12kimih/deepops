@@ -4,6 +4,8 @@
   become: true
   vars:
     conf: "{{ '/etc/chrony/chrony.conf' if ansible_facts.os_family == 'Debian' else '/etc/chrony.conf' }}"
+  roles:
+    - role: deploy_defaults  # as in every play that runs the role
   tasks:
     - name: Read the installed packages
       ansible.builtin.package_facts:

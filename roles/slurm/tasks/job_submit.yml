@@ -63,7 +63,7 @@
           {{ _slurm_gpu_defaults | dict2items | selectattr('key', 'in', _sized) | selectattr('value.mixed')
              | map(attribute='key') | list }}
         _default: "{{ _policy.default_gpu_type }}"
-        _undeclared: "{{ _policy.qos_licenses.values() | reject('in', _slurm_conf_licenses) | unique | list }}"
+        _undeclared: "{{ (_policy.qos_licenses.values() | list + ([_policy.cpu_job_license] | select | list)) | reject('in', _slurm_conf_licenses) | unique | list }}"
         _tiers: "{{ _policy.time_qos }}"
         _bad_tiers: >-
           {{ _tiers | length > 0 and (
@@ -88,7 +88,7 @@
           {{- ('gpu_jobs_use_defaults leaves a GPU job its CPUs from DefCpuPerGPU, which these partitions have none of, so each would get one CPU: ' ~ _unsized | join(', ') ~ '. ') if _unsized else '' }}
           {{- ('the nodes of a GPU partition have different threads per core, so no DefCpuPerGPU is right on them all (CR_ONE_TASK_PER_CORE counts it in cores); give each kind its own partition: ' ~ _mixed | join(', ') ~ '. ') if _mixed else '' }}
           {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '. ') if _bad_ends else '' }}
-          {{- ('qos_licenses names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}
+          {{- ('qos_licenses or cpu_job_license names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}
           {{- 'time_qos: each tier needs a qos, each but the last a max, and the last none.' if _bad_tiers else '' }}
         quiet: true
       when: slurm_job_submit_template is match('.*[.]j2$')

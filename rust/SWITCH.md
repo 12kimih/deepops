@@ -77,7 +77,7 @@ that builds the binary and judges it: `scripts/push.sh` calls `release_build.py 
 nothing until the clone says once where and how:
 
     git config deepops.rustBuilds DIR
-    git config deepops.rustBuildJob "sbatch --qos=short -c 16 -t 1:30:00 --wrap"
+    git config deepops.rustBuildJob "sbatch -c 16 -t 1:30:00 --wrap"
 
 The job works in a clone of its own. It builds the binary and writes `DIR/HASH/cluster-tools` and
 `judged.json`: the digest, the programs that are judged at this commit, and of every other one what put it

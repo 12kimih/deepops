@@ -53,40 +53,20 @@ pub fn load(path: &str) -> Result<Map, Error> {
     )
 }
 
-/// The site's order of `QoS` and accounts, from the rules file.
+/// The accounts people's jobs are charged to, from the rules file; none named, every account.
 #[derive(Debug, Clone, Default)]
-pub struct Order {
-    /// The first to be served first.
-    pub qos: Vec<String>,
-    pub accounts: Vec<String>,
-    /// The accounts jobs are charged to; none named, every account.
-    pub job_accounts: Vec<String>,
-}
+pub struct JobAccounts(Vec<String>);
 
-impl Order {
-    /// The order of this host's rules file; none where it is absent or cannot be read: Slurm's
-    /// own order then.
-    pub fn load() -> Self {
-        load(&path())
-            .map(|rules| Order::of(&rules))
-            .unwrap_or_default()
+impl JobAccounts {
+    pub fn of(rules: &Map) -> Self {
+        let listed = rules.get("job_accounts").map(Json::items);
+        let listed = listed.unwrap_or_default().iter();
+        JobAccounts(listed.map(|name| name.text().to_owned()).collect())
     }
 
     /// Whether people's jobs are charged to an account: an administrators' own is no subject of
     /// what `qos` and `usage` tell a person.
-    pub fn is_job_account(&self, name: &str) -> bool {
-        self.job_accounts.is_empty() || self.job_accounts.iter().any(|own| own == name)
-    }
-
-    pub fn of(rules: &Map) -> Self {
-        let names = |key: &str| {
-            let listed = rules.get(key).map(Json::items).unwrap_or_default();
-            listed.iter().map(|name| name.text().to_owned()).collect()
-        };
-        Order {
-            qos: names("qos_order"),
-            accounts: names("account_order"),
-            job_accounts: names("job_accounts"),
-        }
+    pub fn has(&self, name: &str) -> bool {
+        self.0.is_empty() || self.0.iter().any(|own| own == name)
     }
 }

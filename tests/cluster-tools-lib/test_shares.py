@@ -163,6 +163,25 @@ class Dead(unittest.TestCase):
 
         self.assertEqual(self.on_dead(look), [[], None, 0])
 
+    def test_the_ages_below_it_name_it(self):
+        """A rule of tmpfiles.d whose own path is there, by its name, a link or a pattern."""
+
+        def look(directory):
+            link = "/tmp/shares-test-ages"
+            os.symlink(f"{directory}/home", link)
+            try:
+                return [
+                    refusal(lambda: tmpfiles_age.oldest(tmpfiles_age.Rule(path, 1, False, "m", "m")))
+                    for path in (directory, f"{directory}/*", link, "/tmp/shares-test-age[s]")
+                ]
+            finally:
+                os.unlink(link)
+
+        found = self.on_dead(look)
+        self.assertEqual(
+            [["no answer within 1 s" in said, bounded] for said, bounded in found], [[True, True]] * 4
+        )
+
     def test_a_scan_passes_over_links_into_it(self):
         def look(directory):
             with tempfile.TemporaryDirectory(dir="/tmp") as here:
