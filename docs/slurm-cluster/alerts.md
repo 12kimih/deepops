@@ -1204,7 +1204,7 @@ Why: A window takes the cluster only once an administrator confirmed it (`mainte
 
 The maintenance window {window} passed its start and was not run (severity `critical`)
 
-`systemctl status maintenance-window.timer maintenance-window.service` and `journalctl -u maintenance-window` on {host}. People were told of this window: run it (`maintenance-window <config> works`) or move it in the schedule and say so.
+`systemctl status maintenance-window.timer maintenance-window.service` and `journalctl -u maintenance-window` on {host}. People were told of this window: run it before its end (`maintenance-window <config> works`) or move it in the schedule and say so.
 
 Evidence: Units, Host up for.
 

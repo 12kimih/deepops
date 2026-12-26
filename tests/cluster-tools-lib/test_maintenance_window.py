@@ -6,12 +6,15 @@ stand-ins that keep what was asked of them, in order. What must hold: the window
 only what its works need stopped, the way in (sshd, the PAM stack) is never touched, a
 work is never carried twice, and a window that cannot end well stays closed and says so."""
 
+import ast
 import contextlib
 import errno
 import io
+import itertools
 import json
 import os
 import pwd
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +34,8 @@ from slurm_reply import value  # noqa: E402
 START, END = "2026-12-09T02:00", "2026-12-09T10:00"
 ME = pwd.getpwuid(os.getuid()).pw_name
 UID = os.getuid()
+# The commands with which a window takes something: a job, a session, the cluster for longer.
+TAKING = ("scancel", "loginctl terminate-user", "scontrol update")
 
 
 class FakeSlack(FakeDM):
@@ -483,19 +488,28 @@ class TheRun(Base):
 
     def test_a_held_window_stays_closed_for_as_long_as_it_is_held(self):
         """Its end moved once, a day out, and at that end the reservation let jobs in with
-        the administrators' work half done."""
+        the administrators' work half done. Where nothing looked until that end was past
+        (the host down), Slurm has let the jobs in: it finishes and says how it stands."""
         Stop.fate = mw.Hold("tune2fs ended with 1")
         self.started([{"kind": "stop"}])[0].tick_now()
         self.w.t = mw.when("2026-12-09T13:00")
         self.started([{"kind": "stop"}])[0].tick_now()
         self.assertNotIn("EndTime=2026-12-10T13:00", " ".join(self.words()), "half a day is left")
-        for now, end in (("2026-12-09T14:00", "2026-12-10T14:00"), ("2026-12-12T09:00", "2026-12-13T09:00")):
+        for now, end in (("2026-12-09T14:00", "2026-12-10T14:00"), ("2026-12-10T09:00", "2026-12-11T09:00")):
             self.w.t = mw.when(now)
             again, chat = self.started([{"kind": "stop"}])
             again.tick_now()
             self.assertEqual(again.state["phase"], "held")
             self.assertIn(f"scontrol update ReservationName=maintenance EndTime={end}", self.words())
             self.assertEqual(chat.posts, [], "said once, when it was held")
+        self.w.t = mw.when("2026-12-12T09:00")
+        calls = len(self.w.calls)
+        late, chat = self.started([{"kind": "stop"}])
+        late.tick_now()
+        self.assertEqual((late.state["phase"], Stop.carried), ("skipped", 1))
+        self.assertFalse([c for c in self.words()[calls:] if "EndTime" in c], "never closed again")
+        [admin] = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertIn("Not done: stop", admin)
 
     def test_a_run_a_reboot_interrupted_only_finishes(self):
         run, _ = self.started([{"kind": "stop"}])
@@ -525,7 +539,23 @@ class TheRun(Base):
         )
         self.assertEqual(run.state["end"], "2026-12-09T11:00")
 
-    def test_a_work_begun_near_or_past_the_end_extends_the_window_first(self):
+    def test_no_work_begins_past_the_end(self):
+        """The reservation ended with the window: a work that began then closed a cluster
+        whose people were told it is open."""
+
+        def too_long(work, run):
+            Stop.is_done = True
+            self.w.t = mw.when(END) + 60
+
+        with mock.patch.object(Stop, "carry", too_long):
+            run, chat = self.started([{"kind": "stop"}, self.move()])
+            run.tick_now()
+        self.assertFalse([c for c in self.words() if "EndTime" in c])
+        self.assertTrue((self.w.dir / "data" / "alice" / "set.tar").exists(), "nothing moved")
+        self.assertEqual(run.state["phase"], "skipped")
+        self.assertIn("it ended at 2026-12-09T10:00", run.state["why"])
+
+    def test_a_work_begun_near_the_end_extends_the_window_first(self):
         """tick() was never called outside the tests: a window whose first work ran up
         to its end began the next one with the end people read already gone."""
 
@@ -541,12 +571,6 @@ class TheRun(Base):
         status = [t for c, _, t in chat.posts if c == "#status"]
         self.assertEqual(status[1], mw.line_extended("`/home` maintenance", mw.when("2026-12-09T11:00")))
         self.assertEqual((run.state["end"], run.state["phase"]), ("2026-12-09T11:00", "done"))
-        # an administrator's `works` long after the end: an hour from then, not from the end
-        self.w.t = mw.when("2026-12-16T05:00")
-        (self.w.dir / "data" / "carol").mkdir(parents=True)
-        late, _ = self.started([self.move()], start="2026-12-16T02:00", end="2026-12-16T03:00")
-        late.works_now()
-        self.assertEqual(late.state["end"], "2026-12-16T06:00")
 
     def test_unarmed_works_wait_for_an_administrator_and_lapse_at_the_end(self):
         self.w.queue = [job(1, "x", "2026-12-12T00:00")]
@@ -637,6 +661,7 @@ class TheRun(Base):
         self.w.queue = [job(1, "x", "2026-12-12T00:00")]
         run, chat = self.started([{"kind": "stop"}], confirmed=False)
         self.assertFalse(run.confirmed())
+        self.refused(run, "not confirmed as it is set now")
         self.assertEqual(run.tick_now(), 0)
         self.assertEqual(run.state["phase"], "unconfirmed")
         self.assertEqual(Stop.carried, 0)
@@ -653,6 +678,125 @@ class TheRun(Base):
         )
         with self.assertRaises(mw.Error):
             run.confirm("admin1")  # its start has run
+        self.refused(run, "it is over (unconfirmed)")
+
+    def refused(self, run, why):
+        """An administrator's `works` refused for WHY, with nothing taken."""
+        before = len([c for c in self.words() if c.startswith(TAKING)]), Stop.carried
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(mw.Refused, re.escape(why)):
+            mw.works(run)
+        self.assertEqual((len([c for c in self.words() if c.startswith(TAKING)]), Stop.carried), before)
+
+    def test_works_is_refused_outside_the_window_and_once_it_is_over(self):
+        """`works` asked for no go-ahead and looked at no clock: days before the start, or a
+        week after the end, it cancelled every job of the cluster."""
+        self.w.queue = [job(1, "x", "2027-01-12T00:00")]
+        run, _ = self.started([{"kind": "stop"}])
+        self.w.t = mw.when("2026-12-04T12:00")
+        self.refused(run, f"it starts at {START}")
+        self.w.t = mw.when(END) + 60
+        self.refused(run, f"it ended at {END}")
+        self.w.t = mw.when(START) + 60
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(mw.works(run), 0)
+        self.assertEqual(
+            out.getvalue(),
+            "cancels: 1 jobs still run (1)\ncarries stop: 1 jobs still run (1)\n",
+            "said first",
+        )
+        self.assertEqual((run.state["phase"], Stop.carried, self.w.queue), ("done", 1, []))
+        self.w.queue = [job(2, "x", "2027-01-12T00:00")]
+        self.refused(run, "it is over (done)")
+
+    def test_a_start_cut_short_is_not_begun_again_past_the_end(self):
+        """A host that stopped in the start and was back days later cancelled every job then."""
+        self.w.queue = [job(1, "x", "2027-01-12T00:00")]
+        run, _ = self.started([{"kind": "stop"}])
+        run.phase("running")
+        self.w.t = mw.when("2026-12-14T10:00")
+        late, chat = self.started([{"kind": "stop"}])
+        late.tick_now()
+        self.assertEqual((late.state["phase"], Stop.carried, len(self.w.queue)), ("skipped", 0, 1))
+        self.assertFalse([c for c in self.words() if c.startswith(TAKING)])
+        [admin] = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertIn("Its start was cut short", admin)
+
+    def test_a_window_changed_under_way_takes_nothing_more_until_it_is_confirmed(self):
+        """The go-ahead was looked at before the start alone: a work or an end written into the
+        config after it was carried with nobody's word for it."""
+        hand = {"kind": "by_hand", "what": "firmware"}
+        self.started([hand])[0].tick_now()
+        calls = len(self.w.calls)
+        for change in ({"works": [hand, self.move()]}, {"works": [self.private()]}, {"works": [hand], "end": "2026-12-09T12:00"}):  # fmt: skip
+            with self.subTest(change=change):
+                works = change["works"]
+                more = {k: v for k, v in change.items() if k != "works"}
+                changed, chat = self.started(works, confirmed=False, **more)
+                self.assertEqual((changed.tick_now(), changed.state["phase"]), (0, "waiting"))
+                changed.tick_now()
+                self.assertEqual(changed.state["end"], END, "the end that was confirmed")
+                self.refused(changed, "not confirmed as it is set now")
+                with self.assertRaises(mw.Refused):
+                    changed.extend_by(60)
+                told = [t for c, _, t in chat.posts if c == "#admin"]
+                self.assertEqual(len(told), 1, "once")
+                for part in (
+                    f"stays closed until {END}, then opens",
+                    "Its start ran",
+                    "Not done: ",
+                    "call-off`",
+                ):
+                    self.assertIn(part, told[0])
+        self.assertFalse([c for c in self.words()[calls:] if c.startswith((*TAKING, "scontrol delete"))])
+        self.assertTrue(self.w.reserved)
+        self.w.t = mw.when(END) + 60
+        with self.assertRaisesRegex(mw.Error, f"the window ended at {END}"):
+            changed.confirm("admin1")  # its reservation has gone
+        self.w.t = mw.when(START) + 60
+        # confirmed as it is now, it goes on, with its new end
+        changed.confirm("admin1")
+        self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T12:00", self.words())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mw.works(changed), 0)
+        self.assertEqual(changed.state["phase"], "done")
+
+    def test_a_window_changed_under_way_opens_at_the_end_that_was_confirmed(self):
+        for phase in ("waiting", "running", "held"):
+            with self.subTest(phase=phase):
+                self.w.t, self.w.reserved = mw.when(START), True
+                Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                run, _ = self.started([{"kind": "stop"}])
+                run.state["prepared"] = True
+                run.phase(phase)
+                more = {"end": "2026-12-09T23:00"}
+                self.started([{"kind": "stop"}], confirmed=False, **more)[0].tick_now()
+                self.assertTrue(self.w.reserved)
+                self.w.t = mw.when(END)
+                late, chat = self.started([{"kind": "stop"}], confirmed=False, **more)
+                late.tick_now()
+                self.assertEqual((late.state["phase"], Stop.carried, self.w.reserved), ("skipped", 0, False))
+                [admin] = [t for c, _, t in chat.posts if c == "#admin"]
+                self.assertIn(
+                    "not confirmed as it is set now, so nothing more was taken. Its start ran", admin
+                )
+                self.assertIn("Not done: stop", admin)
+
+    def test_an_administrator_calls_a_window_off(self):
+        for begun in (False, True):
+            with self.subTest(begun=begun):
+                self.w.reserved = True
+                Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                run, chat = self.started([{"kind": "by_hand", "what": "firmware"}])
+                if begun:
+                    run.tick_now()
+                run.called_off("admin1")
+                self.assertEqual(run.state["phase"], "skipped" if begun else "unconfirmed")
+                self.assertFalse(self.w.reserved)
+                self.assertEqual(run.outstanding(), {"jobs": [], "sessions": None})
+                self.assertIn("called off by admin1", [t for c, _, t in chat.posts if c == "#admin"][-1])
+                self.refused(run, "it is over")
+                with self.assertRaises(mw.Error):
+                    run.called_off("admin1")
 
     def test_a_go_ahead_is_for_the_window_it_was_given_for(self):
         run, _ = self.started([{"kind": "stop"}], confirmed=False)
@@ -666,6 +810,9 @@ class TheRun(Base):
                 self.assertFalse(moved.confirmed(), "a changed window is asked again")
         moved = mw.Run({**run.cfg, "start": "2027-01-31T09:00", "end": "2027-01-31T10:00"}, self.w)
         self.assertFalse(moved.confirmed())
+        self.assertEqual(run.state["end"], END)
+        longer, _ = self.started([{"kind": "stop"}], confirmed=False, end="2026-12-09T12:00")
+        self.assertEqual(longer.state["end"], "2026-12-09T12:00", "an end changed before the start")
 
     def test_on_report_no_go_ahead_is_asked(self):
         run, _ = self.started([{"kind": "stop"}], confirmed=False, mode="report")
@@ -919,6 +1066,8 @@ class TheRun(Base):
         self.assertIn("would be cancelled (2); none was", said)
         self.assertIn("on report, not carried (the login sessions of alice, bob would end)", said)
         self.assertEqual(run.state["phase"], "skipped", "the works were not done")
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(mw.Refused, "it is over"):
+            mw.works(run)
         # the functions that take refuse on report, whoever calls them
         for work in run.works:
             with self.assertRaises(enforcement.NotEnforced):
@@ -980,11 +1129,11 @@ class TheRun(Base):
         data = str(self.w.dir / "data")
         self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp")]
         self.w.reserved = False
-        run, chat = self.started([self.move()])
-        self.w.t = mw.when(END) + 3600  # the host was down at the start
-        self.assertEqual((run.tick_now(), run.state["phase"]), (0, "idle"))
-        again, _ = self.started([self.move()])
-        self.assertEqual(again.works_now(), 0)
+        run, _ = self.started([self.move()])
+        self.w.t = mw.when(START) + 3600  # the timer was off at the start
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mw.works(run), 0)
+        again = run
         self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 2"])
         self.assertEqual((again.state["phase"], self.w.queue), ("done", []))
         self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice" / "set.tar").exists())
@@ -1418,7 +1567,9 @@ class Works(Base):
         self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
         with self.assertRaises(mw.Skip):  # the one login named keeps the shared directories
             mw.PrivateDirs(self.private()).carry(
-                types.SimpleNamespace(cfg={"login_users": ["admin1"]}, mode=enforcement.ENFORCE)
+                types.SimpleNamespace(
+                    cfg={"login_users": ["admin1"]}, mode=enforcement.ENFORCE, take=lambda what: None
+                )
             )
         self.assertFalse((self.w.dir / "namespace.conf").exists())
 
@@ -1430,6 +1581,91 @@ class Works(Base):
         self.assertIn("pam_namespace is not in", run.works[0].refusals(run)[0])
         self.assertTrue(private_dirs.activate(str(self.w.dir / "c"), "x\n"))
         self.assertFalse(private_dirs.activate(str(self.w.dir / "c"), "x\n"))
+
+
+class Taking(Base):
+    """Nothing is taken without a person's go-ahead for the window as it stands, begun and
+    not past its end, in whatever state the file says it is. The reservation, jobs and
+    sessions of a whole cluster hang on it (2026-12-21)."""
+
+    # What of the modules the works rest on only reads (or gives back); the rest takes.
+    READS = {
+        "slurm": {"num"},
+        "move_to_owners": {"check", "plan"},
+        "private_dirs": {"active", "instance", "instance_parent", "check_nested", "check_parents",
+                         "in_login_stack", "deactivate"},
+        "self.host": {"now", "sleep", "log", "read", "write", "exists", "jobs", "logged_in", "own_user", "first_uid",
+                      "service_uids", "session_groups", "manager_failed", "populated", "sshd_addresses", "banner",
+                      "readable_as", "home"},
+        "run.host": {"now", "log", "inode_as", "outside_sessions"},
+    }  # fmt: skip
+    # The commands that read, open the cluster or clean up after what was taken.
+    COMMANDS = {("scontrol", "show"), ("scontrol", "delete"), ("systemctl", "reset-failed")}
+
+    def takes(self, call):
+        """What the CALL (an ast.Call of Run or a work) takes, "" for nothing."""
+        name = ast.unparse(call.func)
+        module, _, attr = name.rpartition(".")
+        if name == "work.carry" or (name == "run.mark" and call.args[1].value == "begin"):
+            return name
+        if name.endswith((".host.slurm", ".host.outcome", ".host.run")):
+            argv = call.args[0].elts if isinstance(call.args[0], ast.List) else call.args
+            words = tuple(a.value if isinstance(a, ast.Constant) else "?" for a in argv)[:2]
+            return "" if words in self.COMMANDS else " ".join(words)
+        return name if module in self.READS and attr not in self.READS[module] else ""
+
+    def test_every_step_that_takes_asks_first(self):
+        tree = ast.parse(Path(mw.__file__).read_text())
+        classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in ("Run", *(w.__name__ for w in mw.WORKS.values()))]  # fmt: skip
+        self.assertEqual(len(classes), 4)
+        seen = set()
+        for owner in classes:
+            for function in [n for n in owner.body if isinstance(n, ast.FunctionDef)]:
+                calls = [n for n in ast.walk(function) if isinstance(n, ast.Call)]
+                asked = False  # since the last step that took
+                for call in sorted(calls, key=lambda c: (c.lineno, c.col_offset)):
+                    what = self.takes(call)
+                    if what:
+                        seen.add(what)
+                        where = f"{owner.name}.{function.name}, line {call.lineno}"
+                        self.assertTrue(asked, f"{where}: {what} without take() right before it")
+                    asked = not what and (asked or ast.unparse(call.func) in ("self.take", "run.take"))
+        self.assertLessEqual({"slurm.cancel", "loginctl terminate-user", "scontrol update", "work.carry", "self.host.end_group",
+                              "move_to_owners.apply", "private_dirs.activate", "private_dirs.migrate", "run.mark"}, seen)  # fmt: skip
+        rest = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+        self.assertFalse(
+            [w for f in rest for c in ast.walk(f) if isinstance(c, ast.Call) and (w := self.takes(c))]
+        )
+
+    def test_no_state_file_stands_for_the_go_ahead(self):
+        other = ["2026-12-09T02:00", "2026-12-09T09:00", ["stop"]]
+        records = (None, "yes", True, [], {}, {"window": None}, {"window": "x"}, {"window": []}, {"window": other},
+                   {"window": [START, END, []]}, {"by": "admin1", "at": START})  # fmt: skip
+        works = [{"kind": "stop"}, self.move(), self.private()]
+        path = self.w.dir / "state" / "state.json"
+        path.parent.mkdir()
+        tried = 0
+        for phase, prepared, carried in itertools.product((*mw.PHASES, "?"), (False, True), (False, True)):
+            for record, now in itertools.product(records, (START, "2026-12-09T09:55", END, "2026-12-20T02:00", "2026-12-04T00:00")):  # fmt: skip
+                state = {"window": START, "phase": phase, "prepared": prepared, "carried": carried,
+                         "confirmed": record}  # fmt: skip
+                for step in ("tick", "works", "extend"):
+                    path.write_text(json.dumps(state))
+                    self.w.t, self.w.calls = mw.when(now), []
+                    self.w.queue = [job(1, "x", "2027-01-12T00:00")]
+                    run, chat = self.started(works, confirmed=False)
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(mw.Error):
+                        {"tick": run.tick_now, "works": lambda: mw.works(run), "extend": lambda: run.extend_by(5)}[step]()  # noqa: B023  # fmt: skip
+                    if step == "works":
+                        with self.assertRaises(mw.Refused):
+                            run.prepare()  # nor is its start said
+                        self.assertFalse([t for _, _, t in chat.posts if " started: " in t])
+                    taken = [c for c in self.words() if c.startswith(TAKING)]
+                    self.assertEqual((taken, Stop.carried), ([], 0), f"{step} at {now}: {state}")
+                    tried += 1
+        self.assertTrue((self.w.dir / "data" / "alice" / "set.tar").exists())
+        self.assertFalse((self.w.dir / "namespace.conf").exists())
+        self.assertEqual(tried, 8 * 4 * len(records) * 5 * 3)
 
 
 class OneRunAtATime(Base):
@@ -1460,7 +1696,7 @@ class OneRunAtATime(Base):
             def metrics(self):
                 pass
 
-        for target, name, value_ in ((mw, "Run", Run), (mw, "LOCK_WAIT", 0.3)):
+        for target, name, value_ in ((mw, "Run", Run), (mw, "works", Run.works_now), (mw, "LOCK_WAIT", 0.3)):
             patch = mock.patch.object(target, name, value_)
             patch.start()
             self.addCleanup(patch.stop)
