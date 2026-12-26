@@ -54,7 +54,11 @@ class ConfigError(CannotRun, ValueError):
 
 
 def _kind_name(kind):
-    return getattr(kind, "__name__", "number")
+    """KIND, a type or several, as a message says it: list or null, number for int and float."""
+    if not isinstance(kind, tuple):
+        return kind.__name__
+    names = ("number" if k in (int, float) else "null" if k is type(None) else k.__name__ for k in kind)
+    return " or ".join(dict.fromkeys(names))
 
 
 def _fits(value, kind):
