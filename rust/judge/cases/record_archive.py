@@ -3,7 +3,7 @@
 import json
 import os
 
-from judge import NOW, Case
+from judge import NOW, Case, held_by_another
 
 DAY = 86400
 
@@ -82,6 +82,7 @@ def cases():
         aged("data/edge-older", "x", 2.0001),
     ]
     blocks = {"tsdb": {"kind": "blocks", "path": "{dir}/data", "min_age_days": 31}}
+    add("another run has the lock for good", [aged("data/old", "x", 9)], **held_by_another("lock", 1000))
     add("files old enough", old)
     add(
         "an age past any clock",

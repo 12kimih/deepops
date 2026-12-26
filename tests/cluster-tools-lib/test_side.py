@@ -2,10 +2,13 @@
 (files/side.py, templates/command.j2, files/release.py rust), on a host made in a directory:
 the launcher is the role's own, the binary and systemctl are stand-ins."""
 
+import fcntl
 import importlib.util
 import io
 import json
 import os
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -315,6 +318,27 @@ class Held(Made):
         self.binary("r1")
         self.deploy(MEASURES, ACTS)
         self.asked()
+
+    def test_a_change_waits_for_another_so_long_and_only_root_can_hold_it_up(self):
+        lock = Path(self.host.sides, ".lock")
+        self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o600)
+        lock.chmod(0o644)  # as an earlier release made it
+
+        def late(*_):
+            raise AssertionError("it waits without an end")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, late))
+        self.addCleanup(signal.alarm, 0)
+        with open(lock) as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            signal.alarm(5)
+            with mock.patch.object(side, "LOCK_WAIT", 0.3, create=True):
+                status, said = self.tell("back", MEASURES, "mine")[:2]
+        signal.alarm(0)
+        self.assertEqual(status, 1, said)
+        self.assertNotIn(MEASURES, self.host.said(side.HELD), "nothing is changed without the lock")
+        self.assertEqual(self.tell("back", MEASURES, "mine")[0], 0)
+        self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o600)
 
     def test_a_persons_hold_stays_over_every_deploy(self):
         self.tell("back", MEASURES, "mine")

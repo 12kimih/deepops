@@ -225,39 +225,25 @@ pub enum Hold {
 /// The longest time between two tries for a lock another process has.
 const LOCK_LOOK: Duration = Duration::from_millis(200);
 
-/// Locks a file for this process alone until it is closed, waiting so long for another holder,
-/// or as long as it takes; whether it is locked. `path` names it in a failure.
+/// Locks a file for this process alone until it is closed, waiting so long for another holder;
+/// whether it is locked. Nobody waits without an end. `path` names it in a failure.
 ///
 /// A caught signal ends the wait: flock(2) by itself would go on with it, restarted after the
 /// signal, and a program told to stop would hang on another's lock.
-pub fn lock(file: &File, path: &Path, wait: Option<Duration>) -> Result<bool, Failure> {
-    let until = wait.map(time::deadline);
+pub fn lock(file: &File, path: &Path, wait: Duration) -> Result<bool, Failure> {
+    let until = time::deadline(wait);
     // Most holders are done at once, so the first looks come soon.
     let mut pause = Duration::from_millis(1);
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(true),
             Err(TryLockError::Error(error)) => return Err(Failure::file(path, error)),
-            Err(TryLockError::WouldBlock) => {
-                if until.is_some_and(|until| Instant::now() >= until) {
-                    return Ok(false);
-                }
-            }
+            Err(TryLockError::WouldBlock) if Instant::now() >= until => return Ok(false),
+            Err(TryLockError::WouldBlock) => {}
         }
         signals::sleep(pause)?;
         pause = (pause * 2).min(LOCK_LOOK);
     }
-}
-
-/// The lock file beside a file (PATH.lock), locked until it is dropped, however long another
-/// process has it.
-pub fn lock_beside(path: &Path) -> Result<File, Failure> {
-    let name = beside(path);
-    let failed = |error| Failure::file(&name, error);
-    let options = OpenOptions::new().append(true).create(true).to_owned();
-    let file = options.open(&name).map_err(failed)?;
-    lock(&file, &name, None)?;
-    Ok(file)
 }
 
 /// The path of a file's lock.
@@ -267,11 +253,18 @@ fn beside(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Opens a lock file, made where missing: its directory's owner's, mode 0600. Whoever can open a
-/// file can hold its lock, reading being enough, so one that others may read is closed to them;
-/// and one root made is the account's whose state it guards, or that account's own runs could
-/// not open it.
-fn lock_file(path: &Path, directory: &Path) -> io::Result<File> {
+/// The directory of a path by its whole name.
+fn above(path: &Path) -> io::Result<PathBuf> {
+    let whole = std::path::absolute(path)?;
+    Ok(whole.parent().unwrap_or(Path::new("/")).to_owned())
+}
+
+/// Opens the lock file of a path, made where missing, mode 0600. Whoever can open a file can hold
+/// its lock, reading being enough, so one that others may read is closed to them; and one root
+/// made is given to the account whose the path is, or that account's own runs could not open
+/// it: the directory's owner, and where several accounts write in it (the textfiles of the
+/// producers that are not root) the owner of the path itself.
+fn lock_file(lock_path: &Path, path: &Path) -> io::Result<File> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -279,11 +272,18 @@ fn lock_file(path: &Path, directory: &Path) -> io::Result<File> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(OFlag::O_NOFOLLOW.bits())
-        .open(path)?;
-    let (own, above) = (lock.metadata()?, fs::metadata(directory)?);
+        .open(lock_path)?;
+    let own = lock.metadata()?;
+    let mut whose = Some(fs::metadata(above(path)?)?);
+    if whose
+        .as_ref()
+        .is_some_and(|above| above.mode() & 0o022 != 0)
+    {
+        whose = fs::metadata(path).ok();
+    }
     let me = geteuid().as_raw();
-    if me == 0 && own.uid() != above.uid() {
-        fchown(&lock, Some(above.uid()), Some(above.gid()))?;
+    if let Some(whose) = whose.filter(|whose| me == 0 && own.uid() != whose.uid()) {
+        fchown(&lock, Some(whose.uid()), Some(whose.gid()))?;
     }
     if (me == 0 || me == own.uid()) && own.mode() & 0o7777 != 0o600 {
         lock.set_permissions(Permissions::from_mode(0o600))?;
@@ -291,20 +291,11 @@ fn lock_file(path: &Path, directory: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
-/// Holds a state file by a lock beside it (PATH.lock), waiting so long for another holder, or
-/// as long as it takes. The holder's words (who, its PID, since when) are written into the
-/// lock file. Every writer of a state file holds it around its load, act and save.
-pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Failure> {
-    let lock_path = beside(path);
-    let failed = |error| Failure::file(&lock_path, error);
-    // The directory by its whole name, the lock by the name given: a failure says which.
-    let whole = std::path::absolute(&lock_path).map_err(failed)?;
-    if let Some(directory) = whole.parent() {
-        fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
-    }
-    let directory = whole.parent().unwrap_or(Path::new("/"));
-    let mut file = lock_file(&lock_path, directory).map_err(failed)?;
-    if !lock(&file, &lock_path, wait)? {
+/// [`hold`] by a lock file of any name, in a directory that is there.
+fn hold_by(lock_path: &Path, path: &Path, who: &str, wait: Duration) -> Result<Hold, Failure> {
+    let failed = |error| Failure::file(lock_path, error);
+    let mut file = lock_file(lock_path, path).map_err(failed)?;
+    if !lock(&file, lock_path, wait)? {
         let mut holder = String::new();
         file.read_to_string(&mut holder).map_err(failed)?;
         let holder = ct_text::text::strip(&holder);
@@ -318,4 +309,48 @@ pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Fail
         .and_then(|()| write!(file, "`{who}`, PID {}, since {since}", std::process::id()))
         .map_err(failed)?;
     Ok(Hold::Ours(Held { _lock: file }))
+}
+
+/// Holds a state file by a lock beside it (PATH.lock), waiting so long for another holder. The
+/// holder's words (who, its PID, since when) are written into the lock file. Every writer of a
+/// state file holds it around its load, act and save.
+pub fn hold(path: &Path, who: &str, wait: Duration) -> Result<Hold, Failure> {
+    let lock_path = beside(path);
+    // The directory by its whole name, the lock by the name given: a failure says which.
+    let directory = above(&lock_path).map_err(|error| Failure::file(&lock_path, error))?;
+    fs::create_dir_all(&directory).map_err(|error| Failure::file(&directory, error))?;
+    hold_by(&lock_path, path, who, wait)
+}
+
+fn ours(held: Hold, path: &Path, wait: Duration) -> Result<Held, Failure> {
+    match held {
+        Hold::Ours(held) => Ok(held),
+        Hold::Theirs(holder) => Err(still_held(path, wait, &holder)),
+    }
+}
+
+/// No answer: another had a path for all of a wait.
+pub fn still_held(path: &Path, wait: Duration, holder: &str) -> Failure {
+    let (path, wait) = (path.display(), wait.as_secs());
+    Failure::NoAnswer(format!("{path} is still held after {wait} s by {holder}"))
+}
+
+/// [`hold`] for whoever can do nothing without it: no answer where another process has it for
+/// all of the wait.
+pub fn alone(path: &Path, who: &str, wait: Duration) -> Result<Held, Failure> {
+    ours(hold(path, who, wait)?, path, wait)
+}
+
+/// [`alone`] by a lock file of any name, in a directory that is there.
+pub fn alone_by(lock_path: &Path, path: &Path, who: &str, wait: Duration) -> Result<Held, Failure> {
+    ours(hold_by(lock_path, path, who, wait)?, path, wait)
+}
+
+/// How long a count waits for another run's, which is written in no time: what it counts is not
+/// to wait for it.
+pub const COUNT_WAIT: Duration = Duration::from_secs(10);
+
+/// [`alone`] for a count of a textfile, whose directory is made by nobody here.
+pub fn alone_to_count(path: &Path) -> Result<Held, Failure> {
+    alone_by(&beside(path), path, "count", COUNT_WAIT)
 }

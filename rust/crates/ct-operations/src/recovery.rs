@@ -35,6 +35,7 @@ mod state;
 
 use std::collections::HashSet;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_slurm::{Kind, Slurm};
@@ -48,6 +49,9 @@ use config::Config;
 use look::Node;
 
 const NAME: &str = "node-recovery";
+/// How long a run waits for another, a person's beside the timer's, and still ends within what
+/// its unit has.
+const STATE_WAIT: Duration = Duration::from_secs(200);
 const DRY_RUN: &str = "--dry-run";
 
 /// What the first word asks for.
@@ -111,7 +115,7 @@ fn publish(config: &Config, _: Run) -> Result<(), Failure> {
 /// and both cycle it.
 fn run(config: &Config, mode: Run) -> Result<(), Failure> {
     let _turn = match mode {
-        Run::Real => Some(files::hold(&config.state_file, NAME, None)?),
+        Run::Real => Some(files::alone(&config.state_file, NAME, STATE_WAIT)?),
         Run::Dry => None,
     };
     let now = time::now();

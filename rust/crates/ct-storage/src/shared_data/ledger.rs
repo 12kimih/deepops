@@ -80,7 +80,7 @@ impl Ledger {
         wait: Duration,
         change: impl FnOnce(&mut Map) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        let _held = match hold(&config.ledger, "shared-data", Some(wait))? {
+        let _held = match hold(&config.ledger, "shared-data", wait)? {
             Hold::Ours(held) => held,
             Hold::Theirs(holder) => {
                 return Err(Failure::NoAnswer(format!(

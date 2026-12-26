@@ -149,7 +149,7 @@ fn act(path: &str, command: Command, word: &str) -> Result<u8, Failure> {
     } else {
         PATIENCE
     };
-    let _turn = match files::hold(&config.state_file, word, Some(patience))? {
+    let _turn = match files::hold(&config.state_file, word, patience)? {
         Hold::Ours(turn) => turn,
         Hold::Theirs(_) if command == Command::Tick => return Ok(OK),
         Hold::Theirs(holder) => {

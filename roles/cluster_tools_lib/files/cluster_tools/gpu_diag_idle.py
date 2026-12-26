@@ -64,7 +64,7 @@ import time
 from . import config, dates, slurm, vocab
 from .cli import run_main
 from .exits import CannotRun
-from .files import damaged, held, write_atomic
+from .files import alone, damaged, held, write_atomic
 from .prom import series
 
 CONFIG_KEYS = {
@@ -104,6 +104,8 @@ RETRY = DAY
 # How long a reservation that has begun may stand without a job of its own before Slurm
 # ends it (PURGE_COMP): three looks, should this program be gone.
 PURGE_MINUTES = 15
+# How long a record waits for another's to be written, which takes no time.
+STATE_WAIT = 60
 # The flags of a node with no job on it: nothing taken out, nothing completing. PLANNED is
 # one the scheduler keeps free for a job still waiting for others; the other two are what
 # a reservation of ours that has begun adds.
@@ -701,7 +703,7 @@ def run_look(cfg, only="", dry_run=False, now=None, log=print):
         # Kept at once: a look that ends early loses no record, a drain done in Slurm least.
         note(cfg, name, rec)
         log(f"gpu-diag-idle: {name}: {rec['result']} {','.join(rec['failed'])} {rec['why']}".rstrip())
-    with held(cfg["state_file"], "gpu-diag-idle"):
+    with alone(cfg["state_file"], "gpu-diag-idle", STATE_WAIT):
         kept = read_state(cfg, holding=True)
         kept["looked"], kept["reserved"] = int(time.time()), reserved
         # A node gone from Slurm (renamed, removed) is forgotten, or it would be overdue for ever.
@@ -717,7 +719,7 @@ def note(cfg, name, rec):
     if rec["raw"]:
         os.makedirs(cfg["raw_dir"], exist_ok=True)
         write_atomic(os.path.join(cfg["raw_dir"], f"{name}.json"), rec["raw"])
-    with held(cfg["state_file"], "gpu-diag-idle"):
+    with alone(cfg["state_file"], "gpu-diag-idle", STATE_WAIT):
         kept = read_state(cfg, holding=True)
         previous = kept["nodes"].get(name, {})
         kept["nodes"][name] = {

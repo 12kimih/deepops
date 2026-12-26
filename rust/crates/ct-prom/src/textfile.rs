@@ -147,7 +147,7 @@ pub struct Change {
 /// file is gone (a reboot of a directory in memory), which Prometheus' rate allows. Returns the
 /// series taken out, those that were there.
 pub fn count(path: &Path, change: Change) -> Result<Vec<Series>, Failure> {
-    let _alone = files::lock_beside(path)?;
+    let _alone = files::alone_to_count(path)?;
     let mut values = parse(&files::read_textfile(path, None)?);
     for (series, n) in change.add {
         let held = values.get(&series).map_or("0", String::as_str);

@@ -16,7 +16,7 @@ import socket
 import threading
 
 import world
-from judge import Case, unreadable
+from judge import HOLDS, Case, unreadable
 from slack_stub import Fault, World
 
 HOUR, DAY = 3600, 86400
@@ -26,7 +26,7 @@ LONG = 8 * HOUR  # from the start to the end
 BEFORE = AT - 4400
 GROUP = "/sys/fs/cgroup/user.slice"
 PORTS = {}
-MASKS = ((r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),
+MASKS = (HOLDS,
          (r"(line 1:) +\d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
          (r"(whether it is another window's is not known: ).*", r"\1WHY", "each library's words for a file it cannot read"))  # fmt: skip
 SIM = r"""

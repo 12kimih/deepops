@@ -247,7 +247,7 @@ fn run(config: &Config) -> Result<(), Failure> {
             root.display()
         )));
     }
-    let counts = match hold(Path::new(LOCK), "home-links run", Some(Duration::ZERO))? {
+    let counts = match hold(Path::new(LOCK), "home-links run", Duration::ZERO)? {
         Hold::Theirs(holder) => {
             return Err(Failure::CannotRun(format!(
                 "another run is moving entries: {holder}"

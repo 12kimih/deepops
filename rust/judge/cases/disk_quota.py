@@ -4,7 +4,7 @@ the accounts are the case's own, and every command it would run is written down.
 import json
 import random
 
-from judge import unreadable
+from judge import HOLDS, held_by_another, unreadable
 from trees import own_words, RENAMED, DAY, NOW, aged, case, fault
 
 KIB, GIB, TIB = 1, 1024**2, 1024**3  # in KiB, as repquota counts
@@ -26,7 +26,7 @@ MOUNTS = (
 )
 HOME, FAST, DATA = "{dir}/home", "{dir}/fast", "{dir}/data"
 LEVELS = {"warn_fraction": 0.9, "inodes_per_tib": 3000000}
-MASKS = (fault("disk-quota"), RENAMED)
+MASKS = (fault("disk-quota"), RENAMED, HOLDS)
 
 
 def csv(*rows):
@@ -749,6 +749,11 @@ def increases():
                 env={"SSH_ORIGINAL_COMMAND": request},
             )
         )
+    late = held_by_another("state/increases.json.lock", 1000)
+    late["env"]["SSH_ORIGINAL_COMMAND"] = "ask bob x"
+    found.append(run("another has the increases for good: serve", "serve", settings, files=kept, **late))
+    late = held_by_another("state/increases.json.lock", 1000)
+    found.append(run("another has the increases for good: metrics", "metrics", settings, files=kept, **late))
     space_fails = lambda directory: [line for line in host(directory) if "space" not in line] + ["space\t5"]  # noqa: E731
     found.append(run("the space cannot be read: metrics", "metrics", settings, files=kept, host=space_fails))
     found.append(

@@ -11,10 +11,11 @@ import socket
 import tarfile
 import zlib
 
-from judge import NOW, Case
+from judge import HOLDS, NOW, Case, held_by_another
 
 DAY = 86400
 MASKS = (
+    HOLDS,
     (r"(backup|restore)-[a-z0-9_]{8}\b", r"\1-XXXXXXXX", "the made-up part of a temporary directory's name"),
     (r"(last_size_bytes\{[^\n]*\}) \d+", r"\1 SIZE", "two libraries deflate to other sizes; one case adds the files up"),
     (r"timed out after \d[\d.]* seconds", "timed out after its seconds", "the Python says what was left when it began to wait"),
@@ -278,6 +279,7 @@ def cases():
         files={"replies/mariadb-dump": "[ -e released ] && echo after >turn || echo before >turn\n" + DUMP},
         through=("bash", "-c", turn, "x"),
     )
+    add("another run has the lock for good", **held_by_another("work/lock", 1000))
     late_for_ever = {
         "files": {"wsrep": late, "now": str(NOW)},
         "env": {"WSREP_ON": "wsrep_on\tON", "JUDGE_NOW": "{dir}/now"},
@@ -536,5 +538,6 @@ BREAKS = [
     ("slurm_backup", "elif n and not restored[table]:", "elif False:"),
     ("slurm_backup", "    finally:\n        mysql(", "    finally:\n        print("),
     ("slurm_backup", "if not stale(k, paths, prefix)", "if True"),
-    ("slurm_backup", "fcntl.flock(f, fcntl.LOCK_EX)", "pass"),
+    ("slurm_backup", 'with alone(lock, "backup", LOCK_WAIT, lock_path=lock):', "if True:"),
+    ("slurm_backup", "    except StillHeld as e:\n", "    except StillHeld as e:\n        raise\n"),
 ]  # fmt: skip

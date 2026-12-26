@@ -108,6 +108,21 @@ LACKS = re.compile(rb"(QUERIES|FIELDS)\s+needs\s+updating")
 NOT_STARTED = re.compile(rb"^(?:ModuleNotFound|Import|Syntax|Indentation|Name)Error\b", re.M)
 
 
+# A mask (Case) for every program that takes a lock of files.held.
+HOLDS = (r"PID \d+, since", "PID N, since", "the lock names the process that holds it")
+HOLDER = """/usr/bin/mkdir -p "$(/usr/bin/dirname "$0")"; [ -s "$0" ] || echo '`somebody`, PID 7' >"$0"
+(exec 9<>"$0"; /usr/bin/flock 9; : >held; while [ ! -e over ]; do sleep 0.02; done) &
+while [ ! -e held ]; do sleep 0.02; done
+"$@"; s=$?; : >over; wait; exit $s"""
+
+
+def held_by_another(lock, pace):
+    """What a case (**) needs to find the lock file LOCK of its directory another's for good, its
+    clock PACE times as fast: how long a program waits, and what it says and leaves then. A pace past
+    1000 is more than Python's own clock holds on a host that is up for months."""
+    return {"through": ("bash", "-c", HOLDER, lock), "env": {"JUDGE_PACE": str(pace)}}
+
+
 @dataclasses.dataclass
 class Case:
     """One run: PROGRAM (a module of the package) with ARGS and ENV, in a directory that

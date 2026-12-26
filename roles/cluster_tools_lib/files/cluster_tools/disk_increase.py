@@ -249,7 +249,7 @@ def serve(cfg, original, now, disk):
     follows every request, so an asker learns at once whether theirs started."""
     words = bot_serve.request(original, ARITY)
     rule, path = cfg["rule"], cfg["state"]
-    with state.locked(path, empty()) as doc:
+    with state.locked(path, empty(), who="disk-quota") as doc:
         if words[0] == "ask":
             ask(doc, words[1], words[2], now, rule)
         elif words[0] == "back":

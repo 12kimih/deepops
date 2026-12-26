@@ -104,7 +104,7 @@ fn sync(config: &Config) -> Result<u8, Failure> {
     let mut values = BTreeMap::new();
     let mut failed = false;
     let snapshots = Snapshots::of(root);
-    let turn = match files::hold(&fetched, "package-mirror sync", Some(Duration::ZERO))? {
+    let turn = match files::hold(&fetched, "package-mirror sync", Duration::ZERO)? {
         Hold::Ours(turn) => turn,
         Hold::Theirs(holder) => {
             return Err(Failure::CannotRun(format!("another sync runs ({holder})")));

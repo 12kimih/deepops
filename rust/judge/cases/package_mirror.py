@@ -4,12 +4,12 @@ one sync, many days of them over an upstream that moves and fails, and the snaps
 import json
 import random
 
-from judge import NOW, Case
+from judge import HOLDS, NOW, Case
 
 DAY = 86400
 MASKS = (
     (r"/package-mirror-[a-z0-9_]{8}\b", "/package-mirror-XXXXXXXX", "the made-up part of a temporary directory's name"),
-    (r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),
+    HOLDS,
     (r"(last_success_timestamp_seconds\{\}) \d+", r"\1 WHEN", "the age of a directory made in the run: the disk's clock, not the judge's"),
 )  # fmt: skip
 

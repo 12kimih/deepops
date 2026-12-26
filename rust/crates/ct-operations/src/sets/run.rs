@@ -62,6 +62,11 @@ pub(crate) fn run(name: &str, body: impl FnOnce() -> Result<u8, Refused>) -> Exi
             drop(emulate_default_handler(signal.into()));
             UNPLANNED
         }
+        // The other of the two had the work for as long as this one waits.
+        Err(Refused::Failed(Error::File(failure @ Failure::NoAnswer(_)))) => {
+            output::say(&format!("{name}: {failure}"));
+            failure.status().0
+        }
         Err(Refused::Failed(error)) => unplanned(name, &error.to_string()).status().0,
     })
 }

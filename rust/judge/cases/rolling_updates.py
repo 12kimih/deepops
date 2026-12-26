@@ -10,11 +10,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from judge import NOW, Case
+from judge import HOLDS, NOW, Case, held_by_another
 
 HOUR, DAY = 3600, 86400
 MASKS = (
-    (r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),
+    HOLDS,
     (r"(line 1:) \d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
 )
 REASON, PROGRAM = "deepops rolling update", "/usr/local/libexec/deepops-reboot"
@@ -313,6 +313,13 @@ def cases():
     add("no state: status", ("config.json", "status"))
     add("no state: step")
     shut = {"state/x": "", "state": lambda path: (path.mkdir(exist_ok=True), path.chmod(0o500))}
+    for word in ("start", "step"):
+        add(
+            f"another run has the state for good: {word}",
+            ("config.json", word),
+            state=begun(),
+            **held_by_another("state/state.json.lock", 500),
+        )
     add("a state that cannot be written", state=begun(), files={k: v for k, v in shut.items() if k == "state/lock"} | {"state/state.json.lock": lambda p: p.mkdir()})  # fmt: skip
     add("a round under way: start", ("config.json", "start"), state=begun(("g2",), taken()))
     add("a round at its end: start", ("config.json", "start"), state=begun((), done=["g1"]))

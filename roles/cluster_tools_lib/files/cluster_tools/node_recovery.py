@@ -64,8 +64,7 @@ import time
 from . import config, enforcement, proc, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import held as alone
-from .files import write_atomic
+from .files import alone, write_atomic
 from .files import read_state as read_kept
 from .prom import series
 from .site import host_key
@@ -97,6 +96,9 @@ PLANNED = frozenset(
 # What a run found for a node past after_seconds (node_recovery_status's status label).
 STATUSES = ("planned", "person", "cooldown", "answers", "unasked", "off", "bmc_error", "capped", "held",
             "would_cycle", "cycled")  # fmt: skip
+# How long a run waits for another, a person's beside the timer's: with ASK_SECONDS after it, still
+# within the unit's TimeoutStartSec.
+STATE_WAIT = 200
 # How long a probe or a BMC call may take, in seconds.
 PING_SECONDS = 2
 # ping(8): "If ping does not receive any reply packets at all it will exit with code 1 ...
@@ -387,7 +389,7 @@ def probe_with(cfg, log=print):
 def run(cfg, dry_run=False, now=None, log=print):
     if dry_run:
         return one_run(cfg, True, now, log)
-    with alone(cfg["state_file"], "node-recovery"):
+    with alone(cfg["state_file"], "node-recovery", STATE_WAIT):
         return one_run(cfg, False, now, log)
 
 

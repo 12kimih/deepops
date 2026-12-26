@@ -39,7 +39,7 @@ from pathlib import Path
 from . import config
 from .cleanup import Disk, walk
 from .dates import day
-from .files import held
+from .files import alone
 
 CONFIG_KEYS = {"dir": str, "records": dict}
 CONFIG_OPTIONAL = {}
@@ -47,8 +47,9 @@ RECORD_KEYS = {"kind": str, "path": str, "min_age_days": int}
 KINDS = ("files", "blocks")
 DAY = 86400
 PARTIAL = ".partial"
-LOCK = "/run/record-archive"  # held() adds .lock
+LOCK = "/run/record-archive"  # files.alone adds .lock
 CHUNK = 1 << 20
+LOCK_WAIT = 3600  # for another run, a person's beside the timer's
 FAILURES_NAMED = 5  # of the items that could not be kept
 
 
@@ -242,7 +243,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         cfg = load_config(args.config)
-        with held(LOCK, "record-archive"):
+        with alone(LOCK, "record-archive", LOCK_WAIT):
             return run(cfg)
     except (config.ConfigError, OSError) as e:
         print(f"record-archive: {type(e).__name__}: {e}", file=sys.stderr)

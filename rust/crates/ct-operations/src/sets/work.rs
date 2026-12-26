@@ -1,26 +1,27 @@
 //! The one run at a time, and the directory it works in.
 
 use std::env;
-use std::fs::{self, File};
+use std::fs;
 use std::hash::{BuildHasher as _, RandomState};
 use std::io;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ct_sys::exits::Failure;
+use ct_sys::files::{self, Held};
 
 use super::Error;
 use crate::folders;
 
-/// Holds the one lock the backup and the restore test share, waiting for the other, until the
-/// file is dropped. The directory it is in is made, private.
-pub(crate) fn locked(work: &Path) -> Result<File, Error> {
+/// How long either waits for the other: the longest a unit of theirs runs.
+const LOCK_WAIT: Duration = Duration::from_hours(6);
+
+/// Holds the one lock the backup and the restore test share, until it is dropped. The directory it is in is made, private.
+pub(crate) fn locked(work: &Path) -> Result<Held, Error> {
     folders::make(work, 0o700)?;
-    let path = work.join("lock");
-    let failed = |error| Error::file(&path, error);
-    let lock = File::create(&path).map_err(failed)?;
-    lock.lock().map_err(failed)?;
-    Ok(lock)
+    let lock = work.join("lock");
+    Ok(files::alone_by(&lock, &lock, "backup", LOCK_WAIT)?)
 }
 
 /// A private directory of a name nobody can guess, removed with all in it when this goes.

@@ -62,6 +62,7 @@ DROPIN_TEXT = DROPIN_TOP + "OnFailure=cluster-tools-side@%n.service\n"
 TIMER = "cluster-tools-side.timer"
 NAMES = "PropagatesReloadTo="
 START_LIMIT = 1800  # seconds for one more run of a unit; its own TimeoutStartSec comes first
+LOCK_WAIT = 240  # seconds a change waits for another: less than the timer's unit has
 UP = 300  # seconds a program that runs all the time has to stay up to count as working
 FORGETFUL = ("tmpfs", "ramfs", "rootfs")  # a root filesystem that is made anew at each boot
 # The programs a second start of which does no harm wherever the first one ended: they measure,
@@ -213,10 +214,25 @@ class Host:
 
     @contextlib.contextmanager
     def alone(self):
-        """One change at a time: a deploy, a person and a failing unit may come at once."""
+        """One change at a time: a deploy, a person and a failing unit may come at once. Wrong when
+        another has not ended after LOCK_WAIT. Whoever can open a lock file can hold it: this
+        one is root's alone, in a directory that everybody's launchers read. Its own lock and
+        not the library's (files.alone): this command stands without it."""
         os.makedirs(self.sides, mode=0o755, exist_ok=True)
-        with open(os.path.join(self.sides, ".lock"), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+        with open(os.open(os.path.join(self.sides, ".lock"), flags, 0o600), "w") as lock:
+            os.fchmod(lock.fileno(), 0o600)
+            until = time.monotonic() + LOCK_WAIT
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= until:
+                        raise Wrong(
+                            f"another change of the sides has not ended after {LOCK_WAIT} s"
+                        ) from None
+                time.sleep(0.1)
             yield
 
     @staticmethod

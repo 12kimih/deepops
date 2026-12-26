@@ -17,6 +17,7 @@ use std::ops::ControlFlow;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::plain::{Arg, Parser};
 use ct_cli::run_main;
@@ -40,6 +41,8 @@ const KEYS: Keys<'static> = Keys {
 const DAY: f64 = 86400.0;
 /// What one run at a time holds.
 const LOCK: &str = "/run/record-archive";
+/// For another run, a person's beside the timer's.
+const LOCK_WAIT: Duration = Duration::from_secs(3600);
 /// How many of the items that could not be kept are named.
 const NAMED: usize = 5;
 
@@ -353,7 +356,13 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
                 return Ok(AT_RISK);
             }
         };
-        let done = files::hold(Path::new(LOCK), PROGRAM, None).and_then(|_held| run(&config));
+        let done = match files::alone(Path::new(LOCK), PROGRAM, LOCK_WAIT) {
+            Err(Failure::NoAnswer(why)) => {
+                output::say(&format!("{PROGRAM}: StillHeld: {why}"));
+                return Ok(AT_RISK);
+            }
+            held => held.and_then(|_held| run(&config)),
+        };
         match done {
             Ok(all) => Ok(if all { OK } else { AT_RISK }),
             Err(ended @ (Failure::Stopped { .. } | Failure::Closed)) => Err(ended),

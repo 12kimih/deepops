@@ -8,7 +8,7 @@ import random
 import socket
 import threading
 
-from judge import NOW, Case, unreadable
+from judge import HOLDS, NOW, Case, held_by_another, unreadable
 
 HOUR = 3600
 SECRET = "p w'\"$x"
@@ -119,9 +119,7 @@ def cases():
             state = {"nodes": state} if isinstance(state, dict) else state
             made["state/state.json"] = state if isinstance(state, str) else json.dumps(state)
         kw.setdefault("env", {})
-        kw.setdefault(
-            "masks", ((r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),)
-        )
+        kw.setdefault("masks", (HOLDS,))
         kw["env"].setdefault("IPMITOOL_PASSWORD", "other")
         kw["env"].setdefault("LANGUAGE", "ko")
         out.append(
@@ -281,6 +279,7 @@ def cases():
         '{"nodes": {"n1": {"since": -Infinity}}}',
         uncaught="node-recovery",
     )
+    add("another run has the state for good", [gone()], **held_by_another("state/state.json.lock", 500))
     add("a state it cannot replace", [gone()], files={"state": shut_with(json.dumps({"nodes": dead}))})
     add("a state it cannot make", [gone()], files={"state": shut_with()})
     add("a state's directory that is a file", [gone()], files={"state": "x"})
@@ -426,7 +425,9 @@ BREAKS = [
     ("node_recovery", "            if save:\n                save()\n", ""),
     ("node_recovery", 'rec["cycles"], rec["last"] = before', "pass"),
     ("node_recovery", '[*rec["cycles"], int(now)], int(now)', '[*rec["cycles"], int(now)], rec["last"]'),
-    ("node_recovery", 'with alone(cfg["state_file"], "node-recovery"):', "if True:"),
+    ("node_recovery", 'with alone(cfg["state_file"], "node-recovery", STATE_WAIT):', "if True:"),
+    ("node_recovery", "STATE_WAIT = 200", "STATE_WAIT = 20"),
+    ("files", "if not taken(lock, wait):", "if False:"),
     ("node_recovery", "    if dry_run:\n        return one_run", "    if False:\n        return one_run"),
     ("node_recovery", '[*rec["cycles"], int(now)]', '[*rec["cycles"], now]'),
     ("node_recovery", "return [t for t in cycles if now - t < window]", "return [t for t in cycles if 0 <= now - t < window]"),

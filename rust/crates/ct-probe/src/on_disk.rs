@@ -36,7 +36,7 @@ pub(super) fn hold(call: &Call<'_>) -> Result<Json, Failure> {
     let path = own(call).join("a/state.json");
     let mut said = Vec::new();
     let ask = |who, said: &mut Vec<Json>| {
-        files::hold(&path, who, Some(Duration::ZERO)).map(|held| match held {
+        files::hold(&path, who, Duration::ZERO).map(|held| match held {
             Hold::Ours(held) => {
                 said.push("".into());
                 Some(held)
@@ -48,7 +48,7 @@ pub(super) fn hold(call: &Call<'_>) -> Result<Json, Failure> {
         })
     };
     if *call.at(2) != Json::Null {
-        let holder = files::hold(&path, call.text(2), None)?;
+        let holder = files::hold(&path, call.text(2), Duration::ZERO)?;
         ask(call.text(1), &mut said)?;
         drop(holder);
     }
@@ -75,7 +75,7 @@ pub(super) fn state(call: &Call<'_>) -> Result<Json, ct_state::Error> {
         } else {
             OnFailure::Forget
         };
-        let changed = store.change(&path, 0o600, on_failure, |document| {
+        let changed = store.change(&path, 0o600, "cluster-bot", on_failure, |document| {
             document.insert(key.text(), value.clone());
             if fails.truthy() {
                 return Err(ct_state::Error::Config("stopped".to_owned()));
