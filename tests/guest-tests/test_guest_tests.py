@@ -3,6 +3,7 @@ real somewhere, and are not green for being skipped there too."""
 
 import contextlib
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,16 @@ class Guest(unittest.TestCase):
                 mock.patch.object(guest_tests, "outcome", side_effect=AssertionError("ran")), \
                 contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
             self.assertEqual(guest_tests.main(["tests/lmod/test_dead_tree.py"]), 2)
+
+    def test_whether_this_is_one_does_not_hang_on_the_path(self):
+        said = []
+        for code in (0, 1):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, PATH=tmp):
+                command = Path(tmp, "systemd-detect-virt")
+                command.write_text(f"#!/bin/sh\nexit {code}\n")
+                command.chmod(0o755)
+                said.append(guest_tests.dead_mount.in_a_vm())
+        self.assertEqual(said[0], said[1])
 
 
 if __name__ == "__main__":

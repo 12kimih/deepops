@@ -139,11 +139,11 @@ def _serves(call, directory, said, taken, seconds):
 
 
 def in_a_vm():
-    """Whether this kernel is a virtual machine's, asked from a container in one too."""
+    """Whether this kernel is a virtual machine's, asked from a container in one too, and of
+    systemd's own command whatever the caller's PATH holds."""
+    asked = ["/usr/bin/systemd-detect-virt", "--vm", "--quiet"]
     try:
-        return (
-            subprocess.run(["systemd-detect-virt", "--vm", "--quiet"], timeout=bounds.CHILD).returncode == 0
-        )
+        return subprocess.run(asked, timeout=bounds.CHILD).returncode == 0
     except OSError:
         return False
 
