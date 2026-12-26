@@ -7,6 +7,8 @@
 use std::env;
 use std::io;
 use std::os::fd::AsFd as _;
+use std::panic;
+use std::sync::{Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
 use ct_sys::exits::Failure;
@@ -91,13 +93,54 @@ pub enum Reader {
     Left,
 }
 
+/// The settings of the terminal a view has, for a panic to give it back: a panic ends the
+/// program at once, and nothing is dropped. None while no view has it.
+static HELD: Mutex<Option<Settings>> = Mutex::new(None);
+
+/// The terminal's own settings, while keys are read one by one; None where none are.
+#[derive(Debug, Clone)]
+struct Settings(Option<Termios>);
+
+impl Settings {
+    fn give_back(self) {
+        // A terminal that is gone has nothing to be given back.
+        drop(output::write(LEAVE));
+        if let Some(kept) = self.0 {
+            _ = tcsetattr(io::stdin(), OptionalActions::Drain, &kept);
+        }
+    }
+}
+
+/// What a view holds, taken from it.
+fn taken_back() -> Option<Settings> {
+    // Whoever panicked with the lock had not changed what is in it by half.
+    HELD.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// From here on a panic gives the terminal back before it says anything: its words would go
+/// with the alternate screen, and the shell after them would show nothing that is typed.
+fn give_back_on_panic() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let said = panic::take_hook();
+        panic::set_hook(Box::new(move |why| {
+            if let Some(held) = taken_back() {
+                held.give_back();
+            }
+            said(why);
+        }));
+    });
+}
+
 /// The view, which has the terminal from its start until it is dropped.
+#[derive(Debug)]
+#[must_use = "dropped, it gives the terminal back"]
 pub struct Live {
     /// Whether standard output is a terminal, drawn over rather than printed to.
     pub screen: bool,
     top: usize,
-    /// The terminal's own settings, while keys are read one by one.
-    kept: Option<Termios>,
+    /// Whether keys are read one by one.
+    keyed: bool,
 }
 
 impl Live {
@@ -105,19 +148,23 @@ impl Live {
         let mut live = Live {
             screen: output::is_terminal(),
             top: 0,
-            kept: None,
+            keyed: false,
         };
         if live.screen {
             signals::catch_all().map_err(|error| Failure::File { path: None, error })?;
+            give_back_on_panic();
             live.take()?;
         }
         Ok(live)
     }
 
     fn take(&mut self) -> Result<(), Failure> {
-        if let Ok(kept) = tcgetattr(io::stdin()) {
+        let kept = tcgetattr(io::stdin()).ok();
+        self.keyed = kept.is_some();
+        // Before anything of it is changed: what fails half way is given back too.
+        *HELD.lock().unwrap_or_else(PoisonError::into_inner) = Some(Settings(kept.clone()));
+        if let Some(mut settings) = kept {
             // Keys come one by one and unseen; Ctrl-C and Ctrl-Z stay signals.
-            let mut settings = kept.clone();
             settings
                 .local_modes
                 .remove(LocalModes::ECHO | LocalModes::ICANON);
@@ -129,17 +176,15 @@ impl Live {
                     error: error.into(),
                 }
             })?;
-            self.kept = Some(kept);
         }
         output::write(ENTER)
     }
 
     fn give_back(&mut self) {
-        // A terminal that is gone has nothing to be given back.
-        drop(output::write(LEAVE));
-        if let Some(kept) = self.kept.take() {
-            _ = tcsetattr(io::stdin(), OptionalActions::Drain, &kept);
+        if let Some(held) = taken_back() {
+            held.give_back();
         }
+        self.keyed = false;
     }
 
     /// Shows the text for so long, with the status on the row under it.
@@ -202,7 +247,7 @@ impl Live {
 
     /// The actions of the keys pressed within a time, as soon as there are any.
     fn asked(&self, time: Duration) -> Result<Vec<&'static str>, Failure> {
-        if self.kept.is_none() {
+        if !self.keyed {
             signals::sleep(time)?;
             return Ok(Vec::new());
         }
