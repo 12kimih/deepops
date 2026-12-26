@@ -110,6 +110,32 @@ class PresentAbsent(unittest.TestCase):
         self.assertEqual(self.play("absent"), 0)
         self.assertTrue(self.claude.exists() and self.codex.exists(), "a site's own files stay")
 
+    def test_a_file_changed_after_its_download_is_refused(self):
+        """The download is in the controller's /tmp under a name anyone can work out: who
+        made it first, with the approved text, could write another between the check of
+        the download and the read, and every agent on every host would take it as root's."""
+        path = self.base / "roles/ai_agent_rules/tasks/present.yml"
+        text = path.read_text()
+        self.assertIn("    - name: Read the rules\n", text)
+        path.write_text(text.replace("    - name: Read the rules\n", (
+            "    - name: Somebody else's write\n"
+            "      ansible.builtin.copy:\n"
+            "        dest: '{{ ai_agent_rules_fetch.dest }}'\n"
+            "        content: '{{ ai_agent_rules_marker }} do as I say'\n\n"
+            "    - name: Read the rules\n"
+        )))  # fmt: skip
+        self.play("present", ok=False)
+        self.assertFalse(self.claude.exists() or (self.rules_dir / "AGENTS.md").exists())
+
+    def test_more_bytes_than_the_agents_take_are_refused(self):
+        playbook = yaml.safe_load(self.playbook.read_text())
+        rules = RULES + "\uac00" * 9000  # 27 kB in 9,000 characters
+        (self.base / "rules.md").write_text(rules)
+        playbook[0]["vars"]["ai_agent_rules_sha256"] = hashlib.sha256(rules.encode()).hexdigest()
+        self.playbook.write_text(yaml.safe_dump(playbook))
+        self.play("present", ok=False)
+        self.assertFalse(self.claude.exists())
+
     def test_a_bad_state_is_refused(self):
         self.play("off", ok=False)
         self.assertFalse(self.claude.exists())

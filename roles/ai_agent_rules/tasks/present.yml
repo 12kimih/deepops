@@ -30,12 +30,16 @@
       ansible.builtin.set_fact:
         ai_agent_rules_text: "{{ lookup('ansible.builtin.file', ai_agent_rules_fetch.dest, rstrip=false) }}"
 
-    - name: Check it is the rules file
+    # The text read is hashed, not the file: the file is in the controller's /tmp under a
+    # name anyone can work out, and one who made it first may write to it after the
+    # download found it whole.
+    - name: Check it is the approved rules file
       ansible.builtin.assert:
         that:
+          - ai_agent_rules_text | hash('sha256') == ai_agent_rules_sha256
           - ai_agent_rules_text.startswith(ai_agent_rules_marker)
-          - ai_agent_rules_text | length <= ai_agent_rules_max_bytes
-        fail_msg: "{{ ai_agent_rules_url }} is not an agent rules file, or exceeds {{ ai_agent_rules_max_bytes }} bytes."
+          - (ai_agent_rules_text | b64encode | length) * 3 / 4 <= ai_agent_rules_max_bytes + 2  # bytes: base64's 4 for 3
+        fail_msg: "What was fetched from {{ ai_agent_rules_url }} is not the approved file, no agent rules file, or exceeds {{ ai_agent_rules_max_bytes }} bytes."
         quiet: true
 
     - name: Create the agents' admin config dirs
