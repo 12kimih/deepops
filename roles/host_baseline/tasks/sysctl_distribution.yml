@@ -23,6 +23,15 @@
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
+# dnf download, which reads a file as its package ships it, is a dnf-plugins-core command
+# a minimal install lacks.
+- name: Install dnf's download command (RHEL family)
+  repo_package:
+    use: dnf
+    name: dnf-plugins-core
+    state: present
+  when: ansible_facts.os_family == 'RedHat'
+
 - name: Check what putting the changed files back drops
   when: host_baseline_sysctl_changed.stdout_lines | length > 0
   block:
