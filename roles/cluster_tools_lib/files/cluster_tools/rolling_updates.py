@@ -57,6 +57,10 @@ again without having booted, stops the round with Slurm's reason: its update is 
 known to have happened, and a node that left the round late is not the next one's
 business.
 
+What a step is about to do is in the state before it does it: a node's hold and its request
+for a reboot (one Slurm turned out not to have taken is freed at the next step, never left
+in its reservation), and a node that is done.
+
 The state (the round, the nodes done, up to date, skipped, the one in progress and why
 it was taken, why each pending one was last passed over, a failure) is kept in a JSON
 file, which `status` prints; the metrics in a node_exporter textfile:
@@ -80,7 +84,7 @@ from . import config, gpu_diag_idle, slurm, vocab
 from .cli import run_main
 from .disk_report import host_of
 from .exits import CANNOT_RUN
-from .files import held, write_textfile
+from .files import held, set_aside, write_atomic, write_textfile
 from .prom import series
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
@@ -252,18 +256,27 @@ def round_of(now):
     return datetime.fromtimestamp(now).strftime("%Y-%m")
 
 
-def load(path):
+def load(path, holding=False):
+    """The state at PATH, {} for none. A damaged one is no round (the next start begins one):
+    which node was in progress is not known, so none is asked for beside it. HOLDING its
+    lock, about to write it anew, it is set aside first."""
     try:
-        return json.loads(Path(path).read_text())
+        state = json.loads(Path(path).read_text())
+        why = "" if isinstance(state, dict) else "not a JSON object"
     except FileNotFoundError:
         return {}
+    except ValueError as e:
+        why = f"not JSON ({e})"
+    if not why:
+        return state
+    aside = f"; set aside as {set_aside(path)}" if holding else ""
+    print(f"rolling-updates: {path}: {why}{aside}, no round is under way", file=sys.stderr)
+    return {}
 
 
 def save(path, state):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(f"{path}.tmp")
-    tmp.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
-    tmp.replace(path)
+    write_atomic(path, json.dumps(state, indent=1, sort_keys=True) + "\n")
 
 
 def start(state, nodes, now):
@@ -321,10 +334,13 @@ class Diagnosis:
 
     def run(self, name):
         """The record of NAME, held since before its reboot (gpu_diag_idle.diagnose_held)."""
+        if self.cfg is None:  # its component went while the node was in the round
+            return {"result": "error", "failed": [], "why": "no diagnosis is deployed here"}
         return gpu_diag_idle.diagnose_held(name, self.cfg)
 
     def release(self, name):
-        gpu_diag_idle.release(gpu_diag_idle.update_reservation_of(self.cfg, name))
+        if self.cfg is not None:
+            gpu_diag_idle.release(gpu_diag_idle.update_reservation_of(self.cfg, name))
 
 
 def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None,
@@ -333,9 +349,10 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
     the next node asked for, if none is in progress and slurmctld runs the reboot program
     CFG names (unarmed). CLUSTER is a Slurm; FACTS() gives the nodes' update facts
     (read_facts), asked only when a node is to be picked. KEEP(state) saves the state
-    before a node is asked for ("asking"): slurmctld may take a request whose answer never
-    came, and that node is then found in progress, not out of service with another asked
-    for beside it. DIAGNOSIS (a Diagnosis; None: none) holds the node before its reboot and
+    before a node is held and asked for ("asking"): slurmctld may take a request whose answer
+    never came, and that node is then found in progress, not out of service with another asked
+    for beside it; one it did not take is freed of its hold. It saves a node done, too, or what
+    fails after it would have the node diagnosed again. DIAGNOSIS (a Diagnosis; None: none) holds the node before its reboot and
     judges its GPUs once it is back. Returns (state, [what it did], [why no node may be asked for])."""
     said = []
     if not state.get("round") or state.get("failed"):
@@ -343,12 +360,19 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
     state = json.loads(json.dumps(state))
     nodes = cluster.nodes()
     asking = state.pop("asking", None)
-    if asking and asking["node"] in nodes:
-        node = nodes[asking["node"]]
-        if flags(node) & REBOOTING or node["reason"].startswith(reason) or node["boot"] > asking["issued"]:
+    if asking:
+        node = nodes.get(asking["node"])
+        if node and (
+            flags(node) & REBOOTING or node["reason"].startswith(reason) or node["boot"] > asking["issued"]
+        ):
             state["pending"].remove(asking["node"])
             state["current"] = asking
             said.append(f"{asking['node']}: asked to reboot, though the answer never came")
+        else:
+            said.append(f"{asking['node']}: its reboot was not taken")
+            if asking.get("held") and diagnosis:
+                diagnosis.release(asking["node"])
+                nodes = cluster.nodes()  # without its hold
     current = state.get("current")
     if current:
         node = nodes.get(current["node"]) or {
@@ -383,6 +407,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
         state["done"].append(current["node"])
         state["current"] = None
         said.append(f"{current['node']}: updated and back")
+        keep(state)
     if not state["pending"]:
         return state, said, []
     refused = unarmed(cfg, cluster.settings()) if cfg is not None else []
@@ -407,11 +432,11 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
     ends = cluster.ends()
     name = min(take, key=lambda n: (ends.get(n, 0), state["pending"].index(n)))
     asked = {"node": name, "issued": now, "why": take[name]}
+    keep({**state, "asking": {**asked, "held": True} if diagnosis else asked})
     if diagnosis:
         asked["held"], why = diagnosis.hold(name, ends.get(name, 0), now)
         if why:
             said.append(f"{name}: not held for its GPU diagnosis: {why}")
-    keep({**state, "asking": asked})
     cluster.reboot(name, f"{reason} {state['round']}")
     state["pending"].remove(name)
     state["current"] = asked
@@ -488,7 +513,7 @@ def main(argv=None, cluster=None, now=None, facts=None):
 
     def act(cfg):
         at = time.time() if now is None else now
-        state = load(cfg["state"])
+        state = load(cfg["state"], holding=argv[2] != "check")
         cluster_ = cluster or Slurm()
         refused = []
         if argv[2] in ("check", "start"):
