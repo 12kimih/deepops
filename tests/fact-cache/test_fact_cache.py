@@ -33,6 +33,7 @@ spec.loader.exec_module(inventory_facts)
 # tasks_from: read.
 STALE = re.compile(
     r"ansible_facts(\.|\[.)date_time|ansible_date_time|ansible_local(\.|\[.)deepops_components"
+    r"|ansible_facts\S*(\.|\[.)features\b"  # a network card's: never kept (inventory_facts.slim)
 )
 
 
@@ -47,6 +48,18 @@ class Readers(unittest.TestCase):
                 if STALE.search(line.partition("# ")[0]):
                     offenders.append(f"{path.relative_to(ROOT)}:{number}")
         self.assertEqual(offenders, [], "now(), a date command, or component_record tasks_from: read")
+
+
+class Lists(unittest.TestCase):
+    def test_no_play_gathers_every_package_or_unit_as_facts(self):
+        """plugins/action/installed.py answers for what is asked, as a result."""
+        offenders = [
+            str(path.relative_to(ROOT))
+            for path in tracked("roles/*", "playbooks/*")
+            if path.suffix in (".yml", ".yaml") and "/molecule/" not in str(path)
+            and re.search(r"(?m)^\s*(?:- )?(?:ansible\.builtin\.)?(?:package|service)_facts:", path.read_text())
+        ]  # fmt: skip
+        self.assertEqual(offenders, [], "installed: {packages: [...]} or {services: [...]}, registered")
 
 
 class Kept(unittest.TestCase):
@@ -64,6 +77,34 @@ class Kept(unittest.TestCase):
             "ansible_br_1a": {"ipv4": {"address": "192.0.2.1"}}, "ansible_default_ipv4": {"address": "192.0.2.1"},
             "ansible_local": {"gpus": {"count": 8}},
         })  # fmt: skip
+
+
+class InMemory(unittest.TestCase):
+    def test_what_no_task_reads_is_left_out(self):
+        """Every install asks who owns a held package; the rest of the record is 60 KB that
+        Ansible copied for each task of each host (2026-12-26)."""
+        record = {"components": {"x": {"state": "present"}}, "named": {"r": ["p"]},
+                  "items": {"package:p": ["x"], "file:/etc/x": ["x"]}}  # fmt: skip
+        cache = inventory_facts.CacheModule.__new__(inventory_facts.CacheModule)
+        cache._cache, cache._on_disk = {}, False
+        given = {
+            "ansible_hostname": "h",
+            "ansible_local": {"gpus": {"count": 8}, "deepops_components": record},
+            "ansible_eth0": {"mtu": 1500, "features": {"tx_checksumming": "on"}},
+        }
+        cache.set("h", given)
+        slim = {
+            "ansible_hostname": "h",
+            "ansible_local": {"gpus": {"count": 8}, "deepops_components": {"items": {"package:p": ["x"]}}},
+            "ansible_eth0": {"mtu": 1500},
+        }
+        self.assertEqual(cache.get("h"), slim)
+        self.assertEqual(
+            (len(record["items"]), len(given["ansible_eth0"])), (2, 2), "what was handed in stays"
+        )
+        for odd in ("error loading fact", {}, {"items": None}, None):  # a file setup could not read, none
+            cache.set("h", {"ansible_local": {"deepops_components": odd}})
+            self.assertEqual(cache.get("h"), {"ansible_local": {"deepops_components": odd}})
 
 
 PLAY = """

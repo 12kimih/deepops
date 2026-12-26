@@ -15,9 +15,10 @@
     state: present
     update_cache: true
 
-- name: Gather installed package facts
-  ansible.builtin.package_facts:
-    manager: auto
+- name: Look for the capabilities' package, there before this run
+  installed:
+    packages: ["{{ _enroot_caps_pkg }}"]
+  register: enroot_caps_before
 
 - name: Fetch the enroot release files
   ansible.builtin.include_tasks: fetch.yml

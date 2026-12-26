@@ -25,7 +25,9 @@
   when: ansible_facts.os_family == "RedHat"
 
 - name: Find the packages not yet installed
-  ansible.builtin.package_facts:
+  installed:
+    packages: "{{ quiet_install_packages }}"
+  register: quiet_install_present
   when: ansible_facts.os_family == "Debian"
 
 # A hold an interrupted run left blocks every start on the host, also when nothing is
@@ -39,7 +41,7 @@
     - ansible_facts.os_family == "Debian"
     - quiet_install_missing | length > 0
   vars:
-    quiet_install_missing: "{{ quiet_install_packages | reject('in', ansible_facts.packages) | list }}"
+    quiet_install_missing: "{{ quiet_install_packages | reject('in', quiet_install_present.packages) | list }}"
   block:
     - name: Hold back daemon starts during the install
       ansible.builtin.include_tasks: hold.yml

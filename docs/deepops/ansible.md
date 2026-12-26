@@ -303,8 +303,8 @@ at an empty directory.
 ### What a task costs the controller
 
 A task that does nothing on a host still costs the controller its variables, and over
-many hosts that is most of what a deploy that changes little waits for. Three things made
-it dear, and each has a guard:
+many hosts that is most of what a deploy that changes little waits for. What made
+it dear, with the guard each has:
 
 - **A setting is worked out again at every mention.** Ansible keeps no answer between
   two mentions of a variable, nor between tasks. A setting whose expression walks every
@@ -328,6 +328,10 @@ it dear, and each has a guard:
 - **A block's tasks are skipped one by one**, each on every host, at the price of a light
   task. A guard over many tasks is therefore an `include_tasks` under the same `when`,
   which is one skip; `tests/skipped-blocks` refuses a large guarded block.
+- **Every fact of a host is copied again for each task on it.** So no play gathers every
+  package or unit as facts: `installed` (`plugins/action`) answers for the ones asked, as a
+  result. What no task reads of the gathered facts stays out of them
+  (`plugins/cache/inventory_facts.py`, `slim`).
 
 What every play pays is kept as cheap: a host's platform is judged once in a run
 ([Platforms](platforms.md#what-a-deploy-does-on-a-platform)), and how the roles depend on

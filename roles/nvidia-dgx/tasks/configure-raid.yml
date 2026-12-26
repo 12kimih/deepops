@@ -59,12 +59,14 @@
           Drain it and wait for its jobs (scontrol update nodename={{ inventory_hostname }}
           state=drain reason="raid"), then run this again.
 
-    - name: Read which services run
-      ansible.builtin.service_facts:
+    - name: Look for cachefilesd
+      installed:
+        services: [cachefilesd.service]
+      register: dgx_raid_units
 
     - name: Note whether cachefilesd runs
       ansible.builtin.set_fact:
-        dgx_raid_cachefilesd: "{{ (ansible_facts.services['cachefilesd.service'] | default({})).state | default('') == 'running' }}"
+        dgx_raid_cachefilesd: "{{ (dgx_raid_units.services['cachefilesd.service'] | default({})).state | default('') == 'running' }}"
 
     # cachefilesd keeps its cache on /raid (DGX OS's nvidia-conf-cachefilesd).
     - name: Stop cachefilesd while the RAID array is created

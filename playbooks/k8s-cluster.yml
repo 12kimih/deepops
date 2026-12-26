@@ -181,8 +181,10 @@
     - role: kubespray_defaults
   tasks:
     # Only packages a host has: dpkg cannot select one it does not know.
-    - name: Gather package facts
-      ansible.builtin.package_facts:
+    - name: Look for the container runtime's packages
+      installed:
+        packages: &runtime_packages [docker-ce, docker-ce-cli, docker-ce-rootless-extras, containerd.io]
+      register: runtime_installed
       when:
         - container_manager != "docker"
         - ansible_facts.distribution == "Ubuntu"
@@ -193,15 +195,11 @@
       ansible.builtin.dpkg_selections:
         name: "{{ item }}"
         selection: install
-      with_items:
-        - docker-ce
-        - docker-ce-cli
-        - docker-ce-rootless-extras
-        - containerd.io
+      with_items: *runtime_packages
       when:
         - container_manager != "docker"
         - ansible_facts.distribution == "Ubuntu"
-        - item in ansible_facts.packages
+        - item in runtime_installed.packages
   environment: "{{ proxy_env }}"
 
 # Install Kubernetes

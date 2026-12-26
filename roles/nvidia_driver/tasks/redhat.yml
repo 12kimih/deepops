@@ -36,9 +36,10 @@
 # Gather installed packages so the purge can be skipped when the target driver is
 # already present. Without this guard the find/purge below would match the driver
 # this role just installed and remove it on every re-run, forcing a reboot loop.
-- name: Gather installed package facts (RHEL family)
-  ansible.builtin.package_facts:
-    manager: rpm
+- name: Look for the target driver (RHEL family)
+  installed:
+    packages: ["{{ nvidia_driver_rhel_target | trim }}"]
+  register: nvidia_driver_installed
   when: nvidia_driver_purge_existing | bool
 
 # A switch: the target is not installed, or the installed one is of another branch
@@ -46,8 +47,8 @@
 - name: Decide whether the driver switches (RHEL family)
   ansible.builtin.set_fact:
     nvidia_driver_switch: >-
-      {{ (nvidia_driver_rhel_target | trim) not in ansible_facts.packages
-         or ansible_facts.packages[nvidia_driver_rhel_target | trim][0].version is not match(nvidia_driver_branch ~ '\.') }}
+      {{ (nvidia_driver_rhel_target | trim) not in nvidia_driver_installed.packages
+         or nvidia_driver_installed.packages[nvidia_driver_rhel_target | trim][0].version is not match(nvidia_driver_branch ~ '\.') }}
   when: nvidia_driver_purge_existing | bool
 
 - name: Find the NVIDIA driver packages a switch removes (RHEL family)

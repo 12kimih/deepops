@@ -861,7 +861,7 @@ class ResolverAddress(unittest.TestCase):
         ):  # fmt: skip
             with self.subTest(family=family, link=link, text=text, image=image):
                 values = {
-                    "ansible_facts": {"os_family": family, "services": services}, "deepops_image_build": image,
+                    "ansible_facts": {"os_family": family}, "dns_resolver_units": {"services": services}, "deepops_image_build": image,
                     "dns_resolver_resolv": {"stat": {"lnk_source": link} if link else {}},
                     "dns_resolver_resolv_text": {"content": base64.b64encode(text.encode()).decode()},
                 }  # fmt: skip
