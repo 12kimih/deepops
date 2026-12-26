@@ -8,6 +8,7 @@ run's removal leaves it."""
 
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -408,6 +409,24 @@ class Simulation(unittest.TestCase):
         self.assertEqual(rp.named(["/var/cache/x/enroot.rpm", "https://e.invalid/a.deb", "x.deb", "*",
                                    "@Development Tools", "kernel-devel-*"]), [])  # fmt: skip
         self.assertEqual(rp.named(None), [])
+
+    @unittest.skipUnless(shutil.which("rpm") and Path("/usr/bin/dnf").exists(), "needs an rpm host")
+    def test_a_version_in_a_dnf_spec_is_no_part_of_the_name(self):
+        # 2026-12-26: Docker's record named docker-ce-29.10.2, a package no host has, and
+        # the installed one read as claimed by nobody.
+        def rpm(*args):
+            return subprocess.run(["rpm", "-q", "--qf", *args], capture_output=True, text=True).stdout
+
+        bash = rpm("%{VERSION}-%{RELEASE}.%{ARCH}", "bash")
+        specs = [f"bash-{bash}", f"bash-{bash.split('-')[0]}", "deepops-none-1.2"]
+        plugin = rp.ActionModule.__new__(rp.ActionModule)
+        plugin._low_level_execute_command = lambda command, sudoable: {
+            "rc": (done := subprocess.run(["sh", "-c", command], capture_output=True, text=True)).returncode,
+            "stdout": done.stdout,
+        }
+        self.assertEqual(
+            plugin._without_versions(["rpm", *specs]), ["rpm", "bash", "deepops-none-1.2"], "each once"
+        )
 
     def test_an_install_counts_for_the_roles_that_asked(self):
         class Role:

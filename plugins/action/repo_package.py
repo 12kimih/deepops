@@ -97,7 +97,9 @@ cache would hand the last run's to the next) and under the roles that asked: the
 role and every role that included it or depends on it, of which the ones the play
 applies itself and the outermost count (a helper such as python_venv installs for its
 caller); a play's own task counts under its file. The play's end writes them to the
-record. Under --check the names are noted and nothing is written. A task that removes
+record. Under --check the names are noted and nothing is written. A version dnf takes in
+the name itself (docker-ce-29.10.2) rpm reads back off the installed package: noted as it
+was given, it named a package no host has, and the installed one read as claimed by nobody. A task that removes
 (state absent), and names apt and dnf read as more than one package (a glob, a group),
 name nothing, and neither does a delegated install (the fact is the play host's). A
 package file's own name is read from it (dpkg-deb -f, rpm -qp).
@@ -229,6 +231,17 @@ def all_present(use, names, out):
 
 
 _REPOQUERY = ("-q", "repoquery", "--installed", "--qf", "%{name} %{reason}\n")
+
+
+# A dnf spec that may hold a version (NAME-VERSION[-RELEASE[.ARCH]], NAME-EPOCH:VERSION).
+VERSIONED = re.compile(r"-\d")
+
+
+def rpm_names_command(specs):
+    """A shell command printing one line for each of SPECS: the name of the installed package
+    it means, or, where none is (a preview installs nothing), the spec itself."""
+    script = 'for s; do n=$(rpm -q --qf "%{NAME}\\n" -- "$s") && echo "$n" | head -n 1 || echo "$s"; done'
+    return shlex.join(["sh", "-c", script, "sh", *specs])
 
 
 # The reasons dnf removes a package for when nothing needs it any more.
@@ -718,9 +731,22 @@ class ActionModule(ActionBase):
                 names += named(read.get("stdout", "").strip())
         return names
 
+    def _without_versions(self, names):
+        """NAMES of a dnf install, each that may hold a version as the installed package's
+        own name (rpm_names_command)."""
+        asked = [name for name in names if VERSIONED.search(name)]
+        if not asked:
+            return names
+        read = self._low_level_execute_command(rpm_names_command(asked), sudoable=True)
+        found = str(read.get("stdout") or "").split()
+        own = dict(zip(asked, found)) if read.get("rc") == 0 and len(found) == len(asked) else {}
+        return list(dict.fromkeys(own.get(name, name) for name in names))
+
     def _note(self, result, args, use, task_vars):
         """The packages this install named, into the host's note of this run."""
         names = named(args.get("name") or args.get("pkg"))
+        if use != "apt":
+            names = self._without_versions(names)
         if use == "apt" and args.get("deb") and "://" not in str(args["deb"]) and not self._task.check_mode:
             names += self._file_names(use, [str(args["deb"])])
         if use != "apt" and not self._task.check_mode:
