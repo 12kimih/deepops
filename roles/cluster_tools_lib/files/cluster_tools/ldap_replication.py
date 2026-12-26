@@ -13,12 +13,14 @@ here and from each peer over StartTLS as the replicator, and writes for node_exp
     ldap_replication_peer_answers{peer}   1 when the peer answered, 0 when not
     ldap_replication_last_success_timestamp_seconds   when this last ran whole
 
+The peers are asked at once: in turn, each that is off held up the news of the others.
 A change on its way makes one run differ, so the alert waits. Changes nothing. Runs as
 root (ldapi, SASL EXTERNAL). Python 3.9 or newer, standard library only.
 """
 
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import config, proc
 from .files import write_textfile
@@ -46,7 +48,7 @@ def places(text):
 
 
 def asked(cfg, peer=None):
-    """The place of this server, or of PEER; None without an answer."""
+    """(the place of this server, or of PEER, None without an answer; why there is none)."""
     argv = ["ldapsearch", "-LLL", "-o", "ldif-wrap=no", "-s", "base", "-b", cfg["suffix"]]
     if peer is None:
         argv += ["-Q", "-Y", "EXTERNAL", "-H", cfg["uri"]]
@@ -54,10 +56,12 @@ def asked(cfg, peer=None):
         argv += ["-x", "-ZZ", "-o", f"tls_cacert={cfg['ca_file']}", "-o", f"nettimeout={TIMEOUT}",
                  "-D", cfg["bind_dn"], "-y", cfg["password_file"], "-H", f"ldap://{peer}"]  # fmt: skip
     rc, out, err = proc.outcome([*argv, "contextCSN"], timeout=TIMEOUT)
-    if rc:
-        print(f"ldap-replication: {peer or 'this server'}: {err or rc}", file=sys.stderr)
-        return None
-    return places(out)
+    return (None, err or rc) if rc else (places(out), "")
+
+
+def say(server, why):
+    if why:
+        print(f"ldap-replication: {server}: {why}", file=sys.stderr)
 
 
 def main(argv=None):
@@ -70,12 +74,15 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"ldap-replication: {e}", file=sys.stderr)
         return 2
-    mine = asked(cfg)
+    mine, why = asked(cfg)
+    say("this server", why)
     if mine is None:
         return 1  # slapd's own unit says it is down; the stale time says the rest
     values = {}
-    for peer in cfg["peers"]:
-        theirs = asked(cfg, peer)
+    with ThreadPoolExecutor(len(cfg["peers"])) as pool:
+        answers = list(pool.map(lambda peer: asked(cfg, peer), cfg["peers"]))
+    for peer, (theirs, why) in zip(cfg["peers"], answers):
+        say(peer, why)
         values[key("ldap_replication_in_step", peer=peer)] = int(bool(mine) and theirs == mine)
         values[key("ldap_replication_peer_answers", peer=peer)] = int(theirs is not None)
     values[key("ldap_replication_last_success_timestamp_seconds")] = int(time.time())
