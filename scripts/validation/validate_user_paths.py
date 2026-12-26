@@ -426,14 +426,8 @@ def driver_branches(prom):
 def cuda_release_for_driver(branch):
     """The newest CUDA release (major, minor) driver BRANCH serves, from the repository's
     one table (roles/nvidia_versions nvidia_cuda_release_driver_branch)."""
-    text = (ROOT / "roles/nvidia_versions/defaults/main.yml").read_text()
-    block = text.split("nvidia_cuda_release_driver_branch:", 1)[1]
-    table = {}
-    for line in block.splitlines()[1:]:
-        m = re.match(r'\s+"(\d+)\.(\d+)":\s*(\d+)', line)
-        if not m:
-            break
-        table[(int(m.group(1)), int(m.group(2)))] = int(m.group(3))
+    pairs = role_mapping("nvidia_versions", "nvidia_cuda_release_driver_branch")
+    table = {tuple(int(n) for n in release.split(".")): int(needs) for release, needs in pairs.items()}
     served = sorted(release for release, needs in table.items() if needs <= branch)
     if not served:
         raise ValueError(f"no CUDA release in the table runs on driver branch {branch}")
@@ -486,7 +480,9 @@ def cuda_default_vs_driver(ctx):
         ["module", "load", "cuda"],
         f"default {cuda[0]}; driver branches {sorted(set(branches.values()))}",
     )
-    if have and have > served:
+    if have is None:
+        raise Fail(f"the default module {cuda[0]} names no CUDA release to hold against the driver's")
+    if have > served:
         raise Fail(
             f"the default module {cuda[0]} is newer than CUDA {served[0]}.{served[1]}, the newest the"
             f" driver branch {oldest} serves: its PTX does not load on that driver"
@@ -1334,6 +1330,14 @@ def policy_notices_alive(ctx):
 # the two by digest alone (Apptainer's form).
 
 
+def absent(text, rc):
+    """The tool a probe says its node does not have (its whole output is NAME=absent, and it
+    ended well), or None. Nothing was run then, so the step proves nothing: judged by the
+    exit status alone, the Apptainer steps passed on nodes without it (2026-12-26)."""
+    m = re.fullmatch(r"(\w+)=absent", text.strip())
+    return m.group(1) if m and rc == 0 else None
+
+
 def judge_rc(ctx, text, rc):
     if rc != 0:
         raise Fail(f"exit {rc}: {last_line(text)}")
@@ -1360,13 +1364,13 @@ def judge_keys(**want):
 def judge_gpus(**want):
     """judge_keys(**WANT), and the GPUs the step sees (gpus=) are those the job holds on
     its node (given=, SLURM_GPUS_ON_NODE): as many as the site's policy takes, not always
-    one ("absent": the tool is not installed)."""
+    one."""
     keys = judge_keys(**want)
 
     def judge(ctx, text, rc):
         said = dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln and re.match(r"\w+=", ln))
         seen, given = said.get("gpus", ""), said.get("given", "")
-        if seen != "absent" and (not given or seen != given):
+        if not given or seen != given:
             raise Fail(f"gpus={seen or '(none)'}, the job holds {given or 'an unknown count'}")
         return keys(ctx, text, rc)
 
@@ -1694,8 +1698,9 @@ job_step(
 job_step(
     "gpu_apptainer",
     "job-gpu",
-    GIVEN + ' command -v apptainer >/dev/null || { echo "gpus=absent"; exit 0; };'
-    ' apptainer -q pull "$W/cuda.sif" "docker://$DIGEST_GPU_IMAGE" &&'
+    'command -v apptainer >/dev/null || { echo "apptainer=absent"; exit 0; }; '
+    + GIVEN
+    + ' apptainer -q pull "$W/cuda.sif" "docker://$DIGEST_GPU_IMAGE" &&'
     ' echo "gpus=$(srun --overlap -n1 apptainer exec --nv "$W/cuda.sif" nvidia-smi -L | grep -c "^GPU ")"',
     judge_gpus(),
     covers=[r"srun .*apptainer exec --nv \S+ .*"],
@@ -1857,6 +1862,9 @@ def judge_job_steps(ctx, steps, output, command):
         try:
             if missing:
                 raise Skip("needs " + ", ".join(missing))
+            tool = absent(text, rc)
+            if tool and tool != "lmod":  # that step's judge names the file it looked for
+                raise Skip(f"{tool} is not on the node")
             status, reason = "pass", s.func(ctx, text, rc) or "ok"
         except Skip as e:
             status, reason = "skip", str(e)
@@ -2080,6 +2088,22 @@ def operator(args):
     return (True, f"member of {found[0]}") if found else (False, "in no operator group")
 
 
+# What pam_slurm_adopt tells the person it refuses (pam_slurm_adopt.c send_user_msg).
+ADOPT_REFUSED = "Access denied by pam_slurm_adopt"
+
+
+def judge_ssh_refused(node, rc, said):
+    """(status, reason) of an SSH to NODE by a user without a job there: refused in
+    pam_slurm_adopt's own words, or let in. Any other failure (no key, an unknown host, a
+    node that does not answer) never came to that check, and passed for a refusal until
+    2026-12-26."""
+    if rc == 0:
+        return "fail", f"let in to {node} with no job there"
+    if ADOPT_REFUSED in said:
+        return "pass", "refused"
+    return "skip", f"SSH to {node} failed before pam_slurm_adopt was asked: {last_line(said)}"
+
+
 def tier_job_cpu(ctx):
     """The CPU jobs (_job_cpu), then whether the nodes they ran on still take jobs."""
     ran = {"name": "", "nodes": set()}
@@ -2268,12 +2292,7 @@ def _job_cpu(ctx, ran):
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", node, "true"], timeout=30
         )
         record(
-            ctx,
-            meta["job_ssh_refused"],
-            "pass" if rc != 0 else "fail",
-            "refused" if rc != 0 else f"let in to {node} with no job there",
-            ctx.command,
-            ctx.output,
+            ctx, meta["job_ssh_refused"], *judge_ssh_refused(node, rc, err or out), ctx.command, ctx.output
         )
 
     try:
@@ -2941,6 +2960,10 @@ def gpu_type_of(ctx, nodes):
     return ctx.args.gpu_type or validate_slurm.pick_gpu_type(nodes)
 
 
+# What Slurm's clients say when slurmctld gave no answer (slurm_errno.c).
+NO_ANSWER = re.compile(r"Unable to contact slurm controller|Socket timed out|Zero Bytes were transmitted")
+
+
 def tier_policy_rules(ctx):
     """The submit-time rules the site's policy turns on (job_submit.lua [1] block), each
     asked of Slurm with --test-only: no job starts, the answer is the refusal or not."""
@@ -2988,6 +3011,15 @@ def tier_policy_rules(ctx):
         )
         rc, out, err = ctx.run(cmd, timeout=60)
         said = last_line(err or out)
+        # A refusal is the rule's only where Slurm answers, and takes the same job without
+        # what the rule is about (its kind's first case): with the default account or the QoS
+        # refused, every rule passed (2026-12-26).
+        plain = {"cpu": "cpu_rule_cpus", "gpu": "gpu_rule_baseline"}[name[:3]]
+        unasked = NO_ANSWER.search(err or out) or rc == 124
+        if rc and refused and (unasked or not ctx.passed(plain)):
+            why_not = "Slurm did not answer" if unasked else f"Slurm refuses the plain job too ({plain})"
+            record(ctx, STEPS[name], "skip", f"{why}: {why_not}: {said}", ctx.command, ctx.output)
+            continue
         ok = (rc != 0) == refused
         record(
             ctx,

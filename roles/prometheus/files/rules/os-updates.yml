@@ -207,6 +207,25 @@ groups:
           max by (host, component, state) (
             label_replace(deepops_component_expected_state_info, "host", "$1", "for_host", "(.+)")
           )
+      # What the site holds back (deepops_deploy_holds), on the hosts whose settings do: one
+      # cluster of an inventory may hold back what another deploys.
+      - record: deepops:component_held:info
+        expr: |
+          max by (host, component) (label_replace(deepops_component_held_info, "host", "$1", "for_host", "(.+)"))
+      # What the deploy wants on a host whose platform its role is not ported to yet
+      # (deepops_platforms pending, docs/deepops/platforms.md): its play stops there before it
+      # changes anything, so it is nothing to deploy, which deploy.py says and leaves.
+      - record: deepops:component_unported:info
+        expr: |
+          max by (host, component) (
+            deepops:component_state:info{state=~"present|if-hardware"}
+            * on (host) group_left (platform)
+              max by (host, platform) (
+                label_replace(node_os_info{id="ubuntu"}, "platform", "ubuntu-$1", "version_id", "(.+)")
+                or label_replace(node_os_info{id="rocky"}, "platform", "rocky-$1", "version_id", "([0-9]+).*")
+              )
+            and on (platform, component) deepops_component_unported_info
+          )
       # A diskless node runs the image it booted. One built again since (an upgrade, a
       # package added) reaches it at its next boot, and until then its packages, kernel and
       # component records are the earlier build's: behind its image, no drift of its own.
@@ -351,7 +370,7 @@ groups:
             unless on (host, component, source) deepops:component_source:info
           )
           and on (host, component) deepops:component_source:info
-          unless on (component) deepops_component_held_info
+          unless on (host, component) deepops:component_held:info
           unless on (host, component) deepops:component_state:info{state="unmanaged"}
         labels: {reason: older}
       # A host that answers, should have components, and exports no component record at
@@ -365,16 +384,19 @@ groups:
           unless on (host) group by (host) (os_updates_component_source_info)
           and on (host) (max by (host) (up) == 1)
       # What reason older cannot compare: a component the deploy wants present on a host
-      # (deepops:component_state:info, the registry's own map) with no digest there, so
+      # (deepops:component_state:info, the registry's own map), or wants there if the host has
+      # its hardware (if-hardware: its playbook looks, and records either way: an exporter of
+      # GPUs or BMCs never deployed was said by nothing) with no digest there, so
       # never deployed whole since records began (2026-12-02: master's rsyslog config was
       # June's, imjournal holding 27G of deleted journals, and nothing said so). Only on a
       # host that reports its record, or that answers and reports none (above); one down
       # is HostDown's.
       - record: deepops:component_pending:info
         expr: |
-          max by (host, component) (deepops:component_state:info{state="present"})
+          max by (host, component) (deepops:component_state:info{state=~"present|if-hardware"})
           unless on (host, component) os_updates_component_source_info
-          unless on (component) deepops_component_held_info
+          unless on (host, component) deepops:component_held:info
+          unless on (host, component) deepops:component_unported:info
           and on (host) (
             group by (host) (os_updates_component_source_info)
             or deepops:component_record_unreported:info
@@ -427,8 +449,8 @@ groups:
             unless on (host, component, source) deepops:component_source:info
             and on (host, component) deepops:component_source:info
             unless on (host, component) deepops:component_state:info{state="unmanaged"}
+            unless on (host, component) deepops:component_held:info
           )
-          unless on (component) deepops_component_held_info
         labels: {reason: older}
       - record: deepops:image_component_behind:info
         expr: |
@@ -438,10 +460,10 @@ groups:
             max by (host, image) (label_replace(warewulf_node_image_info, "host", "$1", "node", "(.+)"))
             unless on (host, component)
             label_replace(warewulf_image_component_source_info, "host", "$1", "node", "(.+)")
+            unless on (host, component) deepops:component_held:info
           )
           and on (image) warewulf_image_recorded
           unless on (component) deepops:component_source:info{playbook="playbooks/roster.yml"}
-          unless on (component) deepops_component_held_info
         labels: {reason: never}
       - alert: NodeImageBehind
         expr: count by (image) (count by (image, component) (deepops:image_component_behind:info))

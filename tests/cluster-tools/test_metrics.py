@@ -225,9 +225,26 @@ class OffDefault(unittest.TestCase):
         ):
             job = ("big", f"cpu={cpus},mem={cpus * 9280}M,node=1,gres/gpu=4,gres/gpu:x=4")
             self.assertEqual(self.shares(*job, threads=1, config=plain, tasks=value(3)), share, cpus)
-        # One that waits has no partition yet, nor its CPUs: whatever it was asked for with.
-        self.assertEqual(self.shares("big,small", "cpu=1,mem=9280M,node=1,gres/gpu=4", "PENDING"), {})
         self.assertEqual(self.shares("cpu", "cpu=4,mem=100G,node=1,billing=4"), {"memory": 5.926})
+
+    def test_a_gpu_job_that_waits_is_judged_where_it_is_sized_at_submission(self):
+        """Two threads a core: the policy works its share out once, and a wrong one was said only
+        when the job had started, too late to mend. By any partition it is offered to. One
+        thread: Slurm gives it its CPUs when it starts."""
+        whole, least = "cpu=192,mem=1740G,node=1,gres/gpu=8", "cpu=128,mem=1160G,node=1,gres/gpu=8"
+        for partitions, tres, share in (
+            ("big", whole, {}),
+            ("big", least, {"cpu": 0.667, "memory": 0.667}),
+            ("big,small", least, {}),
+            ("big,small", "cpu=120,mem=1160G,node=1,gres/gpu=8", {"cpu": 0.938}),
+            ("big", "cpu=192,mem=870G,node=1,gres/gpu=8", {"memory": 0.5}),
+        ):
+            with self.subTest(partitions=partitions, tres=tres):
+                self.assertEqual(self.shares(partitions, tres, "PENDING"), share)
+        plain = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY"]}}
+        self.assertEqual(
+            self.shares("big", "cpu=1,mem=9280M,node=1,gres/gpu=4", "PENDING", threads=1, config=plain), {}
+        )
 
     def test_one_thread_a_core_counts_cpus(self):
         plain = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY"]}}

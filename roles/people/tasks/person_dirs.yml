@@ -7,6 +7,11 @@
 # (0700) is left as its owner chose; without it a directory there is left as it is.
 # useradd makes a local account's home; this makes the rest (a directory account's
 # home, a scratch directory).
+#
+# A new directory is root's alone (0700) until it is filled and labelled, and its
+# person's last: a run cut short between is seen by that owner and mode, and the next one
+# fills it. Made theirs first, such a directory counted as there, and its person had a
+# home without the skeleton's files, or with the wrong labels, for good.
 - name: Read the directories under {{ people_dirs_root }}
   find_present:
     paths: "{{ people_dirs_root }}"
@@ -15,22 +20,28 @@
 
 # One read of the parent (plugins/filter/found_files.py), not a stat per person.
 - name: Note the active people's directories there, and who has none
+  vars:
+    _there: "{{ people_dirs_found.files | found_named(people | people_active | list) }}"
+    _begun: >-
+      {{ _there | dict2items | selectattr('value.isdir') | rejectattr('value.islnk')
+         | selectattr('value.uid', 'equalto', 0) | selectattr('value.mode', 'equalto', '0700')
+         | map(attribute='key') | list }}
   ansible.builtin.set_fact:
     # Only a real directory has its mode held: file follows a link to wherever it leads.
     people_dirs_have: >-
-      {{ people_dirs_found.files | found_named(people | people_active | list)
-         | dict2items | selectattr('value.isdir') | rejectattr('value.islnk') | items2dict }}
+      {{ _there | dict2items | selectattr('value.isdir') | rejectattr('value.islnk')
+         | rejectattr('key', 'in', _begun) | items2dict }}
     people_dirs_missing: >-
       {{ people | people_active | dict2items
-         | rejectattr('key', 'in', people_dirs_found.files | found_named(people | people_active | list)) | list }}
+         | rejectattr('key', 'in', _there | list | difference(_begun)) | list }}
 
 - name: Create the directories of active people who have none under {{ people_dirs_root }}
   ansible.builtin.file:
     path: "{{ people_dirs_root }}/{{ item.key }}"
     state: directory
-    owner: "{{ item.value.uid }}"
-    group: "{{ item.value | people_gid }}"
-    mode: "{{ people_dirs_mode }}"
+    owner: root
+    group: root
+    mode: "0700"
   loop: "{{ people_dirs_missing }}"
   loop_control:
     label: "{{ item.key }}"
@@ -40,8 +51,6 @@
     src: /etc/skel/
     dest: "{{ people_dirs_root }}/{{ item.key }}/"
     remote_src: true
-    owner: "{{ item.value.uid }}"
-    group: "{{ item.value | people_gid }}"
   loop: "{{ people_dirs_missing }}"
   loop_control:
     label: "{{ item.key }}"
@@ -57,6 +66,21 @@
   when:
     - deepops_selinux | bool
     - people_dirs_missing | length > 0
+
+# What is in it first, itself last (chown -R goes the other way), never through a link.
+- name: Hand each new directory to its person under {{ people_dirs_root }}
+  change_command:
+    argv:
+      - sh
+      - -c
+      - 'find "$1" -xdev -mindepth 1 -exec chown -h "$2" {} + && chown "$2" "$1" && chmod "$3" "$1"'
+      - sh
+      - "{{ people_dirs_root }}/{{ item.key }}"
+      - "{{ item.value.uid }}:{{ item.value | people_gid }}"
+      - "{{ people_dirs_mode }}"
+  loop: "{{ people_dirs_missing }}"
+  loop_control:
+    label: "{{ item.key }}"
 
 - name: Take away permissions beyond the directories' mode under {{ people_dirs_root }}
   ansible.builtin.file:

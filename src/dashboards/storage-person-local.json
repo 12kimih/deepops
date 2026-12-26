@@ -42,7 +42,7 @@
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
-        "sort": 3,
+        "sort": 7,
         "options": [],
         "current": {
           "selected": true,

@@ -486,8 +486,17 @@ class Run(unittest.TestCase):
         "nodes": [{"name": n} for n in ("n1", "n2", "n3")],
         "reservations": [{"name": "diag-n1", "node_list": "n1", "start_time": value(1), "end_time": value(0),
                           "flags": ["MAINT", "SPEC_NODES"]}],
+        # As the tools read them: gpu's CPU jobs have a twin of 12 CPUs (slurm._one_pool).
+        "partitions": [{"name": n, "qos": {"allowed": q}, "maximums": {"cpu_jobs_per_node": most} if most else {},
+                        "nodes": {"total": 2}}
+                       for n, q, most in (("cpu", "", 0), ("gpu", "ALL", 12), ("big", "low,normal", 0),
+                                          ("other", "high", 0), ("guests", "", 0))],
     }  # fmt: skip
-    NEVER = {"state_reason": "BadConstraints", "priority": value(0), "user_name": "kim"}
+    POLICY = {"cpu_partitions": "cpu,gpu,other,guests", "gpu_partitions": {"a10": ["gpu", "big"]},
+              "partition_access": {"guests": {"lee": ""}}, "named_partitions": []}  # fmt: skip
+    CHANGED = NOW - 5 * HOUR  # when slurm.conf or the submit policy was last written
+    NEVER = {"state_reason": "BadConstraints", "priority": value(0), "user_name": "kim",
+             "submit_time": value(int(CHANGED) + 60), "restart_cnt": value(0)}  # fmt: skip
 
     @contextlib.contextmanager
     def slurm(self, ctld, **state):
@@ -503,6 +512,8 @@ class Run(unittest.TestCase):
             return {kind: state[kind]}
 
         with mock.patch.object(report, "run", run), mock.patch.object(report, "load", load), \
+                mock.patch.object(report, "policy_since", lambda: self.CHANGED), \
+                mock.patch.object(report, "site_info", lambda: {"submit_policy": self.POLICY}), \
                 mock.patch.object(report, "journal", said.append):  # fmt: skip
             yield said
 
@@ -541,6 +552,103 @@ class Run(unittest.TestCase):
             self.assertIn("slurm_usage_report_jobs_rejudged_total{} 0\n", Path(f"{d}/r.prom").read_text())
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
             self.assertEqual(report.rule_cancelled(cfg, {}), [], "not in the hourly status record")
+
+    def test_a_job_a_change_left_behind_is_offered_elsewhere_and_its_person_told(self):
+        """2026-12-26: a job that could run until the cluster changed was cancelled without a word
+        to its owner. It is offered to its other partitions first, ten minutes each."""
+        old = {
+            **self.NEVER,
+            "submit_time": value(int(self.CHANGED) - 60),
+            "qos": "normal",
+            "partition": "gpu",
+        }
+        waits = [alert("unrunnable-job", "kim", host="ctl", job_id="88")]
+        cpu = {"tres_req_str": "cpu=20,mem=80G,node=1,billing=20"}
+        gpu = {"tres_req_str": "cpu=1,mem=4G,node=1,billing=1,gres/gpu=2,gres/gpu:a10=2"}
+        for what, job, offers in (
+            # Its twin, the CPU partition that takes its QoS, and last the GPU partition itself.
+            ("a CPU job", cpu, ["cpu", "gpu"]),
+            ("one its twin would hold", {"tres_req_str": "cpu=12,mem=80G,node=1"}, ["gpu.cpu,cpu", "gpu"]),
+            ("a GPU job", gpu, ["gpu,big"]),
+            ("one that was requeued since", {**cpu, "submit_time": value(int(NOW)), "restart_cnt": value(1)},
+             ["cpu", "gpu"]),
+            ("one of a partition named alone", {**cpu, "partition": "guests"}, []),
+        ):  # fmt: skip
+            ctld, records = Controller(record(88, "PENDING", **{**old, **job})), []
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as d, self.slurm(ctld) as said:
+                self.on(d)
+                told, minutes = [], 0
+                for step in range(len(offers) + 1):
+                    told += self.run_alerts(
+                        waits, d, NOW + minutes * 60, records=records, unrunnable="enforce"
+                    )
+                    self.assertEqual((told, ctld.cancelled()), ([], []))
+                    ctld.jobs[0].update(state_reason="BadConstraints", priority=value(0))
+                    minutes += 10
+                told += self.run_alerts(waits, d, NOW + minutes * 60, records=records, unrunnable="enforce")
+                self.assertEqual(ctld.cancelled(), [88])
+                self.assertEqual([c[3] for c in ctld.calls if c[:2] == ("scontrol", "update")][1:],
+                                 [f"Partition={to}" for to in offers])  # fmt: skip
+                self.assertEqual(told, [("UKIM", "unrunnable-job", "`ctl` 잡 `88` 자동 취소, 제출 후 클러스터 설정이 "
+                                         "바뀌어 실행 불가, 다시 제출 필요")])  # fmt: skip
+                self.assertEqual(
+                    len([s for s in said if s.startswith("offered job 88 of kim to ")]), len(offers)
+                )
+                self.assertEqual(self.run_alerts(waits, d, NOW + 3 * HOUR, unrunnable="enforce"), [], "once")
+
+    def test_a_job_over_a_limit_that_fell_is_moved_at_once_or_cancelled(self):
+        """Slurm does not judge it (measured, both releases): it says PartitionCpuLimit, or on
+        26.05 PartitionConfig, and tries it for ever. Asked to judge it anew 26.05 refuses."""
+        for reason in ("PartitionCpuLimit", "PartitionConfig"):
+            old = {**self.NEVER, "state_reason": reason, "priority": value(10), "qos": "normal", "partition": "gpu",
+                   "submit_time": value(int(self.CHANGED) - 60), "tres_req_str": "cpu=20,mem=80G,node=1"}  # fmt: skip
+            waits, ctld = (
+                [alert("unrunnable-job", "kim", host="ctl", job_id="88")],
+                Controller(record(88, "PENDING", **old)),
+            )
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as d, self.slurm(ctld):
+                self.on(d)
+                self.assertEqual(self.run_alerts(waits, d, unrunnable="enforce"), [])
+                self.assertEqual(ctld.jobs[0]["partition"], "cpu", "its twin holds 12")
+                ctld.jobs[0].update(partition="gpu")  # Slurm would not have it there
+                self.assertEqual(self.run_alerts(waits, d, NOW + 600, unrunnable="enforce"), [])
+                self.assertEqual(ctld.jobs[0]["partition"], "gpu", "its own nodes hold it")
+                told = self.run_alerts(waits, d, NOW + 1200, unrunnable="enforce")
+                self.assertEqual((ctld.cancelled(), [k for _, k, _ in told]), ([88], ["unrunnable-job"]))
+                self.assertEqual([c[3] for c in ctld.calls if c[:2] == ("scontrol", "update")],
+                                 ["Partition=cpu", "Partition=gpu"], "never asked to be judged")  # fmt: skip
+
+    def test_a_job_left_behind_that_runs_elsewhere_is_told_nobody(self):
+        old = {**self.NEVER, "submit_time": value(int(self.CHANGED) - 60), "qos": "normal", "partition": "gpu",
+               "tres_req_str": "cpu=20,mem=80G,node=1,billing=20"}  # fmt: skip
+        waits, ctld = (
+            [alert("unrunnable-job", "kim", host="ctl", job_id="88")],
+            Controller(record(88, "PENDING", **old)),
+        )
+        with tempfile.TemporaryDirectory() as d, self.slurm(ctld):
+            self.on(d)
+            self.assertEqual(self.run_alerts(waits, d, unrunnable="enforce"), [])
+            ctld.jobs[0].update(state_reason="BadConstraints", priority=value(0))
+            self.assertEqual(self.run_alerts(waits, d, NOW + 600, unrunnable="enforce"), [])
+            self.assertEqual(ctld.jobs[0]["partition"], "cpu")
+            ctld.jobs[0].update(job_state=["RUNNING"])
+            self.assertEqual(self.run_alerts(waits, d, NOW + 1200, unrunnable="enforce"), [])
+        self.assertEqual(ctld.cancelled(), [])
+
+    def test_where_nobody_knows_when_the_cluster_changed_the_person_is_told(self):
+        waits, ctld = (
+            [alert("unrunnable-job", "kim", host="ctl", job_id="88")],
+            Controller(record(88, "PENDING", **self.NEVER)),
+        )
+        with (
+            tempfile.TemporaryDirectory() as d,
+            self.slurm(ctld),
+            mock.patch.object(report, "policy_since", lambda: 0),
+        ):
+            self.on(d, asked={"88": {"t": NOW - 600, "user": "kim", "host": "ctl", "left": True, "to": []}})
+            self.assertEqual(
+                [k for _, k, _ in self.run_alerts(waits, d, unrunnable="enforce")], ["unrunnable-job"]
+            )
 
     def asked(self, ctld, after, items=None, minutes=10, cancelled=None, **state):
         """(what is told, STATE's asked, failures, the journal) MINUTES after Slurm was asked to

@@ -259,6 +259,7 @@ class Export:
                     self.privileged.append(f"{path}: not readable")
                     continue
                 if path.stat().st_size > CONF_FILES_MAX:
+                    self.privileged.append(f"{path}: not copied, over {CONF_FILES_MAX >> 20} MiB")
                     continue
                 target = self.dir / rel
                 target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -291,8 +292,10 @@ class Export:
                 expected.add(jid.strip())
             if re.match(r"\d{4}-\d\d", submit) and (first is None or submit < first):
                 first = submit
-        if rc != 0 and not expected:
-            self.problems.append(f"sacct -X listed no jobs: {err.strip() or f'exit {rc}'}")
+        if rc != 0:  # with some printed too: what the months are held against is then a part
+            self.problems.append(
+                f"sacct -X stopped after {len(expected)} jobs: {err.strip() or f'exit {rc}'}"
+            )
         self.write("sacct/jobids-expected.txt", "".join(f"{j}\n" for j in sorted(expected, key=job_order)))
         month = date(int(first[:4]), int(first[5:7]), 1) if first else self.today.replace(day=1)
         found = set()
@@ -516,6 +519,12 @@ def snapshot_state(directory):
 def meta(directory):
     path = Path(directory) / "META.json"
     return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def not_read(directory):
+    """What the export of DIRECTORY could not read (its PRIVILEGED), one line each."""
+    path = Path(directory) / "PRIVILEGED"
+    return path.read_text(errors="replace").splitlines() if path.is_file() else []
 
 
 def month_files(directory):
@@ -838,7 +847,8 @@ def compare(old, new, ignore_fields=()):
         },
     }
     ok = not (entity_loss or missing or changed or old_unparsed)
-    return {"ok": ok, "entities": entities, "jobs": jobs, "sshare": compare_sshare(old, new)}
+    return {"ok": ok, "entities": entities, "jobs": jobs, "sshare": compare_sshare(old, new),
+            "not_read": {"old": not_read(old), "new": not_read(new)}}  # fmt: skip
 
 
 def print_compare(report):
@@ -881,7 +891,11 @@ def print_compare(report):
     if s:
         print(f"sshare: {s['rows']} rows; {s['missing']} missing; usage decayed {s['decayed']}, "
               f"unchanged {s['unchanged']}, grown {s['grown']} (reported, never a loss)")  # fmt: skip
-    print("result: nothing lost" if report["ok"] else "result: LOSS")
+    unread = [(side, line) for side, lines in report["not_read"].items() for line in lines]
+    for side, line in unread:
+        print(f"not read in {side.upper()}, so not compared: {line}")
+    said = "nothing lost" + (" of what both could read" if unread else "")
+    print(f"result: {said}" if report["ok"] else "result: LOSS")
 
 
 # --- config drafts -----------------------------------------------------------------------

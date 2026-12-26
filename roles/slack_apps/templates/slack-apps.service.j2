@@ -3,6 +3,11 @@
 Description=The cluster's Slack apps, kept as their manifests
 Wants=network-online.target
 After=network-online.target
+{% if slack_apps_hosts | length > 1 %}
+# With its timer: a run under way ends where the one-host services do, before another host
+# begins one.
+PartOf={{ failover_target }}
+{% endif %}
 StartLimitIntervalSec={{ deepops_calendar_retry.window }}
 StartLimitBurst={{ deepops_calendar_retry.starts }}
 

@@ -201,11 +201,22 @@ never blocks), so nothing is left to clean up.
 waits for another's to end (`DEEPOPS_RUN_WAIT`, four hours there), so two people deploying
 at once take turns. A playbook run by hand is refused at once.
 
+A wide deploy can run an hour while newer commits reach the origin. `sync.py --wait [SECONDS]`
+(an hour by default) takes its turn between two of its playbooks: it says for whom it waits,
+holds none of the locks meanwhile, and the kernel wakes it as the last run lets go. `deploy.py`
+holds the checkouts still under each playbook, lets a waiting sync move them before the next,
+and where they moved asks what is behind again, through the moved checkout's own `deploy.py`,
+says so in one line and goes on with that. It never runs a playbook twice on a host for the
+same source, whether it ended well or not; what the move put behind again, or mended, it runs.
+`deploy.py --stop` ends this account's running deploy after the playbook it is in, the rest
+named as not run (`Ctrl-C` ends the playbook too, and leaves its hosts half done). The closing
+summary gives each playbook's time, the slowest first.
+
 ### A run that did not end well
 
-A host records what a play deployed at the end of that play, and a playbook may have plays
-after it: one that proves what the first installed, or applies it. So the record alone
-cannot say that such a later play failed. `deploy.py` therefore notes each playbook with
+A playbook records what it deployed on its hosts once it is finished there ([component
+state](component-state.md)), and a few have a play after that on other hosts, or are cut
+short between the two. The record alone cannot say so. `deploy.py` therefore notes each playbook with
 its hosts before it starts it, and takes the note away when the run ended well
 (`scripts/deepops/deploy_runs.py`). A run that failed, was killed or interrupted keeps it,
 and the next `deploy.py` runs that playbook on those hosts again, saying why ("its last run

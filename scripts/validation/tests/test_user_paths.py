@@ -290,7 +290,13 @@ class Submitting(unittest.TestCase):
                 return 0, "Job ID: 321", ""
             if argv[0] == "squeue":
                 return 0, "", ""  # no job still COMPLETING
-            return (1, "", "refused") if argv[0] == "ssh" else (0, "TmpFS = /var/spool/x", "")
+            if argv[0] == "ssh":
+                return (
+                    255,
+                    "",
+                    f"{vup.ADOPT_REFUSED}: you have no active jobs on this node\nConnection closed",
+                )
+            return 0, "TmpFS = /var/spool/x", ""
 
         def read(c):
             c.jobs = JOBS
@@ -336,6 +342,15 @@ class Submitting(unittest.TestCase):
         )
         script = (work / "job-cpu.sh").read_text()
         self.assertIn("@@begin job_ssh_adopt", script)
+
+    def test_only_pam_slurm_adopts_own_refusal_proves_that_ssh_is_refused(self):
+        """2026-12-26: any failure to connect passed for a refusal."""
+        refused = f"{vup.ADOPT_REFUSED}: you have no active jobs on this node\nConnection closed by node1"
+        self.assertEqual(vup.judge_ssh_refused("node1", 255, refused)[0], "pass")
+        self.assertEqual(vup.judge_ssh_refused("node1", 0, "")[0], "fail")
+        for said in ("Host key verification failed.", "ssh: connect to host node1 port 22: Connection refused",
+                     "node1: Permission denied (publickey)."):  # fmt: skip
+            self.assertEqual(vup.judge_ssh_refused("node1", 255, said)[0], "skip", said)
 
     def test_an_operator_makes_no_ssh_connection_and_proves_nothing_about_it(self):
         ctx, fake, ran, work = self.cpu_tier("--operator")
@@ -749,6 +764,35 @@ class GpuTier(unittest.TestCase):
             ctx.results["gpu_rule_interactive_qos"]["status"], "pass", "refused on the smoke QoS"
         )
 
+    def rules(self, answer):
+        """{gpu_rule: status} where Slurm answers every --test-only as ANSWER does."""
+        ctx = vup.Context(args("--gpu-type", "a100"), Path(tempfile.gettempdir()))
+        with (
+            mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
+            mock.patch.object(vup, "published_policy", return_value=SubmitRules.POLICY),
+            mock.patch.object(ctx, "run", lambda argv, timeout=60, env=None, input=None: answer(argv)),
+        ):
+            vup.tier_policy_rules(ctx)
+        return {n: r["status"] for n, r in ctx.results.items() if n.startswith("gpu_rule_")}
+
+    def test_a_refusal_proves_a_rule_only_where_the_plain_job_is_taken(self):
+        """2026-12-26: with every job refused (no account), each rule passed but the plain one."""
+        rules = self.rules(lambda argv: (1, "", "sbatch: error: Invalid account"))
+        self.assertEqual(rules.pop("gpu_rule_baseline"), "fail")
+        self.assertNotIn("pass", rules.values(), rules)
+
+    def test_no_answer_is_no_refusal(self):
+        lost = (
+            1,
+            "",
+            "sbatch: error: Batch job submission failed: Unable to contact slurm controller (connect failure)",
+        )
+        rules = self.rules(
+            lambda argv: (0, "", "") if "--gres=gpu:a100:1" in argv and "--mem=1G" not in argv else lost
+        )
+        self.assertEqual(rules["gpu_rule_baseline"], "pass")
+        self.assertEqual({rules[n] for n in ("gpu_rule_unknown_type", "gpu_rule_memory")}, {"skip"}, rules)
+
     def test_the_cuda_run_passes_only_when_the_kernel_ran(self):
         ok = "driver 13000 runtime 13000\nno error 42"
         self.assertIn("kernel ran", vup.judge_cuda_run(ok, 0))
@@ -1034,7 +1078,20 @@ class JobOutput(unittest.TestCase):
             judge(ctx, "given=4\ngpus=1", 0)
         with self.assertRaisesRegex(vup.Fail, "unknown count"):
             judge(ctx, "gpus=1", 0)
-        self.assertEqual(judge(ctx, "gpus=absent", 0), "", "the tool is not installed")
+
+    def test_a_tool_the_node_does_not_have_proves_nothing(self):
+        """2026-12-26: "apptainer=absent" with exit status 0 passed the Apptainer steps."""
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        steps = [vup.STEPS[n] for n in ("job_apptainer", "gpu_apptainer", "job_bwrap")]
+        output = "".join(
+            f"@@begin {s.name}\n{said}\n@@end {s.name} rc={rc}\n"
+            for s, said, rc in zip(steps, ("apptainer=absent", "apptainer=absent", "bwrap=absent"), (0, 0, 1))
+        )
+        vup.judge_job_steps(ctx, steps, output, "sbatch")
+        self.assertEqual(
+            {k: v["status"] for k, v in ctx.results.items()},
+            {"job_apptainer": "skip", "gpu_apptainer": "skip", "job_bwrap": "fail"},
+        )
 
 
 class Facts(unittest.TestCase):

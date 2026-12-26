@@ -92,7 +92,8 @@ class Controller:
             return reply(self.selected(cmd[-1].split("_")[0].split("+")[0]))
         if cmd[:2] == ("scontrol", "update"):
             for j in self.selected(cmd[2].partition("=")[2]):
-                j["admin_comment"] = cmd[3].partition("=")[2]
+                field, _, given = cmd[3].partition("=")
+                j[{"AdminComment": "admin_comment", "Partition": "partition"}[field]] = given
                 if j["state_reason"] == "BadConstraints" and j["priority"]["number"] == 0:
                     # Any update has it judged anew (slurm.judge_again): its place is back.
                     j.update(state_reason="None", priority=value(10))

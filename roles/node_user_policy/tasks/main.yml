@@ -100,14 +100,21 @@
       {% endfor %}
   when: node_user_policy_cron_users is not none
 
-# The crontabs installed before the list, of users not on it: cron runs them all the
+# The crontabs installed before the list, of people not on it: cron runs them all the
 # same (cron(8) loads every spool file). Reported each run; moved aside only when the
-# site says so.
+# site says so. A service account's is its package's or its vendor's work, no login's:
+# it stays, as its lingering and its user manager do. One whose account is gone is named
+# with the people's (cron runs none for a name it cannot resolve).
 - name: Deal with the crontabs of users not allowed one
   when: node_user_policy_cron_users is not none
   vars:
     _allowed: "{{ ['root'] + (node_user_policy_cron_users | default([], true)) }}"
-    _unlisted: "{{ node_user_policy_crontabs.files | map(attribute='path') | reject('regex', '/(' ~ (_allowed | map('regex_escape') | join('|')) ~ ')$') | list }}"
+    _owners: "{{ node_user_policy_crontabs.files | map(attribute='path') | map('basename') | sort }}"
+    _accounts: "{{ node_user_policy_crontab_accounts.stdout_lines | default([]) | passwd_facts }}"
+    _services: "{{ _accounts | list | difference(_accounts | local_people(people_uid_min, people_uid_max, system_account_uids)) }}"
+    _unlisted: >-
+      {{ _owners | reject('in', _allowed) | reject('in', _services)
+         | map('regex_replace', '^', _node_user_policy_cron_spool ~ '/') | list }}
   block:
     - name: Find the crontabs in cron's spool
       find_present:
@@ -115,6 +122,15 @@
         file_type: file
         hidden: false
       register: node_user_policy_crontabs
+
+    - name: Read the accounts of who has a crontab
+      ansible.builtin.command:
+        cmd: getent passwd -- {{ _owners | map('quote') | join(' ') }}
+      register: node_user_policy_crontab_accounts
+      changed_when: false
+      failed_when: node_user_policy_crontab_accounts.rc not in [0, 2]  # 2: one is nobody's
+      check_mode: false  # read-only; --check needs the result
+      when: _owners | length > 0
 
     - name: Report the crontabs of users not allowed one
       warn:

@@ -1,0 +1,13 @@
+---
+# The command that counts how often a host went down without a shutdown
+# (cluster_tools.boots), at boots_program (roles/deepops_paths). The node's health check runs
+# it (roles/nhc check_unclean_boots), which includes this:
+#   ansible.builtin.include_role:
+#     name: cluster_tools_lib
+#     tasks_from: boots
+- name: Install the command that reads how a host came to its boots
+  ansible.builtin.include_tasks: command.yml
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ boots_program }}"
+      module: cluster_tools.boots

@@ -183,6 +183,9 @@
     - name: Import the node image
       ansible.builtin.include_tasks: image.yml
 
+    - name: Write the nodes' host key overlay
+      ansible.builtin.include_tasks: host_keys.yml
+
     - name: List the nodes in the hosts file
       ansible.builtin.include_role:
         name: deepops_hosts

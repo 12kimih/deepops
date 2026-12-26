@@ -33,6 +33,7 @@
     - role: deploy_defaults
     - role: directory_defaults  # directory_groups_all, directory_service
     - role: people_defaults  # people
+    - role: network_defaults  # sshd_door_check_args
     - role: deepops_paths  # deepops_admin_group
   vars:
     retire_local_accounts_backup: /var/backups/deepops-local-accounts
@@ -60,6 +61,8 @@
       ansible.builtin.include_role:
         name: people_defaults
         tasks_from: last_resort
+      vars:
+        last_resort_door: "{{ sshd_door_check_args }}"
       when: retire_local_last_resort | length > 0
 
     # Elsewhere the kept group's members are the way in when the directory is down:

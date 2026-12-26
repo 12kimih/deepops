@@ -5,7 +5,9 @@ The fake keeps sacctmgr's quirks: an option or format field it does not take exi
 an error and no rows; `show event all` is refused; privileged queries print an error.
 """
 
+import contextlib
 import copy
+import io
 import os
 import stat
 import subprocess
@@ -140,6 +142,7 @@ class FakeSlurm:
         self.jobs = jobs()
         self.fields = list(FIELDS)
         self.extra_expected = []
+        self.listing = (0, "")  # sacct -X: its exit code and error, after what it printed
         self.broken = {}  # entity -> (rc, stderr): answers with no rows
         self.sshare_usage = {"alice": "1000", "bob": "500"}
         self.cluster_row = {"Cluster": CLUSTER, "ControlHost": "10.0.0.1", "RPC": "9984"}
@@ -204,7 +207,7 @@ class FakeSlurm:
                 if "." not in j["rec"]["JobIDRaw"]
             }
             rows |= {(jid, "2026-01-01T00:00:00") for jid in self.extra_expected}
-            return 0, "".join(f"{a}|{b}\n" for a, b in sorted(rows)), ""
+            return self.listing[0], "".join(f"{a}|{b}\n" for a, b in sorted(rows)), self.listing[1]
         delimiter = next(a.split("=", 1)[1] for a in args if a.startswith("--delimiter="))
         fields = opt["-o"].split(",")
         month = opt["-S"][:7]
@@ -295,6 +298,14 @@ class Export(unittest.TestCase):
         self.assertEqual((self.dir / "sacct" / "jobids-missing.txt").read_text(), "99\n")
         self.assertTrue(snap.snapshot_state(self.dir))
 
+    def test_a_job_list_cut_short_fails_the_export(self):
+        """2026-12-26: the jobs it did print were taken for all, and none was missing."""
+        fake = FakeSlurm()
+        fake.listing = (1, "sacct: error: slurmdbd: the connection was lost\n")
+        ok, summary = export(self.dir, fake)
+        self.assertFalse(ok)
+        self.assertIn("sacct -X stopped after 5 jobs", (self.dir / "STATUS").read_text())
+
     def test_records_with_the_delimiter_or_newlines_inside_parse(self):
         ok, _ = export(self.dir, FakeSlurm())
         text = (self.dir / "sacct" / "2026-01.psv").read_text()
@@ -357,6 +368,12 @@ class Compare(unittest.TestCase):
         self.assertEqual(report["jobs"]["new_jobs_since"], 1)
         self.assertEqual(report["jobs"]["missing"], 0)
         self.assertEqual(report["entities"]["qos"]["missing"], [])
+        # What neither export was allowed to read is no part of "nothing lost".
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            snap.print_compare(report)
+        self.assertRegex(said.getvalue(), r"not read in OLD, so not compared: .*show wckey")
+        self.assertIn("result: nothing lost of what both could read", said.getvalue())
 
     def test_a_lost_job_is_a_loss(self):
         report = self.new(lambda f: setattr(f, "jobs", [j for j in f.jobs if j["rec"]["JobIDRaw"] != "103"]))

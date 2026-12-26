@@ -641,6 +641,29 @@ def ldap_dirsrv_indexes(indexes, backend_dn):
     ]
 
 
+def ldap_server_ids(hosts):
+    """{host: its olcServerID} of the directory's servers: a number of 1 to 4095 by the
+    host's inventory name, so it stays whatever servers join or leave. slapd tells the
+    servers' changes apart by it (slapd-config(5), olcServerID): two that share one take
+    the other's changes for their own and never read them, with nothing said. So a name
+    that gives the number another has is refused."""
+    import hashlib
+
+    from ansible.errors import AnsibleFilterError
+
+    ids, of = {}, {}
+    for host in sorted(set(hosts or [])):
+        number = int(hashlib.md5(host.encode(), usedforsecurity=False).hexdigest()[:8], 16) % 4095 + 1
+        if number in of:
+            raise AnsibleFilterError(
+                f"the directory servers {of[number]} and {host} get one server ID ({number}) from their"
+                " inventory names, and would not replicate to each other: make another host the second"
+                " server, or give one of them another inventory name"
+            )
+        ids[host], of[number] = number, host
+    return ids
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -648,6 +671,7 @@ class FilterModule:
             "directory_mirrored": directory_mirrored,
             "directory_local_leftovers": directory_local_leftovers,
             "directory_lost_memberships": directory_lost_memberships,
+            "ldap_server_ids": ldap_server_ids,
             "ldap_reader_dn": ldap_reader_dn,
             "ldap_policy_dn": ldap_policy_dn,
             "ldap_dirsrv_acis": ldap_dirsrv_acis,

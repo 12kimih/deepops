@@ -69,7 +69,8 @@
 # written. Every network the hosts talk over, never one they share with others. NFS
 # exports are offered to them, fail2ban never bans them, rsyslog takes their logs, the
 # ingress and egress policies let them through, and each host's cluster_address (for
-# /etc/hosts and host-based SSH) is its address in them.
+# /etc/hosts and host-based SSH) is its address in the first of them that holds one: the
+# network the hosts reach each other over first, IPoIB or storage after it.
 #cluster_networks: []
 #cluster_networks: [10.0.0.0/16]  # example
 # On a segment shared with others (a building network bridged into the cluster's
@@ -782,13 +783,14 @@ docker_iptables_enabled: true
 ################################################################################
 # MAAS (Metal as a Service): Node provisioning/PXE service
 # Playbook: provisioning/maas.yml
-maas_adminusers:
-  - username: 'admin'
-    email: 'admin@{{ maas_dns_domain }}'
-    password: 'admin'
-maas_dns_domain: 'deepops.local'
-maas_region_controller: '192.168.1.1'
-maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
+# Its first administrator, with a password of your own, vaulted (ansible-vault
+# encrypt_string --name password): the role refuses one that is empty or a placeholder.
+#maas_adminusers:  # example
+#  - username: admin
+#    email: admin@example.com
+#    password: ReplaceWithASecurePasswordInTheVault
+#maas_region_controller: '192.168.1.1'  # example
+#maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'  # example
 # The MAAS release series (one Launchpad PPA each), by the controller's Ubuntu release.
 #maas_series: "{{ '3.8' if ansible_facts.distribution_version is version('26.04', '>=') else '3.7' }}"
 

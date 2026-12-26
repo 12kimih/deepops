@@ -12,10 +12,10 @@ After=mariadb.service network-online.target
 Slice={{ deepops_services_slice }}
 ExecStart={{ _failover_lease_command }} run {{ _failover_lease_config }}
 # However it ends: one that was killed stopped nothing, and its lease runs out.
-ExecStopPost=/usr/bin/systemctl stop {{ failover_target }}
+ExecStopPost={{ _failover_lease_command }} end {{ _failover_lease_config }}
 Restart=always
 RestartSec={{ failover_lease_interval }}
-# Long enough to stop the services and give the lease up.
+# Long enough to stop the services (each step of it is bounded), and give the lease up.
 TimeoutStopSec=10min
 
 [Install]

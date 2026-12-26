@@ -82,6 +82,7 @@ PLAIN = {
     "partition": "a Slurm partition",
     "per": "a fixed unit word",
     "phase": "a maintenance phase word",
+    "platform": "a platform of deepops' table (roles/platforms: ubuntu24.04)",
     "pinned": "the first 12 hex digits of a pinned SHA-256",
     "place": "a Slack place word",
     "port": "a port number",

@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,6 +198,24 @@ class Slurm(unittest.TestCase):
             self.assertEqual(sf.slurm_values(config)["clusters"], 1, "no names: one cluster")
         self.assertIn("clusters", sf.PUBLIC["slurm"])
 
+    def test_what_the_facts_cannot_read_is_refused_never_said_as_off(self):
+        """2026-12-26: an accounting file the site names and does not have read as a site
+        without QoS or limits, and a switch that does not render as a component that is off."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/moved.yml"\n')
+            with self.assertRaisesRegex(SystemExit, "moved.yml, which is no file"):
+                sf.accounting_spec(config)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            registry = {
+                "grafana": {"rules": [{"group": "slurm-cluster", "switch": "{{ only_the_host_knows }}"}]}
+            }
+            with (
+                mock.patch.object(sf, "_yaml", return_value={"deepops_component_registry": registry}),
+                self.assertRaisesRegex(SystemExit, "does not render"),
+            ):
+                sf.components_on(config, {})
+
     def test_killwait_as_slurm_reads_it_and_a_qos_grace_of_its_own(self):
         """2026-12-09: "KillWait = 120" or a trailing comment lost the times, and a
         preempted QoS's own grace_time went unsaid."""
@@ -235,7 +254,8 @@ class Slurm(unittest.TestCase):
     def test_each_partition_people_see_and_whether_it_may_be_preempted(self):
         """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
-        too, unless its PreemptMode is OFF; a hidden partition is never listed."""
+        too, unless its PreemptMode is OFF; a hidden partition is never listed. They stand
+        in the commands' order: one that spans another's nodes and more comes last."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
             (config / "files/slurm").mkdir(parents=True)
@@ -250,7 +270,7 @@ class Slurm(unittest.TestCase):
                 "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
             )
             got = {p["name"]: p for p in sf.partitions(config)}
-            self.assertEqual(list(got), ["top", "low", "calm", "cpu"])
+            self.assertEqual(list(got), ["top", "calm", "cpu", "low"])
             self.assertEqual(
                 {n: (p["preemptible"], p["tier"], p["nodes"], p["gpus"]) for n, p in got.items()},
                 {
@@ -760,6 +780,38 @@ class InteractiveTeamQos(unittest.TestCase):
             every = sf.facts(config)
         self.assertIs(every["policy"]["interactive_team_qos"], True)
         self.assertNotIn("^team_", json.dumps(sf.public(every)))
+
+
+class CpuJobsOnGpuNodes(unittest.TestCase):
+    """The number the submit policy refuses a larger CPU job with (roles/slurm), from the config."""
+
+    NODE = ("slurm_node_conf: {CPUs: 112, Boards: 1, SocketsPerBoard: 2, CoresPerSocket: 28, ThreadsPerCore: 2,"
+            " RealMemory: 500000, CoreSpecCount: 4, Gres: 'gpu:gtype:8'%s}\n")  # fmt: skip
+    CLUSTER = (
+        "slurm_partitions: [{PartitionName: shared, Nodes: 'n[1-2]', DefCpuPerGPU: '{{ cores }}'}]\ncores: 6\n"
+        "slurm_job_submit_policy: {cpu_partitions: shared, gpu_partitions: {gtype: [shared]},"
+        " gpu_jobs_use_defaults: true, gpu_nodes_shared: %s, gpu_nodes_gpu_only: %s}\n"
+    )
+
+    def number(self, node="", shared="true", gpu_only="false", conf=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = self.NODE % node if conf is None else conf
+            config = site(tmp, host_vars={"n1.yml": text, "n2.yml": text})
+            (config / "inventory").write_text(
+                "[slurm-master]\nn1\n[slurm-node]\nn1\nn2\n[slurm-cluster:children]\nslurm-master\nslurm-node\n"
+            )
+            (config / "group_vars" / "slurm-cluster.yml").write_text(self.CLUSTER % (shared, gpu_only))
+            return sf.cpu_jobs_on_gpu_nodes(config)
+
+    def test_it_is_what_the_gpus_leave(self):
+        self.assertEqual(self.number(), [(56 - 4 - 6 * 8) * 2], "the twin's MaxCPUsPerNode")
+        self.assertEqual(self.number(node=", RestrictedCoresPerGPU: 6"), [8], "the named cores leave as many")
+
+    def test_no_number_where_none_holds_or_none_is_known(self):
+        self.assertEqual(self.number(shared="false"), [])
+        self.assertEqual(self.number(gpu_only="true"), [])
+        self.assertEqual(sf.cpu_jobs_on_gpu_nodes(None), [])
+        self.assertIsNone(self.number(conf="slurm_gres: [{Name: gpu, Type: gtype, Count: 8}]\n"))
 
 
 class SubmitRules(unittest.TestCase):

@@ -2034,7 +2034,7 @@ tests:
             exp_annotations:
               evidence: "Job 88 of kim (a, p, normal), waiting since 2023-11-14 22:13:20 +0000 UTC."
               summary: "Job 88 of kim can never run as asked"
-              description: "Slurm judged that no node of its partitions can hold it (BadConstraints at priority 0). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs), without a DM to kim. `scontrol show job 88` shows the request."
+              description: "No node of its partitions can hold it (Slurm's BadConstraints at priority 0, or more CPUs than a job without GPUs may have there). The job is cancelled where the rule is on enforce (cluster_cancel_unrunnable_jobs); one submitted before slurm.conf or the submit policy last changed is first offered to its other partitions, and kim told of a cancel. `scontrol show job 88` shows the request."
 
   # One alert for the cluster and what is off, however many jobs: the policy is the fault.
   - name: jobs of another size than their partition's defaults
@@ -2057,7 +2057,7 @@ tests:
             exp_annotations:
               evidence: "Share of the default: job 88 of kim on p 50%, job 89 of lee on p 50%."
               summary: "2 Slurm jobs have another memory than their GPUs or CPUs should bring"
-              description: "The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a running one keeps what it has."
+              description: "The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition` (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE). A waiting job is put right as root, all in one: `scontrol update JobId=<id> CPUsPerTask=<CPUs of its GPUs / tasks> NumCPUs=<CPUs of its GPUs> MinMemoryCPU=<DefMemPerCPU>` (a CPU job: MinMemoryCPU alone); a running one keeps what it has."
       - eval_time: 6m
         alertname: SlurmJobSizeOffEarlier
         exp_alerts:
@@ -4102,6 +4102,37 @@ tests:
         alertname: HostBootedAfterCrash
         exp_alerts: []
 
+  # Three boots in a day of a host that cannot say whether it shut down; the like of one that
+  # can is its own check's, and two are a repair.
+  - name: a host whose journal is in memory boots again and again
+    interval: 5m
+    input_series:
+      - series: 'node_boot_time_seconds{host="n1", instance="n1:9100"}'
+        values: '0x10 3300x10 6600x10 9900x20'
+      - series: 'host_evidence_boots_judged{host="n1", instance="n1:9100"}'
+        values: '0x60'
+      - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
+        values: '0x10 3300x10 6600x10 9900x20'
+      - series: 'host_evidence_boots_judged{host="n2", instance="n2:9100"}'
+        values: '1x60'
+      - series: 'node_boot_time_seconds{host="n3", instance="n3:9100"}'
+        values: '0x10 3300x10 6600x40'
+      - series: 'host_evidence_boots_judged{host="n3", instance="n3:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 160m
+        alertname: HostRebootsOften
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: HostRebootsOften
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Last boot: 1970-01-01 02:45:00 +0000 UTC."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 booted 3 times within a day"
+              description: "Its journal is in memory, so nothing on n1 says whether it shut down before. If nobody rebooted it, it crashes over and over and takes new jobs each time: `scontrol update nodename=n1 state=drain reason=<why>`, then `ipmitool sel elist` there and what log search has of it before each boot."
+
   - name: services that ended by themselves and run again are one alert a host
     interval: 1m
     input_series:
@@ -5821,8 +5852,8 @@ tests:
             exp_annotations:
               evidence: "Not responding since: no data. Slurm state: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n8&"
-              summary: "node-recovery cannot tell whether n8 is alive: its ping could not ask, so it is left alone"
-              description: "`journalctl -u node-recovery` on m has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC."
+              summary: "node-recovery cannot tell whether n8 is alive: it could not be asked, so it is left alone"
+              description: "`journalctl -u node-recovery` on m says on which way and why: no ping there, no route to the node, an address nobody knows (NodeAddr) or a network that filters. Until that is right the node is not cycled, dead or not: look at it through its BMC."
       - eval_time: 4m
         alertname: NodeRecoveryBmcFailed
         exp_alerts: []

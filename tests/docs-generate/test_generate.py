@@ -253,6 +253,7 @@ class SiteTests(unittest.TestCase):
                 {"name": "cpu", "nodes": "c[1-3]", "max_time": ""},
                 {"name": "gpu", "nodes": "g[1-2]", "max_time": "1:00:00"},
             ],
+            "gpu_order": ["t"],
         }
         site = mock.Mock(facts={"cluster": cluster})
         table = gen.gen_partitions("", gen.Page("ko", site))
@@ -313,6 +314,36 @@ class NoSiteTests(unittest.TestCase):
         ):
             self.assertEqual(gen.main(["--site", "--check"]), 2)
         self.assertIn("no site config", said.getvalue())
+
+
+class CloneTests(unittest.TestCase):
+    def test_a_worktree_never_writes_the_clones_config(self):
+        """2026-12-26: a worktree's config is a link to the clone's, and its unfinished code
+        rewrote the pages of the config the deploys read."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "DEEPOPS_CONFIG_DIR"))}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True):
+            clone, tree = Path(tmp, "clone"), Path(tmp, "tree")
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            subprocess.run([*git, "init", "-q", clone], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], cwd=clone, check=True)
+            subprocess.run([*git, "worktree", "add", "-q", "--detach", tree], cwd=clone, check=True)
+            (clone / "config").mkdir()
+            page = clone / "config/README.md"
+            page.write_text(f"{inline('group:none', 'as it was')}\n")
+            (tree / "config").symlink_to(clone / "config")
+            for named in ({}, {"DEEPOPS_CONFIG_DIR": str(clone / "config")}):
+                said = io.StringIO()
+                with (
+                    self.subTest(named),
+                    mock.patch.dict(os.environ, named),
+                    mock.patch.object(gen, "ROOT", tree),
+                    mock.patch.object(gen, "tracked", lambda *_: []),
+                    contextlib.redirect_stderr(said),
+                ):
+                    self.assertEqual((gen.main(["--site"]), gen.main([])), (2, 0))
+                    self.assertIn("is the clone's config", said.getvalue())
+            self.assertIn("as it was", page.read_text())
+            self.assertFalse(gen.worktree.clones_config(clone / "config", clone), "the clone writes its own")
 
 
 class LanguageTests(unittest.TestCase):

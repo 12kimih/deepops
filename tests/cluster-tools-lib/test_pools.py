@@ -1,0 +1,82 @@
+"""cluster_tools.pools: one order of the pools of nodes and of the GPU types in every list,
+the site's choice (slurm_pool_order), and what a deploy publishes of it."""
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import pools, qos, site, vocab  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("slurm_conf", ROOT / "plugins/filter/slurm_conf.py")
+slurm_conf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(slurm_conf)
+
+# Partitions as slurm.conf lists them; the nodes count up through old, big, cpu, new.
+NODES = {"n1": "gpu:a100:4", "n2": "gpu:h100:8", "n3": "", "n10": "gpu:h200:8"}
+# One spans them all, for maintenance: last in every list.
+ON = {"maint": "n[1-3,10]", "new": "n10", "cpu": "n3", "big": "n2", "old": "n1"}
+BY_GPUS, BY_NODES = ["new", "big", "old", "cpu", "maint"], ["old", "big", "cpu", "new", "maint"]
+
+
+def answers(order=None):
+    """What scontrol would give of them, and the site facts a deploy in ORDER publishes."""
+    parts = {"partitions": [{"name": p, "nodes": {"configured": n}, "partition": {"state": ["UP"]}, "flags": [],
+                             "qos": {}, "maximums": {}} for p, n in ON.items()]}  # fmt: skip
+    nodes = {"nodes": [{"name": n, "gres": g, "partitions": []} for n, g in NODES.items()]}
+    facts = {"pool_order": order, "gpu_order": published(order)} if order else {}
+    return parts, nodes, mock.patch.object(site, "info", lambda path=None: facts)
+
+
+def hostvars():
+    lines = {n: g.split(":") for n, g in NODES.items() if g}
+    return {n: {"slurm_gres": [{"Name": "gpu", "Type": lines[n][1], "Count": lines[n][2]}] if n in lines else []}
+            for n in NODES}  # fmt: skip
+
+
+def published(order):
+    return slurm_conf.slurm_gpu_types(hostvars(), list(NODES), order)
+
+
+class Order(unittest.TestCase):
+    def test_the_partitions_go_by_their_gpus_or_by_their_nodes(self):
+        for order, names in ((None, BY_GPUS), ("gpus", BY_GPUS), ("nodes", BY_NODES), ("no such", BY_GPUS)):
+            parts, nodes, facts = answers(order if order != "no such" else None)
+            with self.subTest(order), facts:
+                self.assertEqual(pools.partitions(parts, nodes), names)
+        self.assertEqual(pools.partitions(parts, None), list(ON), "no nodes read: slurm.conf's")
+
+    def test_the_gpu_types_follow_the_pools(self):
+        self.assertEqual(published("gpus"), ["h200", "h100", "a100"])
+        self.assertEqual(published("nodes"), ["a100", "h100", "h200"])
+        with self.assertRaises(slurm_conf.Error):
+            published("size")
+        for order, want in (("nodes", ["a100", "h100", "h200", "b200", "zz", ""]),
+                            ("gpus", ["h200", "h100", "a100", "b200", "zz", ""]),
+                            (None, ["b200", "h200", "h100", "a100", "zz", ""])):  # fmt: skip
+            with self.subTest(order), answers(order)[2]:  # a type of no node after those of some
+                self.assertEqual(
+                    sorted(["", "zz", "h100", "b200", "a100", "h200"], key=vocab.gpu_order), want
+                )
+
+    def test_qos_names_the_partitions_so(self):
+        for order, names in (("gpus", BY_GPUS), ("nodes", BY_NODES)):
+            parts, nodes, facts = answers(order)
+            with self.subTest(order), facts:
+                model = qos.build(
+                    {"qos": [{"name": "q"}]}, {}, None, "kim", False, parts_data=parts, nodes_data=nodes
+                )
+                self.assertEqual(model["qos"][0]["partitions"], names)
+
+    def test_the_partitions_a_qos_order_reads(self):
+        settings = [{"PartitionName": p, "Nodes": "ALL" if p == "maint" else n} for p, n in ON.items()]
+        for order, names in (("gpus", BY_GPUS), ("nodes", BY_NODES)):
+            shown = slurm_conf.slurm_partitions_shown(hostvars(), list(NODES), settings, order)
+            self.assertEqual([p["PartitionName"] for p in shown], names)
+
+
+if __name__ == "__main__":
+    unittest.main()

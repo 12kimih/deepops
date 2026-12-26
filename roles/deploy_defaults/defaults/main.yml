@@ -366,7 +366,9 @@ cluster_cancel_gpu_per_node: enforce
 # change of nodes, partitions or GPU types): after an hour of it Slurm is asked to judge
 # it anew, which gives a good job its place in the queue back (counted,
 # slurm_usage_report_jobs_rejudged_total), and one judged so again ten minutes later is
-# cancelled, without a DM (roles/slurm_usage_report; the JobUnrunnable alert). Slurm cancels a job whose
+# cancelled (roles/slurm_usage_report; the JobUnrunnable alert). One submitted before
+# slurm.conf or the submit policy last changed is first offered to its other partitions,
+# ten minutes each, and its person told of a cancel by DM; any other's is told nobody. Slurm cancels a job whose
 # dependency can never be met itself (DependencyParameters kill_invalid_depend).
 cluster_cancel_unrunnable_jobs: enforce
 # What people leave on a login node over time (roles/host_evidence,

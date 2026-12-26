@@ -260,12 +260,15 @@ _cluster_tools_usage_cfg:
     {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'login-leftovers', 'login-load', 'outbound-connections', 'gpu-per-node', 'unrunnable-job'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
-  # The QoS in slurm_qos_order: by priority alone or by partition first, those alike as the
+  # The QoS in slurm_qos_order: by priority alone or by partition first (the partitions in
+  # slurm_pool_order, as every list has them), those alike as the
   # site's accounting file lists them. `qos` and the status messages list them so (Slurm's
   # own order is the one they were made in).
   qos_order: >-
     {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true)
-       | qos_in_order(slurm_partitions | default([]), slurm_qos_order)
+       | qos_in_order(hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
+                                                        slurm_partitions | default([]), slurm_pool_order),
+                      slurm_qos_order)
        if slurm_accounting_file | length > 0 else [] }}
   # The accounts, a team's before the next one's, as the site's accounting file lists them.
   account_order: >-

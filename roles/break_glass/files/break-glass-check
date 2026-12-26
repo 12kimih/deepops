@@ -22,6 +22,10 @@ The path of such a login, and what each check proves of it:
   keys            each AuthorizedKeysFile, as sshd expands it for the login, on a local
                   filesystem, and no AuthorizedKeysCommand: a client offers its keys
                   before a password, so sshd reads them on every login
+  way_in          sshd lets the login in by what it has: a key in one of those files, or the
+                  local password where it takes one, as AuthenticationMethods asks; and no
+                  DenyUsers, AllowUsers, DenyGroups or AllowGroups leaves it out. With a
+                  door that port's checks say it instead
   pam             in sshd's auth and account stacks (the files they include resolved:
                   Debian's @include, the RHEL family's include and substack), no
                   directory module (pam_sss, pam_ldap, pam_krb5, pam_winbind) that a
@@ -53,87 +57,35 @@ Python 3.9 or newer, standard library only. Reads, changes nothing.
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ beside the commands of /usr/local/libexec
+# Installed beside this file (roles/break_glass); in the repository, plugins/module_utils.
+from path_placement import mounts, network_types, placement  # noqa: E402
+
 DIRECTORY_MODULES = ("pam_sss.so", "pam_ldap.so", "pam_krb5.so", "pam_winbind.so")
-
-
-def mounts(text):
-    """[(mountpoint, fstype)] of /proc/self/mountinfo, longest mountpoint first."""
-    out = []
-    for line in text.splitlines():
-        left, _, right = line.partition(" - ")
-        fields, after = left.split(), right.split()
-        if len(fields) >= 5 and after:
-            point = fields[4].encode().decode("unicode_escape")  # \040 for a space
-            out.append((point, after[0]))
-    return sorted(out, key=lambda m: len(m[0]), reverse=True)
-
-
-def fstype(path, table):
-    """The filesystem type PATH lives on, by its mountpoint (never by touching PATH: a
-    stat on a hard NFS mount whose server is gone does not return)."""
-    path = os.path.normpath(path)
-    for point, kind in table:
-        if path == point or path.startswith(point.rstrip("/") + "/"):
-            return kind
-    return "unknown"
-
-
-def network_types(pattern):
-    """PATTERN (--network-fstypes) as one expression that matches a type whole."""
-    return re.compile(f"(?:{pattern})")
-
-
-def local(path, table, network):
-    """Whether PATH lies on a filesystem of this host's own, and its type: none of
-    NETWORK's types, and placed (an unknown one may be anything)."""
-    kind = fstype(path, table)
-    return network.fullmatch(kind) is None and kind != "unknown", kind
-
-
-def lands(path, table, network, root=""):
-    """Where PATH leads once each link on its way is followed (/home may be a link to
-    another filesystem, and a home one of its own), read from the links alone and never
-    past a mount of NETWORK's types: looking at anything there hangs while a hard mount's
-    server is gone (os.path.realpath would). ROOT: the links are read under it (tests)."""
-    todo, here, links = [p for p in path.split("/") if p], "/", 0
-    while todo:
-        name = todo.pop(0)
-        if name in (".", ".."):
-            here = os.path.dirname(here) if name == ".." else here
-            continue
-        here = os.path.join(here, name)
-        if not local(here, table, network)[0] or links > 40:  # the kernel's own limit
-            return os.path.join(here, *todo)
-        try:
-            link = os.readlink(root + here)
-        except OSError:  # no link, or nothing there
-            continue
-        links += 1
-        here = "/" if link.startswith("/") else os.path.dirname(here)
-        todo = [p for p in link.split("/") if p] + todo
-    return here
 
 
 def placed(path, table, network, root=""):
     """(whether PATH, its links followed, is on a filesystem of this host's own; how to say it)."""
     if not path.startswith("/"):
         return False, f"{path} is no absolute path"
-    place = lands(path, table, network, root)
-    ok, kind = local(place, table, network)
-    return ok, f"{path} on {kind}" if place == os.path.normpath(path) else f"{path} -> {place} on {kind}"
+    at = placement(path, table, network, root)
+    ok = not at["network"] and at["mount"] != ""
+    way = path if at["place"] == os.path.normpath(path) else f"{path} -> {at['place']}"
+    return ok, f"{way} on {at['fstype']}"
 
 
 def passwd_entry(text, login):
     for line in text.splitlines():
         fields = line.split(":")
         if len(fields) >= 7 and fields[0] == login:
-            return {"uid": fields[2], "home": fields[5], "shell": fields[6]}
+            return {"uid": fields[2], "gid": fields[3], "home": fields[5], "shell": fields[6]}
     return None
 
 
@@ -251,6 +203,63 @@ def sudo_problems(login, group, sudoers, shadow, pamdir):
     return bad + pam_problems(pam_lines("sudo", pamdir))
 
 
+def keys_in(text):
+    """The keys of an authorized_keys TEXT, one a line."""
+    return [line for line in (text or "").splitlines() if line.strip() and not line.startswith("#")]
+
+
+def groups_of(entry, login, group):
+    """The names of LOGIN's groups by /etc/group: its own GID's, and those naming it."""
+    rows = [f for f in (line.split(":") for line in group.splitlines()) if len(f) >= 4]
+    return sorted({f[0] for f in rows if f[2] == entry.get("gid") or login in f[3].split(",")})
+
+
+def named(names, patterns):
+    """Whether one of sshd's PATTERNS ("*", "?", a "!" before one that rules out) names one
+    of NAMES. One for a login from some hosts only (user@host) counts as naming it nowhere."""
+    hit = False
+    for pattern in patterns:
+        barred = pattern.startswith("!")
+        if any(fnmatch.fnmatchcase(name, pattern.lstrip("!")) for name in names):
+            if barred:
+                return False
+            hit = True
+    return hit
+
+
+def way_in(settings, login, groups, password, keys):
+    """Whether sshd (SETTINGS, for a login from anywhere) lets LOGIN in by what it has: the
+    local PASSWORD (True, False or None: not readable) or a key in KEYS (the files that hold
+    one). Nothing of it used to be asked where sshd takes keys alone: an account without a
+    key was proven, and root's own keys were taken away on that."""
+
+    def words(name):
+        return " ".join(settings.get(name, [])).split()
+
+    for name, who in (("users", [login]), ("groups", groups)):
+        if named(who, words(f"deny{name}")):
+            return {"ok": False, "detail": f"Deny{name.title()} {' '.join(words(f'deny{name}'))}"}
+        if words(f"allow{name}") and not named(who, words(f"allow{name}")):
+            allowed = " ".join(words(f"allow{name}"))
+            return {"ok": False, "detail": f"Allow{name.title()} {allowed} does not name {login}"}
+    has = {
+        "publickey": "yes" in words("pubkeyauthentication") and bool(keys),
+        "password": "yes" in words("passwordauthentication") and password,
+        "keyboard-interactive": "yes" in words("kbdinteractiveauthentication") and password,
+    }
+    # Each word is a list of ways that must all be passed; "any": each way is enough.
+    asked = [w for w in words("authenticationmethods") if w != "any"] or list(has)
+    held = [[has.get(way.split(":")[0], False) for way in each.split(",")] for each in asked]
+    if any(all(ways) for ways in held):
+        return {"ok": True, "detail": "; ".join(sorted(w for w, ok in has.items() if ok))}
+    if any(all(way is not False for way in ways) for ways in held):
+        return {"ok": None, "detail": "unknown: /etc/shadow is root's"}
+    takes = [n for n in ("pubkey", "password", "kbdinteractive") if "yes" in words(f"{n}authentication")]
+    return {"ok": False, "detail": f"sshd takes {', '.join(takes) or 'nothing'}"
+            f"{' (AuthenticationMethods ' + ' '.join(asked) + ')' if words('authenticationmethods') not in ([], ['any']) else ''}"
+            f"; the account has {'a key' if keys else 'no key'} and {'a' if password else 'no usable'} password"}  # fmt: skip
+
+
 def check(
     login, *, passwd, shadow, group, sudoers, nsswitch, mountinfo, network, sshd, pamdir, motd_dir, root=""
 ):
@@ -267,19 +276,19 @@ def check(
         "ok": bool(settings),
         "detail": "its settings read" if settings else "sshd -T says nothing: it refuses its configuration",
     }
-    by_password = "yes" in settings.get("passwordauthentication", []) + settings.get(
-        "kbdinteractiveauthentication", []
-    )
-    if not by_password:
+    usable = None if shadow is None else usable_hash(shadow, login)
+    if not {"yes"} & {
+        *settings.get("passwordauthentication", []),
+        *settings.get("kbdinteractiveauthentication", []),
+    }:
         out["local_password"] = {"ok": True, "detail": "no password login (keys only)"}
-    elif shadow is None:
-        out["local_password"] = {"ok": None, "detail": "unknown: /etc/shadow is root's"}
     else:
-        good = usable_hash(shadow, login)
-        out["local_password"] = {
-            "ok": good,
-            "detail": "a usable hash" if good else "no usable hash in /etc/shadow",
+        said = {
+            None: "unknown: /etc/shadow is root's",
+            True: "a usable hash",
+            False: "no usable hash in /etc/shadow",
         }
+        out["local_password"] = {"ok": usable, "detail": said[usable]}
     bad = nss_files_first(nsswitch)
     out["nss_files"] = {"ok": not bad, "detail": "; ".join(bad) or "files first"}
     for name in ("home", "shell"):
@@ -294,6 +303,8 @@ def check(
         "detail": "; ".join(remote + [f"AuthorizedKeysCommand {c}" for c in command])
         or "local: " + ", ".join(files),
     }
+    keys = [] if remote else [path for path in files if keys_in(read(root + path))]
+    out["way_in"] = way_in(settings, login, groups_of(entry, login, group), usable, keys)
     bad = pam_problems(pam_lines("sshd", pamdir))
     out["pam"] = {"ok": not bad, "detail": "; ".join(bad) or "no directory module can stop it"}
     if shadow is None or sudoers is None:
@@ -370,7 +381,7 @@ def check_door(login, port, *, listening, door_sshd, keys_text, keys_problems, n
         "ok": not bad,
         "detail": "; ".join(bad) or f"{methods.replace(' ', ' or ')}, AllowUsers {' '.join(allowed)}",
     }
-    keys = [line for line in (keys_text or "").splitlines() if line.strip() and not line.startswith("#")]
+    keys = keys_in(keys_text)
     problems = list(keys_problems) + ([] if keys else ["no key in it"])
     out["door_keys"] = {"ok": not problems, "detail": "; ".join(problems) or f"{len(keys)} keys, root's"}
     if nft is None:
@@ -459,7 +470,8 @@ def main(argv=None):
             motd_dir=os.path.join(root, "etc/update-motd.d"),
             root=root.rstrip("/"),
         )
-        if args.door_port:
+        if args.door_port:  # the way in, whatever the main port takes
+            del checks["way_in"]
             checks.update(door(login, args.door_port, args.door_methods))
         result["logins"][login] = checks
         if any(c["ok"] is not True for c in checks.values()):

@@ -68,6 +68,35 @@
     name: cluster_tools_lib
     tasks_from: gres_topology
 
+- name: Install the command check_unclean_boots runs
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: boots
+  when: nhc_unclean_boots.boots | int > 0
+
+# Which InfiniBand ports it expected so far (_nhc_infiniband).
+- name: Read the NHC config installed
+  ansible.builtin.slurp:
+    src: "{{ nhc_config_dir }}/nhc/nhc.conf"
+  register: nhc_conf_installed
+  failed_when: false  # none yet
+
+- name: Say which InfiniBand ports are not as they were
+  warn:
+    msg: "{{ item.key }}: {{ item.value.down | join('; ') }}. The node is drained until each is up again; one it is to do without goes in nhc_infiniband_unused."
+  loop: "{{ _nhc_infiniband | dict2items | selectattr('value.down') | list }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: nhc_check_infiniband | bool
+
+- name: Say which InfiniBand ports were never up, so are not checked
+  ansible.builtin.debug:
+    msg: "{{ item.key }}: {{ item.value.unseen | join('; ') }}"
+  loop: "{{ _nhc_infiniband | dict2items | selectattr('value.unseen') | list }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: nhc_check_infiniband | bool
+
 - name: Install NHC config
   ansible.builtin.template:
     src: "{{ nhc_config_template }}"

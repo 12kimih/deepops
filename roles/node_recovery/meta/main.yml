@@ -8,6 +8,7 @@ dependencies:
   # slurm_paths, through cluster_tools_lib: slurm_username
   - role: os_updates_defaults  # os_updates_reboot_boot_seconds
   # deepops_paths, through cluster_tools_lib: node_exporter_prom_dir
+  # prometheus_paths, through cluster_tools_lib: node_exporter_port
 
 galaxy_info:
   namespace: deepops

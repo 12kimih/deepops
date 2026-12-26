@@ -47,8 +47,9 @@ text | hosts_file_blocks                -> {host: its block} of a hosts file rol
                                            wrote: its "# host" line and address lines
 
 A host's cluster address (roles/network_defaults) is its inventory cluster_address when
-set, else the first of its gathered addresses inside the networks: the default route's
-address first, then the others in the order the facts list them. Another host's role
+set, else its gathered address inside the first of the networks that holds one (the
+default route's address before the others there): the networks' order decides, so every
+host of a cluster is known by the same one. Another host's role
 defaults are not in hostvars, so a role reads its peers' addresses through this filter.
 
 What a host trusts is decided from the inventory alone, never from facts (a peer whose
@@ -122,7 +123,12 @@ def _address(host_vars, networks, facts=None):
         *(facts.get("all_ipv4_addresses") or []),
         *(facts.get("all_ipv6_addresses") or []),
     ]
-    held = addresses_in_networks([str(a) for a in candidates if a], networks)
+    # The first network of the list that holds one: the facts list a host's addresses in no
+    # order of its own, and one of 31 hosts was given its IPoIB address where every other
+    # had its Ethernet one, which its peers' keys did not allow (2026-12-26).
+    held = [
+        a for net in networks or [] for a in addresses_in_networks([str(a) for a in candidates if a], [net])
+    ]
     # A host this run has no facts of (-l) is at the address the inventory reaches it by.
     return next(iter(held), "") or _inventory_address(host_vars, networks)
 

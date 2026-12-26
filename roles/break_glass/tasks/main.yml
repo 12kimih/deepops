@@ -71,26 +71,19 @@
         database: passwd
         service: files
 
-    # The directory may not exist yet: its nearest existing parent's filesystem.
+    # The directory may not exist yet, or may be on a share whose server is gone.
     - name: Read the filesystem of the homes' directory
-      ansible.builtin.command:
-        argv:
-          - sh
-          - -c
-          - 'p=$1; while [ ! -e "$p" ]; do p=$(dirname "$p"); done; exec findmnt --noheadings --output FSTYPE --target "$p"'
-          - sh
-          - "{{ break_glass_home_root }}"
+      path_filesystem:
+        paths: ["{{ break_glass_home_root }}"]
       register: break_glass_home_fs
-      changed_when: false
-      check_mode: false  # read-only
       when: break_glass_home_root | length > 0
 
     - name: Refuse a homes' directory on a network filesystem
       ansible.builtin.assert:
-        that: not (break_glass_home_fs.stdout | trim | network_fstype)
+        that: not break_glass_home_fs.paths[break_glass_home_root].network
         fail_msg: >-
-          break_glass_home_root {{ break_glass_home_root }} is on {{ break_glass_home_fs.stdout | trim }}:
-          a local filesystem is the point.
+          break_glass_home_root {{ break_glass_home_root }} is on
+          {{ break_glass_home_fs.paths[break_glass_home_root].fstype }}: a local filesystem is the point.
         quiet: true
       when: break_glass_home_root | length > 0
 
@@ -122,6 +115,14 @@
         group: root
         mode: "0755"
 
+    - name: Install what the check reads the mounts with
+      ansible.builtin.copy:
+        src: "{{ _break_glass_check_library_source }}"
+        dest: "{{ _break_glass_check_library }}"
+        owner: root
+        group: root
+        mode: "0644"
+
     - name: Install the check of the last-resort login
       ansible.builtin.copy:
         src: break-glass-check
@@ -135,11 +136,7 @@
     # own deploy.
     - name: Check each last-resort login needs no network filesystem and no directory server
       ansible.builtin.command:
-        argv: >-
-          {{ [break_glass_check_command, '--network-fstypes', 'network' | fstype_patterns | join('|')]
-             + (['--door-port', sshd_door_port | int | string] if sshd_door_port | int > 0 else [])
-             + (['--door-methods', sshd_door_methods | join(' ')] if sshd_door_port | int > 0 else [])
-             + (break_glass_users | list) }}
+        argv: "{{ break_glass_check_argv + sshd_door_check_args + break_glass_users }}"
       register: break_glass_offline
       changed_when: false
       failed_when: break_glass_offline.rc not in [0, 1]
@@ -192,7 +189,7 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: "{{ [_break_glass_profile_file, _break_glass_command] + _break_glass_heartbeat_files + ([break_glass_check_command] if break_glass_users | length == 0 else []) }}"
+      loop: "{{ [_break_glass_profile_file, _break_glass_command] + _break_glass_heartbeat_files + ([break_glass_check_command, _break_glass_check_library] if break_glass_users | length == 0 else []) }}"
 
 - name: Record what this role writes
   ansible.builtin.include_role:

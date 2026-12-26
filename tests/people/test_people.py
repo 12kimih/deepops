@@ -76,14 +76,14 @@ class Derive(unittest.TestCase):
 
         def result(**st):
             return {
-                "item": {"item": t},
+                "item": t,
                 "stat": {"exists": True, "isdir": True, "islnk": False, "uid": 1001, **st},
             }
 
         self.assertEqual(people.people_purge_owned([result()]), [t])
         for st in ({"uid": 1002}, {"isdir": False}, {"islnk": True}, {"exists": False}):
             self.assertEqual(people.people_purge_owned([result(**st)]), [], st)
-        self.assertEqual(people.people_purge_owned([{"item": {"item": t}, "skipped": True}]), [])
+        self.assertEqual(people.people_purge_owned([{"item": t, "skipped": True}]), [])
 
     def test_a_purge_path_names_one_persons_directory_only(self):
         for bad in [
@@ -152,6 +152,28 @@ class Derive(unittest.TestCase):
         p["carol"].update(roles=["admin"], accounts={"team-a": {}})
         self.assertNotIn("carol", people.people_with_role(p, "admin"))
         self.assertNotIn("carol", people.people_accounting({"people": p}))
+
+    def test_who_does_not_log_in_here(self):
+        roster = {"ann": {"uid": 1001}, "guest": {"uid": 1002, "hosts": ["srv5"]},
+                  "gone": {"uid": 1003, "hosts": ["srv5"], "status": "left"}}  # fmt: skip
+        hosts = ["srv4", "srv5"]
+        self.assertEqual(people.people_elsewhere(roster, "srv4", hosts), ["guest"])
+        self.assertEqual(people.people_elsewhere(roster, "srv5", hosts), [])
+        self.assertEqual(people.people_of_some_hosts(roster), ["guest"])
+        with self.assertRaisesRegex(ValueError, "guest: hosts names srv5, no host of the inventory"):
+            people.people_elsewhere(roster, "srv4", ["srv4"])
+
+    def test_a_last_resort_account_is_every_hosts(self):
+        roster = {
+            "roles": {"break_glass": None},
+            "people": {"spare": {"uid": 1001, "roles": ["break_glass"]}},
+        }
+        self.assertEqual(people.check(roster), [])
+        roster["people"]["spare"]["hosts"] = ["srv5"]
+        self.assertEqual(
+            people.check(roster),
+            ["people.spare.hosts: a last-resort account (role break_glass) is every host's: no hosts"],
+        )
 
     def test_a_person_of_some_hosts_works_on_them_alone(self):
         roster = {"member_accounts": {"lab": {}},
@@ -1077,6 +1099,13 @@ class Edit(unittest.TestCase):
         )
         done = self.run_people("add", "eve", "--account", "team-a", "--slack", "U0X")
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_an_accounting_file_the_site_names_and_does_not_have_is_refused(self):
+        """2026-12-26: read as no accounting at all, any account and QoS was taken."""
+        self.point("{{ inventory_dir }}/slurm/moved.yml")
+        done = self.run_people("add", "eve", "--account", "nosuch", "--slack", "U0X")
+        self.assertEqual((done.returncode, self.roster.read_text()), (1, self.before), done.stderr)
+        self.assertIn("slurm/moved.yml, which is no file", done.stderr)
 
     def test_a_vaulted_setting_beside_the_accounting_file_is_read_over(self):
         """2026-12-08: the first inline !vault value in group_vars/all.yml stopped every add."""

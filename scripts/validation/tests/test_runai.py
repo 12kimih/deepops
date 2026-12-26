@@ -145,6 +145,16 @@ class TestParsers(unittest.TestCase):
             vr.missing_deployments(list(vr.REQUIRED_DEPLOYMENTS) + ["kai-scheduler-default"]), []
         )
 
+    def test_a_scheduler_scaled_to_zero_is_not_ready(self):
+        """2026-12-26: its deployment is there and none of its zero replicas is unavailable."""
+        up = [deploy(n, 1, 1) for n in (*vr.REQUIRED_DEPLOYMENTS, "kai-scheduler-default")]
+        for down in ("binder", "kai-scheduler-default", ""):
+            items = [deploy(d["metadata"]["name"], 0, 0) if d["metadata"]["name"] == down else d for d in up]
+            kube = types.SimpleNamespace(get_json=lambda a, items=items: ({"items": items}, ""))
+            result = vr.new_result("kai")
+            vr.check_scheduler(kube, result, args())
+            self.assertEqual((result["scheduler_ready"], bool(result["failures"])), (not down, bool(down)))
+
     def test_same_gpu_requires_node_and_group(self):
         self.assertTrue(vr.same_gpu([("n1", "g", "p"), ("n1", "g", "p")]))
         self.assertFalse(vr.same_gpu([("n1", "g", "p"), ("n1", "h", "p")]))
