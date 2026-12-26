@@ -2521,3 +2521,55 @@ tests:
               description: "The hosts get no updates from it."
               action: "`journalctl -u package-mirror` on the host says why."
               evidence: "Services: package-mirror.service inactive. Host up for: no data."
+
+  # An Xid 31 stops the exporter's profiling counters for that GPU: 0 under full load until
+  # the exporter starts again. A GPU whose engine ran once in the half hour, and one NVML
+  # still calls busy with nothing on it, are neither.
+  - name: a GPU in use whose counters stand still is told, one that rests or is empty is not
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '0.97x120'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '0x120'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '24e9x120'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '48e9x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '270x120'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '0.5x120'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '0.4 0x19 0.4 0x19 0.4 0x19 0.4 0x19 0.4 0x19 0.4 0x19'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '24e9x120'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '48e9x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '120x120'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '1x120'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '0x120'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '4e8x120'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '48e9x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '80x120'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GpuCountersStopped
+        exp_alerts: []
+      - eval_time: 1h30m
+        alertname: GpuCountersStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, gpu: "3"}
+            exp_annotations:
+              title: "GPU's work not measured"
+              summary: "GPU 3 on n1 is in use, but its work reads as zero"
+              description: "Reports and alerts take the jobs on it for ones that compute nothing."
+              action: "Run `systemctl restart docker.dcgm-exporter` on n1. If it stays at zero, reset the GPU or reboot once its jobs are done."
+              evidence: "Busy, half-hour mean: 97%. Held by: no job. Power: 270 W."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"

@@ -114,6 +114,33 @@ groups:
           #   booted()
           evidence: "Configured in Slurm: {{ with printf `max(slurm_node_gpus{node=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Scrape targets: {{ with printf `count by (module) (up{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"module\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.module }}{{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # A GPU that NVML calls busy, with a program's memory on it, whose engine reads
+      # exactly 0: the exporter's profiling counters stopped (after an Xid 31), and every
+      # figure of work made from them says 0. The host restarts its exporter within minutes
+      # (roles/nvidia-dcgm-exporter/files/dcgm-exporter-counters.py): this is where that
+      # did not help.
+      - alert: GpuCountersStopped
+        expr: |
+          max by (host, gpu) (avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[30m])) > 0.05
+          and on (host, gpu) max by (host, gpu) (max_over_time(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO[30m])) == 0
+          and on (host, gpu) max by (host, gpu) (DCGM_FI_DEV_FB_USED_BYTES / DCGM_FI_DEV_FB_CAPACITY_BYTES) > 0.03
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          title: "GPU's work not measured"
+          summary: >-
+            GPU {{ $labels.gpu }} on {{ $labels.host }} is in use, but its work reads as
+            zero
+          description: "Reports and alerts take the jobs on it for ones that compute nothing."
+          action: >-
+            Run `systemctl restart docker.dcgm-exporter` on {{ $labels.host }}. If it
+            stays at zero, reset the GPU or reboot once its jobs are done.
+          # evidence: fact('Busy, half-hour mean: {value:percent}');
+          #   gpu_holder();
+          #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'))
+          evidence: "Busy, half-hour mean: {{ $value | humanizePercentage }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuRowRemapFailure
         expr: DCGM_FI_DEV_ROW_REMAP_FAILED > 0
         keep_firing_for: 15m

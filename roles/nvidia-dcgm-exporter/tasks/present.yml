@@ -76,6 +76,34 @@
       notify: [Restart dcgm]
       health_url: "http://localhost:{{ dcgm_exporter_port }}/metrics"
 
+# A program's memory fault (Xid 31) leaves that GPU's profiling fields at 0 until the
+# exporter starts again (files/dcgm-exporter-counters.py).
+- name: Install the watch of the counters
+  ansible.builtin.copy:
+    src: dcgm-exporter-counters.py
+    dest: "{{ _dcgm_exporter_counters_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the units of the watch of the counters
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _dcgm_exporter_counters_units }}"
+  register: dcgm_exporter_counters_units
+
+- name: Watch the counters while the exporter is meant to run
+  systemd_unit:
+    name: dcgm-exporter-counters.timer
+    enabled: "{{ dcgm_exporter_service_enabled }}"
+    state: "{{ 'current' if dcgm_exporter_service_state == 'started' else 'stopped' }}"
+    written: "{{ dcgm_exporter_counters_units is changed }}"
+    daemon_reload: true
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

@@ -610,6 +610,18 @@ Evidence: Configured in Slurm, Scrape targets, Host up for.
 
 Why: A host that should report GPUs (Slurm's GRES inventory, or GPUs DCGM reported in the last week) with no DCGM target at all: GpuMissing and ExporterDown both read the target, so a target Prometheus was never given went unnoticed. Every DCGM target of a cluster went that way when a run limited with -l saw no GPUs on the nodes it left out (2026-12-14).
 
+### GpuCountersStopped
+
+**GPU's work not measured.** GPU {gpu} on {host} is in use, but its work reads as zero (severity `warning`, after `30m`)
+
+Effect: Reports and alerts take the jobs on it for ones that compute nothing.
+
+To do: Run `systemctl restart docker.dcgm-exporter` on {host}. If it stays at zero, reset the GPU or reboot once its jobs are done.
+
+Evidence: Busy, half-hour mean, Held by, Power.
+
+Why: A GPU that NVML calls busy, with a program's memory on it, whose engine reads exactly 0: the exporter's profiling counters stopped (after an Xid 31), and every figure of work made from them says 0. The host restarts its exporter within minutes (roles/nvidia-dcgm-exporter/files/dcgm-exporter-counters.py): this is where that did not help.
+
 ### GpuRowRemapFailure
 
 **GPU memory worn out.** GPU {gpu} on {host} has no spare memory left to replace broken cells (severity `critical`)
