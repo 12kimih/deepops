@@ -140,7 +140,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: Ubuntu's SSSD is the record above; Ubuntu has no authselect.
     roles: [sssd_client]
     packages: {rocky-9: sssd, rocky-10: sssd}
