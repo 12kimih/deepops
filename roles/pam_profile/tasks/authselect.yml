@@ -215,10 +215,13 @@
       {{ _takes_now | difference(_takes_before) if pam_profile_base != pam_profile_base_before else [] }}
 
 # A deepops profile is a file the caller wrote; a line of the base the base may lack (no
-# pam_localuser account line in minimal): then it is out already.
+# pam_localuser account line in minimal): then it is out already. A file the caller writes
+# in this run is not there under --check, and its own task has shown it.
 - name: Refuse a deepops profile that is not there
   ansible.builtin.assert:
-    that: pam_profile_take or pam_profile_base_call or pam_profile_feature in pam_profile_known
+    that: >-
+      pam_profile_take or pam_profile_base_call or pam_profile_feature in pam_profile_known
+      or ansible_check_mode
     fail_msg: >-
       {{ pam_profile_name }} is not a profile in {{ deepops_pam_configs_dir }}, nor
       {{ _pam_profile_take }} a line of the base deepops may take out
