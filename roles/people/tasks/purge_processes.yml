@@ -1,15 +1,21 @@
 ---
 # Every process left of the people purged (people_purged) on this host ends: their login
 # stopped people_leave_grace_days or more before, so what runs is what they left behind
-# (a lingering user manager, a crontab's job). Of those with an account here, by the UID
-# that account has (the accounts tasks/main.yml read): a host whose accounts are not the
-# roster's yet numbers them its own way, and the roster's number may be someone else's.
+# (a lingering user manager, a crontab's job, a tmux). By the UID this host gives them
+# (people_here): its own account's where it has one, a host whose accounts are not the
+# roster's yet numbering them its own way; else the roster's, since the directory no
+# longer names someone purged, but never a number another account here holds.
+- name: Read the accounts here, for the people purged
+  ansible.builtin.getent:
+    database: passwd
+    service: files
+
 - name: End the processes of people purged
   change_command:
-    argv: [pkill, --signal, KILL, --uid, "{{ _uid }}"]
-    unless: [sh, -c, '! pgrep --uid "$1" >/dev/null', sh, "{{ _uid }}"]
-  loop: "{{ people | people_purged | select('in', ansible_facts.getent_passwd) | list }}"
+    argv: [pkill, --signal, KILL, --uid, "{{ item.value.uid }}"]
+    unless: [sh, -c, '! pgrep --uid "$1" >/dev/null', sh, "{{ item.value.uid }}"]
+  loop: "{{ people | people_here(ansible_facts.getent_passwd) | dict2items | selectattr('key', 'in', people | people_purged) | list }}"
+  loop_control:
+    label: "{{ item.key }} ({{ item.value.uid }})"
   register: people_purged_kill
   failed_when: not ansible_check_mode and people_purged_kill.rc | default(0) > 1  # 1: none left
-  vars:
-    _uid: "{{ ansible_facts.getent_passwd[item][1] }}"
