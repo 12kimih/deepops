@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, stdin};
+use std::io::{self, Write as _, stdin};
 use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -30,10 +30,10 @@ use ct_slurm::tres::Tres;
 use ct_slurm::{Kind, Reply, cgroup, gres, gres_conf, sizes};
 use ct_state::{OnFailure, Store};
 use ct_sys::digest::{self, Algorithm};
-use ct_sys::exits::Failure;
+use ct_sys::exits::{Failure, reason};
 use ct_sys::files::{self, At, Entry, Hold, Identity};
 use ct_sys::proc::{Failed, How, Raw};
-use ct_sys::{blockdev, output, time};
+use ct_sys::{blockdev, output, procfs, time};
 use ct_term::measure::{self, Clock};
 use ct_term::palette::Role;
 use ct_term::theme::{Depth, Style as Look, Theme};
@@ -220,6 +220,30 @@ fn natural(name: &str) -> Vec<Part> {
 
 fn counts(map: impl IntoIterator<Item = (String, i64)>) -> Json {
     Json::Map(map.into_iter().map(|(key, n)| (key, n.into())).collect())
+}
+
+/// What procfs reads in a file of a process, whatever its bytes.
+fn process(call: &Call<'_>) -> io::Result<Json> {
+    let root = own(call);
+    let directory = root.join("7");
+    fs::create_dir_all(&directory)?;
+    let bytes: Vec<u8> = call
+        .text(1)
+        .chars()
+        .filter_map(|c| u8::try_from(c).ok())
+        .collect();
+    File::create(directory.join("comm"))?.write_all(&bytes)?;
+    let text = procfs::read(&directory.join("comm")).unwrap_or_default();
+    let lines = procfs::lines(&text).map(Json::from).collect();
+    Ok(Json::List(vec![
+        text.as_str().into(),
+        Json::List(lines),
+        procfs::field(&text, "Name").into(),
+        procfs::field(&text, "Uid").into(),
+        procfs::uid(&text).into(),
+        procfs::comm(&root, 7).into(),
+        procfs::comm(&root, 8).into(),
+    ]))
 }
 
 fn text_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
@@ -539,6 +563,13 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             };
             Json::List(call.at(2).items().iter().map(told).collect())
         }
+        "between" => {
+            let site = Site::new(object([("service_uids", call.at(2).clone())]));
+            let whole = |place| call.at(place).as_int().unwrap_or_default();
+            let people = People::between(whole(0), whole(1), &site);
+            let told = |uid: &Json| people.is_person(uid.as_int().unwrap_or_default()).into();
+            Json::List(call.at(3).items().iter().map(told).collect())
+        }
         "disk" => {
             let (mount, sys) = (Path::new(call.text(0)), Path::new(call.text(1)));
             let disk = blockdev::disk_of(mount, sys).unwrap_or_else(|why| why.to_string());
@@ -595,6 +626,14 @@ fn site_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
         }
         "hold" => return Some(hold(call).map_err(|error| error.to_string())),
         "state" => return Some(state(call).map_err(|error| error.to_string())),
+        "process" => return Some(process(call).map_err(|error| error.to_string())),
+        "strerror" => {
+            let code = call
+                .at(0)
+                .as_int()
+                .and_then(|code| i32::try_from(code).ok());
+            reason(&io::Error::from_raw_os_error(code.unwrap_or_default())).into()
+        }
         "rename_seen" => return Some(rename_seen(call).map_err(|error| error.to_string())),
         "count_series" => {
             // A file of its own, beside the one the Python wrote.

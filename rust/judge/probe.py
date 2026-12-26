@@ -39,6 +39,7 @@ from cluster_tools import (
     job_cgroup,
     live,
     mariadb,
+    procfs,
     prom,
     render,
     site,
@@ -188,6 +189,24 @@ def _people(text, services, uids):
         return [[uid < first or uid in own, accounts.is_person(uid, first, last, own)] for uid in uids]
 
 
+def _process(directory, content):
+    """What procfs reads in a file of a process, and of its status, whatever its bytes."""
+    own = Path(directory, "7")
+    own.mkdir(parents=True)
+    (own / "comm").write_bytes(content.encode("latin-1"))
+    text = procfs.read(str(own / "comm"))
+    said = procfs.fields(text)
+    return [
+        text,
+        procfs.lines(text),
+        said.get("Name"),
+        said.get("Uid"),
+        procfs.uid(text),
+        procfs.comm(directory, 7),
+        procfs.comm(directory, 8),
+    ]
+
+
 def _disk(mount, sys_root):
     try:
         disk = blockdev.disk_of(mount, sys_root)
@@ -270,6 +289,11 @@ def _rename(directory, other, missing):
 FUNCTIONS = {
     "failed": _failed,
     "people": _people,
+    "between": lambda first, last, services, uids: [
+        accounts.is_person(uid, first, last, set(services)) for uid in uids
+    ],
+    "process": _process,
+    "strerror": os.strerror,
     "disk": _disk,
     "device_name": blockdev.device_name,
     "partition_defaults": _defaults,
@@ -720,10 +744,16 @@ class MadeUp:
             some(),
         ]
 
+    def status(self):
+        """A status file's text, a byte for each letter; a name in it holds what a person likes."""
+        r = self.r
+        words = ("Name:", "Uid:", "State:", "\t", "\t", "\n", "\n", "\n", "0", "1001", " ", "\x0b", "\x1c", "\x85", "\r", "\xed\x95", "\xed\x95\x99", "\xff", "\xc2\x85", "x", "-5", "\xd9\xa3")  # fmt: skip
+        return "".join(r.choice(words) for _ in range(r.randint(0, 14)))
+
     def cgroup(self):
         r = self.r
         parts = ("system.slice", "slurmstepd.scope", "n1_slurmstepd.scope", "slurmstepd_x.scope", "job_7", "system", "slurm", "slurm_n1", "uid_10", "uid_x",
-                 "step_0", "user.slice", "xslurmstepd.scope", "_slurmstepd.scope")  # fmt: skip
+                 "step_0", "user.slice", "xslurmstepd.scope", "_slurmstepd.scope", "system.slice", "x\x0b0::", ".slice", "x\x850")  # fmt: skip
 
         def line():
             return (
@@ -975,6 +1005,8 @@ class MadeUp:
             "order_key": lambda: [self.hosts(), self.hosts()], "host_key": lambda: [self.hosts(), self.hosts()],
             "names": lambda: [r.choice(("", "lab-cluster", "x")), r.choice(("", "Lab cluster", "Lab", " cluster", "A-1 cluster", "김 cluster", "it's cluster"))],
             "mode": lambda: [r.choice((True, False, "enforce", "report", "off", "on", None, 1, "it's", ["x"])), r.random() < 0.5], "config": lambda: [self.file()],
+            "between": lambda: [r.choice((0, 1000, 1500)), r.choice((999, 1501, 60000)), sample((997, 1500, 1501, 70000)), [r.choice((0, 999, 1000, 1500, 1501, 1502, 60000, 60001, 70000)) for _ in range(6)]],
+            "process": lambda: [self.own(), self.status()], "strerror": lambda: [r.randint(1, 140)],
             "people": lambda: [self.login_defs(), sample((997, 1500, "1501", "x", 70000)), [r.choice((0, 996, 997, 999, 1000, 1500, 1501, 60000, 60001, 65534, 70000, r.randint(0, 70000))) for _ in range(6)]],
             "disk": lambda: [mount := r.choice((self.directory, "/", "/proc", "/dev/shm")), self.disks(mount)], "device_name": self.device,
             "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], "CR_SOCKET"))}}, r.random() < 0.9, r.random() < 0.9],

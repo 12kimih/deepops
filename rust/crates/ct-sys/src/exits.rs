@@ -71,9 +71,12 @@ fn file_words(path: Option<&PathBuf>, error: &io::Error) -> String {
 
 /// `error.strerror`: the system's words for an error, without Rust's "(os error N)".
 pub fn reason(error: &io::Error) -> String {
+    let said = error.to_string();
     match error.raw_os_error() {
-        Some(code) => nix::errno::Errno::from_raw(code).desc().to_owned(),
-        None => error.to_string(),
+        Some(code) => said
+            .trim_end_matches(&format!(" (os error {code})"))
+            .to_owned(),
+        None => said,
     }
 }
 
