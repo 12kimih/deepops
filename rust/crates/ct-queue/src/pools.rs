@@ -140,6 +140,17 @@ pub(crate) struct Family {
 pub(crate) struct Pools {
     pub(crate) cluster: Row,
     pub(crate) families: Vec<Family>,
+    /// The place of each partition's pool among the pools.
+    places: BTreeMap<String, usize>,
+}
+
+impl Pools {
+    /// The place of the pool a job of these partitions stands in: the first of them, after every
+    /// pool where none is shown.
+    pub(crate) fn place(&self, partitions: &[String]) -> usize {
+        let places = partitions.iter().filter_map(|name| self.places.get(name));
+        places.min().copied().unwrap_or(usize::MAX)
+    }
 }
 
 /// What the pools stand in the order of (--pool-order).
@@ -371,7 +382,11 @@ impl Pools {
             nodes.iter().collect(),
             true,
         );
+        let places = families.iter().enumerate();
+        let places = places
+            .flat_map(|(place, (_, own))| own.iter().map(move |name| ((*name).to_owned(), place)));
         Pools {
+            places: places.collect(),
             cluster,
             families: families
                 .iter()

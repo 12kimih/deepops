@@ -107,6 +107,37 @@ def edited(base, **edits):
     return make
 
 
+def placed_cluster():
+    """Jobs over nodes, GPUs and pools in every way their list tells apart, given in no order."""
+
+    def job(number, partition, nodes="", gpus=(), priority=100):
+        one = scenario.running(
+            number, f"user{number % 4}", partition, nodes, 4, 8, 1, priority=value(priority)
+        )
+        one["gres_detail"] = [f"gpu:a30:{len(own)}(IDX:{','.join(map(str, own)) or 'N/A'})" for own in gpus]
+        if not nodes:
+            one.update(job_state=["PENDING"], state_reason="Priority", tres_alloc_str="", start_time=value(0))
+        return one
+
+    def jobs(data):
+        data["jobs"] = [
+            job(31, "a30-1", "gpu4", [(1,)]), job(12, "a30-1", "gpu2", [(4, 5)]), job(13, "a30-1", "gpu2", [(0, 1)]),
+            # Nothing of a GPU: after those that have one, and alike.
+            job(15, "a30-1", "gpu2", [()]), job(14, "a30-1", "gpu2", [()]),
+            # Of several nodes: the first of them, and its GPUs there alone.
+            job(16, "a10-2", "gpu[1,3]", [(5, 6), (0,)]), job(17, "a10-2", "gpu1", [(2,)]), job(18, "a10-1", "gpu8", [(0,)]),
+            # Of several pools, of one that is hidden, and of none there is.
+            job(20, "debug,a10-1", priority=1), job(21, "a10-2,a30-2", priority=7), job(22, "a30-1", priority=9),
+            job(24, "a30-1", priority=8), job(23, "a30-2", priority=8), job(26, "gone", priority=99), job(25, "debug", priority=50),
+            job(19, "debug", "gpu6", [(0,)]),
+        ]  # fmt: skip
+
+    def partitions(data):
+        next(p for p in data["partitions"] if p["name"] == "debug")["flags"] = ["HIDDEN"]
+
+    return scene("placed", edited(busy_cluster(), jobs=jobs, partitions=partitions))
+
+
 def value(n):
     return {"set": True, "infinite": False, "number": n}
 
@@ -340,6 +371,13 @@ def cases():
         for node, used in zip(data["nodes"], (0, 49, 50, 79, 80, 81, 100)):
             node["effective_cpus"], node["alloc_cpus"] = 100, used
 
+    placed = placed_cluster()
+    for args in (
+        (), ("--json",), ("-a",), ("-a", "--json"), ("--no-group",), ("--sort=user",), ("--start",), ("-p", "a10*", "--json"),
+        ("--pool-order", "nodes", "--json"),
+    ):  # fmt: skip
+        add(f"jobs in their places {' '.join(args)}", args, placed)
+
     # The colours of a load at each level and to either side of it.
     add("loads at their levels", ("-N", "--color", "always"), scene("loads", edited(busy, nodes=loads)))
     for cols in (1, 10, 30, 45, 60, 72, 80, 90, 100, 110, 130, 160, 250):
@@ -485,6 +523,12 @@ def site_cases(add, several, recorded):
     site("hosts in order", ("-N",), {"hosts": ["gpu8", "gpu3", "gpu10"], "title": "김 cluster"})
     site("hosts in order", ("--json",), {"hosts": ["gpu8", "gpu3", "gpu10"]})
     # The site's own order of its hosts says which node of a pool is the first.
+    site(
+        "jobs by the site's order of its nodes",
+        ("--json",),
+        {"hosts": ["gpu3", "gpu4", "gpu2"]},
+        placed_cluster(),
+    )
     site("pools by their nodes", ("-T",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     site("pools by their nodes", ("--json",), {"hosts": ["gpu8"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     site("an order of pools refused", (), {"command_defaults": {"sq": {"pool_order": "names"}}})
@@ -613,6 +657,18 @@ BREAKS = [
     ("sq", "occ = max(occ, 1000 * n[\"gres_used\"] // n[\"gres_total\"])", "occ = 1000 * n[\"gres_used\"] // n[\"gres_total\"]"),
     ("sq", "return min(map(host_key, nodes))", "return max(map(host_key, nodes))"),
     ("sq", "pool_order=args.pool_order", 'pool_order="gpus"'),
+    # Each part of what places a job in the list.
+    ("sq", "rank.get(p, len(rank)) for p in", "rank.get(p, 0) for p in"),
+    ("sq", 'pool = min((rank.get', 'pool = max((rank.get'),
+    ("sq", 'return (pool, 1, -job["priority"]', 'return (pool, -1, -job["priority"]'),
+    ("sq", '(pool, 1, -job["priority"], job["id"])', '(pool, 1, job["priority"], job["id"])'),
+    ("sq", '(pool, 1, -job["priority"], job["id"])', '(pool, 1, -job["priority"])'),
+    ("sq", 'first = min(job["hosts"], key=host_key)', 'first = max(job["hosts"], key=host_key)'),
+    ("sq", "return (pool, 0, host_key(first), gpu,", "return (pool, 0, gpu,"),
+    ("sq", 'for slot in job["gpu_slots"] if slot[0] == first)', 'for slot in job["gpu_slots"])'),
+    ("sq", 'if slot[0] == first), default=float("inf"))', "if slot[0] == first), default=-1)"),
+    ("sq", 'host_key(first), gpu, job["id"])', "host_key(first), gpu)"),
+    ("sq", "if not sort and not group:", "if not sort:"),
     ("sq", "MAX_BACKOFF = 60", "MAX_BACKOFF = 3"),
     ("sq", "return OK if model[\"nodes\"] else UNKNOWN", "return OK"),
     ("sq", 'return "crit" if margin <= TEMP_CRIT', 'return "crit" if margin < TEMP_CRIT - 1'),

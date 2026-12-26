@@ -400,7 +400,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | Wave | Package | Lines | Crates | Stands on | Why Rust helps |
 |---|---|---|---|---|---|
 | 0 | base | 5,580 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
-| 1 | queue | 1,641 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
+| 1 | queue | 1,659 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
 | 1 | notify | 4,192 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
 | 1 | storage | 6,387 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
 | 1 | hosts | 6,094 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
@@ -519,7 +519,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | slurm | 945 | base | exits, proc, render, sizes, vocab | `slurm_conf.py`, `slurm_gres.py`, `slurm_node.py`, `slurm_snapshot.py`, `generate.py`, `site_facts.py`, `job_qos_history.py`, `validate_finetune.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
 | slurm_backup | 596 | operations | cleanup, config, files, proc, prom | - | ported |
 | slurm_share | 133 | operations | exits, slurm | - | ported |
-| sq | 1,641 | queue | cli, dates, exits, gpu_live, live, qos, render, site, slurm, vocab | - | ported |
+| sq | 1,659 | queue | cli, dates, exits, gpu_live, live, qos, render, site, slurm, vocab | - | ported |
 | ssh_rate | 365 | usage | accounts, config, dates, exits, files, prom, render | `site_facts.py` | ported |
 | state | 188 | base | config, exits, files, mariadb | - | ported |
 | status_mail | 305 | reports | config, files, mail, prometheus, site | - | ported |
