@@ -467,7 +467,7 @@ class MadeUp:
     def fraction(self):
         r = self.r
         return r.choice((0.0, 0.5, 1.5, 2.5, -0.5, 0.125, 1e16, 1e-5, 1e22, 123456.789, 999.5, 999.6, 1023.99, r.random(), r.uniform(-1e6, 1e6),
-                         r.uniform(0, 1e18), 10 ** r.uniform(-12, 20), float(self.number())))  # fmt: skip
+                         r.uniform(0, 1e18), 10 ** r.uniform(-12, 20), 2.0 ** r.randint(-1074, 1023), float(self.number())))  # fmt: skip
 
     def value(self, depth=0):
         r = self.r
@@ -1001,7 +1001,7 @@ class MadeUp:
             "general": lambda: [self.fraction(), r.randint(1, 8)], "round": lambda: [r.uniform(-1e6, 1e6) if r.random() < 0.5 else r.randint(-99, 99) + 0.5],
             "round_to": lambda: [r.uniform(-1e6, 1e6), r.randint(1, 6)], "floor_div": lambda: [self.number(), r.randint(-9, 9)], "grouped": lambda: [self.number()],
             "parse_int": lambda: [r.choice((str(self.number()), f" {self.number()}\n", "1_000", "1__0", "_1", "+5", "- 5", "٣٤", "", "0x1", "1.0", self.text(3)))],
-            "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
+            "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "\u07c6", "\u0661_\u0662.5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
             "word_characters": lambda: ["".join(chr(n) for n in (r.randint(1, 0x3000) if r.random() < 0.8 else r.randint(0xE000, 0x1FFFF) for _ in range(40)))], "midnight": lambda: [moment()],
             "strip": lambda: [self.text()], "words": lambda: [self.text()], "lines": lambda: [self.text().replace("x", r.choice(("\r\n", "\r", "\x0b", "\x85", " ")))],
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
