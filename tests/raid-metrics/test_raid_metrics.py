@@ -197,6 +197,17 @@ class Collect(unittest.TestCase):
         self.assertNotIn(k("raid_patrol_read_rate_percent", controller="0"), v)
         self.assertIn(k("raid_vd_optimal", controller="0", vd="239"), v, "the rest is still measured")
 
+    def test_drives_with_no_error_counts_are_said(self):
+        """storcli lists the drives in one answer and their errors in another: without the
+        second every drive read as healthy, and RaidDriveErrors had nothing to judge."""
+        k = prom.key
+        silent = {c: a for c, a in ANSWERS.items() if "sall" not in c}
+        v = rm.collect(self.storcli(silent), now=1)
+        self.assertEqual(v[k("raid_metrics_part_unread", controller="0", part="/eall/sall show all")], 1)
+        self.assertTrue([x for x in v if x[0] == "raid_pd_info"], "the drives themselves are there")
+        whole = rm.collect(self.storcli(ANSWERS), now=1)
+        self.assertNotIn(k("raid_metrics_part_unread", controller="0", part="/eall/sall show all"), whole)
+
     def test_the_last_completed_run_is_when_the_count_last_rose(self):
         """The controller keeps no date of its last patrol read: the collector notes when
         its count of completed ones changed, from the day it began to watch."""

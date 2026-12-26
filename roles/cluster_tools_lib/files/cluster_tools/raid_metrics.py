@@ -356,6 +356,8 @@ def collect(storcli, now=None, declared=None, seen=None):
             details.update(drive_details(ddata))
         for _, ddata, _ in optional(storcli, f"/c{cid}/sall", "show", "all"):
             details.update(drive_details(ddata))
+        if data.get("PD LIST") and not details:  # with no error count of any drive RaidDriveErrors is blind
+            unread(values, cid, "/eall/sall show all")
         pd_metrics(values, cid, data, details)
         present = {}
         for what, args in (("cachevault", "cv"), ("bbu", "bbu")):
