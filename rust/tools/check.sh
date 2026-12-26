@@ -55,6 +55,7 @@ judge)
     "${python}" tools/unicode_tables.py | cmp - crates/ct-text/src/unicode.rs
     "${python}" judge/test_host.py
     "${python}" judge/test_judge.py
+    "${python}" judge/test_shadow.py
     "${python}" judge/judge.py run
     "${python}" judge/judge.py probe
     cd "${root}/tests/cluster-tools"
