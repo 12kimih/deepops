@@ -63,6 +63,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+ROLE = Path(__file__).resolve().parents[2] / "roles/egress_policy"
 HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 TABLE = {
     "nftables": [
@@ -207,6 +208,7 @@ class EgressMetricsTests(unittest.TestCase):
         (d / "fd").mkdir(parents=True)
         (d / "cgroup").write_text(f"0::{cgroup}\n")
         (d / "status").write_text(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+        (d / "stat").write_text(f"{pid} ({comm}) S 1 {'0 ' * 17}500 0\n")
         (d / "comm").write_text(comm + "\n")
         (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
         os.symlink(exe, d / "exe")
@@ -531,6 +533,14 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertEqual(str(em.decode_address("0100007F")), "127.0.0.1")
         self.assertEqual(str(em.decode_address("00000000000000000000000001000000")), "::1")
         self.assertTrue(em.is_loopback(em.decode_address("0000000000000000FFFF00000100007F")))
+
+
+class Unit(unittest.TestCase):
+    def test_a_stop_waits_for_no_child_left_in_the_kernel(self):
+        """With systemd's own KillMode a unit whose child waits on a dead filesystem took its
+        whole TimeoutStopSec to stop and failed (seen with a user's units, 2026-12-26)."""
+        unit = (ROLE / "templates/egress-policy-metrics.service.j2").read_text().splitlines()
+        self.assertIn("KillMode=process", unit)
 
 
 if __name__ == "__main__":

@@ -10,9 +10,10 @@ vertical tab, a file separator): "x\\vUid:\\t0" read as root's process, which th
 leave alone. In status the kernel escapes only the newline and the backslash
 (fs/proc/array.c, proc_task_name).
 
-Nor does a reader follow a process to its files. A person mounts a filesystem of their own
-(FUSE) or loses a server, and a stat of anything there never returns: the reader hung in it
-at every run and its rules held for nobody on that host. The kernel says here what a
+Nor does a reader follow a process to its files. A file server goes, or a person mounts a
+filesystem of their own that sleeps (a FUSE one refuses who is outside its user namespace,
+an overlay over it does not), and a stat of anything there never returns: the reader hung in
+it at every run and its rules held for nobody on that host. The kernel says here what a
 descriptor is and where (mounts, opened) without asking the filesystem.
 """
 

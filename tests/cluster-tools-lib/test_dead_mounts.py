@@ -6,13 +6,15 @@ import pwd
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/lib")]
-from cluster_tools import accounts, login_leftovers, login_load, login_procs, procfs  # noqa: E402
+from cluster_tools import (accounts, egress_metrics, forbidden, login_leftovers, login_load, login_procs,  # noqa: E402
+                           procfs)  # fmt: skip
 import dead_mount  # noqa: E402
 
 
@@ -65,6 +67,24 @@ class Dead(unittest.TestCase):
             return [*said, nowhere, login_procs.devices(directory)]
 
         self.assertEqual(dead_mount.run(look), [True, True, True, False, None])
+
+    def test_a_tailscaled_whose_socket_is_there_is_silent(self):
+        def ask(directory, fds):
+            argv, began = ["tailscaled", f"--socket={directory}/home/t.sock"], time.monotonic()
+            os.chdir("/")
+            with mock.patch.object(egress_metrics, "LOCALAPI_TIMEOUT", 1):
+                first = egress_metrics.shares("/proc", os.getpid(), argv, egress_metrics.FUNNEL)
+                left, asked = egress_metrics.waiting(), time.monotonic()
+                second = egress_metrics.shares("/proc", os.getpid(), argv, egress_metrics.ROUTES)
+            start = forbidden.start_of(procfs.read("/proc/self/stat"))
+            mine = [one for one in left if one == f"0:{os.getpid()}:{start}"]
+            return [first, second, len(mine), asked - began < 9, time.monotonic() - asked < 0.5,
+                    [one for one in egress_metrics.waiting() if one in mine] == mine]  # fmt: skip
+
+        # One that still takes its questions keeps the child in the kernel for good: it is left,
+        # and no second is started. One that takes none lets a killed child go.
+        self.assertEqual(dead_mount.run(ask, taken=True, seconds=20), [True, True, 1, True, True, True])
+        self.assertEqual(dead_mount.run(ask, seconds=20)[:4], [True, True, 0, True])
 
 
 class Kernel(unittest.TestCase):

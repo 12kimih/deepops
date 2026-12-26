@@ -35,6 +35,10 @@ exit node "tailscale routes" (ROUTES), whether or not the site allows tailscaled
                                                 outside the cluster among them; allowed:
                                                 the site lets people run it, or the user is
                                                 an administrator
+  egress_policy_tailscaled_silent{user}
+                                                tailscaleds whose socket is on a filesystem
+                                                that does not answer (waiting()): each is held
+                                                to share, as any that does not say
   rule_ended_timestamp_seconds{rule="tunnel",user,process}
                                                 when a tunnel program of the user was ended
                                                 (for an hour after)
@@ -279,19 +283,62 @@ def routes_offered(prefs):
 SHARES = {FUNNEL: (SERVE_CONFIG, funnel_open), ROUTES: (PREFS, routes_offered)}
 
 
+# Of each person's programs, the seconds of a run's asks and the children (unix_http.ask) that
+# may still wait in the kernel: past either no more are asked, and each counts as silent. A
+# person who runs many on a filesystem that never answers costs a run so much and no more, and
+# others' programs nothing.
+ASK_SECONDS = 10.0
+MOST_WAITING = 4
+SPENT = Counter()
+
+
+def waiting(proc_root="/proc"):
+    """["uid:pid:start"] of the tailscaleds that a child of ours still waits for in the kernel
+    (unix_http.ask), of this run or an earlier one: their sockets are on a filesystem that does
+    not answer. By /proc alone: a child is of this account and ends its words with whose it is."""
+    out = []
+    for pid in os.listdir(proc_root):
+        if not pid.isdigit():
+            continue
+        words = (procfs.read(f"{proc_root}/{pid}/cmdline") or "").rstrip("\0").split("\0")
+        ours = words[-2:-1] == [unix_http.FOR]
+        if ours and procfs.uid(procfs.read(f"{proc_root}/{pid}/status")) == os.getuid():
+            out.append(words[-1])
+    return out
+
+
+def ask_tailscaled(proc_root, pid, path, request):
+    """(status, body) of the tailscaled PID at its socket PATH, OSError without an answer. One
+    that a child still waits for is not asked again."""
+    stat = procfs.read(f"{proc_root}/{pid}/stat")
+    uid = procfs.uid(procfs.read(f"{proc_root}/{pid}/status"))
+    if not stat or uid is None:
+        raise ProcessLookupError(f"{path}: process {pid} is gone")
+    whose = f"{uid}:{pid}:{forbidden.start_of(stat)}"
+    left = waiting(proc_root)
+    if whose in left or sum(one.startswith(f"{uid}:") for one in left) >= MOST_WAITING:
+        raise TimeoutError(f"{path}: an earlier question still waits")
+    if SPENT[uid] >= ASK_SECONDS:
+        raise TimeoutError(f"{path}: the time for uid {uid}'s programs is over")
+    began = time.monotonic()
+    try:
+        return unix_http.ask(path, "GET", request, LOCALAPI_TIMEOUT, LOCALAPI_HOST, whose)
+    finally:
+        SPENT[uid] += time.monotonic() - began
+
+
 def shares(proc_root, pid, argv, program):
     """Whether the tailscaled PID (running ARGV) is PROGRAM (of SHARES), asked at its socket
     as the process sees it (its own mount namespace: a job's private /tmp). One whose
     configuration cannot be read is held to: a person can hide a socket (remove its file,
-    or run tailscaled where no one reads it), not make a share safe."""
+    run tailscaled where no one reads it, or put it on a filesystem that never answers), not
+    make a share safe."""
     request, says = SHARES[program]
     path = tailscaled_socket(argv)
     try:
         if not path.startswith("/"):
             path = os.path.join(os.readlink(f"{proc_root}/{pid}/cwd"), path)
-        status, body = unix_http.call(
-            f"{proc_root}/{pid}/root{path}", "GET", request, LOCALAPI_TIMEOUT, host=LOCALAPI_HOST
-        )
+        status, body = ask_tailscaled(proc_root, pid, f"{proc_root}/{pid}/root{path}", request)
         return status != 200 or says(json.loads(body))
     except (OSError, ValueError):
         return True
@@ -562,6 +609,7 @@ def textfile(
     owners = socket_owners(proc_root, procs, {s[4] for s in listening})
     running = Counter((user_name(uid), hit, allowed)
                       for pid, found in procs.items() for uid, hit, allowed in tunnels(found, cfg, proc_root, pid))  # fmt: skip
+    silent = waiting(proc_root)
     lines = [
         "# HELP egress_policy_rejected_packets_total Connection attempts the egress policy rejected, by rule.",
         "# TYPE egress_policy_rejected_packets_total counter",
@@ -630,6 +678,13 @@ def textfile(
     for (user, program, allowed), count in sorted(running.items()):
         labels = {"user": user, "process": program, "allowed": str(allowed).lower()}
         lines.append(series("egress_policy_tunnel_processes", labels, count))
+    lines += [
+        "# HELP egress_policy_tailscaled_silent Tailscaleds of a user whose socket is on a filesystem that"
+        " does not answer: a process of ours waits there in the kernel.",
+        "# TYPE egress_policy_tailscaled_silent gauge",
+    ]
+    for user, count in sorted(Counter(user_name(int(one.split(":")[0])) for one in silent).items()):
+        lines.append(series("egress_policy_tailscaled_silent", {"user": user}, count))
     lines += prom.render(forbidden.ended_series("tunnel", ended, kept or {}, now)).splitlines()
     lines += [
         "# HELP egress_policy_metrics_timestamp_seconds When these metrics were measured.",

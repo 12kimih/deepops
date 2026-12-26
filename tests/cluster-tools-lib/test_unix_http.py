@@ -17,7 +17,7 @@ HEAD = b"HTTP/1.1 200 OK\r\n"
 
 
 class Call(unittest.TestCase):
-    def play(self, *parts, pause=0.0):
+    def play(self, *parts, pause=0.0, ask=unix_http.call, timeout=None):
         """Ask a socket that answers with PARTS, PAUSE seconds before each."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -40,7 +40,8 @@ class Call(unittest.TestCase):
         thread = threading.Thread(target=answer, daemon=True)
         thread.start()
         self.addCleanup(thread.join, 10)
-        return unix_http.call(path, "GET", "/x", 0.5)
+        # A child has its start in its time: more of it on a busy host.
+        return ask(path, "GET", "/x", timeout or (0.5 if ask is unix_http.call else 10))
 
     def test_an_answer_with_a_length_or_until_the_close(self):
         self.assertEqual(self.play(HEAD + b"Content-Length: 2\r\n\r\nok"), (200, b"ok"))
@@ -70,6 +71,17 @@ class Call(unittest.TestCase):
         for _ in range(5):
             with self.assertRaisesRegex(TimeoutError, "no whole answer within 0.5 s"):
                 self.play(b"", b"", pause=0.4)
+
+    def test_a_child_gives_the_same_answer_or_none(self):
+        body = bytes(range(256))
+        head = HEAD + b"Content-Length: 256\r\n\r\n"
+        self.assertEqual(self.play(head + body, ask=unix_http.ask), (200, body))
+        with self.assertRaises(OSError):
+            self.play(b"hello\n", ask=unix_http.ask)
+        with self.assertRaises(OSError):
+            unix_http.ask("/nonexistent/s", "GET", "/", 5)
+        with self.assertRaisesRegex(TimeoutError, "no whole answer within 0.5 s"):
+            self.play(b"", pause=3, ask=unix_http.ask, timeout=0.5)
 
     def test_no_http_and_no_socket_are_oserrors(self):
         with self.assertRaises(OSError):

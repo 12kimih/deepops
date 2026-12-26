@@ -1,13 +1,15 @@
 """A filesystem that has stopped answering, for a test of what must not wait for it.
 
-    result = dead_mount.run(call)      CALL(directory, fds) -> a JSON value, in a process of its
+    result = dead_mount.run(call[, taken, seconds])
+                                       CALL(directory, fds) -> a JSON value, in a process of its
                                        own; HUNG where it was not back within SECONDS
 
 A file server that is gone and a person's own FUSE program that sleeps look alike to who
 stats a file there: the call never returns. This mounts such a FUSE filesystem in user and
 mount namespaces of its own (nothing of the host's is touched, no privilege is needed). It
 answers until CALL's process holds a directory and a file of it open (FDS) and stands in a
-directory there; from then on it answers nothing. When the run ends its device is closed, which
+directory there; from then on it answers nothing. With taken=True it still takes each question,
+as a program that sleeps on it: who asked then ends at no signal, not even SIGKILL. When the run ends its device is closed, which
 frees whoever still waits (fuse(4)): no process stays behind.
 """
 
@@ -22,7 +24,7 @@ import time
 import unittest
 
 HUNG = "hung"
-SECONDS = 5
+SECONDS = 4
 NEWNS, NEWUSER = 0x20000, 0x10000000
 REC, PRIVATE = 0x4000, 0x40000
 LOOKUP, FORGET, GETATTR, OPEN, INIT, OPENDIR, INTERRUPT, FORGETS = 1, 2, 3, 14, 26, 27, 36, 42
@@ -86,6 +88,9 @@ def answer(device):
 def _asks(call, directory, said, device):
     """CALL's process: opens, stands there, says so and calls."""
     os.close(device)  # or the device would never be closed while this one waits
+    # Its first close asks too, is told that there is no such question, and none asks again:
+    # what this process starts can close what it inherited.
+    os.close(os.open(f"{directory}/file", os.O_RDONLY))
     fds = [
         os.open(f"{directory}/below", os.O_RDONLY | os.O_DIRECTORY),
         os.open(f"{directory}/file", os.O_RDONLY),
@@ -100,7 +105,7 @@ def _asks(call, directory, said, device):
     os.write(said, json.dumps(result).encode() + b"\n")
 
 
-def _serves(call, directory, said):
+def _serves(call, directory, said, taken, seconds):
     """The filesystem's process, which has CALL's below it; what it said goes to SAID."""
     own_namespaces()
     device = mount(directory)
@@ -111,12 +116,14 @@ def _serves(call, directory, said):
         _asks(call, directory, ours, device)
         os._exit(0)
     os.close(ours)
-    told, until = b"", time.monotonic() + SECONDS
+    told, until = b"", time.monotonic() + seconds
     while told.count(b"\n") < 2 and time.monotonic() < until:
         alive = b"\n" not in told
-        for ready in select.select([theirs, *([device] if alive else [])], [], [], 0.1)[0]:
-            if ready == device:
+        for ready in select.select([theirs, *([device] if alive or taken else [])], [], [], 0.1)[0]:
+            if ready == device and alive:
                 answer(device)
+            elif ready == device:
+                os.read(device, 1 << 17)
             else:
                 more = os.read(theirs, 1 << 16)
                 if not more:
@@ -128,7 +135,7 @@ def _serves(call, directory, said):
     os.write(said, told)
 
 
-def run(call):
+def run(call, taken=False, seconds=SECONDS):
     """What CALL(directory, fds) returns while the filesystem at DIRECTORY answers nothing;
     HUNG where it does not return. Skips the test where the host allows no such mount."""
     with tempfile.TemporaryDirectory() as top:
@@ -136,7 +143,7 @@ def run(call):
         child = os.fork()
         if not child:
             try:
-                _serves(call, top, ours)
+                _serves(call, top, ours, taken, seconds)
             except OSError as e:
                 os.write(ours, json.dumps({"refused": str(e)}).encode())
             finally:
