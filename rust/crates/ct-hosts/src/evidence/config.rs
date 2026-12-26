@@ -4,9 +4,9 @@ use ct_site::config::{Error, Keys, Kind, require};
 use ct_site::enforcement::{Allowed, Mode};
 use ct_sys::exits::Failure;
 use ct_text::Json;
-use ct_text::json::Map;
 
 use crate::docker::Docker;
+use crate::settings::Settings;
 use crate::{leftovers, load};
 
 const KEYS: Keys<'_> = Keys {
@@ -76,10 +76,12 @@ pub(super) struct Config {
     pub(super) gres: Option<Gres>,
 }
 
-fn people(config: &Map) -> Option<(i64, i64)> {
-    match config.get("people_uids").map(Json::items) {
-        Some([Json::Int(first), Json::Int(last)]) => Some((*first, *last)),
-        _ => None,
+/// Two numbers, or None where there are not two: the rules that go by them refuse that.
+fn people(settings: &Settings<'_>) -> Result<Option<(i64, i64)>, Failure> {
+    if settings.items("people_uids")?.len() == 2 {
+        settings.people("people_uids").map(Some)
+    } else {
+        Ok(None)
     }
 }
 
@@ -96,7 +98,7 @@ impl Config {
         let text = |key: &str| config.get(key).and_then(Json::as_str).map(str::to_owned);
         let needed = |key| text(key).unwrap_or_default();
         let or = |key, default: &str| text(key).unwrap_or_else(|| default.to_owned());
-        let people = people(&config);
+        let people = people(&Settings::new(path, &config))?;
         let gpu_outside = match config.get("gpu_outside_mode") {
             None => Mode::Report,
             Some(value) => {
@@ -176,5 +178,50 @@ impl Config {
             login_load,
             gres,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn a_rule_of_the_wrong_shape_is_refused() {
+        let config = |rest: &str| {
+            let paths = KEYS
+                .needed
+                .iter()
+                .map(|(key, _)| format!(r#""{key}": "/x""#));
+            let paths: Vec<String> = paths.collect();
+            refused(&format!("{{{}, {rest}}}", paths.join(", ")), Config::load)
+        };
+        let load = r#""modes": {"polling": "enforce", "tree-size": "enforce"}, "state": "/x""#;
+        for (rest, said) in [
+            (
+                r#""people_uids": ["x", 5]"#.to_owned(),
+                "people_uids is [first, last]",
+            ),
+            (
+                r#""outside_mode": "enforced""#.to_owned(),
+                "outside_mode is one of enforce, report, off, not 'enforced'",
+            ),
+            (
+                r#""gpu_outside_mode": "enforce", "people_uids": [5]"#.to_owned(),
+                "gpu_outside_mode needs people_uids: [first, last]",
+            ),
+            (
+                format!(
+                    r#""login_load": {{{load}, "people_uids": [1, 2], "filesystems": ["nfs4", 5]}}"#
+                ),
+                "login_load.filesystems: 5 is not a text",
+            ),
+            (
+                r#""gres": {"conf_dir": "/x"}"#.to_owned(),
+                "gres is {conf_dir, node}, each a string",
+            ),
+        ] {
+            assert_eq!(config(&rest), format!("CONFIG: {said}"));
+        }
     }
 }

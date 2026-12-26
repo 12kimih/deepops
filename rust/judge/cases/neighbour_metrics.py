@@ -58,6 +58,10 @@ def cases():
     }.items():
         out.add(f"config: {name}", cfg={**CFG, **change})
     out.add("config: no JSON", cfg="{")
+    # An IPv6 address may name its zone: the same address, and shown with it.
+    out.add("addresses with a zone", cfg={**CFG, "networks": ["2001:db8:1::%pub0/64", "fe80::/10"], "hosts": {"2001:db8:1::5%pub0": "aa:bb:cc:00:00:55", "fe80::7": ""}},
+            entries=[neigh(dst, updated=5) for dst in ("2001:db8:1::5%pub0", "2001:DB8:1:0::6%pub0", "2001:db8:1::5", "fe80::7%pub0", "fe80::7", "fe80::8%", "fe80::8%a%b", "10.9.2.1%pub0")],
+            links=[{"ifname": "bmc0", "addr_info": [{"local": "2001:db8:1::1%bmc0", "prefixlen": 64}]}])
     out.add("no neighbours", entries=[])
     out.add("nothing said", entries="", links="")
     out.add("nulls", entries="null", links="null")

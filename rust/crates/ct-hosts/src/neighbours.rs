@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_prom::textfile::line;
-use ct_site::config::{Error, Keys, Kind, require};
+use ct_site::config::{Keys, Kind, require};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::{files, output, time};
 use ct_text::Json;
@@ -26,6 +26,7 @@ use ct_text::text::repr;
 use crate::ask;
 use crate::metric_head;
 use crate::networks::{self, Network};
+use crate::settings::{Settings, wrong};
 
 const NAME: &str = "neighbour-metrics";
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -39,6 +40,7 @@ const KEYS: Keys<'_> = Keys {
     retired: &[],
 };
 
+#[derive(Debug)]
 struct Config {
     networks: Vec<Network>,
     /// The declared MAC of each host's address, "" for none.
@@ -50,13 +52,9 @@ struct Config {
 impl Config {
     fn load(path: &str) -> Result<Self, Failure> {
         let config = require(path, KEYS)?;
-        let wrong = |what: String| {
-            Failure::from(Error::Wrong {
-                path: path.to_owned(),
-                what,
-            })
-        };
-        let networks = config.get("networks").map(Json::items).unwrap_or_default();
+        let settings = Settings::new(path, &config);
+        let wrong = |what| wrong(path, what);
+        let networks = settings.items("networks")?;
         let networks = networks.iter().map(|own| {
             let network = own.as_str().and_then(Network::read);
             network.ok_or_else(|| wrong(format!("networks: {} is not a network", own.repr())))
@@ -64,18 +62,19 @@ impl Config {
         let networks = networks.collect::<Result<_, _>>()?;
         let hosts = config.get("hosts").and_then(Json::as_map).map(Map::iter);
         let hosts = hosts.into_iter().flatten().map(|(own, mac)| {
-            let Some(address) = networks::address(own) else {
+            let Some(address) = networks::shown(own) else {
                 return Err(wrong(format!("hosts: {} is not an address", repr(own))));
             };
-            Ok((address.to_string(), mac.text().to_lowercase()))
+            match mac {
+                Json::Str(mac) => Ok((address, mac.to_lowercase())),
+                Json::Null => Ok((address, String::new())),
+                other => Err(wrong(format!("hosts: {} is not a MAC", other.repr()))),
+            }
         });
         Ok(Config {
             networks,
             hosts: hosts.collect::<Result<_, _>>()?,
-            recent: config
-                .get("recent_seconds")
-                .and_then(Json::as_int)
-                .unwrap_or(i64::MAX),
+            recent: settings.whole("recent_seconds")?.unwrap_or(i64::MAX),
         })
     }
 }
@@ -140,11 +139,11 @@ fn textfile(config: &Config, neighbours: &Json, links: &Json, now: i64) -> Strin
         let (Some(mac), false) = (entry.find("lladdr"), without_mac) else {
             continue;
         };
-        let Some(address) = entry.get("dst").as_str().and_then(networks::address) else {
+        let own = entry.get("dst").text();
+        let (Some(address), Some(text)) = (networks::address(own), networks::shown(own)) else {
             continue;
         };
         let (interface, mac) = (entry.get("dev").text(), mac.text().to_lowercase());
-        let text = address.to_string();
         let row = |more: &[(&'static str, &str)]| -> Row {
             let own = [("interface", interface), ("address", text.as_str())];
             let all = own.iter().chain(more);
@@ -227,4 +226,41 @@ pub(crate) fn main(arguments: &[String]) -> ExitCode {
 fn usage() -> ExitCode {
     output::say("usage: neighbour-metrics CONFIG.json PATH  (a node_exporter textfile)");
     ExitCode::from(CANNOT_RUN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn a_config_of_the_wrong_shape_is_refused() {
+        for (networks, hosts, recent, said) in [
+            ("[10]", "{}", "1", "networks: 10 is not a network"),
+            (
+                r#"["10.0.0.0/8"]"#,
+                r#"{"x": ""}"#,
+                "1",
+                "hosts: 'x' is not an address",
+            ),
+            ("[]", r#"{"10.0.0.1": 5}"#, "1", "hosts: 5 is not a MAC"),
+            (
+                "[]",
+                r#"["10.0.0.1"]"#,
+                "1",
+                "hosts is missing or not a dict",
+            ),
+            (
+                "[]",
+                "{}",
+                r#""1""#,
+                "recent_seconds is missing or not a int",
+            ),
+        ] {
+            let text = format!(
+                r#"{{"networks": {networks}, "hosts": {hosts}, "recent_seconds": {recent}}}"#
+            );
+            assert_eq!(refused(&text, Config::load), format!("CONFIG: {said}"));
+        }
+    }
 }

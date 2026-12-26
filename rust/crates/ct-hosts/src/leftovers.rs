@@ -31,6 +31,7 @@ use ct_text::Json;
 use ct_text::json::Map;
 use indexmap::IndexMap;
 
+use crate::settings::Settings;
 pub(crate) use judge::Found;
 pub(crate) use run::{end_login, labels, published, run, series, unsaved};
 pub(crate) use state::Moment;
@@ -211,12 +212,24 @@ impl Section<'_> {
         Mode::read(value, &name, self.place, Allowed::Any)
     }
 
+    fn settings<'s>(&'s self, prefix: &'s str) -> Settings<'s> {
+        Settings {
+            path: self.place,
+            prefix,
+            map: self.config,
+        }
+    }
+
     /// The first and the last number of the people.
     pub(crate) fn people(&self) -> Result<(i64, i64), Failure> {
-        match self.list("people_uids")? {
-            [Json::Int(first), Json::Int(last)] => Ok((*first, *last)),
-            _ => Err(self.wrong(".people_uids is [first, last]")),
-        }
+        let prefix = format!("{}.", self.name);
+        self.settings(&prefix).people("people_uids")
+    }
+
+    /// A list of texts, none where the key is absent.
+    pub(crate) fn texts(&self, key: &str) -> Result<Vec<String>, Failure> {
+        let prefix = format!("{}.", self.name);
+        self.settings(&prefix).texts(key)
     }
 }
 
@@ -246,6 +259,16 @@ impl Config {
         for (into, (key, default, unit)) in seconds.iter_mut().zip(THRESHOLDS) {
             *into = section.number(key, default)? * unit;
         }
+        let ended_logins = match config.get("ended_logins") {
+            None => Map::new(),
+            Some(Json::Map(days)) => days.clone(),
+            Some(_) => return Err(section.wrong(".ended_logins is {uid: day}")),
+        };
+        let is_day = |(_, day): (_, &Json)| matches!(day, Json::Str(_) | Json::Null);
+        if !ended_logins.iter().all(is_day) {
+            return Err(section.wrong(".ended_logins is {uid: day}, each a text"));
+        }
+        let loginctl = section.settings("login_leftovers.").text("loginctl")?;
         let [zombie, stuck, stopped, ide, idle, multiplexer, cpu] = seconds;
         Ok(Config {
             modes,
@@ -260,21 +283,64 @@ impl Config {
             },
             state,
             people: section.people()?,
-            ended_logins: config
-                .get("ended_logins")
-                .and_then(Json::as_map)
-                .cloned()
-                .unwrap_or_default(),
-            loginctl: config
-                .get("loginctl")
-                .and_then(Json::as_str)
-                .unwrap_or("loginctl")
-                .to_owned(),
+            ended_logins,
+            loginctl: loginctl.unwrap_or_else(|| "loginctl".to_owned()),
         })
     }
 
     /// A kind's mode; what has none is told alone.
     fn mode(&self, kind: Kind) -> Mode {
         self.modes.get(&kind).copied().unwrap_or(Mode::Report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn a_rule_of_the_wrong_shape_is_refused() {
+        let load = |path: &str| {
+            let config = ct_site::config::read(path)?;
+            Config::read(&config, path)
+        };
+        let config = |rest: &str| {
+            let kinds = Kind::SET.map(|kind| format!(r#""{kind}": "enforce""#));
+            let modes = kinds.join(", ");
+            refused(
+                &format!(r#"{{"modes": {{{modes}}}, "state": "/x", {rest}}}"#),
+                load,
+            )
+        };
+        let people = r#""people_uids": [1000, 60000]"#;
+        for (rest, said) in [
+            (
+                r#""people_uids": [1000]"#.to_owned(),
+                "people_uids is [first, last]",
+            ),
+            (
+                r#""people_uids": [1000, "x"]"#.to_owned(),
+                "people_uids is [first, last]",
+            ),
+            (
+                r#""people_uids": 5"#.to_owned(),
+                "people_uids is needed (list)",
+            ),
+            (
+                format!(r#"{people}, "ended_logins": ["2001"]"#),
+                "ended_logins is {uid: day}",
+            ),
+            (
+                format!(r#"{people}, "ended_logins": {{"2001": 20261226}}"#),
+                "ended_logins is {uid: day}, each a text",
+            ),
+            (
+                format!(r#"{people}, "loginctl": 5"#),
+                "loginctl: 5 is not a text",
+            ),
+        ] {
+            assert_eq!(config(&rest), format!("CONFIG: login_leftovers.{said}"));
+        }
     }
 }

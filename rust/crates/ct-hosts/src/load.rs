@@ -120,7 +120,8 @@ impl Config {
         let modes = section.map("modes")?;
         let state = section.text("state")?.to_owned();
         section.list("people_uids")?;
-        let filesystems = section.list("filesystems")?;
+        section.list("filesystems")?;
+        let filesystems = section.texts("filesystems")?;
         let kinds = [Kind::Polling, Kind::TreeSize];
         section.only(&KEYS, modes, &kinds.map(Kind::name))?;
         let polling_minutes = section.number("polling_minutes", 10.0)?;
@@ -141,10 +142,7 @@ impl Config {
             size_seconds,
             state,
             people: section.people()?,
-            filesystems: filesystems
-                .iter()
-                .map(|kind| kind.text().to_owned())
-                .collect(),
+            filesystems,
         })
     }
 

@@ -65,14 +65,17 @@ impl JobsOnly {
             return Err(wrong(format!("'{kind}' object has no attribute 'get'")));
         }
         match (rule.get("uid_min"), rule.get("uid_max"), rule.get("exempt")) {
-            (Json::Int(first), Json::Int(last), Json::List(exempt)) => Ok(Some(JobsOnly {
-                span: (*first, *last),
-                exempt: exempt
-                    .iter()
-                    .filter_map(Json::as_str)
-                    .map(str::to_owned)
-                    .collect(),
-            })),
+            (Json::Int(first), Json::Int(last), Json::List(exempt)) => {
+                // One passed over would be a person who is ended although exempt.
+                let name = |own: &Json| match own {
+                    Json::Str(name) => Ok(name.clone()),
+                    other => Err(wrong(format!("exempt: {} is no name", other.repr()))),
+                };
+                Ok(Some(JobsOnly {
+                    span: (*first, *last),
+                    exempt: exempt.iter().map(name).collect::<Result<_, _>>()?,
+                }))
+            }
             _ => Err(wrong(
                 "uid_min, uid_max (numbers) and exempt (a list) are needed".to_owned(),
             )),
@@ -325,4 +328,19 @@ pub(super) fn containers(
     report
         .0
         .extend(ended_series(docker::RULE, &removed, kept, now));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn an_exempt_that_is_no_name_is_refused() {
+        let text = r#"{"uid_min": 1000, "uid_max": 60000, "exempt": ["admin1", 2004]}"#;
+        assert_eq!(
+            refused(text, JobsOnly::read),
+            "CONFIG: not a jobs-only rule: exempt: 2004 is no name"
+        );
+    }
 }

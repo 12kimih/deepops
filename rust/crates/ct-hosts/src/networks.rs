@@ -2,9 +2,20 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// An address; None for a text that is none.
+/// An address, without the zone an IPv6 one may name (`fe80::1%eth0`); None for a text that is
+/// none.
 pub(crate) fn address(text: &str) -> Option<IpAddr> {
-    text.parse().ok()
+    let Some((own, zone)) = text.split_once('%') else {
+        return text.parse().ok();
+    };
+    let own: Ipv6Addr = own.parse().ok()?;
+    (!zone.is_empty() && !zone.contains('%')).then_some(own.into())
+}
+
+/// An address as Python writes it, its zone too; None for a text that is none.
+pub(crate) fn shown(text: &str) -> Option<String> {
+    let zone = text.find('%').and_then(|at| text.get(at..));
+    address(text).map(|own| format!("{own}{}", zone.unwrap_or_default()))
 }
 
 /// The IPv4 address an IPv6 one stands for, else the address itself.
@@ -109,6 +120,10 @@ mod tests {
                 Some("2001:db8:: 2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"),
             ),
             ("::/0", Some(":: ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")),
+            ("fe80::7%eth0/64", Some("fe80:: fe80::ffff:ffff:ffff:ffff")),
+            ("fe80::7%/64", None),
+            ("fe80::7%a%b", None),
+            ("10.0.0.7%eth0", None),
             ("nope", None),
             ("", None),
         ] {

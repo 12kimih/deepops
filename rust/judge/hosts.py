@@ -121,4 +121,6 @@ class Host:
 
     def case(self, **more):
         spec = {k: v for k, v in self.spec.items() if v}
-        return {"files": world.files(spec, **self.files), "through": world.THROUGH, "fakes": "", **more}
+        env = {"JUDGE_UPTIME": str(self.uptime), **more.pop("env", {})}
+        files = world.files(spec, **self.files)
+        return {"files": files, "through": world.THROUGH, "fakes": "", "env": env, **more}

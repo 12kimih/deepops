@@ -379,6 +379,18 @@ def forbidden_ends(out):
             f"an exempt account's from look {n} on",
             lambda h, n=n: moved(h, "status", *["Uid:\t2001\t2001\n"] * n, "Uid:\t2004\t2004\n"),
         )
+    # The ends are carried out before they are said: once each, and published, though nobody
+    # reads what is said (judge.py's `unread`).
+    for name in ("outside", "gpu"):
+        h = Host()
+        pids = [h.real(uid=2001, comm="python"), h.real("ignore", uid=2002, comm="sh")]
+        if name == "gpu":
+            cards(h, *(f"GPU-aaa, {pid}, 100" for pid in pids))
+            config(h, gpu_outside_mode="enforce", people_uids=[1000, 60000])
+        else:
+            h.put("etc/deepops/jobs-only.json", RULE)
+            config(h, outside_mode="enforce")
+        out.add(f"{name}: two that end, said to nobody", h, unread=True)
     old, new = (
         "2 (python) S 1 2 2 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d 0 0\n" % at for at in (49000000, 49999999)
     )
@@ -628,17 +640,18 @@ def units(out):
         unit("io.service", by="io.timer"), unit("io.timer", kind=""), unit("never.service", began=0, ended=0), unit("broken.service", "failed"),
         unit("ufw.service", load_="masked"), unit("gone.service", load_="not-found", began=0, ended=0),
         unit("just.service", ended=605), unit("short.service", ended=604.9), unit("odd.service", ActiveEnterTimestampMonotonic="x"),
-        unit("lacking.service", InactiveEnterTimestampMonotonic=None), unit("again.service", "active", began=400000.95, restarts=1),
-        unit("deployed.service", "active", began=400000.95), unit("waited.service", "active", began=599, restarts=3),
-        unit("late.service", "active", began=600.95, restarts=3), unit("getty@tty1.service", "active", began=400000.95, restarts=3),
-        unit("serial-getty@ttyS0.service", "active", began=400000.95, restarts=3), unit("console-getty.service", "active", began=400000.95, restarts=3),
-        unit("agetty.service", "active", began=400000.95, restarts=3), unit("dead.service", "failed", began=400000.95, restarts=3),
-        unit("x.service", "active", began=400000.95, NRestarts="-1"), unit("y.service", "active", began=400000.95, NRestarts=None),
+        unit("lacking.service", InactiveEnterTimestampMonotonic=None), unit("again.service", "active", began=400000.24, restarts=1),
+        unit("deployed.service", "active", began=400000.24), unit("waited.service", "active", began=599, restarts=3),
+        unit("late.service", "active", began=600.95, restarts=3), unit("getty@tty1.service", "active", began=400000.24, restarts=3),
+        unit("serial-getty@ttyS0.service", "active", began=400000.24, restarts=3), unit("console-getty.service", "active", began=400000.24, restarts=3),
+        unit("agetty.service", "active", began=400000.24, restarts=3), unit("dead.service", "failed", began=400000.24, restarts=3),
+        unit("x.service", "active", began=400000.24, NRestarts="-1"), unit("y.service", "active", began=400000.24, NRestarts=None),
     ))  # fmt: skip
     tree = "default.target\n  mariadb.service\n● ├─nfs-server.service\n  system.slice\n    io.timer\n  -.mount\n  ssh.socket  \n  a b.path\n  mariadb.service\n"
     h = Host()
     h.program("systemctl", systemctl(listed, failed, tree, states))
-    out.add("failed, stopped and restarted units", config(h))
+    still = {"JUDGE_MONOTONIC": str(h.uptime)}  # when a unit began is told by this clock
+    out.add("failed, stopped and restarted units", config(h), env=still)
     for name, script in {"fails": "echo no >&2; exit 1", "lists and shows nothing": systemctl(listed, "", tree, ""),
                          "is missing": None}.items():  # fmt: skip
         h = Host()

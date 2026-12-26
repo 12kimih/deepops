@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use ct_cli::run_main;
 use ct_prom::textfile::{self, line};
-use ct_site::config::{Error, Keys, Kind, require};
+use ct_site::config::{Keys, Kind, require};
 use ct_site::enforcement::{Allowed, Mode};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::proc::{Failed, How};
@@ -31,6 +31,7 @@ use crate::ask;
 use crate::forbidden::{Labels, Values, ended_series};
 use crate::metric_head;
 use crate::networks::Network;
+use crate::settings::{Settings, wrong};
 use policy::Policy;
 
 const NAME: &str = "egress-policy-metrics";
@@ -93,28 +94,11 @@ fn rate(text: &str) -> Option<(i64, &str)> {
 impl Config {
     fn load(path: &str) -> Result<Self, Failure> {
         let config = require(path, KEYS)?;
-        let wrong = |what: String| {
-            Failure::from(Error::Wrong {
-                path: path.to_owned(),
-                what,
-            })
-        };
-        let text = |key: &str| {
-            config
-                .get(key)
-                .and_then(Json::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
-        let texts = |key: &str| -> Vec<String> {
-            let items = config.get(key).map(Json::items).unwrap_or_default();
-            items
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_owned)
-                .collect()
-        };
-        let connections = text("connection_rate");
+        let settings = Settings::new(path, &config);
+        let wrong = |what| wrong(path, what);
+        let text = |key| settings.text(key).map(Option::unwrap_or_default);
+        let texts = |key| settings.texts(key);
+        let connections = text("connection_rate")?;
         let limited = rate(&connections);
         if !connections.is_empty() && limited.is_none() {
             let what = "connection_rate is N/second, N/minute, N/hour or N/day";
@@ -126,8 +110,8 @@ impl Config {
         };
         let range = |spec: &Json| {
             let spec = match spec {
-                Json::Int(own) => own.to_string(),
-                spec => spec.text().to_owned(),
+                Json::Str(own) => own.clone(),
+                other => other.repr(),
             };
             let (low, high) = partition(&spec, "-");
             let low = parse_int(low);
@@ -138,20 +122,20 @@ impl Config {
             });
             range.ok_or_else(|| wrong(format!("user_uids: {spec} is no A-B and no number")))
         };
-        let users = config.get("user_uids").map(Json::items).unwrap_or_default();
+        let users = settings.items("user_uids")?;
         let network = |own: String| {
             Network::read(&own)
                 .ok_or_else(|| wrong(format!("cluster_networks: {own} is no network")))
         };
-        let networks = texts("cluster_networks").into_iter().map(network);
-        let burst = config.get("connection_burst").and_then(Json::as_int);
+        let networks = texts("cluster_networks")?.into_iter().map(network);
+        let burst = settings.whole("connection_burst")?;
         Ok(Config {
-            table: text("table"),
-            inbound_table: text("inbound_table"),
+            table: text("table")?,
+            inbound_table: text("inbound_table")?,
             users: users.iter().map(range).collect::<Result<_, _>>()?,
-            programs: texts("tunnel_programs"),
-            allowed: texts("tunnel_programs_allowed"),
-            hosts: texts("cluster_hosts"),
+            programs: texts("tunnel_programs")?,
+            allowed: texts("tunnel_programs_allowed")?,
+            hosts: texts("cluster_hosts")?,
             networks: networks.collect::<Result<_, _>>()?,
             mode,
             limit: limited.zip(burst).map(|((rate, per), burst)| Limit {
@@ -373,4 +357,67 @@ fn top_cgroup(text: &str) -> &str {
 /// The lines of a kernel table after its head.
 fn rows(text: &str) -> Vec<&str> {
     lines(text).into_iter().skip(1).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn a_rule_of_the_wrong_shape_is_refused() {
+        let config = |key: &str, value: &str| {
+            let mut all = BTreeMap::from([
+                ("table", r#""egress""#),
+                ("inbound_table", r#""ingress""#),
+                ("user_uids", r#"["1000-60000"]"#),
+                ("tunnel_programs", r#"["ngrok"]"#),
+            ]);
+            all.insert(key, value);
+            let all: Vec<String> = all
+                .iter()
+                .map(|(key, value)| format!(r#""{key}": {value}"#))
+                .collect();
+            refused(&format!("{{{}}}", all.join(", ")), Config::load)
+        };
+        for (key, value, said) in [
+            (
+                "tunnel_programs",
+                r#""ngrok""#,
+                "tunnel_programs is missing or not a list",
+            ),
+            (
+                "tunnel_programs",
+                r#"["ngrok", 5]"#,
+                "tunnel_programs: 5 is not a text",
+            ),
+            (
+                "tunnel_programs_allowed",
+                "[null]",
+                "tunnel_programs_allowed: None is not a text",
+            ),
+            (
+                "cluster_hosts",
+                r#"[["a"]]"#,
+                "cluster_hosts: ['a'] is not a text",
+            ),
+            (
+                "cluster_networks",
+                "[10]",
+                "cluster_networks: 10 is not a text",
+            ),
+            (
+                "user_uids",
+                "[null]",
+                "user_uids: None is no A-B and no number",
+            ),
+            (
+                "connection_burst",
+                r#""5""#,
+                "connection_burst is not a int",
+            ),
+        ] {
+            assert_eq!(config(key, value), format!("CONFIG: {said}"));
+        }
+    }
 }

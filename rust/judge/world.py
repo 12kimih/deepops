@@ -29,7 +29,8 @@ the host is; it is taken away before the program starts. Its keys, all optional:
                 "remove": [path]}]}: HTTP over a unix socket, the first that fits
     visitors    {"after": a path, once it is there; "every": seconds, "times": how often one comes,
                 "comm", "argv", "parent": a pid, "depth": how many processes deep under it}:
-                processes only proc/PID tells of, half a second each ("{n}" in argv: which one)
+                processes only proc/PID tells of, each until shortly before the next ("{n}" in
+                argv: which one)
     addresses   ["10.0.0.5/24"] of the run's one interface beside 127.0.0.1; no route leaves it
     udp         {"127.0.0.1:53": [answer, ...]}: a server's answers in turn, the last from then
                 on: "echo" (what was asked), "" (silence) or bytes in hexadecimal
@@ -356,7 +357,7 @@ class World:
         """Processes that come and go below PARENT, as a loop's do."""
         while not os.path.exists(self.at(after)):
             time.sleep(0.02)
-        time.sleep(0.7)
+        time.sleep(1.2)  # a program on a busy host is slow to begin its watch
         for n in range(times):
             began, above, came = time.monotonic(), parent, []
             for level in range(depth):
@@ -373,21 +374,26 @@ class World:
                 os.rename(beside, self.at(f"{PROC}/{pid}"))
                 came.append(pid)
                 above = pid
-            time.sleep(0.5)
+            time.sleep(every - 0.1)
             for pid in came:
                 os.rename(self.at(f"{PROC}/{pid}"), os.path.join(self.place, f"gone-{pid}"))
             time.sleep(max(0.0, began + every - time.monotonic()))
 
     def tell(self, path, texts):
         """Each reader gets a pipe of its own: while one waits for its text, the next pipe is
-        put in the place, so nobody can open one that is read already."""
+        put in the place, so nobody can open one that is read already. Where the place went in
+        between (its process ended), this reader is the last."""
         following = os.path.join(self.place, "pipe-" + path.replace("/", "-"))
         for text in itertools.chain(texts, itertools.repeat(texts[-1])):
             fd = os.open(path, os.O_WRONLY)  # once somebody reads
             os.mkfifo(following)
-            os.rename(following, path)
-            os.write(fd, text.encode())
-            os.close(fd)
+            try:
+                os.rename(following, path)
+            except FileNotFoundError:
+                return
+            finally:
+                os.write(fd, text.encode())
+                os.close(fd)
 
     def answer(self, listening, answers, log):
         kept = []

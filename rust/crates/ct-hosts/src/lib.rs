@@ -16,6 +16,7 @@ pub mod login_procs;
 mod neighbours;
 mod networks;
 mod package_copies;
+mod settings;
 mod unit_guard;
 mod units_kept;
 mod unix_http;

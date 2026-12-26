@@ -2,13 +2,14 @@
 
 use std::path::Path;
 
-use ct_site::config::{Error, Keys, Kind, require};
+use ct_site::config::{Keys, Kind, require};
 use ct_site::enforcement::{Allowed, Mode};
 use ct_sys::exits::Failure;
 use ct_text::Json;
 
 use super::store::Template;
 use crate::container_conf::{enroot_value, podman_value};
+use crate::settings::{Settings, wrong};
 
 const KEYS: Keys<'_> = Keys {
     needed: &[
@@ -56,17 +57,20 @@ impl Source {
         let tool = match text("kind")?.as_str() {
             "podman" => Tool::Podman,
             "enroot" => {
-                let key = value.get("key").as_str().unwrap_or("ENROOT_CACHE_PATH");
+                let default = Json::from("ENROOT_CACHE_PATH");
+                let key = value.find("key").unwrap_or(&default).as_str();
+                let key = key.ok_or("stores: an enroot's key is a text")?;
                 Tool::Enroot(key.to_owned())
             }
             kind => return Err(format!("stores: unknown store kind {kind}")),
         };
-        let busy = value.get("busy").items().iter().filter_map(Json::as_str);
-        let busy: Vec<String> = busy.map(str::to_owned).collect();
-        if busy.is_empty() {
-            // Without one no store would ever be spared.
-            return Err("stores: each has busy, the programs that use it".to_owned());
-        }
+        let busy = value.get("busy").items().iter();
+        let busy: Option<Vec<String>> = busy
+            .map(|program| program.as_str().map(str::to_owned))
+            .collect();
+        // Without one no store would ever be spared.
+        let busy = busy.filter(|busy| !busy.is_empty());
+        let busy = busy.ok_or("stores: each has busy, the programs that use it")?;
         Ok(Source {
             name: text("name")?,
             tool,
@@ -102,37 +106,69 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn load(path: &str) -> Result<Self, Failure> {
         let config = require(path, KEYS)?;
-        let wrong = |what: &str| {
-            Failure::from(Error::Wrong {
-                path: path.to_owned(),
-                what: what.to_owned(),
-            })
-        };
-        let text = |key: &str| config.get(key).and_then(Json::as_str).map(str::to_owned);
-        let whole = |key: &str| config.get(key).and_then(Json::as_int);
-        let items = |key: &str| config.get(key).map(Json::items).unwrap_or_default();
+        let settings = Settings::new(path, &config);
+        let wrong = |what: &str| wrong(path, what.to_owned());
+        let (text, whole) = (|key| settings.text(key), |key| settings.whole(key));
         let uid = |value: &Json| match value {
             Json::Int(uid) => Some(*uid),
             _ => None,
         };
-        let left: Option<Vec<i64>> = items("left_uids").iter().map(uid).collect();
+        let left: Option<Vec<i64>> = settings.items("left_uids")?.iter().map(uid).collect();
         let left = left.ok_or_else(|| wrong("left_uids is a list of UIDs (numbers)"))?;
         let mode = match config.get("mode") {
             Some(mode) => Mode::read(mode, "mode", path, Allowed::On)?,
             None => Mode::Enforce,
         };
-        let stores = items("stores").iter().map(Source::read);
+        let stores = settings.items("stores")?.iter().map(Source::read);
         Ok(Config {
-            textfile: text("textfile").unwrap_or_default(),
-            textfile_kept: text("textfile_kept").filter(|path| !path.is_empty()),
-            unused_days: whole("unused_days").unwrap_or(i64::MAX),
-            max_used_percent: whole("max_used_percent").unwrap_or(100),
-            uid_min: whole("uid_min").unwrap_or(1000),
+            textfile: text("textfile")?.unwrap_or_default(),
+            textfile_kept: text("textfile_kept")?.filter(|path| !path.is_empty()),
+            unused_days: whole("unused_days")?.unwrap_or(i64::MAX),
+            max_used_percent: whole("max_used_percent")?.unwrap_or(100),
+            uid_min: whole("uid_min")?.unwrap_or(1000),
             mode,
             left,
             stores: stores
                 .collect::<Result<_, _>>()
                 .map_err(|what| wrong(&what))?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn a_list_of_other_things_is_refused() {
+        let config = |change: &str| {
+            let store = r#"{"name": "a", "kind": "enroot", "config": "/x", "busy": ["enroot"]"#;
+            let text = format!(
+                r#"{{"textfile": "", "unused_days": 1, "max_used_percent": 1, "stores": [{store}{change}"#
+            );
+            refused(&text, Config::load)
+        };
+        for (change, said) in [
+            (
+                r#", "busy": ["enroot", 5]}]}"#,
+                "stores: each has busy, the programs that use it",
+            ),
+            (
+                r#", "busy": "enroot"}]}"#,
+                "stores: each has busy, the programs that use it",
+            ),
+            (r#", "key": 5}]}"#, "stores: an enroot's key is a text"),
+            (
+                r#"}], "left_uids": ["2001"]}"#,
+                "left_uids is a list of UIDs (numbers)",
+            ),
+            (
+                r#"}], "uid_min": 99999999999999999999}"#,
+                "uid_min: 99999999999999999999 is not a whole number of 64 bits",
+            ),
+        ] {
+            assert_eq!(config(change), format!("CONFIG: {said}"));
+        }
     }
 }

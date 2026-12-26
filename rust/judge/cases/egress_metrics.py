@@ -204,6 +204,7 @@ def cases():
             if more:
                 h.spec["sockets"][f"proc/{pid}/root/tmp/t.sock"] = [{"asked": "GET /localapi/v0/serve-config", "body": json.dumps(more["serve"])}, {"asked": "GET", "body": "null"}]
             out.add(f"a tailscaled with {name}, on enforce", config(h, tunnel_mode="enforce"))
+            out.add(f"a tailscaled with {name}, on enforce, said to nobody", h, unread=True)
     for argv, path in ((("--state=x",), "/var/run/tailscale/tailscaled.sock"), (("--socket=/a",), "/a"), (("--socketx=/d",), "/var/run/tailscale/tailscaled.sock"), (("--socket",), "/var/run/tailscale/tailscaled.sock"),
                        (("--socket=run/r.sock",), "/home/user1/run/r.sock"), (("socket=/a", "-socket", "/b"), "/b"), (("--socket=" + "/long" * 25,), "/long" * 25)):
         h = Host()

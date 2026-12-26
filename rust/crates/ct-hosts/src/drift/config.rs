@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ct_site::config::{Error, Keys, Kind as Holds, require};
+use ct_site::config::{Keys, Kind as Holds, require};
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::text::repr;
@@ -11,6 +11,7 @@ use regex::Regex;
 
 use super::Kind;
 use crate::audit::history::Tools;
+use crate::settings::{Settings, wrong};
 
 const DNF_HISTORY: &str = "/var/lib/dnf/history.sqlite";
 const NEW_HOURS: i64 = 24;
@@ -115,29 +116,20 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn load(path: &str) -> Result<Self, Failure> {
         let config = require(path, KEYS)?;
-        let wrong = |what: String| {
-            Failure::from(Error::Wrong {
-                path: path.to_owned(),
-                what,
-            })
-        };
-        let text = |key: &str| config.get(key).and_then(Json::as_str).map(str::to_owned);
-        let needed = |key| text(key).unwrap_or_default();
-        let whole = |key: &str| config.get(key).and_then(Json::as_int);
-        let items = |key: &str| config.get(key).map(Json::items).unwrap_or_default();
-        let texts = |key: &str| -> Vec<String> {
-            let texts = items(key).iter().filter_map(Json::as_str);
-            texts.map(str::to_owned).collect()
-        };
-        let Some(history_days) = whole("history_days").or_else(|| whole("apt_days")) else {
+        let settings = Settings::new(path, &config);
+        let wrong = |what| wrong(path, what);
+        let needed = |key| settings.text(key).map(Option::unwrap_or_default);
+        let whole = |key| settings.whole(key);
+        let texts = |key: &str| settings.texts(key);
+        let Some(history_days) = whole("history_days")?.or(whole("apt_days")?) else {
             return Err(wrong("history_days is missing or not an int".to_owned()));
         };
-        let allowed = items("allowed").iter().map(Allowance::read);
+        let allowed = settings.items("allowed")?.iter().map(Allowance::read);
         let allowed = allowed.collect::<Result<_, _>>().map_err(wrong)?;
         // One this reader does not take is refused, never passed over: the runs it stands for
         // would all be a person's.
         let patterns = |key: &str| -> Result<Vec<Regex>, Failure> {
-            let patterns = texts(key).into_iter().map(|own| {
+            let patterns = texts(key)?.into_iter().map(|own| {
                 Regex::new(&own).map_err(|error| {
                     let error = error.to_string();
                     let why = error.lines().last().unwrap_or_default().trim();
@@ -146,30 +138,34 @@ impl Config {
             });
             patterns.collect()
         };
+        let info_limit = whole("info_limit")?.unwrap_or_default();
+        let Ok(info_limit) = usize::try_from(info_limit) else {
+            return Err(wrong(format!("info_limit: {info_limit} is below 0")));
+        };
         Ok(Config {
-            textfile: needed("textfile"),
-            state: needed("state"),
-            directories: texts("config_dirs"),
-            records: needed("records"),
-            manifests: needed("manifests"),
-            apt_history: needed("apt_history"),
+            textfile: needed("textfile")?,
+            state: needed("state")?,
+            directories: texts("config_dirs")?,
+            records: needed("records")?,
+            manifests: needed("manifests")?,
+            apt_history: needed("apt_history")?,
             apt_tools: Tools {
                 patterns: patterns("apt_tools")?,
                 mark: String::new(),
             },
-            dnf_history: text("dnf_history").unwrap_or_else(|| DNF_HISTORY.to_owned()),
+            dnf_history: settings
+                .text("dnf_history")?
+                .unwrap_or_else(|| DNF_HISTORY.to_owned()),
             dnf_tools: Tools {
                 patterns: patterns("dnf_tools")?,
-                mark: needed("package_mark"),
+                mark: needed("package_mark")?,
             },
             history_days,
             allowed,
-            full_hours: whole("full_hours").unwrap_or_default(),
-            new_hours: whole("new_hours").unwrap_or(NEW_HOURS),
-            info_limit: whole("info_limit")
-                .and_then(|limit| usize::try_from(limit).ok())
-                .unwrap_or_default(),
-            data: texts("data_conffiles"),
+            full_hours: whole("full_hours")?.unwrap_or_default(),
+            new_hours: whole("new_hours")?.unwrap_or(NEW_HOURS),
+            info_limit,
+            data: texts("data_conffiles")?,
         })
     }
 
@@ -191,5 +187,63 @@ impl Config {
             .collect();
         logs.sort();
         logs
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::refused;
+
+    #[test]
+    fn a_list_of_other_things_is_refused() {
+        let config = |key: &str, value: &str| {
+            let mut all = std::collections::BTreeMap::from([
+                ("allowed", "[]"),
+                ("apt_history", r#""/x""#),
+                ("apt_tools", "[]"),
+                ("config_dirs", "[]"),
+                ("full_hours", "1"),
+                ("history_days", "1"),
+                ("info_limit", "1"),
+                ("manifests", r#""/x""#),
+                ("records", r#""/x""#),
+                ("state", r#""/x""#),
+                ("textfile", r#""/x""#),
+            ]);
+            all.insert(key, value);
+            let all: Vec<String> = all
+                .iter()
+                .map(|(key, value)| format!(r#""{key}": {value}"#))
+                .collect();
+            refused(&format!("{{{}}}", all.join(", ")), Config::load)
+        };
+        for (key, value, said) in [
+            (
+                "config_dirs",
+                r#"["/etc", 5]"#,
+                "config_dirs: 5 is not a text",
+            ),
+            (
+                "data_conffiles",
+                "[null]",
+                "data_conffiles: None is not a text",
+            ),
+            ("apt_tools", "[true]", "apt_tools: True is not a text"),
+            ("info_limit", "-1", "info_limit: -1 is below 0"),
+            (
+                "allowed",
+                "[5]",
+                "allowed: each entry needs an item pattern and a reason: 5",
+            ),
+        ] {
+            assert_eq!(config(key, value), format!("CONFIG: {said}"));
+        }
+        // One this reader does not take: Python's lookahead.
+        let said = config("apt_tools", r#"["x(?=y)"]"#);
+        assert!(
+            said.starts_with("CONFIG: apt_tools: 'x(?=y)' is no pattern: "),
+            "{said}"
+        );
     }
 }
