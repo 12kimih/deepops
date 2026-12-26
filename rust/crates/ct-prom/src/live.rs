@@ -4,6 +4,7 @@
 //! a process that runs on it outside any job. The figures are a scrape old at most, the
 //! processes a minute.
 
+use std::thread;
 use std::time::Duration;
 
 use ct_text::Json;
@@ -127,13 +128,28 @@ pub fn merge(results: &[(&str, Vec<Json>)], outside: &[Json]) -> Gpus {
 }
 
 /// What each GPU a Prometheus watches is doing now. The wait is short: a view that redraws
-/// every few seconds has no longer for its figures.
+/// every few seconds has no longer for its figures. So its queries go out at once, and where
+/// several fail the first of them says why.
 pub fn read(url: &str) -> Result<Gpus, Error> {
-    let api = Prometheus::new(url, Duration::from_secs(LIVE_TIMEOUT), "");
-    let mut results = Vec::new();
-    for &(name, query) in SERIES {
-        results.push((name, api.query(query, At::Now)?));
-    }
-    let outside = api.query(OUTSIDE, At::Now)?;
-    Ok(merge(&results, &outside))
+    let api = &Prometheus::new(url, Duration::from_secs(LIVE_TIMEOUT), "");
+    let ask = |query| api.query(query, At::Now);
+    thread::scope(|asking| {
+        let series: Vec<_> = SERIES
+            .iter()
+            .map(|&(name, query)| (name, asking.spawn(move || ask(query))))
+            .collect();
+        let outside = ask(OUTSIDE);
+        let mut results = Vec::with_capacity(series.len());
+        for (name, answer) in series {
+            results.push((name, joined(answer)?));
+        }
+        Ok(merge(&results, &outside?))
+    })
+}
+
+/// What a thread gives; one that panicked ends the program by itself.
+fn joined<T>(thread: thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panicked| std::panic::resume_unwind(panicked))
 }

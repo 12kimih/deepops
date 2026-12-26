@@ -107,7 +107,7 @@ impl Prometheus {
                 "Prometheus query failed: {expression}: {why}"
             )));
         }
-        match reply.dig(&["data", "result"]).clone().printable() {
+        match taken(reply, &["data", "result"]).printable() {
             Json::List(samples) => Ok(samples),
             other => Err(Error(format!(
                 "Prometheus query failed: {expression}: a result of {}",
@@ -115,6 +115,14 @@ impl Prometheus {
             ))),
         }
     }
+}
+
+/// The value at the end of a path of keys, taken out; null where any is absent.
+fn taken(reply: Json, path: &[&str]) -> Json {
+    path.iter().fold(reply, |value, key| match value {
+        Json::Map(mut map) => map.remove(key).unwrap_or_default(),
+        _ => Json::Null,
+    })
 }
 
 /// The value of a sample of an instant query; None for one without a number.
