@@ -3,8 +3,9 @@
 
     shared_tables.py write     every crates/*/src/tables.rs and ct-notify's earlier_titles.rs, from
                                the Python's own modules
-    shared_tables.py check     says which is not what the Python says. It fails for none: the Python
-                               moves without asking the Rust, and what uses it is judged anew
+    shared_tables.py check     says which is not what the Python says, or cannot be read from it any
+                               more. It fails for none: the Python moves without asking the Rust, and
+                               what uses it is judged anew
 
 Ansible's plugins read these modules, so they stay; a table copied by hand would part from
 its original at the first change of one of them. The Python is the one source: palettes, the
@@ -345,16 +346,23 @@ def main(argv):
     if argv not in (["write"], ["check"]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    unread = 0
     for name, written in FILES.items():
         path = RUST / "crates" / name
-        now = written()
+        try:
+            now = written()
+        except Exception as e:  # a name the Python has moved, or one that holds another thing now
+            unread += 1
+            why = f"{path.relative_to(RUST.parent)} cannot be read from the Python any more ({type(e).__name__}: {e})"
+            print(f"warning: {why}; whoever ports that mends rust/tools/shared_tables.py")
+            continue
         if path.exists() and path.read_text(encoding="utf-8") == now:
             continue
         if argv == ["write"]:
             path.write_text(now, encoding="utf-8")
         else:
             print(f"warning: {path.relative_to(RUST.parent)} is not what the Python says; whoever ports that runs rust/tools/shared_tables.py write")  # fmt: skip
-    return 0
+    return 1 if unread and argv == ["write"] else 0
 
 
 if __name__ == "__main__":
