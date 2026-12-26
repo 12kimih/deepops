@@ -31,6 +31,7 @@ from . import mail, site
 from .config import ConfigError, require
 from .files import write_atomic
 from .prometheus import Error, Prometheus
+from .site import host_key
 
 CONFIG_KEYS = {"prometheus": str, "dir": str, "sender": str, "recipients": list, "smtp": dict,
                "slurm_nodes": list, "mounts": list}  # fmt: skip
@@ -130,7 +131,7 @@ def storage(api, mounts):
         free = by(api, "node_filesystem_avail_bytes" + sel, "host", "mountpoint")
         files = by(api, f"1 - node_filesystem_files_free{sel} / node_filesystem_files{sel}", "host", "mountpoint")  # fmt: skip
         rows += [(f"{h}:{m}", total[h, m], free[h, m], files.get((h, m)))
-                 for h, m in sorted(total) if (h, m) in free and total[h, m] > 0]  # fmt: skip
+                 for h, m in sorted(total, key=lambda k: (host_key(k[0]), k[1])) if (h, m) in free and total[h, m] > 0]  # fmt: skip
     return [(name, size(t), size(t - a), size(a), percent(1 - a / t), NONE if f is None else percent(f))
             for name, t, a, f in rows]  # fmt: skip
 
@@ -154,7 +155,7 @@ def machines(api, nodes, now):
     used = by(api, "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes", "host")
     boot = by(api, "node_boot_time_seconds", "host")
     rows = []
-    for h in sorted(set(up) - set(nodes)):
+    for h in sorted(set(up) - set(nodes), key=host_key):
         rows.append((
             h, "응답" if up[h] else "응답 없음",
             f"{load[h]:.1f} / CPU {cpus[h]:.0f}개" if h in load and h in cpus else NONE,
@@ -174,7 +175,7 @@ def gpu_nodes(api):
     links = by(api, "count by (host) (node_infiniband_state_id == 4)", "host")
     watts = by(api, "max by (host) (host:wall_power_watts)", "host")
     rows = []
-    for h in sorted(set(expected) | set(seen)):
+    for h in sorted(set(expected) | set(seen), key=host_key):
         rows.append((
             h, f"{seen.get(h, 0):.0f} / {expected[h]:.0f}" if h in expected else f"{seen[h]:.0f}",
             f"{low[h]:.0f}~{high[h]:.0f}°C" if h in low else NONE,

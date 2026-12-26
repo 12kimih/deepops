@@ -7,6 +7,7 @@ import io
 import os
 import subprocess
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -239,8 +240,8 @@ class SiteTests(unittest.TestCase):
     def test_partitions_with_their_nodes_and_gpus(self):
         """n2's GPUs have no type (gpu:4): they were dropped, the node shown with none."""
         table = gen.body("partitions", gen.Page("en", self.site))
-        self.assertIn("| `p` | `n1` (2), `n2` (4) | `gpu` 4, `t` 2 | 1-00:00:00 |", table)
-        self.assertIn("GPUs in all: `gpu` 4, `t` 2", table)
+        self.assertIn("| `p` | `n1` (2), `n2` (4) | `t` 2, `gpu` 4 | 1-00:00:00 |", table)
+        self.assertIn("GPUs in all: `t` 2, `gpu` 4", table)
 
     def test_partitions_group_the_nodes_with_as_many_gpus(self):
         def node(name, gres):
@@ -323,6 +324,12 @@ class LanguageTests(unittest.TestCase):
 
 
 class FormatTests(unittest.TestCase):
+    def test_gpu_types_and_hosts_stand_in_the_order_every_table_has(self):
+        self.assertEqual(gen.gpu_kinds({"a100": 1, "": 3, "h100": 2}), "`h100` 2, `a100` 1, `gpu` 3")
+        config = types.SimpleNamespace(hosts={}, group_hosts={"nodes": ["n10", "n2"]})
+        page = gen.Page("en", types.SimpleNamespace(config=config))
+        self.assertEqual(gen.gen_group("nodes", page), "`n2`, `n10`\n")
+
     def test_spans_and_calendars_in_both_languages(self):
         for value, ko, en in (
             (1800, "30분", "30 minutes"),

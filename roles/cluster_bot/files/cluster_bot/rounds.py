@@ -64,6 +64,7 @@ from cluster_tools.files import count_in_textfile
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
 from cluster_tools.prom import key
+from cluster_tools.site import host_key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
 from . import bans, channels, data_blocks, increase, remove
@@ -145,9 +146,11 @@ def bans_round(cfg, dms):
     off = {h for h, e in errors.items() if isinstance(e, Unreachable)}
     if len(off) == len(hosts):
         off = set()
-    for host in sorted(off):
+    for host in sorted(off, key=host_key):
         print(f"cluster-bot bans: {host}: {errors[host]}, its bans wait until it is back", file=sys.stderr)
-    return [f"{host}: {e}" for host, e in sorted(errors.items()) if host not in off]
+    return [
+        f"{host}: {e}" for host, e in sorted(errors.items(), key=lambda r: host_key(r[0])) if host not in off
+    ]
 
 
 def data_rounds(dms, data, cfg, slack_of):

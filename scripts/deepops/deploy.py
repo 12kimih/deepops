@@ -132,7 +132,7 @@ def plan(samples, ranks, limit=(), only=(), skip=(), first=()):
                 del found[playbook]
     place = {p: i for i, p in enumerate(ranks)}
     runs = sorted(found, key=lambda p: (place.get(p, len(place)), p))
-    return [(p, sorted(found[p][0]), sorted(found[p][1])) for p in runs], sorted(rest)
+    return [(p, sorted(found[p][0], key=settings.natural), sorted(found[p][1])) for p in runs], sorted(rest)
 
 
 # The playbook that applies the roster imports whole playbooks, for their people's share.
@@ -605,7 +605,9 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
         m.refresh(live)
         found.append([m.ask(live, BEHIND), m.ask(live, HELD)])
         images = m.ask(live, IMAGES)
-        silent = sorted({s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported))
+        silent = sorted(
+            {s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported), key=settings.natural
+        )
         if silent:
             say(
                 f"{', '.join(silent)} export no component record ({RECORDER} not deployed there): nothing "
@@ -618,7 +620,7 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
             for x in got:  # each Prometheus says the site's holds alike
                 if x not in into:
                     into.append(x)
-    return [behind, held, sorted(unreported), images, m]
+    return [behind, held, sorted(unreported, key=settings.natural), images, m]
 
 
 def names(text):

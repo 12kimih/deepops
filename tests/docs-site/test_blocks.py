@@ -873,6 +873,10 @@ class FromTheData(unittest.TestCase):
             self.data(gpus_by_partition={"half": [4], "whole": [8]}), "policy:gpus_by_partition"
         )
         self.assertEqual(got, "- `half`: 4\n- `whole`: 8\n")
+        # In the order of the partitions' table, not of their names.
+        data = self.data(gpus_by_partition={"half": [4], "whole": [8]})
+        data["partitions"] = [{"name": "whole"}, {"name": "half"}]
+        self.assertEqual(blocks.body(data, "policy:gpus_by_partition"), "- `whole`: 8\n- `half`: 4\n")
         with self.assertRaises(ValueError):
             blocks.body(self.data(gpus_by_partition={}), "policy:gpus_by_partition")
 

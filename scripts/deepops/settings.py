@@ -47,8 +47,10 @@ import jinja2.nodes
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 import cli  # noqa: E402
 import yaml_load  # noqa: E402
+from cluster_tools.site import natural  # noqa: E402  (the order every list of hosts has)
 
 ROOT = Path(__file__).resolve().parents[2]
 KUBESPRAY = "submodules/kubespray"
@@ -701,7 +703,9 @@ class Config:
         host of its own, "@group", so its lines are still judged."""
         if src.kind == "host":
             return [src.entity]
-        found = sorted(self.hosts) if src.entity == "all" else self.group_hosts.get(src.entity, [])
+        found = (
+            sorted(self.hosts, key=natural) if src.entity == "all" else self.group_hosts.get(src.entity, [])
+        )
         return found or [f"@{src.entity}"]
 
     def resolve(self, host, owner_map):
@@ -782,7 +786,7 @@ def changes(old, old_owners, new, new_owners, hosts=None):
     """{host: [(name, before, after, where)]} for every value that differs between two
     (Config, owners) states, for HOSTS (default: every host either state has)."""
     out = {}
-    for host in sorted(hosts if hosts is not None else set(old.hosts) | set(new.hosts)):
+    for host in sorted(hosts if hosts is not None else set(old.hosts) | set(new.hosts), key=natural):
         before, after = old.resolve(host, old_owners), new.resolve(host, new_owners)
         rows = []
         for name in sorted(set(before) | set(after)):
@@ -811,7 +815,7 @@ def file_changes(old, new, new_owners, hosts=None):
     roster through people_roster, the accounting file) stays the same text when the file
     changes, so changes() never says it."""
     out, states = {}, {}
-    for host in sorted(hosts if hosts is not None else new.hosts):
+    for host in sorted(hosts if hosts is not None else new.hosts, key=natural):
         reads = {}
         for name, (value, _) in new.resolve(host, new_owners).items():
             for rel in config_files(templates(value)):
@@ -883,11 +887,11 @@ def cmd_diff(args):
     new_owners = owners(Tree(ROOT))
     starts = {}  # (deepops rev, config rev) -> hosts
     if args.from_rev:
-        starts[(args.from_rev, args.config_from)] = sorted(new.hosts)
+        starts[(args.from_rev, args.config_from)] = sorted(new.hosts, key=natural)
     else:
-        records = deployed(config_dir, sorted(new.hosts))
+        records = deployed(config_dir, sorted(new.hosts, key=natural))
         known = {}
-        for host in sorted(new.hosts):
+        for host in sorted(new.hosts, key=natural):
             if host in records:
                 r = records[host]
                 if not known.setdefault(r["deepops"], held(ROOT, r["deepops"])):
@@ -918,7 +922,7 @@ def cmd_diff(args):
                         + "; ".join(notes)
                         + ", so the start is approximate"
                     )
-        missing = sorted(set(new.hosts) - set(records))
+        missing = sorted(set(new.hosts) - set(records), key=natural)
         if missing:
             print(
                 f"no deploy record cached for {', '.join(missing)}: they were never deployed with one, or the "
@@ -932,7 +936,7 @@ def cmd_diff(args):
         files.update(file_changes(old, new, new_owners, hosts))
     # Hosts that change alike print once, together.
     groups = {}
-    for host in sorted(set(found) | set(files)):
+    for host in sorted(set(found) | set(files), key=natural):
         rows, read = found.get(host, []), files.get(host, [])
         groups.setdefault(repr((rows, read)), (rows, read, []))[2].append(host)
     for rows, read, hosts in groups.values():

@@ -705,7 +705,7 @@ def write(path, text):
 def changes(before, after):
     """{host: [(component, before, after)]} for each checked version that differs."""
     out = {}
-    for host in sorted(set(before) | set(after)):
+    for host in sorted(set(before) | set(after), key=settings.natural):
         b, a = before.get(host, {}), after.get(host, {})
         rows = [
             (c, b.get(c), a.get(c))
@@ -721,7 +721,7 @@ def moved(before, after):
     """{host: [component]} whose source digest differs (a host or component new on the
     AFTER side counts: nothing deployed it from these checkouts)."""
     out = {}
-    for host, row in sorted(after.items()):
+    for host, row in sorted(after.items(), key=lambda r: settings.natural(r[0])):
         old = before.get(host, {})
         names = [c for c, digest in sorted(row.items()) if old.get(c) != digest]
         if names:
@@ -820,7 +820,7 @@ def broken(current):
     """A line per component whose expected version fails to render (Broken), with the
     hosts and the reason."""
     found = {}
-    for host, row in sorted(current.versions.items()):
+    for host, row in sorted(current.versions.items(), key=lambda r: settings.natural(r[0])):
         for component, version in row.items():
             if isinstance(version, Broken):
                 found.setdefault((component, str(version)), []).append(host)

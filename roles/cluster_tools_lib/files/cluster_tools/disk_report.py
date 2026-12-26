@@ -288,7 +288,7 @@ def level_text(kind, used, level, hard, figure, enforced_now=True):
 def over_warn(data):
     """[(host, filesystem, user, entry, past)] for everyone past a level, worst first."""
     rows = [(*k, e, past(e)) for k, e in data["users"].items() if past(e)]
-    return sorted(rows, key=lambda r: (r[4][0][3] != "hard", -r[3]["used"], r[:3]))
+    return sorted(rows, key=lambda r: (r[4][0][3] != "hard", -r[3]["used"], place_key(r[:3])))
 
 
 def projects_past(data):
@@ -296,7 +296,7 @@ def projects_past(data):
     them, cluster_tools.shared_data), the hard limit first."""
     rows = sorted(
         ((k, e, past(e)[0]) for k, e in data["projects"].items() if past(e)),
-        key=lambda r: (r[2][3] != "hard", -r[1]["used"], r[0]),
+        key=lambda r: (r[2][3] != "hard", -r[1]["used"], place_key(r[0])),
     )
     lines = []
     for (host, fs, project), entry, (_, used, level, kind) in rows:
@@ -320,7 +320,7 @@ def projects_owned(data, owner=None):
         for who in data.get("owners", {}).get(k, [])
         if owner is None or who == owner
     ]
-    return sorted(rows, key=lambda r: (r[4][0][3] != "hard", -r[3]["used"], r[:3], r[5]))
+    return sorted(rows, key=lambda r: (r[4][0][3] != "hard", -r[3]["used"], place_key(r[:3]), r[5]))
 
 
 def project_key(row):

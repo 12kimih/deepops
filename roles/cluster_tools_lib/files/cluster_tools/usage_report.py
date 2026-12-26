@@ -2272,7 +2272,10 @@ def ssh(cfg, args):
     window = {k[0]: v for k, v in series(prom, "ssh_rate_window_seconds", ()).items()}
     starts = series(prom, "ssh_rate_block_start_seconds", ("user",))
     untils = series(prom, "ssh_rate_blocked_until_seconds", ("user",))
-    blocked = [(host, user, int(start)) for (host, user), start in sorted(starts.items())]
+    blocked = [
+        (host, user, int(start))
+        for (host, user), start in sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))
+    ]
     slack = client(cfg, args)
     path, state = side_state(cfg, "ssh.json")
     cache, told = state.get("users", {}), state.get("told", {})

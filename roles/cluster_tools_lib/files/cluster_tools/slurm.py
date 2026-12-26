@@ -19,7 +19,7 @@ import sys
 import time
 from collections import defaultdict
 
-from . import proc, sizes, vocab
+from . import proc, site, sizes, vocab
 from .render import printable
 from .exits import CannotRun, NoAnswer
 
@@ -459,11 +459,11 @@ def hostnames(nodelist):
 _NUMBERED = re.compile(r"(.*?)(\d+)(\D*)")
 
 
-def hostlist(names, key=str):
+def hostlist(names, key=site.natural):
     """NAMES as one short host list, the inverse of hostnames(): ['gpu1', 'gpu2', 'gpu3',
     'gpu5', 'master'] -> 'gpu[1-3,5],master'. Names that differ only in their last number
     share a bracket, zero padding kept (n08, n09, n10 -> n[08-10]); the rest are listed as
-    they are. Sorted by KEY (a message's: site.host_key), a bracket by its first host, each
+    they are. Sorted by KEY (a message's: site.host_key; else by their numbers), a bracket by its first host, each
     name once."""
     numbered, out = {}, []
     for name in set(names):
