@@ -1747,7 +1747,11 @@ def main(argv=None):
     ap.add_argument("--public", required=True)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
-    config = args.config if Path(args.config).is_dir() else None
+    config = args.config
+    if not Path(config).is_dir():
+        # Without it every fact would be deepops' own default, published as the cluster's.
+        print(f"site_facts: no site config at {config} (--config, DEEPOPS_CONFIG_DIR)", file=sys.stderr)
+        return 2
     data, leaks = kept_private(public(facts(config)), config)
     path, text = Path(args.public), render(data)
     mismatches = leaks + site_mismatches(path, config)

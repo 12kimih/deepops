@@ -732,6 +732,9 @@ def main(argv):
             print(error, file=sys.stderr)
             return 1
     config = Path(os.environ.get("DEEPOPS_CONFIG_DIR", ROOT / "config"))
+    if args.site and not config.is_dir():
+        print(f"no site config at {config} (DEEPOPS_CONFIG_DIR): no page of it was read", file=sys.stderr)
+        return 2
     rev = settings.site_rev(config) if args.check and config.is_dir() else None
     with tempfile.TemporaryDirectory() as tmp:
         root = config

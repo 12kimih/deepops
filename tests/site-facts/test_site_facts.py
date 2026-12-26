@@ -1,7 +1,9 @@
 """scripts/docs/site_facts.py: the docs' facts from code and config, and the public file
 holding only what PUBLIC allows (the user docs site is published)."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -1287,6 +1289,14 @@ class Check(unittest.TestCase):
             out.write_text("{}\n")
             self.assertEqual(sf.main(["--config", str(config), "--public", str(out), "--check"]), 1)
             self.assertEqual(out.read_text(), "{}\n")
+
+    def test_no_site_config_is_refused_not_published_as_the_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, said = Path(tmp) / "pub.json", io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertEqual(sf.main(["--config", str(Path(tmp) / "none"), "--public", str(out)]), 2)
+            self.assertIn("no site config", said.getvalue())
+            self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

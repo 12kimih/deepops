@@ -1,7 +1,9 @@
 """scripts/docs/generate.py: blocks it cannot read fail, it reads what git tracks, and
 the site config's pages are filled from the site's settings and facts."""
 
+import contextlib
 import importlib.util
+import io
 import os
 import subprocess
 import tempfile
@@ -289,6 +291,17 @@ class SiteRevTests(unittest.TestCase):
                 os.environ, {"DEEPOPS_CONFIG_DIR": str(config), "DEEPOPS_SITE_REV": "", "PRE_COMMIT": ""}
             ):
                 self.assertEqual(gen.main(["--site", "--check"]), 1)
+
+
+class NoSiteTests(unittest.TestCase):
+    def test_its_pages_asked_for_without_a_config_is_an_error(self):
+        said = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"DEEPOPS_CONFIG_DIR": "/nonexistent/config"}),
+            contextlib.redirect_stderr(said),
+        ):
+            self.assertEqual(gen.main(["--site", "--check"]), 2)
+        self.assertIn("no site config", said.getvalue())
 
 
 class LanguageTests(unittest.TestCase):
