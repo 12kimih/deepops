@@ -24,6 +24,7 @@ Python 3.9 or newer, standard library only.
 """
 
 import argparse
+import glob
 import gzip
 import hashlib
 import json
@@ -39,7 +40,7 @@ from pathlib import Path
 from . import config
 from .cleanup import Disk, walk
 from .dates import day
-from .files import alone
+from .files import alone, matching
 
 CONFIG_KEYS = {"dir": str, "records": dict}
 CONFIG_OPTIONAL = {}
@@ -163,7 +164,7 @@ def due_blocks(path, before, failed):
     """[(block, its name in the archive, its newest sample's time)] of the Prometheus data
     directory PATH's blocks that end before BEFORE; one that does not say when is in FAILED."""
     out = []
-    for meta in sorted(path.glob("*/meta.json")):
+    for meta in map(Path, matching(f"{glob.escape(str(path))}/*/meta.json")):
         try:
             about = json.loads(meta.read_text())
             first, last = about["minTime"] // 1000, about["maxTime"] // 1000

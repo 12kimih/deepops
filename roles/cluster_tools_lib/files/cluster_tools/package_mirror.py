@@ -141,16 +141,18 @@ def createrepo_argv(dest):
     return ["createrepo_c", "-q", "--update", "--retain-old-md", "0", dest]
 
 
+def _unread(error):
+    """os.walk's onerror: it leaves out a directory that cannot be read without a word."""
+    raise error
+
+
 def link_tree(src, dst):
     """DST as a copy of SRC: each package a hard link (the same file, no second space),
     the metadata (repodata) copied, since reposync may write it again in place, a link to a
     directory (which os.walk does not follow) made anew. A directory that cannot be read
     ends the copy: a snapshot that lacks part of its repository is never published."""
 
-    def unread(error):
-        raise error
-
-    for here, dirs, files in os.walk(src, onerror=unread):
+    for here, dirs, files in os.walk(src, onerror=_unread):
         rel = os.path.relpath(here, src)
         target = os.path.join(dst, rel) if rel != "." else dst
         os.makedirs(target, mode=0o755, exist_ok=True)
@@ -217,7 +219,11 @@ def prune(root, keep, pinned):
 
 
 def count_packages(tree):
-    return sum(1 for _, _, files in os.walk(tree) for f in files if f.endswith(".rpm"))
+    """The packages under TREE, 0 where there is none (never fetched); a directory of it that
+    cannot be read is an OSError, never one without packages."""
+    if not os.path.isdir(tree):
+        return 0
+    return sum(1 for _, _, files in os.walk(tree, onerror=_unread) for f in files if f.endswith(".rpm"))
 
 
 def sync(cfg, run=proc.run, today=None, now=time.time):

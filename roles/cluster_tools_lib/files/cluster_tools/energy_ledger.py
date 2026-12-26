@@ -62,6 +62,7 @@ Python 3.9 or newer, standard library only.
 
 import argparse
 import datetime
+import glob
 import json
 import os
 import sys
@@ -71,7 +72,7 @@ from pathlib import Path
 from . import pools, slurm
 from .cli import run_main
 from .config import ConfigError, require
-from .files import read_state, write_atomic, write_textfile
+from .files import matching, read_state, write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Prometheus
 from .site import host_key, natural
@@ -777,8 +778,8 @@ def publish(cfg, today=None):
             days[d] = led
         d += datetime.timedelta(days=1)
     values = {}
-    newest = max((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
-    last = (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}) if newest else {}
+    kept = kept_days(cfg)
+    last = (read_day(cfg, kept[-1]) or {}) if kept else {}
     computed = last.get("computed")
     if computed:
         # When the newest day was computed: a deploy's publish does not make it fresh.
@@ -797,10 +798,15 @@ def publish(cfg, today=None):
     write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
 
 
+def kept_days(cfg):
+    """The days the ledger holds, the oldest first."""
+    found = matching(os.path.join(glob.escape(cfg["dir"]), "days", "????-??-??.json"))
+    return [datetime.date.fromisoformat(Path(p).stem) for p in found]
+
+
 def _began(cfg):
     """The oldest day the ledger holds (today where none)."""
-    oldest = min((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
-    return datetime.date.fromisoformat(oldest.stem) if oldest else datetime.date.today()
+    return (kept_days(cfg) or [datetime.date.today()])[0]
 
 
 def _month(text):

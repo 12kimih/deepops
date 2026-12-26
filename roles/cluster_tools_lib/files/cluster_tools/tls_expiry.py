@@ -32,7 +32,7 @@ import re
 import sys
 from pathlib import Path
 
-from .files import listed, write_textfile
+from .files import listed, matching, write_textfile
 from .prom import key, render
 
 SERVICE = re.compile(r"[a-z_][a-z0-9_]*")
@@ -126,7 +126,7 @@ def current(cert):
     """The file CERT names: itself, or of a pattern the newest that matches it."""
     if not glob.has_magic(cert):
         return Path(cert)
-    found = [Path(p) for p in glob.glob(cert)]
+    found = [Path(p) for p in matching(cert)]
     if not found:
         raise FileNotFoundError(f"no file matches {cert}")
     return max(found, key=lambda p: (p.stat().st_mtime, str(p)))

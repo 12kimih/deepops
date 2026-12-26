@@ -1,6 +1,7 @@
 """files: writing a file so a reader sees the old one or the new one, never half of it;
 reading the state a program keeps so one that cannot be read is never taken for none and
-written over (read_state, take_state); moving an entry out of a directory others write in
+written over (read_state, take_state); listing a directory so one that cannot be read is
+never taken for an empty one (listed, matching); moving an entry out of a directory others write in
 only if it is the one looked at (rename_seen), never over one somebody made meanwhile
 (rename_new); and making a directory or a link for a person where they write, given to
 them only as the one made (made_directory, made_link). Python 3.9 or newer, standard
@@ -10,6 +11,8 @@ library only.
 import ctypes
 import errno
 import fcntl
+import fnmatch
+import glob
 import json
 import os
 import stat
@@ -148,6 +151,27 @@ def listed(directory, suffix):
     except FileNotFoundError:
         return []
     return [os.path.join(directory, name) for name in sorted(names) if name.endswith(suffix)]
+
+
+def matching(pattern):
+    """The paths PATTERN (glob's) matches, sorted, none where there is no directory to look
+    in. A directory it has to list and that cannot be read raises its OSError: glob.glob
+    takes it for an empty one, and what is judged by its files is then found well."""
+    if not glob.has_magic(pattern):
+        return [pattern] if os.path.lexists(pattern) else []
+    head, name = os.path.split(pattern)
+    out = []
+    for here in matching(head) if glob.has_magic(head) else [head]:
+        if not glob.has_magic(name):
+            out += [p for p in [os.path.join(here, name)] if os.path.lexists(p)]
+            continue
+        try:
+            names = os.listdir(here or os.curdir)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        shown = names if name.startswith(".") else [n for n in names if not n.startswith(".")]
+        out += [os.path.join(here, n) for n in fnmatch.filter(shown, name)]
+    return sorted(out)
 
 
 def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):

@@ -42,6 +42,7 @@ import sys
 from pathlib import Path
 
 from .exits import CannotRun
+from .files import listed
 
 RECORDS = Path("/etc/cluster-tools/configs.d")
 # How long a retired key stays accepted: the cluster's stale period, long past the time a
@@ -111,7 +112,11 @@ def check(module, path):
 def installed(records=RECORDS, skip=()):
     """A line for each recorded config this package's tool would refuse."""
     problems = []
-    for record_file in sorted(Path(records).glob("*.json")):
+    try:
+        found = [Path(p) for p in listed(records, ".json")]
+    except OSError as e:
+        return [f"{records}: {e.strerror}: no config could be checked"]
+    for record_file in found:
         try:
             record = json.loads(record_file.read_text())
             module, path, playbook, role = (

@@ -203,14 +203,13 @@ import sys
 import time
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
 
 from . import (accounts, boots, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
                login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
 from .accounts import name_of
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import write_textfile
+from .files import listed, write_textfile
 from .procfs import read
 from .procfs import uid as uid_of
 
@@ -973,7 +972,13 @@ def missing_tables(run, nft):
     """The (family, name) of each nftables table a unit loaded and the kernel lacks (see
     the module's text)."""
     meant = set()
-    for note in sorted(Path(run).glob("*.loaded")):
+    try:
+        notes = listed(run, ".loaded")
+    except OSError as e:  # not known: the part has not answered
+        print(f"host-evidence: nft: {run}: {e.strerror}", file=sys.stderr)
+        PARTS["nft"] = False
+        return []
+    for note in notes:
         _, _, ruleset = (read(note) or "").strip().partition("  ")
         if ruleset.endswith(".nft"):
             meant |= tables_left(read(ruleset) or "")

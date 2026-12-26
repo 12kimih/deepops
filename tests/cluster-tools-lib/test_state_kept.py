@@ -4,11 +4,14 @@ set aside by the run about to write it, and left as it is by one that only reads
 
 import contextlib
 import datetime
+import glob
 import importlib
 import io
+import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -215,6 +218,59 @@ class Kept(unittest.TestCase):
             for read in readers:
                 with self.subTest(read.__module__), self.assertRaises(PermissionError):
                     read(str(self.dir))
+
+    def test_a_pattern_matches_as_globs_and_says_what_it_could_not_read(self):
+        for name in ("a1/x.json", "a1/.h.json", "a2/y.json", "b/x.json", "a[1]/z.json", "a3"):
+            path = self.dir / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("")
+        top = str(self.dir)
+        here = glob.escape(top)
+        for pattern in ("/a*/*.json", "/a?/x.json", "/a*", "/a1/.*", "/a1/x.json", "/none/*", "/none", "/a3/*",
+                        "/a[1]/*", f"/{glob.escape('a[1]')}/*", "/[ab]*/[xz].json", "/*/"):  # fmt: skip
+            with self.subTest(pattern):
+                self.assertEqual(files.matching(here + pattern), sorted(glob.glob(here + pattern)))
+        denied = PermissionError(13, "Permission denied", top)
+        with mock.patch("os.listdir", side_effect=denied), mock.patch("os.scandir", side_effect=denied):
+            self.assertEqual(glob.glob(f"{here}/a*"), [], "why glob.glob is not enough")
+            for pattern in ("/a*", "/a*/x.json"):
+                with self.subTest(pattern), self.assertRaises(PermissionError):
+                    files.matching(here + pattern)
+
+    def test_nothing_is_judged_by_a_directory_that_cannot_be_read(self):
+        """Each took it for empty: nothing waiting, no drift, no GPU, no day, nothing due."""
+        top = str(self.dir)
+        for name in ("queue.00000001", "x.json", "repo/p.rpm", "store/image", "days/2026-12-01.json"):
+            path = self.dir / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("{}")
+        rule = tool("tmpfiles_age").rules(f"D {top}/repo* 0755 root root 7d\n")[0]
+        readers = {
+            "log_search": lambda m: m.queued(f"{top}/queue"),
+            "journald": lambda m: m.last_lines(top),
+            "tmpfiles_age": lambda m: m.oldest(rule),
+            "tls_expiry": lambda m: m.current(f"{top}/*.pem"),
+            "disk_quota": lambda m: m.Host().glob(f"{top}/*"),
+            "power_policy": lambda m: m.nvidia_gpus(top),
+            "energy_ledger": lambda m: m.kept_days({"dir": top}),
+            "record_archive": lambda m: m.due_blocks(self.dir, 0, []),
+            "package_mirror": lambda m: m.count_packages(top),
+        }
+        (self.dir / "bus/pci/devices").mkdir(parents=True)
+        denied = PermissionError(13, "Permission denied", top)
+        with mock.patch("os.listdir", side_effect=denied), mock.patch("os.scandir", side_effect=denied):
+            for name, read in readers.items():
+                with self.subTest(name), self.assertRaises(PermissionError):
+                    read(tool(name))
+            self.assertIn("Permission denied", " ".join(tool("config").installed(top)))
+            evidence = tool("host_evidence")
+            with mock.patch.dict(evidence.PARTS, clear=True), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(evidence.missing_tables(top, "nft"), [])
+                self.assertEqual(evidence.PARTS, {"nft": False})
+            os.utime(self.dir / "store", (0, 0))
+            with mock.patch.object(tool("cleanup"), "names", side_effect=denied):
+                used = tool("container_gc").last_used(str(self.dir / "store"))
+            self.assertGreater(used, time.time() - 60, "a store that cannot be read is in use")
 
 
 class Written(unittest.TestCase):
