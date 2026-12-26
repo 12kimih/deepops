@@ -43,7 +43,7 @@ LISTEN_FD = 3  # the first socket systemd passes (sd_listen_fds(3))
 
 def private_flags(config):
     """The PrivateData flags of CONFIG, `scontrol show config`'s text, as a set."""
-    m = re.search(r"^PrivateData\s*=\s*(.*)$", config, re.M)
+    m = re.search(r"^PrivateData[ \t]*=[ \t]*(.*)$", config, re.M)
     flags = {f.strip().lower() for f in (m.group(1) if m else "").split(",")}
     return flags - {"", "none"}
 
