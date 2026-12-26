@@ -150,6 +150,9 @@ class Files(unittest.TestCase):
     def test_the_role_lays_down_the_path_the_runs_use(self):
         defaults = yaml.safe_load((ROOT / "roles" / "deploy_lock" / "defaults" / "main.yml").read_text())
         self.assertEqual(defaults["deploy_lock_dir"], self.lock.SYSTEM_SHARED)
+        paths = yaml.safe_load((ROOT / "roles" / "deepops_paths" / "defaults" / "main.yml").read_text())
+        runs = defaults["deploy_lock_runs_dir"].replace("{{ deepops_state_dir }}", paths["deepops_state_dir"])
+        self.assertEqual(runs, self.lock.SYSTEM_RUNS)
 
     def test_holders_come_from_the_kernels_table(self):
         path = os.path.join(self.base, "a.lock")

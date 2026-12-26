@@ -32,13 +32,30 @@
     mode: "{{ '0' ~ deploy_lock_mode }}"
   when: deploy_lock_state == 'present'
 
+# On its own first, with no mode: a new one is root's and open to pass through, one that
+# is there keeps its own. Made with the next task it would take that one's mode.
+- name: Make deepops' state directory
+  ansible.builtin.file:
+    path: "{{ deepops_state_dir }}"
+    state: directory
+  when: deploy_lock_state == 'present'
+
+- name: Make the directory of the unfinished runs
+  ansible.builtin.file:
+    path: "{{ deploy_lock_runs_dir }}"
+    state: directory
+    owner: "{{ deploy_lock_owner }}"
+    group: "{{ deepops_admin_group }}"
+    mode: "{{ '0' ~ deploy_lock_runs_mode }}"
+  when: deploy_lock_state == 'present'
+
 # A run holding a lock keeps it (its file goes, its open descriptor stays); runs after
 # this hold their own account's only, and say so.
-- name: Remove the lock directory
+- name: Remove the lock directory and the notes of unfinished runs
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
-  loop: ["{{ deploy_lock_tmpfiles }}", "{{ deploy_lock_dir }}"]
+  loop: ["{{ deploy_lock_tmpfiles }}", "{{ deploy_lock_dir }}", "{{ deploy_lock_runs_dir }}"]
   when: deploy_lock_state == 'absent'
 
 - name: Record what this role writes

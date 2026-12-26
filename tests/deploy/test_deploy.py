@@ -13,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import types
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -24,6 +25,10 @@ import component_expected  # noqa: E402
 import deploy  # noqa: E402
 import unrecorded  # noqa: E402
 import yaml_load  # noqa: E402
+
+
+# What main() reads of the Monitoring it asked, with no run of an earlier deploy unfinished.
+ASKED = types.SimpleNamespace(cluster="a", state=types.SimpleNamespace(playbooks={}, holds={}))
 
 
 def behind(host, component, playbook):
@@ -227,7 +232,7 @@ class Monitor(unittest.TestCase):
             return subprocess.CompletedProcess(a, 0, json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "")
 
         with mock.patch.object(deploy.Monitoring, "textfile", lambda self: "state"):
-            behind, found, _, _ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
+            behind, found, *_ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
         self.assertEqual(found, [{"component": "people", "reason": "r"}])
 
     def test_an_argument_holding_a_template_is_refused(self):
@@ -321,7 +326,7 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported, _ = deploy.monitoring(config, say=said.append, state=state)
+            behind, held, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual([h for h, _ in asked], [["s2"]] * 4)
         self.assertEqual(unreported, ["s3"], "a new host exports no record yet")
         self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
@@ -353,7 +358,7 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held, unreported, _ = deploy.monitoring(config, say=said.append, state=state)
+            behind, held, unreported, *_ = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual(unreported, ["s1", "s3"])
         # judged here as a new host is: a Prometheus whose rules predate the record says
         # nothing of them
@@ -615,7 +620,7 @@ class Images(unittest.TestCase):
 
     def main(self, *argv, behind=(), samples=SAMPLES):
         said, built, ran = io.StringIO(), [], []
-        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples)]), \
+        with mock.patch.object(deploy, "monitoring", lambda: [list(behind), [], [], list(samples), ASKED]), \
                 mock.patch.object(deploy, "become_password", lambda prompt: "pw"), \
                 mock.patch.object(deploy, "unsynced", list), \
                 mock.patch.object(deploy, "build_images", lambda password: built.append(password) or 0), \

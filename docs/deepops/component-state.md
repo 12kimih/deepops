@@ -177,7 +177,8 @@ or a run from another operator's machine.
   part of it that is not held (`slurm_jobs`, below) warns as any does. A shared plugin is code of
   every component that uses it, so a change there flags them all at once (one
   notification, grouped by alert): the whole deploy brings them level.
-  `scripts/deepops/deploy.py` brings every host level in one command: it reads what is
+  `scripts/deepops/deploy.py` brings every host level in one command (and runs again what
+  its last run did not end well, [Ansible](ansible.md#a-run-that-did-not-end-well)): it reads what is
   behind here, orders the playbooks as the site's deploy does and runs each by itself on
   the hosts that lack it, so a failure stops no other (`--list`, `-l`, `--only`, `--skip`).
   With `--check` each run is a preview (`--check --diff`) and changes nothing, so after the

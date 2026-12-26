@@ -199,6 +199,30 @@ never blocks), so nothing is left to clean up.
 waits for another's to end (`DEEPOPS_RUN_WAIT`, four hours there), so two people deploying
 at once take turns. A playbook run by hand is refused at once.
 
+### A run that did not end well
+
+A host records what a play deployed at the end of that play, and a playbook may have plays
+after it: one that proves what the first installed, or applies it. So the record alone
+cannot say that such a later play failed. `deploy.py` therefore notes each playbook with
+its hosts before it starts it, and takes the note away when the run ended well
+(`scripts/deepops/deploy_runs.py`). A run that failed, was killed or interrupted keeps it,
+and the next `deploy.py` runs that playbook on those hosts again, saying why ("its last run
+on ... did not end well"), whatever the monitoring says is behind, until one ends well:
+
+- `-l`, `--only` and `--skip` choose among them as among the rest, and a run on some of the
+  hosts finishes those alone;
+- `--list` shows them, and `--check` previews them and changes no note;
+- a host the playbook is no longer for (taken out of the inventory, its component gone)
+  drops out, and one whose component the site holds back is said and not run;
+- `--images` notes the build of the node images the same way.
+
+The notes are in `/var/lib/deepops/deploy-runs` (`roles/deploy_lock`, the administrators' group's,
+kept over a reboot), so whoever deploys next sees them. Where that is missing (until
+`playbooks/utilities/ara-server.yml` ran again) they are the account's own, beside its
+locks, and each deploy says so. A playbook run by hand is not noted: its failure is on the
+terminal of whoever ran it, and one that ends well takes no note away, so `deploy.py` runs
+the noted one once more.
+
 ### Run history (ARA)
 
 Every `ansible-playbook` and `ansible` run is recorded by

@@ -3,6 +3,9 @@
 # so no member can split a lock by putting a new file in place of a held one.
 deploy_lock_mode: "3770"
 deploy_lock_owner: root
+# Setgid and not sticky: an administrator's run that ends well takes away the note another's
+# left. Everyone in the group may become root on every host already.
+deploy_lock_runs_mode: "2770"
 deploy_lock_tmpfiles: /etc/tmpfiles.d/deepops-deploy-lock.conf
 # What this role writes, for its claim (roles/component_record tasks_from: claim).
-deploy_lock_items: "{{ ['file:' ~ deploy_lock_tmpfiles] if deploy_lock_state != 'absent' else [] }}"
+deploy_lock_items: "{{ ['file:' ~ deploy_lock_tmpfiles, 'dir:' ~ deploy_lock_runs_dir] if deploy_lock_state != 'absent' else [] }}"

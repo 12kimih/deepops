@@ -24,7 +24,10 @@ package's), where that one is behind on its hosts. A node image that is behind (
 Warewulf cluster: deepops:image_component_behind:info, the alert NodeImageBehind) is always
 said and never built with the rest: the next node to reboot boots what was built, a new
 kernel or driver in it too, so when is a person's decision. --images builds those and
-deploys nothing else. With --check each run is a preview
+deploys nothing else. A playbook whose last run here did not end well (it failed, or was
+killed or interrupted) is run again on the hosts of that run, whatever the monitoring says,
+until one ends well: a host records a play's deploy at the play's end, before a later play
+of the playbook proves or applies it (scripts/deepops/deploy_runs.py). With --check each run is a preview
 (ansible-playbook --check --diff), several at a time: nothing on a host changes. The sudo password
 is asked once and handed to each run on its standard input, never in a file or an
 argument; left empty, the runs give sudo none (hosts whose sudo asks for none). Without a
@@ -61,6 +64,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
+import deploy_runs  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
 import sync  # noqa: E402
@@ -211,6 +215,28 @@ def build_images(password, call=subprocess.run):
     ).returncode
 
 
+def run_again(notes, playbooks, holds):
+    """What NOTES (deploy_runs.unfinished) leave to run again: the label sets of BEHIND for
+    them, and a line on each. PLAYBOOKS, HOLDS: component_expected.State's. A host the
+    playbook is no longer for (taken out of the inventory, its component gone) drops out,
+    and a playbook that deploys what the site holds back is said and left."""
+    samples, said = [], []
+    for n in notes:
+        rows = {h: playbooks.get(h, {}) for h in n["hosts"]}
+        hosts = [h for h, row in rows.items() if n["playbook"] in row.values()]
+        if not hosts:
+            continue
+        held = {c for h in hosts for c, p in rows[h].items() if p == n["playbook"] and c in holds}
+        said.append(
+            f"{n['playbook']}: its last run on {', '.join(hosts)} did not end well ({n['why']}; {n['by']},"
+            f" {n['since'][:16]})" + (f": held back by the site ({', '.join(sorted(held))})" if held else "")
+        )
+        if not held:
+            samples += [{"host": h, "component": c, "playbook": n["playbook"]}
+                        for h in hosts for c in n["components"]]  # fmt: skip
+    return samples, said
+
+
 def images_behind(samples):
     """{image: [its components behind]} from the label sets of IMAGES."""
     out = {}
@@ -317,6 +343,10 @@ class Monitoring:
         if not hosts:
             sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")
         self.hosts = list(config.hosts)
+        values = component_expected.Values.of(config, hosts[0], owner_map)
+        info = component_expected.value(values.get("cluster_info"), values)
+        # The cluster in the notes of the runs (deploy_runs): its system ID, else its config.
+        self.cluster = str((info.get("name") if isinstance(info, dict) else "") or self.config_dir.resolve())
         self.prometheuses = [self._prometheus(component_expected, config, owner_map, hosts[0])]
         if self.prometheuses[0].scope == "host":
             self.prometheuses += [
@@ -544,7 +574,8 @@ def rule(record, rules=RULES):
 def monitoring(config_dir=CONFIG, say=print, **kw):
     """The metrics' label sets, with this checkout's expected state: what is behind, what
     the site holds back, from every Prometheus that watches some host; the hosts that
-    export no component record, said; and what the node images are behind on. Where Prometheus was never deployed there is nothing
+    export no component record, said; what the node images are behind on; and the
+    Monitoring that was asked. Where Prometheus was never deployed there is nothing
     to ask: each host it would watch is new, and everything the deploy gives it is behind
     (undeployed()). A host that answers and exports no record is judged so by the rules
     themselves (deepops:component_record_unreported:info), asked as this checkout's rules
@@ -581,7 +612,7 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
             for x in got:  # each Prometheus says the site's holds alike
                 if x not in into:
                     into.append(x)
-    return [behind, held, sorted(unreported), images]
+    return [behind, held, sorted(unreported), images, m]
 
 
 def names(text):
@@ -674,8 +705,14 @@ def main(argv):
         parser.error(str(why))
     for line in unsynced():
         print(f"not deployed by this: {line} (uv run scripts/deepops/sync.py)")
-    behind, held, unreported, samples = monitoring()
+    behind, held, unreported, samples, asked = monitoring()
     images = images_behind(samples)
+    notes = deploy_runs.unfinished(asked.cluster)
+    for n in (n for n in notes if n["playbook"] == IMAGE_PLAYBOOK):
+        print(
+            f"the last build of the node images did not end well ({n['why']}; {n['by']}, {n['since'][:16]})"
+        )
+        images = {**dict.fromkeys(n["hosts"], n["components"]), **images}
     for image, components in images.items():
         print(f"node image {image}: {', '.join(components)}")
     if args.images:
@@ -683,14 +720,24 @@ def main(argv):
             print("no node image is behind")
         if args.list or not images:
             return 0
-        return build_images(become_password("node images. BECOME password (empty: sudo asks none): "))
+        password = become_password("node images. BECOME password (empty: sudo asks none): ")
+
+        def build(_playbook, names, password):
+            return build_images(password), names
+
+        components = {IMAGE_PLAYBOOK: sorted({c for of in images.values() for c in of})}
+        return deploy_runs.noted(build, asked.cluster, components)(IMAGE_PLAYBOOK, list(images), password)[0]
     if images:
         print("node images are built apart, a node boots the new one at its next reboot: deploy.py --images")
+    left, said = run_again(notes, asked.state.playbooks, asked.state.holds)
+    behind += left
     ranks = order(behind=[s.get("playbook") for s in behind], records_first=bool(unreported))
     first = component_playbooks.movers()[:1]
     runs, rest = plan(behind, ranks, limit, only, skip, first)
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")
+    for line in said:
+        print(line)
     if rest:
         print(f"renewed by any whole run: {', '.join(rest)}")
     for h in held:
@@ -707,7 +754,11 @@ def main(argv):
         failed = deploy(runs, password, first=first, run=lambda *_: next(ran))
         ran.close()
     else:
-        failed = deploy(runs, password, first=first)
+        _, why = deploy_runs.places()
+        if why:
+            print(f"a run that fails here is run again by this account's next deploy alone: {why}")
+        components = {playbook: names for playbook, _, names in runs}
+        failed = deploy(runs, password, first=first, run=deploy_runs.noted(run, asked.cluster, components))
     print(
         f"\n{len(runs) - len(failed)} of {len(runs)} playbooks {'previewed' if args.check else 'done'} in {(time.time() - started) / 60:.0f} min"
     )
