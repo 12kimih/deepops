@@ -207,7 +207,9 @@ pub(crate) fn unix(text: &str) -> Option<i64> {
         "" => TimeZone::system(),
         offset => {
             let (hours, minutes) = offset.get(1..)?.split_once(':')?;
-            let seconds = hours.parse::<i32>().ok()? * 3600 + minutes.parse::<i32>().ok()? * 60;
+            // No sum of theirs overflows, however long a number the server sends.
+            let [hours, minutes] = [hours, minutes].map(|part| part.parse::<u8>().ok());
+            let seconds = i32::from(hours?) * 3600 + i32::from(minutes?) * 60;
             let sign = if offset.starts_with('-') { -1 } else { 1 };
             TimeZone::fixed(Offset::from_seconds(sign * seconds).ok()?)
         }
@@ -230,6 +232,13 @@ mod tests {
             assert_eq!(unix(text), Some(1_798_051_690), "{text}");
         }
         assert_eq!(rfc3339(1_798_051_690), "2026-12-23T18:48:10Z");
-        assert_eq!(unix("soon"), None);
+        for text in [
+            "soon",
+            "2026-12-23T18:48:10+999999:00",
+            "2026-12-23T18:48:10+99:00",
+            "2026-12-23T18:48:10+-5:00",
+        ] {
+            assert_eq!(unix(text), None, "{text}");
+        }
     }
 }
