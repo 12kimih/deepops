@@ -1,6 +1,8 @@
 ---
-# cluster_tools -- publish the site's own commands, shell defaults and login banner.
-# Opt-in: every setting below is empty, so the role is a no-op until config fills it in.
+# cluster_tools -- the cluster's commands (roles/cluster_tools_defaults) and the site's own,
+# the shell defaults, the login banner, each person's limits on a login node and what such
+# a host keeps for its system. The defaults publish all of these but the site's own, which
+# its config lists.
 
 # present or absent (docs/deepops/component-state.md); a deploy sets it from
 # deepops_components.
