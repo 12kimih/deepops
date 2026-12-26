@@ -2,7 +2,8 @@
    file $JUDGE_NOW names, read at each call, which a case may move). Preloaded into each run,
    so that what a program says of the time is compared too. Waits go by the monotonic clock,
    which is left alone. The time since the boot stands still too where $JUDGE_UPTIME says it,
-   and the monotonic clock where $JUDGE_MONOTONIC does, for a case that waits for nothing.
+   and the monotonic clock where $JUDGE_MONOTONIC does, for a case that waits for nothing but
+   sleeps: those alone move it on (below), and not what the run itself takes on a busy host.
 
    Where $JUDGE_NOW is a file, a program's sleep passes at once: the file and both of the
    program's clocks move on by it, so a daemon's rounds and a client's waits before its next
@@ -171,7 +172,7 @@ int clock_gettime(clockid_t clock, struct timespec *at) {
                         : clock == CLOCK_MONOTONIC ? getenv("JUDGE_MONOTONIC")
                                                    : NULL;
     if (still) {
-        double seconds = atof(still);
+        double seconds = atof(still) + (clock == CLOCK_MONOTONIC ? (double)slept : 0);
         at->tv_sec = (time_t)seconds;
         at->tv_nsec = (long)((seconds - (double)at->tv_sec) * 1e9);
         return 0;

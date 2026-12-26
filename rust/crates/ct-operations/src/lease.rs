@@ -12,8 +12,16 @@
 //! not renewing it in time, stops the target before the lease runs out: a host that renewed last
 //! at T stops at T + what was left of the lease - [`MARGIN`] intervals (its own monotonic clock),
 //! and the next host takes it only after it ran out in the database. Nothing may hold the daemon
-//! up past that moment: a statement gets no more time than is left until then, and the start of
-//! the target is not waited for. Stopping the daemon stops them and gives the lease up.
+//! up past that moment: a statement and the start of the target get no more time than is left
+//! until then, and the services' own start is not waited for. Stopping the daemon stops them and
+//! gives the lease up.
+//!
+//! That the lease is another's does not say that the services are gone: they take their time to
+//! stop. So the host that starts them writes that down first, and takes it away once it saw every
+//! one of them ended. The next holder waits for that, and for no longer than the time written
+//! with it, past the lease: the longest a service of the target gives itself to stop, and what
+//! [`end`] takes around it. Within that the services of a host that was cut off have ended, by
+//! SIGKILL where they did not end by themselves.
 
 mod config;
 mod holding;
@@ -27,9 +35,10 @@ use std::time::{Duration, Instant};
 use ct_cli::plain::{Arg, Given, Parser};
 use ct_state::TIMEOUT;
 use ct_sys::exits::{Failure, OK, UNKNOWN};
-use ct_sys::proc::Call;
+use ct_sys::proc::{Call, Failed, How};
 use ct_sys::{files, output, signals, time};
 use ct_text::number;
+use ct_text::text::{repr, strip, words as split};
 use nix::poll::poll;
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -43,8 +52,17 @@ const DESCRIPTION: &str = "Which failover host runs the cluster's one-host servi
 const MARGIN: i64 = 2;
 /// How often the metrics are written while nothing changes, in seconds.
 const PUBLISH_EVERY: f64 = 60.0;
-/// How long systemctl may take over the target.
-const SYSTEMCTL: Duration = Duration::from_secs(600);
+/// For each of systemd's own answers on the way to an end, and the word to the other hosts.
+const STEP: Duration = Duration::from_secs(5);
+/// For the end of what was killed.
+const KILLED: Duration = Duration::from_secs(10);
+/// All of [`end`] but what the services give themselves, in seconds: two questions, the stop's own
+/// answer, the kill, and the end after it. It begins up to a second and an interval after the
+/// moment it was due, which [`MARGIN`] covers.
+const AROUND: f64 = 30.0;
+/// What a service gets that gives itself no end: with none here either, the services would wait
+/// for ever after a host that lost its power.
+const ENDLESS: f64 = 300.0;
 
 /// What ends the program before its time.
 #[derive(Debug, thiserror::Error)]
@@ -72,7 +90,7 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
         NAME,
         DESCRIPTION,
         vec![
-            Arg::word("action").choices(&["run", "status"]),
+            Arg::word("action").choices(&["run", "end", "status"]),
             Arg::word("config"),
         ],
     );
@@ -92,14 +110,21 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
 
 fn act(given: &Given) -> Result<u8, Error> {
     let config = Config::load(given.text("config").unwrap_or_default())?;
+    if given.text("action") == Some("end") {
+        let own = own_seconds(&config.target)?;
+        end(&config.target, own)?;
+        Lease::new(config, own).ended();
+        return Ok(OK);
+    }
     if given.text("action") == Some("run") {
         // A daemon that was killed left the services running, on a lease that runs out; and a
         // database that does not answer ends this one at its first statement.
-        target(&config, Verb::Stop)?;
+        let own = own_seconds(&config.target)?;
+        end(&config.target, own)?;
         for statement in sql::SCHEMA {
             config.sql(statement, TIMEOUT).map_err(Error::Unplanned)?;
         }
-        run(config)?;
+        run(config, own)?;
         return Ok(OK);
     }
     status(&config)
@@ -170,11 +195,12 @@ impl Stop {
     }
 }
 
-/// The daemon: a round each interval; the target follows the lease until a signal ends it.
-fn run(config: Config) -> Result<(), Error> {
+/// The daemon: a round each interval; the target follows the lease until a signal ends it. `own` is
+/// what its services give themselves to stop, by which it stops them for as long as it runs.
+fn run(config: Config, own: f64) -> Result<(), Error> {
     let stop = Stop::catch()?;
     let mut daemon = Daemon {
-        lease: Lease::new(config),
+        lease: Lease::new(config, own),
         running: None,
         seen: 0.0,
     };
@@ -192,28 +218,121 @@ fn run(config: Config) -> Result<(), Error> {
     last.and(ended)
 }
 
-/// What the target is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verb {
-    /// Only asked for: the lease is renewed meanwhile, however long the services take. A stop
-    /// replaces a start still going on.
-    Start,
-    /// Waited for: the lease is given up only once the services are gone.
-    Stop,
+/// A line for the journal.
+fn say(why: &str) {
+    output::say(&format!("{NAME}: {why}"));
 }
 
-fn target(config: &Config, verb: Verb) -> Result<(), Error> {
-    let words: &[&str] = match verb {
-        Verb::Start => &["systemctl", "--no-block", "start"],
-        Verb::Stop => &["systemctl", "stop"],
+/// Asks for the start of a target within what is left of the lease: one that systemd takes up
+/// after it ran beside the services of the next holder. It is only asked for: the lease is renewed
+/// meanwhile, however long the services take. A stop replaces a start still going on.
+fn begin(target: &str, left: Duration) -> Result<(), Error> {
+    let start = ["systemctl", "--no-block", "start", target];
+    done(Call::new(start, left.max(Duration::from_secs(1))).inherit())
+}
+
+/// A property of each of some units, a line each, as systemctl shows it.
+fn shown(property: &str, units: &[&str]) -> Result<String, Error> {
+    let property = format!("--property={property}");
+    let show = ["systemctl", "show", &property, "--value"].into_iter();
+    let shown = Call::new(show.chain(units.iter().copied()), STEP).check();
+    let shown = shown.map_err(|failed| Error::Unplanned(failed.to_string()))?;
+    Ok(shown.text().stdout)
+}
+
+/// The units that stop with a target.
+fn parts(target: &str) -> Result<String, Error> {
+    shown("ConsistsOf", &[target])
+}
+
+/// The longest a service that is part of a target gives itself to stop: after that systemd kills
+/// it. slurmdbd shuts down cleanly, "waiting for in-progress rollups to finish", and nothing says
+/// how long that may take, so what its unit has counts.
+fn own_seconds(target: &str) -> Result<f64, Error> {
+    let units = parts(target)?;
+    let units = split(&units);
+    if units.is_empty() {
+        return Ok(0.0);
+    }
+    // A timer has none.
+    let spans = shown("TimeoutStopUSec", &units)?;
+    let mut longest = 0.0_f64;
+    for span in spans.split('\n').filter(|span| !strip(span).is_empty()) {
+        longest = longest.max(seconds(span)?);
+    }
+    Ok(longest)
+}
+
+/// A time span as systemctl writes one ("1min 30s"), in seconds.
+fn seconds(span: &str) -> Result<f64, Error> {
+    if strip(span) == "infinity" {
+        return Ok(ENDLESS);
+    }
+    let mut sum = 0.0;
+    for part in split(span) {
+        let unit = part.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let number = part.strip_suffix(unit).and_then(number::parse_float);
+        let each = match unit {
+            "us" => 1e-6,
+            "ms" => 1e-3,
+            "s" => 1.0,
+            "min" => 60.0,
+            "h" => 3600.0,
+            "d" => 86400.0,
+            "w" => 604_800.0,
+            "month" => 2_629_800.0,
+            "y" => 31_557_600.0,
+            _ => return Err(Error::Unplanned(repr(unit))),
+        };
+        sum += number.unwrap_or_default() * each;
+    }
+    Ok(sum)
+}
+
+/// Stops a target and what is part of it, and returns once all of it is gone, within what its
+/// services give themselves ([`own_seconds`], as told to the other hosts) and [`AROUND`]; else it
+/// fails. Each unit is named: systemctl waits for the units it is given alone, and a target is
+/// gone at once, its services still stopping behind it. What does not end in its time is killed,
+/// by systemd or here.
+fn end(target: &str, own: f64) -> Result<(), Error> {
+    let units = parts(target)?;
+    let units = split(&units);
+    let stop = |time| {
+        let words = ["systemctl", "stop", target].into_iter();
+        Call::new(words.chain(units.iter().copied()), time).inherit()
     };
-    let target = config.target.as_str();
-    // BUG(port): a start is given as long as a stop. One that systemd takes up later than the
-    // lease lasts starts the services beside those of the host that holds it by then, until the
-    // round after.
-    Call::new(words.iter().copied().chain([target]), SYSTEMCTL)
+    let patience = Duration::try_from_secs_f64(own)
+        .unwrap_or(Duration::MAX)
+        .saturating_add(STEP);
+    match stop(patience).check() {
+        Ok(_) => return Ok(()),
+        Err(Failed {
+            how: How::Timeout(_),
+            ..
+        }) => {}
+        Err(failed) => return Err(Error::Unplanned(failed.to_string())),
+    }
+    say(&format!(
+        "{target}: not stopped in {:.0} s: killed",
+        patience.as_secs_f64()
+    ));
+    let kill = ["systemctl", "kill", "--signal=SIGKILL"].into_iter();
+    // One of them that is gone already has nothing to kill, which is no failure.
+    match Call::new(kill.chain(units.iter().copied()), STEP)
         .inherit()
         .check()
+    {
+        Ok(_)
+        | Err(Failed {
+            how: How::Ended(_), ..
+        }) => {}
+        Err(failed) => return Err(Error::Unplanned(failed.to_string())),
+    }
+    done(stop(KILLED))
+}
+
+fn done(call: Call) -> Result<(), Error> {
+    call.check()
         .map(|_| ())
         .map_err(|failed| Error::Unplanned(failed.to_string()))
 }
@@ -237,10 +356,12 @@ impl Daemon {
             if self.running != Some(holding) {
                 // Whatever a start that fails has started is stopped at the end.
                 self.running = Some(holding || self.running == Some(true));
-                target(
-                    &self.lease.config,
-                    if holding { Verb::Start } else { Verb::Stop },
-                )?;
+                if holding {
+                    begin(&self.lease.config.target, self.lease.left())?;
+                } else {
+                    end(&self.lease.config.target, self.lease.own)?;
+                    self.lease.ended();
+                }
                 self.running = Some(holding);
                 said = 0.0;
             }
@@ -266,7 +387,8 @@ impl Daemon {
     fn lay_down(&mut self) -> Result<(), Error> {
         let held = self.lease.holding();
         self.lease.forget();
-        target(&self.lease.config, Verb::Stop)?;
+        end(&self.lease.config.target, self.lease.own)?;
+        self.lease.ended();
         self.publish(false);
         if held {
             // Not given up, it runs out by itself.
@@ -295,7 +417,7 @@ impl Daemon {
             number::truncate(self.seen)
         );
         if let Err(failure) = files::write_textfile(path, &text, None) {
-            output::say(&format!("{NAME}: {}: {}", path.display(), words(&failure)));
+            say(&format!("{}: {}", path.display(), words(&failure)));
         }
     }
 }
