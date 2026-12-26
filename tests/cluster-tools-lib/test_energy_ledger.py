@@ -497,6 +497,28 @@ class Files(unittest.TestCase):
             kept += range(start + 60, end + 1, 60)
             self.assertEqual(made()["nodes"]["c2"]["wall_missing_minutes"], 1440)
 
+    def test_what_was_asked_wrongly_is_said_in_a_line(self):
+        """A config's mistake and a month that is none ended in a traceback, days the wrong
+        way round in nothing at all."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            path.write_text(json.dumps(config(dir=d, pool_split="lottery")))
+            good = Path(d, "good.json")
+            good.write_text(json.dumps(config(dir=d)))
+            for args, why in ((["publish", str(path)], "energy-ledger: .*pool_split"), (["publish", f"{d}/none"], "energy-ledger: .*none"),
+                              (["report", str(good), "--month", "2026-13"], "argument --month: invalid"),
+                              (["report", str(good), "--from", "2026-12-02", "--to", "2026-12-01"], "begin on 2026-12-02 and end on 2026-12-01"),
+                              (["day", str(good), "--from", "2026-12-02", "--to", "2026-12-01"], "is after --to")):  # fmt: skip
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    try:
+                        status = el.main(args)
+                    except SystemExit as e:
+                        status = e.code
+                self.assertEqual(status, 2, args)
+                self.assertRegex(said.getvalue(), why)
+                self.assertNotIn("Traceback", said.getvalue())
+
     def test_the_config_is_checked(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "c.json")

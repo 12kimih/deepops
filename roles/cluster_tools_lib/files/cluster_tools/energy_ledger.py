@@ -68,6 +68,7 @@ import time
 from pathlib import Path
 
 from . import slurm
+from .cli import run_main
 from .config import ConfigError, require
 from .files import write_atomic, write_textfile
 from .prom import key, render
@@ -754,6 +755,11 @@ def publish(cfg, today=None):
     write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
 
 
+def _month(text):
+    """The first day of a month, YYYY-MM (an argparse type)."""
+    return datetime.date.fromisoformat(text + "-01")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="energy-ledger", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
@@ -764,7 +770,7 @@ def main(argv=None):
     d.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
     r = sub.add_parser("report", help="each lab's energy over a period")
     r.add_argument("config")
-    r.add_argument("--month", help="YYYY-MM (default: the last month that ended)")
+    r.add_argument("--month", type=_month, help="YYYY-MM (default: the last month that ended)")
     r.add_argument("--from", dest="first", type=datetime.date.fromisoformat)
     r.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
     r.add_argument("--json", action="store_true")
@@ -772,13 +778,19 @@ def main(argv=None):
     p = sub.add_parser("publish", help="the month so far as metrics")
     p.add_argument("config")
     args = ap.parse_args(argv)
+    if args.command == "day" and ((args.first is None) != (args.last is None) or (args.date and args.first)):
+        ap.error("--from and --to go together, without --date")
+    return run_main("energy-ledger", lambda: _main(ap, args))
+
+
+def _main(ap, args):
     cfg = load_config(args.config)
     today = datetime.date.today()
     if args.command == "day":
-        if (args.first is None) != (args.last is None) or (args.date and args.first):
-            ap.error("--from and --to go together, without --date")
         if args.date or args.first:
             first, last = args.first or args.date, args.last or args.date
+            if first > last:
+                ap.error(f"--from {first} is after --to {last}")
             todo = [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
         else:
             todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
@@ -795,15 +807,15 @@ def main(argv=None):
     if args.command == "publish":
         publish(cfg, today)
         return 0
-    if args.month:
-        first = datetime.date.fromisoformat(args.month + "-01")
-    elif args.first:
-        first = args.first
+    if args.month or args.first:
+        first = args.month or args.first
     else:
         first = (today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
     last = args.last or (
         (first.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
     )
+    if first > last:
+        ap.error(f"the report would begin on {first} and end on {last}")
     try:
         model = report(period_days(cfg, first, last), cfg)
     except Incomplete as e:
