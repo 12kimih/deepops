@@ -113,6 +113,13 @@ def cases():
             {"logs": {"kind": "files", "path": "{dir}/data", "min_age_days": 2}, **blocks},
             more=[f"at\t{act.replace(' ', chr(9))}\t1\terrno\t28"],
         )
+    # Whom a copy lets in while it is written.
+    looked = "/usr/bin/stat -c '%a %n' archive/logs/*.partial >>modes"
+    for name, before in {
+        "new": [],
+        "one a killed run left": [aged("archive/logs/a.log.gz.partial", "ha", 9)],
+    }.items():
+        add(f"a copy while it is written, {name}", [aged("data/a.log", "line\n" * 9, 9), *before], more=[f"at\twrite\ta.log.gz.partial\t1\trun\t{looked}"])  # fmt: skip
     add(
         "files kept already",
         [
@@ -236,9 +243,10 @@ BREAKS = [
     (R, "if last < before:", "if first < before:"),
     (R, "int(copy.stat().st_mtime) >= int(file.stat().st_mtime)", "True"),
     (R, "os.utime(beside, (mtime, mtime))", "pass"),
-    (R, "os.chmod(beside, 0o600)", "pass"),
+    (R, "os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600", "os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644"),
+    (R, "beside.unlink(missing_ok=True)  # a run", "pass  # a run"),
     (R, "exist_ok=True, mode=0o700", "exist_ok=True"),
-    (R, "        beside.unlink(missing_ok=True)", "        pass"),
+    (R, "    finally:\n        beside.unlink(missing_ok=True)", "    finally:\n        pass"),
     (R, "if stat.S_ISREG(st.st_mode)", "if not stat.S_ISDIR(st.st_mode)"),
     (R, 'arcname=f"{source.name}/{name}"', "arcname=name"),
     (R, "failed.append(f\"{source}: {type(e).__name__}: {e}\")\n        return 0", "raise\n        return 0"),
