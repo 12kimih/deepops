@@ -1,0 +1,34 @@
+---
+# Stop the services whose main process runs a program a removal took from the disk
+# (files/orphan-services): while the removal's note is there (absent_remove.yml), this run's or
+# one's that was cut short, or the caller knows of one (orphans.yml). Stopped, never disabled.
+- name: Look for the note of a removal
+  ansible.builtin.stat:
+    path: "{{ _host_baseline_removing_note }}"
+    get_checksum: false
+  register: host_baseline_removing
+
+- name: Stop the services still running a removed program
+  when: host_baseline_removing.stat.exists or host_baseline_removal_cut | default(false)
+  block:
+    - name: Look for services still running a removed program
+      ansible.builtin.script: orphan-services
+      register: host_baseline_still_running
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    # systemctl directly: the systemd module refuses a unit whose file went with the
+    # package, which is exactly this case. Only lines in the script's own form, a
+    # service and an absolute path, name a unit to stop: nothing else that reaches its
+    # output (a line a shell startup file printed) ever stops a unit.
+    - name: Stop the services still running a removed program
+      change_command:
+        argv: [systemctl, stop, "{{ item.split()[0] }}"]
+      loop: "{{ host_baseline_still_running.stdout_lines | map('trim') | select('match', '[^ ]+[.]service /') | list }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Take the note away
+      ansible.builtin.file:
+        path: "{{ _host_baseline_removing_note }}"
+        state: absent

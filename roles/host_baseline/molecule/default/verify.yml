@@ -39,3 +39,15 @@
           - not absent_pin.stat.exists
           - "'deepops' not in (dnf_conf.content | default('') | b64decode)"
           - "'excludepkgs' not in (dnf_conf.content | default('') | b64decode)"
+
+    - name: Ask for the daemon whose package an earlier run removed
+      ansible.builtin.command:
+        argv: [systemctl, is-active, deepops-cut.service]
+      register: gone_daemon
+      changed_when: false
+      failed_when: false
+
+    - name: Check it runs no more
+      ansible.builtin.assert:
+        that: gone_daemon.stdout in ['inactive', 'unknown']
+        fail_msg: "{{ gone_daemon.stdout }}"

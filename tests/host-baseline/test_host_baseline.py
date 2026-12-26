@@ -134,7 +134,7 @@ class OrphanServices(unittest.TestCase):
     def test_only_the_scripts_own_lines_name_a_unit_to_stop(self):
         # A shell startup file's error that reaches the script's output, colored and
         # wrapped, is never read as units to stop.
-        stop = next(t for t in walk(yaml.safe_load(ABSENT.read_text()))
+        stop = next(t for t in walk(yaml.safe_load((ABSENT.parent / "removed_programs.yml").read_text()))
                     if t.get("name") == "Stop the services still running a removed program" and "loop" in t)  # fmt: skip
         noise = [
             "\x1b[1;31mLmod has detected the",
