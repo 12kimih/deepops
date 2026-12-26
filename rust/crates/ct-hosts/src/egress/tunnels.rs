@@ -95,6 +95,7 @@ const MOST_WAITING: usize = 4;
 pub(super) struct Spent(Arc<Mutex<BTreeMap<i64, Duration>>>);
 
 impl Spent {
+    // Taken from a lock whose holder panicked too: a sum of times is whole after each step.
     fn is_over(&self, uid: i64) -> bool {
         let spent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         spent.get(&uid).is_some_and(|time| *time >= ASK_TIME)
@@ -367,8 +368,13 @@ pub(super) fn end(config: &Config, proc_root: &Path) -> Vec<Labels> {
             .find(|hit| !hit.allowed)?;
         Some((person.uid, hit.program))
     };
+    // By its owner first, the least that tells a process nobody judges from a user's.
+    let is_users = |pid: &u32| {
+        let status = host::of(proc_root, *pid, "status").unwrap_or_default();
+        procfs::uid(&status).is_some_and(|uid| config.is_user(uid))
+    };
     let mut found = Vec::new();
-    for pid in host::pids(proc_root) {
+    for pid in host::pids(proc_root).into_iter().filter(is_users) {
         let stat = host::of(proc_root, pid, "stat").unwrap_or_default();
         let Some(stat) = Stat::new(&stat) else {
             continue;
