@@ -170,6 +170,9 @@ import subprocess, sys
 if sys.argv[1] == "--list":
     print("neighbour_metrics")
     sys.exit(0)
+if sys.argv[1] == "--version":
+    print("commit c0\\npython {judged}")
+    sys.exit(0)
 done = subprocess.run([{python!r}, "-I", "-B", {launcher!r}, *sys.argv[2:]]).returncode
 with open(sys.argv[3]) as f:
     text = f.read()
@@ -178,6 +181,7 @@ if {broken}:
         f.write("\\n".join(line for line in text.split("\\n") if "10.9.7.8" not in line))
 sys.exit(done)
 """
+RELEASE = "5e1ea5e"  # the made host's release of the Python
 NEIGHBOURS = [{"dst": f"10.9.7.{n}", "dev": "pub0", "lladdr": "aa:bb:cc:00:00:99", "state": ["REACHABLE"]} for n in (7, 8)]  # fmt: skip
 
 
@@ -194,9 +198,12 @@ def whole(top):
     config = {"networks": ["10.9.0.0/16"], "hosts": {}, "recent_seconds": 900}
     (top / "config.json").write_text(json.dumps(config))
     library = top / "library"  # a copy: the box's account may not come by where the sources are
+    release = library / "releases" / RELEASE
+    release.mkdir(parents=True)
+    library.joinpath("cluster_tools").symlink_to(release / "cluster_tools")
     for path in (HERE.parents[1] / "roles/cluster_tools_lib/files/cluster_tools").glob("*.py"):
-        (library / "cluster_tools").mkdir(parents=True, exist_ok=True)
-        (library / "cluster_tools" / path.name).write_text(path.read_text())
+        (release / "cluster_tools").mkdir(exist_ok=True)
+        (release / "cluster_tools" / path.name).write_text(path.read_text())
     launcher = top / "neighbour-metrics"
     launcher.write_text(LAUNCHER.format(python=sys.executable, library=library))
     launcher.chmod(0o755)
@@ -208,13 +215,20 @@ def whole(top):
         return 0, shadow.base64.b64encode(said).decode(), ""
 
     given = os.environ.get("CLUSTER_TOOLS_BINARY")
-    for name in ("same", "broken", *(["given"] if given else [])):
+    judged = {"same": RELEASE, "broken": RELEASE, "older": "01de5", "untold": "unknown"}
+    for name in (*judged, *(["given"] if given else [])):
         binary = Path(given) if name == "given" else top / name
-        if name != "given":
-            text = BINARY.format(python=sys.executable, launcher=str(launcher), broken=name == "broken")
+        if name in judged:
+            broken = name == "broken"
+            text = BINARY.format(
+                python=sys.executable, launcher=str(launcher), broken=broken, judged=judged[name]
+            )
             binary.write_text(text)
             binary.chmod(0o755)
-        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units), \
+        # A build of the judge's does not say what it is; what it does is compared all the same.
+        sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}
+        said = {"versions": lambda *_: sides} if name == "given" else {}
+        with mock.patch.multiple(shadow, PLACE=str(place), live_units=lambda: units, **said), \
                 mock.patch.object(shadow.Commands, "read", staticmethod(read)):  # fmt: skip
             print(name, end=" ", flush=True)
             shadow.main(["run", "neighbour_metrics", "--binary", str(binary)])
@@ -243,6 +257,11 @@ class Whole(unittest.TestCase):
         self.assertEqual(said.get("same", {}).get("verdict"), "same", done.stderr + done.stdout)
         broken = said["broken"]
         self.assertEqual(said["same"]["compared"]["calls"], 2)
+        sides = {"python": RELEASE, "rust": "c0", "judged against": RELEASE}
+        self.assertEqual((said["same"]["versions"], said["broken"]["versions"]), (sides, sides))
+        for name, why in (("older", "another Python"), ("untold", "does not say")):
+            self.assertEqual(said[name]["verdict"], "not run")
+            self.assertIn(why, said[name]["why"])
         shape = (broken["verdict"], broken["rounds"], len(broken["differences"]))
         self.assertEqual(shape, ("differs", 3, 1), broken)
         line = broken["differences"][0]
@@ -311,6 +330,16 @@ class Layers(unittest.TestCase):
         could, said = self.did("calls")
         self.assertLessEqual({"a socket", "a network socket"}, could)
         self.assertEqual((said["victim"], said["live"]["open"]), (None, "kept"))
+
+
+class Refused(unittest.TestCase):
+    def test_an_account_the_directory_alone_knows_is_somebodys(self):
+        """getpwall() lists none of a directory's accounts (SSSD), getpwuid() finds each."""
+        with mock.patch.object(shadow.pwd, "getpwall", return_value=[]):
+            with mock.patch.object(shadow.pwd, "getpwuid", return_value=object()):
+                self.assertTrue(shadow.somebody(shadow.ACCOUNT))
+            with mock.patch.object(shadow.pwd, "getpwuid", side_effect=KeyError):
+                self.assertFalse(shadow.somebody(shadow.ACCOUNT))
 
 
 class Commands(unittest.TestCase):

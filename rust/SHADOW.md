@@ -60,6 +60,12 @@ Runs that are alike and show nothing are no agreement: a program that did not st
 said, asked and wrote nothing, is told as `nothing compared`, and the exit status is 1 as for a
 difference.
 
+Every report has the version of both sides: the release of the live Python, which is the name of its
+directory and made from its content, and the commit of the binary with the release that was judged
+against (`cluster-tools --version`; `rust/tools/release_build.py` builds a binary that says so). Where
+the two releases differ, or a side cannot say, nothing is run: a difference between two versions of
+the Python would be read as one of the port.
+
 ## What leaves the host
 
 The report alone. A word stands in it only if the package's own source has the word and it is no
@@ -101,7 +107,8 @@ processes and files are real in a namespace, and on the first live host.
 
 ## Before the first run
 
-1. Read `READS`: each line is run by root on the host.
+1. Build the binary with `rust/tools/release_build.py` from the commit that was judged against the live
+   Python. Read `READS`: each line is run by root on the host.
 2. Run `plan` on the host. It reads the units and runs nothing of ours.
 3. Run one program that only measures (`neighbour_metrics`), then the rest of the host's.
 4. Read the reports for a name before they leave the host.

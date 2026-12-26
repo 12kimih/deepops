@@ -674,10 +674,48 @@ def compared(shadow, private, most):
     return report(shadow, rounds, took, refused, seen, Shown(shadow.library))
 
 
+def somebody(number):
+    """Whether an account has NUMBER: asked for by it too, as a directory lists none of its own."""
+    try:
+        pwd.getpwuid(number)
+    except KeyError:
+        return any(one.pw_uid == number for one in pwd.getpwall())
+    return True
+
+
+def versions(binary, library):
+    """What the two sides are: the live package's release (its directory's name, the content's),
+    the binary's commit, and the release that was judged against."""
+    live = Path(os.path.realpath(Path(library, "cluster_tools"))).parent
+    done = subprocess.run(
+        [str(binary), "--version"], capture_output=True, text=True, errors="replace", timeout=COMMAND_LIMIT
+    )
+    said = (
+        dict(line.split(" ", 1) for line in done.stdout.splitlines() if " " in line)
+        if done.returncode == 0
+        else {}
+    )
+    return {
+        "python": live.name if live.parent.name == "releases" else "unknown",
+        "rust": said.get("commit", "unknown"),
+        "judged against": said.get("python", "unknown"),
+    }
+
+
+def comparable(sides):
+    """Why the two SIDES (versions()) are no comparison, or "": a difference between two versions
+    of the Python would be read as one of the port."""
+    if "unknown" in sides.values():
+        return "a side does not say what it is"
+    if sides["python"] != sides["judged against"]:
+        return "the binary was judged against another Python than the live one"
+    return ""
+
+
 def run(args):
     if os.getuid() != 0:
         refuse("run by root: it reads what only root may, and gives that up before a program starts")
-    if any(one.pw_uid == ACCOUNT for one in pwd.getpwall()):
+    if somebody(ACCOUNT):
         refuse(f"the account number {ACCOUNT} is somebody's here")
     binary = Path(args.binary).resolve()
     has, units = programs_of(binary), live_units()
@@ -685,8 +723,8 @@ def run(args):
     private = Path(tempfile.mkdtemp(prefix="shadow-", dir=PLACE))
     worst = 0
 
-    def tell(module, why):
-        print(json.dumps({"program": module, "verdict": "not run", "why": why}), flush=True)
+    def tell(module, why, **more):
+        print(json.dumps({"program": module, "verdict": "not run", "why": why, **more}), flush=True)
 
     try:
         (private / "passwd").write_text(accounts_seen(), errors="surrogateescape")
@@ -701,7 +739,12 @@ def run(args):
                 except LookupError as e:
                     tell(module, Shown(launched(command)[2])(str(e)))
                     continue
-                said = compared(shadow, private, args.rounds)
+                sides = versions(binary, shadow.library)
+                if comparable(sides):
+                    tell(module, comparable(sides), versions=sides)
+                    worst = 1
+                    continue
+                said = {**compared(shadow, private, args.rounds), "versions": sides}
                 worst = max(worst, said["verdict"] in ("differs", "nothing compared"))
                 print(json.dumps(said, ensure_ascii=False), flush=True)
     finally:
@@ -730,6 +773,11 @@ def programs_of(binary):
 def plan(args):
     has = programs_of(args.binary)
     units = live_units()
+    libraries = {launched(command)[2] for found in units.values() for _, command, _ in found}
+    for library in sorted(libraries):
+        sides = versions(args.binary, library)
+        print(", ".join(f"{side}: {name}" for side, name in sides.items()), end=".")
+        print(f" No comparison: {comparable(sides)}." if comparable(sides) else "")
     for module in has:
         if module in INSTEAD:
             print(f"{module}: not run. {INSTEAD[module]}")
