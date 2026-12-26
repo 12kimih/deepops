@@ -10,7 +10,7 @@ use ct_cli::{Args, Command, Opt, run_main};
 use ct_notify::actions::{COUNT, LAST, WINDOW};
 use ct_prom::api::{At, Error, Prometheus, value};
 use ct_site::Site;
-use ct_site::rules::{Rule, by_id};
+use ct_site::rules::by_id;
 use ct_sys::exits::{Failure, OK};
 use ct_sys::time::OtherDay;
 use ct_sys::{output, time};
@@ -144,15 +144,6 @@ impl Record {
     }
 }
 
-/// The page of a rule in the user docs, "" where the site publishes none.
-fn doc_link(site: &Site, rule: &Rule) -> String {
-    let base = site.get("docs_url").text();
-    if base.is_empty() {
-        return String::new();
-    }
-    format!("{}/{}", base.trim_end_matches('/'), rule.anchor)
-}
-
 fn text(record: Option<&Record>, context: &Context, theme: &Theme, now: f64) -> String {
     let user = &context.user;
     let said = match record {
@@ -168,7 +159,7 @@ fn text(record: Option<&Record>, context: &Context, theme: &Theme, now: f64) -> 
             let mut lines = vec![record.grid(theme, now, &title, "the latest first")];
             // What each rule is, where the site publishes it.
             for acted in &record.actions {
-                let link = by_id(&acted.rule).map_or_else(String::new, |rule| doc_link(&context.site, rule));
+                let link = rules::doc_link(&context.site, &acted.rule);
                 if !link.is_empty() {
                     let title = piece(format!("{}: ", acted.title()), Role::Part);
                     lines.push(theme.note(&[title, piece(link, Role::Sub)], 2, 2));

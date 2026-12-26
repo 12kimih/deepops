@@ -21,7 +21,7 @@ const COUNTED: [&str; 4] = ["PENDING", "RUNNING", "SUSPENDED", "CONFIGURING"];
 
 /// What the person's jobs hold now against each limit they start within. At one, the next job
 /// waits: the limit at work, and no risk. Off where there is none.
-pub fn running(asked: &Asked, jobs: &Reply) -> Result<Row, Error> {
+pub fn running(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     let language = asked.language;
     let part = |limit: &Limit| {
         let figure = |n: i64| {
@@ -60,7 +60,7 @@ pub fn running(asked: &Asked, jobs: &Reply) -> Result<Row, Error> {
 
 /// The person's queued and running jobs by the name of what they count toward, a task of an
 /// array counting one, as Slurm counts them.
-fn counts<'a>(asked: &Asked, jobs: &'a Reply, key: &str) -> BTreeMap<&'a str, i64> {
+fn counts<'a>(asked: &Asked<'_>, jobs: &'a Reply, key: &str) -> BTreeMap<&'a str, i64> {
     let counted = |job: &&Json| {
         let states = job.get("job_state").items();
         job.get("user_name").text() == asked.user
@@ -76,7 +76,7 @@ fn counts<'a>(asked: &Asked, jobs: &'a Reply, key: &str) -> BTreeMap<&'a str, i6
 /// The person's jobs against each cap Slurm refuses a submission at: an association's, per
 /// account, and a `QoS`'s per person. An account people's jobs are not charged to only while
 /// the person has jobs in it.
-pub fn queued(asked: &Asked, jobs: &Reply) -> Result<Row, Error> {
+pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     let associations = asked.slurm.load(Kind::Associations)?;
     let qos = asked.slurm.load(Kind::Qos)?;
     let language = asked.language;

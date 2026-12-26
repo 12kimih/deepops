@@ -100,7 +100,7 @@ impl Sample {
 }
 
 /// Where an amount stands against its limit, and what the limit does once reached.
-fn level(asked: &Asked, used: i64, limit: i64, reached: &str) -> (State, String) {
+fn level(asked: &Asked<'_>, used: i64, limit: i64, reached: &str) -> (State, String) {
     let language = asked.language;
     if used >= limit {
         let what = say(language, reached);
@@ -115,7 +115,7 @@ fn level(asked: &Asked, used: i64, limit: i64, reached: &str) -> (State, String)
 
 /// A count of the slice against its most; None without a limit.
 fn counted(
-    asked: &Asked,
+    asked: &Asked<'_>,
     slice: &Path,
     [controller, name, reached]: [&str; 3],
     figure: impl Fn(i64) -> String,
@@ -138,7 +138,7 @@ fn counted(
 
 /// The CPUs the slice uses against its quota; None without one. At it a person is slowed down
 /// and nothing more, so it is never past a warning.
-fn cpus(asked: &Asked, slice: &Path, start: Option<Sample>) -> Result<Option<Part>, Failure> {
+fn cpus(asked: &Asked<'_>, slice: &Path, start: Option<Sample>) -> Result<Option<Part>, Failure> {
     let path = slice.join("cpu.max");
     let text = read(&path)?.unwrap_or_default();
     let limit = words(&text);
@@ -167,7 +167,7 @@ fn cpus(asked: &Asked, slice: &Path, start: Option<Sample>) -> Result<Option<Par
 
 /// What the person holds on the node's own disk against its limit; None where there is none.
 /// Another person's only they and root may read.
-fn tmp(asked: &Asked) -> Option<Part> {
+fn tmp(asked: &Asked<'_>) -> Option<Part> {
     let limit = asked.part("login_tmp")?;
     let language = asked.language;
     let name = TMP.join(", ");
@@ -196,7 +196,7 @@ fn tmp(asked: &Asked) -> Option<Part> {
 
 /// The person on this host against each of its limits per person: memory and tasks now, the CPU
 /// from the start of a sample (now without one), and what they hold in /tmp.
-pub fn login(asked: &Asked, start: Option<Sample>) -> Result<Row, Failure> {
+pub fn login(asked: &Asked<'_>, start: Option<Sample>) -> Result<Row, Failure> {
     let language = asked.language;
     if asked.part("login").is_none() {
         return Ok(Row::off(language, RULE));
@@ -229,7 +229,7 @@ pub fn login(asked: &Asked, start: Option<Sample>) -> Result<Row, Failure> {
 }
 
 /// The limits, measured only on the hosts they hold on: where to look, and no state.
-pub(super) fn elsewhere(asked: &Asked, place: &str) -> Row {
+pub(super) fn elsewhere(asked: &Asked<'_>, place: &str) -> Row {
     let limits = login_limits(asked);
     Row::new(asked.language, RULE, "", limits, State::Elsewhere).detail("where", place)
 }
@@ -271,7 +271,7 @@ impl SliceLimits {
 
 /// The person's limits on a login node, their role's or everyone's, as people are told them.
 /// What else a slice has (its share of the I/O) stays untold.
-fn login_limits(asked: &Asked) -> String {
+fn login_limits(asked: &Asked<'_>) -> String {
     let language = asked.language;
     let of_people = asked.rules.get("login_people");
     let own = of_people

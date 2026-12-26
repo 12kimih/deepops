@@ -75,7 +75,7 @@ fn decide(record: &Record, config: &Config, now: f64) -> (Login, Record) {
     let mut after = Record {
         sessions: recent(&record.sessions, now, config.window()),
         refused: recent(&record.refused, now, config.window()),
-        ..record.clone()
+        ..*record
     };
     if now < after.blocked_until {
         after.refused.push(now);
