@@ -26,7 +26,9 @@ processes keep the shared directory), of the excluded accounts, of a UID no acco
 and one whose name the instance holds already (listed). Within one filesystem a move is
 a rename; into another (a /tmp in memory, Ubuntu 26.04's, whose instances stand on the
 disk) the entry is copied by its owner's own account, so root never follows what a person
-put there, and then removed (_carry). Each entry stands for itself: one gone by its turn (a process that
+put there, and then removed (_carry); a socket stays, and a directory with one in it.
+On the way back too nothing takes the place of what somebody made in the shared
+directory meanwhile (files.rename_new). Each entry stands for itself: one gone by its turn (a process that
 ended took its socket along) is nothing to move, and one that cannot be read or renamed
 (a dead FUSE mount, a mount point) stays and is listed while the rest move. Each move
 is checked once made (files.rename_seen): an entry whose name another took in the
@@ -59,6 +61,7 @@ import errno
 import json
 import os
 import pwd
+import secrets
 import stat
 import sys
 from functools import partial
@@ -67,7 +70,7 @@ from . import config, proc
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
-from .files import held_open, rename_seen, write_atomic
+from .files import held_open, rename_new, rename_seen, write_atomic
 from .accounts import service_uids, uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
@@ -189,17 +192,25 @@ def _made_like(path, like):
 
 
 def _as_owner(seen, argv, fds):
-    """Run ARGV as the account that owns SEEN, with the open directories FDS; OSError with
-    what it said when it fails. Only root changes account (a test runs as itself)."""
+    """What ARGV writes, run as the account that owns SEEN with the open directories FDS;
+    OSError with what it said when it fails. Only root changes account (a test runs as itself).
+    A number without an account any more has its entry's group and no other."""
     if os.geteuid() == 0 and seen.st_uid != 0:
-        group = pwd.getpwuid(seen.st_uid).pw_gid
-        argv = ["setpriv", f"--reuid={seen.st_uid}", f"--regid={group}", "--init-groups", "--", *argv]
-    done = proc.run(
-        argv, timeout=CARRY_TIMEOUT, check=False, capture_output=True, text=True, pass_fds=fds, cwd="/"
-    )
+        try:
+            group, others = pwd.getpwuid(seen.st_uid).pw_gid, "--init-groups"
+        except KeyError:
+            group, others = seen.st_gid, "--clear-groups"
+        argv = ["setpriv", f"--reuid={seen.st_uid}", f"--regid={group}", others, "--", *argv]
+    try:
+        done = proc.run(
+            argv, timeout=CARRY_TIMEOUT, check=False, capture_output=True, text=True, pass_fds=fds, cwd="/"
+        )
+    except proc.TimeoutExpired:
+        raise OSError(errno.ETIMEDOUT, os.strerror(errno.ETIMEDOUT)) from None
     if done.returncode != 0:
         said = done.stderr.strip().splitlines()
         raise OSError(errno.EXDEV, said[-1] if said else f"{argv[0]} exited {done.returncode}")
+    return done.stdout
 
 
 def _empty(seen, fd):
@@ -207,37 +218,44 @@ def _empty(seen, fd):
     _as_owner(seen, ["find", f"/proc/self/fd/{fd}/", "-mindepth", "1", "-delete"], (fd,))
 
 
+def _same(st, seen):
+    return (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid)
+
+
+def _own_directory(name, seen, target):
+    """A new directory NAME in the directory TARGET, of the account that owns SEEN: open."""
+    os.mkdir(name, 0o700, dir_fd=target)
+    fd = os.open(name, _DIR, dir_fd=target)
+    try:
+        os.fchown(fd, seen.st_uid, seen.st_gid)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
 def _carry(name, to, seen, source, target):
     """NAME of the directory SOURCE, the entry SEEN, copied to TO in TARGET (open
     directories on two filesystems) and removed; whether it was SEEN. The copy is made by
     its owner's account through the directories root opened: it reads only what the owner
-    may, whatever links are in it. OSError, and nothing left at TO, when it cannot be."""
+    may, whatever links are in it. OSError, and nothing left at TO, when it cannot be;
+    FileExistsError when somebody has TO. A socket stays, and so does a directory with one
+    in it (an ssh agent's, a tmux server's): its process listens on the one there is."""
     if stat.S_ISSOCK(seen.st_mode):
         raise OSError(errno.EXDEV, SOCKET)
-
-    def same(st):
-        return (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid)
-
     if not stat.S_ISDIR(seen.st_mode):
-        here, there = f"/proc/self/fd/{source}/{name}", f"/proc/self/fd/{target}/{to}"
-        _as_owner(seen, ["cp", "-a", "-T", "--", here, there], (source, target))
-        if not same(os.lstat(name, dir_fd=source)):
-            os.unlink(to, dir_fd=target)
-            return False
-        os.unlink(name, dir_fd=source)
-        return True
+        return _carry_file(name, to, seen, source, target)
     old = os.open(name, _DIR, dir_fd=source)
     try:
-        if not same(os.fstat(old)):
+        if not _same(os.fstat(old), seen):
             return False
-        os.mkdir(to, 0o700, dir_fd=target)
-        new = os.open(to, _DIR, dir_fd=target)
+        here = f"/proc/self/fd/{old}/"
+        if _as_owner(seen, ["find", here, "-type", "s", "-print", "-quit"], (old,)):
+            raise OSError(errno.EXDEV, SOCKET)
+        new = _own_directory(to, seen, target)
         try:
-            os.fchown(new, seen.st_uid, seen.st_gid)
             try:
-                _as_owner(
-                    seen, ["cp", "-a", "--", f"/proc/self/fd/{old}/.", f"/proc/self/fd/{new}/"], (old, new)
-                )
+                _as_owner(seen, ["cp", "-a", "--", f"{here}.", f"/proc/self/fd/{new}/"], (old, new))
             except OSError:
                 _empty(seen, new)
                 os.rmdir(to, dir_fd=target)
@@ -249,6 +267,28 @@ def _carry(name, to, seen, source, target):
         os.close(old)
     os.rmdir(name, dir_fd=source)
     return True
+
+
+def _carry_file(name, to, seen, source, target):
+    """_carry for what is no directory: copied into a directory of the owner's own beside TO
+    and renamed from there, so that nobody's file or link at TO is written through and a
+    copy that fails leaves no part of itself."""
+    aside = f".{secrets.token_hex(8)}.moving"
+    new = _own_directory(aside, seen, target)
+    try:
+        here, there = f"/proc/self/fd/{source}/{name}", f"/proc/self/fd/{new}/entry"
+        _as_owner(seen, ["cp", "-a", "-T", "--", here, there], (source, new))
+        if not _same(os.lstat(name, dir_fd=source), seen):
+            return False
+        rename_new("entry", to, new, target)
+        os.unlink(name, dir_fd=source)
+        return True
+    finally:
+        try:
+            _empty(seen, new)
+        finally:
+            os.close(new)
+            os.rmdir(aside, dir_fd=target)
 
 
 def _move(name, to, seen, source, target):
@@ -392,6 +432,27 @@ def _lstat(name, fd):
         return None
 
 
+def _place(name, to, seen, source, target):
+    """NAME of the directory SOURCE, the entry SEEN, as TO in TARGET (open directories), where
+    everyone may write: whether TO was free. A name somebody makes between the look and the
+    move is taken like any other: nothing of theirs is replaced (files.rename_new)."""
+    if _lstat(to, target):
+        return False
+    try:
+        rename_new(name, to, source, target)
+    except FileExistsError:
+        return False
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        try:
+            if not _carry(name, to, seen, source, target):
+                raise OSError(errno.ESTALE, CHANGED) from None
+        except FileExistsError:
+            return False
+    return True
+
+
 def _merge(source, target, src, dst, out, skip=()):
     """Each entry of the directory SOURCE into TARGET (open directories, SRC and DST their
     paths), but the names of SKIP. A directory both have of one owner is merged; another
@@ -412,15 +473,9 @@ def _merge(source, target, src, dst, out, skip=()):
             os.rmdir(name, dir_fd=source)
             return
         n = 1
-        while _lstat(to, target):
+        while not _place(name, to, st, source, target):
             to = f"{name}.private" + (f".{n}" if n > 1 else "")
             n += 1
-        try:
-            os.rename(name, to, src_dir_fd=source, dst_dir_fd=target)
-        except OSError as e:
-            if e.errno != errno.EXDEV:
-                raise
-            _carry(name, to, st, source, target)
         out["moved"].append([entry, os.path.join(dst, to)])
 
     for name in sorted(set(os.listdir(source)) - set(skip)):

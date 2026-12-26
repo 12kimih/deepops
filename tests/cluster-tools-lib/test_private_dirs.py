@@ -125,9 +125,15 @@ class Moves(unittest.TestCase):
 
     def across(self, work):
         """WORK() where every rename crosses filesystems, as from a /tmp in memory."""
-        apart = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
-        with mock.patch.object(os, "rename", side_effect=apart), \
-                mock.patch.object(files, "rename_new", side_effect=apart):  # fmt: skip
+        rename = files.rename_new
+
+        def apart(src, *more):
+            if src == "entry":  # out of the directory beside its place, on one filesystem
+                return rename(src, *more)
+            raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+        with mock.patch.object(files, "rename_new", side_effect=apart), \
+                mock.patch.object(private_dirs, "rename_new", side_effect=apart):  # fmt: skip
             return work()
 
     def tree(self, top):
@@ -181,6 +187,81 @@ class Moves(unittest.TestCase):
         )
         self.assertEqual((out["failed"], (inst / login).exists()), ([], False))
         self.assertCarried(tmp)
+
+    def test_an_owner_without_an_account_and_a_copy_without_an_end_stop_nothing(self):
+        """Either ended the whole way back with the rest of a person's files not moved."""
+        seen, asked = mock.Mock(st_uid=4_000_000, st_gid=77), []
+
+        def run(argv, **kw):
+            asked.append(argv)
+            raise private_dirs.proc.TimeoutExpired(argv, kw["timeout"])
+
+        with mock.patch.object(os, "geteuid", return_value=0), \
+                mock.patch.object(private_dirs.proc, "run", run):  # fmt: skip
+            with self.assertRaises(OSError) as error:
+                private_dirs._as_owner(seen, ["cp"], ())
+        self.assertEqual(asked, [["setpriv", "--reuid=4000000", "--regid=77", "--clear-groups", "--", "cp"]])
+        self.assertEqual(error.exception.errno, errno.ETIMEDOUT)
+
+    def test_a_directory_whose_process_listens_in_it_stays(self):
+        """An ssh agent's and a tmux server's sockets are in a directory: its copy had a
+        socket nobody listens on, and the one they listen on was removed."""
+        a, b = self.dir / "a", self.dir / "b"
+        (a / "tmux").mkdir(parents=True)
+        b.mkdir()
+        fds = [os.open(d, os.O_RDONLY | os.O_DIRECTORY) for d in (a, b)]
+        self.addCleanup(lambda: [os.close(fd) for fd in fds])
+        with socket.socket(socket.AF_UNIX) as s, socket.socket(socket.AF_UNIX) as client:
+            s.bind(str(a / "tmux/default"))
+            s.listen()
+            with self.assertRaises(OSError) as error:
+                private_dirs._carry("tmux", "tmux", os.lstat(a / "tmux"), *fds)
+            client.connect(str(a / "tmux/default"))
+        self.assertEqual((error.exception.strerror, os.listdir(b)), (private_dirs.SOCKET, []))
+
+    def test_a_carried_file_is_not_written_into_what_has_its_name(self):
+        """The copy went into the file somebody had made there, or through their link."""
+        a, b = self.dir / "a", self.dir / "b"
+        a.mkdir()
+        b.mkdir()
+        (a / "note").write_text("mine")
+        (b / "theirs").write_text("another's")
+        fds = [os.open(d, os.O_RDONLY | os.O_DIRECTORY) for d in (a, b)]
+        self.addCleanup(lambda: [os.close(fd) for fd in fds])
+        for made in (lambda: (b / "note").symlink_to("theirs"), lambda: (b / "note").write_text("another's")):
+            made()
+            with self.assertRaises(FileExistsError):
+                private_dirs._carry("note", "note", os.lstat(a / "note"), *fds)
+            self.assertEqual(((b / "note").read_text(), (a / "note").read_text()), ("another's", "mine"))
+            self.assertEqual(sorted(os.listdir(b)), ["note", "theirs"], "nothing is left beside it")
+            (b / "note").unlink()
+
+    def test_a_name_made_meanwhile_in_the_shared_directory_is_not_replaced(self):
+        """Root's rename puts its entry over whatever has the name, in a sticky directory too:
+        another person's file, made after the look that found the name free, was gone."""
+        tmp, inst = self.dir / "tmp", self.dir / "tmp-inst"
+        login = pwd.getpwuid(ME).pw_name
+        (inst / login).mkdir(parents=True)
+        os.chmod(inst, 0o755)
+        tmp.mkdir()
+        (inst / login / "note").write_text("mine")
+        look, made = private_dirs._lstat, []
+
+        def late(name, fd):  # somebody is as fast as the move, twice
+            found = look(name, fd)
+            if found is None and len(made) < 2:
+                (tmp / name).write_text("another's")
+                made.append(name)
+            return found
+
+        with mock.patch.object(private_dirs, "_lstat", late):
+            out = private_dirs.give_back(
+                [str(tmp)], [login], owned=(ME, 0o755), looking=lambda *a: [], take_off=None
+            )
+        self.assertEqual(made, ["note", "note.private"])
+        self.assertEqual({p.name: p.read_text() for p in tmp.iterdir()},
+                         {"note": "another's", "note.private": "another's", "note.private.2": "mine"})  # fmt: skip
+        self.assertEqual((out["failed"], out["moved"][0][1]), ([], str(tmp / "note.private.2")))
 
     @unittest.skipIf(ME == 0, "root reads every file")
     def test_an_entry_that_cannot_be_carried_stays_whole(self):

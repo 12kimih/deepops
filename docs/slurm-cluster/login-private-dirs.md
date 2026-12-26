@@ -93,7 +93,8 @@ Where `/tmp` is in memory (Ubuntu 26.04 mounts it as a tmpfs), the instances sta
 the disk beside it: what a person leaves in their own `/tmp` then takes disk, not memory,
 and stays over a reboot until the age rule removes it (10 days unused). The work copies
 each entry there as its owner's own account and removes it from the shared directory; a
-socket cannot be copied and is listed as staying.
+socket cannot be copied: it stays and is listed, and so does a directory with one in
+it (an ssh agent's, a tmux server's), whose process listens there.
 
 `absent` turns the profile off and removes its files; logins open then keep their
 instances until they end. The instance directories stay, with people's files in them;
