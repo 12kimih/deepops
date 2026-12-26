@@ -263,6 +263,26 @@ def load(kind, *names, cluster=""):
     return parse(kind, run(*cmd, *names) if text is None else text)
 
 
+def once(load=load):
+    """LOAD for one answer made of several parts: each kind is read the first time a part asks
+    for it, and its failure is as final as its reply, so a database that does not answer is
+    waited for once. The parts share the reply and change nothing in it."""
+    known = {}
+
+    def read(kind):
+        if kind not in known:
+            try:
+                known[kind] = load(kind), None
+            except Exception as e:  # noqa: BLE001 - raised below, each time it is asked for
+                known[kind] = None, e
+        data, failed = known[kind]
+        if failed:
+            raise failed
+        return data
+
+    return read
+
+
 def served():
     """The names of the clusters of the accounting database a controller serves now."""
     return sorted(c["name"] for c in load("clusters")["clusters"] if (c["controller"] or {}).get("host"))

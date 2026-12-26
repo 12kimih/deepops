@@ -36,6 +36,7 @@ def rows(user, cfg, prom, now, load=slurm.load):
     if not rules.queued_on(cfg):  # no Slurm here: no cap to measure
         out += [rules.row(r, "", "", "off") for r in ("running-limits", "queued-jobs")]
     else:
+        load = slurm.once(load)
         try:
             jobs = load("jobs_detail")
             out.append(rules.running(user, cfg, jobs, load))
