@@ -175,7 +175,9 @@ other processes, which no two runs see alike, not at all), the scratch root's ot
 directory by its names; a file on shared storage, one file on every host, by size,
 modification time and inode. The kernel's release counts for every step, the host's name
 and addresses for one that starts a program to say them, and whether it has an address in
-a family for one that looks a name up. The command and its environment are part of the key, with
+a family for one that looks a name up. What only names a host (its name, addresses, board)
+counts until the step has passed on two hosts; from then on a pass of any host is good where
+nothing else differs. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
 the same tree, and a step that passed in one is cached in the others. For that each has the
 same links (`.venv`, `config/`, the collections), judged by where they lead, the

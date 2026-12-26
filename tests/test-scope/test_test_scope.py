@@ -66,7 +66,7 @@ class Tree(unittest.TestCase):
         entry = {"key": name, "name": name, "runner": "", "days": "", "chunks": chunks, "notes": [], "names": names,
                  "made": made, "kept": False}  # fmt: skip
         store = check_cache.Store(check_cache.store_dir(self.tree)).load()
-        store.add({f"{name}-{made}": entry}, texts, states, {})
+        store.add({f"{name}-{made}": entry}, texts, states, {}, {})
 
     def change(self, rel, text="changed\n"):
         (self.tree / rel).parent.mkdir(parents=True, exist_ok=True)

@@ -237,6 +237,10 @@ class Services(unittest.TestCase):
             (trace.routed, [r[:3] for r in trace.reached]), ({"AF_INET"}, [("udp", "192.0.2.1", 53)])
         )
 
+    def test_a_pipe_opened_by_its_descriptor_is_no_file(self):
+        trace = parsed('10 openat(AT_FDCWD</w>, "/dev/fd/63", O_RDONLY) = 3<pipe:[615759862]>\n')
+        self.assertEqual(set(trace.first), {"/dev/fd/63"})
+
     def test_a_process_that_outlives_the_step_says_nothing_more(self):
         self.assertEqual(parsed("10 ???( <detached ...>\n").problems, [])
 
@@ -428,6 +432,24 @@ class Steps(unittest.TestCase):
         self.assertKept("cat a.txt; ls sub >/dev/null")
         (self.tree / "a.txt").chmod(0o755)  # the same blob, another mode
         self.assertEqual(self.plan("cat a.txt; ls sub >/dev/null")[0], "trace")
+
+    def test_which_host_it_is_counts_until_the_step_has_passed_on_two(self):
+        """A test that gathers facts read this host's name, and ran again on every other."""
+        name, other = self.tmp / "hostname", self.tmp / "other"
+        name.write_text("one\n")
+        other.write_text("x\n")
+        command = f"cat {name} {other}"
+        with unittest.mock.patch.object(cc, "IDENTITY", re.compile(re.escape(str(name)))):
+            with unittest.mock.patch.object(cc.platform, "node", lambda: "one"):
+                self.assertKept(command)
+            name.write_text("two\n")
+            self.assertEqual(self.plan(command)[0], "trace", "it may hang on the name")
+            with unittest.mock.patch.object(cc.platform, "node", lambda: "two"):
+                self.assertKept(command)
+            name.write_text("three\n")
+            self.assertEqual(self.plan(command)[0], "cached", "it passed on two")
+            other.write_text("y\n")
+            self.assertEqual(self.plan(command)[0], "trace", "what is no name counts as before")
 
     def test_a_tools_cache_in_the_tree_is_no_input(self):
         # ruff reads and writes its cache in the tree it checks, keyed by what it checks.
@@ -637,6 +659,15 @@ class States(unittest.TestCase):
                          "/proc/modules"):  # fmt: skip
                 self.assertEqual(places.place(path), ("P", path))
             self.assertEqual(places.state("P", "/proc", "l"), "n:")
+        with tempfile.TemporaryDirectory() as tmp:
+            held = []
+            for total in (527430656, 527430660, 263715328):
+                info = Path(tmp) / "meminfo"
+                info.write_text(f"MemTotal:       {total} kB\nMemFree:        {total // 3} kB\n")
+                with unittest.mock.patch.dict(cc.PROC_STEADY, {str(info): cc.PROC_STEADY["/proc/meminfo"]}):
+                    held.append(cc._read(str(info)))
+            self.assertEqual(held[0], held[1], "two hosts of one make")
+            self.assertNotEqual(held[0], held[2])
         first = cc._read("/proc/meminfo")
         held = bytearray(b"x" * (64 << 20))  # MemFree is another number now
         self.assertEqual(cc._read("/proc/meminfo"), first)
@@ -710,6 +741,8 @@ class States(unittest.TestCase):
             for path in (
                 "/var/lib/sss/mc/group",
                 "/var/tmp/dnf-someone-abc/metadata_lock.pid",
+                "/run/netns/cni-1",
+                "/var/lib/docker/rootfs/overlayfs/ab",
                 "/run/log/journal/ab/system.journal",
             ):
                 self.assertIsNone(places.place(path), path)
@@ -767,9 +800,9 @@ class Packs(unittest.TestCase):
         return {"key": key, "name": f"step {key}", "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
                 "names": "", "made": made, "kept": kept}  # fmt: skip
 
-    def add(self, ident, entry, used=None):
+    def add(self, ident, entry, used=None, hosts=None):
         chunks = {name: json.dumps([["O", "/x", "s"]]) for name in entry["chunks"]}
-        cc.Store(self.root).load().add({ident: entry}, chunks, {}, used or {})
+        cc.Store(self.root).load().add({ident: entry}, chunks, {}, used or {}, hosts or {})
 
     def store(self):
         return cc.Store(self.root).load()
@@ -818,6 +851,18 @@ class Packs(unittest.TestCase):
         with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
             self.store().tidy("today")
         self.assertEqual(self.store().passes("k"), [f"k{n}" for n in range(cc.RUNNERS + 1, 1, -1)])
+
+    def test_the_hosts_a_step_passed_on_are_known_past_its_passes(self):
+        self.add("a", self.entry("k", 1), hosts={"step k": ["h1"]})
+        self.assertFalse(self.store().anywhere("step k"))
+        self.add("b", self.entry("k", 2), hosts={"step k": ["h1"]})
+        self.assertFalse(self.store().anywhere("step k"), "the same host twice")
+        self.add("c", self.entry("k", 3), hosts={"step k": ["h2"]})
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
+            self.store().tidy("tomorrow")
+        self.assertEqual(self.store().passes("k"), [])
+        self.assertTrue(self.store().anywhere("step k"))
+        self.assertFalse(self.store().anywhere("step j"))
 
     def test_past_the_bounds_the_least_recently_used_pass_goes(self):
         for n in range(cc.PER_STEP + 2):
