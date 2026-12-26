@@ -344,7 +344,7 @@ impl Slack {
             };
             if !thread.iter().any(|r| r.recorded() == Some(&version)) {
                 let when = time::minute(time::local(time::seconds_now()));
-                let label = match self.language(channel) {
+                let label = match self.language(channel)? {
                     Language::English => format!("_Earlier version, until {when}_"),
                     Language::Korean => format!("_{when}까지의 이전 내용_"),
                 };
@@ -367,18 +367,20 @@ impl Slack {
     }
 
     /// The channel's role where its places are named by other IDs: each name looked up once.
-    pub(super) fn role_by_id(&mut self, channel: &str) -> Option<String> {
+    pub(super) fn role_by_id(&mut self, channel: &str) -> Result<Option<String>, Error> {
         if self.place_ids.is_empty() {
             let mut ids = BTreeMap::new();
             for (name, role) in self.places.clone() {
-                // A channel the bot does not see has no role; the others have theirs.
-                if let Ok(id) = self.channel_id(&name) {
-                    ids.insert(id, role);
+                match self.channel_id(&name) {
+                    Ok(id) => _ = ids.insert(id, role),
+                    Err(error) if error.is_stop() => return Err(error),
+                    // A channel the bot does not see has no role; the others have theirs.
+                    Err(_) => {}
                 }
             }
             self.place_ids = ids;
         }
-        self.place_ids.get(channel).cloned()
+        Ok(self.place_ids.get(channel).cloned())
     }
 
     /// The mark of a message kept as a key, with nothing more said of it.
