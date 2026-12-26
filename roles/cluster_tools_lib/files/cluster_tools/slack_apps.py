@@ -62,8 +62,8 @@ CONFIG_KEYS = {
     "kept": str,
 }
 APP_KEYS = {"label": str, "id": str, "from_bot": bool, "manifest": dict}
-NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
-APP_ID = re.compile(r"^A[A-Z0-9]+$")
+NAME = re.compile(r"[a-z_][a-z0-9_]*")
+APP_ID = re.compile(r"A[A-Z0-9]+")
 NOT_MANAGED = "app_not_owned_by_manager_app"
 # The manager app's methods, each with the user scope its token needs (the manager app's
 # manifest: docs/slurm-cluster/cluster-bot.md); the bot token's scopes are the cluster bot's.
@@ -106,7 +106,7 @@ def app(text, where):
     for name, kind in APP_KEYS.items():
         if not isinstance(entry[name], kind):
             raise config.ConfigError(f"{where}: {name} is not a {kind.__name__}")
-    if entry["id"] and not APP_ID.match(entry["id"]):
+    if entry["id"] and not APP_ID.fullmatch(entry["id"]):
         raise config.ConfigError(f"{where}: id {entry['id']!r} is no app ID (A...)")
     if not entry["id"] and not entry["from_bot"]:
         raise config.ConfigError(f"{where}: no id, and not found from the bot (from_bot)")
@@ -122,7 +122,7 @@ def apps(directory, pending=None, pending_text=""):
     if pending is not None:
         out[pending] = app(pending_text, f"{pending} (pending)")
     for name in out:
-        if not NAME.match(name):
+        if not NAME.fullmatch(name):
             raise config.ConfigError(f"{directory}: {name!r} is no app name (lowercase, digits, underscores)")
     return dict(sorted(out.items()))
 
@@ -187,7 +187,7 @@ def app_id(entry, bot):
     except slack.Error as e:
         raise Unkept(NO_APP_ID, f"its ID is not known ({e})") from None
     found = (found.get("bot") or {}).get("app_id") or ""
-    if not APP_ID.match(found):
+    if not APP_ID.fullmatch(found):
         raise Unkept(NO_APP_ID, "its ID is not known (the bot token's bot names no app)")
     return found
 
@@ -281,7 +281,7 @@ def main(argv=None):
     ap.add_argument("--strict", action="store_true", help="exit non-zero when Slack refused an app")
     ap.add_argument("--pending", metavar="NAME", help="read the app NAME's file from standard input")
     args = ap.parse_args(argv)
-    if args.pending is not None and not NAME.match(args.pending):
+    if args.pending is not None and not NAME.fullmatch(args.pending):
         ap.error(f"--pending {args.pending!r} is no app name")
     return run_main(
         "slack-apps",
