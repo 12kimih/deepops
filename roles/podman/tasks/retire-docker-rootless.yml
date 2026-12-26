@@ -30,23 +30,13 @@
 
 # The tree is on the shared software prefix. Over NFS (root squashed) a client cannot
 # remove it, so only a host where it is local does: the NFS server.
-- name: Find the docker-rootless install tree
-  ansible.builtin.stat:
-    path: "{{ podman_retired_docker_rootless_dir }}"
-  register: podman_docker_rootless_tree
-
-- name: Read the filesystem type under the docker-rootless tree
-  ansible.builtin.command:
-    argv: [findmnt, --noheadings, --output, FSTYPE, --target, "{{ podman_retired_docker_rootless_dir }}"]
-  register: podman_docker_rootless_fstype
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-  when: podman_docker_rootless_tree.stat.exists
+- name: Read the filesystem the docker-rootless tree is on
+  path_filesystem:
+    paths: ["{{ podman_retired_docker_rootless_dir }}"]
+  register: podman_docker_rootless_place
 
 - name: Remove the docker-rootless install tree where it is local
   ansible.builtin.file:
     path: "{{ podman_retired_docker_rootless_dir }}"
     state: absent
-  when:
-    - podman_docker_rootless_tree.stat.exists
-    - not (podman_docker_rootless_fstype.stdout | trim | network_fstype)
+  when: not podman_docker_rootless_place.paths[podman_retired_docker_rootless_dir].network

@@ -148,6 +148,12 @@
     owner: slurm
     mode: "0755"
 
+- name: Require the state directory's filesystem to answer
+  path_filesystem:
+    paths: ["{{ slurm_state_save_location }}"]
+    answering: true
+  register: slurm_state_fs
+
 - name: Create the slurm state directory
   ansible.builtin.file:
     path: "{{ slurm_state_save_location }}"
@@ -162,18 +168,11 @@
 - name: Check the controllers share their state directory
   when: _slurm_controllers | length > 1
   block:
-    - name: Read the filesystem of the state directory
-      ansible.builtin.command:
-        argv: [findmnt, --noheadings, --output, FSTYPE, --target, "{{ slurm_state_save_location }}"]
-      register: slurm_state_fstype
-      changed_when: false
-      check_mode: false  # read-only
-
     - name: Refuse a state directory only this controller has
       ansible.builtin.assert:
-        that: slurm_state_fstype.stdout | trim | network_fstype
+        that: slurm_state_fs.paths[slurm_state_save_location].network
         fail_msg: >-
-          {{ slurm_state_save_location }} is on {{ slurm_state_fstype.stdout | trim }} here, a
+          {{ slurm_state_save_location }} is on {{ slurm_state_fs.paths[slurm_state_save_location].fstype }} here, a
           filesystem of this host alone, but {{ _slurm_controllers | length }} controllers
           (slurm_enable_ha) must all read and write it: set slurm_ha_state_save_location
           to a tree every controller mounts.

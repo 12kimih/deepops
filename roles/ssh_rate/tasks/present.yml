@@ -14,8 +14,6 @@
     name: pam_profile
     tasks_from: prepare
 
-# The directory first: findmnt --target names no filesystem for a path that is not there
-# (a fresh Ubuntu host has no /usr/local/libexec).
 - name: Make the directory of the gate and the decision
   ansible.builtin.file:
     path: "{{ _ssh_rate_gate | dirname }}"
@@ -27,24 +25,18 @@
 # pam_exec waits as long as its command does: what runs before the gate's timeout must
 # never sit on a filesystem that can stall (NFS), or one stall hangs every new login.
 - name: Find the filesystems the gate, the decision and its interpreter are on
-  ansible.builtin.command:
-    argv: [findmnt, --noheadings, --output, FSTYPE, --target, "{{ item }}"]
-  loop:
-    - "{{ _ssh_rate_gate | dirname }}"
-    - "{{ cluster_tools_lib_dir }}"
-    - "{{ cluster_tools_lib_python }}"
-  register: ssh_rate_fstypes
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
+  path_filesystem:
+    paths: ["{{ _ssh_rate_gate | dirname }}", "{{ cluster_tools_lib_dir }}", "{{ cluster_tools_lib_python }}"]
+  register: ssh_rate_places
 
 - name: Check they are all on local disk
   ansible.builtin.assert:
-    that: not (item.stdout | trim | network_fstype)
-    fail_msg: "{{ item.item }} is on {{ item.stdout | trim }}: a stall there would hang every new SSH login (pam_exec has no timeout)."
+    that: not item.value.network
+    fail_msg: "{{ item.key }} is on {{ item.value.fstype }}: a stall there would hang every new SSH login (pam_exec has no timeout)."
     quiet: true
-  loop: "{{ ssh_rate_fstypes.results }}"
+  loop: "{{ ssh_rate_places.paths | dict2items }}"
   loop_control:
-    label: "{{ item.item }}"
+    label: "{{ item.key }}"
 
 - name: Install the decision
   ansible.builtin.include_role:
