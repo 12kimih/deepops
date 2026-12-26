@@ -124,11 +124,11 @@ def cases():
     run("a textfile that cannot be written", MINE, files={"metrics": "a file"}, **gone)
     run("the stop asked for again while it stops", MINE, last=MINE, replies={"replies/systemctl.3": word + STOP + STOP})  # fmt: skip
     run("ended by Ctrl-C", MINE, "kill -INT $PPID; sleep 0.2\n" + MINE, last=MINE,
-        masks=((r"(?s)Traceback .*\nKeyboardInterrupt\n", "", "where Ctrl-C found the Python"),))  # fmt: skip
+        masks=((r"(?s)Traceback .*\nKeyboardInterrupt\n", "", "where Ctrl-C found the Python"),), abrupt="Ctrl-C ends it")  # fmt: skip
     add("run: no database at first", ("run", "lease.json"), None, {"replies/mariadb": LOG + GONE}, **gone)
     add("run: a schema refused", ("run", "lease.json"), None,
         {"replies/mariadb": LOG, "replies/mariadb.3": LOG + "echo ' refused ' >&2; exit 1\n"}, **gone)  # fmt: skip
-    add("run: ended by a signal before the first round", ("run", "lease.json"), None, {"replies/mariadb": LOG + STOP + MINE})  # fmt: skip
+    add("run: ended by a signal before the first round", ("run", "lease.json"), None, {"replies/mariadb": LOG + STOP + MINE}, abrupt="ended by SIGTERM")  # fmt: skip
 
     def status(name, answer, **kw):
         add(f"status: {name}", ("status", "lease.json"), None, {"replies/mariadb": LOG + answer}, **kw)

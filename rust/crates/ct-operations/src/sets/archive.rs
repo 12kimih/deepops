@@ -109,7 +109,8 @@ impl Archive {
 
     /// Adds a directory with all below it, under its own name. slurmctld replaces its state
     /// files by rename, so a file listed a moment ago may be gone; it is skipped, as GNU tar
-    /// does, and its replacement is either archived or the next run's.
+    /// does, and its replacement is either archived or the next run's. A directory that cannot be
+    /// read fails the archive: a backup that lacks one and says it is whole is none.
     pub(crate) fn add_tree(&mut self, root: &Path) -> Result<(), Error> {
         let name = root.file_name().unwrap_or_default().as_bytes().to_vec();
         self.add(root, &name)?;
@@ -117,10 +118,10 @@ impl Archive {
     }
 
     fn add_below(&mut self, directory: &Path, name: &[u8]) -> Result<(), Error> {
-        // BUG(port): a directory that cannot be read is left out without a word.
-        let Ok(listing) = fs::read_dir(directory).and_then(Iterator::collect::<io::Result<Vec<_>>>)
-        else {
-            return Ok(());
+        let listing = fs::read_dir(directory).and_then(Iterator::collect::<io::Result<Vec<_>>>);
+        let listing = match listing {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            listing => listing.map_err(|error| Error::file(directory, error))?,
         };
         let mut below: Vec<Vec<u8>> = listing
             .iter()

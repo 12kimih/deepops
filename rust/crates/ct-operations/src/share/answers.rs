@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use ct_slurm::{Kind, Slurm};
-use ct_text::chars::is_space;
 use ct_text::text::{repr, strip};
 
 /// The `PrivateData` flags that hide from a person what the shared reads hold (slurm.conf(5)).
@@ -117,16 +116,8 @@ fn hides(config: &str) -> bool {
 
 /// The value of the first line that sets `PrivateData`.
 fn private_data(config: &str) -> Option<&str> {
-    let mut rest = config;
-    loop {
-        if let Some(value) = rest
-            .strip_prefix("PrivateData")
-            .and_then(|after| after.trim_start_matches(is_space).strip_prefix('='))
-        {
-            // BUG(port): blanks after the sign go on over the end of the line, so a setting
-            // without a value takes the next line for one.
-            return value.trim_start_matches(is_space).split('\n').next();
-        }
-        rest = rest.split_once('\n')?.1;
-    }
+    config.split('\n').find_map(|line| {
+        let after = line.strip_prefix("PrivateData")?;
+        after.trim_start_matches([' ', '\t']).strip_prefix('=')
+    })
 }

@@ -9,6 +9,7 @@ import os
 import random
 import socket
 import tarfile
+import zlib
 
 from judge import NOW, Case
 
@@ -18,6 +19,7 @@ MASKS = (
     (r"(last_size_bytes\{[^\n]*\}) \d+", r"\1 SIZE", "two libraries deflate to other sizes; one case adds the files up"),
     (r"timed out after \d[\d.]* seconds", "timed out after its seconds", "the Python says what was left when it began to wait"),
     (r"(?m)^(bash: line 1:|    ) +\d+ ", r"\1 PID ", "bash names the process that was killed"),
+    (r"Error -3 while decompressing data: [a-z -]+|corrupt deflate stream|CRC check failed 0x[0-9a-f]+ != 0x[0-9a-f]+|corrupt gzip stream does not have a matching checksum", "DAMAGED", "two libraries' words for the same damage"),
 )  # fmt: skip
 DB, STATE, KEY, DIRS, SUMS = (
     "slurm_acct_db.sql.gz",
@@ -128,14 +130,28 @@ def ledger(path):
     os.link(path / "days" / "2026-11-20.json", path / "same.json")
 
 
-def packed(*members, mode="w:gz"):
+def packed(*members, mode="w:gz", data=b"abc"):
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode=mode) as tar:
         for name in members:
             info = tarfile.TarInfo(name)
-            info.size = 3
-            tar.addfile(info, io.BytesIO(b"abc"))
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
     return out.getvalue()
+
+
+def holed(whole):
+    """WHOLE, a gzip file, with the first hole that its unpacking stumbles over: most only give
+    other bytes, which its checksum tells."""
+    for at in range(20, len(whole) - 70, 16):
+        holed = whole[:at] + b"\xff" * 64 + whole[at + 64 :]
+        try:
+            gzip.decompress(holed)
+        except zlib.error:
+            return holed
+        except OSError:
+            continue
+    raise ValueError("no hole hurts it")
 
 
 def a_set(files, sums=None):
@@ -274,7 +290,7 @@ def cases():
         (*MASKS, (r"(?s)Traceback .*\nKeyboardInterrupt\n", "", "where Ctrl-C found the Python")),
     )
     for tool in ("mariadb.1", "mkdir.1", "mv.1", "rm.4"):
-        add(f"Ctrl-C at {tool}", files={f"replies/{tool}": ctrl_c}, masks=cut)
+        add(f"Ctrl-C at {tool}", files={f"replies/{tool}": ctrl_c}, masks=cut, abrupt="Ctrl-C ends it")
     set_there = {f"primary/slurm/daily/2026-12-25/{n}": data for n, data in a_set(GOOD).items()}
     for tool in ("ls.1", "mariadb.1", "mariadb.3", "mariadb.5", "mariadb.9"):
         add(
@@ -282,6 +298,7 @@ def cases():
             "restore-test",
             files={**set_there, f"replies/{tool}": ctrl_c},
             masks=cut,
+            abrupt="Ctrl-C ends it",
         )
 
     # Another account's destination, and what is on it already.
@@ -346,10 +363,21 @@ def cases():
     restore("a set from before the folders", sets="primary/daily/2026-12-25")
     restore("nothing to test", {}, extra={"primary/slurm/daily/notes/x": ""})
     restore("no destination there", {})
-    restore("no list of checksums", GOOD)
+    restore("no list of checksums", GOOD, abrupt="the program asks cat for a file that is not there")
     restore("a file not listed", a_set(GOOD, sums="0  " + STATE + "\n"))
     restore("another checksum", {**a_set(GOOD), DB: b"changed"})
-    restore("a file that is gone", {k: v for k, v in a_set(GOOD).items() if k != DB})
+    restore(
+        "a file that is gone",
+        {k: v for k, v in a_set(GOOD).items() if k != DB},
+        abrupt="the program asks cat for a file that is not there",
+    )
+    # Damaged before it was summed: the checksums say nothing.
+    big = packed("slurmctld/a", data=random.Random(3).randbytes(60000))
+    words = b" ".join(random.Random(5).choices([b"job", b"node", b"reservation", b"partition"], k=9000))
+    squeezed = packed("slurmctld/a", data=words)
+    for name, data in {"cut in half": big[: len(big) // 2], "cut in its trailer": big[:-4], "cut in its header": big[:6], "that cannot be unpacked": holed(squeezed), "with a hole nothing was squeezed at": big[:30000] + b"\xff" * 64 + big[30064:], "with another checksum": squeezed[:-7] + bytes([squeezed[-7] ^ 1]) + squeezed[-6:], "of nothing": b"", "of a cut tar in a whole gzip": gzip.compress(gzip.decompress(big)[:30000], mtime=0)}.items():  # fmt: skip
+        restore(f"a state archive {name}", a_set({**GOOD, STATE: data}))
+        restore(f"the other directories' archive {name}", a_set({**GOOD, DIRS: data}))
     restore("names no program wrote", a_set({**GOOD, "evil": b"x"}))
     good = a_set(GOOD)[SUMS]
     restore("a path for a name", a_set(GOOD, sums=good + "0  ../../etc/passwd\n0 it's\n"))
@@ -481,8 +509,13 @@ BREAKS = [
     ("slurm_backup", " + sorted(n for n in names if PARTIAL.match(n))", ""),
     ("slurm_backup", "isinstance(n, bool) or n < 1", "n < 1"),
     ("slurm_backup", "with contextlib.suppress(FileNotFoundError):\n                tar.add(path, arcname=str(root.name / path.relative_to(root)), recursive=False)", "with contextlib.suppress(FileNotFoundError):\n                tar.add(path, arcname=str(path.relative_to(root)), recursive=False)"),
+    ("slurm_backup", "os.walk(root, onerror=unread)", "os.walk(root)"),
+    ("slurm_backup", "    EOFError,\n", ""),
+    ("slurm_backup", "    zlib.error,\n", ""),
+    ("slurm_backup", "        while f.read(1 << 20):\n            pass\n", "        pass\n"),
+    ("slurm_backup", "for name in (STATE_FILE, DIRS_FILE):", "for name in (STATE_FILE,):"),
     ("slurm_backup", "sorted(dirnames + filenames)", "sorted(filenames)"),
-    ("slurm_backup", '"wsrep_ready", "ON"', '"wsrep_ready", "OFF"'),
+    ("slurm_backup", "READY_WAIT, READY_EVERY = 1200, 10", "READY_WAIT, READY_EVERY = 600, 10"),
     ("slurm_backup", "(now.isoweekday() - weekday) % 7", "(now.isoweekday() - weekday + 1) % 7"),
     ("slurm_backup", "day == since or (max(", "(max("),
     ("slurm_backup", "default=since) < since)", "default=since) <= since)"),

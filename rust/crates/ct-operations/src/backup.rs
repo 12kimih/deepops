@@ -25,7 +25,7 @@ use ct_sys::output;
 
 use crate::sets::archive::Archive;
 use crate::sets::publish::Values;
-use crate::sets::read::has_entries;
+use crate::sets::read::{check_whole, has_entries};
 use crate::sets::run::{Refused, run};
 use crate::sets::{Error, Producer, SUMS_FILE, sums};
 use config::Config;
@@ -150,6 +150,11 @@ fn restore_test(config: &Config) -> Result<u8, Error> {
 /// controller without the database has its state archive checked alone.
 fn restore(config: &Config, files: &Path) -> Result<Vec<String>, Error> {
     let mut problems = Vec::new();
+    for archive in [STATE_FILE, DIRS_FILE].map(|name| files.join(name)) {
+        if archive.exists() {
+            check_whole(&archive)?;
+        }
+    }
     if !has_entries(&files.join(STATE_FILE))? {
         problems.push(format!("{STATE_FILE}: empty"));
     }

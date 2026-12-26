@@ -131,4 +131,5 @@ BREAKS = [
     ("slurm_share", 'if kind not in slurm.SHARED:', "if kind not in slurm.QUERIES:"),
     ("slurm_share", 'or os.environ.get("LISTEN_PID") != str(os.getpid())', ""),
     ("slurm_share", "re.M)", "0)"),
+    ("slurm_share", "=[ \\t]*(", "=\\s*("),
 ]  # fmt: skip

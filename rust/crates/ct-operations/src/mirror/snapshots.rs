@@ -122,13 +122,12 @@ enum Entries {
     Copied,
 }
 
-/// Makes a copy of a repository's directory: each package linked, the metadata copied.
+/// Makes a copy of a repository's directory: each package linked, the metadata copied, a link to
+/// a directory made anew. A directory that cannot be read ends it: a snapshot that lacks part of
+/// its repository is never published.
 fn link_tree(from: &Path, to: &Path, entries: Entries) -> Result<(), Failure> {
+    let listing = listed(from)?;
     folders::make(to, 0o755)?;
-    // A directory that cannot be read is left out, as one that is not there.
-    let Ok(listing) = listed(from) else {
-        return Ok(());
-    };
     for entry in listing {
         let (source, copy) = (entry.path(), to.join(entry.file_name()));
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -141,7 +140,8 @@ fn link_tree(from: &Path, to: &Path, entries: Entries) -> Result<(), Failure> {
             continue;
         }
         if source.is_dir() {
-            // BUG(port): a link to a directory is left out of the snapshot without a word.
+            let target = fs::read_link(&source).map_err(|error| Failure::file(&source, error))?;
+            symlink(&target, &copy).map_err(|error| Failure::file(&target, error))?;
             continue;
         }
         let made = match entries {

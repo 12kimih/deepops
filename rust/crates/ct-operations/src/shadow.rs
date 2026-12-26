@@ -23,7 +23,7 @@ use ct_text::Json;
 use ct_text::text::{NotUtf8, lines, of_file, partition, strip};
 
 use crate::base64;
-use crate::ended::{UNPLANNED, unplanned};
+use crate::ended::{UNPLANNED, class, unplanned};
 
 const NAME: &str = "directory-shadow-mirror";
 const USAGE: &str = "    directory-shadow-mirror CONFIG.json";
@@ -194,26 +194,11 @@ fn ending(how: &How) -> String {
     }
 }
 
-/// The class Python gives an error of the system.
-fn class(error: &io::Error) -> &'static str {
-    match error.kind() {
-        io::ErrorKind::NotFound => "FileNotFoundError",
-        io::ErrorKind::PermissionDenied => "PermissionError",
-        io::ErrorKind::IsADirectory => "IsADirectoryError",
-        io::ErrorKind::NotADirectory => "NotADirectoryError",
-        _ => "OSError",
-    }
-}
-
 impl From<Failed> for Error {
     fn from(failed: Failed) -> Self {
-        match failed.how {
-            // BUG(port): a client that is not installed is told as the shadow file's failure.
-            How::NotStarted(error) => Error::Shadow(error),
-            how => Error::Command {
-                program: failed.argv.into_iter().next().unwrap_or_default(),
-                how,
-            },
+        Error::Command {
+            program: failed.argv.into_iter().next().unwrap_or_default(),
+            how: failed.how,
         }
     }
 }

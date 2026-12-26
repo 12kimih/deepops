@@ -7,10 +7,8 @@ use ct_sys::exits::Failure;
 use ct_sys::files::write_atomic;
 use ct_text::number::truncate;
 
-use super::NAME;
 use super::config::{Config, DAY};
 use super::state::State;
-use crate::ended::unplanned;
 use crate::folders;
 use crate::stamp::Stamp;
 
@@ -32,7 +30,7 @@ fn times<'a>(name: &str, help: &str, times: impl Iterator<Item = (&'a String, St
 /// When the last look ended, and of each GPU node its last diagnosis, the result of its last
 /// try, since when it waits for one, and when a reservation of it begins; with the age past which
 /// a node is overdue, which the alert compares.
-fn text(state: &State, config: &Config) -> Result<String, Failure> {
+fn text(state: &State, config: &Config) -> String {
     let diagnosed: BTreeMap<&String, Stamp> = state
         .nodes
         .iter()
@@ -47,20 +45,17 @@ fn text(state: &State, config: &Config) -> Result<String, Failure> {
     let result = "gpu_diag_idle_result";
     let mut results = String::new();
     for (name, record) in &state.nodes {
-        let Some(word) = record.result_word() else {
-            return Err(unplanned(NAME, "'result'"));
-        };
         let failed = record.failed().join(",");
         let labels = [
             ("node", name.as_str()),
-            ("result", word),
+            ("result", record.result_word()),
             ("tests", &failed),
             ("drained", if record.drained() { "yes" } else { "no" }),
         ];
         results += &line(result, &labels, "1");
         results.push('\n');
     }
-    Ok([
+    [
         single(
             "gpu_diag_idle_last_success_timestamp_seconds",
             "When the last look at the GPU nodes ended (0: none yet).",
@@ -92,12 +87,12 @@ fn text(state: &State, config: &Config) -> Result<String, Failure> {
         ),
         results,
     ]
-    .concat())
+    .concat()
 }
 
 /// Writes the metrics to the copy on disk and to the textfile.
 pub(super) fn publish(state: &State, config: &Config) -> Result<(), Failure> {
-    let text = text(state, config)?;
+    let text = text(state, config);
     for path in [&config.kept, &config.textfile] {
         if let Some(directory) = path.parent() {
             folders::make(directory, 0o777)?;

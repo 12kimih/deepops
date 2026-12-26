@@ -25,6 +25,8 @@ pub(super) enum Status {
     Cooldown,
     /// Its operating system answers.
     Answers,
+    /// Whether it answers could not be asked.
+    Unasked,
     /// Its power is off.
     Off,
     /// Its BMC, or Slurm, did not do what was asked.
@@ -38,11 +40,12 @@ pub(super) enum Status {
 }
 
 impl Status {
-    const ALL: [Status; 10] = [
+    const ALL: [Status; 11] = [
         Status::Planned,
         Status::Person,
         Status::Cooldown,
         Status::Answers,
+        Status::Unasked,
         Status::Off,
         Status::BmcError,
         Status::Capped,
@@ -57,6 +60,7 @@ impl Status {
             Status::Person => "person",
             Status::Cooldown => "cooldown",
             Status::Answers => "answers",
+            Status::Unasked => "unasked",
             Status::Off => "off",
             Status::BmcError => "bmc_error",
             Status::Capped => "capped",

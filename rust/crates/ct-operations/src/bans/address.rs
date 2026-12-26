@@ -29,6 +29,18 @@ impl Address {
         Some(Address::V6(address, zone.map(str::to_owned)))
     }
 
+    /// The IPv4 address one of IPv6 only maps (`::ffff:192.0.2.7`), as fail2ban bans and ignores
+    /// it: compared as written it is in no network of the ignored ones, the cluster's own.
+    pub(super) fn unmapped(self) -> Self {
+        match self {
+            Address::V6(address, _) => match address.to_ipv4_mapped() {
+                Some(mapped) => Address::V4(mapped),
+                None => self,
+            },
+            Address::V4(_) => self,
+        }
+    }
+
     /// Its bits, and how many there are.
     fn bits(&self) -> (u128, u32) {
         match self {

@@ -1,8 +1,8 @@
 //! What a restore test reads of a set: whole gzip files, and whether an archive holds anything.
 
 use std::fmt::Write as _;
-use std::fs::{self, File};
-use std::io::{self, BufReader, Read};
+use std::fs::File;
+use std::io::{self, BufRead as _, BufReader, Read};
 use std::path::Path;
 
 use flate2::bufread::MultiGzDecoder;
@@ -15,26 +15,43 @@ const BLOCK_BYTES: u64 = 512;
 /// What a gzip file begins with.
 const GZIP: [u8; 2] = [0x1f, 0x8b];
 
-/// All a gzip file holds.
-pub(crate) fn unpacked(path: &Path) -> Result<Vec<u8>, Error> {
-    let packed = fs::read(path).map_err(|error| Error::file(path, error))?;
-    if packed.is_empty() {
-        return Ok(packed);
+/// What a gzip file holds, as it is read; None for a file of nothing.
+fn opened(path: &Path) -> Result<Option<MultiGzDecoder<BufReader<File>>>, Error> {
+    let failed = |error| Error::file(path, error);
+    let mut packed = BufReader::new(File::open(path).map_err(failed)?);
+    let start = packed.fill_buf().map_err(failed)?;
+    if start.is_empty() {
+        return Ok(None);
     }
-    let magic = packed.get(..2).unwrap_or(&packed);
+    let magic = start.get(..2).unwrap_or(start);
     if magic != GZIP {
         return Err(Error::Said(format!(
             "Not a gzipped file ({})",
             shown(magic)
         )));
     }
+    Ok(Some(MultiGzDecoder::new(packed)))
+}
+
+/// All a gzip file holds.
+pub(crate) fn unpacked(path: &Path) -> Result<Vec<u8>, Error> {
     let mut held = Vec::new();
-    match MultiGzDecoder::new(packed.as_slice()).read_to_end(&mut held) {
-        Ok(_) => Ok(held),
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Err(Error::Said(
-            "Compressed file ended before the end-of-stream marker was reached".to_owned(),
-        )),
-        Err(error) => Err(Error::Said(error.to_string())),
+    if let Some(mut packed) = opened(path)? {
+        let read = packed.read_to_end(&mut held);
+        read.map_err(|error| Error::Said(Broken::of(&error).to_string()))?;
+    }
+    Ok(held)
+}
+
+/// Reads a gzip file to its end, where its own checksum is: tar stops at the last entry, and one
+/// damaged inside would list its names and pass.
+pub(crate) fn check_whole(path: &Path) -> Result<(), Error> {
+    let Some(mut packed) = opened(path)? else {
+        return Ok(());
+    };
+    match io::copy(&mut packed, &mut io::sink()) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(Error::Said(Broken::of(&error).to_string())),
     }
 }
 
@@ -59,12 +76,26 @@ fn shown(bytes: &[u8]) -> String {
 }
 
 /// Why a file is no archive that can be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 enum Broken {
     #[error("file could not be opened successfully")]
     Unknown,
     #[error("unexpected end of data")]
     Short,
+    #[error("Compressed file ended before the end-of-stream marker was reached")]
+    Cut,
+    /// Damaged inside, in the words of what unpacks it.
+    #[error("{0}")]
+    Damaged(String),
+}
+
+impl Broken {
+    fn of(error: &io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::UnexpectedEof => Broken::Cut,
+            _ => Broken::Damaged(error.to_string()),
+        }
+    }
 }
 
 /// Whether a tar archive, compressed or not, has an entry in it. All of it is read, so one that
@@ -75,8 +106,15 @@ pub(crate) fn has_entries(path: &Path) -> Result<bool, Error> {
             .map(BufReader::new)
             .map_err(|error| Error::file(path, error))
     };
-    let found = match entries(MultiGzDecoder::new(open()?)) {
-        Err(Broken::Unknown) => entries(open()?),
+    let (mut plain, packed) = (open()?, open()?);
+    let empty = plain
+        .fill_buf()
+        .map_err(|error| Error::file(path, error))?
+        .is_empty();
+    let found = match entries(MultiGzDecoder::new(packed)) {
+        // A file of nothing is no gzip cut short.
+        _ if empty => Err(Broken::Unknown),
+        Err(Broken::Unknown) => entries(plain),
         found => found,
     };
     found
@@ -89,10 +127,12 @@ fn entries(mut archive: impl Read) -> Result<u64, Broken> {
     let (mut count, mut first) = (0, true);
     loop {
         let mut head = Vec::with_capacity(BLOCK);
-        let whole = (&mut archive)
-            .take(BLOCK_BYTES)
-            .read_to_end(&mut head)
-            .is_ok_and(|read| read == BLOCK);
+        let whole = match (&mut archive).take(BLOCK_BYTES).read_to_end(&mut head) {
+            Ok(read) => read == BLOCK,
+            // What is not compressed at all is read as it is.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => false,
+            Err(error) => return Err(Broken::of(&error)),
+        };
         if whole && head.iter().all(|&byte| byte == 0) {
             return Ok(count);
         }
@@ -107,7 +147,7 @@ fn entries(mut archive: impl Read) -> Result<u64, Broken> {
         first = false;
         let padded = header.size.next_multiple_of(BLOCK_BYTES);
         let passed = io::copy(&mut (&mut archive).take(padded), &mut io::sink());
-        if !passed.is_ok_and(|passed| passed == padded) {
+        if passed.map_err(|error| Broken::of(&error))? != padded {
             return Err(Broken::Short);
         }
         count += u64::from(!header.extends);

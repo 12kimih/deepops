@@ -28,6 +28,7 @@ mod metrics;
 mod node;
 mod run;
 mod state;
+pub(crate) mod update;
 mod verdict;
 
 use std::path::PathBuf;
@@ -46,7 +47,7 @@ use crate::stamp::Stamp;
 use config::Config;
 use holds::{Look, Mode};
 use node::Node;
-use state::State;
+use state::{Reader, State};
 
 const NAME: &str = "gpu-diag-idle";
 const DESCRIPTION: &str = "DCGM diagnostics on the GPU nodes, between their jobs.";
@@ -83,7 +84,7 @@ fn log(line: &str) -> Result<(), Failure> {
 fn act(given: &Given) -> Result<u8, Failure> {
     let config = Config::load(given.text("config").unwrap_or_default())?;
     if given.text("action") == Some("publish") {
-        metrics::publish(&State::read(&config)?, &config)?;
+        metrics::publish(&State::read(&config, Reader::Passing)?, &config)?;
         return Ok(OK);
     }
     let asked = given.text("node").filter(|node| !node.is_empty());
@@ -140,7 +141,7 @@ fn look(config: &Config, asked: Option<&str>, mode: Mode) -> Result<(), Failure>
             IndexMap::from([(name, node)])
         }
     };
-    let state = State::read(config)?;
+    let state = State::read(config, Reader::Passing)?;
     let booked = holds::booked(&slurm.load(Kind::Reservations)?);
     let mut look = Look {
         config,

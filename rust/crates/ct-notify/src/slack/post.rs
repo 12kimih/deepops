@@ -11,10 +11,10 @@ use super::client::TRIES;
 use super::error::Error;
 use super::mention::mentions;
 use super::message::mark;
+use crate::cards::language_of;
 use crate::random::random;
 use crate::rich::Content;
 use crate::rich::inline::identifier;
-use crate::tables::LANGUAGE;
 
 /// The mark of a post that has none of its caller's, and the key of every post's own: what finds
 /// one Slack gave no answer to.
@@ -197,11 +197,7 @@ impl Slack {
 
     /// The language a channel is written in, by its role; English where that is not known.
     pub fn language(&mut self, channel: &str) -> Language {
-        let role = self.role(channel);
-        match LANGUAGE.iter().find(|(own, _)| *own == role) {
-            Some((_, "ko")) => Language::Korean,
-            _ => Language::English,
-        }
+        language_of(&self.role(channel))
     }
 
     /// A channel's role, "other" for one of none.

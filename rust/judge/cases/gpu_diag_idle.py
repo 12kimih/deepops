@@ -10,10 +10,10 @@ from judge import NOW, Case
 HOUR, DAY = 3600, 86400
 MASKS = ((r"PID \d+, since", "PID N, since", "the lock names the process that holds it"),)
 FIELDS = {"partitions": ["p"], "cpus": 8, "alloc_cpus": 0, "effective_cpus": 8, "real_memory": 1000, "alloc_memory": 0, "specialized_memory": 0, "threads": 1,
-          "res_cores_per_gpu": 0, "gpu_spec": "", "tres": "", "tres_used": "", "reason_changed_at": 0}  # fmt: skip
+          "res_cores_per_gpu": 0, "gpu_spec": "", "tres": "", "tres_used": "", "reason_changed_at": 0, "address": ""}  # fmt: skip
 JOB = {"name": "j", "user_name": "user1", "account": "a", "partition": "p", "qos": "q", "state_reason": "", "state_description": "", "node_count": 1, "cpus": 1, "tres_req_str": "", "tres_alloc_str": "", "tres_per_node": "",
        "array_job_id": 0, "array_task_id": 0, "array_task_string": "", "het_job_id": 0, "het_job_offset": 0, "time_limit": 60, "start_time": 0, "submit_time": 0, "priority": 1, "tasks": 1, "cpus_per_task": 1, "cpus_per_tres": "",
-       "licenses": "", "job_resources": None}  # fmt: skip
+       "licenses": "", "job_resources": None, "suspend_time": 0, "admin_comment": ""}  # fmt: skip
 
 
 def number(value):
@@ -345,11 +345,17 @@ def cases():
             state=kept({"gpu1": record(9 * DAY, more="kept?")}),
             **(slow or {"cfg": config(drain_on_failure=False)}),
         )
-    ctrl_c = "kill -INT $PPID; exec sleep 5\n"
-    add("Ctrl-C in the diagnosis", one, said=(ctrl_c,))
-    add("Ctrl-C in the second run", one, said=(FAIL, ctrl_c))
-    add("Ctrl-C as it is freed", one, refuse="delete) kill -INT $PPID; exec sleep 5 ;;")
-    add("Ctrl-C as it is drained", one, said=(FAIL, FAIL), refuse="update) kill -INT $PPID; exec sleep 5 ;;")
+    ctrl_c, ends = "kill -INT $PPID; exec sleep 5\n", "Ctrl-C ends it"
+    add("Ctrl-C in the diagnosis", one, said=(ctrl_c,), abrupt=ends)
+    add("Ctrl-C in the second run", one, said=(FAIL, ctrl_c), abrupt=ends)
+    add("Ctrl-C as it is freed", one, refuse="delete) kill -INT $PPID; exec sleep 5 ;;", abrupt=ends)
+    add(
+        "Ctrl-C as it is drained",
+        one,
+        said=(FAIL, FAIL),
+        refuse="update) kill -INT $PPID; exec sleep 5 ;;",
+        abrupt=ends,
+    )
     twice = (FAIL, FAIL)
     add(
         "failed, and somebody drained it meanwhile",
@@ -381,21 +387,23 @@ def cases():
     add("a time with a fraction", one, cfg=config(timeouts={"2": 61.9}))
 
     # The state, and what it cannot write.
+    add("a damaged state and no node to take", two, [job(1, "gpu1"), job(2, "gpu2")], cfg=config(reserved_nodes=0), state="{")  # fmt: skip
     for name, state in {
         "damaged": "{", "a list": "[]", "empty": "{}", "of before": {"nodes": {"gpu1": {"result": "pass", "diagnosed": NOW - 5}}}, "of keys nobody reads": {**fresh, "x": 1}, "of nodes gone": kept({"old": record(5), "gpu1": record(9 * DAY)}, {"old": 5, "gpu1": 7}, {"old": 9}),
         "with fractions": kept({"gpu1": {**record(9 * DAY), "diagnosed": NOW - 8 * DAY + 0.5}}, {"gpu2": NOW - 0.5}, {"gpu1": NOW + 0.5}, NOW - 0.5), "of a result without a word": kept({"gpu1": {"diagnosed": NOW}, "gpu2": record(9 * DAY)}),
+        "cut short": '{"looked": 1, "nod', "of nothing": "", "of zeros": "\0" * 64, "of null": "null", "of a number": "3", "of bytes": b'{"looked": "\xff"}', "with nodes in a list": '{"nodes": []}', "with nodes null": '{"nodes": null}',
+        "of a time in words": '{"looked": "then"}', "of a time that is none": '{"looked": NaN, "seen": {"gpu1": Infinity, "gpu2": 7}}', "of a time that is true": '{"looked": true}', "of a node in a word": {"nodes": {"gpu1": "pass", "gpu2": record(DAY)}},
+        "of a diagnosis in words": {"nodes": {"gpu1": {**record(DAY), "diagnosed": "then"}}}, "of an attempt null": {"nodes": {"gpu1": {**record(DAY), "attempted": None}}}, "of a failed test in digits": {"nodes": {"gpu1": {**record(DAY), "failed": [3]}}},
+        "of failed tests null": {"nodes": {"gpu1": {**record(DAY), "failed": None}}}, "of a result in digits": {"nodes": {"gpu2": {"result": 1}, "gpu1": {"result": None}, "old": record(DAY)}}, "of a result nobody knows": {"nodes": {"gpu1": record(DAY, "maybe")}},
+        "damaged in every part": {"looked": None, "seen": 3, "reserved": {"gpu1": "soon"}, "nodes": {"gpu2": []}}, "of reserved words": {"reserved": {"gpu2": None, "gpu1": "x"}, "nodes": {"gpu1": record(DAY)}},
     }.items():  # fmt: skip
-        uncaught = (
-            {"uncaught": "gpu-diag-idle"}
-            if name in ("damaged", "a list", "of a result without a word")
-            else {}
-        )
-        add(f"a state {name}", state=state if isinstance(state, str) else json.dumps(state), **uncaught)
+        state = state if isinstance(state, (str, bytes)) else json.dumps(state)
+        add(f"a state {name}", state=state)
+        add(f"a dry run over a state {name}", state=state, args=(*RUN, "--dry-run"))
         add(
             f"publish a state {name}",
-            state=state if isinstance(state, str) else json.dumps(state),
+            state=state,
             args=("publish", "config.json"),
-            **uncaught,
         )
     add("publish without a state", args=("publish", "config.json"))
     add(
@@ -430,7 +438,7 @@ def cases():
     add("a node without GPUs", [node("cpu1", gres="")], args=(*RUN, "--node", "cpu1"))
     add("no Slurm client", fakes="")
     add("Slurm fails", files={"nodes.json": "{"})
-    add("Slurm fails at the reservations", files={"reservations.json": None})
+    add("Slurm fails at the reservations", files={"reservations.json": "{"})
     add("Slurm fails at the jobs", two, files={"jobs.json": '{"jobs": [{}]}'})
     for args in (
         (),
@@ -485,7 +493,7 @@ def many_looks(add, seed):
             else ""
         )
         looks[f"looks/{i:02}"] = (
-            f"[ $(<now) -gt {now} ] || echo {now} >now\nmore={'--node ' + r.choice(names) if r.random() < 0.1 else ''}\n{clear}"
+            f"[ $(<now) -gt {now} ] || echo {now} >now\nmore='{'--node ' + r.choice(names) if r.random() < 0.1 else ''}'\n{clear}"
         )
     state = kept(
         {n: record(r.randint(1, 12) * DAY) for n in names if r.random() < 0.7}, {n: begin for n in names}
@@ -536,5 +544,12 @@ BREAKS = [
     ("gpu_diag_idle", "if n in found}\n", "}\n"),
     ("gpu_diag_idle", 'int(cfg["overdue_days"] * DAY)', "28 * DAY"),
     ("gpu_diag_idle", "if holder and args.node:", "if holder:"),
+    ("gpu_diag_idle", "read_state(cfg, holding=True)\n        kept[\"looked\"]", "read_state(cfg)\n        kept[\"looked\"]"),
+    ("gpu_diag_idle", "read_state(cfg, holding=True)\n        previous", "read_state(cfg)\n        previous"),
+    ("gpu_diag_idle", "and math.isfinite(value)", ""),
+    ("gpu_diag_idle", "and all(isinstance(t, str) for t in value.get(\"failed\", []))", ""),
+    ("gpu_diag_idle", "if whole(value)}", "}"),
+    ("gpu_diag_idle", "    if not is_time(kept[\"looked\"]):", "    if False:"),
+    ("gpu_diag_idle", "        if not isinstance(found, dict):", "        if False:"),
     ("gpu_diag_idle", "else None\n    except ValueError:", "else {}\n    except ValueError:"),
 ]  # fmt: skip

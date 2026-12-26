@@ -52,14 +52,14 @@ pub(super) struct Config {
 
 /// Whether a text is a name of letters, digits, dots, underscores and dashes.
 fn is_name(text: &str) -> bool {
-    let mut letters = one_line(text).chars();
+    let mut letters = text.chars();
     letters.next().is_some_and(|c| c.is_ascii_alphanumeric())
         && letters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// Whether a text is a date's name: 2026-12-26.
 pub(super) fn is_day(text: &str) -> bool {
-    let text = one_line(text).as_bytes();
+    let text = text.as_bytes();
     text.len() == 10
         && text.iter().zip(b"0000-00-00").all(|(c, shape)| {
             if *shape == b'0' {
@@ -68,11 +68,6 @@ pub(super) fn is_day(text: &str) -> bool {
                 c == shape
             }
         })
-}
-
-/// BUG(port): the checks take a line's end after the text, as `$` of a pattern does.
-fn one_line(text: &str) -> &str {
-    text.strip_suffix('\n').unwrap_or(text)
 }
 
 impl Config {

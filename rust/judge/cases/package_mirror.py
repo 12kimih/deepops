@@ -30,7 +30,7 @@ DNF = """for a; do case $a in --repo=*) name=${a#*=} ;; --download-path=*) to=${
 /usr/bin/cp -r "upstream/$name/." "$to/"
 echo "synced $name"
 """
-RPMKEYS = 'for key in "${@:4}"; do echo "$key" >>"$2/keyring"; done; cat "$2/keyring" >>imported\n'
+RPMKEYS = 'for key in "${@:4}"; do echo "$key" >>"$2/keyring"; done; [ ! -e "$2/keyring" ] || cat "$2/keyring" >>imported\n'
 CREATEREPO = """to=${!#}; [ ! -e "createrepo.fails" ] || exit 3
 /usr/bin/find "$to" -name '*.rpm' -printf '%P\\n' | LC_ALL=C /usr/bin/sort >"$to/repodata/repomd.xml"
 """
@@ -103,7 +103,11 @@ def cases():
     add("createrepo_c fails", files={"createrepo.fails": ""})
     add("createrepo_c fails for one", files={"replies/createrepo_c.2": "exit 1\n"})
     add("createrepo_c is killed", files={"replies/createrepo_c.1": "kill -KILL $$\n"})
-    add("Ctrl-C at the first repository", files={"replies/dnf.1": "kill -INT $PPID; exec sleep 5\n"})
+    add(
+        "Ctrl-C at the first repository",
+        files={"replies/dnf.1": "kill -INT $PPID; exec sleep 5\n"},
+        abrupt="Ctrl-C ends it",
+    )
     add("no metadata came", files={"replies/createrepo_c": ":\n", "upstream/epel/repodata/repomd.xml": None})
     add(
         "the metadata's file a directory",
@@ -116,6 +120,7 @@ def cases():
     add("a key that cannot be read", files={"replies/rpmkeys.2": "echo 'key 1 import failed.' >&2; exit 1\n"})
     add("several keys", cfg=config(repos=[repo(gpgkey=" https://a/K1  file:///b/K2\n"), repo("ohpc")]))
     add("a key of blanks", cfg=config(repos=[repo(gpgkey=" ")]))
+    add("a directory of the fetched it may not read", files={"shared/repos/.sync/epel/shut": lambda p: (p.mkdir(parents=True), p.chmod(0))})  # fmt: skip
     add("no place for a keyring", files={"tmp/x": None})
     add("no dnf", fakes="")
     add("a repository of nothing but metadata", files={"upstream/ohpc/a.rpm": None})
@@ -146,10 +151,11 @@ def cases():
     show("latest that names a path", snapshots(*old, latest="/elsewhere/2026-12-01/"))
     show("latest that is no link", {**snapshots(*old), "shared/repos/latest": "x"})
 
+    there = snapshots("2026-12-01")  # so that one that is taken says so
     for args in ((), ("--help",), ("sync", "show"), ("update",), ("show", "--config"), ("show", "--conf", "config.json"), ("--config=config.json", "show"), ("show", "--config", "none.json")):  # fmt: skip
-        add(f"words: {' '.join(args) or 'none'}", args=args)
+        add(f"words: {' '.join(args) or 'none'}", args=args, files=there)
     for key in config():
-        add(f"config: no {key}", "show", {k: v for k, v in config().items() if k != key})
+        add(f"config: no {key}", "show", {k: v for k, v in config().items() if k != key}, there)
     wrong = {
         "a root of its own": {"root": "/"}, "a root of slashes": {"root": "///"}, "a relative root": {"root": "x"}, "an empty root": {"root": ""}, "keep 0": {"keep": 0}, "a pin of words": {"pinned": ["2026-12-01", "yesterday"]},
         "a pin of a number": {"pinned": [5]}, "a pin with more": {"pinned": ["2026-12-01\n"]}, "a pin with more yet": {"pinned": ["2026-12-01x"]}, "an arch with a blank": {"arches": ["x86_64", "a b"]}, "an arch of no text": {"arches": [None]}, "an arch of digits": {"arches": [64]},
@@ -158,7 +164,7 @@ def cases():
         "no key": {"repos": [repo(gpgkey="")]}, "a key of nothing": {"repos": [{"name": "x", "url": "http://x"}]}, "newest a word": {"repos": [repo(newest_only="yes")]}, "a key nobody reads": {"x": 1},
     }  # fmt: skip
     for name, over in wrong.items():
-        add(f"config: {name}", "show", config(**over))
+        add(f"config: {name}", "show", config(**over), there)
     for seed in range(20):
         many_days(add, seed)
     return out
@@ -195,13 +201,18 @@ BREAKS = [
     ("package_mirror", 'if repo.get("newest_only", True):\n        argv', "if True:\n        argv"),
     ("package_mirror", '"--gpgcheck", "--download-metadata"', '"--download-metadata"'),
     ("package_mirror", "                os.link(a, b)", "                shutil.copy2(a, b)"),
-    ("package_mirror", "shutil.copy2(a, b)\n", "shutil.copy(a, b)\n            os.chmod(b, 0o644)\n"),
+    ("package_mirror", "shutil.copy2(a, b)\n", "shutil.copy(a, b)\n                os.chmod(b, 0o644)\n"),
+    ("package_mirror", "os.walk(src, onerror=unread)", "os.walk(src)"),
+    ("package_mirror", "            if os.path.islink(os.path.join(here, d)):", "            if False:"),
+    ("package_mirror", "NAME.fullmatch(str(repo", "NAME.match(str(repo"),
+    ("package_mirror", "NAME.fullmatch(str(arch))", "NAME.match(str(arch))"),
+    ("package_mirror", "DATE.fullmatch(day)", "DATE.match(day)"),
     ("package_mirror", "if in_metadata:", "if False:"),
     ("package_mirror", 'if not failed and cfg["repos"]:', 'if cfg["repos"]:'),
     ("package_mirror", "spare = set(days[-keep:]) | set(pinned) | {latest(root)}", "spare = set(days[-keep:]) | set(pinned)"),
     ("package_mirror", "spare = set(days[-keep:]) | set(pinned) | {latest(root)}", "spare = set(days[-keep:]) | {latest(root)}"),
     ("package_mirror", "set(days[-keep:])", "set(days[: keep])"),
-    ("package_mirror", "if p.is_dir() and DATE.match(p.name)", "if DATE.match(p.name)"),
+    ("package_mirror", "if p.is_dir() and DATE.fullmatch(p.name)", "if DATE.fullmatch(p.name)"),
     ("package_mirror", "        final.rename(old)", "        shutil.rmtree(final)\n        old.mkdir()\n        (old / 'x').mkdir()\n        raise SystemExit(9)"),
     ("package_mirror", "            shutil.rmtree(os.path.join(dest, METADATA), ignore_errors=True)", "            pass"),
     ("package_mirror", 'f.endswith(".rpm")', "f"),

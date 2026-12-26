@@ -42,7 +42,7 @@ pub(super) struct Config {
     pub(super) window: f64,
     /// More nodes due at once than this, and none is cycled.
     pub(super) max_nodes: i64,
-    pub(super) ssh_port: i64,
+    pub(super) ssh_port: u16,
     pub(super) cipher_suite: i64,
     /// `SlurmUser`, whose reasons are Slurm's own.
     pub(super) slurm_user: String,
@@ -86,6 +86,14 @@ impl Config {
         if max_cycles < 1 || max_nodes < 1 {
             return Err(wrong("max_cycles and max_nodes must be 1 or more"));
         }
+        // The C library cuts a longer one to a port nobody meant.
+        let ssh_port = config
+            .get("ssh_port")
+            .as_int()
+            .and_then(|port| u16::try_from(port).ok());
+        let ssh_port = ssh_port
+            .filter(|&port| port > 0)
+            .ok_or_else(|| wrong("ssh_port must be 1 to 65535"))?;
         let mut targets = BTreeMap::new();
         for (node, target) in config.get("targets").as_map().into_iter().flatten() {
             let bmc = bmc(target).ok_or_else(|| {
@@ -101,7 +109,7 @@ impl Config {
             max_cycles,
             window,
             max_nodes,
-            ssh_port: whole("ssh_port")?,
+            ssh_port,
             cipher_suite: whole("cipher_suite")?,
             slurm_user: config.get("slurm_user").text().to_owned(),
             targets,

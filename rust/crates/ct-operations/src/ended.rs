@@ -1,6 +1,8 @@
 //! The end of a program on a failure it has no status of its own for, and the words of values
 //! nobody planned for.
 
+use std::io;
+
 use ct_sys::exits::{Failure, numbered};
 use ct_sys::output;
 use ct_text::Json;
@@ -24,6 +26,26 @@ pub(crate) fn words(failure: &Failure) -> String {
             error,
         } => format!("{}: {}", numbered(error), repr(&path.to_string_lossy())),
         _ => failure.to_string(),
+    }
+}
+
+/// The same after the name Python gives the class of such an error.
+pub(crate) fn raised(failure: &Failure) -> String {
+    let class = match failure {
+        Failure::File { error, .. } => class(error),
+        _ => "Error",
+    };
+    format!("{class}: {}", words(failure))
+}
+
+/// The class Python gives an error of the system.
+pub(crate) fn class(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::NotFound => "FileNotFoundError",
+        io::ErrorKind::PermissionDenied => "PermissionError",
+        io::ErrorKind::IsADirectory => "IsADirectoryError",
+        io::ErrorKind::NotADirectory => "NotADirectoryError",
+        _ => "OSError",
     }
 }
 

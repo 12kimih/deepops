@@ -138,7 +138,8 @@ BREAKS = [
     ("shadow_mirror", 'name.lower() == "uid"', 'name == "uid"'),
     ("shadow_mirror", "values.append(value.strip())", "values = [value.strip()]"),
     ("shadow_mirror", 'why = f"exit {e.returncode}"', 'why = f"exit {e.stderr}"'),
-    ("shadow_mirror", "e.cmd[0] if", "e.cmd if"),
+    ("shadow_mirror", "        asked = SHADOW\n", ""),
+    ("shadow_mirror", '            asked = "ldapmodify"\n', ""),
     ("shadow_mirror", 'out += ["-", ""]', 'out += ["-"]'),
     ("shadow_mirror", 'set(n) & set(" ,=+', 'set(n) & set(",=+'),
 ]  # fmt: skip

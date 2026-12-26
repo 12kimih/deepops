@@ -116,7 +116,7 @@ def cases():
                   "unban $(id)", "it\\'s", "한글"):  # fmt: skip
         add(f"served {asked[:30] if asked else asked!r}{len(asked or '')}", "serve", asked=asked)
     for asked in ("list 'x", 'unban "', "list \\"):
-        add(f"served, cut short {asked!r}", "serve", asked=asked, uncaught="cluster-bans")
+        add(f"served, cut short {asked!r}", "serve", asked=asked)
     r = random.Random(5)
     parts = ("0", "1", "a", "FFFF", "00ab", "", "", "12345", "1.2.3.4", "g", "%x")
     for i in range(80):
@@ -144,6 +144,7 @@ BREAKS = [
     ("bans", "class Unanswered(NoAnswer, Error)", "class Unanswered(Error, NoAnswer)"),
     ("bans", "ipaddress.ip_address(text.strip())", "ipaddress.ip_address(text)"),
     ("bans", "(?=\\s|$)", ""),
+    ("bans", 'getattr(ip, "ipv4_mapped", None) or ip', "ip"),
     ("bans", "if not any(ipaddress.ip_address(ip) in n for n in ignored)", "if True"),
     ("bans", "    if ips:\n        run(", "    if True:\n        run("),
     ("bans", "MOST = 100", "MOST = 101"),

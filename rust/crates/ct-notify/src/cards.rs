@@ -11,13 +11,14 @@ use ct_site::rules::Rule;
 use ct_slurm::states::word;
 use ct_text::Json;
 use ct_text::chars::{decimal, is_space, is_word};
+use ct_text::i18n::Language;
 use ct_text::json::object;
 use ct_text::text::repr;
 use indexmap::IndexMap;
 
 use crate::earlier_titles;
 use crate::slack::text::table;
-use crate::tables::{COLUMNS, DAY_LOGS, STATUS, STATUS_MESSAGES, TITLES};
+use crate::tables::{COLUMNS, DAY_LOGS, LANGUAGE, STATUS, STATUS_MESSAGES, TITLES};
 use crate::{emoji, rich};
 
 /// Slack takes ten fields a section.
@@ -200,6 +201,15 @@ fn headed(name: &str, when: &str) -> Json {
         rich::header(name)
     } else {
         rich::header(&format!("{name}  {when}"))
+    }
+}
+
+/// The language the channels of a role are written in (`admin`, `status`, `help`, `announce`,
+/// `dm`); English for one that is none of them.
+pub fn language_of(role: &str) -> Language {
+    match LANGUAGE.iter().find(|(own, _)| *own == role) {
+        Some((_, "ko")) => Language::Korean,
+        _ => Language::English,
     }
 }
 

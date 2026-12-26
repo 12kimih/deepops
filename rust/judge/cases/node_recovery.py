@@ -40,7 +40,7 @@ def config(**over):
 
 
 FIELDS = {"partitions": ["p"], "cpus": 8, "alloc_cpus": 0, "effective_cpus": 8, "real_memory": 1000, "alloc_memory": 0, "specialized_memory": 0, "threads": 1,
-          "res_cores_per_gpu": 0, "gpu_spec": "", "gres": "", "tres": "", "tres_used": "", "reason_changed_at": {"set": True, "infinite": False, "number": 0}}  # fmt: skip
+          "res_cores_per_gpu": 0, "gpu_spec": "", "gres": "", "tres": "", "tres_used": "", "reason_changed_at": {"set": True, "infinite": False, "number": 0}, "boot_time": {"set": True, "infinite": False, "number": 0}, "reservation": ""}  # fmt: skip
 
 
 def node(name, *flags, reason="", by="", address="127.0.0.2"):
@@ -177,11 +177,15 @@ def cases():
             f"an address of {long} letters",
             [gone(address="a" * long + ".invalid")],
             dead,
-            uncaught="node-recovery" if long == 64 else "",
         )
     add("an address that ends in a dot", [gone(address="127.0.0.1.")], dead)
-    add("an address with an empty part", [gone(address="n1..x")], dead, uncaught="node-recovery")
-    for number in (0, 65535, 65536, 70000, -1):
+    add("an address with an empty part", [gone(address="n1..x")], dead)
+    # A ping that could not ask: a node whose SSH port is closed too is no dead one.
+    for name, ping in {"knows no such name": "echo 'ping: n1: Name or service not known' >&2; exit 2\n", "says why on both": "echo out; echo err >&2; exit 2\n", "says it on stdout": "echo out; exit 2\n", "says nothing": "exit 3\n",
+                       "may not run": "echo 'ping: socket: Operation not permitted' >&2; exit 126\n", "is killed": "kill -KILL $$\n", "says so though nobody answers": "echo 'From 10.0.0.1 Destination Host Unreachable'; exit 1\n"}.items():  # fmt: skip
+        add(f"a ping that {name}", [gone(address="127.0.0.2"), gone("n2", address="127.0.0.2")], {"n1": kept(unpowered=5), "n2": kept()}, ping=ping)  # fmt: skip
+        add(f"a ping that {name}, beside an open SSH port", [gone(address="127.0.0.1")], dead, ping=ping)
+    for number in (0, 65535, 65536, 70000, -1, 10**30):
         add(f"port {number}", [gone(address="127.0.0.1")], dead, cfg=config(ssh_port=number))
     add("no ping here", [gone(address="127.0.0.1")], dead, fakes="slurm", env={"FIXTURES": "{dir}"})
     add("no ping and no BMC's client here", [gone()], dead, fakes="slurm", env={"FIXTURES": "{dir}"})
@@ -291,14 +295,16 @@ def cases():
         "at the state": {"update": ctrl_c},
         "at the cycle": {"cycle": ctrl_c},
     }.items():
-        add(f"Ctrl-C {name}", [gone("n1"), gone("n2")], five, **how)
-    add("killed before its BMC answers", [gone()], dead, cycle="kill -KILL $PPID\n")
-    add("killed while Slurm sets the state", [gone()], dead, update="kill -KILL $PPID")
+        add(f"Ctrl-C {name}", [gone("n1"), gone("n2")], five, abrupt="Ctrl-C ends it", **how)
+    killed = "killed on the way: what it leaves in the state is the case"
+    add("killed before its BMC answers", [gone()], dead, cycle="kill -KILL $PPID\n", abrupt=killed)
+    add("killed while Slurm sets the state", [gone()], dead, update="kill -KILL $PPID", abrupt=killed)
     add(
         "killed at the second of two",
         [gone("n1"), gone("n2")],
         {"n1": kept(), "n2": kept()},
         cycle='[ "$who" = bmc-n1 ] || kill -KILL $PPID\n',
+        abrupt=killed,
     )
     add(
         "two, its state shut after the first",
@@ -417,8 +423,14 @@ BREAKS = [
     ("node_recovery", "return [t for t in cycles if now - t < window]", "return [t for t in cycles if 0 <= now - t < window]"),
     ("node_recovery", "if not dry_run:\n        keep", "if True:\n        keep"),
     ("node_recovery", "indent=1, sort_keys=True), mode=0o600", "indent=1, sort_keys=True)"),
-    ("node_recovery", 'if run(["ping", "-c", "1"', 'if not run(["ping", "-c", "1"'),
-    ("node_recovery", "with connect((address, port), timeout=SSH_SECONDS):\n            return True", "with connect((address, port), timeout=SSH_SECONDS):\n            return False"),
+    ("node_recovery", "if code == PING_REPLY:", "if code == PING_NO_REPLY:"),
+    ("node_recovery", 'return (False, "") if code == PING_NO_REPLY', 'return (False, "") if code'),
+    ("node_recovery", "err or out or f", "out or err or f"),
+    ("node_recovery", 'if not 0 < cfg["ssh_port"] < 65536:', 'if not 0 <= cfg["ssh_port"] < 65536:'),
+    ("node_recovery", 'if not 0 < cfg["ssh_port"] < 65536:', 'if not 0 < cfg["ssh_port"] <= 65536:'),
+    ("node_recovery", "            elif alive is None:\n", "            elif False:\n"),
+    ("node_recovery", "if alive is False and not power:", "if not alive and not power:"),
+    ("node_recovery", "with connect((address, port), timeout=SSH_SECONDS):\n            return True, \"\"", "with connect((address, port), timeout=SSH_SECONDS):\n            return False, \"\""),
     ("node_recovery", 'node.get("address") or name', "name"),
     ("node_recovery", "return code == 0, (out or err).strip()", "return code == 0, (err or out).strip()"),
     ("node_recovery", 'if acting and not (node.get("reason") or "").startswith(CAPPED):', "if acting:"),

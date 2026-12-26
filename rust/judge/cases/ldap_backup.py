@@ -50,7 +50,7 @@ def cases():
     add("beside the controller's sets", files={"primary/slurm/daily/2026-12-26/x": "", "primary/daily/2026-12-20/" + CONFIG_DUMP: "", "primary/daily/2026-12-20/" + TREE_DUMP: "", "primary/daily/2026-12-19/slurm_acct_db.sql.gz": ""})  # fmt: skip
     add("a dump that fails", files={"replies/slapcat.2": "echo part; echo no >&2; exit 5\n"})
     add("a dump that hangs", cfg=config(step_timeout=1), files={"replies/slapcat.1": "exec sleep 9\n"})
-    add("no programs at all", fakes="")
+    add("no programs at all", fakes="", abrupt="bash says which program is not there")
     add("389: a backup", cfg=config(**on389))
     add("389: an export left from before", cfg=config(**on389), files={"ldif/export": "old"})
     add(
@@ -101,6 +101,8 @@ def cases():
     restore("a dump of one byte", raw={**good, TREE_DUMP: b"\x1f"})
     restore("a dump of no bytes", raw={**good, TREE_DUMP: b""})
     restore("a dump cut short", raw={**good, TREE_DUMP: packed(TREE)[:-12]})
+    hole = packed(TREE)
+    restore("a dump damaged inside", raw={**good, TREE_DUMP: hole[:12] + b"\xff" * 30 + hole[42:]})
     restore("a dump cut in its header", raw={**good, CONFIG_DUMP: packed(CONF)[:6]})
     restore("a dump in two parts", raw={**good, TREE_DUMP: packed(TREE[:50]) + packed(TREE[50:])})
     restore("a dump that is missing", raw={CONFIG_DUMP: packed(CONF)})
@@ -163,6 +165,7 @@ BREAKS = [
     ("ldap_backup", 'conf, re.M | re.I):', "conf, re.M):"),
     ("ldap_backup", "    finally:\n        export.unlink(missing_ok=True)\n", "    finally:\n        pass\n"),
     ("ldap_backup", '"slapadd", "-q", "-n", "1"', '"slapadd", "-n", "1"'),
-    ("ldap_backup", "except (*sets.FAILURES, gzip.BadGzipFile, EOFError)", "except sets.FAILURES"),
+    ("slurm_backup", "    EOFError,\n", ""),
+    ("slurm_backup", "    zlib.error,\n", ""),
     ("ldap_backup", "exc:\n                if files is not None:\n", "exc:\n                if True:\n"),
 ]  # fmt: skip

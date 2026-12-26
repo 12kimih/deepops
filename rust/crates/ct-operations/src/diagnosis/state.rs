@@ -6,7 +6,7 @@ use std::io;
 
 use ct_sys::exits::Failure;
 use ct_sys::files::{self, Hold, write_atomic};
-use ct_sys::time;
+use ct_sys::{output, time};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps, object};
 use indexmap::IndexMap;
@@ -15,7 +15,6 @@ use super::config::Config;
 use super::node::Node;
 use super::run::Diagnosis;
 use super::{NAME, metrics};
-use crate::ended::unplanned;
 use crate::folders;
 use crate::stamp::Stamp;
 
@@ -81,9 +80,25 @@ impl Record {
             .find(|result| result.word() == self.get("result").text())
     }
 
-    /// The word its result was written with; None where it has none.
-    pub(super) fn result_word(&self) -> Option<&str> {
-        self.0.get("result").map(Json::text)
+    /// The word its result was written with.
+    pub(super) fn result_word(&self) -> &str {
+        self.get("result").text()
+    }
+
+    /// The record in a state file; None for what [`note`] never wrote.
+    fn read(value: &Json) -> Option<Self> {
+        let record = value.as_map()?;
+        let time = |key: &str| record.get(key).is_none_or(|at| time_of(at).is_some());
+        let text = |value: &Json| matches!(value, Json::Str(_));
+        let whole = record.get("result").is_some_and(text)
+            && time("attempted")
+            && time("diagnosed")
+            && match record.get("failed") {
+                None => true,
+                Some(Json::List(failed)) => failed.iter().all(text),
+                Some(_) => false,
+            };
+        whole.then(|| Record(record.clone()))
     }
 
     pub(super) fn failed(&self) -> Vec<&str> {
@@ -102,37 +117,64 @@ pub(super) struct State {
     pub(super) nodes: BTreeMap<String, Record>,
 }
 
+/// A time as a state file has it, None for what is none.
+fn time_of(value: &Json) -> Option<Stamp> {
+    Stamp::read(value).filter(|at| at.seconds().is_finite())
+}
+
+/// Who asks for the state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reader {
+    /// One that only reads: a damaged file is said and left as it is.
+    Passing,
+    /// One that holds the file's lock, about to write it anew: a damaged one is set aside first.
+    Holding,
+}
+
 impl State {
-    pub(super) fn read(config: &Config) -> std::result::Result<Self, Failure> {
+    /// The state on file. What is whole in a damaged file goes on, the rest afresh: a node
+    /// without its record is due, one diagnosis a look, where a look that ends over it would
+    /// diagnose none ever again.
+    pub(super) fn read(config: &Config, reader: Reader) -> std::result::Result<Self, Failure> {
         let path = &config.state_file;
         let text = match fs::read(path) {
             Ok(bytes) => ct_text::text::of_file(bytes).map_err(|error| error.to_string()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(State::default()),
             Err(error) => return Err(Failure::file(path, error)),
         };
-        let state = text
-            .and_then(|text| json::parse(&text).map_err(|error| error.to_string()))
-            .map_err(|why| unplanned(NAME, &why))?;
-        if !matches!(state, Json::Map(_)) {
-            return Err(unplanned(NAME, "'list' object has no attribute 'get'"));
-        }
-        let stamps = |key: &str| {
-            let entries = state.get(key).as_map().into_iter().flatten();
-            entries
-                .filter_map(|(name, at)| Some((name.to_owned(), Stamp::read(at)?)))
-                .collect()
+        let mut wrong = None;
+        let found = match text.and_then(|text| json::parse(&text).map_err(|why| why.to_string())) {
+            Ok(Json::Map(found)) => found,
+            Ok(_) => {
+                wrong = Some("not a JSON object".to_owned());
+                Map::new()
+            }
+            Err(why) => {
+                wrong = Some(format!("not JSON ({why})"));
+                Map::new()
+            }
         };
-        let nodes = state.get("nodes").as_map().into_iter().flatten();
-        Ok(State {
-            looked: Stamp::read(state.get("looked")),
-            seen: stamps("seen"),
-            reserved: stamps("reserved"),
-            nodes: nodes
-                .filter_map(|(name, record)| {
-                    Some((name.to_owned(), Record(record.as_map()?.clone())))
-                })
-                .collect(),
-        })
+        let mut state = State::default();
+        if let Some(looked) = found.get("looked") {
+            state.looked = time_of(looked);
+            if state.looked.is_none() {
+                wrong = Some("looked is no time".to_owned());
+            }
+        }
+        state.seen = part(&found, "seen", time_of, &mut wrong);
+        state.reserved = part(&found, "reserved", time_of, &mut wrong);
+        state.nodes = part(&found, "nodes", Record::read, &mut wrong);
+        if let Some(wrong) = wrong {
+            let aside = match reader {
+                Reader::Passing => String::new(),
+                Reader::Holding => format!("; set aside as {}", files::set_aside(path)?.display()),
+            };
+            output::say(&format!(
+                "{NAME}: {}: {wrong}{aside}, going on with what is whole in it",
+                path.display()
+            ));
+        }
+        Ok(state)
     }
 
     /// When a node was last diagnosed, or first seen: now for one not seen before.
@@ -172,6 +214,36 @@ impl State {
     }
 }
 
+/// What the state holds of each node under a key, without what is damaged of it, which is said.
+fn part<T>(
+    state: &Map,
+    key: &str,
+    read: impl Fn(&Json) -> Option<T>,
+    wrong: &mut Option<String>,
+) -> BTreeMap<String, T> {
+    let Some(found) = state.get(key) else {
+        return BTreeMap::new();
+    };
+    let Some(found) = found.as_map() else {
+        *wrong = Some(format!("{key} is not an object"));
+        return BTreeMap::new();
+    };
+    let (mut whole, mut lost) = (BTreeMap::new(), Vec::new());
+    for (node, value) in found {
+        match read(value) {
+            Some(value) => {
+                whole.insert(node.to_owned(), value);
+            }
+            None => lost.push(node),
+        }
+    }
+    if !lost.is_empty() {
+        lost.sort_unstable();
+        *wrong = Some(format!("{key}: damaged for {}", lost.join(", ")));
+    }
+    whole
+}
+
 /// The state file held by this process alone, for as long as it takes to get it.
 fn held(config: &Config) -> std::result::Result<Hold, Failure> {
     files::hold(&config.state_file, NAME, None)
@@ -189,7 +261,7 @@ pub(super) fn note(
         write_atomic(&path, &diagnosis.raw, 0o644)?;
     }
     let _turn = held(config)?;
-    let mut state = State::read(config)?;
+    let mut state = State::read(config, Reader::Holding)?;
     let now = time::seconds_now();
     let diagnosed = if diagnosis.result.is_diagnosis() {
         Stamp::Whole(now)
@@ -219,7 +291,7 @@ pub(super) fn looked(
     now: Stamp,
 ) -> std::result::Result<(), Failure> {
     let _turn = held(config)?;
-    let mut state = State::read(config)?;
+    let mut state = State::read(config, Reader::Holding)?;
     state.looked = Some(Stamp::Whole(time::seconds_now()));
     state.reserved = reserved;
     state.nodes.retain(|name, _| found.contains_key(name));

@@ -10,7 +10,7 @@ use ct_text::Json;
 use super::act::{CAPPED, REASON};
 use super::config::{Bmc, Config};
 use super::log;
-use super::probe::{Ask, answers, ask, power_on};
+use super::probe::{Answer, Ask, answer, ask, power_on};
 use super::state::{Kept, Record, Status};
 use crate::stamp::Stamp;
 
@@ -148,12 +148,19 @@ fn of(
     } else {
         &node.address
     };
-    // BUG(port): a ping that cannot run here says no more than one without an answer.
-    let answers = answers(address, config.ssh_port)?;
+    let answer = answer(address, config.ssh_port);
     // Ctrl-C ends the look: a question it cut short was not answered with a no.
     signals::check()?;
-    if answers {
-        return Ok(Found::Left(Status::Answers));
+    match answer {
+        Answer::Silent => {}
+        Answer::Alive => return Ok(Found::Left(Status::Answers)),
+        Answer::Unasked(why) => {
+            log(&format!(
+                "{}: left alone, it could not be asked whether it is alive: {why}",
+                node.name
+            ))?;
+            return Ok(Found::Left(Status::Unasked));
+        }
     }
     let said = ask(bmc, config, Ask::Status);
     signals::check()?;

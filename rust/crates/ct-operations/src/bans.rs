@@ -153,7 +153,7 @@ fn list() -> Result<Json, Failure> {
 }
 
 fn address(text: &str) -> Result<Address, Failure> {
-    let read = Address::read(strip(text));
+    let read = Address::read(strip(text)).map(Address::unmapped);
     read.ok_or_else(|| Failure::CannotRun(format!("not an IP address: {}", repr(text))))
 }
 
