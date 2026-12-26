@@ -1492,13 +1492,24 @@ def cpu_jobs_on_gpu_nodes(config):
         policy = {**s["slurm_job_submit_policy_defaults"], **own}
         if policy["gpu_nodes_gpu_only"] or not policy["gpu_nodes_shared"]:
             continue
-        reserve = _slurm_conf.slurm_node_reserve(
-            here, list(here), people, s.get("cluster_tools_system_reserve_defaults") or {}
+        kept = {**s["cluster_tools_system_reserve_defaults"], **s["cluster_tools_server_reserve_defaults"]}
+        reserve = _slurm_conf.slurm_node_reserve(here, list(here), people, kept)
+        records = _slurm_conf.slurm_node_records(
+            here,
+            list(here),
+            complete=False,
+            reserve=reserve,
+            defaults=s["slurm_node_policy_defaults"],
+            system=s["cluster_tools_system_cores"],
         )
-        records = _slurm_conf.slurm_node_records(here, list(here), complete=False, reserve=reserve)
         layers = [partition_layer(s)]
-        twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, policy=policy)
         threads = _slurm_conf.slurm_threads_per_core(here, list(here))
+        # The sizes left at auto, as roles/slurm _slurm_partitions_sized and _slurm_node_records.
+        conf = {"SelectTypeParameters": "CR_ONE_TASK_PER_CORE" if threads > 1 else ""}
+        share = {"cpu_jobs_percent": s["slurm_cpu_jobs_cores_percent"]}
+        parts = _slurm_conf.slurm_sized_partitions(parts, records, layers, conf, **share)
+        records = _slurm_conf.slurm_restricted_cores(records, parts, layers, conf, **share)
+        twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, conf, policy=policy)
         cores = _slurm_conf.slurm_partition_cores(
             records, [*parts, *twins.values()], layers, core_cpus=threads
         )

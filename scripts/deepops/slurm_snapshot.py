@@ -1389,8 +1389,11 @@ class Draft:
             measured = {"CPUs", "Boards", "SocketsPerBoard", "Sockets", "CoresPerSocket", "ThreadsPerCore",
                         "RealMemory", "Gres", "TmpDisk", "NodeAddr", "NodeHostname"}  # fmt: skip
             shared = {k: v for k, v in shared.items() if k not in measured}
-            if shared:
-                group["slurm_node_policy"] = shared
+            # Null for deepops' own (slurm_node_policy_defaults) that a node here does not have.
+            ours = defaults.get("slurm_node_policy_defaults") or {}
+            unset = {k: None for k in ours if not all(k in s for s in settings.values())}
+            if shared or unset:
+                group["slurm_node_policy"] = {**shared, **unset}
             for host, s in settings.items():
                 own = {k: v for k, v in s.items() if k not in shared}
                 if own:
@@ -1415,14 +1418,16 @@ class Draft:
         # default memory (DefMemPerCPU, GPU or Node) is had where any of the three is: the
         # role keeps the one the site gives (slurm_partition_settings).
         ours = defaults.get("slurm_partition_conf_defaults") or {}
+        ours_folded = {k.lower(): v for k, v in ours.items()}
         trio = self.conf.DEFAULT_MEMORY
 
         def has(where, key):
-            return any(k in where for k in (trio if key in trio else (key,)))
+            names = {str(k).lower() for k in where}  # DefCpuPerGPU, which Slurm's table has as DefCPUPerGPU
+            return any(k.lower() in names for k in (trio if key in trio else (key,)))
 
         group["slurm_partition_conf"] = {
             **{k: None for k in ours if not has(pdefault, k) and not all(has(p, k) for p in partitions)},
-            **{k: v for k, v in pdefault.items() if str(ours.get(k)) != str(v)},
+            **{k: v for k, v in pdefault.items() if str(ours_folded.get(k.lower())) != str(v)},
         }
         group["slurm_partitions"] = partitions
         for conf_name, var, dvar in (("cgroup.conf", "slurm_cgroup_conf", "slurm_cgroup_conf_defaults"),

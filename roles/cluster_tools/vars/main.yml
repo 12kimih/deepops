@@ -13,9 +13,17 @@ _cluster_tools_slice_limits: >-
       if _cluster_tools_login_node else cluster_tools_user_slice_limits)
      | dict2items | rejectattr('value', 'none') | items2dict }}
 _cluster_tools_reserve: >-
-  {{ (cluster_tools_system_reserve_defaults | combine(cluster_tools_system_reserve))
+  {{ (cluster_tools_system_reserve_defaults
+      | combine({} if _cluster_tools_login_node else cluster_tools_server_reserve_defaults)
+      | combine(cluster_tools_system_reserve))
      if _cluster_tools_reserve_host else {'cpus': 0, 'memory': 0, 'disk': 0} }}
-_cluster_tools_reserve_cpus: "{{ _cluster_tools_reserve.cpus | default(0, true) | int }}"
+# auto: every thread of the cores a Slurm node of so many keeps (plugins/filter/slurm_conf.py
+# system_cores), of this host's own facts.
+_cluster_tools_reserve_cpus: >-
+  {{ (ansible_facts.processor_count | int * ansible_facts.processor_cores | int)
+     | system_cores(**cluster_tools_system_cores) * ansible_facts.processor_threads_per_core | int
+     if _cluster_tools_reserve.cpus | default(0, true) | string == 'auto'
+     else _cluster_tools_reserve.cpus | default(0, true) | int }}
 _cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, true) | string }}"
 _cluster_tools_reserve_disk: "{{ _cluster_tools_reserve.disk | default(0, true) | string }}"
 # The root filesystem and the reserve its ext4 keeps (tasks/disk_reserve.yml): in blocks,
