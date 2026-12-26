@@ -505,6 +505,18 @@ class Desired(unittest.TestCase):
             with self.subTest(registry=bad):
                 self.assertTrue(components.check(bad))
 
+    def test_a_host_without_a_record_has_no_items(self):
+        """component_record_read is {} there, whose ['items'] is the dict's own method: no
+        default replaces it, and the task fails on a fresh host (2026-12-10; three more
+        places 2026-12-26)."""
+        wrong = [
+            str(path.relative_to(ROOT))
+            for pattern in ("roles/**/*.yml", "roles/**/*.j2", "playbooks/**/*.yml")
+            for path in tracked(pattern)
+            if re.search(r"component_record_read\['items'\]\s*\|\s*default", path.read_text())
+        ]
+        self.assertEqual(wrong, [], "read them with .get('items', {})")
+
     def test_require_installs_unless_the_site_manages_it(self):
         self.assertEqual([components.component_phase(s, "require") for s in ("absent", "kept", "present")],
                          ["present"] * 3)  # fmt: skip

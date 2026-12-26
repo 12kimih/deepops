@@ -129,7 +129,9 @@
             # metapackage under a transitional one, linux-signed-generic) would be freed
             # with them: read what the removal frees beyond what is unneeded already, and
             # keep the protected ones that are not one kernel's
-            # (plugins/filter/packages.py, packages_kept_by_pattern).
+            # (plugins/filter/packages.py, packages_kept_by_pattern), a kept server set's
+            # among them: the refusal below holds those too, and a bare Ubuntu whose desktop
+            # set stays could not lose fwupd, which brought udisks2 (2026-12-26).
             - name: Work out what removing them frees before any mark (Debian)
               ansible.builtin.command:
                 argv: "{{ ['apt-get', '-s', '-q', 'remove', '--autoremove'] + host_baseline_installed }}"
@@ -162,7 +164,8 @@
                       + (host_baseline_plan_freed.stdout | regex_findall('(?m)^Remv (\S+)')
                          | difference(host_baseline_unneeded_bare.stdout | regex_findall('(?m)^Remv (\S+)'))
                          | difference(host_baseline_installed)
-                         | packages_kept_by_pattern(host_baseline_protected_packages + _host_baseline_recorded)))
+                         | packages_kept_by_pattern(host_baseline_protected_packages + _host_baseline_recorded
+                                                    + host_baseline_server_kept_packages)))
                      | unique | intersect(host_baseline_auto.stdout_lines) | list }}
 
             # A metapackage (Section metapackages: ubuntu-desktop) holds nothing of its own,
@@ -501,7 +504,7 @@
                 state: absent
               loop: >-
                 {{ host_baseline_rpm_config.stdout_lines | default([]) | select('match', '/')
-                   | select('in', (component_record_read['items'] | default({})).keys()
+                   | select('in', component_record_read.get('items', {}).keys()
                                   | select('match', '^(edit|file):/') | map('regex_replace', '^[a-z]+:', '') | list)
                    | reject('in', host_baseline_rpm_kept) | list }}
               when:
