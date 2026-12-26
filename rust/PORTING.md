@@ -186,7 +186,8 @@ The guides these come from agree on them; where they did not, one was chosen.
    wait.
 7. **One place for each thing the host is asked**: programs through `ct_sys::proc`, files that are
    replaced through `ct_sys::files`, accounts through `ct_sys::accounts`, output through
-   `ct_sys::output`, HTTP through `ct_web`. A root program on a tree people write in works on open
+   `ct_sys::output`, HTTP through `ct_web`, a lock another process may hold through `ct_sys::files::lock`,
+   which a signal ends. A root program on a tree people write in works on open
    handles (`nix`'s `openat`, `O_NOFOLLOW`), never on a path twice. `rustix` is for the terminal and for
    process handles alone: it makes its system calls itself, where nothing the judge preloads sees them.
 8. **Python's arithmetic by its helper**: `//` and `%` are `div_euclid` and `rem_euclid` for a positive
@@ -302,6 +303,8 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | names of files: a byte that is no UTF-8 beside a character from U+E000 on | sorts before it | sorts after most of them | how the byte is carried in a string |
 | disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
+| any walk of a tree (`ct_walk::walk`): a directory swapped for a link once it was looked at | the link is followed | passed over | a path is never used twice |
+| fs_usage, nfsd_usage: bpftrace closes its output and does not end | waited for without a bound | killed after 5 s | a bound on every wait |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
 | shared-data, an answer that is no HTTP | http.client's words | the HTTP library's | two libraries |
