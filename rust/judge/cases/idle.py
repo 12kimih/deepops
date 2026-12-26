@@ -272,7 +272,7 @@ BREAKS = [
     ("usage_report", '"running": "RUNNING" in state', '"running": state[0] == "RUNNING"'),
     ("usage_report", "resumed = num(job.get(\"suspend_time\")) or 0", "resumed = 0"),
     ("usage_report", "max(0, now - max(start, resumed))", "now - max(start, resumed)"),
-    ("usage_report", "key=lambda g: (host_key(g[0]), g[1])", "key=lambda g: g"),
+    ("usage_report", "key=lambda g: (order.host(g[0]), g[1])", "key=lambda g: g"),
     ("usage_report", 're.fullmatch(r"nvidia(\\d+)", m.get("device", ""))', 're.match(r"nvidia(\\d+)", m.get("device", ""))'),
     ("usage_report", 'm.get("host") or m.get("instance", "").rsplit(":", 1)[0]', 'm.get("host", "")'),
     ("usage_report", "for i, gpus in held.items() if i in whole", "for i, gpus in held.items()"),

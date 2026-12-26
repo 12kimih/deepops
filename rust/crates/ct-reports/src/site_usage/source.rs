@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use ct_site::Site;
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::json::Map;
@@ -118,10 +119,12 @@ pub fn load(entries: &[Json], path: &str) -> Result<Vec<Source>, Failure> {
         .iter()
         .enumerate()
         .map(|(at, given)| source(at, given));
-    let sources: Vec<Source> = read.collect::<Result<_, _>>().map_err(wrong)?;
+    let mut sources: Vec<Source> = read.collect::<Result<_, _>>().map_err(wrong)?;
     let names: BTreeSet<&str> = sources.iter().map(|source| source.name.as_str()).collect();
     if names.len() != sources.len() {
         return Err(wrong("sources: each name once".to_owned()));
     }
+    let site = Site::load();
+    sources.sort_by_cached_key(|source| site.host_key(&source.name));
     Ok(sources)
 }

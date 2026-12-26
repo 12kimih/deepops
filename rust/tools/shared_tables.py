@@ -118,10 +118,12 @@ def ct_slurm():
         text(vocab.OUTSIDE_SLURM),
         "The state and QoS of a GPU a process outside any job uses.",
     )
-    out += const("GPU_MODELS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(g)}, // {ALLOWED}\n" for g in vocab._GPU_MODELS) + "]",  # noqa: SLF001
-                 "GPU models, those of datacenters and workstations first, each group the newest first.")  # fmt: skip
+    out += const("GPU_GENERATIONS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(models)}, // {ALLOWED}\n" for _, models in vocab._GPU_GENERATIONS) + "]",  # noqa: SLF001
+                 "NVIDIA's generations, the oldest first, the models of each in order.")  # fmt: skip
+    out += const("GPU_LOOKUP", "&[&str]", "&[\n    " + texts(vocab._GPU_LOOKUP)[2:-1] + f", // {ALLOWED}\n]",  # noqa: SLF001
+                 "The models in the order a name is searched for them.")  # fmt: skip
     out += const(
-        "QOS_TIERS", "&[&str]", texts(vocab.QOS_TIERS), "The tiers a QoS is shown by, the first served first."
+        "QOS_TIERS", "&[&str]", texts(vocab.QOS_TIERS), "The tiers a QoS is shown by, the last served first."
     )
     out += const("QOS_ORDER", "&[&str]", texts(vocab._QOS_ORDER), "The first words of QoS names in order.")  # noqa: SLF001
     out += const("NODE_CLASSES", "&[&str]", texts(vocab.NODE_CLASSES), "The words a node's state is one of.")

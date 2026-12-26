@@ -110,7 +110,7 @@ pub fn disk_message(
         let mine: Vec<&Disk> = disks.iter().filter(|disk| disk.source == *name).collect();
         said.push(format!("{name} {}", fullest(mine.iter().copied())));
         if mine.is_empty() {
-            let silent = quiet.contains(name.as_str());
+            let silent = quiet.contains(&name.as_str());
             let why = if silent { NO_ANSWER } else { NO_FIGURES };
             blocks.extend(cards::part(name, &[why])?);
             continue;

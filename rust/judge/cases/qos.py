@@ -178,7 +178,7 @@ def cases():
         add(f"{name}, as JSON", ("-u", "user14", "--json"), rules=rules)
     add("the site's defaults", (), files={"site.json": json.dumps({"command_defaults": {"qos": {"usage": False, "all": True}}})},
         env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
-    facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu8", "gpu3", "gpu10"]}
+    facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu4", "gpu3", "gpu10"]}
 
     def typed(data):
         for qos, kinds in zip(data["qos"], (("a10", "h100"), ("a30", "2080_ti", "odd"))):
@@ -262,9 +262,10 @@ BREAKS = [
     ("qos", "while value is None and parent in accounts and parent not in seen:", "if value is None and parent in accounts:"),
     ("qos", 'if a.get("user") != who or a.get("partition") or', 'if a.get("user") != who or'),
     ("qos", "or not rules.job_account(a[\"account\"], job_accounts)", ""),
-    ("qos", 'key=lambda x: order_key(x["account"], cfg.get("account_order"))', 'key=lambda x: x["account"]'),
-    ("qos", "return sorted(names, key=lambda n: (rank.get(n, len(rank)), n))", "return sorted(names)"),
-    ("qos", "return sorted(qos_list, key=lambda q: rank.get(q.get(\"name\"), len(rank)))", "return list(qos_list)"),
+    ("qos", 'key=lambda x: order.account(x["account"])', 'key=lambda x: x["account"]'),
+    ("qos", 'or [], key=order.qos),', "or []),"),
+    ("qos", "sorted(preempted_by.get(name, []), key=order.qos)", "sorted(preempted_by.get(name, []))"),
+    ("qos", 'sorted(qos_data.get("qos", []), key=lambda q: order.qos(q["name"]))', 'list(qos_data.get("qos", []))'),
     ("qos", 'usage = args.usage and not usage_error', 'usage = args.usage'),
     ("qos", "bool(parts_data) and restricted", "bool(parts_data)"),
     ("qos", 'if not k.startswith("license/")', ""),

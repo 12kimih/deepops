@@ -148,7 +148,7 @@ BREAKS = [
     ("gpu_usage", "return jobs, [] if jobs else list(ids)", "return jobs, []"),
     ("gpu_usage", 'if j["user"] == user and j["gpus"]]', 'if j["user"] == user]'),
     ("gpu_usage", '60 if unit in ("min", "m") else 1', '60 if unit == "min" else 1'),
-    ("gpu_usage", "for w, f in sorted(figures.items(), key=lambda r: natural(r[0]))", "for w, f in sorted(figures.items())"),
+    ("gpu_usage", "zip((order.host, order.natural)", "zip((str, str)"),
     ("rules", '"enforce" if rule.get("cancel_after_hours") else "off"', '"enforce"'),
     ("rules", 'if cancel == "report" else ids', 'if cancel == "none" else ids'),
     ("rules", "[j for j in running if j[\"user\"] == user and j[\"gpus\"]]\n    limit", "[j for j in running if j[\"gpus\"]]\n    limit"),

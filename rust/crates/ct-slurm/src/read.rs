@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use ct_site::Site;
 use ct_sys::exits::{Failure, numbered, reason};
 use ct_sys::proc::{self, Call};
 use ct_sys::{output, signals};
@@ -269,7 +270,8 @@ impl Slurm {
         let mut names: Vec<String> = live
             .map(|cluster| cluster.get("name").text().to_owned())
             .collect();
-        names.sort();
+        let site = Site::load();
+        names.sort_by_cached_key(|name| site.host_key(name));
         Ok(names)
     }
 

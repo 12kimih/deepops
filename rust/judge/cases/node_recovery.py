@@ -513,8 +513,8 @@ def many_looks(add, seed):
 
 
 BREAKS = [
-    ("node_recovery", 'if s == "due"), key=host_key)', 'if s == "due"))'),
-    ("node_recovery", "sorted(found.items(), key=lambda r: host_key(r[0]))", "sorted(found.items())"),
+    ("node_recovery", 'if s == "due"), key=order.host)', 'if s == "due"))'),
+    ("node_recovery", "sorted(found.items(), key=lambda r: order.host(r[0]))", "sorted(found.items())"),
     ("node_recovery", 'if now - rec["since"] < cfg["after_seconds"]:', 'if now - rec["since"] <= cfg["after_seconds"]:'),
     ("node_recovery", 'max(rec["since"] or now, registered(node, now))', "now"),
     ("node_recovery", 'max(rec["since"] or now, registered(node, now))', 'rec["since"] or now'),

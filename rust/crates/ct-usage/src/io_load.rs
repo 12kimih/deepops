@@ -126,6 +126,7 @@ struct Asked<'a> {
     /// The nodes their jobs run on.
     hosts: &'a BTreeSet<String>,
     minutes: i64,
+    site: &'a Site,
 }
 
 impl Asked<'_> {
@@ -171,7 +172,10 @@ impl Asked<'_> {
             .collect();
         moved.sort_by(|one, other| {
             let by_bytes = (other.read + other.written).total_cmp(&(one.read + one.written));
-            by_bytes.then_with(|| (&one.host, &one.of).cmp(&(&other.host, &other.of)))
+            by_bytes.then_with(|| {
+                let place = |moved: &Moved| (self.site.host_key(&moved.host), moved.of.clone());
+                place(one).cmp(&place(other))
+            })
         });
         moved.truncate(self.top);
         Ok(moved)
@@ -205,7 +209,10 @@ impl Asked<'_> {
         }
         nodes.sort_by(|one, other| {
             let by_share = other.share.total_cmp(&one.share);
-            by_share.then_with(|| one.host.cmp(&other.host))
+            by_share.then_with(|| {
+                let place = |node: &Node| self.site.host_key(&node.host);
+                place(one).cmp(&place(other))
+            })
         });
         Ok(nodes)
     }
@@ -228,6 +235,7 @@ impl Asked<'_> {
             self.minutes,
             0,
             Some(self.user),
+            self.site,
         )?;
         let disk = |person: &io_report::Person| {
             let scale = person.share / person.seconds;
@@ -466,6 +474,7 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         mounts: &mounts.collect::<Vec<_>>(),
         hosts: &hosts,
         minutes: if minutes == 0 { OVER_MINUTES } else { minutes },
+        site: &context.site,
     };
     let load = load.collect()?;
     let rows = [io_report::measure(&asked)?];

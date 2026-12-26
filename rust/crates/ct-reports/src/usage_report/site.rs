@@ -147,7 +147,7 @@ impl Reports<'_> {
         let quiet = silent(missing);
         let pages = self.config.sources.iter().map(|source| {
             let name = source.name.as_str();
-            if quiet.contains(name) {
+            if quiet.contains(&name) {
                 let mut blocks = rich::blocks(&format!("**{name}**"));
                 blocks.push(cards::note(NO_ANSWER));
                 let text = format!("{name}: no answer");

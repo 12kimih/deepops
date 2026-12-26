@@ -9,7 +9,7 @@ use ct_cli::{Command, Opt, run_main};
 use ct_prom::api::{At, Error, Prometheus, value};
 use ct_site::Site;
 use ct_slurm::jobs::accounting_label;
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::{Error as SlurmError, Kind, Slurm, num, seconds};
 use ct_slurm::tres::{Stat, listed, step_usage};
 use ct_sys::exits::{CANNOT_RUN, Failure, Judges};
@@ -199,6 +199,7 @@ struct Reader<'r> {
     /// The shortest window that holds a sample.
     step: i64,
     now: f64,
+    site: &'r Site,
 }
 
 /// The figures of one job, its rows and what is missing of them.
@@ -283,7 +284,10 @@ impl Reader<'_> {
                 row.figures.insert(figure.key, value(&sample).into());
             }
         }
-        found.sort_by_cached_key(|place, _| natural(place));
+        found.sort_by_cached_key(|place, _| {
+            let (host, device) = place.split_once('/').unwrap_or((place, ""));
+            (self.site.host_key(host), natural(device))
+        });
         Ok(found.into_values().collect())
     }
 
@@ -465,7 +469,7 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         vec![job.to_owned()]
     } else {
         let listed = context.slurm.load(Kind::JobsDetail)?;
-        let (mut mine, _) = idle::jobs(listed.records(), asked.now, &GpuOrder::default());
+        let (mut mine, _) = idle::jobs(listed.records(), asked.now, &SiteOrder::of(asked.site));
         mine.retain(|job| job.user == context.user && !job.gpus.is_empty());
         mine.into_iter().map(|job| job.label).collect()
     };
@@ -486,6 +490,7 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         prometheus: context.prometheus.as_ref(),
         step: step(&context.site),
         now: asked.now,
+        site: &context.site,
     };
     let reports: Vec<Report> = held.into_iter().map(|job| reader.report(job)).collect();
     let rows = [idle::measure(&asked, None)?];

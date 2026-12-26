@@ -1,22 +1,20 @@
 //! The model of a snapshot, read from Slurm's records.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ct_prom::live::Gpus;
 use ct_site::Site;
-use ct_site::facts::Place;
 use ct_slurm::Reply;
 use ct_slurm::gres::{indexes, items, of_job};
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks};
-use ct_slurm::order::{GpuOrder, qos_tier, qos_tiers};
+use ct_slurm::order::{Held, JobPlace, SiteOrder, qos_tier, qos_tiers, waiting};
 use ct_slurm::read::num;
 use ct_slurm::sizes::memory_mib;
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
 use ct_text::Json;
-use ct_text::text::{listed, natural};
+use ct_text::text::listed;
 use indexmap::IndexMap;
 
 use super::{
@@ -101,13 +99,13 @@ fn read_node(record: &Json, gres: &str) -> Node {
 
 /// A job's GRES as Slurm spells a request: gpu:TYPE:COUNT, the count the untyped total (a typed
 /// request counts there too, never twice); "" for none.
-fn gres_label(tres: &Tres, gres: &str, gpus: &GpuOrder) -> String {
+fn gres_label(tres: &Tres, gres: &str, order: &SiteOrder) -> String {
     let total = tres.count(&format!("gres/{gres}"));
     if total == 0 {
         return String::new();
     }
     let mut kinds: Vec<String> = tres.typed(gres).into_keys().collect();
-    kinds.sort_by_cached_key(|kind| gpus.place(kind));
+    kinds.sort_by_cached_key(|kind| order.gpu_type(kind));
     if kinds.is_empty() {
         format!("{gres}:{total}")
     } else {
@@ -121,7 +119,7 @@ fn read_job(
     now: i64,
     threads: &BTreeMap<String, i64>,
     select: Select,
-    gpus: &GpuOrder,
+    order: &SiteOrder,
 ) -> Job {
     let text = |field: &str| record.get(field).text().to_owned();
     let state = JobState::of(record.get("job_state"));
@@ -137,7 +135,7 @@ fn read_job(
     let key = format!("gres/{gres}");
     let named: BTreeSet<&str> = listed(record.get("partition").text()).into_iter().collect();
     let mut partitions: Vec<String> = named.into_iter().map(str::to_owned).collect();
-    partitions.sort_by_cached_key(|partition| natural(partition));
+    partitions.sort_by_cached_key(|partition| order.pool(partition));
     let cpus = if holds {
         num(record.get("cpus")).unwrap_or(0)
     } else {
@@ -164,7 +162,7 @@ fn read_job(
         hosts: hostnames(record.get("nodes").text()),
         node_count,
         cpus,
-        gres: gres_label(shown, gres, gpus),
+        gres: gres_label(shown, gres, order),
         node_cpus: if holds {
             node_cpus(record)
         } else {
@@ -368,33 +366,20 @@ fn read_gpus(nodes: &[Node], jobs: &[Job], me: &str, live: Option<&Gpus>) -> Vec
     gpus
 }
 
-/// Where a job stands in its pool: those that hold nodes before those that wait.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Standing {
-    /// By the first of its nodes, then by the first of its GPUs there; without one last.
-    Holds { node: Place, gpu: i64 },
-    /// The highest priority first.
-    Waits(Reverse<i64>),
-}
-
-fn standing(job: &Job, site: &Site) -> Standing {
-    let nodes = job.hosts.iter().map(|host| (site.host_key(host), host));
-    let Some((node, first)) = nodes.min_by(|(one, _), (other, _)| one.cmp(other)) else {
-        return Standing::Waits(Reverse(job.priority));
-    };
-    let gpus = job.held_gpus.iter().filter(|gpu| gpu.host == *first);
-    Standing::Holds {
-        node,
-        gpu: gpus.map(|gpu| gpu.index).min().unwrap_or(i64::MAX),
-    }
-}
-
-/// Puts the jobs as the resource table under their list goes: by pool in the table's order, then
-/// by where each stands there, those alike by their ids.
-fn place(jobs: &mut [Job], pools: &Pools, site: &Site) {
-    jobs.sort_by_cached_key(|job| {
-        let pool = pools.place(&job.partitions);
-        (pool, standing(job, site), job.id)
+/// Puts the jobs as the resource table under their list goes: by pool in the table's order, in it as
+/// every list has a pool's jobs.
+fn place(jobs: &mut [Job], pools: &Pools, order: &SiteOrder) {
+    jobs.sort_by_cached_key(|job| -> JobPlace<usize> {
+        let (pool, id) = (pools.place(&job.partitions), job.id.to_string());
+        if job.hosts.is_empty() {
+            return waiting(pool, job.priority, &id);
+        }
+        let held = Held {
+            hosts: &job.hosts,
+            gpus: &job.held_gpus,
+            qos: &job.qos,
+        };
+        order.job(pool, held, &id)
     });
 }
 
@@ -413,8 +398,7 @@ impl Model {
             }
         }
         let select = Select::of(snapshot.config.as_deref());
-        let gpu_order = GpuOrder::of(view.site.get("gpu_order"));
-        let read = |record: &Json| read_job(record, &gres, view.now, &threads, select, &gpu_order);
+        let read = |record: &Json| read_job(record, &gres, view.now, &threads, select, view.order);
         let gpus_used = quota::gpu_used(&snapshot.jobs);
         // The largest reply by far: each record goes as soon as it is read.
         let records = snapshot.jobs.into_records();
@@ -459,29 +443,23 @@ impl Model {
         let classes = quota::classes(snapshot.qos.as_deref());
         let mut teams = Vec::new();
         if let Some(associations) = &snapshot.associations {
-            let accounts = quota::teams_of_people(associations, &classes, &view.order.accounts);
+            let accounts = quota::teams_of_people(associations, &classes, view.order);
             for user in &mut users {
                 user.teams = accounts.get(&user.name).cloned().unwrap_or_default();
             }
-            teams = quota::of_teams(
-                associations,
-                &classes,
-                &gpus_used,
-                &view.order.qos,
-                &gpu_order,
-            );
+            teams = quota::of_teams(associations, &classes, &gpus_used, view.order);
         }
         let types: BTreeSet<&String> = nodes
             .iter()
             .flat_map(|node| node.gres_types.keys())
             .collect();
         let mut gpu_types: Vec<String> = types.into_iter().cloned().collect();
-        gpu_types.sort_by_cached_key(|kind| gpu_order.place(kind));
+        gpu_types.sort_by_cached_key(|kind| view.order.gpu_type(kind));
         let (waiting, reason_details) = read_waiting(&chosen);
         for job in &mut chosen {
             pools.arrange(&mut job.partitions);
         }
-        place(&mut chosen, &pools, view.site);
+        place(&mut chosen, &pools, view.order);
         Model {
             cluster,
             gres_pinned: view.gres.is_some_and(|gres| !gres.is_empty()),

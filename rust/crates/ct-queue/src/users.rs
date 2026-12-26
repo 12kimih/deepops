@@ -2,8 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use ct_site::rules::Order;
-use ct_slurm::order::qos_place;
+use ct_slurm::order::SiteOrder;
 use ct_term::grid::{Cell, Column, Frame, Grid, Group};
 use ct_term::measure::width;
 use ct_term::palette::Role;
@@ -59,7 +58,7 @@ fn kinds(model: &Model) -> Vec<String> {
 
 /// Per user: who, their jobs by state, what they hold in Slurm's TRES order, and each GPU type
 /// by the tier of the `QoS` it is held under, the share bar last.
-pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &Order) -> String {
+pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &SiteOrder) -> String {
     let users = &model.users;
     if users.is_empty() {
         return theme.section("Users", 40, &[piece("nobody", Role::Faint)]) + "\n";
@@ -74,7 +73,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &Order
         .map(|(tier, _)| tier.as_str());
     let tiers: BTreeSet<&str> = held.chain(["high", "low"]).collect();
     let mut tiers: Vec<&str> = tiers.into_iter().collect();
-    tiers.sort_by_cached_key(|tier| qos_place(tier, &order.qos));
+    tiers.sort_by_cached_key(|tier| order.qos(tier));
     let with_teams = with_teams && model.qos_read && !kinds.is_empty();
 
     let mut columns = vec![Column::left("USER").capped(16)];

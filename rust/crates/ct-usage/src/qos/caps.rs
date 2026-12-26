@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::facts::place;
 use ct_site::rules::Order;
 use ct_slurm::Reply;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
 use ct_text::Json;
 use ct_text::json::object;
@@ -39,7 +39,7 @@ pub(super) fn caps(
     associations: &Reply,
     jobs: Option<&Reply>,
     who: &str,
-    order: &Order,
+    (rules, order): (&Order, &SiteOrder),
 ) -> Vec<Account> {
     let records = associations.records();
     let of_accounts = records.iter().filter(|record| !record.get("user").truthy());
@@ -71,7 +71,7 @@ pub(super) fn caps(
     let own = records.iter().filter(|record| {
         record.get("user").text() == who
             && !record.get("partition").truthy()
-            && order.is_job_account(record.get("account").text())
+            && rules.is_job_account(record.get("account").text())
     });
     let mut found: Vec<Account> = own
         .filter_map(|record| {
@@ -85,6 +85,6 @@ pub(super) fn caps(
             })
         })
         .collect();
-    found.sort_by_cached_key(|account| place(&account.name, &order.accounts));
+    found.sort_by_cached_key(|account| order.account(&account.name));
     found
 }
