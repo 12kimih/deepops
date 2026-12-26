@@ -21,11 +21,18 @@ REPOSITORIES = os.path.join("docker", "registry", "v2", "repositories")
 REVISIONS = os.path.join("_manifests", "revisions")
 
 
+def unread(error):
+    """os.walk's onerror: it leaves out what it cannot read in silence, and content pushed
+    there would be served as the upstream's. A store that is not there holds nothing."""
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
 def stored(root):
     """{"<repository>@<algorithm>:<hex>"} of every manifest revision in the store."""
     top = os.path.join(root, REPOSITORIES)
     found = set()
-    for here, dirs, _ in os.walk(top):
+    for here, dirs, _ in os.walk(top, onerror=unread):
         if os.path.basename(here) != "_manifests":
             continue
         repo = os.path.relpath(os.path.dirname(here), top)
