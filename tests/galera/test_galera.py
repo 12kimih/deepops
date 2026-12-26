@@ -156,6 +156,22 @@ class Settings(unittest.TestCase):
                         {"galera_cnf_written": {"changed": True}}, {"galera_cert_changed": True}):  # fmt: skip
             self.assertTrue(condition(when, {**same, **differs}), differs)
 
+    def test_a_host_leaves_its_cluster_whole_or_goes_on_leaving(self):
+        """What says that a host was in one goes last: with the settings gone and the server
+        not restarted yet, a run that stopped there left it in the cluster for good."""
+        steps = load("roles/galera/tasks/absent.yml")
+        leave = steps[1]["block"]
+        self.assertEqual(steps[0]["stat"]["path"], "{{ galera_dropin }}")
+        self.assertEqual(
+            [next(k for k in s if k in ("file", "systemd_unit")) for s in leave], ["file", "systemd_unit"]
+        )
+        self.assertEqual((steps[-1]["systemd_dropin"]["path"], steps[-1]["systemd_dropin"]["state"]),
+                         ("{{ galera_dropin }}", "absent"))  # fmt: skip
+        self.assertEqual(leave[1]["systemd_unit"]["reads"], "{{ galera_cnf | dirname }}")
+        names = [t["name"] for t in load("roles/galera/tasks/main.yml")]
+        self.assertLess(names.index("Give a joining host the time to copy the database, and start it until its peers are back"),
+                        names.index("Write the cluster's settings"))  # fmt: skip
+
 
 if __name__ == "__main__":
     unittest.main()

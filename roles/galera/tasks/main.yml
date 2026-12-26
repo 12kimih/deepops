@@ -65,7 +65,7 @@
 # whole (pc.recovery).
 - name: Give a joining host the time to copy the database, and start it until its peers are back
   systemd_dropin:
-    path: "{{ _galera_dropin }}"
+    path: "{{ galera_dropin }}"
     content: |
       # Managed by DeepOps (roles/galera): a joining host copies the whole database before
       # it reports started; one back before its peers starts again until they are.

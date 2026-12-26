@@ -30,10 +30,9 @@ _galera_peers: "{{ galera_hosts | sort | map('extract', hostvars, 'ansible_host'
 # The CA stays on the host that holds it (internal_ca holder), the first only for a new one.
 _galera_ca_host: "{{ internal_ca_holder | default(galera_hosts | first | default('')) }}"
 _galera_ca_name: "galera-{{ galera_name }}"
-_galera_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-galera.conf
 # What the role installs, for the record of the role that includes it.
 galera_items: >-
-  {{ ['file:' ~ galera_cnf, 'file:' ~ _galera_dropin, 'file:' ~ _galera_tls_dir ~ '/server.crt',
+  {{ ['file:' ~ galera_cnf, 'file:' ~ galera_dropin, 'file:' ~ _galera_tls_dir ~ '/server.crt',
       'file:' ~ _galera_tls_dir ~ '/server.key', 'file:' ~ _galera_tls_dir ~ '/ca.crt',
       'file:' ~ tls_expiry_dir ~ '/' ~ (_galera_ca_name | replace('-', '_')) ~ '.json']
      + (['file:' ~ tls_expiry_dir ~ '/' ~ (_galera_ca_name | replace('-', '_')) ~ '_ca.json']

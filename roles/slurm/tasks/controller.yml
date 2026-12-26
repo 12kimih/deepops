@@ -78,9 +78,9 @@
     galera_database: "{{ slurm_accounting_database }}"
   when: slurm_db_galera | bool and not slurm_db_preview_pending | bool
 
-- name: Look for the settings of a Galera cluster this host was in
+- name: Look for a Galera cluster this host was in
   ansible.builtin.stat:
-    path: "{{ galera_cnf }}"
+    path: "{{ galera_dropin }}"
   register: slurm_galera_was
   when: not slurm_db_galera | bool
 

@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: slurm}
   # slurm_paths, through cluster_tools_lib: slurm_install_prefix, slurm_plugin_dir, slurm_config_dir, slurm_task_prolog, host groups
-  - role: galera_defaults  # galera_cnf (a Galera cluster this host has left)
+  - role: galera_defaults  # galera_dropin (a Galera cluster this host has left)
   # deepops_paths, through facts: deepops_service_retry, nvidia_power_limit_conf_file, sm_prefix, deepops_selinux
   - role: facts
   # deploy_defaults, through cluster_tools_lib: slurm_install_enroot, slurm_install_pyxis, slurm_install_nhc
