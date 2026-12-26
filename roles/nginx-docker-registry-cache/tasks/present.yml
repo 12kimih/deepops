@@ -7,16 +7,21 @@
     component_record_action: begin
     component_record_items: "{{ nginx_docker_cache_items }}"
 
-- name: Ensure data directories exist
+# nginx takes it for the account of its workers as it starts (proxy_cache_path). Its owner is
+# none of a deploy's: given back to root, the running proxy stored nothing until its next start.
+- name: Create the cache's directory
   ansible.builtin.file:
-    path: "{{ item }}"
-    owner: "root"
-    group: "root"
+    path: "{{ nginx_docker_cache_mirror_path }}"
+    state: directory
     mode: "0755"
-    state: "directory"
-  with_items:
-    - "{{ nginx_docker_cache_mirror_path }}"
-    - "{{ nginx_docker_cache_ca_path }}"
+
+- name: Create the CA's directory
+  ansible.builtin.file:
+    path: "{{ nginx_docker_cache_ca_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+    state: directory
 
 - name: Add pre-defined CA key file
   diff: false  # a private key; --diff would print it
