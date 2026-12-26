@@ -777,8 +777,12 @@ class GpuIndexTests(unittest.TestCase):
         judged = self.judged(seen=(120,) * 4, healthy=(120, 119, 60, 0), fault=(0, 1, 0, None))
         self.assertEqual(judged, {("n", 0): 0})
 
+    def test_a_window_under_a_minute_still_needs_a_measured_and_healthy_gpu(self):
+        judged = self.judged(seen=(1, 0, 1), healthy=(1, 1, None), fault=(0, 0, None), window=36)
+        self.assertEqual(judged, {("n", 0): 0})
+
     @staticmethod
-    def judged(seen, healthy, fault):
+    def judged(seen, healthy, fault, window=7200):
         """collect_gpus' util_max of GPUs at 0%, by the minutes each was SEEN and known
         HEALTHY, and its worst FAULT in the window."""
 
@@ -790,7 +794,7 @@ class GpuIndexTests(unittest.TestCase):
             return [{"metric": {"host": "n", "gpu": str(i), "device": f"nvidia{i}"}, "value": [0, str(v)]}
                     for i, v in enumerate(values) if v is not None]  # fmt: skip
 
-        return report.collect_gpus(mock.Mock(query=query), 7200)["util_max"]
+        return report.collect_gpus(mock.Mock(query=query), window)["util_max"]
 
 
 class ConfigTests(unittest.TestCase):

@@ -319,7 +319,7 @@ def collect_gpus(prom, window):
         "util_max": {
             g: v
             for g, v in peaks.items()
-            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * (window // 60) and not fault.get(g)
+            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * max(window // 60, 1) and not fault.get(g)
         },
         "util": per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])"),
         "mem_gib": per_gpu(prom, "DCGM_FI_DEV_FB_USED_BYTES / 2^30"),
