@@ -16,11 +16,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} sees {{ $labels.address }} ({{ $labels.mac }}) on {{ $labels.interface }}, a cluster address no inventory host has"
+          title: "Unknown machine on the cluster's network"
+          summary: "An unknown machine uses the address {{ $labels.address }} on the cluster's network"
           description: >-
-            A machine on the cluster's segment uses an address of the cluster's network.
-            Find it by its MAC (the switch's address table); add it to the inventory if
-            it belongs to the cluster, or have it removed.
+            It could take the place of a cluster host. {{ $labels.host }} sees it on
+            {{ $labels.interface }}, with the hardware address {{ $labels.mac }}.
+          action: >-
+            Find it by its hardware address in the switch's address table. Add it to
+            the inventory if it belongs to the cluster, else have it removed.
           # evidence: rows('Seen by', 'ingress_policy_neighbour_unknown{address=%q} == 1', '{host} on {interface} as {mac}', by='address')
           evidence: "Seen by: {{ with printf `(ingress_policy_neighbour_unknown{address=%q} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((ingress_policy_neighbour_unknown{address=%q} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.address $labels.address | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"interface\" (sortByLabel \"mac\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} on {{ $s.Labels.interface }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -32,11 +35,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.host }} sees {{ $labels.address }} at {{ $labels.mac }}, not its declared {{ $labels.declared_mac }}"
+          title: "Another machine answers for a host"
+          summary: "Another machine answers for the address {{ $labels.address }}"
           description: >-
-            Either the host's network card was replaced (put the new MAC in its
-            cluster_mac and run the ingress policy on every host) or another machine
-            answers for the host's address. With MAC binding on, its traffic is dropped.
+            {{ $labels.host }} sees it at {{ $labels.mac }} instead of the declared {{
+            $labels.declared_mac }}. Either the host's network card was replaced, or a
+            machine poses as the host.
+          action: >-
+            If the card was replaced, set the new one in the host's `cluster_mac` and
+            run playbooks/generic/ingress-policy.yml on every host. Else find the
+            machine by its hardware address in the switch's address table.
           # evidence: rows('Seen by', 'ingress_policy_neighbour_mac_mismatch{address=%q} == 1', '{host} as {mac}', by='address')
           evidence: "Seen by: {{ with printf `(ingress_policy_neighbour_mac_mismatch{address=%q} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((ingress_policy_neighbour_mac_mismatch{address=%q} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.address $labels.address | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"mac\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -47,11 +55,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} answered {{ $labels.address }} on {{ $labels.interface }}, an address of {{ $labels.network_interface }}'s network"
+          title: "Host answers on the wrong network"
+          summary: >-
+            {{ $labels.host }} answered for {{ $labels.address }} on {{
+            $labels.interface }}, the wrong network
           description: >-
-            The host answers ARP for an address of one interface on another
-            (net.ipv4.conf.all.arp_ignore is not 1): set ingress_policy_arp_strict and run
-            the ingress policy on the host.
+            Traffic may take the wrong way. The address belongs to the network of {{
+            $labels.network_interface }}.
+          action: "Set `ingress_policy_arp_strict` and run playbooks/generic/ingress-policy.yml on the host."
           # evidence: rows('Others on that interface', 'ingress_policy_neighbour_off_interface{host=%q, interface=%q} == 1', '{address}', by=('host', 'interface'))
           evidence: "Others on that interface: {{ with printf `ingress_policy_neighbour_off_interface{host=%q, interface=%q} == 1` $labels.host $labels.interface | query }}{{ range $i, $s := sortByLabel \"address\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.address }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -60,10 +71,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Neighbour metrics from {{ $labels.host }} are over 15 minutes old"
-          description: "The metrics timer stopped: `systemctl status neighbour-metrics.timer` on the host."
+          title: "Check for unknown machines stopped"
+          summary: "{{ $labels.host }} has not looked for unknown machines on its network for 15 minutes"
+          description: "An unknown machine on the cluster's network would go unseen."
+          action: "`systemctl status neighbour-metrics.timer neighbour-metrics` on the host says why."
           # evidence: stale('neighbour-metrics')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(neighbour-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(neighbour-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: IngressNeighbourMetricsNeverReported
         expr: |
@@ -73,8 +86,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has reported no neighbour metrics for 15 minutes"
-          description: "`systemctl status neighbour-metrics.timer` and `journalctl -u neighbour-metrics` on the host."
+          title: "Check for unknown machines never ran"
+          summary: "{{ $labels.host }} has never looked for unknown machines on its network"
+          description: "An unknown machine on the cluster's network would go unseen."
+          action: >-
+            On the host, `journalctl -u neighbour-metrics` says why and `systemctl
+            status neighbour-metrics.timer` whether it runs.
           # evidence: never('neighbour-metrics')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(neighbour-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(neighbour-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

@@ -10,13 +10,13 @@ of each at most, by host as every list has the site's hosts (slurm_hosts_shown),
 none and of any other after them: Alertmanager itself sorts them by their labels' text. */}}
 {{ define "site.dashboard" -}}{% endraw %}
 {% if alertmanager_dashboard_url %}
-{% raw %}{{- $alert := . }}{{ with .Annotations.dashboard }} <{% endraw %}{{ alertmanager_dashboard_url | regex_replace('/+$', '') }}/{% raw %}{{ . }}from={{ ($alert.StartsAt.Add -3600000000000).UnixMilli }}&to={{ if eq $alert.Status "resolved" }}{{ $alert.EndsAt.UnixMilli }}{{ else }}now{{ end }}|dashboard>{{ end }}{% endraw %}
+{% raw %}{{- $alert := . }}{{ with .Annotations.dashboard }} (<{% endraw %}{{ alertmanager_dashboard_url | regex_replace('/+$', '') }}/{% raw %}{{ . }}from={{ ($alert.StartsAt.Add -3600000000000).UnixMilli }}&to={{ if eq $alert.Status "resolved" }}{{ $alert.EndsAt.UnixMilli }}{{ else }}now{{ end }}|Dashboard>){{ end }}{% endraw %}
 {% endif %}
 {% raw %}{{- end }}
 
 {{ define "site.reference" -}}{% endraw %}
 {% if alertmanager_runbook_url %}
-<{{ alertmanager_runbook_url }}{% raw %}#{{ .CommonLabels.alertname | toLower }}|{{ template "slack.escape" .CommonLabels.alertname }} in the alert reference>
+<{{ alertmanager_runbook_url }}{% raw %}#{{ .CommonLabels.alertname | toLower }}|About this alert>
 {% endraw %}
 {% endif %}
 {% raw %}{{- end }}{% endraw %}
@@ -25,14 +25,23 @@ none and of any other after them: Alertmanager itself sorts them by their labels
 {% set known = '^(' ~ slurm_hosts_shown | map('regex_escape') | join('|') ~ ')$' %}
 {% for state in ['Firing', 'Resolved'] %}
 {% raw %}{{ define "site.{% endraw %}{{ state | lower }}{% raw %}" -}}
+{{ $many := gt (len .Alerts.Firing) 1 }}{{ $named := or .Alerts.Firing (gt (len .Alerts.Resolved) 1) -}}
 {{ $seen := "" }}{{ range $place := stringSlice {% endraw %}{{ hosts }}{% raw %} "" }}{{ range $alert := $.Alerts.{% endraw %}{{ state }}{% raw %} -}}
-{{ $host := or $alert.Labels.host $alert.Labels.node $alert.Labels.peer "" -}}
+{{ $host := or $alert.Labels.host $alert.Labels.node "" -}}
 {{ if or (eq $host $place) (and (eq $place "") (not (match {% endraw %}{{ known | to_json }}{% raw %} $host))) -}}
-{{ if lt (len $seen) 10 }}{{ template "slack.{% endraw %}{{ state | lower }}{% raw %}" $alert }}{% endraw %}
+{{ if lt (len $seen) 10 -}}
+{% endraw %}
 {% if state == 'Firing' %}
-{% raw %}{{ if not $.CommonAnnotations.evidence }}{{ template "slack.evidence" $alert }}{{ end }}{% endraw %}
+{% raw %}{{ if $many }}{{ template "slack.name" $alert }}{{ end }}{{ template "slack.since" $alert -}}
+{{ if not (and $many $.CommonAnnotations.description) }}{{ template "slack.effect" $alert.Annotations }}{{ end -}}
+{{ if not (and $many $.CommonAnnotations.evidence) }}{{ template "slack.now" $alert.Annotations }}{{ end -}}
+{{ if not (and $many $.CommonAnnotations.action) }}{{ template "slack.todo" $alert.Annotations }}{{ end -}}
+{% endraw %}
+{% else %}
+{% raw %}{{ if $named }}{{ template "slack.resolved.name" $alert }}from {{ else }}From {{ end }}{{ template "slack.resolved" $alert -}}
+{% endraw %}
 {% endif %}
-{% raw %}{{ if not $.CommonAnnotations.description }}{{ template "slack.description" $alert }}{{ end }}{{ end -}}
+{% raw %}{{ end -}}
 {{ $seen = printf "%s." $seen }}{{ end }}{{ end }}{{ end }}
 {{- end }}{% endraw %}
 

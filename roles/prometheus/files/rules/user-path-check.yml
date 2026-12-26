@@ -10,12 +10,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "A command people run on {{ $labels.host }} does not work"
+          title: "Command people use is broken"
+          summary: "A command people use on {{ $labels.host }} does not work"
           description: >-
-            The user-path suite ran there as an ordinary account and failed twice in a row, an
-            hour apart. The deploys and updates before it ran as root and did not see it.
-            `journalctl -u user-path-check` on {{ $labels.host }} says why each step failed;
-            after the repair `sudo systemctl start user-path-check.service` proves it.
+            Everybody who uses it there gets an error. It failed twice, an hour apart,
+            as an ordinary person would run it.
+          action: >-
+            `journalctl -u user-path-check` on the host names the command and the
+            error. After the repair, `sudo systemctl start user-path-check.service`
+            checks again.
           # evidence: fact('Runs in a row that failed: {value:count}');
           #   rows('Steps', 'deepops_user_path_failed{host=%q}', '{step}', by='host')
           evidence: "Runs in a row that failed: {{ printf \"%.0f\" $value }}. Steps: {{ with printf `deepops_user_path_failed{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"step\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.step }}{{ end }}{{ else }}no data{{ end }}."
@@ -27,12 +30,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The commands people run on {{ $labels.host }} have not been checked for 3 hours"
-          description: >-
-            user-path-check runs every hour (roles/user_path_check): `journalctl -u
-            user-path-check` and `systemctl list-timers user-path-check.timer` on the host.
+          title: "Commands people use not checked"
+          summary: "The commands people use on {{ $labels.host }} have not been checked for 3 hours"
+          description: "A broken one would go unseen."
+          action: >-
+            On the host, `journalctl -u user-path-check` says why and `systemctl
+            list-timers user-path-check.timer` whether it is due.
           # evidence: stale('user-path-check')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(user-path-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(user-path-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The unit installed, never a look: the alert above has no timestamp to compare.
       - alert: UserPathCheckNeverReported
@@ -43,8 +48,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The commands people run on {{ $labels.host }} have never been checked"
-          description: "`journalctl -u user-path-check` on the host names why it failed."
+          title: "Commands people use never checked"
+          summary: "The commands people use on {{ $labels.host }} have never been checked"
+          description: "A broken one would go unseen."
+          action: "`journalctl -u user-path-check` on the host says why."
           # evidence: never('user-path-check')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(user-path-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(user-path-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

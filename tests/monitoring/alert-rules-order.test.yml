@@ -25,22 +25,28 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n2, instance: "n2:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
             exp_annotations:
+              title: "Unknown machine on the cluster's network"
+              summary: "An unknown machine uses the address 10.9.7.7 on the cluster's network"
+              description: "It could take the place of a cluster host. n2 sees it on eth0, with the hardware address 02:00:00:00:00:77."
+              action: "Find it by its hardware address in the switch's address table. Add it to the inventory if it belongs to the cluster, else have it removed."
               evidence: "Seen by: n2 on eth0 as 02:00:00:00:00:77, n10 on eth0 as 02:00:00:00:00:77, gone on eth0 as 02:00:00:00:00:77."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
-              summary: "n2 sees 10.9.7.7 (02:00:00:00:00:77) on eth0, a cluster address no inventory host has"
-              description: "A machine on the cluster's segment uses an address of the cluster's network. Find it by its MAC (the switch's address table); add it to the inventory if it belongs to the cluster, or have it removed."
           - exp_labels: {severity: warning, host: n10, instance: "n10:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
             exp_annotations:
+              title: "Unknown machine on the cluster's network"
+              summary: "An unknown machine uses the address 10.9.7.7 on the cluster's network"
+              description: "It could take the place of a cluster host. n10 sees it on eth0, with the hardware address 02:00:00:00:00:77."
+              action: "Find it by its hardware address in the switch's address table. Add it to the inventory if it belongs to the cluster, else have it removed."
               evidence: "Seen by: n2 on eth0 as 02:00:00:00:00:77, n10 on eth0 as 02:00:00:00:00:77, gone on eth0 as 02:00:00:00:00:77."
               dashboard: "d/node-exporter-hosts?var-nodename=n10&"
-              summary: "n10 sees 10.9.7.7 (02:00:00:00:00:77) on eth0, a cluster address no inventory host has"
-              description: "A machine on the cluster's segment uses an address of the cluster's network. Find it by its MAC (the switch's address table); add it to the inventory if it belongs to the cluster, or have it removed."
           - exp_labels: {severity: warning, host: gone, instance: "gone:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
             exp_annotations:
+              title: "Unknown machine on the cluster's network"
+              summary: "An unknown machine uses the address 10.9.7.7 on the cluster's network"
+              description: "It could take the place of a cluster host. gone sees it on eth0, with the hardware address 02:00:00:00:00:77."
+              action: "Find it by its hardware address in the switch's address table. Add it to the inventory if it belongs to the cluster, else have it removed."
               evidence: "Seen by: n2 on eth0 as 02:00:00:00:00:77, n10 on eth0 as 02:00:00:00:00:77, gone on eth0 as 02:00:00:00:00:77."
               dashboard: "d/node-exporter-hosts?var-nodename=gone&"
-              summary: "gone sees 10.9.7.7 (02:00:00:00:00:77) on eth0, a cluster address no inventory host has"
-              description: "A machine on the cluster's segment uses an address of the cluster's network. Find it by its MAC (the switch's address table); add it to the inventory if it belongs to the cluster, or have it removed."
     promql_expr_test:
       - expr: deepops:host_place:info
         eval_time: 1m

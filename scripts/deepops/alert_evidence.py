@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Write each alert's `evidence` annotation from the line above it.
 
-An alert says what is wrong (summary) and what to do (description); its evidence is the
-facts of that moment, read from Prometheus when the alert is sent: who, what, how much,
-since when. It never guesses a cause: where the data names none it gives the numbers,
+An alert says what is wrong and where (title, summary), what that means for people
+(description) and what to do (action); its evidence is the facts of that moment, read
+from Prometheus when the alert is sent: who, what, how much, since when. It never guesses a cause: where the data names none it gives the numbers,
 and where a query finds nothing it says "no data". Each alert states its evidence in a
 comment, as calls of the fragments below, and this script writes the annotation under it:
 
       annotations:
+        title: ...
         summary: ...
         description: ...
+        action: ...
         # evidence: fact("{value:percent} free"); disk_users()
         evidence: "..."        <- written here, never by hand
 
@@ -26,7 +28,8 @@ result. tests/monitoring/test_alert_evidence.py holds every alert to an evidence
 reason in EXEMPT) and every query to PromQL that parses.
 
 In a text, {label} is a label and {value} the value, optionally {value:FORMAT}:
-bytes, percent, duration (seconds), time (Unix), si, count (no decimals), .1f.
+bytes, percent, duration (seconds), time (Unix), si, count (no decimals), .1f, yes (1 is
+yes, 0 no), sensor (a BMC sensor's state in a word).
 In fact() they are the alert's own; in rows() each result's.
 
 In a query, %q is filled with the alert's label named in `by`, in order (quoted), %s
@@ -105,10 +108,15 @@ FORMATS = {
     "bytes": "{{{{ {x} | humanize1024 }}}}B",
     "percent": "{{{{ {x} | humanizePercentage }}}}",
     "duration": "{{{{ {x} | humanizeDuration }}}}",
-    "time": "{{{{ {x} | humanizeTimestamp }}}}",
+    # The host's own time, as every message writes one (cluster_tools.dates.minute); its
+    # container has the host's zone (roles/prometheus).
+    "time": '{{{{ (toTime {x}).Local.Format "2006-01-02 15:04" }}}}',
     "si": "{{{{ {x} | humanize }}}}",
     "count": '{{{{ printf "%.0f" {x} }}}}',
     ".1f": '{{{{ printf "%.1f" {x} }}}}',
+    "yes": "{{{{ if eq {x} 1.0 }}}}yes{{{{ else }}}}no{{{{ end }}}}",
+    # An ipmi_*_state: ipmi_exporter's 0, 1 and 2.
+    "sensor": "{{{{ if eq {x} 0.0 }}}}ok{{{{ else if eq {x} 1.0 }}}}warning{{{{ else }}}}critical{{{{ end }}}}",
 }
 FIELD = re.compile(r"\{(\w+)(?::([\w.]+))?\}")
 
@@ -244,9 +252,9 @@ def units(pattern, host="host"):
     """The state of the host's systemd services whose name matches PATTERN (a regex
     without the .service); HOST=None looks on every host."""
     if host is None:
-        return rows("Units", f'node_systemd_unit_state{{name=~"({pattern})[.]service"}} == 1',
+        return rows("Services", f'node_systemd_unit_state{{name=~"({pattern})[.]service"}} == 1',
                     "{name} on {host} {state}")  # fmt: skip
-    return rows("Units", f'node_systemd_unit_state{{host=%q, name=~"({pattern})[.]service"}} == 1',
+    return rows("Services", f'node_systemd_unit_state{{host=%q, name=~"({pattern})[.]service"}} == 1',
                 "{name} {state}", by=host)  # fmt: skip
 
 
@@ -327,7 +335,7 @@ def unit_result():
 def gpu_temperatures():
     """Every GPU's temperature on the node: one hot card or all of them."""
     return rows("GPU temperatures on the node", "max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})",
-                "{gpu}: {value} C", by="host")  # fmt: skip
+                "{gpu}: {value} °C", by="host")  # fmt: skip
 
 
 def disk_free(filesystem="mountpoint"):
@@ -391,12 +399,12 @@ def shared_inode_users():
 
 def siblings(alert, row, by="host"):
     """The same alert's other instances for the same BY label: one item or many."""
-    return rows(f"{alert} for it now", f'ALERTS{{alertname="{alert}", {by}=%q}}', row, by=by)
+    return rows("Also there now", f'ALERTS{{alertname="{alert}", {by}=%q}}', row, by=by)
 
 
 def spread(alert, by="host"):
     """How many of the same alert each BY label has: one host's or everyone's."""
-    return rows(f"{alert} by {by}", f'count by ({by}) (ALERTS{{alertname="{alert}"}})',
+    return rows(f"Every {by} with it", f'count by ({by}) (ALERTS{{alertname="{alert}"}})',
                 f"{{{by}}} {{value}}")  # fmt: skip
 
 

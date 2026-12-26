@@ -16,11 +16,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "The published {{ $labels.name }} is no longer the version the cluster pins"
-          description: >-
-            What its URL serves now differs from the pinned SHA-256, so every host keeps
-            the older version. Read the published file, put its SHA-256 in the pin (for
-            the agent rules ai_agent_rules_sha256) and deploy its playbook.
+          title: "New version of a download"
+          summary: "A newer version of {{ $labels.name }} has been published"
+          description: "Every host keeps the version that was checked."
+          action: >-
+            Read the new one. If it is good, put its SHA-256 into the pin (for the
+            agent rules ai_agent_rules_sha256) and deploy it.
           # evidence: rows('Digests', 'pinned_download_info{name=%q}', 'pinned {pinned}, published {published}', by='name')
           evidence: "Digests: {{ with printf `pinned_download_info{name=%q}` $labels.name | query }}{{ range $i, $s := sortByLabel \"pinned\" (sortByLabel \"published\" .) }}{{ if $i }}, {{ end }}pinned {{ $s.Labels.pinned }}, published {{ $s.Labels.published }}{{ end }}{{ else }}no data{{ end }}."
       - alert: PinnedDownloadUnreadable
@@ -33,10 +34,11 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The URL of the pinned {{ $labels.name }} does not answer"
-          description: >-
-            pin-watch on {{ $labels.host }} could not fetch it in its daily run
-            (`journalctl -u pin-watch` says why), so a newer published version would go
-            unseen. Check the URL and the host's way out.
-          # evidence: rows('Last run', 'pinned_download_readable{name=%q}', '{host} {value}', by='name')
-          evidence: "Last run: {{ with printf `(pinned_download_readable{name=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((pinned_download_readable{name=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.name $labels.name | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          title: "Download cannot be reached"
+          summary: "The address of {{ $labels.name }} does not answer"
+          description: "A newer version would go unseen."
+          action: >-
+            `journalctl -u pin-watch` on {{ $labels.host }} says why. Check the
+            address and the host's way to the internet.
+          # evidence: rows('Reached by', 'pinned_download_readable{name=%q}', '{host} {value:yes}', by='name')
+          evidence: "Reached by: {{ with printf `(pinned_download_readable{name=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((pinned_download_readable{name=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.name $labels.name | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}."

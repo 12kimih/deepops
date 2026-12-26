@@ -14,13 +14,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "Last-resort account {{ $labels.user }} opened a session on {{ $labels.host }}"
+          title: "Last-resort account used"
+          summary: "The last-resort account {{ $labels.user }} logged in on {{ $labels.host }}"
           description: >-
-            A {{ $labels.service }} session{{ if $labels.tty }} on {{ $labels.tty }}{{ end }}{{ if $labels.rhost }}
-            from {{ $labels.rhost }}{{ end }}{{ if $labels.how }} by {{ $labels.how }}{{ end }}, opened {{ $value | humanizeTimestamp }}. If no administrator
-            used it, see `last {{ $labels.user }}` on the host.
+            A {{ $labels.service }} session{{ if $labels.tty }} on {{ $labels.tty }}{{
+            end }}{{ if $labels.rhost }} from {{ $labels.rhost }}{{ end }}{{ if
+            $labels.how }} by {{ $labels.how }}{{ end }}, opened {{ (toTime
+            $value).Local.Format "2006-01-02 15:04" }}.
+          action: >-
+            Ask the administrators whether one of them used it. If nobody did, treat
+            it as a break-in: `last {{ $labels.user }}` on the host lists its
+            sessions.
           # evidence: rows('Last-resort sessions in the last day', 'break_glass_session_timestamp_seconds > time() - 86400', '{user} on {host} ({service} {tty} {rhost} {how}) at {value:time}')
-          evidence: "Last-resort sessions in the last day: {{ with query `(break_glass_session_timestamp_seconds > time() - 86400) * on (host) group_left (host_place) deepops:host_place:info or label_replace((break_glass_session_timestamp_seconds > time() - 86400) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"service\" (sortByLabel \"tty\" (sortByLabel \"rhost\" (sortByLabel \"how\" .)))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }} ({{ $s.Labels.service }} {{ $s.Labels.tty }} {{ $s.Labels.rhost }} {{ $s.Labels.how }}) at {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last-resort sessions in the last day: {{ with query `(break_glass_session_timestamp_seconds > time() - 86400) * on (host) group_left (host_place) deepops:host_place:info or label_replace((break_glass_session_timestamp_seconds > time() - 86400) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"service\" (sortByLabel \"tty\" (sortByLabel \"rhost\" (sortByLabel \"how\" .)))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }} ({{ $s.Labels.service }} {{ $s.Labels.tty }} {{ $s.Labels.rhost }} {{ $s.Labels.how }}) at {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The hook's own heartbeat: no session of a last-resort account and a hook that no
       # longer runs look the same without it. root's hourly session by cron runs the hook on
@@ -40,13 +46,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Last-resort logins not reported"
           summary: "A last-resort login on {{ $labels.host }} would not be reported"
-          description: >-
-            PAM has not run the login hook, or it could not write, for three hours:
-            `grep -r break-glass /etc/pam.d` and `systemctl status cron` (crond on Rocky
-            Linux) on the host; playbooks/generic/break-glass.yml puts the hook back.
+          description: "For three hours logins there have not been checked for the last-resort account."
+          action: >-
+            On the host, check `grep -r break-glass /etc/pam.d` and the cron service
+            (`systemctl status cron`, on Rocky Linux `crond`).
+            playbooks/generic/break-glass.yml puts the login hook back.
           # evidence: rows('Last ran', 'time() - break_glass_hook_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='not since the boot');
           #   units('crond?');
           #   booted()
-          evidence: "Last ran: {{ with printf `time() - break_glass_hook_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not since the boot{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(crond?)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last ran: {{ with printf `time() - break_glass_hook_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not since the boot{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(crond?)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

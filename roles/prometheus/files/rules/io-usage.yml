@@ -76,11 +76,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "NFS {{ $labels.operation }} on {{ $labels.mountpoint }} answers {{ $labels.host }} in {{ $value | humanizeDuration }} on average"
+          title: "Shared storage slow on one host"
+          summary: >-
+            {{ $labels.mountpoint }} is slow on {{ $labels.host }}: {{ $value |
+            humanizeDuration }} for each {{ $labels.operation }}
           description: >-
-            Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every
-            job on the node waits on its files, and on this node alone: its network, or
-            its own queue (NFS queue share on the NFS and disks dashboard).
+            Jobs and logins on this host wait for their files. Only this host is slow,
+            so the cause is its network or its own load.
+          action: >-
+            See the "NFS and disks" dashboard for what this host asks of the storage.
           # Who loads the mount's disk as the alert fires, as facts (the annotation every
           # alert names its evidence in): the three largest shares of its disk time
           # (user_mount:disk_share:ratio5m) with each one's bytes a second and largest
@@ -100,11 +104,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "NFS on {{ $labels.mountpoint }} is slow on {{ $value }} nodes"
+          title: "Shared storage slow"
+          summary: >-
+            {{ $labels.mountpoint }} is slow on {{ printf "%.0f" $value }} host{{ if
+            ne $value 1.0 }}s{{ end }}
           description: >-
-            Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an
-            hour: the server or its disk. The NFS and disks dashboard shows the
-            disk's load and whose it is.
+            Jobs and logins there wait for their files. The storage's server or its
+            disk is the cause.
+          action: >-
+            See the "NFS and disks" dashboard for the disk's load and who causes it.
           # evidence: io_load(); io_services(); journal_wait()
           evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} System services on it: {{ with printf `sort_desc(topk(3, sum by (service) (rate(io_usage_service_read_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q} + on (host, service, device) rate(io_usage_service_written_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q}) >= 1))` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.service }} {{ printf \"%.0f\" $s.Value }} I/Os a second{{ end }}{{ else }}none{{ end }}. Its server's journal waited on: {{ with printf `max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. Held open by: {{ with printf `sort_desc(topk(3, max by (user, process) (max_over_time(host_evidence_journal_holder_ratio[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q}))))` $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}none found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
           dashboard: "d/storage-io?"
@@ -146,12 +154,16 @@ groups:
         keep_firing_for: 6h
         labels: {severity: critical}
         annotations:
-          summary: "NFS on {{ $labels.mountpoint }} stalls on {{ $value }} nodes"
+          title: "Shared storage stalls"
+          summary: >-
+            {{ $labels.mountpoint }} stalls on {{ printf "%.0f" $value }} host{{ if ne
+            $value 1.0 }}s{{ end }}
           description: >-
-            Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so
-            the jobs on them wait on their files. The server or its disk is the cause:
-            the NFS and disks dashboard shows the disk's load and whose it is,
-            `usage io --user NAME` one person's.
+            Jobs and logins there stand still until it answers. The storage's server
+            or its disk is the cause.
+          action: >-
+            See above, and the "NFS and disks" dashboard, for who loads the disk.
+            `usage io --user NAME` shows one person's part.
           # evidence: io_load(); io_services(); journal_wait()
           evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} System services on it: {{ with printf `sort_desc(topk(3, sum by (service) (rate(io_usage_service_read_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q} + on (host, service, device) rate(io_usage_service_written_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q}) >= 1))` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.service }} {{ printf \"%.0f\" $s.Value }} I/Os a second{{ end }}{{ else }}none{{ end }}. Its server's journal waited on: {{ with printf `max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. Held open by: {{ with printf `sort_desc(topk(3, max by (user, process) (max_over_time(host_evidence_journal_holder_ratio[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q}))))` $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}none found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
           dashboard: "d/storage-io?"
@@ -644,15 +656,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The I/O rule judges {{ $labels.mountpoint }} by the estimate: its server's nfsd counts are missing"
+          title: "I/O rule works with estimates"
+          summary: "The I/O rule only estimates who loads {{ $labels.mountpoint }}"
           description: >-
-            slurm_usage_report_io_basis is measured, but nfsd-usage on the server of the
-            mount wrote nothing for two minutes, so people's shares there are the
-            client-side estimate again and a job is cancelled only on its proven part:
-            `systemctl status nfsd-usage` and `journalctl -u nfsd-usage` on the server.
+            It cancels fewer jobs than it should, as it acts only on what is proven.
+            The storage's server has stopped counting each person's part.
+          action: "`systemctl status nfsd-usage` and `journalctl -u nfsd-usage` on that server say why."
           # evidence: rows("Its server", 'host_device:io_model_mount:info{mountpoint=%q}', "{host}", by="mountpoint");
           #   units('nfsd-usage', host=None)
-          evidence: "Its server: {{ with printf `(host_device:io_model_mount:info{mountpoint=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((host_device:io_model_mount:info{mountpoint=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with query `(node_systemd_unit_state{name=~\"(nfsd-usage)[.]service\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((node_systemd_unit_state{name=~\"(nfsd-usage)[.]service\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"state\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Its server: {{ with printf `(host_device:io_model_mount:info{mountpoint=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((host_device:io_model_mount:info{mountpoint=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with query `(node_systemd_unit_state{name=~\"(nfsd-usage)[.]service\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((node_systemd_unit_state{name=~\"(nfsd-usage)[.]service\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"state\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # A person holds a measured disk by the estimate, but not on what is proven: a part
       # of their share is their jobs' split of nodes they shared with other people, which
@@ -668,12 +680,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.user }} holds {{ $labels.mountpoint }} by the estimate ({{ $value | humanizePercentage }}), not on what is proven"
-          description: >-
-            Their share rests on the split of nodes they shared with other people, which
-            their jobs' own fetches from storage do not bear out, so the I/O rule cancels
-            none of those jobs. `usage io --user NAME` shows their share and sources; the
-            NFS and disks dashboard the nodes' NFS traffic.
+          title: "Heavy I/O not proven"
+          summary: >-
+            {{ $labels.user }} probably loads {{ $labels.mountpoint }} heavily ({{
+            $value | humanizePercentage }}), but it is not proven
+          description: "The I/O rule leaves their jobs alone, since they share nodes with other people's."
+          action: >-
+            `usage io --user {{ $labels.user }}` shows their part and where it comes
+            from. Ask them if the storage is slow.
           # evidence: rows("Proven share", 'avg_over_time(user_mount:disk_share_proven:ratio5m{user=%q, mountpoint=%q}[15m])', "{value:percent}", by=("user", "mountpoint"));
           #   rows("Their jobs not proven, the NFS bytes the split charges them", 'job:nfs_charged_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)', "job {job_id} on {host} {value:bytes}/s", by="user");
           #   rows("What those jobs fetched from storage", 'job:nfs_fetch_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)', "job {job_id} on {host} {value:bytes}/s", by="user");
@@ -685,13 +699,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "nfsd usage on {{ $labels.host }} has not been counted for 5 minutes"
-          description: >-
-            What the NFS server does for each person is not known: the I/O rule's measured
-            basis falls back to the estimate. `journalctl -u nfsd-usage` on the host (bpftrace
-            could not attach, stopped printing, or the NFS server is down).
+          title: "Storage server's counts stopped"
+          summary: "{{ $labels.host }} has not counted what each person asks of its storage for 5 minutes"
+          description: "The I/O rule works with estimates and cancels fewer jobs than it should."
+          action: "`journalctl -u nfsd-usage` on the host says why. The storage's service itself may be down."
           # evidence: stale('nfsd-usage')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfsd-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfsd-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       - alert: NfsdUsageNeverReported
         expr: |
@@ -701,10 +714,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "nfsd usage on {{ $labels.host }} has reported nothing for 30 minutes"
-          description: "`journalctl -u nfsd-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped."
+          title: "Storage server never counted"
+          summary: "{{ $labels.host }} has never counted what each person asks of its storage"
+          description: "The I/O rule works with estimates and cancels fewer jobs than it should."
+          action: "`journalctl -u nfsd-usage` on the host says why."
           # evidence: never('nfsd-usage')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfsd-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfsd-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The server counts requests from an address no inventory host has: its load is
       # nobody's job, and the measured basis names nobody for it.
@@ -714,11 +729,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "nfsd on {{ $labels.host }} serves {{ $value }} client addresses no inventory host has"
-          description: >-
-            nfsd_usage_clients maps each client's address to its host (by default each
-            host's ansible_host); a node reaching the server from another address is
-            counted by that address and its people's jobs get no measured share.
+          title: "Unknown clients of the storage"
+          summary: >-
+            {{ $labels.host }} serves its storage to {{ printf "%.0f" $value }} {{ if
+            eq $value 1.0 }}address{{ else }}addresses{{ end }} of no known host
+          description: "What people's jobs there ask of the storage is counted for nobody."
+          action: "Add each address to its host in `nfsd_usage_clients`."
           # evidence: rows("Addresses", 'sum by (client_host) (rate(nfsd_usage_requests_total{host=%q, client_host=~"[0-9.]+|unknown"}[15m]))', "{client_host} {value:.1f} requests/s", by="host")
           evidence: "Addresses: {{ with printf `sum by (client_host) (rate(nfsd_usage_requests_total{host=%q, client_host=~\"[0-9.]+|unknown\"}[15m]))` $labels.host | query }}{{ range $i, $s := sortByLabel \"client_host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.client_host }} {{ printf \"%.1f\" $s.Value }} requests/s{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
@@ -727,13 +743,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "I/O usage on {{ $labels.host }} has not been counted for 10 minutes"
-          description: >-
-            Which jobs and logins do I/O on the node is not known, so the I/O rule
-            cannot name them: `journalctl -u io-usage` and `systemctl list-timers
-            io-usage.timer` on the host.
+          title: "I/O of jobs not counted"
+          summary: "{{ $labels.host }} has not counted its jobs' I/O for 10 minutes"
+          description: "The I/O rule cannot name heavy jobs or logins on this host."
+          action: >-
+            On the host, `journalctl -u io-usage` says why and `systemctl list-timers
+            io-usage.timer` whether it is due.
           # evidence: stale('io-usage')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # It counts, but no job: a node with jobs where io-usage succeeds yet exports no job
       # series. Slurm names job cgroups by an opaque id since 26.05, not job_<id>: the count
@@ -748,13 +765,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "I/O usage on {{ $labels.host }} counts no job though jobs run there"
-          description: >-
-            The node runs jobs but io-usage found none of their processes, so the I/O
-            rule cannot name them: compare a job process's /proc/<pid>/cgroup on the host
-            with what roles/io_usage recognizes as a job's cgroup.
+          title: "I/O of jobs not found"
+          summary: "{{ $labels.host }} counts no job's I/O though jobs run there"
+          description: "The I/O rule cannot name heavy jobs on this host."
+          action: >-
+            Compare /proc/PID/cgroup of one of its job's processes with what
+            roles/io_usage takes for a job.
           # evidence: rows('Job cgroups with no job id', 'io_usage_job_unmapped{host=%q}', '{value}', by='host'); node_jobs(); units('io-usage|slurmd')
-          evidence: "Job cgroups with no job id: {{ with printf `io_usage_job_unmapped{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Job cgroups with no job id: {{ with printf `io_usage_job_unmapped{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # It counts a job's processes, but Slurm did not say whose job they are (scontrol
       # listpids failed or did not list them): the job's I/O has id "", so the I/O rule
@@ -766,13 +784,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "I/O usage on {{ $labels.host }} counts {{ $value }} jobs whose job id Slurm does not give"
-          description: >-
-            io-usage found processes in job cgroups that `scontrol listpids` did not map to a
-            job, so the I/O rule can neither name nor cancel those jobs: `journalctl -u
-            io-usage` on the host shows why listpids failed.
+          title: "I/O of unknown jobs"
+          summary: >-
+            {{ $labels.host }} counts the I/O of {{ printf "%.0f" $value }} job{{ if
+            ne $value 1.0 }}s{{ end }} without knowing which
+          description: "The I/O rule can neither name nor cancel them."
+          action: "`journalctl -u io-usage` on the host shows why `scontrol listpids` failed."
           # evidence: fact('Job cgroups with no job id: {value}'); node_jobs(); units('io-usage|slurmd')
-          evidence: "Job cgroups with no job id: {{ $value }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Job cgroups with no job id: {{ $value }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # No timestamp at all where the unit is installed: the alert above has nothing to
       # compare, so the unit's presence stands in.
@@ -784,8 +803,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "I/O usage on {{ $labels.host }} has reported no success for 30 minutes"
-          description: "`journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host."
+          title: "I/O of jobs never counted"
+          summary: "{{ $labels.host }} has never counted its jobs' I/O"
+          description: "The I/O rule cannot name heavy jobs or logins on this host."
+          action: >-
+            On the host, `journalctl -u io-usage` says why and `systemctl list-timers
+            io-usage.timer` whether it is due.
           # evidence: never('io-usage')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"

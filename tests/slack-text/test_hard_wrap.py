@@ -9,7 +9,7 @@ newline between two lower-case words is refused, here, at the source:
     cluster_tools modules that import slack, notices or disk_report), docstrings aside;
   - every role's *_text setting (a DM, a notice), whose prose belongs in a folded >-
     block or one line;
-  - every alert summary and description, which Alertmanager posts.
+  - every alert's annotations, which Alertmanager posts.
 Terminal help texts are wrapped for a terminal and are not Slack's."""
 
 import ast

@@ -99,9 +99,8 @@ def alerts(api):
         if severity not in ("warning", "critical") or a["labels"].get("class") == "user":
             info += 1
             continue
-        found[(severity != "critical", a["labels"]["alertname"])].append(
-            a.get("annotations", {}).get("summary") or a["labels"]["alertname"]
-        )
+        name, notes = a["labels"]["alertname"], a.get("annotations", {})
+        found[(severity != "critical", notes.get("title") or name)].append(notes.get("summary") or name)
     rows = []
     for (mild, name), said in sorted(found.items()):
         said = sorted(set(said))

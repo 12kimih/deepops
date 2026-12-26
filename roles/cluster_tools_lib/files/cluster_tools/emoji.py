@@ -25,8 +25,14 @@ STATE = {
     "elsewhere": "",
     "?": "",
 }
-# An alert's severity marked as the state it means; resolved, the white check mark.
-ALERT = {"critical": STATE["act"], "warning": STATE["warn"], "resolved": ":white_check_mark:"}
+# An alert's severity marked as the state it means; info, which asks for nothing now, blue,
+# so it never reads as a warning; resolved, the white check mark.
+ALERT = {
+    "critical": STATE["act"],
+    "warning": STATE["warn"],
+    "info": ":large_blue_circle:",
+    "resolved": ":white_check_mark:",
+}
 
 ALLOWED = frozenset(e for e in (REPORT, *STATE.values(), *ALERT.values()) if e)
 

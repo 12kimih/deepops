@@ -1,69 +1,72 @@
 {{/* Written by roles/alertmanager; edits are overwritten. One message per kind of alert
-(group_by alertname): the title says which cluster where clusters share a channel (site.title_cluster:
-the cluster label every alert of roles/prometheus carries, cluster_info.name), whether anything still fires and where; the text
-lists every alert the notice carries, each firing one in bold with when it started, each
-resolved one struck through with when it fired and when it ended, under each firing one
-its evidence (the facts of the moment the notice was sent, a quoted line, once where
-they share it: roles/prometheus writes it, scripts/deepops/alert_evidence.py), their descriptions (one they share, once),
-and the site's links (site.tmpl, written from its settings: each alert's dashboard
-over its own time, the alert's entry in the alert reference), so each notice reads whole
-on its own: the group's message shows the
-latest (update_message, green once resolved), its thread each later one as sent and the
-first, which roles/alertmanager copies there before the edit (cluster_tools.alert_notices,
-which knows these notices by the footer). The times are Slack's date tokens, shown in each reader's
-time zone. Its marks are cluster_tools.emoji.ALERT's. Every label and annotation value goes
-through slack.escape: Slack reads &, < and > as its own markup (a link, an @channel), and a
-label can hold what a user chose (a process name). Slack refuses a message past its size,
-and then nobody hears of the alert at all: a notice lists ten alerts of each state with
-how many there are, and a value is cut at 700 characters. */}}
+(group_by alertname), read from the top: what is wrong and where, since when, how bad it is
+(its effect on people, then the figures of the moment), what to do. The words are the
+rules' (roles/prometheus: title, summary, description, action; evidence,
+scripts/deepops/alert_evidence.py), so a person who does not know the alert understands it.
+
+The title says the state in a word and, of one alert, its summary; of several, what they
+have in common (the title annotation) and how many. The text then lists each firing alert
+and each resolved one with when it began and ended, in the site's order of its hosts, what
+they share said once around them, then the site's links (site.tmpl, written from its settings: each alert's dashboard over
+its own time, the alert's entry in the alert reference). The alert's own name is in the
+footer alone (alertmanager.yml.j2), by which cluster_tools.alert_notices knows the message.
+Each notice reads whole on its own: the group's message shows the latest (update_message,
+green once resolved), its thread each later one as sent and the first, which
+roles/alertmanager copies there before the edit. The times are Slack's date tokens, shown
+in each reader's time zone, a date as the status messages write it. The marks are
+cluster_tools.emoji.ALERT's.
+
+Every label and annotation value goes through slack.escape: Slack reads &, < and > as its
+own markup (a link, an @channel), and a label can hold what a user chose (a process name).
+It rounds a duration to two units too (3h 12m, not 3h 12m 5s). Slack refuses a message past
+its size, and then nobody hears of the alert at all: a notice lists ten alerts of each
+state with how many there are, and a value is cut at 700 characters. */}}
 {{ define "slack.escape" -}}
-{{ . | reReplaceAll "(?s)^(.{700}).+$" "${1}..." | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}
+{{ . | reReplaceAll "(?s)^(.{700}).+$" "${1}..." | reReplaceAll "\\b(\\d+d \\d+h)( \\d+m)?( \\d+s)?\\b" "$1" | reReplaceAll "\\b(\\d+[hm]( \\d+m)?) \\d+s\\b" "$1" | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}
 {{- end }}
 
 {{ define "slack.color" -}}
-{{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}
+{{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else if eq .CommonLabels.severity "info" }}#439FE0{{ else }}warning{{ end }}
 {{- end }}
 
 {{ define "slack.title" -}}
 {{ template "site.title_cluster" . -}}
-{{ if eq .Status "resolved" }}:white_check_mark: Resolved{{ else if eq .CommonLabels.severity "critical" }}:red_circle: Critical{{ else }}:large_orange_circle: Warning{{ end -}}
-: {{ template "slack.escape" .CommonLabels.alertname }}
-{{- $shown := .Alerts.Firing }}{{ if eq .Status "resolved" }}{{ $shown = .Alerts.Resolved }}{{ end }}
-{{- if eq (len $shown) 1 }}{{ with (index $shown 0).Labels.host }} on {{ template "slack.escape" . }}{{ end }}{{ else if gt (len $shown) 1 }} ({{ len $shown }}){{ end }}
+{{ if eq .Status "resolved" }}:white_check_mark: Resolved{{ else if eq .CommonLabels.severity "critical" }}:red_circle: Critical{{ else if eq .CommonLabels.severity "info" }}:large_blue_circle: Notice{{ else }}:large_orange_circle: Warning{{ end -}}
+: {{ $shown := .Alerts.Firing }}{{ if eq .Status "resolved" }}{{ $shown = .Alerts.Resolved }}{{ end -}}
+{{ if eq (len $shown) 1 }}{{ template "slack.escape" (index $shown 0).Annotations.summary }}{{ else }}{{ template "slack.escape" .CommonAnnotations.title }} ({{ len $shown }}){{ end }}
 {{- end }}
 
 {{ define "slack.when" -}}
-<!date^{{ .Unix }}^{date_short_pretty} {time}|{{ .UTC.Format "2006-01-02 15:04 UTC" }}>
+<!date^{{ .Unix }}^{date_num} {time}|{{ .UTC.Format "2006-01-02 15:04 UTC" }}>
 {{- end }}
 
+{{/* The parts of one alert, or of what several share, each given its annotations. */}}
+{{ define "slack.effect" }}{{ with .description }}*Effect:* {{ template "slack.escape" . }}
+{{ end }}{{ end }}
+{{ define "slack.now" }}{{ with .evidence }}*Now:* {{ template "slack.escape" . }}
+{{ end }}{{ end }}
+{{ define "slack.todo" }}{{ with .action }}*To do:* {{ template "slack.escape" . }}
+{{ end }}{{ end }}
+
 {{/* One alert of a notice, as site.firing and site.resolved list them: by host, as every
-list has the site's hosts (site.tmpl, cluster_tools.order). */}}
-{{ define "slack.firing" -}}
-*{{ template "slack.escape" .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
+list has the site's hosts (site.tmpl, cluster_tools.order). Its name stands where the title
+does not say it already. */}}
+{{ define "slack.name" }}*{{ template "slack.escape" .Annotations.summary }}*
 {{ end }}
-
-{{ define "slack.resolved" -}}
-~{{ template "slack.escape" .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
+{{ define "slack.since" }}Since {{ template "slack.when" .StartsAt }}{{ template "site.dashboard" . }}
 {{ end }}
-
-{{ define "slack.evidence" -}}
-{{ with .Annotations.evidence }}> {{ template "slack.escape" . }}
-{{ end }}{{ end }}
-
-{{ define "slack.description" -}}
-{{ with .Annotations.description }}{{ template "slack.escape" . }}
-{{ end }}{{ end }}
+{{ define "slack.resolved.name" }}Resolved: ~{{ template "slack.escape" .Annotations.summary }}~, {{ end }}
+{{ define "slack.resolved" }}{{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}{{ template "site.dashboard" . }}
+{{ end }}
 
 {{ define "slack.text" -}}
-{{ template "site.firing" . -}}
-{{ if gt (len .Alerts.Firing) 10 }}_10 of {{ len .Alerts.Firing }} firing are listed._
-{{ end -}}
-{{ template "site.resolved" . -}}
-{{ if gt (len .Alerts.Resolved) 10 }}_10 of {{ len .Alerts.Resolved }} resolved are listed._
-{{ end -}}
-{{ if .Alerts.Firing }}{{ with .CommonAnnotations.evidence }}> {{ template "slack.escape" . }}
-{{ end }}{{ end -}}
-{{ with .CommonAnnotations.description }}{{ template "slack.escape" . }}
-{{ end -}}
-{{ template "site.reference" . }}
+{{ $many := gt (len .Alerts.Firing) 1 }}{{ if $many }}{{ template "slack.effect" .CommonAnnotations }}{{ end }}
+{{- template "site.firing" . }}
+{{- if gt (len .Alerts.Firing) 10 }}_10 of {{ len .Alerts.Firing }} are listed._
+{{ end }}
+{{- if $many }}{{ template "slack.now" .CommonAnnotations }}{{ template "slack.todo" .CommonAnnotations }}{{ end }}
+{{- template "site.resolved" . }}
+{{- if gt (len .Alerts.Resolved) 10 }}_10 of {{ len .Alerts.Resolved }} resolved are listed._
+{{ end }}
+{{- template "site.reference" . }}
 {{- end }}

@@ -17,13 +17,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.sender }} on {{ $labels.host }} could not send {{ $labels.kind }} DMs"
-          description: >-
-            The people it meant to tell were not told. `journalctl -u {{ $labels.sender }}*`
-            on the host names Slack's reason (a token without a scope, Slack unreachable).
+          title: "Slack messages to people not sent"
+          summary: >-
+            {{ $labels.sender }} on {{ $labels.host }} could not send people's
+            messages about {{ $labels.kind }}
+          description: "The people concerned were not told."
+          action: >-
+            `journalctl -u '{{ $labels.sender }}*'` on the host gives Slack's reason:
+            a permission the token lacks, or Slack out of reach.
           # evidence: rows('In 1h', 'sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0', '{kind} {result} {value:count}', by=('host', 'sender'), none='none');
-          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
-          evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Services', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
+          evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SlackDmLogFailing
         expr: >-
           increase(slack_dm_messages_total{result="log_failed"}[1h]) > 0
@@ -32,14 +36,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.sender }} on {{ $labels.host }} could not log {{ $labels.kind }} notices"
-          description: >-
-            The administrators' daily thread of the notices to people does not show them (a
-            DM reached its person all the same). `journalctl -u {{ $labels.sender }}*` on the host says why (the bot not in
-            the log channel, the history scopes missing: ClusterBotScopeMissing).
+          title: "Record of messages to people incomplete"
+          summary: >-
+            {{ $labels.sender }} on {{ $labels.host }} could not record the messages
+            about {{ $labels.kind }}
+          description: "The administrators' daily record lacks them. The people themselves were told."
+          action: >-
+            `journalctl -u '{{ $labels.sender }}*'` on the host says why. The usual
+            cause is that the bot is not in the record's channel, or lacks a
+            permission.
           # evidence: rows('In 1h', 'sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0', '{kind} {result} {value:count}', by=('host', 'sender'), none='none');
-          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
-          evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Services', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
+          evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # A DM meant for a person not linked to Slack (no member ID: people.yml's slack,
       # or the email lookup): Slack.dm counts it by login and raises. A rule's measure
       # follows the attempt all the same (the I/O and idle-GPU cancels, the scratch and
@@ -54,11 +62,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.sender }} on {{ $labels.host }} could not tell people who are not linked to Slack"
+          title: "People without a Slack link not told"
+          summary: >-
+            {{ $labels.sender }} on {{ $labels.host }} could not tell people who are
+            not linked to Slack
           description: >-
-            They were due a notice and were not told; a measure the notice announces
-            (a cancel, a removal) still comes at its time. Link each one (`slack` in
-            people.yml, then the people deploy), or tell them yourself.
+            They were due a notice and got none. What it announced, a cancelled job or
+            a removal, still comes at its time.
+          action: >-
+            Tell them yourself, and link each one: set `slack` in people.yml, then run
+            the people deploy.
           # evidence: rows('Not linked, DMs in 1h', 'sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless last_over_time(slack_dm_unlinked_total{host=%q, sender=%q}[1h] offset 1h)))', '{login} {kind} {value:count}', by=('host', 'sender', 'host', 'sender', 'host', 'sender'), none='none')
           evidence: "Not linked, DMs in 1h: {{ with printf `sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless last_over_time(slack_dm_unlinked_total{host=%q, sender=%q}[1h] offset 1h)))` $labels.host $labels.sender $labels.host $labels.sender $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"login\" (sortByLabel \"kind\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.login }} {{ $s.Labels.kind }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # Every channel post is counted (cluster_tools.slack.Slack.post: channel role, class,
@@ -71,10 +84,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "More than 20 top-level Slack posts in the {{ $labels.channel_role }} channel within the hour"
+          title: "Too many Slack posts"
+          summary: "More than 20 posts in the {{ $labels.channel_role }} channel within an hour"
           description: >-
-            A tool is flooding the channel; the rest of the hour is folded into one message's
-            thread. The evidence names each sender and what it posts.
+            A program floods the channel. Until the hour ends its further posts go
+            into one message's thread.
+          action: "Find the sender among the figures above and stop or fix it."
           # evidence: fact('Posts in 1h: {value:count}');
           #   rows('By sender', 'sum by (sender, class) (increase(slack_posts_total{channel_role=%q, place!="thread"}[1h])) > 0', '{sender} {class} {value:count}', by='channel_role')
           evidence: "Posts in 1h: {{ printf \"%.0f\" $value }}. By sender: {{ with printf `sum by (sender, class) (increase(slack_posts_total{channel_role=%q, place!=\"thread\"}[1h])) > 0` $labels.channel_role | query }}{{ range $i, $s := sortByLabel \"sender\" (sortByLabel \"class\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.sender }} {{ $s.Labels.class }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -84,14 +99,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Messages to people stopped"
           summary: "{{ $labels.sender }} on {{ $labels.host }} has not run for 3 hours"
-          description: >-
-            Its notices go unsent. `systemctl list-timers '{{ $labels.sender }}*'` and
-            `journalctl -u {{ $labels.sender }}` on the host.
+          description: "People get none of its messages."
+          action: >-
+            On the host, `journalctl -u {{ $labels.sender }}` says why it stopped and
+            `systemctl list-timers '{{ $labels.sender }}*'` whether it is due.
           # evidence: fact('Last success {value:duration} ago');
-          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'));
+          #   rows('Services', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'));
           #   booted()
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The usage report's runs (roles/slurm_usage_report) enforce rules whoever is told:
       # the hourly one cancels jobs leaving their GPUs idle, the I/O one the jobs holding a
       # slow disk. One every few minutes (io, fs, ssh, alerts) fails and passes too quickly
@@ -106,12 +123,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The usage report's {{ $labels.run }} run on {{ $labels.host }} has not come through for a while"
+          title: "Usage report run overdue"
+          summary: "The usage report's {{ $labels.run }} run on {{ $labels.host }} is overdue"
           description: >-
-            Its rule goes unenforced (the idle GPU or the I/O cancels) or its notices unsent:
-            `journalctl -u 'slurm-usage-report*'` on the host names the failure.
+            What it does is not done: idle GPU jobs or heavy I/O are not cancelled, or
+            people are not told.
+          action: "`journalctl -u 'slurm-usage-report*'` on the host says why."
           # evidence: stale('slurm-usage-report.*')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-usage-report.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-usage-report.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # A job Slurm judged never to run is judged anew before its rule cancels it
       # (cluster_tools.usage_report judged_again), and one that comes back to the queue is
       # told nobody. One or a few are a node or a partition changed for a while. Many within
@@ -123,12 +142,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} jobs Slurm had judged never to run were back in its queue within an hour"
+          title: "Many jobs wrongly judged impossible"
+          summary: >-
+            Slurm took back {{ printf "%.0f" $value }} job{{ if ne $value 1.0 }}s{{
+            end }} within an hour that it had judged impossible to run
           description: >-
-            slurm.conf was probably wrong for a while (nodes, partitions or GPU types that
-            were not there): compare it with its last change, and slurmctld's log of that time.
-            The jobs wait or run again. The usage report's alerts run counts them on
-            {{ $labels.host }} (slurm_usage_report_jobs_rejudged_total).
+            The jobs wait or run again. Slurm's configuration was probably wrong for a
+            while and lacked nodes, partitions or GPU types.
+          action: "Compare slurm.conf with its last change, and read slurmctld's log of that time."
           # evidence: fact('{value:count} jobs in 1h');
           #   rows('Still judged so', 'count(slurm_job_unrunnable)', '{value:count}', none='none')
           evidence: "{{ printf \"%.0f\" $value }} jobs in 1h. Still judged so: {{ with query `count(slurm_job_unrunnable)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
@@ -140,13 +161,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.name }} failed in Rust on {{ $labels.host }}, and {{ $labels.program }} went back to the Python there"
+          title: "Program went back to its older version"
+          summary: >-
+            {{ $labels.name }} failed on {{ $labels.host }} in its Rust version, and
+            {{ $labels.program }} went back to the Python one there
           description: >-
-            Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts,
-            so nothing was started; its next turn runs the Python and says whose fault it was.
-            `journalctl -u {{ $labels.name }}` has both runs. Take the program off
-            cluster_tools_lib_rust_programs or mend the Rust, then
-            `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}` on the host.
+            {{ if eq $labels.verdict "waits" }}Its last run was not finished. The next
+            one is by the Python version and says whose fault it was.{{ else }}Nothing
+            is missing: the Python version did the work.{{ end }}
+          action: >-
+            `journalctl -u {{ $labels.name }}` on the host has both runs. Take the
+            program off cluster_tools_lib_rust_programs or fix the Rust version, then
+            run `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}` on
+            the host.
           # evidence: rows('Verdict', 'cluster_tools_rust_failed{host=%q, program=%q}', '{verdict}', by=('host', 'program'));
           #   rows('Also failed', 'cluster_tools_rust_failed{program=%q}', '{host} {verdict}', by='program')
           evidence: "Verdict: {{ with printf `cluster_tools_rust_failed{host=%q, program=%q}` $labels.host $labels.program | query }}{{ range $i, $s := sortByLabel \"verdict\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.verdict }}{{ end }}{{ else }}no data{{ end }}. Also failed: {{ with printf `(cluster_tools_rust_failed{program=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_rust_failed{program=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"verdict\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.verdict }}{{ end }}{{ else }}no data{{ end }}."
@@ -156,11 +183,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.name }} on {{ $labels.host }} fails in Rust and in Python alike"
+          title: "Program fails whichever version runs"
+          summary: "{{ $labels.name }} on {{ $labels.host }} fails in both its versions"
           description: >-
-            Neither side of {{ $labels.program }} is to blame: the fault is in what both were given (its
-            config, its state, a command or a server it asks). `journalctl -u {{ $labels.name }}` on
-            {{ $labels.host }} says what. It ends with the first run that comes through.
+            What it does is not done. The fault is in what it was given: its settings,
+            its state, or a server it asks.
+          action: >-
+            `journalctl -u {{ $labels.name }}` on the host says what. The alert ends
+            with the first run that succeeds.
           # evidence: rows('Unit', 'node_systemd_unit_state{host=%q, name=%q} == 1', '{state}', by=('host', 'name'));
           #   rows('Fails so on', 'cluster_tools_rust_failed{program=%q, verdict="both"}', '{host}', by='program'); booted()
           evidence: "Unit: {{ with printf `node_systemd_unit_state{host=%q, name=%q} == 1` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Fails so on: {{ with printf `(cluster_tools_rust_failed{program=%q, verdict=\"both\"}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_rust_failed{program=%q, verdict=\"both\"}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
@@ -171,11 +201,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "{{ $labels.program }} is held back on the Python on {{ $labels.host }}"
-          description: >-
-            `/usr/local/sbin/cluster-tools-side status` on {{ $labels.host }} says who held it and why. It stays so over
-            deploys and reboots: `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}` ends a person's hold,
-            the config's ends with its entry in cluster_tools_lib_rust_held.
+          title: "Program held on its older version"
+          summary: "{{ $labels.program }} on {{ $labels.host }} is held on its Python version"
+          description: "It works. It stays so over deploys and reboots until somebody ends it."
+          action: >-
+            `/usr/local/sbin/cluster-tools-side status` on the host says who held it
+            and why. `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}`
+            ends a person's hold. The config's ends with its entry in
+            cluster_tools_lib_rust_held.
           # evidence: rows('Held back on', 'cluster_tools_rust_held{program=%q}', '{host} by {by}', by='program')
           evidence: "Held back on: {{ with printf `(cluster_tools_rust_held{program=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_rust_held{program=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"by\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} by {{ $s.Labels.by }}{{ end }}{{ else }}no data{{ end }}."
       - alert: ClusterToolsHoldForgotten
@@ -185,12 +218,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} forgets at its next boot that {{ $labels.program }} is held back on the Python"
+          title: "Hold on a program ends at the next reboot"
+          summary: >-
+            {{ $labels.host }} forgets at its next reboot that {{ $labels.program }}
+            is held on its Python version
           description: >-
-            The node has its files from an image, and the hold was made on the node alone. Name the
-            program with the reason in cluster_tools_lib_rust_held, deploy
-            playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with
-            `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}`.
+            The version that was held back runs again then. The node takes its files
+            from an image that does not know the hold.
+          action: >-
+            Name the program with the reason in cluster_tools_lib_rust_held, run
+            playbooks/slurm-cluster/cluster-tools.yml and build the image. Or end the
+            hold with `/usr/local/sbin/cluster-tools-side again {{ $labels.program }}`
+            on the host.
           # evidence: rows('Held back on', 'cluster_tools_rust_held{program=%q}', '{host} by {by}, kept {kept}', by='program'); booted()
           evidence: "Held back on: {{ with printf `(cluster_tools_rust_held{program=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_rust_held{program=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"by\" (sortByLabel \"kept\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} by {{ $s.Labels.by }}, kept {{ $s.Labels.kept }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: ClusterToolsRustNotJudged
@@ -200,12 +239,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: backlog}
         annotations:
-          summary: "{{ $labels.program }} runs in Python on {{ $labels.host }}: no Rust was judged against the live release"
-          description: >-
-            Its Python changed and its Rust did not follow yet, or was not judged with it:
-            `rust/tools/judged.py programs` in the deploy checkout says which commit moved it.
-            Port the change, then `rust/tools/release_build.py deliver` in a batch job judges it and
-            builds the binary, which the next run of playbooks/slurm-cluster/cluster-tools.yml brings.
+          title: "Program's new version not ready"
+          summary: >-
+            {{ $labels.program }} on {{ $labels.host }} runs in Python, as its Rust
+            version was not checked against it
+          description: "It works, as before. Its Python version has changed since the Rust one was checked."
+          action: >-
+            `rust/tools/judged.py programs` in the deploy checkout names the change.
+            Port it, run `rust/tools/release_build.py deliver` in a batch job, then
+            playbooks/slurm-cluster/cluster-tools.yml.
           # evidence: rows('Runs in Python on', 'cluster_tools_rust{program=%q} == 0', '{host}', by='program')
           evidence: "Runs in Python on: {{ with printf `(cluster_tools_rust{program=%q} == 0) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_rust{program=%q} == 0) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
       - alert: ClusterToolsRustSlow
@@ -218,10 +260,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "{{ $labels.name }} on {{ $labels.host }} takes more than twice as long in Rust as it did in Python"
-          description: >-
-            Its work may have grown since: run both beside each other (`rust/tools/shadow.py run
-            {{ $labels.program }}`, rust/SHADOW.md) before blaming the Rust.
+          title: "Program slower than before"
+          summary: >-
+            {{ $labels.name }} on {{ $labels.host }} takes more than twice as long in
+            its Rust version as in Python
+          description: "What it does comes later. It may only have more to do than before."
+          action: >-
+            Run both versions side by side with `rust/tools/shadow.py run {{
+            $labels.program }}` (rust/SHADOW.md) before blaming the Rust one.
           # evidence: rows('Last run', 'cluster_tools_run_seconds{host=%q, name=%q}', '{side} {value:duration}', by=('host', 'name'))
           evidence: "Last run: {{ with printf `cluster_tools_run_seconds{host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"side\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.side }} {{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The shadows a host runs by itself (roles/cluster_tools_lib tasks/shadow.yml, rust/SHADOW.md):
@@ -232,13 +278,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The Rust of {{ $labels.program }} said otherwise than its Python in a shadow on {{ $labels.host }}"
+          title: "Program's two versions disagree"
+          summary: "The two versions of {{ $labels.program }} gave different answers on {{ $labels.host }}"
           description: >-
-            Nothing was changed by it. `/usr/local/sbin/cluster-tools-shadow show {{ $labels.program }}` on
-            {{ $labels.host }}, as root, has the lines, with a sign for each name. A difference of the
-            port is mended in the Rust, and the alert ends when the mended one is live there. One of the
-            host's own is ended by `/usr/local/sbin/cluster-tools-shadow settled {{ $labels.program }} WHY`, as root: the
-            program's days begin again. Until then keep the program off cluster_tools_lib_rust_programs.
+            Nothing was changed by it, as only the Python version acts. The Rust one
+            is not ready for this host.
+          action: >-
+            `/usr/local/sbin/cluster-tools-shadow show {{ $labels.program }}` as root
+            on the host lists the differences. Fix the Rust version and keep the
+            program off cluster_tools_lib_rust_programs until then. If the host is the
+            cause, `/usr/local/sbin/cluster-tools-shadow settled {{ $labels.program }}
+            WHY` ends the alert.
           # evidence: rows('Differed on', 'cluster_tools_shadow_differed{program=%q} > 0', '{host} {value:count} times', by='program');
           #   rows('Same on', 'count(cluster_tools_shadow_same_days{program=%q} > 0)', '{value:count} hosts', by='program')
           evidence: "Differed on: {{ with printf `(cluster_tools_shadow_differed{program=%q} > 0) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_shadow_differed{program=%q} > 0) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }} times{{ end }}{{ else }}no data{{ end }}. Same on: {{ with printf `count(cluster_tools_shadow_same_days{program=%q} > 0)` $labels.program | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} hosts{{ end }}{{ else }}no data{{ end }}."
@@ -249,10 +299,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: backlog}
         annotations:
-          summary: "The shadow of {{ $labels.program }} on {{ $labels.host }} compares nothing: {{ $labels.verdict }}"
-          description: >-
-            `journalctl -u cluster-tools-shadow` and `/usr/local/sbin/cluster-tools-shadow show {{ $labels.program }}` on
-            the host say why. `write refused`: the program writes a file that rust/tools/shadow.py does
-            not know (WRITTEN). `not run`: there was no box, or its Python here is not the judged one.
+          title: "Program's two versions not compared"
+          summary: >-
+            The two versions of {{ $labels.program }} are not compared on {{
+            $labels.host }} ({{ $labels.verdict }})
+          description: "A mistake in the Rust version would go unseen before it is used."
+          action: >-
+            `journalctl -u cluster-tools-shadow` and
+            `/usr/local/sbin/cluster-tools-shadow show {{ $labels.program }}` on the
+            host say why. "write refused" is a file rust/tools/shadow.py does not know
+            (WRITTEN).
           # evidence: rows('So on', 'cluster_tools_shadow_verdict{program=%q, verdict=~"write refused|not run"}', '{host} {verdict}', by='program')
           evidence: "So on: {{ with printf `(cluster_tools_shadow_verdict{program=%q, verdict=~\"write refused|not run\"}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((cluster_tools_shadow_verdict{program=%q, verdict=~\"write refused|not run\"}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.program $labels.program | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"verdict\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.verdict }}{{ end }}{{ else }}no data{{ end }}."

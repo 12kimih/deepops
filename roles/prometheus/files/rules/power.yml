@@ -20,14 +20,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The energy ledger has computed no day for 2 days on {{ $labels.host }}"
-          description: >-
-            `systemctl list-timers energy-ledger*` and `journalctl -u energy-ledger` on
-            {{ $labels.host }}; Prometheus must answer and sacct work there. Once fixed,
-            the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
+          title: "Energy use not computed"
+          summary: "The energy use of the last 2 days has not been computed on {{ $labels.host }}"
+          description: "The bill lacks these days until they are computed."
+          action: >-
+            `journalctl -u energy-ledger` on the host says why. Once fixed, the next
+            run computes the missing days.
           # dashboard: none()
           # evidence: stale('energy-ledger', 'energy_ledger_last_success_timestamp_seconds')
-          evidence: "Last success: {{ with printf `time() - energy_ledger_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(energy-ledger)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success: {{ with printf `time() - energy_ledger_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(energy-ledger)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The unit installed, never a day computed: the alert above has no time to compare, and
       # the ledger of a cluster whose first night failed, and every one since, was missed
       # only when someone asked for a month of it.
@@ -39,13 +40,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The energy ledger on {{ $labels.host }} has never computed a day"
-          description: >-
-            `journalctl -u energy-ledger` on {{ $labels.host }} says why: Prometheus must
-            answer and sacct work there (docs/slurm-cluster/energy-ledger.md).
+          title: "Energy use never computed"
+          summary: "The energy use has never been computed on {{ $labels.host }}"
+          description: "There is nothing to bill energy by."
+          action: "`journalctl -u energy-ledger` on the host says why."
           # dashboard: none()
           # evidence: never('energy-ledger')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(energy-ledger)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(energy-ledger)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # A run without an end in accounting whose job the controller has no record of: a
       # controller that lost its state, or a run whose end slurmdbd never got. Its person
       # is charged for it each day until somebody ends it there.
@@ -54,12 +55,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Accounting holds runs as running that the Slurm controller on {{ $labels.host }} does not know"
-          description: >-
-            Compare `sacct -X -a --state=RUNNING` with `squeue -t RUNNING`. If slurmdbd is only
-            behind (`sdiag`, DBD Agent queue size), their ends come. Else
-            `sacctmgr show runawayjobs` lists them and offers to end them; then compute the
-            days again (`energy-ledger day --from --to`): each is charged like any run.
+          title: "Jobs billed that do not run"
+          summary: "Slurm's records on {{ $labels.host }} hold jobs as running that are not"
+          description: "People are charged for them."
+          action: >-
+            `sacctmgr show runawayjobs` lists them and offers to end them. Then
+            compute the days again with `energy-ledger day --from DAY --to DAY`. If
+            the records are only late (`sdiag`, DBD Agent queue size), wait.
           # dashboard: none()
           # evidence: fact('Runs: {value:count}'); rows('Held since they began', 'energy_ledger_unknown_run_hours{host=%q}', '{value} h', by='host')
           evidence: "Runs: {{ printf \"%.0f\" $value }}. Held since they began: {{ with printf `energy_ledger_unknown_run_hours{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} h{{ end }}{{ else }}no data{{ end }}."
@@ -70,11 +72,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "Power supply {{ $labels.name }} on {{ $labels.host }} reports a fault"
-          description: "A failed or unplugged PSU leaves the server without redundancy."
-          # evidence: rows('Power supplies', 'ipmi_sensor_state{host=%q, type="Power Supply"}', '{name} state {value}', by='host');
+          title: "Power supply failed"
+          summary: "The power supply {{ $labels.name }} of {{ $labels.host }} has failed"
+          description: "If another one fails, the server goes down."
+          action: "Check its cord, then replace it."
+          # evidence: rows('Power supplies', 'ipmi_sensor_state{host=%q, type="Power Supply"}', '{name} {value:sensor}', by='host');
           #   rows('Draw', 'ipmi_dcmi_power_consumption_watts{host=%q}', '{value:count} W', by='host')
-          evidence: "Power supplies: {{ with printf `ipmi_sensor_state{host=%q, type=\"Power Supply\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} state {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Draw: {{ with printf `ipmi_dcmi_power_consumption_watts{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Power supplies: {{ with printf `ipmi_sensor_state{host=%q, type=\"Power Supply\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ if eq $s.Value 0.0 }}ok{{ else if eq $s.Value 1.0 }}warning{{ else }}critical{{ end }}{{ end }}{{ else }}no data{{ end }}. Draw: {{ with printf `ipmi_dcmi_power_consumption_watts{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # Power supplies and chassis intrusion have their own alerts below.
       # The state of every BMC sensor that can tell a fault, 0 (ok) to 2 (critical), which
@@ -93,10 +97,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "BMC sensor {{ $labels.name }} on {{ $labels.host }} is critical"
+          title: "Hardware sensor critical"
+          summary: "The hardware sensor {{ $labels.name }} of {{ $labels.host }} is critical"
           description: >-
-            `ipmitool sdr elist` on {{ $labels.host }} (or its BMC's web page) shows the
-            reading and its limits: a fan, power supply or airflow problem.
+            The server may slow down, shut down or be damaged. It is a fan, a power
+            supply or the cooling.
+          action: "`ipmitool sdr elist` on the host, or its BMC's web page, shows the reading and its limits."
           # evidence: rows('Reading', '{__name__=~"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)", host=%q, name=%q}', '{value}', by=('host', 'name'));
           #   bmc_sensors()
           evidence: "Reading: {{ with printf `{__name__=~\"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)\", host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `host_sensor:bmc_state{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
@@ -107,10 +113,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "BMC sensor {{ $labels.name }} on {{ $labels.host }} is in warning"
-          description: >-
-            `ipmitool sdr elist` on {{ $labels.host }} (or its BMC's web page) shows the
-            reading and its limits.
+          title: "Hardware sensor out of range"
+          summary: "The hardware sensor {{ $labels.name }} of {{ $labels.host }} is out of its normal range"
+          description: "Nothing has failed yet."
+          action: "`ipmitool sdr elist` on the host, or its BMC's web page, shows the reading and its limits."
           # evidence: rows('Reading', '{__name__=~"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)", host=%q, name=%q}', '{value}', by=('host', 'name'));
           #   bmc_sensors()
           evidence: "Reading: {{ with printf `{__name__=~\"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)\", host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `host_sensor:bmc_state{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
@@ -124,10 +130,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The BMC event log of {{ $labels.host }} is full"
-          description: >-
-            Read it first (`ipmitool sel elist` on {{ $labels.host }}; a fault that filled
-            it is the real problem), keep a copy, then empty it: `ipmitool sel clear`.
+          title: "Hardware event log full"
+          summary: "The hardware event log of {{ $labels.host }} is full"
+          description: "New hardware faults are not recorded."
+          action: >-
+            Read it with `ipmitool sel elist` on the host, as the fault that filled it
+            is the real one. Keep a copy, then empty it with `ipmitool sel clear`.
           # evidence: rows('Event log entries', 'ipmi_sel_logs_count{host=%q}', '{value}', by='host')
           evidence: "Event log entries: {{ with printf `ipmi_sel_logs_count{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -139,12 +147,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Chassis intrusion reported by the BMC of {{ $labels.host }}"
-          description: >-
-            The cover was opened. The sensor holds that after the cover is back, by design:
-            check the cover, then reset the sensor in the BMC (Supermicro: `ipmitool raw
-            0x30 0x03` on the host). One that stays on after a reset reads an open switch:
-            the cover does not press it, or its header has neither switch nor jumper.
+          title: "Server cover open"
+          summary: "The cover of {{ $labels.host }} was opened"
+          description: "Somebody opened it, or its switch is wrong. The sensor says so until it is reset."
+          action: >-
+            Check the cover, then reset the sensor (Supermicro: `ipmitool raw 0x30
+            0x03` on the host). If it comes back, the cover does not press the switch,
+            or there is none.
           # evidence: rows('Event log entries', 'ipmi_sel_logs_count{host=%q}', '{value}', by='host');
           #   booted()
           evidence: "Event log entries: {{ with printf `ipmi_sel_logs_count{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
@@ -156,14 +165,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "Cooling or drive fault reported by the BMC of {{ $labels.host }}"
-          description: >-
-            `ipmitool chassis status` and `ipmitool sel elist last 20` on {{ $labels.host
-            }} say which fault and since when.
-          # evidence: rows('Cooling ok', 'ipmi_chassis_cooling_fault_state{host=%q}', '{value}', by='host');
-          #   rows('Drives ok', 'ipmi_chassis_drive_fault_state{host=%q}', '{value}', by='host');
+          title: "Cooling or drive fault"
+          summary: "{{ $labels.host }} reports a fault of its cooling or a drive"
+          description: "The server may overheat or lose data."
+          action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say which."
+          # evidence: rows('Cooling ok', 'ipmi_chassis_cooling_fault_state{host=%q}', '{value:yes}', by='host');
+          #   rows('Drives ok', 'ipmi_chassis_drive_fault_state{host=%q}', '{value:yes}', by='host');
           #   bmc_sensors()
-          evidence: "Cooling ok: {{ with printf `ipmi_chassis_cooling_fault_state{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Drives ok: {{ with printf `ipmi_chassis_drive_fault_state{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `host_sensor:bmc_state{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
+          evidence: "Cooling ok: {{ with printf `ipmi_chassis_cooling_fault_state{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}. Drives ok: {{ with printf `ipmi_chassis_drive_fault_state{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `host_sensor:bmc_state{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: BmcUnreadable
         expr: ipmi_up{collector=~"bmc|ipmi"} == 0
@@ -171,15 +180,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "ipmi-exporter cannot read the {{ $labels.collector }} data of {{ $labels.host }}"
-          description: >-
-            The BMC alerts are blind for this host: `ipmitool mc info` on {{ $labels.host
-            }} tests the BMC (the ipmi_devintf module must be loaded); `ipmitool mc reset
-            cold` restarts a hung one.
-          # evidence: rows('Collectors', 'ipmi_up{host=%q}', '{collector} {value}', by='host');
+          title: "Hardware sensors unreadable"
+          summary: "The hardware sensors of {{ $labels.host }} cannot be read ({{ $labels.collector }})"
+          description: "Overheating, fan and power faults of this host go unseen."
+          action: >-
+            `ipmitool mc info` on the host tests its BMC and `ipmitool mc reset cold`
+            restarts a hung one.
+          # evidence: rows('Collectors', 'ipmi_up{host=%q}', '{collector} {value:yes}', by='host');
           #   units('docker[.]ipmi-exporter|openipmi');
           #   booted()
-          evidence: "Collectors: {{ with printf `ipmi_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]ipmi-exporter|openipmi)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Collectors: {{ with printf `ipmi_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }} {{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]ipmi-exporter|openipmi)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A BMC that stops answering on the BMC network (its cable out, its switch port
       # down, the BMC hung) is otherwise found only when someone needs it. Each host
@@ -193,12 +203,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The BMC of {{ $labels.target }} ({{ $labels.address }}) does not answer on {{ $labels.host }}'s BMC network"
-          description: >-
-            Out-of-band power control and the console of {{ $labels.target }} are cut
-            off. Check its BMC cable and switch port; `ipmitool lan print 1` on {{
-            $labels.target }} shows the address the BMC holds, `ipmitool mc reset cold`
-            there restarts a hung one.
+          title: "Remote control unreachable"
+          summary: "The BMC of {{ $labels.target }} does not answer at {{ $labels.address }}"
+          description: "The server cannot be switched on or off, or looked at, from afar."
+          action: >-
+            Check the BMC's cable and switch port. On {{ $labels.target }}, `ipmitool
+            lan print 1` shows its address and `ipmitool mc reset cold` restarts a
+            hung one.
           # evidence: rows('Not answering', 'bmc_reachability_up{host=%q} == 0', '{target}', by='host')
           evidence: "Not answering: {{ with printf `bmc_reachability_up{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"target\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.target }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -207,8 +218,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "BMC reachability from {{ $labels.host }} is over 15 minutes old"
-          description: "The ping timer stopped: `systemctl status bmc-reachability.timer` on the host."
+          title: "Remote control not checked"
+          summary: "{{ $labels.host }} has not checked the servers' BMCs for 15 minutes"
+          description: "A BMC out of reach would go unseen."
+          action: "`systemctl status bmc-reachability.timer bmc-reachability` on the host says why."
           # evidence: stale('bmc-reachability')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(bmc-reachability)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(bmc-reachability)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

@@ -398,12 +398,15 @@ named there with why nothing must keep writing it.
 
 ### What an alert says
 
-Every alert has three parts, each with one job:
+A person who does not know DeepOps understands an alert at a glance: what is wrong and
+where, since when, how bad it is, what to do, in that order. Each part has one job:
 
 | Annotation | Says | Written |
 |---|---|---|
-| `summary` | what is wrong, where | by hand |
-| `description` | what it means and what to do | by hand, no numbers of the moment |
+| `title` | what is wrong, in a few plain words with no host and no figure: the title of a message of several alerts and the alert's line in the pinned list | by hand |
+| `summary` | what is wrong and where, one sentence with no full stop: the title of a message of one alert | by hand |
+| `description` | how bad: what it means for people, with no command | by hand |
+| `action` | what to do, first step first; the only part that names programs, settings and commands ("on the host" is the host the summary names) | by hand |
 | `evidence` | the facts of that moment: who, what, how much, since when | by `scripts/deepops/alert_evidence.py`, from the `# evidence:` line above it |
 | `dashboard` | the Grafana page that shows the alert's subject, a path under Grafana's root with its variables from the alert's labels | by the same script: the dashboard of the alert's rule file, or the one a `# dashboard:` line names |
 
@@ -412,15 +415,35 @@ template), so one message is enough to see the state: the largest users of a ful
 the job holding a GPU with an XID, a stopped collector's unit state and the host's uptime,
 each host's version where they differ. It states facts only and never guesses a cause;
 where a query finds nothing it says `no data`, and where the absence is the fact it says so
-(`no job`). In Slack it is the quoted line under each firing alert.
+(`no job`). A time is written as every message writes one, in the host's time zone
+(`locale_timezone`, which Prometheus' container shares).
+
+A message in Slack (`roles/alertmanager/files/slack.tmpl`):
+
+```text
+Critical: The last Slurm backup from ctl to /backup failed
+Since 2026-12-26 22:10 (Dashboard)
+Effect: The accounting database and the controller's state have no fresh copy there.
+Now: Last run: 12m ago. Last success: 1d 2h ago. Services: slurm-backup@backup.service failed.
+To do: Read why with `journalctl -u slurm-backup@backup` on ctl, fix it, then run ...
+About this alert
+Alertmanager: SlurmBackupFailed
+```
+
+The state is a word with its mark: Critical (a red circle), Warning (orange), Notice (blue,
+severity info) or Resolved (a check mark). Of several alerts the title says what they share
+and how many ("Host down (3)"), and the text names each. The alert's own name, by which it is
+silenced and found in the rules, is in the footer.
 
 An alert states its evidence as calls of shared fragments, and the script writes the
 annotation under that line (`scripts/check.sh` refuses a stale or hand-written one):
 
 ```yaml
         annotations:
+          title: "Disk almost full"
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 90% full"
-          description: "Writes fail once it is full: ask its largest users to clean up."
+          description: "Once it is full, everything that writes to it fails."
+          action: "Ask the largest users to clean up."
           # evidence: fact('Free: {value:percent}');
           #   disk_users()
           evidence: "..."   # written by scripts/deepops/alert_evidence.py
@@ -431,10 +454,10 @@ by=...)` lists a query's results (`%q` in the query takes the alert's labels nam
 `by`); the rest (`stale`, `never`, `units`, `booted`, `disk_users`, `gpu_holder`,
 `node_jobs`, `raid_drives`, ...) are those two with one query each, so the same fact reads
 the same in every alert. A value takes a format: `{value:bytes}`, `percent`, `duration`,
-`time`, `si`, `count`, `.1f`. A new alert needs a `# evidence:` line or a reason in the
+`time`, `si`, `count`, `.1f`, `yes` (1 is yes, 0 no), `sensor`. A new alert needs a `# evidence:` line or a reason in the
 script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is checked as
 PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
-data. What Prometheus does not hold (a log line) is not in the evidence: the description
+data. What Prometheus does not hold (a log line) is not in the evidence: the action
 names the command that shows it. The facts no exporter gives are read on each host
 every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.yml`, on
 with the monitoring): the processes on a GPU in no Slurm job
@@ -478,7 +501,7 @@ config, never in the rules): each alert's dashboard under `alertmanager_dashboar
 resolved), and the alert's entry in the [alert reference](alerts.md) under
 `alertmanager_runbook_url` (where the site reads that page, for example the page of the
 deploy's repository on its git host). The reference is generated from the rule files
-(`scripts/deepops/alert_reference.py`: each alert's summary, description, what its
+(`scripts/deepops/alert_reference.py`: each alert's title, summary, description, action, what its
 evidence lists and the comment above the rule), so it cannot fall behind them. Either
 link is left out while its address is empty.
 

@@ -12,17 +12,21 @@ groups:
         expr: vector(1) unless on () (increase(alertmanager_notifications_failed_total{integration="slack"}[15m]) > 0)
         labels: {severity: none}
         annotations:
+          title: "Heartbeat"
           summary: "Heartbeat of the alerting pipeline; not a problem"
       - alert: PrometheusRuleEvaluationFailing
         expr: increase(prometheus_rule_evaluation_failures_total[10m]) > 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Prometheus rule group {{ $labels.rule_group }} fails to evaluate"
-          description: >-
-            The alerts of that group are blind meanwhile: `journalctl -u
-            docker.prometheus.service` on the monitoring host names the rule and its
-            error.
+          title: "Some alerts cannot be judged"
+          summary: >-
+            The alerts of the group {{ reReplaceAll "[^;]+;" "" $labels.rule_group }}
+            cannot be judged
+          description: "A fault they watch for would go unseen."
+          action: >-
+            `journalctl -u docker.prometheus.service` on the monitoring host names the
+            rule and its error.
           # evidence: fact('Failures in 10m: {value:count}');
           #   rows('Groups failing', 'increase(prometheus_rule_evaluation_failures_total[10m]) > 0', '{rule_group} {value:count}')
           evidence: "Failures in 10m: {{ printf \"%.0f\" $value }}. Groups failing: {{ with query `increase(prometheus_rule_evaluation_failures_total[10m]) > 0` }}{{ range $i, $s := sortByLabel \"rule_group\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule_group }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -34,12 +38,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Prometheus skips evaluations of rule group {{ $labels.rule_group }}"
+          title: "Some alerts come late"
+          summary: >-
+            The alerts of the group {{ reReplaceAll "[^;]+;" "" $labels.rule_group }}
+            are not judged in time
           description: >-
-            Its rules take longer than their interval (prometheus_cfg_evaluation_interval), so
-            its alerts come late or not at all. The monitoring host is short of CPU or disk, or
-            heavy queries hold the slots (prometheus_query_max_concurrency): `journalctl -u
-            docker.prometheus.service` there, and Grafana's own queries.
+            They come late or not at all. The monitoring host is short of CPU or disk,
+            or heavy queries keep it busy.
+          action: >-
+            `journalctl -u docker.prometheus.service` on the monitoring host names
+            slow queries. Dashboards left open over long times are a usual cause.
           # evidence: fact('Skipped in 10m: {value:count}');
           #   rows('Slowest groups', 'topk(3, prometheus_rule_group_last_duration_seconds)', '{rule_group} {value:.1f} s', ordered=True)
           evidence: "Skipped in 10m: {{ printf \"%.0f\" $value }}. Slowest groups: {{ with query `topk(3, prometheus_rule_group_last_duration_seconds)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule_group }} {{ printf \"%.1f\" $s.Value }} s{{ end }}{{ else }}no data{{ end }}."
@@ -50,16 +58,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "Prometheus cannot deliver alerts to Alertmanager"
-          description: >-
-            No alert reaches anyone: check Alertmanager on the monitoring host
-            (`systemctl status docker.alertmanager.service`) and Prometheus' log
-            (`journalctl -u docker.prometheus.service`).
+          title: "Alerts cannot be sent"
+          summary: "The monitoring cannot hand its alerts on"
+          description: "No new alert reaches anybody."
+          action: >-
+            On the monitoring host, check `systemctl status
+            docker.alertmanager.service` and `journalctl -u
+            docker.prometheus.service`.
           # evidence: rows('Errors a minute', '60 * rate(prometheus_notifications_errors_total[5m])', '{alertmanager} {value:.1f}');
           #   rows('Queued', 'prometheus_notifications_queue_length', '{value}');
-          #   rows('Alertmanager target up', 'up{module="alertmanager"}', '{host} {value}');
+          #   rows('Alertmanager answers', 'up{module="alertmanager"}', '{host} {value:yes}');
           #   units('docker[.]alertmanager', host=None)
-          evidence: "Errors a minute: {{ with query `60 * rate(prometheus_notifications_errors_total[5m])` }}{{ range $i, $s := sortByLabel \"alertmanager\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.alertmanager }} {{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Queued: {{ with query `prometheus_notifications_queue_length` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Alertmanager target up: {{ with query `(up{module=\"alertmanager\"}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((up{module=\"alertmanager\"}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with query `(node_systemd_unit_state{name=~\"(docker[.]alertmanager)[.]service\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((node_systemd_unit_state{name=~\"(docker[.]alertmanager)[.]service\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"state\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Errors a minute: {{ with query `60 * rate(prometheus_notifications_errors_total[5m])` }}{{ range $i, $s := sortByLabel \"alertmanager\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.alertmanager }} {{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Queued: {{ with query `prometheus_notifications_queue_length` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Alertmanager answers: {{ with query `(up{module=\"alertmanager\"}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((up{module=\"alertmanager\"}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with query `(node_systemd_unit_state{name=~\"(docker[.]alertmanager)[.]service\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((node_systemd_unit_state{name=~\"(docker[.]alertmanager)[.]service\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"state\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # A host's Grafana shows the cluster's Prometheus servers through its Thanos Query
       # (roles/thanos): fewer sidecars connected than it reads leaves the missing hosts out
       # of every panel there. Its Query down is ExporterDown's; a Query up with none
@@ -77,16 +87,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} Prometheus servers missing from the Grafana on {{ $labels.host }}"
-          description: >-
-            The Thanos Query on {{ $labels.host }} reaches fewer of the cluster's sidecars than
-            it reads, so its dashboards leave those hosts out. Check each missing host's
-            sidecar (`systemctl status docker.thanos-sidecar.service`) and that this host
-            reaches its gRPC port: the Query's log names the endpoint and the error
-            (`journalctl -u docker.thanos-query.service`).
+          title: "Dashboards lack hosts"
+          summary: >-
+            The dashboards on {{ $labels.host }} lack the figures of {{ printf "%.0f"
+            $value }} monitoring server{{ if ne $value 1.0 }}s{{ end }}
+          description: "The hosts watched by those servers are missing from every dashboard there."
+          action: >-
+            `journalctl -u docker.thanos-query.service` on the host names the servers
+            out of reach. On each, check `systemctl status
+            docker.thanos-sidecar.service`.
           # evidence: rows('Connected', 'thanos_store_nodes_grpc_connections{host=%q, store_type="sidecar"}', '{external_labels}', by='host');
           #   units('docker[.]thanos-(sidecar|query)')
-          evidence: "Connected: {{ with printf `thanos_store_nodes_grpc_connections{host=%q, store_type=\"sidecar\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"external_labels\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.external_labels }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]thanos-(sidecar|query))[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Connected: {{ with printf `thanos_store_nodes_grpc_connections{host=%q, store_type=\"sidecar\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"external_labels\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.external_labels }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]thanos-(sidecar|query))[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # The Alertmanagers of a cluster whose hosts each run one share what was said
       # (roles/alertmanager): one that sees fewer than its Prometheus sends to, less the
       # hosts that are off (PeerDown's), says its alerts a second time.
@@ -101,26 +113,30 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} Alertmanagers missing from the cluster on {{ $labels.host }}"
-          description: >-
-            The Alertmanager on {{ $labels.host }} does not hear from every other one, so an
-            alert may be posted once by each side. Its log names the peer and the error
-            (`journalctl -u docker.alertmanager.service`): the peer's gossip port
-            (alertmanager_cluster_port) unreachable, or a certificate of another CA.
+          title: "Alert senders cut off from each other"
+          summary: >-
+            The alert sender on {{ $labels.host }} does not reach {{ printf "%.0f"
+            $value }} {{ if eq $value 1.0 }}other one{{ else }}others{{ end }}
+          description: "An alert may be posted more than once."
+          action: >-
+            `journalctl -u docker.alertmanager.service` on the host names the other
+            one and the error: a closed port (alertmanager_cluster_port) or a
+            certificate of another authority.
           # evidence: rows('Members seen', 'alertmanager_cluster_members{host=%q}', '{value}', by='host');
           #   units('docker[.]alertmanager')
-          evidence: "Members seen: {{ with printf `alertmanager_cluster_members{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]alertmanager)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Members seen: {{ with printf `alertmanager_cluster_members{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]alertmanager)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: AlertmanagerNotificationsFailing
         expr: rate(alertmanager_notifications_failed_total[5m]) > 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "Alertmanager fails to send to {{ $labels.integration }}"
-          description: >-
-            Alerts reach Alertmanager but not {{ $labels.integration }}: `journalctl -u
-            docker.alertmanager.service` on the monitoring host says why (an expired
-            webhook or token, the bot not in the channel).
+          title: "Alerts not delivered"
+          summary: "Alerts cannot be delivered to {{ $labels.integration }}"
+          description: "People who watch {{ $labels.integration }} hear of no new alert."
+          action: >-
+            `journalctl -u docker.alertmanager.service` on the monitoring host says
+            why: an expired token or webhook, or a bot that is not in the channel.
           # evidence: rows('Failed in 1h', 'increase(alertmanager_notifications_failed_total[1h]) > 0', '{integration} {reason} {value:count}');
           #   rows('Sent in 1h', 'sum by (integration) (increase(alertmanager_notifications_total[1h])) > 0', '{integration} {value:count}', none='none')
           evidence: "Failed in 1h: {{ with query `increase(alertmanager_notifications_failed_total[1h]) > 0` }}{{ range $i, $s := sortByLabel \"integration\" (sortByLabel \"reason\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.integration }} {{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sent in 1h: {{ with query `sum by (integration) (increase(alertmanager_notifications_total[1h])) > 0` }}{{ range $i, $s := sortByLabel \"integration\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.integration }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
@@ -133,11 +149,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Alertmanager silences made by hand on {{ $labels.host }}: {{ $value }}"
-          description: >-
-            Put each in alertmanager_acknowledged (alert, matchers, until, reason) and run
-            playbooks/slurm-cluster/alertmanager.yml, then expire it: `amtool silence query`
-            and `amtool silence expire <id>` in the Alertmanager container.
+          title: "Alerts silenced by hand"
+          summary: "Alerts are silenced by hand on {{ $labels.host }} ({{ $value }})"
+          description: "What they hide is said nowhere, and nobody is reminded when the reason ends."
+          action: >-
+            Write each into alertmanager_acknowledged with a reason and an end, and
+            run playbooks/slurm-cluster/alertmanager.yml. Then end the silence:
+            `amtool silence query` and `amtool silence expire ID` in the Alertmanager
+            container.
           # evidence: rows('Silences', 'deepops_alert_silence_by_hand_info{host=%q}', '{matchers} by {created_by} until {until}: {comment}', by='host')
           evidence: "Silences: {{ with printf `deepops_alert_silence_by_hand_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"matchers\" (sortByLabel \"created_by\" (sortByLabel \"until\" (sortByLabel \"comment\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.matchers }} by {{ $s.Labels.created_by }} until {{ $s.Labels.until }}: {{ $s.Labels.comment }}{{ end }}{{ else }}no data{{ end }}."
       # An acknowledgement whose day is over does nothing: the alert is back if it fires.
@@ -147,10 +166,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "alertmanager_acknowledged entries past their day: {{ $value }}"
-          description: >-
-            Take them out of alertmanager_acknowledged, or give a new until if the reason
-            still holds, and run playbooks/slurm-cluster/alertmanager.yml.
+          title: "Acknowledged alerts past their day"
+          summary: "Acknowledged alerts are past their end ({{ $value }})"
+          description: "They are sent again."
+          action: >-
+            Take the entries out of alertmanager_acknowledged, or give them a new end
+            if the reason still holds, and run
+            playbooks/slurm-cluster/alertmanager.yml.
           # evidence: rows('Entries', 'deepops_alert_acknowledged_past_info', '{alertname} ({matchers}) until {until}')
           evidence: "Entries: {{ with query `deepops_alert_acknowledged_past_info` }}{{ range $i, $s := sortByLabel \"alertname\" (sortByLabel \"matchers\" (sortByLabel \"until\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.alertname }} ({{ $s.Labels.matchers }}) until {{ $s.Labels.until }}{{ end }}{{ else }}no data{{ end }}."
       - alert: AlertAcknowledgedStale
@@ -158,22 +180,23 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The acknowledged alerts on {{ $labels.host }} have not been counted for 30 minutes"
-          description: >-
-            alert-acknowledged could not read Alertmanager's silences, so a silence made by
-            hand would go unseen: `journalctl -u alert-acknowledged` on the host.
+          title: "Silenced alerts not checked"
+          summary: "Silenced alerts on {{ $labels.host }} have not been checked for 30 minutes"
+          description: "An alert silenced by hand would go unseen."
+          action: "`journalctl -u alert-acknowledged` on the host says why."
           # evidence: stale('alert-acknowledged|docker[.]alertmanager')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(alert-acknowledged|docker[.]alertmanager)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(alert-acknowledged|docker[.]alertmanager)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: PrometheusTsdbCompactionsFailing
         expr: increase(prometheus_tsdb_compactions_failed_total[3h]) > 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Prometheus TSDB compactions are failing"
-          description: >-
-            The metrics database stops shrinking and may fill its disk: `journalctl -u
-            docker.prometheus.service` on the monitoring host; a full disk or a corrupt
-            block is the usual cause.
+          title: "Monitoring data cannot be packed"
+          summary: "The monitoring cannot pack its stored figures"
+          description: "They grow and may fill its disk."
+          action: >-
+            `journalctl -u docker.prometheus.service` on the monitoring host says why.
+            The usual cause is a full disk or a damaged block.
           # evidence: fact('Failed in 3h: {value:count}');
           #   rows('Disks under 10% free on the monitoring host', 'node_filesystem_avail_bytes{host=%q, fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"} / node_filesystem_size_bytes < 0.10', '{mountpoint} {value:percent}', by='host', none='none')
           evidence: "Failed in 3h: {{ printf \"%.0f\" $value }}. Disks under 10% free on the monitoring host: {{ with printf `node_filesystem_avail_bytes{host=%q, fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"} / node_filesystem_size_bytes < 0.10` $labels.host | query }}{{ range $i, $s := sortByLabel \"mountpoint\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.mountpoint }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}none{{ end }}."

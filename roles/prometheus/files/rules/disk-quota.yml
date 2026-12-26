@@ -11,10 +11,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Disk quota usage on {{ $labels.host }} has not been reported for an hour"
-          description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
+          title: "Disk usage figures stopped"
+          summary: "{{ $labels.host }} has not reported people's disk usage for an hour"
+          description: >-
+            Reports and warnings about disk usage show old figures. The limits
+            themselves still hold.
+          action: >-
+            On the host, `journalctl -u disk-quota` says why and `systemctl
+            list-timers disk-quota.timer` whether it is due.
           # evidence: stale('disk-quota.*')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.
@@ -26,10 +32,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has reported no disk quota usage for an hour"
-          description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
+          title: "Disk usage never reported"
+          summary: "{{ $labels.host }} has never reported people's disk usage"
+          description: "Reports and warnings about disk usage leave this host out."
+          action: >-
+            On the host, `journalctl -u disk-quota` says why and `systemctl
+            list-timers disk-quota.timer` whether it is due.
           # evidence: never('disk-quota.*')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The person's own state: named on the daily disk card and in their `usage storage`
       # (no DM at a warn level); the alert stays for the dashboards and
@@ -42,17 +52,20 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: user}
         annotations:
-          summary: "{{ $labels.user }} is past their disk warn level on {{ $labels.host }}:{{ $labels.filesystem }}"
-          description: >-
-            Nothing is refused yet: only the hard limit stops writes (a limit announced
-            for a later day, disk_quota_limit_from_timestamp_seconds, from that day).
-            `quota -s {{ $labels.user }}` on the host shows it; the person frees space,
-            or gets a larger disk_quota in people.yml.
+          title: "Person over their disk warning level"
+          summary: >-
+            {{ $labels.user }} is over their disk warning level on {{ $labels.host
+            }}:{{ $labels.filesystem }}
+          description: "Nothing is refused yet. Only the limit stops writes."
+          action: >-
+            Nothing at once. {{ $labels.user }} frees space, or gets a larger
+            `disk_quota` in people.yml. `quota -s {{ $labels.user }}` on the host
+            shows their usage.
           # evidence: fact('Used: {value:bytes}');
           #   rows('Levels', 'disk_quota_limit_bytes{host=%q, filesystem=%q, user=%q}', '{kind} {value:bytes}', by=('host', 'filesystem', 'user'));
           #   rows('Limit in force from', 'disk_quota_limit_from_timestamp_seconds{host=%q, filesystem=%q, user=%q}', '{value:time}', by=('host', 'filesystem', 'user'), none='now');
           #   rows('Files', 'disk_quota_used_inodes{host=%q, filesystem=%q, user=%q}', '{value:si}', by=('host', 'filesystem', 'user'))
-          evidence: "Used: {{ $value | humanize1024 }}B. Levels: {{ with printf `disk_quota_limit_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Limit in force from: {{ with printf `disk_quota_limit_from_timestamp_seconds{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}now{{ end }}. Files: {{ with printf `disk_quota_used_inodes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Used: {{ $value | humanize1024 }}B. Levels: {{ with printf `disk_quota_limit_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Limit in force from: {{ with printf `disk_quota_limit_from_timestamp_seconds{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}now{{ end }}. Files: {{ with printf `disk_quota_used_inodes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # A project's owners (disk_quota_projects owners, disk_quota_project_owner) see it
       # on the daily disk card and in their `usage storage`, and get a DM at its hard
@@ -74,14 +87,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
+          title: "Project over its disk warning level"
           summary: >-
-            {{ $labels.project }} on {{ $labels.host }} is past its warn level{{ if not $labels.class }},
-            and has no owner{{ end }}
-          description: >-
-            Nothing is refused yet: only the hard limit stops writes. Its owners
-            (disk_quota_projects owners) see it on the daily disk card and free space
-            there; with none named, free space there, raise its block_hard in
-            disk_quota_projects, or name its owners.
+            The project {{ $labels.project }} on {{ $labels.host }} is over its disk
+            warning level{{ if not $labels.class }} and has no owner{{ end }}
+          description: "Nothing is refused yet. Only the limit stops writes."
+          action: >-
+            {{ if $labels.class }}Nothing at once. Its owners see it in the daily disk
+            report and free space.{{ else }}Free space there, raise its `block_hard`,
+            or name its owners, all in disk_quota_projects.{{ end }}
           # evidence: fact('Used: {value:bytes}');
           #   rows('Levels', 'disk_quota_project_limit_bytes{host=%q, filesystem=%q, project=%q}', '{kind} {value:bytes}', by=('host', 'filesystem', 'project'));
           #   rows('Owners', 'disk_quota_project_owner{host=%q, filesystem=%q, project=%q}', '{owner}', by=('host', 'filesystem', 'project'), none='none named')
@@ -96,16 +110,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "The disk quota exception of {{ $labels.user }} on {{ $labels.host }}:{{ $labels.filesystem }} has ended"
-          description: >-
-            Their limit is back to what it is without it. Remove the entry from
-            people.yml (people.{{ $labels.user }}.disk_quota_exceptions) and run
-            playbooks/generic/disk-quota.yml; `scripts/deepops/people.py check` names
-            every one that ended.
+          title: "Disk limit exception ended"
+          summary: >-
+            The larger disk limit of {{ $labels.user }} on {{ $labels.host }}:{{
+            $labels.filesystem }} has ended
+          description: "Their usual limit holds again."
+          action: >-
+            Remove the entry from people.yml (`disk_quota_exceptions` of {{
+            $labels.user }}) and run playbooks/generic/disk-quota.yml.
+            `scripts/deepops/people.py check` lists all that ended.
           # evidence: fact('Ended: {value:time}');
           #   rows('Factor', 'disk_quota_exception_factor{host=%q, filesystem=%q, user=%q}', '{value}', by=('host', 'filesystem', 'user'));
           #   rows('Used', 'disk_quota_used_bytes{host=%q, filesystem=%q, user=%q}', '{value:bytes}', by=('host', 'filesystem', 'user'))
-          evidence: "Ended: {{ $value | humanizeTimestamp }}. Factor: {{ with printf `disk_quota_exception_factor{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Used: {{ with printf `disk_quota_used_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended: {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Factor: {{ with printf `disk_quota_exception_factor{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Used: {{ with printf `disk_quota_used_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The weekly walk's count of a limited person against the kernel's accounting
       # before and after it (cluster_tools.disk_quota scan): a gap past what changes during
@@ -128,13 +145,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The quota accounting of {{ $labels.user }} on {{ $labels.host }}:{{ $labels.filesystem }} differs from what is on disk"
-          description: >-
-            The weekly walk found more than a GiB (or ten thousand files), and more than 1%
-            of their limit (of their usage, without one), more or less than the kernel counts
-            for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with
-            journaled quota files a recount needs the quotas off (quotacheck(8)); the quota
-            feature keeps its own count (docs/deepops/disk-quota.md, "Accounting drift").
+          title: "Disk usage counted wrongly"
+          summary: >-
+            The disk usage counted for {{ $labels.user }} on {{ $labels.host }}:{{
+            $labels.filesystem }} is not what they really store
+          description: "Their limit and any hold on their jobs go by the wrong figure."
+          action: >-
+            Have the filesystem counted again (docs/deepops/disk-quota.md, "Accounting
+            drift").
           # evidence: rows('Walk minus kernel', 'disk_quota_accounting_drift_bytes{host=%q, filesystem=%q, user=%q}', '{value:bytes}', by=('host', 'filesystem', 'user'));
           #   rows('Files', 'disk_quota_accounting_drift_inodes{host=%q, filesystem=%q, user=%q}', '{value:si}', by=('host', 'filesystem', 'user'));
           #   rows('Kernel now', 'disk_quota_used_bytes{host=%q, filesystem=%q, user=%q}', '{value:bytes}', by=('host', 'filesystem', 'user'))

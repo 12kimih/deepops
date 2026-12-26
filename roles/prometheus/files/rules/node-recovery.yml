@@ -14,12 +14,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.node }} was power-cycled through its BMC: Slurm had it not responding and its operating system did not answer"
-          description: >-
-            Slurm returns it to service once slurmd registers (ReturnToService 2); else
-            `scontrol update nodename={{ $labels.node }} state=resume`. Why it hung: `journalctl
-            -b -1` on it (a persistent journal), `ipmitool sel elist` through its BMC, and
-            `journalctl -u node-recovery` on {{ $labels.host }}.
+          title: "Node restarted by itself"
+          summary: "{{ $labels.node }} hung and was restarted by itself"
+          description: "Its jobs were lost. It takes jobs again once Slurm hears from it."
+          action: >-
+            `journalctl -b -1` on the node, and `ipmitool sel elist` for its hardware,
+            say why it hung. If Slurm does not take it back, `scontrol update
+            nodename={{ $labels.node }} state=resume`.
           # dashboard: hosts('node')
           # evidence: fact("Cycled {value:duration} ago");
           #   rows('Cycles within the window', 'node_recovery_window_cycles{node=%q}', '{value}', by='node');
@@ -31,27 +32,30 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.node }} is left DOWN for a person: it was power-cycled as often as node-recovery may and still does not answer"
-          description: >-
-            Look at it through its BMC console (SOL) and event log (`ipmitool sel elist`);
-            once it is right, `scontrol update nodename={{ $labels.node }} state=resume`
-            lifts the node-recovery reason and the cap with it.
+          title: "Node down, restarts did not help"
+          summary: "{{ $labels.node }} is down and restarting it did not help"
+          description: "It takes no jobs until somebody looks at it."
+          action: >-
+            Look at its console and event log through its BMC (`ipmitool sel elist`).
+            Once it is right, `scontrol update nodename={{ $labels.node }}
+            state=resume`.
           # dashboard: hosts('node')
           # evidence: rows('Cycles within the window', 'node_recovery_window_cycles{node=%q}', '{value}', by='node');
           #   rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
           #   slurm_node('node')
-          evidence: "Cycles within the window: {{ with printf `node_recovery_window_cycles{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Cycles within the window: {{ with printf `node_recovery_window_cycles{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: NodeRecoveryHeld
         expr: node_recovery_status{status="held"} == 1
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.node }} is one of more nodes gone at once than node-recovery cycles: none is cycled"
-          description: >-
-            So many nodes at once is rarely their operating systems: look at the switches,
-            the power feeds and {{ $labels.host }}'s own network first. Cycle a node by hand
-            with playbooks/utilities/power.yml once its cause is known.
+          title: "Many nodes down at once"
+          summary: "{{ $labels.node }} is down together with many others, so none is restarted by itself"
+          description: "The cause is probably not in the nodes but in the network or the power."
+          action: >-
+            Look at the switches, the power feeds and the network of {{ $labels.host
+            }} first. Then restart the nodes with playbooks/utilities/power.yml.
           # dashboard: hosts('node')
           # evidence: rows('Gone at once', 'node_recovery_status{host=%q, status="held"} == 1', '{node}', by='host');
           #   rows('Hosts down now', 'max by (host) (up) == 0', '{host}', none='none')
@@ -62,15 +66,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "node-recovery would power-cycle {{ $labels.node }}: Slurm has it not responding and its operating system does not answer"
-          description: >-
-            node-recovery runs on report (node_recovery_mode): nothing was cycled.
-            Cycle it by hand with playbooks/utilities/power.yml, or set
-            node_recovery_mode to enforce.
+          title: "Node hangs"
+          summary: "{{ $labels.node }} hangs and is not restarted"
+          description: "It takes no jobs. The automatic restart only reports here (node_recovery_mode)."
+          action: "Restart it with playbooks/utilities/power.yml."
           # dashboard: hosts('node')
           # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
           #   slurm_node('node')
-          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: NodeRecoveryUnasked
         expr: node_recovery_status{status="unasked"} == 1
@@ -78,16 +81,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "node-recovery cannot tell whether {{ $labels.node }} is alive: it could not be asked, so it is left alone"
-          description: >-
-            `journalctl -u node-recovery` on {{ $labels.host }} says on which way and why: no
-            ping there, no route to the node, an address nobody knows (NodeAddr) or a network
-            that filters. Until that is right the node is not cycled, dead or not: look at it
-            through its BMC.
+          title: "Node's state unknown"
+          summary: "Whether {{ $labels.node }} is alive cannot be told, so it is left alone"
+          description: "If it hangs, it is not restarted by itself."
+          action: >-
+            `journalctl -u node-recovery` on {{ $labels.host }} says what keeps it
+            from asking: no route, an unknown address or a firewall. Look at the node
+            through its BMC meanwhile.
           # dashboard: hosts('node')
           # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
           #   slurm_node('node')
-          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A BMC that answers but refuses (its password). One that does not answer at all is
       # HostDown's or BmcLanUnreachable's, where the BMCs are watched.
@@ -99,23 +103,29 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "node-recovery cannot power-cycle {{ $labels.node }}: its BMC did not answer or refused"
-          description: >-
-            `journalctl -u node-recovery` on {{ $labels.host }} has ipmitool's words.
-            Check the BMC's address and password (bmc_ipaddr, bmc_password) and
-            BmcLanUnreachable; `ipmitool mc reset cold` on a hung BMC.
+          title: "Node cannot be restarted"
+          summary: "{{ $labels.node }} hangs and could not be restarted: its BMC did not answer or refused"
+          description: "It takes no jobs."
+          action: >-
+            Check the BMC's address and password (bmc_ipaddr, bmc_password), and
+            restart a hung BMC with `ipmitool mc reset cold`. `journalctl -u
+            node-recovery` on {{ $labels.host }} holds its answer.
           # dashboard: hosts('node')
           # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
           #   slurm_node('node')
-          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: NodeRecoveryStale
         expr: time() - node_recovery_last_success_timestamp_seconds > 15 * 60
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "node-recovery on {{ $labels.host }} has not run for 15 minutes"
-          description: "No hung node is cycled meanwhile: `journalctl -u node-recovery` and `systemctl list-timers node-recovery.timer` on the host."
+          title: "Automatic restart of nodes stopped"
+          summary: "{{ $labels.host }} has not looked for hung nodes for 15 minutes"
+          description: "A node that hangs is not restarted by itself."
+          action: >-
+            On the host, `journalctl -u node-recovery` says why and `systemctl
+            list-timers node-recovery.timer` whether it is due.
           # evidence: stale('node-recovery')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(node-recovery)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(node-recovery)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

@@ -13,25 +13,33 @@ groups:
         keep_firing_for: 15m
         labels: {class: deadline}
         annotations:
-          summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}"
-          description: >-
-            Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl
-            -u nginx` on the host) should have been renewed by now; renew any other in the site
-            config's vault and deploy the role that installs it before it lapses.
+          title: "Certificate expires soon"
+          summary: >-
+            The certificate of {{ $labels.service }} on {{ $labels.host }} expires in
+            {{ $value | humanizeDuration }}
+          description: "Once it has expired, people and programs cannot connect to the service."
+          action: >-
+            Renew it in the site's vault and deploy the role that installs it. One
+            that renews itself should have done so by now: `journalctl -u nginx` on
+            the host says why not.
           # evidence: fact('Stage {stage}');
           #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
-          evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
       # An outage, open until fixed.
       - alert: TlsCertificateExpired
         expr: deadline:remaining_seconds:stage{deadline="tls_certificate", stage="expired"}
         keep_firing_for: 15m
         labels: {class: deadline}
         annotations:
-          summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} has expired"
-          description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
+          title: "Certificate expired"
+          summary: "The certificate of {{ $labels.service }} on {{ $labels.host }} has expired"
+          description: "People and programs cannot connect to the service."
+          action: >-
+            Renew it in the site's vault and deploy the role that installs it. For one
+            that renews itself, `journalctl -u nginx` on the host says why it did not.
           # evidence: fact('Stage {stage}');
           #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
-          evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
       - alert: TlsCertificateUnreadable
         expr: |
           label_replace({__name__=~".+_tls_cert_readable"}, "service", "$1", "__name__", "(.+)_tls_cert_readable") == 0
@@ -39,7 +47,9 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} cannot be read"
-          description: "Its expiry is unknown, so the expiry alerts are blind. Check the file the role installs (missing, unreadable or not PEM) and deploy the role again."
-          # evidence: rows('Certificates on the host', '{__name__=~".+_tls_cert_readable", host=%q}', '{__name__} {value}', by='host')
-          evidence: "Certificates on the host: {{ with printf `{__name__=~\".+_tls_cert_readable\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"__name__\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.__name__ }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          title: "Certificate cannot be read"
+          summary: "The certificate of {{ $labels.service }} on {{ $labels.host }} cannot be read"
+          description: "That it expires would go unseen."
+          action: "Deploy the role that installs it again. The file is missing, damaged or not readable."
+          # evidence: rows('Certificates on the host', '{__name__=~".+_tls_cert_readable", host=%q}', '{__name__} {value:yes}', by='host')
+          evidence: "Certificates on the host: {{ with printf `{__name__=~\".+_tls_cert_readable\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"__name__\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.__name__ }} {{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}."

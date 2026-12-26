@@ -76,7 +76,7 @@ class Records(unittest.TestCase):
         template = (ROOT / "roles/alertmanager/templates/alertmanager.yml.j2").read_text()
         self.assertIn("update_message: true", template)
         self.assertIn("post_updates_to_thread: true", template)
-        self.assertIn(f"footer: '{alerts.FOOTER}'", template)
+        self.assertIn(f"footer: '{alerts.FOOTER}: {{% raw %}}{{{{", template)
         self.assertIn("channel: '{{ slack_alert_channel }}'", template)
         notices = (ROOT / "roles/alertmanager/vars/main.yml").read_text()
         self.assertIn('  channel: "{{ slack_alert_channel }}"', notices)

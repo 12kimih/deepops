@@ -10,8 +10,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "XID {{ $labels.xid }} on {{ $labels.host }} GPU {{ $labels.gpu }}"
-          description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
+          title: "GPU error"
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} reports error XID {{ $labels.xid }}"
+          description: >-
+            What it means for the jobs on the GPU depends on the number. A node that
+            needs a reset or a reboot for it is drained by itself.
+          action: >-
+            Look up XID {{ $labels.xid }} in NVIDIA's catalog
+            (docs.nvidia.com/deploy/xid-errors) and do what its action column says.
           # evidence: fact('Count in the window: {value:count}');
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'));
@@ -25,12 +31,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical, gpu_fault: "yes"}
         annotations:
-          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} fell off the bus (XID 79)"
-          description: >-
-            The GPU is gone until the node is power-cycled; NHC drains the node on XID
-            79. Once its jobs end, power-cycle it through its BMC
-            (playbooks/utilities/power.yml); a GPU still missing after that is hardware
-            (the GPU, its riser or PCIe switch).
+          title: "GPU lost"
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is gone (XID 79)"
+          description: "The GPU cannot be used until the node is power-cycled. The node is drained by itself."
+          action: >-
+            Once its jobs end, power-cycle the node (playbooks/utilities/power.yml). A
+            GPU still missing then is broken: the GPU, its riser or the PCIe switch.
           # evidence: gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'));
           #   slurm_node();
@@ -64,12 +70,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.host }} reports {{ $value }} fewer GPUs than it should"
-          description: >-
-            `lspci -d 10de:` on {{ $labels.host }} counts the GPUs the bus sees: all of
-            them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`),
-            fewer means hardware. Drain the node, then power-cycle it through its BMC
-            (playbooks/utilities/power.yml).
+          title: "GPUs missing"
+          summary: >-
+            {{ $labels.host }} has {{ printf "%.0f" $value }} GPU{{ if ne $value 1.0
+            }}s{{ end }} fewer than it should
+          description: "Jobs that ask for them fail or wait."
+          action: >-
+            Drain the node, then power-cycle it (playbooks/utilities/power.yml).
+            Before that, `lspci -d 10de:` on the host counts the GPUs the hardware
+            sees: if all are there, the driver lost some (`journalctl -k | grep -E
+            'NVRM|Xid'`), else it is the hardware.
           # evidence: fact('Missing: {value}');
           #   rows('Expected', 'host:gpus_expected:max{host=%q}', '{value}', by='host');
           #   rows('Reporting now', 'count(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})', '{value}', by='host', none='none');
@@ -90,14 +100,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Prometheus scrapes no DCGM exporter on {{ $labels.host }}, which should have {{ $value }} GPUs"
-          description: >-
-            Its GPUs go unwatched (temperatures, XIDs, memory errors) and unmeasured (the
-            energy ledger). `grep -c {{ $labels.host }}
-            /etc/prometheus/endpoints/deepops-exporters.yml` on the Prometheus host says
-            whether it is a target; run playbooks/slurm-cluster/prometheus.yml (it reads every
-            host's hardware) and, where the exporter is not installed, nvidia-dcgm-exporter.yml
-            on the host.
+          title: "GPUs not watched"
+          summary: >-
+            {{ $labels.host }} has {{ printf "%.0f" $value }} GPU{{ if ne $value 1.0
+            }}s{{ end }} that nobody watches
+          description: "Overheating and errors of these GPUs go unseen, and their energy is not counted."
+          action: >-
+            Run playbooks/slurm-cluster/prometheus.yml, and
+            playbooks/slurm-cluster/nvidia-dcgm-exporter.yml on the host where the
+            exporter is not installed.
           # evidence: rows('Configured in Slurm', 'max(slurm_node_gpus{node=%q})', '{value}', by='host');
           #   rows('Scrape targets', 'count by (module) (up{host=%q})', '{module}', by='host', none='none');
           #   booted()
@@ -108,8 +119,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical, gpu_fault: "yes"}
         annotations:
-          summary: "Row remapping failed on {{ $labels.host }} GPU {{ $labels.gpu }}"
-          description: "The GPU has run out of spare rows; RMA it."
+          title: "GPU memory worn out"
+          summary: >-
+            GPU {{ $labels.gpu }} on {{ $labels.host }} has no spare memory left to
+            replace broken cells
+          description: "Its memory errors can no longer be repaired, so results on it cannot be trusted."
+          action: "Drain the node and have the GPU replaced under warranty."
           # evidence: gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
           evidence: "Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
@@ -119,8 +134,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "New uncorrectable remapped rows on {{ $labels.host }} GPU {{ $labels.gpu }}"
-          description: "Reset the GPU (drain the node first) so the remap takes effect."
+          title: "GPU memory errors"
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} has new broken memory cells"
+          description: "The GPU replaces them with spare ones only after a reset."
+          action: "Drain the node, then reset the GPU or reboot."
           # evidence: fact('New in 1h: {value:count}');
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
@@ -136,19 +153,22 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} at {{ $value }}C, near its slowdown temperature"
-          description: >-
-            Near its slowdown temperature the GPU throttles. Check the node's fans and
-            inlet air (`ipmitool sdr type Temperature` on {{ $labels.host }}, the
-            BmcSensor alerts) and whether its neighbours run hot too (the room's
-            cooling).
-          # evidence: fact('Now: {value} C');
-          #   rows('Slowdown at', 'max(DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{host=%q, gpu=%q})', '{value} C', by=('host', 'gpu'));
+          title: "GPU hot"
+          summary: >-
+            GPU {{ $labels.gpu }} on {{ $labels.host }} is at {{ $value }} °C, near
+            the point where it slows down
+          description: "Its jobs slow down if it gets hotter."
+          action: >-
+            Check the node's fans and inlet air with `ipmitool sdr type Temperature`
+            on the host, and whether its neighbours run hot too, which points at the
+            room's cooling.
+          # evidence: fact('Now: {value} °C');
+          #   rows('Slowdown at', 'max(DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{host=%q, gpu=%q})', '{value} °C', by=('host', 'gpu'));
           #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'));
           #   gpu_temperatures();
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
-          evidence: "Now: {{ $value }} C. Slowdown at: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Now: {{ $value }} \u00b0C. Slowdown at: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuMemoryTemperatureHigh
         expr: |
@@ -158,18 +178,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "GPU {{ $labels.gpu }} memory on {{ $labels.host }} at {{ $value }}C, near its limit"
-          description: >-
-            Memory near its limit throttles and raises ECC errors. Check the node's fans
-            and inlet air (`ipmitool sdr type Temperature` on {{ $labels.host }}) as for
-            a hot GPU.
-          # evidence: fact('Now: {value} C');
-          #   rows('Limit', 'max(DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} C', by=('host', 'gpu'));
+          title: "GPU memory hot"
+          summary: >-
+            The memory of GPU {{ $labels.gpu }} on {{ $labels.host }} is at {{ $value
+            }} °C, near its limit
+          description: "Hot memory slows the GPU down and causes errors."
+          action: "Check the node's fans and inlet air with `ipmitool sdr type Temperature` on the host."
+          # evidence: fact('Now: {value} °C');
+          #   rows('Limit', 'max(DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} °C', by=('host', 'gpu'));
           #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'));
           #   gpu_temperatures();
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
-          evidence: "Now: {{ $value }} C. Limit: {{ with printf `max(DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Now: {{ $value }} \u00b0C. Limit: {{ with printf `max(DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # The exporter counts clock events per reason over its window (label clock_event).
       # The hardware's slowdowns and the driver's own thermal one (sw_thermal, which holds a
@@ -184,19 +205,21 @@ groups:
         keep_firing_for: 6h
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is held down by heat or its power supply"
-          description: >-
-            Its clocks, and the jobs on it, run slower until this ends. hw_power_brake is the
-            node's power supplies; the thermal ones are heat: one GPU alone is its own
-            heatsink (GpuCoolingPoor), all of a node its fans or inlet air.
+          title: "GPU slowed down"
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is slowed down by heat or its power supply"
+          description: "Jobs on it run slower until this ends."
+          action: >-
+            The figures above name the cause. hw_power_brake is the node's power
+            supplies. The thermal ones are heat: one GPU alone points at its heatsink,
+            all of a node at its fans or inlet air.
           # evidence: rows('Held down by', 'max by (clock_event) (DCGM_EXP_CLOCK_EVENTS_COUNT{host=%q, gpu=%q, clock_event=~"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal"}) > 0', '{clock_event}', by=('host', 'gpu'));
-          #   rows('Temperature', 'max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} C', by=('host', 'gpu'));
+          #   rows('Temperature', 'max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} °C', by=('host', 'gpu'));
           #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'));
           #   rows('Clock', 'max(DCGM_FI_DEV_SM_CLOCK_HERTZ{host=%q, gpu=%q}) / 1e6', '{value:count} MHz', by=('host', 'gpu'));
           #   gpu_temperatures();
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
-          evidence: "Held down by: {{ with printf `max by (clock_event) (DCGM_EXP_CLOCK_EVENTS_COUNT{host=%q, gpu=%q, clock_event=~\"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal\"}) > 0` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"clock_event\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock_event }}{{ end }}{{ else }}no data{{ end }}. Temperature: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Clock: {{ with printf `max(DCGM_FI_DEV_SM_CLOCK_HERTZ{host=%q, gpu=%q}) / 1e6` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} MHz{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Held down by: {{ with printf `max by (clock_event) (DCGM_EXP_CLOCK_EVENTS_COUNT{host=%q, gpu=%q, clock_event=~\"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal\"}) > 0` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"clock_event\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock_event }}{{ end }}{{ else }}no data{{ end }}. Temperature: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Clock: {{ with printf `max(DCGM_FI_DEV_SM_CLOCK_HERTZ{host=%q, gpu=%q}) / 1e6` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} MHz{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # How far a GPU rises above room temperature (25 C) for each watt it draws, over the
       # minutes of the last 6 hours it worked (150 W or more): what its heatsink lets
@@ -236,27 +259,34 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} heats up {{ printf \"%.1f\" $value }} times as much per watt as others of its model"
+          title: "GPU badly cooled"
+          summary: >-
+            GPU {{ $labels.gpu }} on {{ $labels.host }} heats up {{ printf "%.1f"
+            $value }} times as much as others of its model at the same power
           description: >-
-            Its heat does not reach the heatsink as it should, so it runs hot or slow under a
-            load its neighbours carry. With the node's fans and inlet air in order (the
-            BmcSensor alerts), have the vendor check how the heatsink sits and its thermal
-            compound: drain the node, then hand over the serial number (`nvidia-smi
-            --query-gpu=index,serial,pci.bus_id --format=csv` on {{ $labels.host }}).
-          # evidence: rows('Now', 'max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} C', by=('host', 'gpu'));
+            It runs hot or slow under loads its neighbours carry. Its heatsink
+            probably does not sit well.
+          action: >-
+            If the node's fans and inlet air are fine, drain the node and have the
+            vendor check the heatsink and its thermal compound. `nvidia-smi
+            --query-gpu=index,serial,pci.bus_id --format=csv` on the host gives the
+            serial number.
+          # evidence: rows('Now', 'max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} °C', by=('host', 'gpu'));
           #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'));
           #   gpu_temperatures();
           #   gpu_holder();
           #   fact('Model: {modelName}')
-          evidence: "Now: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ $labels.modelName }}."
+          evidence: "Now: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} \u00b0C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ $labels.modelName }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuPcieReplaysHigh
         expr: increase(DCGM_FI_DEV_PCIE_REPLAY_TOTAL[1h]) > 1000
         keep_firing_for: 15m
         labels: {severity: warning, gpu_fault: "yes"}
         annotations:
-          summary: "PCIe replays on {{ $labels.host }} GPU {{ $labels.gpu }}"
-          description: "Check the riser, slot or cabling."
+          title: "GPU link errors"
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} has errors on its PCIe link"
+          description: "Data to and from the GPU is sent again, so jobs on it may run slower."
+          action: "At the next maintenance, check the GPU's riser, slot and cabling."
           # evidence: fact('Replays in 1h: {value:count}');
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
@@ -278,12 +308,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "DCGM diagnostics failed twice on {{ $labels.node }}: {{ $labels.tests }}"
+          title: "GPU test failed"
+          summary: "The GPUs of {{ $labels.node }} failed their test twice: {{ $labels.tests }}"
           description: >-
-            {{ if eq $labels.drained "yes" }}The node is drained. {{ end }}The raw result is
-            /var/lib/gpu-diag-idle/raw/{{ $labels.node }}.json on {{ $labels.host }}. Run the
-            diagnostics again (playbooks/utilities/gpu-diag.yml -e hostlist={{ $labels.node }});
-            once they pass, `scontrol update nodename={{ $labels.node }} state=resume`.
+            {{ if eq $labels.drained "yes" }}The node is drained and takes no jobs.{{
+            else }}Jobs on the node may fail or give wrong results.{{ end }}
+          action: >-
+            Run the test again: playbooks/utilities/gpu-diag.yml -e hostlist={{
+            $labels.node }}. Once it passes, `scontrol update nodename={{ $labels.node
+            }} state=resume`. The raw result is /var/lib/gpu-diag-idle/raw/{{
+            $labels.node }}.json on {{ $labels.host }}.
           # dashboard: gpus('node')
           # evidence: fact('Failed tests: {tests}');
           #   rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
@@ -295,10 +329,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "DCGM diagnostics on {{ $labels.node }} failed ({{ $labels.tests }}), then passed on the rerun"
-          description: >-
-            The node stays in service. A repeat at its next diagnosis points at the hardware: the raw
-            result is /var/lib/gpu-diag-idle/raw/{{ $labels.node }}.json on {{ $labels.host }}.
+          title: "GPU test failed once"
+          summary: "The GPUs of {{ $labels.node }} failed their test ({{ $labels.tests }}), then passed it"
+          description: "The node stays in service."
+          action: >-
+            Nothing at once. If it happens again at the next test, suspect the
+            hardware. The raw result is /var/lib/gpu-diag-idle/raw/{{ $labels.node
+            }}.json on {{ $labels.host }}.
           # dashboard: gpus('node')
           # evidence: fact('Failed tests: {tests}');
           #   rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
@@ -310,16 +347,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The DCGM diagnostics could not run on {{ $labels.node }}"
+          title: "GPU test could not run"
+          summary: "The GPU test could not run on {{ $labels.node }}"
           description: >-
-            A problem of the tool (the host engine, a timeout, output it cannot read), not a
-            GPU verdict, so the node was not drained; it is tried again after a day:
-            `journalctl -u gpu-diag-idle` on {{ $labels.host }}.
+            Whether its GPUs are sound is not known. The node stays in service and is
+            tested again after a day.
+          action: >-
+            `journalctl -u gpu-diag-idle` on {{ $labels.host }} says why. It is a
+            fault of the test, not of a GPU.
           # dashboard: gpus('node')
           # evidence: rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
           #   slurm_node('node');
           #   units('gpu-diag-idle|nvidia-dcgm|dcgm')
-          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.node }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A GPU node past gpu_diag_idle_overdue_days (roles/gpu_diag_idle, published beside it)
       # since its last diagnosis, or since the diagnostics first saw it.
@@ -330,30 +370,35 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.node }}'s GPUs have not been diagnosed for {{ $value | humanizeDuration }}"
+          title: "GPU test overdue"
+          summary: "The GPUs of {{ $labels.node }} have not been tested for {{ $value | humanizeDuration }}"
           description: >-
-            Neither idle nor reserved in all that time: out of service, busy with jobs that have no
-            time limit, its diagnosis failing to run, gpu_diag_idle_reserved_nodes 0, or too
-            many nodes waiting their turn for it. `sudo gpu-diag-idle run
-            /etc/gpu-diag-idle.json --node {{ $labels.node }}` on {{ $labels.host }} says what
-            keeps it, and puts it first.
+            A failing GPU there could go unseen. The node was never idle in that time,
+            or its test did not run.
+          action: >-
+            `sudo gpu-diag-idle run /etc/gpu-diag-idle.json --node {{ $labels.node }}`
+            on {{ $labels.host }} says what keeps it and puts it first.
           # dashboard: gpus('node')
           # evidence: rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
           #   rows('Reserved from', 'gpu_diag_idle_node_reserved_from_seconds{node=%q}', '{value:time}', by='node', none='not reserved');
           #   slurm_node('node');
           #   node_jobs('node')
-          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Reserved from: {{ with printf `gpu_diag_idle_node_reserved_from_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}not reserved{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.node $labels.node | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Reserved from: {{ with printf `gpu_diag_idle_node_reserved_from_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}not reserved{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.node $labels.node | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.node }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuDiagNotRunning
         expr: gpu_diag_idle_last_success_timestamp_seconds > 0 and time() - gpu_diag_idle_last_success_timestamp_seconds > 86400
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The DCGM diagnostics have looked at no GPU node for a day on {{ $labels.host }}"
-          description: "`systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on {{ $labels.host }}."
+          title: "GPU tests stopped"
+          summary: "No GPU node has been considered for its test for a day on {{ $labels.host }}"
+          description: "Failing GPUs go unseen."
+          action: >-
+            On {{ $labels.host }}, `journalctl -u gpu-diag-idle` says why and
+            `systemctl list-timers 'gpu-diag-idle*'` whether it is due.
           # dashboard: none()
           # evidence: stale('gpu-diag-idle', 'gpu_diag_idle_last_success_timestamp_seconds')
-          evidence: "Last success: {{ with printf `time() - gpu_diag_idle_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success: {{ with printf `time() - gpu_diag_idle_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # 0 is no look yet (cluster_tools.gpu_diag_idle publishes it at the deploy): a day of
       # it, and every look since failed. GpuDiagOverdue cannot say so, as a node's wait
       # is counted from the first look.
@@ -363,8 +408,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The DCGM diagnostics have never looked at the GPU nodes on {{ $labels.host }}"
-          description: "`journalctl -u gpu-diag-idle` on {{ $labels.host }} says why each look fails."
+          title: "GPU tests never ran"
+          summary: "The GPU tests on {{ $labels.host }} have never run"
+          description: "Failing GPUs go unseen."
+          action: "`journalctl -u gpu-diag-idle` on {{ $labels.host }} says why."
           # dashboard: none()
           # evidence: never('gpu-diag-idle')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

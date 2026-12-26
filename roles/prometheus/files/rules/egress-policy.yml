@@ -11,10 +11,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Egress policy metrics from {{ $labels.host }} are over 15 minutes old"
-          description: "The metrics timer stopped: `systemctl status egress-policy-metrics.timer` on the host."
+          title: "Outbound traffic checks stopped"
+          summary: "{{ $labels.host }} has not reported its outbound traffic checks for 15 minutes"
+          description: "Tunnels, exposed ports and refused connections on this host go unseen."
+          action: "`systemctl status egress-policy-metrics.timer egress-policy-metrics` on the host says why."
           # evidence: stale('egress-policy.*')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
@@ -27,10 +29,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has reported no egress policy metrics for 15 minutes"
-          description: "`systemctl status egress-policy-metrics.timer` and `journalctl -u egress-policy-metrics` on the host."
+          title: "Outbound traffic checks never ran"
+          summary: "{{ $labels.host }} has never reported its outbound traffic checks"
+          description: "Tunnels, exposed ports and refused connections on this host go unseen."
+          action: >-
+            On the host, `journalctl -u egress-policy-metrics` says why and `systemctl
+            status egress-policy-metrics.timer` whether it runs.
           # evidence: never('egress-policy.*')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A tunnel publishes a service inside the cluster to the internet over an allowed
       # port (or relays a login into it), past both the egress and the inbound policy.
@@ -49,13 +55,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: tunnel}
         annotations:
+          title: "Tunnel program running"
           summary: "{{ $labels.user }} runs the tunnel program {{ $labels.process }} on {{ $labels.host }}"
           description: >-
-            Tunnel programs are forbidden on the cluster and ended as they are found
-            (cluster_end_tunnels), and this one still runs: the rule only reports here, or
-            `journalctl -u egress-policy-metrics` on the host says why it was not ended.
-            {{ $labels.user }} sees it in `usage` (no DM while it runs);
-            `pgrep -u {{ $labels.user }} -a` shows it.
+            It can open the cluster to the outside. Tunnels are forbidden, and this
+            one was not ended by itself.
+          action: >-
+            Find it with `pgrep -u {{ $labels.user }} -a` on the host, end it and talk
+            to {{ $labels.user }}. `journalctl -u egress-policy-metrics` says why the
+            rule did not end it.
           # evidence: fact('Processes: {value}');
           #   rows('The same user elsewhere', 'egress_policy_tunnel_processes{user=%q, allowed!="true"} > 0', '{process} on {host}', by='user');
           #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
@@ -71,15 +79,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: tunnel, outcome: ended}
         annotations:
+          title: "Tunnel program ended"
           summary: "{{ $labels.host }} ended the tunnel program {{ $labels.process }} of {{ $labels.user }}"
-          description: >-
-            Tunnel programs are forbidden on the cluster (cluster_end_tunnels).
-            {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
-            `journalctl -u egress-policy-metrics` on the host names each; one that keeps
-            coming back is started by something: `crontab -u {{ $labels.user }} -l`.
+          description: "Tunnels are forbidden, as they can open the cluster to the outside."
+          action: >-
+            Nothing. {{ $labels.user }} was told by DM. If it keeps coming back,
+            `crontab -u {{ $labels.user }} -l` on the host shows what may start it.
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="tunnel", user=%q}', '{process} on {host} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"tunnel\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"tunnel\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"tunnel\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"tunnel\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A try the policy stopped: the resolver sends a tunnel service's name to an address
       # the table rejects and counts per uid (egress_policy_sinkhole). The program dies at
@@ -93,14 +101,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: tunnel, outcome: refused}
         annotations:
+          title: "Tunnel refused"
           summary: "{{ $labels.host }} refuses {{ $labels.user }} a tunnel service"
           description: >-
-            Tunnel programs are forbidden on the cluster. A program of {{ $labels.user }}
-            connects to a blocked tunnel service (dns_resolver_blocked_domains) and is
-            refused; they are told by DM that it was (user_rule,
-            cluster_tools.person_alerts). It may live a second only: `crontab -u
-            {{ $labels.user }} -l` and `pgrep -u {{ $labels.user }} -a` on the host show what
-            starts it.
+            The tunnel does not work. Tunnels are forbidden, and {{ $labels.user }}
+            was told by DM.
+          action: >-
+            If it goes on, find what starts it on the host with `pgrep -u {{
+            $labels.user }} -a` and `crontab -u {{ $labels.user }} -l`.
           # evidence: fact('Tries refused: {value:count}');
           #   rows('Refused on', 'egress_policy_user_rejected_packets{user=%q, reason="tunnel"}', '{host} {value:count}', by='user')
           evidence: "Tries refused: {{ printf \"%.0f\" $value }}. Refused on: {{ with printf `(egress_policy_user_rejected_packets{user=%q, reason=\"tunnel\"}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((egress_policy_user_rejected_packets{user=%q, reason=\"tunnel\"}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -117,14 +125,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Port open to the outside"
           summary: >-
-            {{ $labels.user }}'s {{ $labels.process }} on {{ $labels.host }} listens on
-            {{ $labels.address }} port {{ $labels.port }}/{{ $labels.proto }}, open from outside the cluster
-          description: >-
-            No inbound filter keeps this socket from outside the cluster. The ingress policy
-            (deepops_components.ingress_policy, ingress_policy_people_sockets_cluster_only) keeps
-            every socket of a person's logins and user units to the cluster's hosts:
-            `systemctl status ingress-policy` there.
+            {{ $labels.process }} of {{ $labels.user }} on {{ $labels.host }} can be
+            reached from outside the cluster on port {{ $labels.port }}/{{
+            $labels.proto }}
+          description: "Anybody outside can connect to it, at {{ $labels.address }}."
+          action: >-
+            On the host, `systemctl status ingress-policy` says why the firewall lets
+            it through. Ask {{ $labels.user }} to stop the program until it does not.
           # evidence: rows('Exposed listeners of the user', 'egress_policy_user_listener{user=%q, exposed="true"} == 1', '{process} {address} {port}/{proto} on {host}', by='user')
           evidence: "Exposed listeners of the user: {{ with printf `(egress_policy_user_listener{user=%q, exposed=\"true\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((egress_policy_user_listener{user=%q, exposed=\"true\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"address\" (sortByLabel \"port\" (sortByLabel \"proto\" (sortByLabel \"host_place\" (sortByLabel \"host\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ $s.Labels.address }} {{ $s.Labels.port }}/{{ $s.Labels.proto }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -140,12 +149,15 @@ groups:
           # The administrators' alert of what the person's alert named here is about: by
           # host, at once, whoever is refused.
           person_alert: EgressConnectionsUserRejected
-          summary: "{{ $labels.host }} rejected new outbound connections over the {{ $labels.reason }} limit"
+          title: "Outbound connections refused"
+          summary: "{{ $labels.host }} refuses new outbound connections over the {{ $labels.reason }} limit"
           description: >-
-            A client is connecting faster than the policy allows, often a loop retrying a
-            failing login; left alone, the remote site blocks the cluster's address.
-            The evidence names who is refused now (told by DM, EgressConnectionsUserRejected);
-            `journalctl -k --grep egress-policy` on the host names each destination.
+            Some connections to the outside fail. Without the limit the remote site
+            could block the cluster's address.
+          action: >-
+            Usually a program retries a failing login. The people refused now are
+            named above and were told. `journalctl -k --grep egress-policy` on the
+            host lists the destinations.
           # evidence: fact('Packets rejected in 10m: {value:count}');
           #   rows('Refused now', 'egress_policy_user_rejected_packets{host=%q, reason=%q}', '{user} {value:count}', by=('host', 'reason'), none='nobody');
           #   rows('Destinations in 10m', 'egress_policy_connection_destinations{host=%q}', '{user} {value:count}', by='host', none='none');
@@ -166,11 +178,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: outbound-connections}
         annotations:
+          title: "Person's outbound connections refused"
           summary: "{{ $labels.host }} refuses new outbound connections of {{ $labels.user }}"
           description: >-
-            {{ $labels.user }} opens new connections to one outside address faster than the
-            policy allows (egress_policy_connection_rate) and is told by DM while they are
-            refused (user_rule, cluster_tools.person_alerts).
+            {{ $labels.user }} opens connections to one outside address faster than
+            allowed. Connections already open go on.
+          action: "Nothing. {{ $labels.user }} was told by DM."
           # evidence: fact('Attempts refused: {value:count}');
           #   rows('Destinations in 10m', 'egress_policy_connection_destinations{host=%q, user=%q}', '{value:count}', by=('host', 'user'));
           #   rows('Refused on', 'egress_policy_user_rejected_packets{user=%q, reason="connection_user"}', '{host} {value:count}', by='user')

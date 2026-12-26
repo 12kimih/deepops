@@ -427,6 +427,13 @@
     validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check config --syntax-only /check.yml"
   notify: Reload prometheus
 
+# The times an alert's text gives are the host's own (scripts/deepops/alert_evidence.py): the
+# container has the host's time zone. A host without the file keeps UTC, as systemd takes it.
+- name: Look for the host's time zone
+  ansible.builtin.stat:
+    path: /etc/localtime
+  register: prometheus_localtime
+
 # The unit's docker run makes the named volume the first time it starts ("If you start a
 # container with a volume that doesn't yet exist, Docker creates the volume for you",
 # Docker's Volumes): no Docker API, and so no python3-docker, is needed for it.
@@ -439,9 +446,11 @@
       description: Prometheus
       image: "{{ prometheus_container }}"
       options: [--network host]
-      mounts:
-        - {src: "{{ prometheus_config_dir }}", dst: /etc/prometheus, readonly: true}
-        - {src: "{{ prometheus_docker_volume_name }}", dst: /prometheus, type: volume}
+      mounts: >-
+        {{ [{'src': prometheus_config_dir, 'dst': '/etc/prometheus', 'readonly': true},
+            {'src': prometheus_docker_volume_name, 'dst': '/prometheus', 'type': 'volume'}]
+           + ([{'src': '/etc/localtime', 'dst': '/etc/localtime', 'readonly': true}]
+              if prometheus_localtime.stat.exists else []) }}
       args: "{{ _prometheus_args }}"
       state: "{{ prometheus_service_state }}"
       enabled: "{{ prometheus_service_enabled }}"
