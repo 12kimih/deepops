@@ -28,6 +28,7 @@ Run on a host by plugins/action/path_filesystem.py (for roles), shipped in clust
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -156,6 +157,84 @@ def silent(points, seconds):
             except subprocess.TimeoutExpired:
                 pass
     return sorted(out)
+
+
+def below(top, table, network):
+    """The mounts of NETWORK's types under TOP, as paths under TOP itself where that leads
+    elsewhere: what a walk of TOP leaves out unasked, since even the lstat() that would say
+    it is another filesystem waits for its file server."""
+    place = lands(top, table, network).rstrip("/") + "/"
+    return {
+        os.path.join(top, point[len(place) :])
+        for point, kind in table
+        if point.startswith(place) and network.fullmatch(kind)
+    }
+
+
+class Silent(TimeoutError):
+    """A look at a path that leads to a share that gives no answer."""
+
+
+class Look:
+    """What a path leads to, every link on the way followed, at no risk of waiting for a file
+    server that is gone: os.path.isdir, isfile and exists (and an open) of a link into such a
+    share do not return, however its own directory was asked before. Where it leads is told by
+    the mount table, the share there is asked for an answer, once in a Look, and what is at
+    the path by a process that is left behind if the server goes just then. NETWORK as
+    elsewhere here; SECONDS for a share."""
+
+    def __init__(self, network, seconds=ANSWER_SECONDS, text=None):
+        self.table = mounts(mount_text() if text is None else text)
+        self.network, self.seconds, self.asked = network, seconds, {}
+
+    def at(self, path):
+        return placement(os.fspath(path), self.table, self.network)
+
+    def silent(self, path):
+        """The share PATH leads to where that gives no answer, else "": what is there is not
+        known then, which is not that nothing is."""
+        at = self.at(path)
+        if not at["network"]:
+            return ""
+        if at["mount"] not in self.asked:
+            self.asked[at["mount"]] = bool(silent([at["mount"]], self.seconds))
+        return at["mount"] if self.asked[at["mount"]] else ""
+
+    def mode(self, path):
+        """st_mode of what PATH leads to, 0 where nothing is; Silent where it cannot be told."""
+        gone = self.silent(path)
+        if gone:
+            raise Silent(said([gone], self.seconds))
+        at = self.at(path)
+        if not at["network"]:
+            try:
+                return os.stat(path).st_mode
+            except (OSError, ValueError):
+                return 0
+        argv = ["stat", "-L", "-c", "%f", "--", os.fspath(path)]
+        child = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            out, _ = child.communicate(timeout=self.seconds)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            self.asked[at["mount"]] = True
+            raise Silent(said([at["mount"]], self.seconds)) from None
+        return int(out, 16) if child.returncode == 0 else 0
+
+    def exists(self, path):
+        return bool(self.mode(path))
+
+    def is_dir(self, path):
+        return stat.S_ISDIR(self.mode(path))
+
+    def is_file(self, path):
+        return stat.S_ISREG(self.mode(path))
 
 
 def said(points, seconds):

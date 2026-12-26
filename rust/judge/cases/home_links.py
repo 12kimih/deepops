@@ -92,6 +92,14 @@ SCENES = {
     "whose own mounts cannot be read": ([HOME, *CACHE, WORK], {}, {"processes": [{"private": {"/work": "/home/alice"}, "cwd": "/work/.cache/a"}, {"cwd": "/home/alice/.cache/a"}]}, ["path /proc/self/ns /nowhere"]),
     "another filesystem with the home's names, bound into a container": ([["/home", "mount", {}], HOME, *CACHE, WORK, ["/srv/m", "mount", {}], mine("/srv/m/alice/.cache/a", "dir")], {}, {"processes": [{"private": {"/work": "/srv/m"}, "cwd": "/work/alice/.cache/a"}]}, ()),
     "removed under a process and made again": ([HOME, *CACHE], {}, {"processes": [{"uid": 1001, "cwd": "/home/alice/.cache"}]}, ["at list proc 1 run rm -r /home/alice/.cache; mkdir /home/alice/.cache; chown 1001:2001 /home/alice/.cache"]),
+    # A file server that is gone (world.py, dead): what is on it is not looked at, and where that
+    # is what homes stand in, the run ends with its name.
+    "a home on a file server that is gone": ([HOME, *CACHE], {}, {"dead": ["/net/far"]}, ()),
+    "a share that is gone in what moves": ([HOME, *CACHE], {}, {"dead": ["/home/alice/.cache/m"], "setpriv": ""}, ()),
+    "the homes' file server is gone": ([HOME, *CACHE], {}, {"dead": ["/net"]}, ()),
+    "links to a file server that is gone": ([HOME, *PLACE, mine("/home/alice/.cache", "link", to="/gone/x/.cache"), mine("/home/alice/.local", "link", to="../../way/.local"), ["/way", "link", {"to": "/gone"}]], {}, {"dead": ["/gone"]}, ()),
+    "the root on a file server that is gone": ([HOME, *CACHE], {"root": "/gone/disk"}, {"dead": ["/gone"]}, ()),
+    "the way to the root by one that is gone": ([HOME, *CACHE, ["/way", "link", {"to": "/gone/disk"}]], {"root": "/way"}, {"dead": ["/gone"]}, ()),
     "no room": ([["/disk", "mount", {"size": 1 << 20}], HOME, mine("/home/alice/.cache/x", text="x" * 1200000), mine("/home/alice/.cache", "dir"), *CACHE[:0]], {}, {}, ()),
     "room but for the reserve": ([["/disk", "mount", {"size": 1 << 20}], HOME, mine("/home/alice/.cache/x", text="x" * 600000), mine("/home/alice/.cache", "dir")], {"reserve": 0.5}, {}, ()),
     "room with that reserve": ([["/disk", "mount", {"size": 1 << 20}], HOME, mine("/home/alice/.cache/x", text="x" * 400000), mine("/home/alice/.cache", "dir")], {"reserve": 0.5}, {}, ()),
@@ -181,11 +189,12 @@ def cases():
             ):
                 continue
             out.append(Case(f"{name}, {action}", "home_links", (action, "--config", "{dir}/c.json"), files=world.files(spec, **files), fakes="",
-                            through=world.THROUGH, host=host(lines), env={"CLUSTER_TOOLS_SITE": "{dir}/site.json", **(TOOLS if lines else {})}))  # fmt: skip
+                            through=world.THROUGH, host=host(lines), env={"CLUSTER_TOOLS_SITE": "{dir}/site.json", **(TOOLS if lines or "dead" in more else {}), **({"JUDGE_PACE": "10"} if "dead" in more else {})}))  # fmt: skip
     return out
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     # Homes on another host's disk left out unseen, and with them one's own disk among them.
     ("accounts", "names = os.listdir(parent)", 'names = os.listdir(parent) if __import__("cluster_tools.shares").shares.own(parent) else []'),
     ("home_links", "if own and space and space != own:", "if False:"),

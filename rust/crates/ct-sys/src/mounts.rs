@@ -1,5 +1,6 @@
 //! The mount table, and which filesystems are another host's.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -207,6 +208,17 @@ impl Table {
         here
     }
 
+    /// The shares mounted below a directory, as paths below it even where it leads elsewhere:
+    /// what a walk of it leaves out unasked, since the very stat that would say it is another
+    /// filesystem waits for its file server.
+    pub fn below(&self, top: &Path) -> HashSet<PathBuf> {
+        let place = self.lands(top);
+        let shares = self.0.iter().filter(|mount| mount.is_share());
+        let below = shares.filter_map(|mount| mount.point.strip_prefix(&place).ok());
+        let below = below.filter(|rest| !rest.as_os_str().is_empty());
+        below.map(|rest| top.join(rest)).collect()
+    }
+
     /// What an absolute path is on.
     pub fn at(&self, path: &Path) -> Placed {
         let place = self.lands(path);
@@ -309,6 +321,22 @@ mod tests {
             !Table::of(b"").at(Path::new("/x")).is_own(),
             "on no mount: it may be anywhere"
         );
+    }
+
+    #[test]
+    fn the_shares_below_a_directory_are_named_as_the_directory_is() {
+        let table = Table::of(TABLE);
+        let below = |top: &str| {
+            let found = table.below(Path::new(top));
+            let mut found: Vec<_> = found.iter().map(|share| share.to_string_lossy()).collect();
+            found.sort();
+            found.join(" ")
+        };
+        assert_eq!(below("/"), "/home /net /tmp/a\x0b-");
+        assert_eq!(below("/tmp"), "/tmp/a\x0b-");
+        assert_eq!(below("/proc/self/root/tmp"), "/proc/self/root/tmp/a\x0b-");
+        assert_eq!(below("/net"), "", "itself is none, nor is a disk below it");
+        assert_eq!(below("/ne"), "", "beside it");
     }
 
     #[test]

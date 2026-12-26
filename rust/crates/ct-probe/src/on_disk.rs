@@ -154,16 +154,24 @@ pub(super) fn mount_at(call: &Call<'_>) -> io::Result<Json> {
     let table: String = std::iter::once("1 0 8:1 / / rw - xfs /dev/a rw\n".to_owned())
         .chain(mounts)
         .collect();
-    let found = Table::of(table.as_bytes()).at(Path::new(&put(call.text(3))));
+    let (table, path) = (Table::of(table.as_bytes()), put(call.text(3)));
+    let found = table.at(Path::new(&path));
     let named = |path: &Path| {
         let name = path.to_string_lossy().replace(&*shown, "@");
-        name.replace(&*directory.to_string_lossy(), "%")
+        let name = name.replace(&*directory.to_string_lossy(), "%");
+        // A way that leads above the directory names it again.
+        let base = directory.file_name().unwrap_or_default();
+        name.replace(&*base.to_string_lossy(), "own")
     };
     let mount = found.mount.as_ref();
+    let below = table.below(Path::new(&path));
+    let mut below: Vec<String> = below.iter().map(|share| named(share)).collect();
+    below.sort();
     Ok(Json::List(vec![
         named(&found.place).into(),
         named(mount.map_or(Path::new(""), |mount| &mount.point)).into(),
         mount.is_some_and(Mount::is_share).into(),
+        Json::List(below.into_iter().map(Json::from).collect()),
     ]))
 }
 

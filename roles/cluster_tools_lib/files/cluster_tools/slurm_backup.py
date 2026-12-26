@@ -261,9 +261,10 @@ def add_tree(tar, root):
             raise error
 
     tar.add(root, arcname=root.name, recursive=False)
-    # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree.
-    shares.require(root)  # several controllers keep their state on a share
-    real = shares.lands(root)
+    # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree. It
+    # has been asked for its answer (build): shares.lands() stops where a path enters a share, and
+    # a link there was taken for one again.
+    real = os.path.realpath(root)
     for dirpath, dirnames, filenames, there in os.fwalk(real, onerror=unread):
         for name in sorted(dirnames + filenames):
             path = Path(dirpath) / name
@@ -332,7 +333,12 @@ def await_database(timeout, sleep=time.sleep, clock=time.monotonic):
 
 
 def build(cfg, staging, timeout):
-    """Dump, archive and checksum into staging; return the file names."""
+    """Dump, archive and checksum into staging; return the file names. A source whose file
+    server gives no answer fails the backup whole, before the dump, as one that cannot be read
+    does: a set that lacks it and says it is whole is none."""
+    # Several controllers keep their state on a share: each place read here is asked for its
+    # answer before the first look at any, which would wait for a file server that is gone.
+    shares.require(cfg["state_dir"], *(cfg.get("dirs") or []), *filter(None, [cfg.get("munge_key")]))
     files = []
     if cfg["database"]:
         await_database(timeout)
@@ -548,6 +554,7 @@ def fetch_newest(dest, into, timeout, producer, required=(DB_FILE, STATE_FILE), 
     before its folder are moved into it first, so a test before the next backup finds
     them."""
     owner = dest.get("owner", "root")
+    mounted(dest["path"], timeout)
     adopt_earlier(dest, producer, allowed, timeout)
     daily = Path(dest["path"]) / producer / "daily"
     names = run_as(owner, ["ls", "-1A", str(daily)], timeout, capture_output=True, text=True).stdout.split()

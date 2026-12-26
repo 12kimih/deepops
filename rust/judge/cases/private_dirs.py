@@ -307,7 +307,7 @@ BREAKS = [
     ("private_dirs", "return root != \"/\" and (theirs == root or theirs.endswith(root))", "return theirs == root"),
     ("private_dirs", "if space in out:", "if False:"),
     ("private_dirs", "_merge(source, target, theirs, path, {\"moved\": out[\"moved\"], \"failed\": []})", "_merge(source, target, theirs, path, out)"),
-    ("private_dirs", "if not os.path.isdir(theirs) or os.path.islink(theirs):", "if not os.path.isdir(theirs):"),
+    ("private_dirs", "if os.path.islink(theirs) or not os.path.isdir(theirs):", "if not os.path.isdir(theirs):"),
     ("private_dirs", "if f.read() == conf_text:", "if False:"),
     ("private_dirs", 'line.split("#", 1)[0]', "line"),
 ]  # fmt: skip

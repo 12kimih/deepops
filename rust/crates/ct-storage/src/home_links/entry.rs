@@ -14,7 +14,7 @@ use ct_sys::proc::{Call, Error as CallError};
 use ct_text::Json;
 use ct_text::number::float;
 use ct_text::text::repr;
-use ct_walk::walk;
+use ct_walk::{on_disk, walk};
 use nix::errno::Errno;
 use nix::sys::statvfs::statvfs;
 
@@ -27,8 +27,6 @@ const OLD: &str = ".home-links-old";
 const SETPRIV: &str = "/usr/bin/setpriv";
 /// One entry's copy, at most.
 const TIMEOUT: Duration = Duration::from_hours(6);
-/// What `st_blocks` counts in, whatever the filesystem's own blocks are.
-const BLOCK: u64 = 512;
 /// Run as the person: makes the entry's directory in the root and links to it, or moves the
 /// entry there (copy, swap, catch up, remove), or finishes a move cut short. Nothing is removed
 /// before what replaces it is in place.
@@ -76,10 +74,10 @@ esac
 /// The bytes the tree takes on its disk, on its filesystem only, links not followed.
 fn size(path: &Path) -> Result<u64, Failure> {
     let own = fs::symlink_metadata(path).map_err(|error| Failure::file(path, error))?;
-    let mut total = own.blocks() * BLOCK;
+    let mut total = on_disk(&own);
     let mut unbounded = u64::MAX;
     walk(path, own.dev(), &[], &mut unbounded, |_, entry| {
-        total += entry.blocks() * BLOCK;
+        total = total.saturating_add(on_disk(entry));
         ControlFlow::Continue(())
     });
     Ok(total)

@@ -673,7 +673,7 @@ def gone():
     spec = {"ids": "range", "root": True, "dead": ["/dead"], "tree": [[run, "dir", {}]]}
     for args in (("purge",), ("purge", "--check")):
         files = world.files(spec, **{"c.json": json.dumps(config(**paths))})
-        found.append(Case(f"its file server is gone: {' '.join(args)}", "scratch_space", ("{dir}/c.json", *args), files=files, fakes="", through=world.THROUGH, env={"JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
+        found.append(Case(f"its file server is gone: {' '.join(args)}", "scratch_space", ("{dir}/c.json", *args), files=files, fakes="", through=world.THROUGH, env={"PATH": "/usr/sbin:/usr/bin", "JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
     return found
 
 
@@ -1006,6 +1006,7 @@ def made_up():
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     ('scratch_space', 'None if any(map(unnamed, users)) else users', 'users'),
     ("config", '"null" if k is type(None) else k.__name__', "k.__name__"),
     ("scratch_space", '(cfg[key].rstrip("/") for key in', "(cfg[key] for key in"),

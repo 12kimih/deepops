@@ -62,7 +62,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import cleanup, config, files, path_placement, procfs
+from . import cleanup, config, files, path_placement, procfs, shares
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CannotRun
@@ -291,6 +291,7 @@ class Walk:
     def __init__(self, device, path, uid, gid, workers=WORKERS):
         self.path, self.uid, self.gid, self.workers = path, uid, gid, workers
         self.device = os.lstat(path).st_dev
+        self.shares = shares.below(path)  # /home on another host: even its lstat would wait for it
         self.todo = queue.Queue()
         self.links, self.lock = set(), threading.Lock()
         self.counts = {
@@ -338,6 +339,8 @@ class Walk:
         try:
             for name in cleanup.names(".", dir_fd=fd):
                 path = os.path.join(directory, name)
+                if path in self.shares:
+                    continue
                 try:
                     st = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 except OSError as e:
@@ -590,6 +593,7 @@ def places_taken(templates, uids):
     """Why move_uid_dirs could not rename: [each name it would give away that is there]. Asked
     before anything changes, since it renames when the files are renumbered already."""
     refused = []
+    shares.require(*map(os.path.dirname, templates))
     for template in templates:
         for old, new in sorted(uids.items()):
             path, target = template.format(uid=old), template.format(uid=new)

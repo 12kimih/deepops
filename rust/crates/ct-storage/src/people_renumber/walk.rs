@@ -5,7 +5,7 @@
 //! seen to be the same before anything of it changes. What `chown` clears is put back: the
 //! set-ID bits and the capabilities.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use ct_sys::exits::{Failure, reason};
-use ct_sys::mounts::{MOUNTINFO, Mount, mounts};
+use ct_sys::mounts::{MOUNTINFO, Mount, Table, mounts};
 use ct_sys::{output, signals};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
@@ -80,6 +80,8 @@ struct Walk<'a> {
     /// The device as the mount table has it.
     device: String,
     path: PathBuf,
+    /// The shares mounted below it: even the stat that says so would wait for their servers.
+    shares: HashSet<PathBuf>,
     numbers: &'a Numbers,
     progress: Mutex<Progress>,
     /// A step was added, or the last one finished.
@@ -244,6 +246,9 @@ impl Walk<'_> {
         let (mut seen, mut changed) = (0, 0);
         for name in names {
             let path = step.path.join(&name);
+            if self.shares.contains(&path) {
+                continue;
+            }
             let look = match directory.look(&name) {
                 Ok(Some(look)) => look,
                 Ok(None) => continue,
@@ -350,10 +355,12 @@ fn watch(walks: &[Walk<'_>]) -> Result<(), Failure> {
 /// for a processor. The counts of each.
 pub(super) fn all(numbers: &Numbers, workers: usize) -> Result<Vec<Json>, Failure> {
     let table = std::fs::read(MOUNTINFO).map_err(|error| Failure::file(MOUNTINFO, error))?;
+    let mounted = Table::of(&table);
     let walks: Vec<Walk<'_>> = filesystems(&table)
         .into_iter()
         .map(|(device, path)| Walk {
             device,
+            shares: mounted.below(&path),
             path,
             numbers,
             progress: Mutex::default(),
