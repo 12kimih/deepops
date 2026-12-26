@@ -4,6 +4,7 @@ programs do alike (judge.py, Case.abrupt)."""
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import judge
+import world
 from judge import ENDED, NOTHING, Case
 
 
@@ -160,6 +162,62 @@ class Fitting(unittest.TestCase):
                 self.assertEqual(judge.fitting(["good", "moved", "unfit", "fine"]), (["good", "fine"], ["moved", "unfit"]))  # fmt: skip
         self.assertIn("cases/moved.py does not load beside this Python", said.getvalue())
         self.assertIn("moved is left out", said.getvalue())
+
+
+class DeadFilesystems(unittest.TestCase):
+    """A cancelled run left 13 processes at filesystems that answered nothing, and the node was
+    drained for them (2026-12-27): only a guest runs such a case."""
+
+    def judged(self, *argv, guest=False):
+        cases = {"x": [Case("alive", "x"), Case("gone", "x", files=world.files({"dead": ["/net"]}))]}
+        module = types.SimpleNamespace(cases=lambda: cases["x"], BREAKS=())
+        ran = []
+
+        def in_parts(runner, load, jobs, ours, theirs):
+            mine, home = load(0, 1)
+            ran.extend(case.name for case in mine)
+            return [(case, []) for case in mine], [], {}, home
+
+        out = io.StringIO()
+        with (
+            mock.patch.object(judge, "fitting", lambda names: (["x"], [])),
+            mock.patch.object(judge, "programs", lambda names: {"x": module}),
+            mock.patch.object(judge, "in_parts", in_parts),
+            mock.patch.object(judge.dead_mounts(), "in_a_vm", lambda: guest),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(out),
+        ):
+            return judge.main(["self", *argv]), ran, out.getvalue()
+
+    def test_a_run_leaves_them_out_and_names_them(self):
+        status, ran, said = self.judged()
+        self.assertEqual((status, ran), (0, ["alive"]), said)
+        self.assertIn("1 cases with a filesystem that answers nothing are left out", said)
+        self.assertIn("x: gone", said)
+
+    def test_the_counts_of_a_run_say_how_many_were_left_out(self):
+        with tempfile.TemporaryDirectory() as top:
+            self.judged("--told", f"{top}/cases.json")
+            self.assertEqual(json.loads(Path(top, "cases.json").read_text()), {"x": [1, 0, 0, 1]})
+
+    def test_a_guest_runs_them_alone_and_a_node_none(self):
+        self.assertEqual(self.judged("--dead", guest=True)[:2], (0, ["gone"]))
+        self.assertEqual(self.judged("--dead")[:2], (2, []))
+
+    def test_the_world_makes_none_outside_a_guest(self):
+        with tempfile.TemporaryDirectory() as top, mock.patch.dict(os.environ):
+            os.environ.pop("LD_PRELOAD", None)  # with one the world begins as a program of its own
+            path = Path(top, "world.json")
+            path.write_text('{"dead": ["/net"]}')
+            said = io.StringIO()
+            with (
+                contextlib.redirect_stderr(said),
+                mock.patch.object(world.dead_mounts(), "in_a_vm", lambda: False),
+                mock.patch.object(world, "map_one") as made,
+            ):
+                self.assertEqual(world.outside([str(path), "true"]), 2)
+            made.assert_not_called()
+            self.assertIn(world.REFUSED, said.getvalue())
 
 
 class Parts(unittest.TestCase):

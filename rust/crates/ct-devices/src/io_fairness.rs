@@ -8,7 +8,7 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ct_cli::run_main;
@@ -194,11 +194,8 @@ fn figures(device: &Json, part: &str, keys: &[&str]) -> Result<String, String> {
 }
 
 /// The kernel's file of a part, `io.cost.qos` or `io.cost.model`.
-fn cost_file(config: &Config, part: &str) -> String {
-    format!(
-        "{}/io.cost.{part}",
-        config.cgroup_root.trim_end_matches('/')
-    )
+fn cost_file(config: &Config, part: &str) -> PathBuf {
+    Path::new(&config.cgroup_root).join(format!("io.cost.{part}"))
 }
 
 /// The kernel's line for a device, or "".
@@ -311,8 +308,7 @@ fn show(config: &Config) -> Result<u8, Failure> {
                 Ok(line) if line.is_empty() => "(none)".to_owned(),
                 Ok(line) => line,
                 Err(error) => {
-                    let path = cost_file(config, part);
-                    return failed(&of_file(Path::new(&path), &error));
+                    return failed(&of_file(&cost_file(config, part), &error));
                 }
             };
             output::write(&format!("  {part}: {line}\n"))?;

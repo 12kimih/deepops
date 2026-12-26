@@ -136,7 +136,7 @@
         enabled: true
         state: current
         written: "{{ egress_policy_metrics_units is changed }}"
-        daemon_reload: true
+        daemon_reload: due
 
 # With the metrics off they are not in egress_policy_items, so the record removes them.
 - name: Record the component as present

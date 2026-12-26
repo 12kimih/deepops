@@ -18,6 +18,10 @@ run of the command writes down the boot it runs in (RECORD, synced), and one wri
 that the journal has no more, or without its shutdown, ended in a crash. The health check
 runs before a node takes its first job, so a boot that took any is in it.
 
+A journal file journalctl cannot read it leaves out: it says so on stderr and exits 0 (tried on
+all four platforms, 2026-12). A boot written down whose file that is counts as a crash all the same:
+a crash is what cuts a file short, and one of these would be missed. What journalctl said is passed on.
+
 A host whose journal is not on disk (its root filesystem in memory) forgets each boot
 with the next, and cannot be judged: said so, exit 3.
 Python 3.9 or newer, standard library only.
@@ -44,12 +48,17 @@ TIMEOUT = 20
 SHUT_DOWN = ("_PID=1", "UNIT=shutdown.target", "MESSAGE_ID=39f53479d3a045ac8e11786248231fbf")
 
 
-def journal(*args, command="journalctl"):
+def journal(*args, command="journalctl", told=None):
+    """What journalctl prints for ARGS; what it says on stderr of a file it left out goes to the
+    list TOLD, once."""
     try:
         argv = [command, "--quiet", "--no-pager", "--output=json", *args]
-        return proc.run(argv, timeout=TIMEOUT, capture_output=True, text=True).stdout
+        done = proc.run(argv, timeout=TIMEOUT, capture_output=True, text=True)
     except (OSError, proc.CalledProcessError, proc.TimeoutExpired) as e:
         raise NoAnswer(f"the journal was not read: {e}") from None
+    if told is not None:
+        told += [line for line in dict.fromkeys(done.stderr.splitlines()) if line and line not in told]
+    return done.stdout
 
 
 def on_disk(kept=JOURNAL, machine=MACHINE_ID):
@@ -81,16 +90,17 @@ def write_down(path=RECORD, boot_id=BOOT_ID, uptime="/proc/uptime", now=None):
     write_atomic(path, json.dumps({**dict(last), this: round(began)}, indent=1) + "\n")
 
 
-def read(command="journalctl", kept=JOURNAL, machine=MACHINE_ID, record=RECORD):
+def read(command="journalctl", kept=JOURNAL, machine=MACHINE_ID, record=RECORD, told=None):
     """[(began, clean)] of the boots the journal has or RECORD, oldest first: when each began
     (Unix time) and whether the host shut down at its end; the last is this one, CLEAN None.
     One of RECORD's before the journal's first is left out: the journal has let go of it.
+    TOLD, a list, takes what journalctl says of the files it left out (journal).
     NoAnswer where the journal is not kept, or does not answer."""
     if not on_disk(kept, machine):
         raise NoAnswer(f"no boot before this one can be judged: the journal is not kept on disk ({kept})")
     try:
-        boots = json.loads(journal("--list-boots", command=command) or "[]")
-        found = journal("--output-fields=_BOOT_ID", *SHUT_DOWN, command=command)
+        boots = json.loads(journal("--list-boots", command=command, told=told) or "[]")
+        found = journal("--output-fields=_BOOT_ID", *SHUT_DOWN, command=command, told=told)
         ended = {json.loads(line)["_BOOT_ID"] for line in found.splitlines()}
         began = {b["boot_id"]: b["first_entry"] / 1e6 for b in sorted(boots, key=lambda b: b["index"])}
     except (ValueError, KeyError, TypeError) as e:
@@ -121,7 +131,11 @@ def main(argv=None):
 
     def body():
         write_down()
-        print(len(unclean(read(), time.time() - args.hours * 3600)))
+        told = []
+        count = len(unclean(read(told=told), time.time() - args.hours * 3600))
+        for line in told:
+            print(f"boots: {line}", file=sys.stderr)
+        print(count)
 
     return run_main("boots", body)
 

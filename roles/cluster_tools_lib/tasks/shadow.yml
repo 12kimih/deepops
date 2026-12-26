@@ -69,7 +69,7 @@
         enabled: true
         state: current
         written: "{{ cluster_tools_lib_shadow_unit_files is changed }}"
-        daemon_reload: true
+        daemon_reload: due
 
 - name: Take the shadows away
   when: not cluster_tools_lib_rust_shadows | bool and cluster_tools_lib_shadow_there.stat.exists

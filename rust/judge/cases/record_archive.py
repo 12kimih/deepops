@@ -46,15 +46,16 @@ def block(name, first, last, *more, meta=None, days=50):
             aged(f"data/{name}/index", "index", days), aged(f"data/{name}/tombstones", "", days, 0o600), *more]  # fmt: skip
 
 
-def dead(at):
-    """A share there, whose file server is gone, and a link into it."""
+def into(at):
+    """A link into the share there."""
+    return lambda directory: (directory / "way").symlink_to(directory / at / "logs")
 
-    def make(directory):
-        (directory / "way").symlink_to(directory / at / "logs")
-        spec = {"dead": [f"{directory}/{at}"], "programs": {"stat": STAT}}
-        (directory / "world.json").write_text(json.dumps(spec))
 
-    return make
+def gone(at):
+    """What a case has whose share there has a file server that is gone. Its world is among its files:
+    by them the judge knows what no node may run."""
+    spec = {"dead": [f"{{dir}}/{at}"], "programs": {"stat": STAT}}
+    return {"more_files": world.files(spec), "through": world.THROUGH, "env": {"JUDGE_PACE": "10"}}
 
 
 def kept(path, content, days):
@@ -67,7 +68,9 @@ def kept(path, content, days):
 def cases():
     out = []
 
-    def add(name, steps=(), records=None, args=("{dir}/c.json",), config=None, more=(), **rest):
+    def add(
+        name, steps=(), records=None, args=("{dir}/c.json",), config=None, more=(), more_files=None, **rest
+    ):
         records = (
             {"logs": {"kind": "files", "path": "{dir}/data", "min_age_days": 2}}
             if records is None
@@ -83,7 +86,7 @@ def cases():
             for step in steps:
                 step(directory)
 
-        out.append(Case(name, "record_archive", args, fakes="", files={"c.json": text, "archive/readme": "", "data/readme-young": ""}, prepare=prepare, masks=(OWN, FULL),
+        out.append(Case(name, "record_archive", args, fakes="", files={"c.json": text, "archive/readme": "", "data/readme-young": "", **(more_files or {})}, prepare=prepare, masks=(OWN, FULL),
                         host=["?path\t/run/record-archive.lock\t{dir}/lock", *more], **rest))  # fmt: skip
 
     old = [
@@ -248,8 +251,12 @@ def cases():
         ("a block directory's", {"far": {**far, "kind": "blocks"}, "near": near}, None),
         ("a linked record's", {"far": {**far, "path": "{dir}/way"}, "near": near}, None),
     ):
-        add(f"{name} file server is gone", [*old, dead("far")], records, config=config, through=world.THROUGH, env={"JUDGE_PACE": "10"})  # fmt: skip
-    add("a share below a record, whose file server is gone", [*old, dead("data/n1/far")], through=world.THROUGH, env={"JUDGE_PACE": "10"})  # fmt: skip
+        add(f"{name} file server is gone", [*old, into("far")], records, config=config, **gone("far"))
+    add(
+        "a share below a record, whose file server is gone",
+        [*old, into("data/n1/far")],
+        **gone("data/n1/far"),
+    )
     for args in ((), ("-h",), ("a", "b"), ("{dir}/none",)):
         add(f"words {' '.join(args)}", args=args)
     good = {"kind": "files", "path": "/a", "min_age_days": 1}

@@ -1,0 +1,5 @@
+---
+# A restart reads a unit as systemd has it, so whether systemd has it as the files are now is
+# the other half of a restart due: systemd_unit's daemon_reload: due
+# (plugins/module_utils/systemd_reload.py), each case on a real systemd of the platform.
+{}

@@ -64,5 +64,5 @@
   systemd_unit:
     name: "{{ _alert_notices_unit }}"
     state: restarted
-    daemon_reload: true
+    daemon_reload: due
   when: alertmanager_slack_bot | bool and failover_unit_here | bool

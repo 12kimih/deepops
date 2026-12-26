@@ -73,7 +73,9 @@ class Tree(unittest.TestCase):
         self.assertEqual(on_dead(taken=True)[0], self.NO_MODULES)
 
     def test_a_login_started_from_such_a_session_asks_again(self):
-        text = render(TASK["copy"]["content"], {**role_variables("lmod"), "sm_prefix": "/usr"})
+        text = render(TASK["copy"]["content"], {**role_variables("lmod"), "sm_prefix": "/usr"}).replace(
+            "$(/usr/bin/id -u)", "1000"
+        )
         done = subprocess.run(
             ["bash", "--noprofile", "--norc", "-c", f"{text}\n{AFTER}; echo root=${{MODULEPATH_ROOT-unset}}"],
             env={"PATH": host_guard.path("/usr/bin:/bin"), "LMOD_MODULEPATH_INIT": "/etc/lmod/.no-modulespath", "MODULEPATH_ROOT": "/x"}, capture_output=True, text=True, check=True, timeout=bounds.CHILD,

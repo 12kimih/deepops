@@ -136,6 +136,8 @@ def build(out_dir):
         }
         for name in said["programs"]
     }
+    # Whose cases with a filesystem that answers nothing were left out, and how many: not judged here.
+    said["left_out"] = {name: n for name, n in judged.left_out().items() if name in said["programs"]}
     # What each was judged as: the days of its shadows count from the last time that moved.
     said["marks"] = {name: now[name]["mark"] for name in said["programs"]}
     Path(f"{path}.json").write_text(json.dumps(said, sort_keys=True) + "\n")

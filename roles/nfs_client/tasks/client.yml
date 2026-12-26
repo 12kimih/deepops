@@ -63,7 +63,7 @@
 # entries written above stay invisible until the node reboots.
 - name: Regenerate the mount units from /etc/fstab
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
   when: nfs_client_fstab_changed | bool
   tags:
     - nfs
@@ -120,34 +120,12 @@
   tags:
     - nfs
 
-# Reloaded only where systemd says a file is newer than what it loaded, or could not load
-# it before (a run cut short ahead of the reload too): while the server of a mounted share
-# is gone a reload takes 90 s, in which systemd answers nobody, and this role runs then to
-# bring the share back.
-- name: Ask systemd whether it has these units as they are
-  ansible.builtin.command:
-    argv: "{{ ['systemctl', 'show', '--property', 'NeedDaemonReload,LoadState'] + _nfs_client_units }}"
-  register: nfs_client_units_loaded
-  changed_when: false
-  check_mode: false  # read-only
-  when: _nfs_client_units | length > 0 and not deepops_image_build | bool
-  tags:
-    - nfs
-
-- name: Reload systemd for the ones it has not
-  systemd_unit:
-    daemon_reload: true
-  when: >-
-    nfs_client_units_loaded.stdout_lines | default([]) | select
-    | reject('in', ['NeedDaemonReload=no', 'LoadState=loaded']) | list | length > 0
-  tags:
-    - nfs
-
 - name: Enable the shutdown-time NFS detach unit
   systemd_unit:
     name: "{{ nfs_client_detach_unit }}"
     enabled: true
     state: started
+    daemon_reload: due
   when: nfs_detach_on_shutdown | bool
   tags:
     - nfs
@@ -157,6 +135,7 @@
     name: "{{ nfs_client_retry_unit }}.timer"
     enabled: true
     state: started
+    daemon_reload: due
   when: nfs_client_retry | bool
   tags:
     - nfs

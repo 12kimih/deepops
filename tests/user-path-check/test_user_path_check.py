@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import user_path_check as upc  # noqa: E402
+from cluster_tools.exits import NoAnswer  # noqa: E402
 
 from ansible_yaml import render, role_defaults, role_vars  # noqa: E402
 from repo_scan import tracked  # noqa: E402
@@ -33,12 +34,12 @@ class Looks(unittest.TestCase):
             "period_days": 7, "timeout": 1,
         }  # fmt: skip
         self.runs = 0
-        self.failed = {}
+        self.failed = []
 
     def look(self, hour):
         def run(cfg):
             self.runs += 1
-            return self.failed
+            return {step: {"what": f"the {step}", "why": "no"} for step in self.failed}
 
         return upc.look(self.cfg, hour * HOUR, run, str(self.boot))
 
@@ -71,26 +72,45 @@ class Looks(unittest.TestCase):
 
     def test_a_failure_is_tried_again_each_hour_until_it_passes(self):
         self.look(1)
-        self.failed = {"enroot_import": "no capability"}
-        self.assertEqual(self.look(2)["failures"], 1)
-        state = self.look(3)
-        self.assertEqual(state["failures"], 2)
-        text = upc.metrics(state, 5, "suite 1\n")
-        self.assertIn('deepops_user_path_failed{step="enroot_import"} 1', text)
-        self.assertIn("deepops_user_path_failures{} 2", text)
+        self.failed = ["enroot_import"]
+        self.assertIn(self.said("enroot_import", 1), upc.metrics(self.look(2), 5, ""))
+        text = upc.metrics(self.look(3), 5, "suite 1\n")
+        self.assertIn(self.said("enroot_import", 2), text)
         self.assertIn("suite 1\n", text)
-        self.failed = {}
-        self.assertEqual(self.look(4)["failures"], 0)
-        self.assertNotIn("deepops_user_path_failed{", upc.metrics(self.look(5), 5, ""))
+        self.failed = []
+        self.assertNotIn("deepops_user_path_failed{", upc.metrics(self.look(4), 5, ""))
+        self.look(5)
+        self.assertEqual(self.runs, 3)
 
-    def test_a_suite_that_gives_no_result_failed(self):
+    def said(self, step, runs):
+        return f'deepops_user_path_failed{{step="{step}",what="the {step}"}} {runs}\n'
+
+    def test_each_step_counts_its_own_failures(self):
+        # Two runs in a row that failed, each at another step, were an alert of the second.
+        self.look(1)
+        self.failed = ["web"]
+        self.look(2)
+        self.failed = ["enroot_import"]
+        text = upc.metrics(self.look(3), 5, "")
+        self.assertIn(self.said("enroot_import", 1), text)
+        self.assertNotIn('step="web"', text)
+
+    def test_a_suite_that_gives_no_result_fails_the_look_and_runs_again(self):
+        self.look(1)
+        self.look(2)
+        self.record.write_text("two")
+        self.look(3)
+        kept = (Path(self.dir.name) / "state.json").read_text()
         cfg = {**self.cfg, "suite": ["/bin/sh", "-c", "echo broken >&2; exit 2", "x"], "timeout": 10}
-        self.assertEqual(upc.run_suite(cfg), {"suite": "exit 2, no result: broken"})
+        for hour in (4, 5):
+            with self.assertRaisesRegex(NoAnswer, "exit 2: broken"):
+                upc.look(cfg, hour * HOUR, boot_id=str(self.boot))
+            self.assertEqual((Path(self.dir.name) / "state.json").read_text(), kept)
 
     def test_a_result_names_the_steps_that_failed(self):
-        checks = '{"checks": [{"name": "a", "status": "pass", "reason": ""}, {"name": "b", "status": "fail", "reason": "why"}]}'
+        checks = '{"checks": [{"name": "a", "status": "pass", "reason": ""}, {"name": "b", "what": "it", "status": "fail", "reason": "why"}]}'
         cfg = {**self.cfg, "suite": ["/bin/sh", "-c", f"echo '{checks}'; exit 1", "x"], "timeout": 10}
-        self.assertEqual(upc.run_suite(cfg), {"b": "why"})
+        self.assertEqual(upc.run_suite(cfg), {"b": {"what": "it", "why": "why"}})
 
 
 class Role(unittest.TestCase):

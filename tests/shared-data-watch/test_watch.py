@@ -119,6 +119,7 @@ class Marks(Tree):
         w = self.make(FakeKernel(refuse={str(self.root / "datasets/imagenet/val")}))
         w.start({"boot_id": "b1", "stopped": 1, "last": {}})
         self.assertEqual(w.unmarked, {"datasets/imagenet"})
+        self.assertIn('shared_data_watch_unmarked_info{entry="datasets/imagenet"} 1\n', w.metrics())
         self.assertEqual(w.last, {"datasets/imagenet": 1_000_000})
         self.clock[0] += 600
         w.scan()
@@ -190,6 +191,7 @@ class Saved(Tree):
         text = Path(self.cfg["textfile"]).read_text()
         self.assertIn('shared_data_watch_last_open_timestamp_seconds{entry="models/hub"} 1000000', text)
         self.assertIn("shared_data_watch_marks 8", text)
+        self.assertNotIn("shared_data_watch_unmarked_info{", text)
         self.assertIn("shared_data_watch_last_success_timestamp_seconds 1000000", text)
         self.assertEqual(watch.read_state(self.cfg["state"])["last"], w.last)
 

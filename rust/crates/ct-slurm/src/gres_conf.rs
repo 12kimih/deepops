@@ -4,10 +4,11 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+use ct_text::number::parse_int;
 use ct_text::text::{lines, strip, words};
 use indexmap::IndexMap;
 
-use crate::hosts::{expand_ranges, hostnames};
+use crate::hosts::hostnames;
 
 /// The directory slurmd keeps the files a configless node fetched in.
 const FETCHED: &str = "/run/slurm/conf";
@@ -66,40 +67,56 @@ pub fn node_lines(text: &str, node: &str) -> (Vec<Line>, String) {
     (found, own.unwrap_or(common))
 }
 
+/// The numbers of a list such as 0-3,8 (a part without its last is one, an empty part none); None
+/// for one that is no list.
+fn numbers(list: &str) -> Option<Vec<i64>> {
+    let mut found = Vec::new();
+    for part in list.split(',').filter(|part| !part.is_empty()) {
+        let (first, last) = part.split_once('-').unwrap_or((part, ""));
+        let last = if last.is_empty() { first } else { last };
+        found.extend(parse_int(first)?..=parse_int(last)?);
+    }
+    Some(found)
+}
+
+/// A path around its first list of numbers: /dev/nvidia[0-3] is (/dev/nvidia, 0-3, "").
+fn listed(path: &str) -> Option<(&str, &str, &str)> {
+    let is_list = |c: char| c.is_ascii_digit() || c == ',' || c == '-';
+    path.match_indices('[').find_map(|(at, _)| {
+        let (head, rest) = path.split_at_checked(at)?;
+        let (list, tail) = rest.strip_prefix('[')?.split_once(']')?;
+        let is_one = !list.is_empty() && list.chars().all(is_list);
+        (is_one && !head.contains('\n') && !tail.contains('\n')).then_some((head, list, tail))
+    })
+}
+
 /// The device files of a line's File: /dev/nvidia0, /dev/nvidia[0-3,5]. None for a list that is
 /// no list.
 pub fn files(text: &str) -> Option<Vec<String>> {
     let mut found = Vec::new();
-    let mut depth = 0;
-    let separate = |c: char| {
-        match c {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            _ => {}
-        }
-        c == ',' && depth == 0
-    };
-    for path in text
-        .split(separate)
-        .map(strip)
-        .filter(|path| !path.is_empty())
-    {
-        let bracketed = path
-            .split_once('[')
-            .and_then(|(head, rest)| rest.split_once(']').map(|(list, tail)| (head, list, tail)));
-        match bracketed.filter(|(_, list, _)| {
-            !list.is_empty()
-                && list
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || b == b',' || b == b'-')
-        }) {
-            Some((head, list, tail)) => found.extend(
-                expand_ranges(list)?
-                    .into_iter()
-                    .map(|n| format!("{head}{n}{tail}")),
-            ),
+    let mut rest = text;
+    while !rest.is_empty() {
+        // A comma parts two paths unless it stands in a bracket: the next one after it closes.
+        let parts = |(at, _): &(usize, &str)| {
+            let after = rest.get(at + 1..).unwrap_or_default();
+            let next = after.find(['[', ']']).and_then(|next| after.get(next..));
+            !next.is_some_and(|next| next.starts_with(']'))
+        };
+        let end = rest.match_indices(',').find(parts).map(|(at, _)| at);
+        let (path, left) = match end {
+            Some(at) => (rest.get(..at), rest.get(at + 1..)),
+            None => (Some(rest), None),
+        };
+        let path = strip(path.unwrap_or_default());
+        match listed(path) {
+            Some((head, list, tail)) => {
+                let numbers = numbers(list)?;
+                found.extend(numbers.iter().map(|n| format!("{head}{n}{tail}")));
+            }
+            None if path.is_empty() => {}
             None => found.push(path.to_owned()),
         }
+        rest = left.unwrap_or_default();
     }
     Some(found)
 }

@@ -126,7 +126,9 @@ def cases():
         "both at the end": {"rpct": 100, "min": 150},
     }.items():
         wrong[f"a qos of {name}"] = {"devices": [device(qos=qos)]}
-    broken_configs(plain, ("show", "config.json"), {k: v for k, v in CONFIG.items() if k != "devices"}, wrong)
+    wrong["a cgroup_root that is gone, with a slash too many"] = {"cgroup_root": "none//"}
+    others = {k: v for k, v in CONFIG.items() if k != "devices"}
+    broken_configs(plain, ("show", "config.json"), others, wrong, beside={"devices": CONFIG["devices"]})
     plain(
         "apply: a model with an endless number",
         ("apply", "config.json"),

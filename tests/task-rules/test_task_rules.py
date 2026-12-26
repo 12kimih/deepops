@@ -247,6 +247,14 @@
 51. A command that only reads apt's cache (apt-cache, apt-get -s) tries again when it
    fails (until): it takes no lock, so one that runs while the host's daily update
    writes the cache ends with "Cache is out of sync" (a deploy failed on it, 2026-12-24).
+52. A task has systemd read its units again with systemd_unit's daemon_reload: due, never
+   true, "x is changed" or systemctl daemon-reload. Asked for whether or not anything
+   changed, a deploy reloaded each host some hundred times, each a run of every generator
+   in which PID 1 answers nobody: 90 s where the server of a mounted share is gone. Asked
+   for by this run's own change, the reload a run was cut short before never comes. due is
+   systemd's own account of when it last read what is on the disk
+   (plugins/module_utils/systemd_reload.py). An exception stays with its reason in
+   RELOAD_OK: what it reloads for is read by a generator from where nobody can know.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -653,6 +661,12 @@ HOST_STATE = re.compile(
 )
 # (file, task): a run_once read delegated over a loop of hosts that must stop the run
 # when one host cannot be read (rule 36).
+RELOAD_OK = {
+    ("roles/sshd/tasks/apply.yml", "Move ssh.socket to the new ports and addresses"): (
+        "openssh-server's own generator makes the socket's ports of sshd_config"
+    ),
+    ("roles/sshd/tasks/apply.yml", "Move ssh.socket back to the previous ports and addresses"): "the same",
+}
 RUN_ONCE_PROBE_OK = {
     ("roles/site_secrets/tasks/main.yml", "Read the installed copies to adopt"): (
         "a secret installed on a host is adopted, never replaced: when its host cannot be"
@@ -1210,7 +1224,7 @@ class TaskRules(unittest.TestCase):
         # out nowhere else.
         base = "roles/slurm/templates/etc/slurm"
         entries = [f"{base}/prolog.sh", f"{base}/epilog.sh", f"{base}/task-prolog.sh",
-                   "roles/bmc/templates/bmc-cold-reboot.j2"]  # fmt: skip
+                   f"{base}/shared/bin/unkillable-step.sh", "roles/bmc/templates/bmc-cold-reboot.j2"]  # fmt: skip
         for entry in entries:
             self.assertRegex(
                 (ROOT / entry).read_text(), r"(?m)^(export )?PATH=.*\{\{ deepops_system_path \}\}", entry
@@ -2231,6 +2245,26 @@ class TaskRules(unittest.TestCase):
                 ):
                     offenders.append(f"{path.relative_to(ROOT)}: {task.get('name')}")
         self.assertEqual(offenders, [], "a missing unit is not-found, no failure: drop failed_when (rule 34)")
+
+    def test_systemd_is_reloaded_where_that_is_due(self):
+        scan, offenders, kept = Scan(minimum=MINIMUM_FILES), [], set()
+        for path in map(scan.seen, ansible_files()):
+            if rel(path).startswith("roles/nvidia-dgx/"):  # DGX hosts alone, which no test here has
+                continue
+            for task in tasks(path):
+                name, args = module(task)
+                if name in ("systemd_unit", "systemd_service", "systemd") and isinstance(args, dict):
+                    bare = args.get("daemon_reload", "due") not in ("due", False)
+                else:
+                    bare = name in COMMANDS and "daemon-reload" in str(args)
+                key = (rel(path), task.get("name"))
+                if bare and key in RELOAD_OK:
+                    kept.add(key)
+                elif bare:
+                    offenders.append(f"{key[0]}: {key[1]}")
+        self.assertEqual(offenders, [], "daemon_reload: due (rule 52), or RELOAD_OK with why nobody can know")
+        self.assertEqual(kept, set(RELOAD_OK), "an exception no task needs any more")
+        scan.check(self)
 
     def test_a_unit_that_writes_its_output_to_a_file_runs_one_command(self):
         scan, offenders = Scan(minimum=MINIMUM_FILES), []

@@ -59,6 +59,10 @@ def job_reply(job_id, *state, user=None, **more):
     return reply([record(job_id, *state, **({"user_name": user} if user else {}), **more)] if state else [])
 
 
+# What an update may set, and the field of the job's record that says it.
+SETTINGS = {"AdminComment": "admin_comment", "Licenses": "licenses", "Partition": "partition", "QOS": "qos"}
+
+
 class Controller:
     """slurm.run against the records JOBS. A bare id is every task of the array with that
     id, or the whole heterogeneous job; ARRAY_TASK and JOB+OFFSET are one, but component 0
@@ -92,8 +96,9 @@ class Controller:
             return reply(self.selected(cmd[-1].split("_")[0].split("+")[0]))
         if cmd[:2] == ("scontrol", "update"):
             for j in self.selected(cmd[2].partition("=")[2]):
-                field, _, given = cmd[3].partition("=")
-                j[{"AdminComment": "admin_comment", "Partition": "partition"}[field]] = given
+                for one in cmd[3:]:
+                    field, _, given = one.partition("=")
+                    j[SETTINGS[field]] = given
                 if j["state_reason"] == "BadConstraints" and j["priority"]["number"] == 0:
                     # Any update has it judged anew (slurm.judge_again): its place is back.
                     j.update(state_reason="None", priority=value(10))

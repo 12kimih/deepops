@@ -143,7 +143,7 @@
 
     - name: Reload systemd without them
       systemd_unit:
-        daemon_reload: true
+        daemon_reload: due
       when: host_baseline_set_aside is changed
 
 # nvidia_container_toolkit and docker_socket_group own other keys in this file; each
@@ -315,7 +315,7 @@
         name: docker-prune.timer
         enabled: true
         state: started
-        daemon_reload: true
+        daemon_reload: due
 
 # A host-network container keeps the copy of /etc/hosts and /etc/resolv.conf Docker
 # made when it started: when either changes, the containers holding an earlier copy
@@ -371,7 +371,7 @@
     name: docker-name-files.path
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Find the containers holding an earlier copy
   ansible.builtin.command:

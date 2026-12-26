@@ -28,8 +28,8 @@ SUITE = {
 FAILED = {
     "ok": False,
     "checks": [
-        {"name": "login", "status": "fail", "reason": "no 셸"},
-        {"name": 'a "job"', "status": "fail", "reason": "exit 1\nline"},
+        {"name": "login", "what": "the environment of a login", "status": "fail", "reason": "no 셸"},
+        {"name": 'a "job"', "what": 'a "job" 셸', "status": "fail", "reason": "exit 1\nline"},
         {"name": "module", "status": "ok"},
     ],
 }
@@ -100,15 +100,19 @@ def cases():
         plain(f"a wrong {name}", ("config.json",), config(**{**CONFIG, **keys}))
     lists = {"suite": ["suite"], "watched": []}
     broken_configs(plain, ("config.json",), {k: v for k, v in CONFIG.items() if k not in lists}, {
-        "whole": lists, "a timeout of a fraction": {**lists, "timeout": 1.5}, "a period of a text": {**lists, "period_days": "7"},
-    }, written=("textfile", "state_dir"))  # fmt: skip
+        "whole": {}, "a timeout of a fraction": {"timeout": 1.5}, "a period of a text": {"period_days": "7"},
+    }, written=("textfile", "state_dir"), beside=lists)  # fmt: skip
     add("the first look")
     add("the first look, failing", script=failing)
-    held = {"ran_on": SEEN, "ran_at": NOW - 60, "failed": {}, "failures": 0, "seen": SEEN}
+    held = {"ran_on": SEEN, "ran_at": NOW - 60, "steps": {}, "seen": SEEN}
+
+    def fault(runs, what="modules"):
+        return {"what": what, "why": "why", "runs": runs}
+
     states = {
-        "nothing changed": held, "changed, first seen now": {**held, "ran_on": "x", "seen": "y"}, "changed, seen before": {**held, "ran_on": "x"}, "the last run failed": {**held, "failed": {"login": "why"}, "failures": 1}, "failed often": {**held, "failed": {"a": "b"}, "failures": 41},
-        "failed and changed": {**held, "failures": 2, "ran_on": "x", "seen": "y"}, "just before the period": {**held, "ran_at": NOW - 7 * DAY + 1}, "at the period": {**held, "ran_at": NOW - 7 * DAY}, "without a time": {k: v for k, v in held.items() if k != "ran_at"}, "of nothing": {}, "damaged": "{", "empty": "",
-        "with more in it": {"other": [1, 2.5, None, "가"], **held}, "a time to come": {**held, "ran_at": NOW + DAY}, "failed steps, none counted": {**held, "failed": {"z": "1", "a": "2"}},
+        "nothing changed": held, "changed, first seen now": {**held, "ran_on": "x", "seen": "y"}, "changed, seen before": {**held, "ran_on": "x"}, "the last run failed": {**held, "steps": {"login": fault(1)}}, "failed often": {**held, "steps": {"login": fault(41), "a": fault(2)}}, "another step failed": {**held, "steps": {"a": fault(1)}},
+        "failed and changed": {**held, "steps": {"login": fault(2)}, "ran_on": "x", "seen": "y"}, "just before the period": {**held, "ran_at": NOW - 7 * DAY + 1}, "at the period": {**held, "ran_at": NOW - 7 * DAY}, "without a time": {k: v for k, v in held.items() if k != "ran_at"}, "of nothing": {}, "damaged": "{", "empty": "",
+        "with more in it": {"other": [1, 2.5, None, "가"], **held}, "a time to come": {**held, "ran_at": NOW + DAY}, "of an earlier version": {**held, "ran_on": "x", "failed": {"z": "1"}, "failures": 1},
     }  # fmt: skip
     for name, state in states.items():
         add(f"a state: {name}", state)
@@ -146,7 +150,7 @@ def cases():
         add(f"watching {watched}", held, keys={"watched": watched})
     said = {
         "no JSON": "echo Traceback; echo 'why not' >&2; exit 1", "nothing": "exit 3", "no checks": "echo '{}'", "a list": "echo '[]'", "a long error": "printf 'x%.0s' {1..500} >&2; echo 끝 >&2; exit 2", "no check": "echo '{\"checks\": []}'",
-        "too slow": "sleep 9", "a word before": f"echo x; echo '{json.dumps(SUITE)}'", "a reason that is a number": "echo '{\"checks\": [{\"name\": \"a\", \"status\": \"fail\", \"reason\": 5}]}'", "one step twice": "echo '{\"checks\": [{\"name\": \"a\", \"status\": \"fail\", \"reason\": \"1\"}, {\"name\": \"a\", \"status\": \"fail\", \"reason\": \"2\"}]}'",
+        "too slow": "sleep 9", "a word before": f"echo x; echo '{json.dumps(SUITE)}'", "no words for a step": "echo '{\"checks\": [{\"name\": \"a\", \"status\": \"fail\", \"reason\": \"1\"}]}'", "no status": "echo '{\"checks\": [{\"name\": \"a\"}]}'", "a reason that is a number": "echo '{\"checks\": [{\"name\": \"a\", \"what\": \"it\", \"status\": \"fail\", \"reason\": 5}]}'", "one step twice": "echo '{\"checks\": [{\"name\": \"a\", \"what\": \"it\", \"status\": \"fail\", \"reason\": \"1\"}, {\"name\": \"a\", \"what\": \"it\", \"status\": \"fail\", \"reason\": \"2\"}]}'",
         "killed": "kill -9 $$", "no textfile": f"# none\necho '{json.dumps(SUITE)}'",
     }  # fmt: skip
     for name, script in said.items():
@@ -166,7 +170,7 @@ def cases():
 
 BREAKS = [
     ("user_path_check", 'return "the host changed" if state.get("seen") == seen else ""', 'return "the host changed"'),
-    ("user_path_check", 'if state.get("failures"):', 'if state.get("failures", 0) > 1:'),
+    ("user_path_check", 'if state.get("steps"):', 'if len(state.get("steps", {})) > 1:'),
     ("user_path_check", ">= period_days * DAY", "> period_days * DAY"),
     ("user_path_check", "size < 1 << 20", "size <= 1 << 20"),
     ("user_path_check", 'str(path).encode() + b"\\0"', "str(path).encode()"),
@@ -174,9 +178,11 @@ BREAKS = [
     ("user_path_check", "said = type(e).__name__.encode()", 'said = b"OSError"'),
     ("user_path_check", ".strip()[-300:]", ".strip()[:300]"),
     ("user_path_check", 'if c["status"] == "fail"', 'if c["status"] != "ok"'),
-    ("user_path_check", 'state.get("failures", 0) + 1 if failed else 0', "1 if failed else 0"),
+    ("user_path_check", '.get("runs", 0) + 1', '.get("runs", 1) + 1'),
+    ("user_path_check", "before.get(step, {})", "next(iter(before.values()), {})"),
+    ("user_path_check", 'what=said["what"]', "what=step"),
     ("user_path_check", "{period_days:g}", "{period_days}"),
     ("user_path_check", "return suite_text + prom.render(values)", "return prom.render(values)"),
-    ("user_path_check", 'step in state.get("failed", {})', 'step in list(state.get("failed", {}))[:1]'),
+    ("user_path_check", 'in state.get("steps", {}).items()', 'in list(state.get("steps", {}).items())[:1]'),
     ("user_path_check", '    state["seen"] = seen', '    state["seen"] = state.get("seen") or seen'),
 ]  # fmt: skip

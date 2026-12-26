@@ -44,6 +44,15 @@ jobs:
           CHECK_NO_CACHE: 1
         run: scripts/check.sh
 
+      # The check skips these wherever no virtual machine is; the runner is one, and this
+      # fails when one of them is skipped here too. Ubuntu keeps a user namespace's mounts
+      # from an ordinary user (apparmor_restrict_unprivileged_userns).
+      - name: Run the tests of a filesystem that answers nothing
+        if: matrix.shard == 1
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          uv run --locked scripts/deepops/guest_tests.py
+
       # The file hygiene hooks run only at commit otherwise, so a conflict marker or
       # broken YAML committed past the hook (web UI, --no-verify) would pass CI.
       # deepops-check is the step above.

@@ -48,7 +48,7 @@
     enabled: true
     state: current
     written: "{{ host_drift_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 # Hourly, and its slow kinds daily: a deploy reads the host once now, so the alerts see
 # a change made before it at once.

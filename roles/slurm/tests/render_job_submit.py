@@ -37,6 +37,7 @@ def render(policy):
         _slurm_partition_cores={},
         _slurm_cpu_twins={},
         _slurm_names_shown=[],
+        _slurm_qos_told=[],
     )
 
 

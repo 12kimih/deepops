@@ -73,7 +73,7 @@
       systemd_unit:
         name: "{{ failover_target }}"
         enabled: false
-        daemon_reload: true
+        daemon_reload: due
 
     - name: Run the lease
       systemd_unit:
@@ -82,7 +82,7 @@
         state: "{{ 'stopped' if failover_lease_paused | bool else 'current' }}"
         reads: "{{ _failover_lease_config }}"
         written: "{{ failover_lease_settings is changed or failover_lease_service is changed }}"
-        daemon_reload: true
+        daemon_reload: due
 
 - name: Run the one-host services on this host alone
   when: not _failover_lease_on | bool
@@ -114,7 +114,7 @@
         name: "{{ failover_target }}"
         enabled: true
         state: started
-        daemon_reload: true
+        daemon_reload: due
 
 - name: Record what the lease installed
   ansible.builtin.include_role:

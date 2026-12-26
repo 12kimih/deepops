@@ -172,6 +172,25 @@ is per job already, so a job's unpacked containers go with it. If you want conta
 container scope setting for job-lifetime containers; see the Pyxis documentation
 for your version.
 
+## Processes Slurm cannot kill
+
+A process that waits on a FUSE mount (`sshfs`, a container's `squashfuse`) whose daemon
+answers no more survives `SIGKILL`. Slurm waits `UnkillableStepTimeout`, runs
+`UnkillableStepProgram` and drains the node ("Kill task failed"), whatever the program did.
+
+The role's program (`shared/bin/unkillable-step.sh`) aborts the FUSE connections that hold
+such processes, which ends them. It aborts one only where all of this is so:
+
+- it belongs to the user of a process of the job that did not end;
+- a request waits on it, and still does two seconds later on the same connection;
+- nobody else has it: no process outside the job has it mounted, or, where the host has, the
+  user has no process outside the job on the node.
+
+Where every process of the job then ends, the job's epilog (`epilog.d/15-all-unkillable-step`)
+returns the node to service, if Slurm drained it for this job and for nothing else since. In
+any other case the node stays drained, as before: a process that waits on a dead NFS server
+or a device is no matter of FUSE. `journalctl -t slurm-unkillable` says what was done and why.
+
 ## Checking what the epilog did
 
 Each epilog logs through `logger -t slurm-epilog` and `-t slurm`. Typical lines:

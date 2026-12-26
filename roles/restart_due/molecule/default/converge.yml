@@ -1,0 +1,37 @@
+---
+- name: Converge
+  hosts: all
+  tasks:
+    - name: Install a service, its timer, and one a package would ship
+      ansible.builtin.copy:
+        dest: "{{ item.path }}"
+        content: "{{ item.text }}"
+        mode: "0644"
+      loop:
+        - {path: /etc/systemd/system/due.service, text: "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n"}
+        - {path: /etc/systemd/system/due.timer, text: "[Timer]\nOnCalendar=2100-01-01\n[Install]\nWantedBy=timers.target\n"}
+        - {path: /usr/lib/systemd/system/shipped.service, text: "[Service]\nExecStart=/bin/sleep infinity\n"}
+
+    # As netplan's on Ubuntu 24.04, in every reload.
+    - name: Install a generator that writes into the directory of this boot's units
+      ansible.builtin.copy:
+        dest: /usr/lib/systemd/system-generators/due
+        content: |
+          #!/bin/sh
+          mkdir -p /run/systemd/system
+          printf '[Unit]\nDescription=%s\n' "$(date +%N)" > /run/systemd/system/generated.target
+        mode: "0755"
+
+    - name: Run them, never read before
+      systemd_unit:
+        name: "{{ item }}"
+        state: started
+        daemon_reload: due
+      loop: [shipped.service, due.service]
+
+    - name: Run the timer at every boot
+      systemd_unit:
+        name: due.timer
+        enabled: true
+        state: started
+        daemon_reload: due

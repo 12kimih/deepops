@@ -129,6 +129,14 @@
   vars:
     cluster_tools_lib_config: {role: maintenance_window, module: cluster_tools.maintenance_window, file: "{{ _maintenance_window_config }}", playbook: playbooks/utilities/maintenance-window.yml}
 
+# A preview installs nothing: a host without the command has no works to ask.
+- name: Look for the command the works are asked with
+  ansible.builtin.stat:
+    path: "{{ _maintenance_window_command }}"
+    get_checksum: false
+  register: maintenance_window_installed
+  tags: [people]
+
 # The works say what they need stopped; the nodes are reserved only when every job must
 # stop (a window that moves a directory ends the jobs working there and no other).
 - name: Read what the works need stopped
@@ -137,6 +145,7 @@
   register: maintenance_window_needs
   changed_when: false
   check_mode: false
+  when: not ansible_check_mode or maintenance_window_installed.stat.exists
   tags: [people]
 
 - name: Set the maintenance reservation
@@ -169,7 +178,7 @@
     name: maintenance-window.timer
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
 
 # After the timer runs the new one.
 - name: Remove the command from where it stood

@@ -17,5 +17,3 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
-  vars:
-    deepops_phase: install

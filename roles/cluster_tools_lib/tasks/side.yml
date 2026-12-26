@@ -80,7 +80,7 @@
         enabled: true
         state: current
         written: "{{ cluster_tools_lib_side_unit_files is changed }}"
-        daemon_reload: true
+        daemon_reload: due
 
 - name: Take every program back to the Python
   when: cluster_tools_lib_rust_programs | length == 0 and cluster_tools_lib_side_there.stat.exists

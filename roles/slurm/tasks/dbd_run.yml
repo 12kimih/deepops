@@ -13,7 +13,7 @@
         name: slurmdbd
         state: started
         enabled: "{{ not slurm_dbd_on_lease | bool }}"
-        daemon_reload: true
+        daemon_reload: due
 
     # The packaged unit is Type=simple: the start returns at once, and after an upgrade
     # slurmdbd converts the database before it listens.

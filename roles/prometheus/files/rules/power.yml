@@ -160,15 +160,18 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The chassis fault states are inverted: 1 = no fault, 0 = fault.
       - alert: ChassisFault
-        expr: ipmi_chassis_cooling_fault_state == 0 or ipmi_chassis_drive_fault_state == 0
+        expr: |
+          label_replace(ipmi_chassis_cooling_fault_state == 0, "part", "cooling", "", "")
+          or label_replace(ipmi_chassis_drive_fault_state == 0, "part", "drives", "", "")
         for: 2m
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           title: "Cooling or drive fault"
-          summary: "{{ $labels.host }} reports a fault of its cooling or a drive"
-          description: "The server may overheat or lose data."
-          action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say which."
+          summary: "{{ $labels.host }} reports a fault of its {{ $labels.part }}"
+          description: >-
+            {{ if eq $labels.part "cooling" }}The server may overheat.{{ else }}It may lose data.{{ end }}
+          action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say more."
           # evidence: rows('Cooling ok', 'ipmi_chassis_cooling_fault_state{host=%q}', '{value:yes}', by='host');
           #   rows('Drives ok', 'ipmi_chassis_drive_fault_state{host=%q}', '{value:yes}', by='host');
           #   bmc_sensors()

@@ -185,7 +185,7 @@
     name: slurmd
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
 
 # After the start that applied it, or where there is nothing to apply.
 - name: Record the namespace.yaml slurmd started with

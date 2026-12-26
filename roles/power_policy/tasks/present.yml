@@ -59,7 +59,7 @@
   systemd_unit:
     name: "{{ power_policy_service }}"
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
   when: not deepops_containerized
 
 - name: Hold the power policy on its timer
@@ -67,7 +67,7 @@
     name: "{{ power_policy_timer }}"
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
   when: not deepops_containerized
 
 # Now, not at the next tick, and only where a setting is off; what the kernel or the

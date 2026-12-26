@@ -1,0 +1,73 @@
+---
+# When systemd has to read its units again (systemd_unit's daemon_reload: due,
+# plugins/module_utils/systemd_reload.py): systemd of each platform (Rocky Linux 9: 252,
+# Ubuntu 24.04: 255, Rocky Linux 10: 257, Ubuntu 26.04: 259). Read on 2026-12-26, the source
+# beside the manual pages, which say of NeedDaemonReload one sentence. Each case below runs in
+# roles/restart_due's scenario on all four.
+upstreams:
+  - name: systemd
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
+    roles: [restart_due]
+    packages: {ubuntu-24.04: systemd, ubuntu-26.04: systemd, rocky-9: systemd, rocky-10: systemd}
+    upstream: 'git https://github.com/systemd/systemd v(\d+)'
+    release_notes: https://github.com/systemd/systemd/blob/main/NEWS
+    documents:
+      - {url: https://github.com/systemd/systemd/blob/v255/man/systemctl.xml, title: "systemctl(1) (255: daemon-reload, enable --no-reload)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v255/man/org.freedesktop.systemd1.xml, title: "org.freedesktop.systemd1(5) (255: NeedDaemonReload, the manager's timestamps)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v252/src/core/unit.c, title: "unit.c (252, 255, 257, 259: unit_need_daemon_reload, fragment_mtime_newer)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v252/src/core/load-dropin.h, title: "load-dropin.h (252 to 256 look for drop-ins through unit_path_cache; 257 and 259 do not)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v252/src/core/manager.c, title: "manager.c (252, 255, 257, 259: manager_reload, manager_reloading_start, manager_startup, manager_ready, manager_unit_cache_should_retry_load)", read: 2026-12-26}
+      - {url: https://github.com/systemd/systemd/blob/v255/src/core/manager.h, title: "manager.h (255: unit_file_state_outdated)", read: 2026-12-26}
+    requirements:
+      - id: daemon-reload
+        text: '"Reload the systemd manager configuration. This will rerun all generators, reload all unit files, and recreate the entire dependency tree." While it runs PID 1 answers nobody; the generators have 90 s (a dead file server of a mounted share holds systemd-fstab-generator for all of it).'
+        source: https://github.com/systemd/systemd/blob/v255/man/systemctl.xml
+        code: [plugins/module_utils/systemd_reload.py, "plugins/action/systemd_unit.py#reload_due"]
+        verdict: conforms
+        reason: Done where a unit file, a drop-in, a link or what a shipped generator reads changed since systemd last read them, and wherever that cannot be told; not at every task that starts a unit.
+      - id: when-it-read
+        text: manager_reloading_start sets UnitsLoadTimestamp as a reload or a daemon-reexec begins to read the units, before the first is read. A boot leaves it unset. manager_startup (a boot, a daemon-reexec) runs the generators before that, from GeneratorsStartTimestamp, and sets UnitsLoadFinishTimestamp after, which a reload leaves alone. The same in 252, 255, 257 and 259.
+        source: https://github.com/systemd/systemd/blob/v252/src/core/manager.c
+        code: [plugins/module_utils/systemd_reload.py#began, tests/systemd-unit/test_systemd_reload.py]
+        verdict: conforms
+        reason: 'Both clocks are kept for each, so a clock set since is told by their distance and counts as a reload that is due; a change time later than now is from before the clock was set back. Tried on all four with the clock set back and forward (2026-12-27): one reload each time, then none.'
+      - id: units-load-file
+        text: 'manager_ready touches /run/systemd/systemd-units-load, "a file which will indicate when the manager started loading units the last time".'
+        source: https://github.com/systemd/systemd/blob/v252/src/core/manager.c
+        code: [plugins/module_utils/systemd_reload.py#LOADED]
+        verdict: deviates
+        reason: The start is read from the bus property, not from the file's age; its change time is when the load ended, which what a generator wrote into /run/systemd/system is compared with (below). On Rocky Linux 9 (252-55.el9_7) the file held the end of the reload, 1.05 s after the property (observed 2026-12-27), so a unit written while systemd read its units would have passed for read.
+      - id: generators-elsewhere
+        text: 'systemd.generator(7): a generator writes into the directories it is given. netplan''s on Ubuntu 24.04 (1.1.2) writes its units into /run/systemd/system instead, at every reload, after UnitsLoadTimestamp.'
+        source: "observed: a bare Ubuntu 24.04 guest, 2026-12-27: 10-netplan.conf changed 34 ms after the reload began, and each reload made the next one due"
+        code: [plugins/module_utils/systemd_reload.py#RUNTIME, tests/systemd-unit/test_systemd_reload.py]
+        verdict: conforms
+        reason: That directory is compared with the end of the last load. A unit put there by hand while systemd was reading may be missed; no role puts one there.
+      - id: need-daemon-reload
+        text: 'unit_need_daemon_reload is true where the unit''s own file, its SourcePath or a drop-in it was read with is newer (mtime) than it was then or is gone, or the drop-ins found now are not the ones it was read with; from 255 on also for every unit once enable or disable changed a link without a reload (unit_file_state_outdated).'
+        source: https://github.com/systemd/systemd/blob/v252/src/core/unit.c
+        code: [plugins/module_utils/systemd_reload.py#told]
+        verdict: deviates
+        reason: Asked, but not relied on alone. It says no, on all four, of a file that comes before the unit's own in the unit path (/etc before /usr/lib), a file replaced by an older one, a link made or removed by hand, a mask, a new unit, /etc/fstab and system.conf.d; and in 252 and 255 of a unit's first drop-in, as those look through the cache of the last load (load-dropin.h, unit_path_cache). The change time of each entry of the unit directories tells all of them.
+      - id: masked-units
+        text: unit_need_daemon_reload compares a masked unit's drop-ins with none, as it looks for them only for a loaded unit, so in 252 and 255 one that a drop-in names (service.d) says yes for ever, a reload or none; 259 compares them only for a loaded unit.
+        source: https://github.com/systemd/systemd/blob/v252/src/core/unit.c
+        code: [plugins/module_utils/systemd_reload.py#masked, tests/systemd-unit/test_systemd_reload.py]
+        verdict: conforms
+        reason: Its answer is left aside for a masked unit; that a mask came or went is seen in the unit directories.
+      - id: new-units
+        text: '"Automatic reloading from disk only applies to units which were not found sometime in the past ... For units that were previously loaded, we don''t do automatic reloading, and daemon-reload is necessary to update" (manager_unit_cache_should_retry_load).'
+        source: https://github.com/systemd/systemd/blob/v252/src/core/manager.c
+        code: [plugins/module_utils/systemd_reload.py]
+        verdict: conforms
+        reason: A unit new to systemd is read without a reload, but what orders itself by it or is wanted by its links is not, so its file counts as any other.
+      - id: enable-no-reload
+        text: '--no-reload: "When used with enable and disable, do not implicitly reload daemon configuration after executing the changes."'
+        source: https://github.com/systemd/systemd/blob/v255/man/systemctl.xml
+        code: ["plugins/action/systemd_unit.py#--no-reload"]
+        verdict: conforms
+        reason: An enabled unit is enabled again without a reload, and a link that made is followed by one.
+    own_settings:
+      restart_due_reloads: Whether a reload of the caller's unit reads its files again and counts as a start; a caller's word on its own unit, no setting of systemd's.

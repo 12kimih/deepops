@@ -31,4 +31,4 @@
     name: "{{ failover_unit }}"
     enabled: true
     state: "{{ 'started' if failover_unit_here | bool else 'stopped' }}"
-    daemon_reload: true
+    daemon_reload: due

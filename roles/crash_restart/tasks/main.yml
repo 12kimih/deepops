@@ -65,7 +65,7 @@
         name: crash-restart-watchdog.service
         enabled: true
         state: current
-        daemon_reload: true
+        daemon_reload: due
       when: _wanted | bool
 
 - name: Create the system manager's drop-in directory
@@ -94,7 +94,7 @@
 # src/core/main.c, MANAGER_RELOAD: parse_configuration, set_manager_settings).
 - name: Start keeping it
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
   when:
     - crash_restart_manager is changed
     - not deepops_containerized | bool

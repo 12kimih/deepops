@@ -65,7 +65,7 @@
     name: mariadb
     state: "{{ 'started' if slurm_db_galera | bool else 'current' }}"
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
   when: is_db_host
 
 # One database on every host that holds it, before anything is written to it: the host
@@ -580,7 +580,7 @@
     name: slurmdbd
     state: stopped
     enabled: false
-    daemon_reload: true
+    daemon_reload: due
   when: is_dbd_host and not _slurm_dbd_here | bool
 
 - name: Run slurmdbd on its configuration

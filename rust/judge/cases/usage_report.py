@@ -52,7 +52,7 @@ class Cases:
         self.found = []
 
     def add(self, name, args=(), config=None, series=None, slurm=None, state=None, files=None, site=None, now=NOW,
-            env=None, abrupt="", sites=None, broken=None, on=None, stopped=None, changed=None, **slack):  # fmt: skip
+            env=None, abrupt="", says="", sites=None, broken=None, on=None, stopped=None, changed=None, **slack):  # fmt: skip
         """CONFIG over CONFIG (None: without the key); SLURM {jobs, nodes, events, ...}; STATE {name:
         what a run of before left}; STOPPED (file, n): the run is killed as it writes that state for the
         n-th time; CHANGED: how many seconds ago slurm.conf was written, None for a host without one; ON the made-up host (hosts.Host) it runs on, with its processes."""
@@ -92,7 +92,7 @@ class Cases:
             # What it was writing has a name of chance.
             left_ = f"/usr/bin/rm {{dir}}/state/.{stopped[0]}-*; kill -KILL $PPID"
             more["host"] = [*more["host"], f"at\trename\t{stopped[0]}\t{stopped[1]}\trun\t{left_}"]
-        self.found.append(Case(name, "usage_report", ("--config", "{dir}/config.json", *args), fakes="cluster", server=here, files=made, abrupt=abrupt, masks=MASKS, **more,
+        self.found.append(Case(name, "usage_report", ("--config", "{dir}/config.json", *args), fakes="cluster", server=here, files=made, abrupt=abrupt, says=says, masks=MASKS, **more,
                                env={**here.env, "CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json", **(env or {})}))  # fmt: skip
 
 
@@ -849,6 +849,82 @@ def left_behind(fired, on, bad, hog):
           slurm={"jobs": [cpu, hog], "partitions": parts}, changed=5 * H, stopped=("alerts.json", 4))  # fmt: skip
 
 
+def renamed_qos(fired, on, bad, hog):
+    """The waiting jobs on a QoS the site renamed, those without the license of their CPUs, and
+    what of them Slurm refuses or does not answer."""
+    waits = {**bad, "state_reason": "Priority", "priority": idle.value(9), "partition": "cpu", "licenses": "", "restart_cnt": idle.value(0),
+             "tres_req_str": "cpu=7,mem=8G,node=1", "cpus": idle.value(7), "tasks": idle.value(1), "cpus_per_task": idle.value(7)}  # fmt: skip
+    array = {"array_job_id": idle.value(366724), "array_task_id": idle.value(None)}
+    kinds = {
+        "one job": {}, "an array": {**array, "array_task_string": "86-92%9"}, "a list Slurm cut short": {**array, "array_task_string": "1,3,5,..."},
+        "a task that came back": {**array, "array_task_id": idle.value(4)}, "one with a license of its own": {"licenses": "matlab:1"}, "one with its license": {"licenses": "cpu:8"},
+        "one with two of them": {"licenses": "matlab=2,cpu=8"}, "a license whose name begins alike": {"licenses": "cpux:1"}, "a GPU job": {"tres_req_str": "cpu=7,gres/gpu=1,gres/gpu:a10=1"},
+        "on GPU nodes": {"partition": "gpu"}, "on either": {"partition": "gpu,cpu"}, "one that runs": {"job_state": ["RUNNING"]}, "one that was requeued": {"job_state": ["PENDING", "REQUEUED"]},
+        "several tasks": {"tasks": idle.value(3), "cpus_per_task": idle.value(1)}, "no partition": {"partition": ""},
+    }  # fmt: skip
+    policy = {"cpu_partitions": "cpu", "cpu_job_license": "cpu"}
+    renamed = {"qos_renamed": {"long": "low", "short": "high"}}
+    # Two threads a core on one node of the CPU partition, one on the rest.
+    nodes = [
+        node("n1", partitions=["gpu"], threads=1),
+        node("c1", 0, partitions=["cpu"], threads=1),
+        node("c2", 0, partitions=["cpu", "all"], threads=2),
+    ]
+    by_task = {
+        "SelectTypeParameters": ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"],
+        "PreemptType": "",
+        "PreemptMode": [],
+    }
+
+    def run(name, jobs, rules=renamed, policy=policy, events=(), conf=by_task, **more):
+        files = {"rules.json": json.dumps({"prometheus_url": "", **rules})}
+        slurm = {"jobs": [*jobs, hog], "events": list(events), "nodes": nodes, "slurm_conf": conf}
+        fired(f"a renamed QoS: {name}", [], state={"alerts": on}, slurm=slurm, site={"submit_policy": policy}, files=files, **more)  # fmt: skip
+
+    # What a run says of each: that it moved the job, or why not. The rest lack nothing.
+    moved, licensed = dict.fromkeys(kinds, "now has QOS low"), dict.fromkeys(kinds, "now has Licenses ")
+    for says in (moved, licensed):
+        says.update(
+            {"a list Slurm cut short": "was not moved to its QoS's new name: job", "one that runs": ""}
+        )
+    licensed.update(
+        dict.fromkeys(
+            ("one with its license", "one with two of them", "a GPU job", "on GPU nodes", "no partition"), ""
+        )
+    )
+    for name, kind in kinds.items():
+        for qos, says in (("long", moved), ("medium", licensed)):
+            run(f"{name} on {qos}", [{**waits, **kind, "qos": qos}], says=says[name])
+    every = [{**waits, **kind, "job_id": 100 + n, "qos": ("long", "short", "medium")[n % 3]} for n, kind in enumerate(kinds.values())]  # fmt: skip
+    run("every kind", every, says="now has QOS high, Licenses cpu:8")
+    for name, select in (
+        ("whole cores", ["CR_CORE_MEMORY"]),
+        ("single CPUs", ["CR_CPU"]),
+        ("a text", "CR_CORE"),
+    ):
+        run(
+            f"every kind, {name}",
+            every,
+            conf={**by_task, "SelectTypeParameters": select},
+            says="now has QOS high, Licenses cpu:",
+        )
+    run("a preview", every, args=("--dry-run",))
+    run("none renamed", every, {})
+    run("none left in it", every, {"qos_renamed": {}})
+    run("a rules file nobody can read", every, {"qos_renamed": "long"})
+    for name, other in (("no license", {**policy, "cpu_job_license": ""}), ("a policy of before", {"cpu_partitions": "cpu"}), ("no CPU partitions", {**policy, "cpu_partitions": ""})):  # fmt: skip
+        run(name, every, policy=other, says="now has QOS high")
+    for at in (0, 1):
+        run(f"refused {'every time' if not at else 'once'}", every, events=[{"on": "update", "at": at, "fail": "Job is no longer pending execution"}], says="no longer pending execution")  # fmt: skip
+    for what in ("jobs", "nodes", "config"):
+        run(
+            f"Slurm silent on {what}",
+            every,
+            events=[{"on": what, "at": 1, "fail": "timed out"}],
+            says="reading the jobs on a renamed QoS: ",
+        )
+
+
 def alerts(add):
     """The jobs that go for what an alert says of them, and the messages of a run."""
     never = {
@@ -941,6 +1017,7 @@ def alerts(add):
             both,
             state={"alerts": {**on, "asked": {"88": {"t": NOW - ago, "user": "ann", "host": "n1"}}}},
         )
+    renamed_qos(fired, on, bad, hog)
     left_behind(fired, on, {**bad, "submit_time": idle.value(NOW - 6 * H)}, hog)
     # What Slurm says of the job it was asked to judge anew.
     for name, new in {
@@ -1811,6 +1888,14 @@ U = "usage_report"
 U = "usage_report"
 U = "usage_report"
 BREAKS = [
+    (U, "    if not renamed:\n        return\n", ""),
+    (U, "        onto_new_qos(failures)\n", ""),
+    (U, 'quota.partition_threads(load("nodes"))', 'dict.fromkeys(quota.partition_threads(load("nodes")), 1)'),
+    ("slurm", 'renamed[job["qos"]]} if job.get("qos") in renamed else {}', 'renamed[job["qos"]]} if job.get("qos") == "long" else {}'),
+    ("slurm", "if license_ and not gpus and cpu_nodes", "if license_ and cpu_nodes"),
+    ("slurm", 'not gpus and cpu_nodes & set((job.get("partition") or "").split(",")):', "not gpus:"),
+    ("slurm", 'if license_ not in {re.split("[:=]", one)[0] for one in held}:', "if not any(one.startswith(license_) for one in held):"),
+    ("slurm", '",".join([*held, f"{license_}:{expected_cpus(job, threads, config)}"])', 'f"{license_}:{expected_cpus(job, threads, config)}"'),
     (U, '(j["user"], "order" not in j, j.get("order", order.natural(j["label"])))', '(j["user"], j["label"])'),
     (U, '"order" not in j, j.get', '"order" in j, j.get'),
     (U, 'key=lambda r: (order.gpu_type(r["gpu_type"]), order.qos(r["qos"]))', 'key=lambda r: (r["gpu_type"], order.qos(r["qos"]))'),

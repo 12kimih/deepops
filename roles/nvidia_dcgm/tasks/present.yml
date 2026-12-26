@@ -160,7 +160,7 @@
 # its listener is restarted, whichever run or upgrade changed them.
 - name: Start the nvidia-dcgm service
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
     name: nvidia-dcgm.service
     state: current
     written: "{{ dcgm_socket is changed or dcgm_package | default({}) is changed }}"

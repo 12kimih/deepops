@@ -58,10 +58,11 @@ def said(text):
     return f"cat <<'E'\n{text}E" if text else ":"
 
 
-def journal(h, *ends, kept=True, listed=None, down=None):
+def journal(h, *ends, kept=True, listed=None, down=None, says=""):
     """H with a journal that has a boot for each of ENDS, oldest first: (when it began, Unix time;
     whether it ended in a shutdown), "b0" and on by name. LISTED, DOWN: the shell lines
-    journalctl is instead, asked for the boots or for the shutdowns. KEPT: it is on disk."""
+    journalctl is instead, asked for the boots or for the shutdowns. KEPT: it is on disk. SAYS: what
+    it says on stderr each time, as of a file it leaves out."""
     h.put("etc/machine-id", f"{MACHINE}\n")
     if kept:
         h.spec["dirs"].append(f"var/log/journal/{MACHINE}")
@@ -76,7 +77,8 @@ def journal(h, *ends, kept=True, listed=None, down=None):
     ]
     listed = said(json.dumps(boots) + "\n") if listed is None else listed
     down = said("".join(json.dumps(one) + "\n" for one in ended)) if down is None else down
-    h.program("journalctl", f'case "$*" in\n*--list-boots*)\n{listed}\n;;\n*)\n{down}\n;; esac\n')
+    errors = f"{{ {said(says)}\n}} >&2\n" if says else ""
+    h.program("journalctl", errors + f'case "$*" in\n*--list-boots*)\n{listed}\n;;\n*)\n{down}\n;; esac\n')
     return h
 
 

@@ -823,6 +823,36 @@ def judge_again(job, run=run):
     return run("scontrol", "update", f"JobId={address(job, waiting=True)}", comment_)
 
 
+def onto_new_qos(job, renamed, policy, threads=1, config=None):
+    """The settings a waiting JOB lacks where the site RENAMED QoS ({old: new}): the new name
+    of its own, and the license the submit policy (POLICY, the site's facts) puts on a
+    CPU-only job for each of its CPUs (cpu_job_license), without which a cap on them would not
+    count it. {} for a job that lacks nothing or does not wait: Slurm changes the QoS of no
+    other. THREADS a core and CONFIG: expected_cpus."""
+    if "PENDING" not in {f.upper() for f in job.get("job_state") or []}:
+        return {}
+    out = {"QOS": renamed[job["qos"]]} if job.get("qos") in renamed else {}
+    license_, has = policy.get("cpu_job_license"), job.get("licenses") or ""
+    gpus = tres_str(job.get("tres_req_str")).get("gres/gpu")
+    cpu_nodes = set((policy.get("cpu_partitions") or "").split(","))
+    if license_ and not gpus and cpu_nodes & set((job.get("partition") or "").split(",")):
+        held = [one for one in has.split(",") if one]
+        if license_ not in {re.split("[:=]", one)[0] for one in held}:
+            out["Licenses"] = ",".join([*held, f"{license_}:{expected_cpus(job, threads, config)}"])
+    return out
+
+
+def update_waiting(job, settings, run=run):
+    """Give the waiting job of the record JOB the SETTINGS ({key: value}), as root, whose
+    updates the submit policy leaves as they are."""
+    return run(
+        "scontrol",
+        "update",
+        f"JobId={address(job, waiting=True)}",
+        *(f"{k}={v}" for k, v in settings.items()),
+    )
+
+
 def cancel(jobs, run=run, comment="", waiting=False):
     """Cancel the jobs of the records JOBS (WAITING: address), and no other, COMMENT in the
     AdminComment of each by the same request (slurmctld writes it before it ends the job:

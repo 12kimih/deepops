@@ -138,6 +138,8 @@ class Checks(unittest.TestCase):
             ("host_evidence_gpu_outside_jobs_allowed", "off by choice"),
             ("slurm_job_unrunnable", "only while there is one"),
             ("slurm_job_off_default", "only while there is one"),
+            ("os_updates_dpkg_problem_info", "only while there is one"),
+            ("shared_data_watch_unmarked_info", "only while there is one"),
         ):
             self.assertNotIn(metric, detail["missing"])
             self.assertIn(metric, detail["absent_ok"][why])
@@ -145,11 +147,6 @@ class Checks(unittest.TestCase):
         self.assertIsNone(vm.absent_ok("node_hwmon_temp_celsius"))
         self.assertIsNone(vm.absent_ok("maintenance_window_last_success_timestamp_seconds"))
         self.assertIsNone(vm.absent_ok("slurm_backup_restore_test_configured_timestamp_seconds"))
-
-    def test_a_count_of_dpkgs_is_missed_only_where_a_host_reports_one(self):
-        missing = vm.check(FakePrometheus({"os_updates_pending_packages", "up"}, {WATCHDOG: [{}]}))["metrics"]
-        self.assertNotIn("os_updates_dpkg_problems", missing["detail"]["missing"])
-        self.assertIn("os_updates_package_info", missing["detail"]["missing"])
 
     def test_only_names_sampled_recently_count_as_present(self):
         # Without a start the API lists every name in the retained data, a renamed or

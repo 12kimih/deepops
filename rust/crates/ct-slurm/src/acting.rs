@@ -123,6 +123,23 @@ pub fn offer(slurm: &Slurm, job: &Json, to: &str) -> Result<String, Error> {
     slurm.run(&["scontrol", "update", &id, &format!("Partition={to}")])
 }
 
+/// Gives the waiting job of a record settings, as root, whose updates the submit policy leaves as
+/// they are.
+pub fn update_waiting(
+    slurm: &Slurm,
+    job: &Json,
+    settings: &[(&str, String)],
+) -> Result<String, Error> {
+    let id = format!("JobId={}", address(job, On::Waiting)?);
+    let settings: Vec<String> = settings
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    let mut command = vec!["scontrol", "update", &id];
+    command.extend(settings.iter().map(String::as_str));
+    slurm.run(&command)
+}
+
 /// Cancels the job of a record, a text in its `AdminComment` by the same request.
 pub fn cancel_marked(slurm: &Slurm, job: &Json, text: &str, on: On) -> Result<String, Error> {
     let mark = format!("--admin-comment={text}");

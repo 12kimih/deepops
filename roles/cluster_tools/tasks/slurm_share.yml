@@ -31,7 +31,7 @@
     state: current
     start: false
     written: "{{ cluster_tools_share_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   when: _cluster_tools_share_on | bool
 
 - name: Listen for the shared Slurm reads
@@ -39,7 +39,7 @@
     name: "{{ _cluster_tools_share_unit }}.socket"
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
   when: _cluster_tools_share_on | bool
 
 - name: Look for a shared Slurm read an earlier run installed
@@ -75,4 +75,4 @@
 
     - name: Reload systemd after the shared Slurm read's units went
       systemd_unit:
-        daemon_reload: true
+        daemon_reload: due

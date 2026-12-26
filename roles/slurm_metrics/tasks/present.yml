@@ -47,7 +47,7 @@
     name: "{{ slurm_metrics_svc_name }}.timer"
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Install the dashboards
   ansible.builtin.include_role:

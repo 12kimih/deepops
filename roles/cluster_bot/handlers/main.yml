@@ -5,5 +5,5 @@
   systemd_unit:
     name: "{{ _cluster_bot_unit }}"
     state: restarted
-    daemon_reload: true
+    daemon_reload: due
   when: _cluster_bot_ready and _cluster_bot_here

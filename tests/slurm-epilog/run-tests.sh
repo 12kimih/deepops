@@ -1524,6 +1524,7 @@ done
 bad=""
 for t in epilog.sh epilog.d/40-lastuserjob-processes epilog.d/41-lastuserjob-ssh \
          epilog.d/42-lastuserjob-cleanup epilog.d/43-lastuserjob-ipc epilog.d/50-lastuserjob-all-enroot-dirs \
+         epilog.d/15-all-unkillable-step shared/bin/unkillable-step.sh \
          shared/bin/run-parts.sh shared/lib/epilog-job-scope.sh shared/lib/enroot-paths.sh \
          shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh \
          prolog.d/50-all-enroot-dirs prolog.d/51-all-podman-dir; do
@@ -1686,6 +1687,63 @@ export ALSO=1" ]; then
     fi
 else
     no "task prolog templates render" "render failed"
+fi
+
+# --- unkillable-step.sh and the epilog part that returns the node ----------------------
+
+echo "unkillable-step.sh -- aborts the FUSE connections of the job alone, and only those that wait"
+uk="$work/unkillable"; mkdir -p "$uk/bin"; me=$(id -u)
+if render "shared/bin/unkillable-step.sh" "$uk/step.sh" && render "epilog.d/15-all-unkillable-step" "$uk/part"; then
+    sed -i "s|^proc_root=.*|proc_root=$uk/proc|; s|^connections=.*|connections=$uk/fuse|; s|^cgroup_root=.*|cgroup_root=$uk/cgroup|
+        s|^notes_dir=.*|notes_dir=$uk/notes|; s|^look_again=.*|look_again=0|; s|^wait_seconds=.*|wait_seconds=1|; s|^export PATH=|export PATH=$uk/bin:|" "$uk/step.sh"
+    sed -i "s|/run/slurm-unkillable|$uk/notes|; s|^scontrol=.*|scontrol=$uk/bin/scontrol|" "$uk/part"
+    write_logger_stub "$uk"
+    # proc PID UID CGROUP NAMESPACE [CONNECTION...]: a process, with the FUSE mounts its mountinfo lists.
+    uk_proc() {
+        local d="$uk/proc/$1" id; mkdir -p "$d/ns"; printf 'Name:\tx\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$2" "$2" "$2" > "$d/status"
+        echo "0::$3" > "$d/cgroup"; ln -s "mnt:[$4]" "$d/ns/mnt"; echo '20 1 8:1 / / rw - xfs /dev/sda rw' > "$d/mountinfo"; shift 4
+        for id; do echo "30 20 0:$id / /m$id rw,nosuid shared:3 - fuse.sshfs h: rw,user_id=$me" >> "$d/mountinfo"; done
+    }
+    uk_job=/system.slice/slurmstepd.scope/s6VSLUID/step_batch
+    # A job whose process 50 waits on connection 7, beside the host's process 1.
+    uk_new() {
+        rm -rf "${uk:?}"/{proc,fuse,cgroup,notes}; mkdir -p "$uk/fuse/7" "$uk/cgroup$uk_job/user"; echo 1 > "$uk/fuse/7/waiting"
+        uk_proc 1 0 /init.scope 1; uk_proc 50 "$me" "$uk_job/user/task_0" 2; uk_proc 49 0 "$uk_job/slurm" 1; printf '49\n50\n' > "$uk/cgroup$uk_job/user/cgroup.procs"
+    }
+    # Runs it; ends process 50 once connection 7 is aborted, as the kernel does.
+    uk_run() {
+        ( for _ in $(seq 100); do [ -s "$uk/fuse/7/abort" ] && { rm -rf "$uk/proc/50"; break; }; sleep 0.05; done ) &
+        out=$(SLURM_JOB_ID=12 SLURM_JOB_SLUID=s6VSLUID "$uk/step.sh" 2>&1); rc=$?
+        kill $! 2>/dev/null; wait $! 2>/dev/null
+        got="rc=$rc aborted=$([ -s "$uk/fuse/7/abort" ] && echo yes || echo no) note=$([ -e "$uk/notes/12" ] && echo yes || echo no)"
+    }
+    uk_is() { if [ "$got" = "$2" ]; then ok "$1"; else no "$1" "$got: $out"; fi; }
+    uk_new; uk_run; uk_is "a connection nobody else has is aborted, and the note left once every process ended" "rc=0 aborted=yes note=yes"
+    uk_new; echo 0 > "$uk/fuse/7/waiting"; uk_run; uk_is "one on which nothing waits is left" "rc=0 aborted=no note=no"
+    uk_new; uk_proc 60 "$me" /system.slice/slurmstepd.scope/s6VOTHER/step_batch/user/task_0 3 7; uk_run
+    uk_is "one another job of the same person has mounted is left" "rc=0 aborted=no note=no"
+    uk_new; rm -rf "$uk/proc/1"; uk_proc 1 0 /init.scope 1 7; uk_proc 875 0 /system.slice/chronyd.service 9 7; uk_run; uk_is "one the host lists, and a service of its own with it, is aborted where the person has nothing else here" "rc=0 aborted=yes note=yes"
+    uk_new; rm -rf "$uk/proc/1"; uk_proc 1 0 /init.scope 1 7; uk_proc 60 "$me" /user.slice/s.scope 1; uk_run
+    uk_is "and left where they have a process outside the job" "rc=0 aborted=no note=no"
+    uk_new; sed -i "s/$me/4242/g" "$uk/proc/50/status"; uk_run; uk_is "another person's is left" "rc=0 aborted=no note=no"
+    uk_new; sed -i 's/^look_again=.*/look_again=1/' "$uk/step.sh"
+    mkdir "$uk/fuse/new"; echo 1 > "$uk/fuse/new/waiting"
+    ( sleep 0.4; mv "$uk/fuse/7" "$uk/ended"; mv "$uk/fuse/new" "$uk/fuse/7" ) & uk_run; rm -rf "$uk/ended"; sed -i 's/^look_again=.*/look_again=0/' "$uk/step.sh"
+    uk_is "another connection that got the number meanwhile is left" "rc=0 aborted=no note=no"
+    uk_new; rm -rf "$uk/fuse/7"; uk_run; uk_is "a process that waits on no FUSE mount changes nothing" "rc=0 aborted=no note=no"
+    uk_new; uk_proc 51 "$me" "$uk_job/user/task_0" 2; echo 51 >> "$uk/cgroup$uk_job/user/cgroup.procs"; uk_run
+    uk_is "no note while another process of the job does not end" "rc=0 aborted=yes note=no"
+
+    printf '#!/bin/sh\necho "$*" >> %s/calls\ncase "$*" in *show*) cat %s/node;; esac\n' "$uk" "$uk" > "$uk/bin/scontrol"; chmod +x "$uk/bin/scontrol"
+    uk_part() { rm -f "$uk/calls"; mkdir -p "$uk/notes"; echo "NodeName=n1 State=IDLE+DRAIN $1" > "$uk/node"; SLURM_JOB_ID=12 SLURMD_NODENAME=n1 "$uk/part" 2>/dev/null; rc=$?
+        got="rc=$rc $(grep -c state=resume "$uk/calls" 2>/dev/null || true) $([ -e "$uk/notes/12" ] && echo note)"; out=$(cat "$uk/calls" 2>/dev/null); }
+    mkdir -p "$uk/notes"; : > "$uk/notes/12"; uk_part "Reason=Kill task failed (JobId=12 StepId=batch) [root@x]"; uk_is "the node Slurm drained for this job goes back into service" "rc=0 1 "
+    for why in "Kill task failed (JobId=123 StepId=batch) [root@x]" "a disk is failing [root@x]"; do
+        : > "$uk/notes/12"; uk_part "Reason=$why"; uk_is "one drained for another reason stays so: $why" "rc=0 0 "
+    done
+    rm -f "$uk/notes/12"; uk_part "Reason=Kill task failed (JobId=12 StepId=batch)"; if [ "$rc" = 0 ] && [ ! -e "$uk/calls" ]; then ok "without the note Slurm is asked nothing"; else no "without the note Slurm is asked nothing" "$out"; fi
+else
+    no "unkillable-step templates render" "render failed"
 fi
 
 echo

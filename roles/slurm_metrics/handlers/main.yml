@@ -3,4 +3,4 @@
   systemd_unit:
     name: "{{ slurm_metrics_svc_name }}.timer"
     state: restarted
-    daemon_reload: true
+    daemon_reload: due

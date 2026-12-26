@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use ct_text::json::Map;
 use ct_text::number::parse_int;
 use ct_text::text::all_digits;
 use ct_text::{Json, number};
@@ -239,6 +240,62 @@ pub fn expected_cpus(job: &Json, threads: i64, select: Select) -> i64 {
     let gpus = Tres::parse(job.get("tres_req_str").text()).count("gres/gpu");
     let each = cpus_per_gpu(job).saturating_mul(if select.task_per_core { threads } else { 1 });
     cpus.max(gpus.saturating_mul(each))
+}
+
+/// The most threads a core has on the nodes of each partition.
+pub fn partition_threads(nodes: &Reply) -> HashMap<&str, i64> {
+    let mut most: HashMap<&str, i64> = HashMap::new();
+    for node in nodes.records() {
+        let own = num(node.get("threads")).unwrap_or(0).max(1);
+        for partition in node.get("partitions").items() {
+            let most = most.entry(partition.text()).or_insert(1);
+            *most = own.max(*most);
+        }
+    }
+    most
+}
+
+/// The settings a waiting job lacks where the site renamed `QoS`: the new name of its own, and
+/// the license the submit policy puts on a CPU-only job for each of its CPUs, without which a cap
+/// on them would not count it. None for a job that lacks nothing or does not wait: Slurm changes
+/// the `QoS` of no other.
+pub fn onto_new_qos(
+    job: &Json,
+    renamed: &Map,
+    policy: &Json,
+    threads: i64,
+    select: Select,
+) -> Vec<(&'static str, String)> {
+    let states = job.get("job_state").items().iter();
+    let mut lacks = Vec::new();
+    if !states
+        .map(Json::text)
+        .any(|state| state.to_uppercase() == "PENDING")
+    {
+        return lacks;
+    }
+    if let Some(new) = renamed.get(job.get("qos").text()) {
+        lacks.push(("QOS", new.text().to_owned()));
+    }
+    let license = policy.get("cpu_job_license").text();
+    let gpus = Tres::parse(job.get("tres_req_str").text()).count("gres/gpu");
+    let of_cpus: Vec<&str> = policy.get("cpu_partitions").text().split(',').collect();
+    let mut asked = job.get("partition").text().split(',');
+    if !license.is_empty() && gpus == 0 && asked.any(|name| of_cpus.contains(&name)) {
+        let held = job.get("licenses").text().split(',');
+        let mut held: Vec<String> = held
+            .filter(|one| !one.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !held
+            .iter()
+            .any(|one| one.split([':', '=']).next() == Some(license))
+        {
+            held.push(format!("{license}:{}", expected_cpus(job, threads, select)));
+            lacks.push(("Licenses", held.join(",")));
+        }
+    }
+    lacks
 }
 
 /// When the last of the jobs that hold each node ends, by their time limits; None for a job with

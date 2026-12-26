@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The node of a job whose processes ended only once their FUSE mounts were aborted
+# (unkillable-step.sh, whose note this reads) goes back into service: slurmstepd drained it
+# for them ("Kill task failed (JobId=N ...)"), and none is left. The one part that asks
+# slurmctld anything, and only for such a job. A node drained for another reason since stays so.
+. '{{ slurm_config_dir }}/shared/lib/log.sh'
+note="/run/slurm-unkillable/${SLURM_JOB_ID-}"
+[ -n "${SLURM_JOB_ID-}" ] && [ -f "$note" ] || exit 0
+rm -f "$note"
+scontrol="{{ slurm_install_prefix }}/bin/scontrol"
+name=${SLURMD_NODENAME:-$(hostname -s)}
+reason=$("$scontrol" -o show node "$name" | grep -o 'Reason=.*')
+case $reason in
+    "Reason=Kill task failed (JobId=$SLURM_JOB_ID "*) "$scontrol" update "nodename=$name" state=resume && part_log slurm-unkillable "job $SLURM_JOB_ID: $name is back in service" ;;
+    *) part_log slurm-unkillable "job $SLURM_JOB_ID: $name is left as it is (${reason:-no reason})" ;;
+esac
+exit 0

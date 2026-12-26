@@ -1046,8 +1046,10 @@ tests:
   - name: a broken dpkg or apt warns after an hour
     interval: 1h
     input_series:
-      - series: 'os_updates_dpkg_problems{host="n1", instance="n1:9100"}'
-        values: '3x5'
+      - series: 'os_updates_dpkg_problem_info{host="n1", instance="n1:9100", package="grub-common"}'
+        values: '1x5'
+      - series: 'os_updates_dpkg_problem_info{host="n1", instance="n1:9100", package="zlib1g:amd64"}'
+        values: '1x5'
       - series: 'os_updates_apt_ok{host="n2", instance="n2:9100"}'
         values: '0x5'
       - series: 'os_updates_security_pending_since_seconds{host="n2", instance="n2:9100"}'
@@ -1059,10 +1061,10 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               title: "Package installation broken"
-              summary: "n1 has 3 packages installed only halfway"
+              summary: "n1 has 2 packages installed only halfway"
               description: "No package can be installed or updated there, security updates included."
               action: "Run `dpkg --configure -a` on the host."
-              evidence: "Half-installed packages: 3. Pending packages: no data. Services: no data."
+              evidence: "Half-installed packages: grub-common, zlib1g:amd64. Pending packages: no data. Services: no data."
       - eval_time: 2h
         alertname: OsAptBroken
         exp_alerts:
@@ -1072,7 +1074,7 @@ tests:
               summary: "n2 cannot work out its updates"
               description: "It gets none, and how many are missing is not known."
               action: "`sudo apt-get -s dist-upgrade` (Rocky Linux: `sudo dnf check-update`) on the host shows why: a broken source, or packages that are held or conflict."
-              evidence: "Half-installed packages: no data. Services: no data."
+              evidence: "Half-installed packages: none. Services: no data."
 
   - name: package lists past the host's declared age warn, as do lists with no refresh on record
     interval: 1h
@@ -1575,8 +1577,10 @@ tests:
   - name: an entry with a directory the open watch cannot mark is said after a day
     interval: 1h
     input_series:
-      - series: 'shared_data_watch_unmarked_entries{host="u", instance="u:9100"}'
-        values: '2x30'
+      - series: 'shared_data_watch_unmarked_info{entry="datasets/imagenet", host="u", instance="u:9100"}'
+        values: '1x30'
+      - series: 'shared_data_watch_unmarked_info{entry="models/hub", host="u", instance="u:9100"}'
+        values: '1x30'
     alert_rule_test:
       - eval_time: 23h
         alertname: SharedDataWatchUnmarked
@@ -1589,8 +1593,8 @@ tests:
               title: "Shared data that cannot be watched"
               summary: "2 entries of the shared data on u cannot be watched"
               description: "They count as used and are never cleaned up."
-              action: "Make their folders readable by everyone, as shared data is public. `journalctl -u shared-data-watch` on the host names them."
-              evidence: "2 entries."
+              action: "Make every folder of the entries above readable by everyone, as shared data is public. The next scan of shared-data-watch then clears this."
+              evidence: "Entries: datasets/imagenet, models/hub."
               dashboard: "d/storage-io?"
 
   - name: a periodic job installed on a host that never reports warns after its window

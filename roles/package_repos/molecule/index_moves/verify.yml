@@ -1,0 +1,22 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Install while the index changes
+      ansible.builtin.include_tasks: case.yml
+      loop:
+        - {name: it does not, next: [], version: "1", downloads: 1, says: ""}
+        - {name: before the download, next: [before 2], version: "2", downloads: 2, says: "index changed"}
+        - {name: the old version gone before the download, next: [before 2 only], version: "2", downloads: 2, says: "index changed"}
+        - {name: before both, next: [before 2, before 3], version: "", downloads: 2, says: "index changed.*nothing was installed"}
+        - {name: to what the task refuses, next: [before 5], version: "", downloads: 1, says: "refuses: this test takes no extra"}
+        # dnf keeps to the index it downloaded by; apt reads the lists as they are now.
+        - name: after the download
+          next: [after 2]
+          version: "{{ '1' if ansible_facts.os_family == 'RedHat' else '2' }}"
+          downloads: "{{ 1 if ansible_facts.os_family == 'RedHat' else 2 }}"
+          says: "{{ '' if ansible_facts.os_family == 'RedHat' else 'index changed' }}"
+      loop_control:
+        loop_var: moves_case
+        label: "{{ moves_case.name }}"

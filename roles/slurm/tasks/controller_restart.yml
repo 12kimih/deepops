@@ -17,7 +17,7 @@
         name: slurmctld
         state: "{{ 'restarted' if slurm_ctld_restart_pending | default(false) | bool else 'started' }}"
         enabled: true
-        daemon_reload: true
+        daemon_reload: due
 
     - name: Check slurmctld answers
       ansible.builtin.include_tasks: controller_healthy.yml

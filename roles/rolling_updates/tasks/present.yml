@@ -88,7 +88,7 @@
     enabled: true
     state: current
     written: "{{ rolling_updates_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   loop: [rolling-updates-start.timer, rolling-updates.timer]
 
 - name: Record the component as present

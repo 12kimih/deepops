@@ -89,7 +89,9 @@ class Step:
     """One user path. COVERS: the documented commands it proves, as regular expressions
     over a command line (user_paths_coverage.py matches the docs against them). A job
     step has a PROBE (shell run inside the job, its output judged by FUNC) instead of
-    running FUNC itself. NEEDS: steps that must have passed first."""
+    running FUNC itself. NEEDS: steps that must have passed first. WHAT: what people have of
+    it, in a few words that follow "People cannot use" (UserPathFailed says them); every local
+    step has one, and steps of one thing share it."""
 
     name: str
     tier: str
@@ -98,18 +100,20 @@ class Step:
     needs: tuple = ()
     probe: str = ""
     doc: str = ""
+    what: str = ""
 
 
 STEPS = {}
 
 
-def step(name, tier, covers=(), needs=(), probe="", doc=""):
+def step(name, tier, what="", covers=(), needs=(), probe="", doc=""):
     def register(func):
         if name in STEPS:
             raise ValueError(f"step {name} defined twice")
-        STEPS[name] = Step(
-            name, tier, func, tuple(covers), tuple(needs), probe, doc or (func.__doc__ or "").strip()
-        )
+        if tier == "local" and not what:
+            raise ValueError(f"step {name} does not say what people cannot use when it fails")
+        said = doc or (func.__doc__ or "").strip()
+        STEPS[name] = Step(name, tier, func, tuple(covers), tuple(needs), probe, said, what)
         return func
 
     return register
@@ -225,6 +229,7 @@ def record(ctx, s, status, reason, command, output, seconds=0.0):
     ctx.results[s.name] = {
         "name": s.name,
         "tier": s.tier,
+        "what": s.what,
         "status": status,
         "reason": reason,
         "command": shlex.join(command) if isinstance(command, list) else command,
@@ -301,11 +306,17 @@ def _read(argv):
 
 
 for _name, _argv, _ok, _covers in TOOLS:
-    step(_name, "local", covers=_covers, doc=f"`{shlex.join(_argv)}` exits {' or '.join(map(str, _ok))}")(
-        _tool(_argv, _ok)
-    )
+    step(
+        _name,
+        "local",
+        f"the {_argv[0]} command",
+        covers=_covers,
+        doc=f"`{shlex.join(_argv)}` exits {' or '.join(map(str, _ok))}",
+    )(_tool(_argv, _ok))
 for _name, _argv, _covers in SLURM_READS:
-    step(_name, "local", covers=_covers, doc=f"`{shlex.join(_argv)}` answers")(_read(_argv))
+    step(_name, "local", f"the {_argv[0]} command", covers=_covers, doc=f"`{shlex.join(_argv)}` answers")(
+        _read(_argv)
+    )
 
 
 # --- local: modules and CUDA ----------------------------------------------------------
@@ -345,7 +356,7 @@ def modules(ctx):
     ]
 
 
-@step("module_avail", "local", covers=[r"module avail( \S+)?", r"module spider( \S+)?"])
+@step("module_avail", "local", "modules", covers=[r"module avail( \S+)?", r"module spider( \S+)?"])
 def module_avail(ctx):
     """`module avail` and `module spider` answer in a login shell."""
     names, _ = modules(ctx)
@@ -358,6 +369,7 @@ def module_avail(ctx):
 @step(
     "module_commands",
     "local",
+    "modules",
     covers=[r"module (load|unload|list|purge|show) ?\S*", r"module use \S+"],
     needs=("module_avail",),
 )
@@ -386,7 +398,13 @@ def module_version(name):
     return (int(found.group(1)), int(found.group(2))) if found else None
 
 
-@step("cuda_compile", "local", covers=[r"nvcc --version", r"nvcc .*"], needs=("module_avail",))
+@step(
+    "cuda_compile",
+    "local",
+    "the CUDA compiler",
+    covers=[r"nvcc --version", r"nvcc .*"],
+    needs=("module_avail",),
+)
 def cuda_compile(ctx):
     """Every module that provides nvcc compiles a small CUDA program with the OS
     compiler, as `module load cuda/<v> && nvcc x.cu` does for a user."""
@@ -451,7 +469,13 @@ def loaded_default(ctx, name):
     return loaded[0] if rc == 0 and loaded else None
 
 
-@step("cuda_default_vs_driver", "local", covers=[r"module load cuda"], needs=("module_avail",))
+@step(
+    "cuda_default_vs_driver",
+    "local",
+    "the default CUDA module",
+    covers=[r"module load cuda"],
+    needs=("module_avail",),
+)
 def cuda_default_vs_driver(ctx):
     """The default CUDA module is not newer than what the nodes' driver serves: code
     built with it as PTX for a GPU the toolkit has no SASS for needs a driver at least as
@@ -595,19 +619,25 @@ def _environment(shell, flags):
     return check
 
 
+LOGIN_ENVIRONMENT = "the environment of a login"
+COMMAND_ENVIRONMENT = "the environment of a command over SSH"
 for _shell in SHELLS:
     step(
         f"env_{_shell}_login",
         "local",
+        LOGIN_ENVIRONMENT,
         doc=f"a {_shell} login has every variable the cluster promises and `module`",
     )(_environment(_shell, ["-l", "-c"]))
     # `ssh host cmd` and tools that start a non-login, non-interactive shell
-    step(f"env_{_shell}_command", "local", doc=f"`{_shell} -c` (as `ssh host cmd` runs) has them too")(
-        _environment(_shell, ["-c"])
-    )
+    step(
+        f"env_{_shell}_command",
+        "local",
+        COMMAND_ENVIRONMENT,
+        doc=f"`{_shell} -c` (as `ssh host cmd` runs) has them too",
+    )(_environment(_shell, ["-c"]))
 
 
-@step("env_sh_from_bash", "local")
+@step("env_sh_from_bash", "local", "modules in an sh script")
 def env_sh_from_bash(ctx):
     """A `#!/bin/sh` script started from a bash login has `module` where sh is bash: bash
     as sh reads no BASH_ENV, but takes the function Lmod's bash init exports (Lmod's
@@ -630,7 +660,7 @@ def env_sh_from_bash(ctx):
 NO_LOGIN = "a service account has no login (--service-account)"
 
 
-@step("env_ssh_command", "local")
+@step("env_ssh_command", "local", COMMAND_ENVIRONMENT)
 def env_ssh_command(ctx):
     """A command over ssh to this host, as sshd runs it (the caller's own login shell,
     no login): every variable the cluster promises and `module`, and the output is the
@@ -679,7 +709,7 @@ def env_ssh_command(ctx):
     return f"{host}: {len(promised_names())} variables and module, nothing printed"
 
 
-@step("login_private_tmp", "local")
+@step("login_private_tmp", "local", "the /tmp of a login")
 def login_private_tmp(ctx):
     """This login's /tmp is its own where pam_namespace gives each login one
     (validate_slurm.login_private_tmp, the one reading of it)."""
@@ -698,7 +728,7 @@ def login_private_tmp(ctx):
 MEMORY_FSTYPES = {"tmpfs", "ramfs", "rootfs"}
 
 
-@step("login_tmp_disk", "local")
+@step("login_tmp_disk", "local", "the /tmp of a login")
 def login_tmp_disk(ctx):
     """This login's /tmp is on the host's own disk where /etc/fstab puts it on one
     (roles/local_tmp): mounted there, not memory, and writable."""
@@ -717,7 +747,7 @@ def login_tmp_disk(ctx):
     return f"/tmp on {fstype}, writable"
 
 
-@step("home_links", "local")
+@step("home_links", "local", "the links in home directories")
 def home_links(ctx):
     """Each entry roles/home_links keeps of this person's home is a link to their own
     writable directory on the host's data disk (cluster_tools.home_links's config)."""
@@ -749,7 +779,7 @@ def scratch_root():
     return site.info().get("scratch_root")
 
 
-@step("storage_df", "local", covers=[r"df -h( /\S+)+"])
+@step("storage_df", "local", "the home and scratch storage", covers=[r"df -h( /\S+)+"])
 def storage_df(ctx):
     """/home, and the scratch space where the cluster has one, are mounted and answer df."""
     out = ctx.must(["df", "-h", "/home", *filter(None, [scratch_root()])], timeout=30, what="df")
@@ -760,7 +790,7 @@ def hub_models(cache):
     return sorted(p.name for p in cache.iterdir() if p.name.startswith("models--") and p.is_dir())
 
 
-@step("model_cache", "local", covers=[r"HF_HUB_OFFLINE=1 hf download .*"])
+@step("model_cache", "local", "the shared model cache", covers=[r"HF_HUB_OFFLINE=1 hf download .*"])
 def model_cache(ctx):
     """SHARED_HF_HUB_CACHE (set at login) names a readable cache; a model in it reads
     offline. Models the site promises (--expect-model) must be there."""
@@ -808,6 +838,7 @@ def model_cache(ctx):
 @step(
     "uv_recipe",
     "local",
+    "uv environments",
     covers=[
         r"uv init.*",
         r"uv lock.*",
@@ -882,7 +913,7 @@ def helper_caps_wanted():
     return role_list_mapping("enroot", "enroot_helper_capabilities", "vars")
 
 
-@step("enroot_version", "local", covers=[r"enroot version"])
+@step("enroot_version", "local", "enroot containers", covers=[r"enroot version"])
 def enroot_version(ctx):
     """enroot is installed."""
     if not shutil.which("enroot"):
@@ -890,7 +921,7 @@ def enroot_version(ctx):
     return ctx.must(["enroot", "version"], what="enroot version")
 
 
-@step("enroot_helper_caps", "local", needs=("enroot_version",))
+@step("enroot_helper_caps", "local", "enroot containers", needs=("enroot_version",))
 def enroot_helper_caps(ctx):
     """enroot's convert helpers hold the file capabilities an unprivileged import needs
     (the +caps package; roles/enroot enroot_helper_capabilities)."""
@@ -913,7 +944,13 @@ def enroot_helper_caps(ctx):
     return "helpers hold their capabilities"
 
 
-@step("enroot_import", "local", covers=[r"enroot import -o \S+ docker://\S+"], needs=("enroot_version",))
+@step(
+    "enroot_import",
+    "local",
+    "enroot containers",
+    covers=[r"enroot import -o \S+ docker://\S+"],
+    needs=("enroot_version",),
+)
 def enroot_import(ctx):
     """`enroot import` of a small pinned image into a squashfs file, as a user."""
     out = ctx.tmp / "small.sqsh"
@@ -923,7 +960,7 @@ def enroot_import(ctx):
     return f"{out.stat().st_size // 1024} KiB"
 
 
-@step("apptainer_version", "local", covers=[r"(apptainer|singularity) (--)?version"])
+@step("apptainer_version", "local", "Apptainer", covers=[r"(apptainer|singularity) (--)?version"])
 def apptainer_version(ctx):
     """Apptainer is installed with its singularity command, and without setuid (roles/apptainer)."""
     if not shutil.which("apptainer"):
@@ -940,7 +977,13 @@ def container_name(ctx):
     return f"{JOB_PREFIX}-{os.getpid()}"
 
 
-@step("enroot_create", "local", covers=[r"enroot create (--name|-n) \S+ \S+"], needs=("enroot_import",))
+@step(
+    "enroot_create",
+    "local",
+    "enroot containers",
+    covers=[r"enroot create (--name|-n) \S+ \S+"],
+    needs=("enroot_import",),
+)
 def enroot_create(ctx):
     """`enroot create --name` from that file; removed at the end."""
     name = container_name(ctx)
@@ -949,7 +992,13 @@ def enroot_create(ctx):
     return name
 
 
-@step("enroot_start", "local", covers=[r"enroot start( --rw| --mount \S+)* \S+.*"], needs=("enroot_create",))
+@step(
+    "enroot_start",
+    "local",
+    "enroot containers",
+    covers=[r"enroot start( --rw| --mount \S+)* \S+.*"],
+    needs=("enroot_create",),
+)
 def enroot_start(ctx):
     """`enroot start` runs a command in it, and `--rw --mount` writes to a mounted
     directory."""
@@ -969,7 +1018,13 @@ def enroot_start(ctx):
     return "runs and writes through --mount"
 
 
-@step("enroot_remove", "local", covers=[r"enroot remove( -f)? \S+"], needs=("enroot_create",))
+@step(
+    "enroot_remove",
+    "local",
+    "enroot containers",
+    covers=[r"enroot remove( -f)? \S+"],
+    needs=("enroot_create",),
+)
 def enroot_remove(ctx):
     """`enroot remove -f` takes it away."""
     name = container_name(ctx)
@@ -981,7 +1036,7 @@ def enroot_remove(ctx):
     return "removed"
 
 
-@step("podman_local", "local", covers=[r"podman (run|build|images|rmi|pull) .*"])
+@step("podman_local", "local", "Podman", covers=[r"podman (run|build|images|rmi|pull) .*"])
 def podman_local(ctx):
     """Rootless podman runs and builds where it is installed (the compute nodes: the
     job-cpu tier proves it there)."""
@@ -1002,7 +1057,7 @@ BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
          "--unshare-user", "--unshare-pid", "--unshare-net", "--die-with-parent"]  # fmt: skip
 
 
-@step("bwrap_local", "local", covers=[r"bwrap .*"])
+@step("bwrap_local", "local", "bubblewrap", covers=[r"bwrap .*"])
 def bwrap_local(ctx):
     """bubblewrap makes an unprivileged sandbox as a user, where the kernel restricts
     user namespaces too (roles/bubblewrap)."""
@@ -1071,7 +1126,12 @@ def credential_problems(entries, realm_of=token_realm):
     return problems
 
 
-@step("enroot_credentials", "local", covers=[r"(mkdir -p|touch|chmod 600) ~/\.config/enroot.*"])
+@step(
+    "enroot_credentials",
+    "local",
+    "their registry sign-in for enroot",
+    covers=[r"(mkdir -p|touch|chmod 600) ~/\.config/enroot.*"],
+)
 def enroot_credentials(ctx):
     """The registry credentials file would log in: mode 600 and, for every registry it
     names, a line for the registry host and one for its token host. No password is read
@@ -1096,10 +1156,11 @@ def enroot_credentials(ctx):
 # --- local: the dashboards and the documentation --------------------------------------
 
 
-@step("web", "local")
+@step("web", "local", "the dashboards")
 def web(ctx):
-    """The dashboards answer over TLS with a certificate that stays valid two weeks, show
-    the sign-in page, and tell a visitor who has not signed in nothing."""
+    """The dashboards answer over TLS with a certificate that is valid now, show the sign-in
+    page, and tell a visitor who has not signed in nothing. One near its end still serves
+    people: TlsCertificateExpiring speaks of it."""
     from urllib.parse import urlsplit
 
     url = (ctx.args.web_url or site.info().get("dashboard_url", "")).rstrip("/")
@@ -1112,8 +1173,6 @@ def web(ctx):
         with socket.create_connection((parts.hostname, parts.port or 443), timeout=15) as sock:
             with context.wrap_socket(sock, server_hostname=parts.hostname) as tls:
                 left = int((ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"]) - time.time()) // 86400)
-        if left < 14:
-            raise Fail(f"the certificate of {parts.hostname} ends in {left} days")
     page, visitor = http_status(url + "/login"), http_status(url + "/api/search")
     ctx.output = f"/login {page}, /api/search without a sign-in {visitor}"
     if page != 200:
@@ -1160,7 +1219,7 @@ def http_status(url, timeout=15):
 MOTD = [Path("/run/motd.dynamic"), Path("/etc/motd")]
 
 
-@step("docs_links", "local")
+@step("docs_links", "local", "the links in the login message")
 def docs_links(ctx):
     """Every link and path the login message and the site file give users resolves. Of
     another's site (the distribution's own message) only a page that is gone is ours to fix."""

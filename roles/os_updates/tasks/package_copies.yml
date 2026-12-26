@@ -31,7 +31,7 @@
 
 - name: Read the changed unit
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due
   when:
     - os_updates_package_copies_unit is changed
     - ansible_facts.service_mgr == 'systemd'

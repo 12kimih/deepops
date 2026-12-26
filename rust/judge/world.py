@@ -281,6 +281,11 @@ def outside(argv):
         os.execve(sys.executable, [sys.executable, "-I", "-B", os.path.abspath(__file__), *argv], env)
     with open(argv[0]) as f:
         spec = json.load(f)
+    if spec.get("dead") and not dead_mounts().in_a_vm():
+        print(f"{REFUSED}a filesystem that answers nothing, outside a virtual machine", file=sys.stderr)
+        return 2
+    called(libc.prctl(DEATH_SIGNAL, signal.SIGKILL, 0, 0, 0))  # with the judge, however that ends
+    keeper, life, handed = kept_outside() if spec.get("dead") else (None, None, None)
     try:
         {"one": map_one, "range": map_range}[spec.get("ids", "one")]()
         called(libc.unshare(NEWNS | NEWPID | NEWTIME | (0 if spec.get("beside") else NEWNET)))
@@ -297,21 +302,60 @@ def outside(argv):
         if not os.read(ready, 1):  # the parent went before this one was tied to it
             os._exit(2)
         os.close(ready)
+        if keeper:
+            os.close(life)  # the guard's end alone: a world that hangs closes nothing
         try:
-            os._exit(World(argv[0], spec).run(argv[1:]))
+            os._exit(World(argv[0], spec, handed).run(argv[1:]))
         except Exception as e:
             print(f"{REFUSED}{e!r}", file=sys.stderr, flush=True)
             os._exit(2)
+    if keeper:
+        handed.close()
+        os.write(life, str(child).encode())
     os.write(said, b".")
     status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    if keeper:
+        os.close(life)
+        os.waitpid(keeper, 0)
     return status if status >= 0 else 128 - status
+
+
+def dead_mounts():
+    """The tests' own module of filesystems that answer nothing."""
+    if os.path.join(SOURCES, "tests/lib") not in sys.path:
+        sys.path.append(os.path.join(SOURCES, "tests/lib"))
+    import dead_mount
+
+    return dead_mount
+
+
+def kept_outside():
+    """The process that serves the run's dead filesystems, outside its namespaces: (its pid, the
+    end of a pipe that ends it when nobody has it open, the socket that takes the devices)."""
+    theirs, life = os.pipe()
+    given, handed = socket.socketpair()
+    pid = os.fork()
+    if not pid:
+        os.close(life)
+        handed.close()
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in range(3):  # who reads the run's output waits for its last holder
+            os.dup2(null, fd)
+        try:
+            dead_mounts().keep(given, theirs)
+        finally:
+            os._exit(0)
+    os.close(theirs)
+    given.close()
+    return pid, life, handed
 
 
 class World:
     """Process 1 of the run's own host."""
 
-    def __init__(self, path, spec):
+    def __init__(self, path, spec, keeper=None):
         self.spec, self.top = spec, os.path.dirname(os.path.abspath(path))
+        self.keeper = keeper  # whom the dead filesystems are handed to; open as long as this lives
         self.place = os.path.dirname(self.top)
         self.lock = threading.Lock()
         self.greeting = 0  # connections whose TLS handshake is under way
@@ -421,20 +465,9 @@ class World:
                 os.symlink(os.path.join(real, "self"), self.at(f"{ours}/self"))
             mount(self.at(ours), "/proc", BIND)
         if self.spec.get("dead"):
-            sys.path.append(os.path.join(SOURCES, "tests/lib"))
-            import dead_mount
-
             for path in self.spec["dead"]:
                 os.makedirs(path, exist_ok=True)
-                threading.Thread(
-                    target=self.sleeps, args=(dead_mount, dead_mount.mount(path)), daemon=True
-                ).start()
-
-    def sleeps(self, dead_mount, device):
-        """The program of a dead filesystem: it says that it is there, and no more."""
-        dead_mount.answer(device)
-        while os.read(device, 1 << 17):
-            pass
+                dead_mounts().hand_over(path, self.keeper)
 
     def new_root(self, argv):
         """The run's own root, entered for good: the host's is let go of. The words that start

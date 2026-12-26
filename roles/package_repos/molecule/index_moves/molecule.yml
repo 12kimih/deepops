@@ -1,0 +1,6 @@
+---
+# A repository whose index changes while repo_package installs from it (plugins/action), with
+# the platform's own dnf or apt: what is installed is what was previewed, judged and
+# downloaded, or nothing.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, verify, destroy]

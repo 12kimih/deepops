@@ -74,25 +74,31 @@ BROKEN = {
 }
 
 
-def broken_configs(add, args, good, wrong, written=("textfile",)):
+def broken_configs(add, args, good, wrong, written=("textfile",), beside=None):
     """Cases given a config that is broken or not there, lacks a key of GOOD, has one of
     another kind or one nobody knows, and each of WRONG, {name: its keys}. ADD takes a name,
     the arguments (config.json where the program takes it) and the files. WRITTEN are the
-    keys that name a file the program writes: an empty one names no file at all."""
+    keys that name a file the program writes: an empty one names no file at all. BESIDE are the
+    keys the program needs and this leaves as they are: without them it would stop at those,
+    whatever was broken."""
+
+    def given(**keys):
+        return config(**{**(beside or {}), **keys})
+
     for name, text in BROKEN.items():
         add(f"config {name}", args, {"config.json": text})
     add("no config", args, {})
     add("a config that is a directory", args, {"config.json/x": ""})
     for key in good:
-        add(f"config without {key}", args, config(**{k: v for k, v in good.items() if k != key}))
+        add(f"config without {key}", args, given(**{k: v for k, v in good.items() if k != key}))
         for value in (None, True, 3, -1.5, "x", "", [], ["x", 1], {}, {"가": None}):
             if value == "" and key in written:
                 continue
-            add(f"config {key} {value!r}", args, config(**{**good, key: value}))
-    add("config with unknown keys", args, config(**good, zeta=1, alpha="가", _comment="x"))
-    add("config with a comment", args, config(**good, _comment="x"))
+            add(f"config {key} {value!r}", args, given(**{**good, key: value}))
+    add("config with unknown keys", args, given(**good, zeta=1, alpha="가", _comment="x"))
+    add("config with a comment", args, given(**good, _comment="x"))
     for name, keys in wrong.items():
-        add(f"config {name}", args, config(**{**good, **keys}))
+        add(f"config {name}", args, given(**{**good, **keys}))
 
 
 def probe(name, runs, end="exit 3", textfile=""):

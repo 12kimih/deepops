@@ -113,7 +113,7 @@
     enabled: true
     state: current
     written: "{{ disk_quota_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
   loop: [disk-quota.timer, disk-quota-scan.timer]
   when: not deepops_containerized | bool
 

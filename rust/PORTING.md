@@ -167,6 +167,9 @@ Three parts of the judge are for what a run of one program with its files cannot
 - **Several asked at once**: which call came first says nothing where a program asks several hosts at a
   time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
   answers by whom it is asked for, not by its turn.
+- **A file server that is gone** is a filesystem that takes every question and answers none
+  ([`dead_mount.py`](../tests/lib/dead_mount.py)). Who waits there ends by no signal, so no node runs such a
+  case: a run names those it left out, and `judge.py run --dead` runs them, in a virtual machine alone.
 - **A sentence the case is about**: two programs that both miss their configuration agree, and a case of
   a dead file server has compared nothing. `says="no answer within 20 s"` fails it unless the Python says
   those words, in an output or a file it leaves.
@@ -307,6 +310,9 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | Where | Python | Rust | Why |
 |---|---|---|---|
 | any program | ends with a traceback on input Slurm never gives (a GRES index list that is no list, a count that is no number) | takes it as none | a traceback is no contract |
+| a number of Slurm's past 64 bits, or a memory whose MiB are past them in bytes | counted on; a host with one stands in the bracket of its family | no number, and a sum of counts stops there; the most memory there is, 8 EiB less a byte; the host stands beside the bracket | no counter of Slurm's and no host has it |
+| a path of the mount table with a backslash before fewer than three octal digits, or before three past `\177` | the character of that number | the backslash as it stands; the byte of that number | the kernel escapes the blank, the tab, the line's end, the backslash and # alone, each with three digits (`mangle` in fs/proc_namespace.c) |
+| JSON nested deeper than 900 | read, to about 990, the interpreter's limit | refused | no reply is; the limit is what a thread's stack holds |
 | JSON input | keeps half a surrogate pair | reads it as "?", as the Python prints it | a Rust string cannot hold it |
 | a program it starts | in a session of its own | in a process group of its own; a timeout kills the group as it did the session | the standard library has no stable way to start a session, and `unsafe` is not worth one |
 | a second `--` on a command line | gives the next word the value `[]`, which no program expects | is that word | a fault of argparse, mended in later Pythons |

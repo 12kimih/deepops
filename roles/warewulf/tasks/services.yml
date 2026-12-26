@@ -106,7 +106,7 @@
     name: "{{ _warewulf_rebuild_unit }}.path"
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
   when: warewulf_syncuser_rebuild | bool
 
 - name: Stop watching the server's accounts
@@ -149,7 +149,7 @@
     name: warewulf-image-metrics.timer
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Publish the image metrics now
   ansible.builtin.include_role:

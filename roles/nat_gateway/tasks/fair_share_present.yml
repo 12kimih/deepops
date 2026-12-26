@@ -35,7 +35,7 @@
     name: "{{ _nat_gateway_fair_share_unit }}"
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
   when: not deepops_containerized
 
 - name: Apply a changed unit now

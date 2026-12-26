@@ -44,4 +44,4 @@
 
 - name: Reload systemd for the packaged units
   systemd_unit:
-    daemon_reload: true
+    daemon_reload: due

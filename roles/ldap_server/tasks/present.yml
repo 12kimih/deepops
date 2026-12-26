@@ -94,7 +94,7 @@
     name: slapd-backup.timer
     state: started
     enabled: true
-    daemon_reload: "{{ ldap_server_units is changed }}"
+    daemon_reload: due
 
 - name: Copy the dumps off this host
   ansible.builtin.include_tasks: offhost.yml

@@ -197,8 +197,8 @@ case $mode in
 esac
 
 # Each family's measure_* sets: plan_ok; all, security and unattended, the names of the
-# packages pending of each kind, one a line; and problems (empty where the package
-# manager has no such state). Its packages_* prints one "package|version|source" line
+# packages pending of each kind, one a line; and problems, the packages it left half-installed
+# (none where the package manager has no such state). Its packages_* prints one "package|version|source" line
 # per installed package.
 # NAMES and the held PATTERNS, one a line each, with the installed packages' dependencies
 # on standard input: the names no pattern matches and no held package is tied to, by a
@@ -227,7 +227,7 @@ PY
 measure_apt() {
     # A package left half-installed or half-configured (an interrupted upgrade) makes
     # dpkg refuse every later change, security updates included, without telling anyone.
-    problems=$(dpkg --audit 2>/dev/null | grep -c '^ ' || true)
+    problems=$(dpkg --audit 2>/dev/null | awk '/^ / { print $1 }' || true)
     # If apt cannot simulate the upgrade the counts below mean nothing: report that
     # instead of "0 pending".
     if sim=$(apt-get -s -q -o Debug::NoLocking=1 dist-upgrade 2>/dev/null); then plan_ok=1; else plan_ok=0; fi
@@ -403,9 +403,8 @@ packages=$(printf '%s\n' "$installed" | awk -F'|' -v shared="$shared" '
     BEGIN { n = split(shared, s, "\n"); for (i = 1; i <= n; i++) skip[s[i]] = 1 } NF && !($1 in skip)' \
     | awk -F'|' '{ for (i = 2; i <= 4; i += 2) { gsub(/\\/, "\\\\", $i); gsub(/"/, "\\\"", $i) }
     printf "os_updates_package_info{package=\"%s\",version=\"%s\",source=\"%s\",vendor=\"%s\"} 1\n", $1, $2, $3, $4 }')
-problems=${problems:+"# HELP os_updates_dpkg_problems Packages dpkg --audit reports half-installed or half-configured.
-# TYPE os_updates_dpkg_problems gauge
-os_updates_dpkg_problems $problems"}
+problems=$(printf '%s\n' "$problems" | LC_ALL=C sort -u \
+    | awk 'NF { printf "os_updates_dpkg_problem_info{package=\"%s\"} 1\n", $1 }')
 tmp=$(mktemp "$state/.os-updates.XXXXXX")
 cat > "$tmp" <<METRICS
 # HELP os_updates_pending_packages Packages a full upgrade would install or change.
@@ -431,6 +430,8 @@ os_updates_reboot_required $reboot
 # HELP os_updates_reboot_required_since_seconds When the reboot was first asked for (0 = not asked).
 # TYPE os_updates_reboot_required_since_seconds gauge
 os_updates_reboot_required_since_seconds $reboot_since
+# HELP os_updates_dpkg_problem_info A package dpkg --audit reports half-installed or half-configured (value always 1).
+# TYPE os_updates_dpkg_problem_info gauge
 $problems
 # HELP os_updates_apt_ok Whether the package manager (apt, dnf) could plan the upgrade (0: the counts above are not valid).
 # TYPE os_updates_apt_ok gauge

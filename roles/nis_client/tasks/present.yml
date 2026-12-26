@@ -88,7 +88,7 @@
     name: ypbind
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
   tags:
     - molecule-notest
 

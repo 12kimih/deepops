@@ -128,10 +128,16 @@ pub fn grouped(value: i64) -> String {
     if value < 0 { format!("-{out}") } else { out }
 }
 
+/// TEXT without the blanks `int` and `float` take around a number: `str.strip`'s but for the four
+/// separators of ASCII (file, group, record, unit), which are part of what is no number.
+fn without_blanks(text: &str) -> &str {
+    text.trim_matches(|c| crate::chars::is_space(c) && !('\x1c'..='\x1f').contains(&c))
+}
+
 /// `int(text)`: white space around it, a sign, digits of any script, single underscores between.
 /// None for what Python refuses, and for a number past 64 bits.
 pub fn parse_int(text: &str) -> Option<i64> {
-    let text = crate::text::strip(text);
+    let text = without_blanks(text);
     let (negative, digits) = match text.strip_prefix(['-', '+']) {
         Some(rest) => (text.starts_with('-'), rest),
         None => (false, text),
@@ -157,7 +163,7 @@ pub fn parse_int(text: &str) -> Option<i64> {
 
 /// `float(text)`, with digits of any script: None for what Python refuses.
 pub fn parse_float(text: &str) -> Option<f64> {
-    let text = crate::text::strip(text);
+    let text = without_blanks(text);
     if !text.is_ascii() {
         let digit = |c| crate::chars::decimal(c).and_then(|digit| char::from_digit(digit, 10));
         let ascii: Option<String> = text

@@ -75,7 +75,7 @@
         enabled: true
         state: current
         written: "{{ raid_policy_units is changed }}"
-        daemon_reload: true
+        daemon_reload: due
 
 - name: Record the component as present
   ansible.builtin.include_role:

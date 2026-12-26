@@ -79,7 +79,7 @@ groups:
       # A directory the watch could not mark (root cannot read it there: its mode): the
       # entry counts as opened at every rescan, so the cleanup never reaches it.
       - alert: SharedDataWatchUnmarked
-        expr: shared_data_watch_unmarked_entries > 0
+        expr: count by (instance, host) (shared_data_watch_unmarked_info)
         for: 1d
         keep_firing_for: 15m
         labels: {severity: info}
@@ -90,10 +90,10 @@ groups:
             end }} of the shared data on {{ $labels.host }} cannot be watched
           description: "They count as used and are never cleaned up."
           action: >-
-            Make their folders readable by everyone, as shared data is public.
-            `journalctl -u shared-data-watch` on the host names them.
-          # evidence: fact("{value:count} entries")
-          evidence: "{{ printf \"%.0f\" $value }} entries."
+            Make every folder of the entries above readable by everyone, as shared data is
+            public. The next scan of shared-data-watch then clears this.
+          # evidence: rows('Entries', 'shared_data_watch_unmarked_info{host=%q}', '{entry}', by='host')
+          evidence: "Entries: {{ with printf `shared_data_watch_unmarked_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"entry\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.entry }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.

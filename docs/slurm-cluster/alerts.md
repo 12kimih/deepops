@@ -1238,7 +1238,7 @@ Effect: Its jobs were lost. It lost power, crashed or was reset.
 
 To do: `journalctl -b -1 -e` on the host shows its last lines and `ipmitool sel elist` what its hardware recorded.
 
-Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
+Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Files of its journal that could not be read (a boot in one counts as a crash), Booted the same way in the last hour.
 
 Why: A host that went down without shutting down (its journal has no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
 
@@ -2408,11 +2408,11 @@ Why: Intrusion is a latched security event, not a hardware failure: it stays set
 
 ### ChassisFault
 
-**Cooling or drive fault.** {host} reports a fault of its cooling or a drive (severity `critical`, after `2m`)
+**Cooling or drive fault.** {host} reports a fault of its {part} (severity `critical`, after `2m`)
 
-Effect: The server may overheat or lose data.
+Effect: The server may overheat. / It may lose data.
 
-To do: `ipmitool chassis status` and `ipmitool sel elist last 20` on the host say which.
+To do: `ipmitool chassis status` and `ipmitool sel elist last 20` on the host say more.
 
 Evidence: Cooling ok, Drives ok, Sensors not ok.
 
@@ -2780,7 +2780,9 @@ Evidence: Services, Host up for.
 
 Effect: They count as used and are never cleaned up.
 
-To do: Make their folders readable by everyone, as shared data is public. `journalctl -u shared-data-watch` on the host names them.
+To do: Make every folder of the entries above readable by everyone, as shared data is public. The next scan of shared-data-watch then clears this.
+
+Evidence: Entries.
 
 Why: A directory the watch could not mark (root cannot read it there: its mode): the entry counts as opened at every rescan, so the cleanup never reaches it.
 
@@ -3144,7 +3146,7 @@ Evidence: Services, Host up for, Holds end at.
 
 ### SubmitHoldsMaxAgeNotReported
 
-**Limits on new jobs not watched.** The program on {host} that says who may not submit jobs is too old (severity `warning`, after `1h`)
+**Limits on new jobs not watched.** submit-holds on {host}, which says who may not submit jobs, is too old (severity `warning`, after `1h`)
 
 Effect: If it stops, nobody is told.
 
@@ -3252,15 +3254,15 @@ Evidence: Certificates on the host.
 
 ### UserPathFailed
 
-**Command people use is broken.** A command people use on {host} does not work (severity `warning`)
+**People cannot use part of the cluster.** People on {host} cannot use {what} (severity `warning`)
 
-Effect: Everybody who uses it there gets an error. It failed twice, an hour apart, as an ordinary person would run it.
+Effect: Everybody who tries gets an error. It failed twice, an hour apart, as an ordinary person would run it.
 
-To do: `journalctl -u user-path-check` on the host names the command and the error. After the repair, `sudo systemctl start user-path-check.service` checks again.
+To do: `journalctl -u user-path-check` on the host names each step and its error. After the repair, `sudo systemctl start user-path-check.service` checks again.
 
 Evidence: Runs in a row that failed, Steps.
 
-Why: A step that failed is tried again an hour later: one lost answer is no alert.
+Why: A step that failed is tried again an hour later: one lost answer is no alert. One alert for each thing people cannot use, in the suite's own words (`what`).
 
 ### UserPathCheckStale
 

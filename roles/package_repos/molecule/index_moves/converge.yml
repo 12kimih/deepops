@@ -1,0 +1,50 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Install what makes a dnf repository (RHEL family)
+      ansible.builtin.dnf:
+        name: [rpm-build, createrepo_c]
+        state: present
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Create the directory of the stand-ins
+      ansible.builtin.file:
+        path: /srv/moves/bin
+        state: directory
+        mode: "0755"
+
+    - name: Install what publishes, and the stand-ins for dnf and apt-get
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "/srv/moves/{{ item.dest }}"
+        mode: "0755"
+      loop:
+        - {src: publish.sh, dest: publish.sh}
+        - {src: stand-in.sh, dest: bin/dnf}
+        - {src: stand-in.sh, dest: bin/apt-get}
+
+    - name: Name the repository (RHEL family)
+      ansible.builtin.copy:
+        dest: /etc/yum.repos.d/moves.repo
+        content: |
+          [moves]
+          name=moves
+          baseurl=http://127.0.0.1:8000/repo
+          gpgcheck=0
+          metadata_expire=1
+        mode: "0644"
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Name the repository (Debian)
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/moves.list
+        content: "deb [trusted=yes] http://127.0.0.1:8000/repo ./\n"
+        mode: "0644"
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Serve it
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=moves, python3, -m, http.server, "8000", --bind, 127.0.0.1, --directory, /srv/moves]
+        creates: /run/systemd/transient/moves.service

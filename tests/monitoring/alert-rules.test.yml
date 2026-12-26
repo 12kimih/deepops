@@ -327,12 +327,12 @@ tests:
       - eval_time: 9m
         alertname: ChassisFault
         exp_alerts:
-          - exp_labels: {severity: critical, host: n1}
+          - exp_labels: {severity: critical, host: n1, part: cooling}
             exp_annotations:
               title: "Cooling or drive fault"
-              summary: "n1 reports a fault of its cooling or a drive"
-              description: "The server may overheat or lose data."
-              action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say which."
+              summary: "n1 reports a fault of its cooling"
+              description: "The server may overheat."
+              action: "`ipmitool chassis status` and `ipmitool sel elist last 20` on the host say more."
               evidence: "Cooling ok: no. Drives ok: yes. Sensors not ok: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
 
@@ -3531,7 +3531,7 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               title: "Limits on new jobs not watched"
-              summary: "The program on ctl that says who may not submit jobs is too old"
+              summary: "submit-holds on ctl, which says who may not submit jobs, is too old"
               description: "If it stops, nobody is told."
               action: "Run playbooks/slurm-cluster/submit-holds.yml."
               evidence: "Last success: 0s ago. Services: no data. Host up for: no data."
@@ -4443,6 +4443,8 @@ tests:
         values: '_x10 600x110'
       - series: 'host_evidence_boot_unclean{host="n1", instance="n1:9100"}'
         values: '_x10 1x110'
+      - series: 'host_evidence_journal_files_left_out{host="n1", instance="n1:9100"}'
+        values: '_x10 1x110'
       - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
         values: '_x10 600x110'
       - series: 'host_evidence_boot_unclean{host="n2", instance="n2:9100"}'
@@ -4473,7 +4475,7 @@ tests:
               summary: "n1 went down without shutting down and came back at 1970-01-01 00:10"
               description: "Its jobs were lost. It lost power, crashed or was reset."
               action: "`journalctl -b -1 -e` on the host shows its last lines and `ipmitool sel elist` what its hardware recorded."
-              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Power supplies the BMC detected anew (all of them: it lost the mains): 2. Power supplies it has: 2. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Booted the same way in the last hour: n1."
+              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Power supplies the BMC detected anew (all of them: it lost the mains): 2. Power supplies it has: 2. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Files of its journal that could not be read (a boot in one counts as a crash): 1. Booted the same way in the last hour: n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
       - eval_time: 95m
         alertname: HostBootedAfterCrash
@@ -5824,10 +5826,10 @@ tests:
   - name: a command people run that fails twice in a row alerts, once is retried
     interval: 1m
     input_series:
-      - series: 'deepops_user_path_failures{host="n", instance="n:9100"}'
-        values: '0x10 1x59 2x60'
-      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="enroot_import"}'
-        values: '_x10 1x120'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="enroot_import", what="enroot containers"}'
+        values: '_x10 1x59 2x60'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="web", what="the dashboards"}'
+        values: '_x70 1x60'
       - series: 'deepops_user_path_check_last_success_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0x200'
       - series: 'node_systemd_unit_state{host="m", instance="m:9100", name="user-path-check.service", state="inactive"}'
@@ -5841,12 +5843,12 @@ tests:
       - eval_time: 75m
         alertname: UserPathFailed
         exp_alerts:
-          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+          - exp_labels: {severity: warning, host: n, instance: "n:9100", what: "enroot containers"}
             exp_annotations:
-              title: "Command people use is broken"
-              summary: "A command people use on n does not work"
-              description: "Everybody who uses it there gets an error. It failed twice, an hour apart, as an ordinary person would run it."
-              action: "`journalctl -u user-path-check` on the host names the command and the error. After the repair, `sudo systemctl start user-path-check.service` checks again."
+              title: "People cannot use part of the cluster"
+              summary: "People on n cannot use enroot containers"
+              description: "Everybody who tries gets an error. It failed twice, an hour apart, as an ordinary person would run it."
+              action: "`journalctl -u user-path-check` on the host names each step and its error. After the repair, `sudo systemctl start user-path-check.service` checks again."
               evidence: "Runs in a row that failed: 2. Steps: enroot_import."
               dashboard: "d/node-exporter-hosts?var-nodename=n&"
       - eval_time: 181m

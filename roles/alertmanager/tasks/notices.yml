@@ -73,5 +73,5 @@
     name: "{{ _alert_notices_unit }}"
     enabled: false
     state: stopped
-    daemon_reload: true
+    daemon_reload: due
   when: not alertmanager_slack_bot | bool

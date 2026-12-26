@@ -52,7 +52,7 @@
     name: sackd
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Check that sackd runs on the controller's configuration
   ansible.builtin.include_tasks:

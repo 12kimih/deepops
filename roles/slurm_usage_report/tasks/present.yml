@@ -148,7 +148,7 @@
     name: "{{ item.unit }}.timer"
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
   loop: "{{ slurm_usage_report_runs }}"
   loop_control:
     label: "{{ item.unit }}"

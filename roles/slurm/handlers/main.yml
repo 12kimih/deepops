@@ -13,7 +13,7 @@
   systemd_unit:
     name: slurmdbd
     state: restarted
-    daemon_reload: true
+    daemon_reload: due
   when: _slurm_dbd_here | bool
 
 - name: Restart slurmctld
@@ -35,7 +35,7 @@
   systemd_unit:
     name: slurmd
     state: restarted
-    daemon_reload: true
+    daemon_reload: due
   when: is_compute and not slurm_ctld_first | bool
 
 - name: Note that slurmd restarts once slurmctld runs
@@ -48,7 +48,7 @@
   systemd_unit:
     name: sackd
     state: restarted
-    daemon_reload: true
+    daemon_reload: due
   when: not (is_compute or is_controller)
 
 - name: Restart logind

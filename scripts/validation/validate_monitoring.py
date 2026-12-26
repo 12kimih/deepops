@@ -102,7 +102,8 @@ ABSENT_OK = {
     # last-resort account whose logins are reported; a node in recovery, a lingering
     # user's manager, a notice for someone not linked to Slack, a kept temporary entry,
     # someone whose connections the egress policy refuses, a command of the user-path suite
-    # that fails; a job that can never run or has another size than its defaults, a part of
+    # that fails, a package dpkg left half-installed, shared data that cannot be watched;
+    # a job that can never run or has another size than its defaults, a part of
     # storcli's answer nothing could be read from.
     "only while there is one": (
         r"slurm_node_out_since_seconds|host_evidence_(unit_(restarted_timestamp_seconds|stopped_info)|boot_unclean"
@@ -111,7 +112,7 @@ ABSENT_OK = {
         r"|node_recovery_(status|last_cycle_timestamp_seconds)|node_user_policy_user_manager_allowed"
         r"|slack_dm_unlinked_total|tmpfiles_entries_since_seconds|egress_policy_user_rejected_packets"
         r"|slurm_job_(off_default|unrunnable)|raid_metrics_part_unread"
-        r"|deepops_user_path_failed|maintenance_window_(armed|confirmed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
+        r"|deepops_user_path_failed|os_updates_dpkg_problem_info|shared_data_watch_unmarked_info|maintenance_window_(armed|confirmed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
     ),
     "Prometheus' own": r"ALERTS|ALERTS_FOR_STATE",
 }
@@ -141,8 +142,6 @@ SOURCES = {
     "nfs_mounts": r"node_mountstats_nfs_\w+",
     "node": r"node_\w+",
     "ipmi": r"ipmi_\w+",
-    # dpkg --audit's count: none on a cluster whose hosts all use rpm.
-    "dpkg": r"os_updates_dpkg_problems",
     "os_updates": r"os_updates_\w+",
     "container_storage_gc": r"container_storage_gc_\w+",
     "rolling_updates": r"rolling_updates_\w+",  # the monthly rolling update (roles/rolling_updates)

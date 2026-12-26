@@ -34,7 +34,7 @@
     name: tls-expiry.timer
     enabled: true
     state: started
-    daemon_reload: "{{ tls_expiry_units is changed }}"
+    daemon_reload: due
 
 # The textfile directory is a tmpfs: the last run's metrics come back at boot.
 - name: Restore the certificate expiry metrics at every boot

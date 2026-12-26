@@ -58,7 +58,7 @@
     name: status-mail.timer
     enabled: true
     state: started
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Record the component as present
   ansible.builtin.include_role:

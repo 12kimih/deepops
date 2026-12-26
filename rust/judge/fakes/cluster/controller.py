@@ -1,8 +1,8 @@
 """A slurmctld of a case, whose jobs change as they are acted on: what an update and a scancel do
 is the tests' own stand-in's (tests/lib/slurm_reply.py Controller), one call after another.
 
-slurm/jobs.json holds the jobs; slurm/nodes.json, reservations.json, accounting.json and config
-what else is asked. slurm/events.json, [{"on": a word of the command, "at": its how manieth (0:
+slurm/jobs.json holds the jobs; slurm/nodes.json, reservations.json, accounting.json, config and
+slurm_conf.json (the same as --json says it) what else is asked. slurm/events.json, [{"on": a word of the command, "at": its how manieth (0:
 every one), "fail": why it fails, "set": {job id: fields}, "gone": [job ids], "after": true}], is
 what happens on a call: before it answers, or once it did. slurm/held.json has what the
 program's state held at each scancel: a run killed there leaves that to the next.
@@ -54,6 +54,8 @@ def main(tool, *args):
             out = read("sacctmgr.json", "")
         elif kind in ("nodes", "reservations", "partitions"):
             out = json.dumps({kind: read(f"{kind}.json", []), "meta": {}})
+        elif kind == "config" and "--json" in args:
+            out = json.dumps({"slurm_conf": read("slurm_conf.json", {}), "meta": {}})
         else:
             out = ctld(*words)
     for event in now:

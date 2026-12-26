@@ -47,4 +47,4 @@
     enabled: true
     state: current
     written: "{{ ldap_server_watch_units is changed }}"
-    daemon_reload: "{{ ldap_server_watch_units is changed }}"
+    daemon_reload: due

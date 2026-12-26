@@ -46,7 +46,7 @@
         name: slurmdbd
         state: started
         enabled: "{{ not slurm_dbd_on_lease | bool }}"
-        daemon_reload: true
+        daemon_reload: due
 
     # The packaged unit is Type=simple: slurmdbd converts the database before it listens.
     - name: Wait for slurmdbd to be available
@@ -60,7 +60,7 @@
     name: slurmctld
     state: started
     enabled: true
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Restart the slurmd that waited for slurmctld
   ansible.builtin.include_tasks: slurmd_after_ctld.yml

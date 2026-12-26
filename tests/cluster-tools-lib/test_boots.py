@@ -22,7 +22,7 @@ class Host:
     shutdown). journalctl's replies as read in four guests (Ubuntu 24.04 and 26.04, Rocky Linux
     9 and 10; 2026-12-26)."""
 
-    def __init__(self, test, *ends, listed=None, on_disk=True, lost=()):
+    def __init__(self, test, *ends, listed=None, on_disk=True, lost=(), says=""):
         tmp = tempfile.TemporaryDirectory()
         test.addCleanup(tmp.cleanup)
         self.kept, self.machine = Path(tmp.name, "journal"), Path(tmp.name, "machine-id")
@@ -49,6 +49,7 @@ class Host:
         Path(tmp.name, "boots").write_text(json.dumps(boots_) if listed is None else listed)
         Path(tmp.name, "down").write_text("".join(json.dumps(d) + "\n" for d in down))
         Path(self.command).write_text(f"""#!/bin/sh
+[ -z "{says}" ] || echo "{says}" >&2
 case "$*" in
   *--list-boots*) cat {tmp.name}/boots ;;
   *"_PID=1 UNIT=shutdown.target MESSAGE_ID=39f53479d3a045ac8e11786248231fbf"*) cat {tmp.name}/down ;;
@@ -59,8 +60,8 @@ esac
 
     READ = staticmethod(boots.read)
 
-    def read(self):
-        return self.READ(self.command, str(self.kept), str(self.machine), str(self.record))
+    def read(self, **how):
+        return self.READ(self.command, str(self.kept), str(self.machine), str(self.record), **how)
 
     def unclean(self, hours=24):
         return len(boots.unclean(self.read(), NOW - hours * HOUR))
@@ -123,6 +124,24 @@ class Boots(unittest.TestCase):
         host.command = "/nonexistent/journalctl"
         with self.assertRaisesRegex(NoAnswer, "the journal was not read"):
             host.read()
+
+    def test_a_file_journalctl_left_out_is_passed_on_and_its_boot_counts(self):
+        """journalctl says it on stderr and exits 0, and nobody heard of it. The boot stays a crash: one
+        that cut its own file short is no less one."""
+        left_out = "Journal file /var/log/journal/x/system.journal is truncated, ignoring file."
+        host, told = Host(self, (9, True), (1, False), lost=(5,), says=left_out), []
+        self.assertEqual(len(boots.unclean(host.read(told=told), NOW - 24 * HOUR)), 1)
+        self.assertEqual(told, [left_out], "once, though the journal is asked twice")
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(boots, "read", host.read),
+            mock.patch.object(boots.time, "time", lambda: NOW),
+            mock.patch.object(boots, "write_down"),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            self.assertEqual(boots.main(["unclean"]), 0)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("1\n", f"boots: {left_out}\n"))
 
     def test_the_command(self):
         host, out = Host(self, (9, False), (5, False), (1, False)), io.StringIO()

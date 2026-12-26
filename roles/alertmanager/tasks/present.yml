@@ -367,7 +367,7 @@
     enabled: true
     state: current
     written: "{{ alert_acknowledged_units is changed }}"
-    daemon_reload: true
+    daemon_reload: due
 
 - name: Keep each alert group's first notice
   ansible.builtin.include_tasks: notices.yml
