@@ -90,15 +90,31 @@ class Share:
 
 
 class _Handler(socketserver.StreamRequestHandler):
-    # A client that sends nothing, or does not read its reply, is let go after so many
-    # seconds: the server waits for every request it began before it leaves (serve), so
-    # one stopped client (Ctrl-Z) kept everybody of the host without an answer.
+    # A client has so many seconds for its whole request, and as many to take the reply
+    # (socket.sendall counts them for all of it): the server waits for every request it
+    # began before it leaves (serve), so one stopped client (Ctrl-Z) kept everybody of the
+    # host without an answer.
     timeout = CLIENT_SECONDS
+
+    def asked(self):
+        """The request's line. Its seconds are for all of it: counted anew for each read, a
+        client that sent a byte every few seconds held the server for minutes."""
+        until, sent = time.monotonic() + self.timeout, b""
+        while len(sent) < 64 and b"\n" not in sent:
+            left = until - time.monotonic()
+            if left <= 0:
+                raise socket.timeout
+            self.connection.settimeout(left)
+            more = self.connection.recv(4096)
+            if not more:
+                break
+            sent += more
+        self.connection.settimeout(self.timeout)
+        return sent.partition(b"\n")[0][:64].decode("ascii", "replace").strip()
 
     def handle(self):
         try:
-            kind = self.rfile.readline(64).decode("ascii", "replace").strip()
-            self.wfile.write(self.server.share.answer(kind))
+            self.wfile.write(self.server.share.answer(self.asked()))
         except OSError:  # its time is over (TimeoutError), or it is gone
             pass
 
