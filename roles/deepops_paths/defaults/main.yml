@@ -60,6 +60,18 @@ deepops_until_unchanged:
     now=$(cksum $files 2>&1); [ "$now" != "$was" ] || exit 0; was=$now; done
   - sh
 deepops_path_service_unit: StartLimitIntervalSec=0
+# Followed by a unit and files: prints which of them changed after the unit's program
+# started, nothing where it does not run. For a role that restarts the unit itself, in the
+# middle of its tasks: a run that stopped between writing a file and the restart leaves the
+# file right, and the next one would restart nothing (a handler's restart: roles/restart_due).
+# A second more, as systemd's time is told in whole ones.
+deepops_unit_unread:
+  - /bin/sh
+  - -c
+  - >-
+    unit=$1; shift; since=$(systemctl show --timestamp=unix -P ExecMainStartTimestamp "$unit" 2>/dev/null);
+    case $since in @[1-9]*) find "$@" -newermt "@$((${since#@} + 1))" 2>/dev/null;; esac; exit 0
+  - sh
 # The kernel arguments each role asked for (roles/host_baseline tasks_from: kernel_args),
 # a file of its own per role (one argument a line): on a host with a boot loader what the
 # role added there, in a node image what its nodes must boot with, which roles/warewulf

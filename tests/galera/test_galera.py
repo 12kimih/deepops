@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import load, render, role_variables, same_name  # noqa: E402
+from ansible_yaml import condition, load, render, role_variables, same_name  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = ROOT / "roles/galera/tasks/main.yml"
@@ -146,6 +146,15 @@ class Settings(unittest.TestCase):
 
     def test_hosts_restart_one_at_a_time(self):
         self.assertEqual(task("Join the cluster or take its new settings one host at a time")["throttle"], 1)
+
+    def test_who_restarts(self):
+        when = task("Join the cluster or take its new settings one host at a time")["when"]
+        same = {"inventory_hostname": "h2", "galera_seed": "", "galera_formed": True, "galera_in_cluster": True,
+                "galera_unread": {"stdout": ""}, "galera_cnf_written": {"changed": False}, "galera_cert_changed": False}  # fmt: skip
+        self.assertFalse(condition(when, same))
+        for differs in ({"galera_unread": {"stdout": "/etc/x"}}, {"galera_in_cluster": False},
+                        {"galera_cnf_written": {"changed": True}}, {"galera_cert_changed": True}):  # fmt: skip
+            self.assertTrue(condition(when, {**same, **differs}), differs)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 dependencies:
-  - role: deepops_paths  # deepops_service_retry, tls_expiry_dir (the certificates' expiry)
+  - role: deepops_paths  # deepops_service_retry, tls_expiry_dir (the certificates' expiry), deepops_unit_unread
   - role: galera_defaults  # galera_name, the ports
 
 galaxy_info:
