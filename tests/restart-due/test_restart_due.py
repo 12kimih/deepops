@@ -8,6 +8,7 @@ sssd on the old one, and the next run, finding the file right, asked for no rest
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,6 +53,8 @@ if sys.argv[1] == "restart":
         f.write(str(int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1e6)))
     with open(os.environ["FAKE"] + "/restarts", "a") as f:
         f.write("x")
+elif "MainPID" in sys.argv:
+    print(open(at + ".pid").read() if os.path.exists(at + ".pid") else 0)
 elif os.path.exists(at):
     print("ActiveState=active\\nActiveEnterTimestampMonotonic=" + open(at).read())
 else:
@@ -176,6 +179,20 @@ class Runs(unittest.TestCase):
         ok, restarts, out = self.deploy("two")
         self.assertEqual((ok, restarts), (True, 0), out)
         self.assertIn("changed after svc.service started", " ".join(out.split()))
+
+    def test_a_program_a_package_replaced_and_did_not_restart(self):
+        self.start()
+        program = self.dir / "daemon"
+        shutil.copy(shutil.which("sleep"), program)
+        running = subprocess.Popen([program, "600"])
+        self.addCleanup(running.wait)
+        self.addCleanup(running.kill)
+        (self.dir / "started.pid").write_text(str(running.pid))
+        self.assertEqual(self.deploy("one")[:2], (True, 0))
+        shutil.copy(program, self.dir / "new")
+        (self.dir / "new").rename(program)
+        self.assertIn("daemon was replaced under it", self.deploy("one", "--check", "--diff")[2])
+        self.assertEqual(self.deploy("one")[:2], (True, 1))
 
     def test_a_restart_asked_for_without_a_file_is_kept_too(self):
         self.start()

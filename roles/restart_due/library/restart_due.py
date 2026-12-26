@@ -8,6 +8,8 @@ description:
   - Compares each file with what it held when this last looked (C(record)). The unit's
     restart is due when one differs and was changed after the unit started. A difference
     the unit started after is what it runs with, and is only noted.
+  - It is due as well when a package replaced the program the unit runs and restarted
+    nothing (module_utils/deepops_unit_age.py), at the first look too.
   - The first look since boot has nothing to compare with and asks for nothing, so a host
     is not restarted for being looked at. A file newer than the running unit is then only
     warned about.
@@ -44,7 +46,7 @@ import os
 import time
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils import deepops_command, deepops_diff
+from ansible.module_utils import deepops_command, deepops_diff, deepops_unit_age
 
 
 def held(paths):
@@ -134,6 +136,10 @@ def main():
             f" restarted for it. If {unit} should have read it, restart it."
         )
         waiting = []
+    program = []
+    if start is not None:
+        argv = ["sh", "-c", deepops_unit_age.PROGRAM, "sh", deepops_unit_age.unit_name(unit)]
+        program = deepops_unit_age.judged(deepops_command.run(module, argv)[1])[1]
     # What is due stays as it was noted until the unit has started after it.
     if not waiting and not module.check_mode:
         os.makedirs(os.path.dirname(record), mode=0o700, exist_ok=True)
@@ -141,8 +147,9 @@ def main():
         with open(f"{record}.new", "w", encoding="utf-8") as f:
             json.dump(note, f)
         os.replace(f"{record}.new", record)
-    diff = deepops_diff.actions(f"restart {unit}: {path} changed after it started" for path in waiting)
-    module.exit_json(changed=bool(waiting), due=waiting, diff=diff if waiting else {})
+    whys = [f"{path} changed after it started" for path in waiting] + program
+    diff = deepops_diff.actions(f"restart {unit}: {why}" for why in whys)
+    module.exit_json(changed=bool(whys), due=waiting + program, diff=diff if whys else {})
 
 
 if __name__ == "__main__":

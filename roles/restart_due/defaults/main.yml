@@ -16,9 +16,11 @@
 #       restart_due_handler: Restart sssd
 #
 # The handler is notified when a file differs from what it held the last time this looked
-# and changed after the unit started (library/restart_due.py). The role's own tasks keep
-# their notify: one run restarts once, for both. Only the files a restart is needed for;
-# a directory stands for the files in it.
+# and changed after the unit started, or when a package replaced the program the unit runs
+# and restarted nothing (library/restart_due.py). The role's own tasks keep their notify:
+# one run restarts once, for both. Only the files a restart is needed for; a directory
+# stands for the files in it. A role that restarts its unit itself, in the middle of its
+# tasks, asks systemd_unit for state current instead (plugins/action/systemd_unit.py).
 #
 # Not force_handlers: that restarts a service at once on a host whose play just failed,
 # with half of its configuration written, and still loses the restart when the run is
