@@ -234,7 +234,8 @@ the passes of an earlier day and, past `MAX_BYTES`, the least recently used.
 
 What it cannot see, and so trusts: an environment variable it leaves out of the key
 (`VOLATILE_ENV`: the check's own switches); the host's name where a program asks the kernel
-for it as it starts (every shell does); a tracked file's modification time; and the tools' own caches (Python bytecode, Go's build cache), which
+for it as it starts (every shell does); a tracked file's modification time; and the tools' own caches (Python bytecode, the code of
+Ansible's module archives that `sitecustomize.py` keeps, Go's build cache), which
 are left out of the inputs because the tools key them by their sources. `strace` costs a
 traced step some CPU (a unit test of Ansible runs measured on a loaded host: 109
 CPU-seconds plain, 129 traced; reading its trace of 98 MB, 4 seconds more): the first run

@@ -22,6 +22,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -622,6 +623,43 @@ class Steps(unittest.TestCase):
         (tools / "two").mkdir()
         (tools / "two" / "__init__.py").write_text("")
         self.assertEqual(self.plan(given)[0], "trace", "a package of that name")
+
+    def test_an_archives_code_is_compiled_once_and_is_the_sources(self):
+        """Each Ansible module a test ran compiled the library it brings along again."""
+        archive, caches = self.tmp / "a.zip", self.tmp / "caches"
+        env = {
+            **os.environ, "PYTHONPATH": str(ROOT / "scripts/deepops/by_name"), "XDG_CACHE_HOME": str(caches),
+        }  # fmt: skip
+
+        def run(text, name="a.zip"):
+            path = archive.with_name(name)
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("inside.py", text)
+            code = f"import sys; sys.path.insert(0, {str(path)!r}); import inside; inside.f()"
+            return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+
+        def kept():
+            return {p: p.stat().st_mtime_ns for p in caches.rglob("*") if p.is_file()}
+
+        said = "def f():\n    print('one')\n"
+        self.assertEqual(run(said).stdout, "one\n")
+        first = kept()
+        self.assertEqual(len(first), 1)
+        self.assertEqual(run(said).stdout, "one\n")
+        self.assertEqual(kept(), first, "not compiled again")
+        self.assertEqual(run(said.replace("one", "two")).stdout, "two\n", "another source is another code")
+        fault = "def f():\n    raise ValueError('here')\n"
+        run(fault)
+        self.assertIn(
+            'other.zip/inside.py", line 2', run(fault, "other.zip").stderr, "its place is said right"
+        )
+        for path in kept():
+            path.write_bytes(path.read_bytes()[:-9])
+        self.assertEqual(run(said).stdout, "one\n", "code cut short is compiled again")
+        env.pop("XDG_CACHE_HOME")
+        before = kept()
+        self.assertEqual(run(said + "# more\n").stdout, "one\n")
+        self.assertEqual(kept(), before)
 
     def test_a_question_to_git_counts_by_its_answer(self):
         """Forty steps ran again at every commit, whatever it touched: they had asked git
