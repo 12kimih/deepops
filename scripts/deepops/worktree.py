@@ -68,6 +68,14 @@ def git(cwd, *args, check=True):
     return done.stdout.strip()
 
 
+def clones_config(config, root):
+    """Whether CONFIG is the clone's own config checkout, reached from ROOT, a linked
+    worktree of it (LINKS): what a deploy reads, which a worktree's tools read and never
+    write."""
+    linked = (Path(root) / ".git").is_file()
+    return linked and Path(config).resolve() == (clone_root(root) / "config").resolve()
+
+
 def clone_root(path):
     """The clone's own checkout: the directory its shared git directory is in."""
     common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")

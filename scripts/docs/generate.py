@@ -15,7 +15,9 @@ or a table cell:
     runs <!-- BEGIN GENERATED: setting:submit_holds_interval:every -->every 5 minutes<!-- END GENERATED: setting:submit_holds_interval:every -->
 
 The pages are deepops' tracked *.md (a users' docs site's left to its toolkit) and, when the site config (DEEPOPS_CONFIG_DIR,
-default config/) has them, its README.md, README.ko.md and admin-docs/*.md. Under a commit hook the
+default config/) has them, its README.md, README.ko.md and admin-docs/*.md; from a linked
+worktree the clone's own config, which the deploys read, is only read: a worktree's code
+writes its pages into a config of its own. Under a commit hook the
 site is read as settings.site_rev() says (what is being committed, or its HEAD).
 
 Generators:
@@ -87,6 +89,7 @@ import conformance  # noqa: E402
 import settings  # noqa: E402
 from repo_files import submodules, tracked  # noqa: E402
 import readmes  # noqa: E402
+import worktree  # noqa: E402
 import yaml_load  # noqa: E402
 from cluster_tools import vocab  # noqa: E402
 from cluster_tools.site import natural  # noqa: E402
@@ -743,6 +746,17 @@ def main(argv):
     if args.site and not config.is_dir():
         print(f"no site config at {config} (DEEPOPS_CONFIG_DIR): no page of it was read", file=sys.stderr)
         return 2
+    if not args.check and config.is_dir() and worktree.clones_config(config, ROOT):
+        print(
+            f"the site's pages are left as they are: {config.resolve()} is the clone's config, and this a "
+            "worktree of it (DEEPOPS_CONFIG_DIR names another, e.g. a git worktree of the config)",
+            file=sys.stderr,
+        )
+        if args.site:
+            return 2
+        for path in stale:
+            print(f"updated: {path}")
+        return 0
     rev = settings.site_rev(config) if args.check and config.is_dir() else None
     with tempfile.TemporaryDirectory() as tmp:
         root = config
