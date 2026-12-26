@@ -1372,6 +1372,14 @@ node-recovery runs on report (node_recovery_mode): nothing was cycled. Cycle it 
 
 Evidence: Not responding since, Slurm state.
 
+### NodeRecoveryUnasked
+
+node-recovery cannot tell whether {node} is alive: its ping could not ask, so it is left alone (severity `warning`, after `5m`)
+
+`journalctl -u node-recovery` on {host} has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC.
+
+Evidence: Not responding since, Slurm state.
+
 ### NodeRecoveryBmcFailed
 
 node-recovery cannot power-cycle {node}: its BMC did not answer or refused (severity `warning`, after `5m`)

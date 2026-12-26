@@ -19,7 +19,9 @@ cheaper first:
      left to boot, and after a power cut that boot first checks its file systems;
   4. its operating system answers neither a ping nor a TCP connection to its SSH port,
      at the address Slurm reaches it by: a node that answers either is never cycled
-     (slurmd stopped there is a person's to look at, SlurmNodeOutOfService says so);
+     (slurmd stopped there is a person's to look at, SlurmNodeOutOfService says so), nor
+     is one a ping could not ask (no ping here, an address with no route or no host): that
+     is no silence of the node's (unasked);
   5. its BMC says the chassis power is on (one powered off was switched off on purpose,
      or has lost its power: a cycle would not help);
   6. it was cycled fewer than max_cycles times within window_seconds: one cycled that
@@ -42,7 +44,8 @@ metrics and the journal.
 Every outcome of a node past after_seconds is a metric (node_recovery_status{node,status}),
 and every cycle is counted and timestamped: the alerts in roles/prometheus
 (rules/node-recovery.yml) tell the administrators of each cycle, each node left for them
-(capped), each held run, each node report would have cycled and each BMC that failed.
+(capped), each held run, each node report would have cycled, each that could not be asked
+and each BMC that failed.
 
 CONFIG (roles/node_recovery): mode (enforce or report), after_seconds,
 cooldown_seconds, max_cycles, window_seconds, max_nodes, ssh_port, cipher_suite,
@@ -90,10 +93,14 @@ PLANNED = frozenset(
      "POWERING_UP")
 )  # fmt: skip
 # What a run found for a node past after_seconds (node_recovery_status's status label).
-STATUSES = ("planned", "person", "cooldown", "answers", "off", "bmc_error", "capped", "held", "would_cycle",
-            "cycled")  # fmt: skip
+STATUSES = ("planned", "person", "cooldown", "answers", "unasked", "off", "bmc_error", "capped", "held",
+            "would_cycle", "cycled")  # fmt: skip
 # How long a probe or a BMC call may take, in seconds.
 PING_SECONDS = 2
+# ping(8): "If ping does not receive any reply packets at all it will exit with code 1 ...
+# On other error it exits with code 2"; a ping that is missing or cannot start is 126 or 127
+# (proc.outcome).
+PING_REPLY, PING_NO_REPLY = 0, 1
 SSH_SECONDS = 3
 BMC_SECONDS = 30
 
@@ -107,6 +114,8 @@ def load_config(path):
         )
     if cfg["max_cycles"] < 1 or cfg["max_nodes"] < 1:
         raise config.ConfigError(f"{path}: max_cycles and max_nodes must be 1 or more")
+    if not 0 < cfg["ssh_port"] < 65536:  # the C library cuts a longer one to a port nobody meant
+        raise config.ConfigError(f"{path}: ssh_port must be 1 to 65535")
     for node, bmc in cfg["targets"].items():
         if not isinstance(bmc, dict) or not all(
             isinstance(bmc.get(k), str) and bmc[k] for k in ("address", "user", "password")
@@ -167,14 +176,18 @@ def held(node, slurm_user):
 
 
 def answers(address, port, run=proc.outcome, connect=socket.create_connection):
-    """Whether the host at ADDRESS answers a ping or a TCP connection to PORT."""
-    if run(["ping", "-c", "1", "-W", str(PING_SECONDS), address], timeout=PING_SECONDS + 3)[0] == 0:
-        return True
+    """(True, "") when the host at ADDRESS answers a ping or a TCP connection to PORT,
+    (False, "") when it answers neither, and (None, why) when the ping could not ask it: a
+    live node whose SSH port is closed to this host looked dead without one."""
+    code, out, err = run(["ping", "-c", "1", "-W", str(PING_SECONDS), address], timeout=PING_SECONDS + 3)
+    if code == PING_REPLY:
+        return True, ""
     try:
         with connect((address, port), timeout=SSH_SECONDS):
-            return True
-    except OSError:
-        return False
+            return True, ""
+    except (OSError, UnicodeError):  # UnicodeError: an address no host name can be
+        pass
+    return (False, "") if code == PING_NO_REPLY else (None, err or out or f"ping ended with {code}")
 
 
 def bmc(target, cfg, action, run=proc.outcome):
@@ -208,9 +221,9 @@ def recent(cycles, now, window):
 
 def look(nodes, kept, cfg, now, probe, log=print):
     """{node: status} of every node past after_seconds, from NODES (Slurm's) and KEPT
-    (read_state's nodes, updated: since). PROBE(name, node) -> (answers, power: True, False
-    or None, its text): the checks that ask the node and its BMC, run only where every
-    cheaper one passed."""
+    (read_state's nodes, updated: since). PROBE(name, node) -> (answers: True, False or None
+    when it could not be asked, power: True, False or None, the text of what failed): the
+    checks that ask the node and its BMC, run only where every cheaper one passed."""
     found = {}
     for node in nodes:
         name = node["name"]
@@ -231,10 +244,13 @@ def look(nodes, kept, cfg, now, probe, log=print):
             status = "cooldown"
         if not status:
             alive, power, text = probe(name, node)
-            if not alive and not power:
+            if alive is False and not power:
                 rec["unpowered"] = now
             if alive:
                 status = "answers"
+            elif alive is None:
+                status = "unasked"
+                log(f"node-recovery: {name}: left alone, it could not be asked whether it is alive: {text}")
             elif power is None:
                 status = "bmc_error"
                 log(f"node-recovery: {name}: its BMC did not say the power state: {text}")
@@ -360,8 +376,9 @@ def keep(cfg, kept, now):
 
 def probe_with(cfg, log=print):
     def probe(name, node):
-        if answers(node.get("address") or name, cfg["ssh_port"]):
-            return True, None, ""
+        alive, why = answers(node.get("address") or name, cfg["ssh_port"])
+        if alive is not False:
+            return alive, None, why
         ok, text = bmc(cfg["targets"][name], cfg, "status")
         return False, power_on(text) if ok else None, text
 
