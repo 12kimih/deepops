@@ -1794,7 +1794,8 @@ def disk(cfg, args):
     # The scratch cleanup's notices first, whatever the disk card has: the cleanup waits
     # on their record, which no quota counted (or a card that fails) may hold back.
     if made(cfg) and not again:  # the scratch cleanup's notices are of now, not of that day
-        failures += purge_notices(cfg, slack, cache, state, now, preview)
+        failures += purge_notices(cfg, slack, cache, state, now, preview,
+                                  lambda: write_disk_state(path, cache, state))  # fmt: skip
     about = {}
     if cfg["sources"]:  # a site's: every own source's disks, each server's in the thread
         card, thread, about = site_disks(cfg, now)
@@ -2141,21 +2142,22 @@ def io(cfg, args):
                     f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
         said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
         cancels.setdefault(item["user"], []).append((said, [io_report.source_id(j) for j in gone]))
-    if cancels:  # out of the record before anyone hears of it: none is told twice
+    if cancels and (not made(cfg) or not slack.token):  # the journal and the job's mark are the record
         for key in [k for k, r in begun.items() if r.get("went")]:
             del begun[key]
         save()
-    if not made(cfg) or not slack.token:  # the journal and the job's mark are the record
         cancels = {}
     for user, got in cancels.items():  # one DM per person per run: every export's cancels
         try:
             member = slack_id(user, cfg, slack, cache)
+            telling(begun, [k for _, keys in got for k in keys], save)
             slack.dm(member, *cards.notice("io-heavy", "\n".join(said for said, _ in got)), kind="io-cancelled",
                      login=user, events=[("io-heavy", k) for _, keys in got for k in keys])  # fmt: skip
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"telling {user} of the cancel: {e}")
+        telling(begun, [k for _, keys in got for k in keys], save)
     recent = {k: v for k, v in (state.get("recent") or {}).items()
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     for item in people:
@@ -2299,6 +2301,10 @@ def ssh(cfg, args):
         return
     failures = []
     preview = args.dry_run
+
+    def save():
+        write_atomic(path, json.dumps({"users": cache, "told": told}), mode=0o600)
+
     by_user = {}
     for k, user, text in texts:
         if k in due and not preview:
@@ -2310,12 +2316,13 @@ def ssh(cfg, args):
                      events=[("ssh-rate", k) for k, _ in got])  # fmt: skip
             for k, _ in got:
                 told[k] = int(now)
+            save()  # as each is told, so a run that ends here tells nobody again
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
     if not preview:
-        write_atomic(path, json.dumps({"users": cache, "told": told}), mode=0o600)
+        save()
     if failures:
         raise RuntimeError("; ".join(failures))
 
@@ -2518,10 +2525,6 @@ def alerts(cfg, args):
         for job, r in late.items():
             state["cancelled"][job] = {"t": int(r["t"]), "user": r["user"], "label": job, "rule": r["rule"]}
         items = cancel_jobs(items, cfg, state, now, failures, save)
-        # Out of the record before anyone hears of it: none is told twice.
-        for job in [k for k, r in begun.items() if r.get("went")]:
-            del begun[job]
-        save()
     # What else the run tells, each with a record of its own: [(path, record, {login:
     # [(rule, key, text)]})].
     others = []
@@ -2539,59 +2542,74 @@ def alerts(cfg, args):
     # thing cleared, and a new one is told (clear 0).
     due = set(notices.due(keys, told, now, clear=0))
     by_user = {}
-    new = [(i["rule"], i["user"], person_alerts.dm_text(i), k, person_alerts.told(i))
+    new = [(i["rule"], i["user"], person_alerts.dm_text(i), k, person_alerts.told(i), i["labels"].get("job_id"))
            for i, k in zip(items, keys) if k in due]  # fmt: skip
     # Those of a run that was killed, as it would have told them.
-    new += [(r["rule"], r["user"], r["said"], r.get("key") or job, r["rule"] not in person_alerts.QUIET)
+    new += [(r["rule"], r["user"], r["said"], r.get("key") or job, r["rule"] not in person_alerts.QUIET, job)
             for job, r in late.items()]  # fmt: skip
-    for rule, user, text, k, is_told in new:
-        if args.dry_run or not made(cfg) or not slack.token:
-            continue
+    if args.dry_run or not made(cfg) or not slack.token:
+        new = []
+    if not args.dry_run:
+        # A cancel nobody is to be told of (any more) is done with.
+        for job in [k for k, r in begun.items() if r.get("went") and k not in {n[5] for n in new}]:
+            del begun[job]
+        save()
+    for rule, user, text, k, is_told, job in new:
         if not is_told:
             try:
+                telling(begun, [job], save)
                 slack.record(rule, user, *cards.notice(rule, text))
                 told[k] = int(now)
+                save()
             except NotDelivered:
                 pass  # no record kept: nothing to write
             except (RuntimeError, OSError) as e:
                 failures.append(f"recording {user}: {e}")
             continue
-        by_user.setdefault(user, []).append((rule, text, told, k))
+        by_user.setdefault(user, []).append((rule, text, told, k, job))
+
+    def save_others():
+        for record_path, record, _ in others:
+            write_atomic(record_path, json.dumps({"told": record}), mode=0o600)
+
     for _, record, people in others:
         for login, got in people.items():
-            by_user.setdefault(login, []).extend((rule, text, record, k) for rule, k, text in got)
+            by_user.setdefault(login, []).extend((rule, text, record, k, None) for rule, k, text in got)
     # One DM per person per run: what was done, a disk limit reached and the scratch
     # files removed, together.
     for user, got in by_user.items():
         kinds = {rule for rule, *_ in got}
         try:
             member = slack_id(user, cfg, slack, cache)
+            telling(begun, [job for *_, job in got], save)
             slack.dm(member, *cards.notices([(rule, text) for rule, text, *_ in got]),
                      kind=kinds.pop() if len(kinds) == 1 else "alerts", login=user,
-                     events=[(rule, k) for rule, _, _, k in got])  # fmt: skip
-            for _, _, record, k in got:
+                     events=[(rule, k) for rule, _, _, k, _ in got])  # fmt: skip
+            for _, _, record, k, _ in got:
                 record[k] = int(now)
+            save()  # as each is told, so a run that ends here tells nobody again
+            save_others()
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
-    for record_path, record, _ in others:
-        write_atomic(record_path, json.dumps({"told": record}), mode=0o600)
+        telling(begun, [job for *_, job in got], save)
     if not args.dry_run:
+        save_others()
         save()
     if failures:
         raise RuntimeError("; ".join(failures))
 
 
-def purge_notices(cfg, slack, cache, state, now, preview):
+def purge_notices(cfg, slack, cache, state, now, preview, save=lambda: None):
     """Tell each person once per removal date of the scratch cleanup (cluster_tools.
     scratch_space) in a DM (it is their files going, not a disk card), and again, a
     week apart at least, when their list grew since: the cleanup removes a file only
     once a notice reached its owner while the file was listed. The
     record (purge_told: when each first reached its person, purge_missed: why nobody got
     it yet, notices.attempt delivered) is exported for the cleanup to read
-    (purge_told_textfile); one nobody got is tried again each run.
-    The failures, as text."""
+    (purge_told_textfile); one nobody got is tried again each run. SAVE writes the record as
+    each is told, so a run that ends in between tells nobody again. The failures, as text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told, missed = state.setdefault("purge_told", {}), state.setdefault("purge_missed", {})
     # A cleanup on report removes nothing, so nobody is told of it (a
@@ -2624,6 +2642,7 @@ def purge_notices(cfg, slack, cache, state, now, preview):
         error = notices.attempt([(told, key, missed)], int(now), send, slack.token, delivered=True)
         if error is not None and earlier is not None:
             told[key] = earlier
+        save()
         if error is not None and not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
             failures.append(f"scratch cleanup notice {key}: {error}")
     if not preview and cfg.get("purge_told_textfile"):
@@ -2973,11 +2992,19 @@ def went(name, rule, start=None):
     )
 
 
+def telling(begun, keys, save):
+    """One person is told of KEYS now: they go out of BEGUN, written so by SAVE, right before the
+    DM is tried, so a run killed in it tells nobody twice; everybody else stays in BEGUN for the
+    next run. Again after it, for a person who could not be looked up: that is not tried again."""
+    if [begun.pop(k) for k in keys if k in begun]:
+        save()
+
+
 def left_over(begun, now, failures):
     """{key: record} of what the I/O rule and the alerts' (io, alerts) began to cancel and did not
     come to tell, their run killed, that did go. BEGUN ({key: {t, user, rule, label, said}}) is
-    written before each cancel, "went" on it once it went, and out of BEGUN before its DM is
-    tried, so none is told twice. A job is asked of Slurm, one it does not answer for kept
+    written before each cancel, "went" on it once it went, and out of BEGUN as its person is told
+    (telling). A job is asked of Slurm, one it does not answer for kept
     BEGUN_DAYS at most; of a login process ("process") only its own run knew."""
     out = {}
     for key, r in sorted(begun.items()):
@@ -2989,11 +3016,13 @@ def left_over(begun, now, failures):
             if now - r["t"] < BEGUN_DAYS * 86400:
                 continue
             gone = False
-        del begun[key]
         if gone:
+            r["went"] = True  # stays in BEGUN until its person is told
             out[key] = r
             journal(f"cancelled {what}: told now")
-        elif r.get("process"):
+            continue
+        del begun[key]
+        if r.get("process"):
             journal(f"nobody can tell whether the rule ended {what}: its run was killed")
     return out
 
@@ -3044,7 +3073,7 @@ def act(report, cfg, slack, cache, now, failures, cancels=None, save=lambda: Non
 
     CANCELS ({job: begun}), written by SAVE before each scancel and again before the DMs,
     is what an earlier run cancelled and did not tell: told with this run's (unfinished).
-    A job is out of it before its DM is tried, so none is told twice, whatever ends a run."""
+    A job is out of it as its owner is told (telling)."""
     cancels = {} if cancels is None else cancels
     ends = [j for j in report["idle"] if idle_cancel_due(j, cfg, now)]
     cancelled = unfinished(cancels, now, failures)
@@ -3067,20 +3096,23 @@ def act(report, cfg, slack, cache, now, failures, cancels=None, save=lambda: Non
             journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): {idle_of(j)} idle "
                     f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
 
-    for j in cancelled:
-        del cancels[j["id"]]
-    save()
-    if made(cfg) and slack.token:
+    if not made(cfg) or not slack.token:  # the journal and the job's mark are the record
+        for j in cancelled:
+            del cancels[j["id"]]
+        save()
+    else:
         for user, jobs in by_owner(cancelled).items():
             try:
                 member = slack_id(user, cfg, slack, cache)
                 text = idle_text(jobs, cfg, now)
+                telling(cancels, [j["id"] for j in jobs], save)
                 slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user,
                          events=[("gpu-idle", j["id"]) for j in jobs])  # fmt: skip
             except NotDelivered:
                 pass  # not linked: counted for SlackDmUnlinked
             except Exception as e:  # noqa: BLE001 - a notice that failed is said, never a stopped run
                 failures.append(f"telling {user} of the cancel: {e}")
+            telling(cancels, [j["id"] for j in jobs], save)
     return cancelled
 
 

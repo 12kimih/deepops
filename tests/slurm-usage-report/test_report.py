@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from cluster_tools import cards, rich, slack, slurm  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
-from fake_slack import FakeDM  # noqa: E402
+from fake_slack import FakeDM, stopped_at  # noqa: E402
 from slurm_reply import Controller, holding, job_reply, record  # noqa: E402
 
 NOW = 1_800_000_000
@@ -1112,6 +1112,21 @@ class CancelTests(unittest.TestCase):
                 left = json.loads(json.dumps(cancels))
                 done, dms, failures = self.after(left, run)
                 self.assertEqual((len(done), len(dms), failures, left), (told, told, [], {}))
+
+    def test_a_run_that_is_stopped_tells_nobody_again_and_the_rest_next(self):
+        """Everybody left the record before the first DM: a run stopped after it told no other."""
+        jobs = [dict(self.job(str(n)), user=user) for n, user in ((7, "kim"), (8, "lee"), (9, "park"))]
+        ctld = Controller(*(record(int(j["id"]), "RUNNING", user_name=j["user"], **HELD) for j in jobs))
+        cancels, told, failures = {}, [], []
+        cfg = dict(self.CFG, user_map={"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}, email_domain="")
+        slack = mock.Mock(token="t")
+        slack.dm.side_effect = lambda *_, login, **__: told.append(login)
+        with mock.patch.object(report, "run", ctld), mock.patch("sys.stderr"):
+            with stopped_at("lee"):
+                report.act({"idle": jobs}, cfg, slack, {}, NOW, failures, cancels)
+            self.assertEqual((failures, told, sorted(cancels)), ([], ["kim"], ["8", "9"]))
+            report.act({"idle": []}, cfg, slack, {}, NOW + 3600, failures, cancels)
+        self.assertEqual((told, cancels), (["kim", "lee", "park"], {}))
 
     def test_one_slurm_does_not_answer_for_is_asked_again_for_two_days(self):
         def silent(*_):

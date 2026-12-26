@@ -13,7 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from fake_slack import FakeDM, refuse_unlinked  # noqa: E402
+from fake_slack import FakeDM, refuse_unlinked, stopped_at  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 from slurm_reply import Controller, record, value  # noqa: E402
 from cluster_tools import notices, person_alerts, rules, slurm  # noqa: E402
@@ -739,6 +739,25 @@ class Run(unittest.TestCase):
                         ({}, [str(job)] if at != "the scancel" else []),
                     )
                     self.assertEqual(self.stopped(d, [], ctld, NOW + 600)[:3], ([], [], True), "told once")
+
+    def test_a_run_that_is_stopped_tells_nobody_again_and_the_rest_next(self):
+        """Everybody left the record of the cancels, and nobody was in that of those told,
+        before the first DM: a run stopped after it told some again and others never."""
+        begun = {n: {"t": NOW - 60, "user": user, "rule": "gpu-per-node", "label": n, "said": f"to {user}", "key": f"k{n}",
+                     "went": True} for n, user in (("1", "kim"), ("2", "lee"), ("3", "park"))}  # fmt: skip
+        ended = [alert("tunnel", user, alertname="EgressTunnelEnded", process="ngrok", outcome="ended")
+                 for user in ("kim", "lee", "park")]  # fmt: skip
+        people = {"user_map": {"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(self.CFG, people):
+            self.on(d, begun=begun)
+            with stopped_at("lee"):
+                self.stopped(d, ended, Controller())
+            saved = json.loads(Path(d, "alerts.json").read_text())
+            self.assertEqual((sorted(saved["begun"]), len(saved["told"])), (["2", "3"], 2))
+            told, *_ = self.stopped(d, ended, Controller(), NOW + 300)
+            self.assertEqual([("to lee" in t, "to park" in t, t.count("ngrok")) for t in told],
+                             [(True, False, 1), (False, True, 1)])  # fmt: skip
+            self.assertEqual(self.stopped(d, ended, Controller(), NOW + 600)[0], [], "told once")
 
     def test_one_slurm_forgot_is_looked_up_in_its_accounting(self):
         """Also the tasks not started, whose list a cancel empties."""
