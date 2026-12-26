@@ -44,6 +44,17 @@
     path: /etc/maas/.admin_account_created
   register: maas_admin_account_check
 
+- name: Require the first administrator, with a password of the site's own
+  ansible.builtin.assert:
+    that:
+      - maas_adminusers | length > 0
+      - maas_adminusers | map(attribute='password', default='') | map('required_secret', 'maas_adminusers password') | list | length > 0
+    fail_msg: >-
+      maas_adminusers names no administrator: set one in config/group_vars, its password
+      vaulted (config.example/group_vars/all.yml).
+    quiet: true
+  when: not maas_admin_account_check.stat.exists
+
 - name: Create MAAS admin accounts
   change_command:
     cmd: >-

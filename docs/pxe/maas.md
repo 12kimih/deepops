@@ -81,15 +81,15 @@ Please consult your hypervisor documentation for instructions on doing this.
 ## Installing MAAS with DeepOps
 
 1. If you haven't already done so, clone the DeepOps repository to your local machine and run `scripts/setup.sh`.
-1. Configure DeepOps with basic information about your installation, including the DNS domain, controller IP, and user login information.
+1. Configure DeepOps with basic information about your installation, including the controller's address and its first administrator, whose password you choose (the role refuses a placeholder).
    The configuration can be found in `config/group_vars/all.yml`.
    Note that the IP address used for MAAS should be on the internal network; in this example, we're using `192.168.1.1`.
    ```yaml
    maas_adminusers:
      - username: 'admin'
-       email: 'admin@{{ maas_dns_domain }}'
-       password: 'admin'
-   maas_dns_domain: 'deepops.local'
+       email: 'admin@example.com'
+       password: !vault |  # ansible-vault encrypt_string --name password
+         ...
    maas_region_controller: '192.168.1.1'
    maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
    ```
