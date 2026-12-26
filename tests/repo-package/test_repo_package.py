@@ -300,16 +300,25 @@ class Downloads(unittest.TestCase):
 
     DNF = {"results": ["Installed: big-2:1-1.noarch", "Removed: big-0-1.noarch", "Installed /tmp/x.rpm"]}
 
-    def install(self, fetched, use="dnf", previewed=None):
-        """What _install returns, and the (module, arguments) it ran."""
+    def install(self, *answers, use="dnf", previewed=None, looks=()):
+        """What _install returns, and the (module, arguments) it ran, each given its answer of
+        ANSWERS (the module's own is a change where none is left). LOOKS: what each new look at
+        the install finds, the last for all after it, or what stops it ("failed" in it)."""
         action = object.__new__(rp.ActionModule)
-        action._templar, ran = mock.Mock(), []
-        answers = [fetched, {"changed": True}]
+        action._templar, ran, answers = mock.Mock(), [], list(answers)
+        previewed = self.DNF if previewed is None else previewed
+        looks = list(looks) or [previewed]
         action._execute_module = lambda module_name, module_args, task_vars: (
-            ran.append((module_name.rpartition(".")[2], module_args)) or answers[len(ran) - 1]
+            ran.append((module_name.rpartition(".")[2], module_args))
+            or (answers.pop(0) if answers else {"changed": True})
         )
+
+        def look():
+            found = looks.pop(0) if len(looks) > 1 else looks[0]
+            return found, found if found.get("failed") else None
+
         with mock.patch.object(rp, "task_var", lambda templar, task_vars, name, default: default):
-            done = action._install(use, {"name": ["big"]}, self.DNF if previewed is None else previewed, {})
+            done = action._install(use, {"name": ["big"]}, previewed, look, {})
         return done, ran
 
     def test_the_transaction_the_module_resolved_is_fetched_then_installed_from_the_cache(self):
@@ -327,6 +336,69 @@ class Downloads(unittest.TestCase):
 
     def test_any_other_trouble_is_left_for_the_module_to_name(self):
         self.assertEqual(self.install({"rc": 1, "failed": True})[1][1], ("dnf", {"name": ["big"]}))
+
+    NEWER = {"results": ["Installed: big-3:1-1.noarch"]}
+    LACKS = {
+        "failed": True,
+        "changed": False,
+        "msg": 'Some packages have invalid cache, but cannot be downloaded due to "--cacheonly" option',
+    }
+
+    def fetched(self, ran):
+        """The packages each download of RAN asked for."""
+        return [args["argv"][-1] for name, args in ran if name == "command"]
+
+    def test_an_index_that_changed_after_the_preview_is_previewed_and_fetched_once_more(self):
+        done, ran = self.install({"rc": 0}, self.LACKS, {"rc": 0}, looks=[self.NEWER])
+        self.assertEqual(self.fetched(ran), ["big-2:1-1.noarch", "big-3:1-1.noarch"])
+        self.assertEqual(ran[-1], ("dnf", {"name": ["big"], "cacheonly": True}))
+        self.assertTrue(done["changed"])
+        self.assertIn("index changed", done["msg"])
+
+    def test_an_index_that_changes_each_time_ends_after_the_second(self):
+        looks = [self.NEWER, self.shown("dnf", 4)]
+        done, ran = self.install({"rc": 0}, self.LACKS, {"rc": 0}, self.LACKS, looks=looks)
+        self.assertTrue(done["failed"])
+        self.assertRegex(done["msg"], "index changed.*nothing was installed")
+        self.assertEqual(len(ran), 4)
+
+    def test_what_the_new_index_brings_is_judged_before_it_is_fetched(self):
+        refused = {"failed": True, "msg": "the install would bring kernel"}
+        for use, first in (("dnf", self.LACKS), ("apt", None)):
+            answers = [a for a in ({"rc": 0}, first) if a]
+            done, ran = self.install(*answers, use=use, previewed=self.shown(use, 1), looks=[refused])
+            self.assertEqual(done, refused)
+            self.assertEqual(len(self.fetched(ran)), 1)
+
+    def test_a_cache_that_lacks_a_package_of_the_same_index_is_not_called_a_changed_one(self):
+        done, _ = self.install({"rc": 0}, self.LACKS, {"rc": 0})
+        self.assertTrue(done["changed"])
+        self.assertNotIn("index changed", done["msg"])
+
+    def shown(self, use, version):
+        """USE's preview of an install that brings big at VERSION."""
+        if use == "apt":
+            return {"stdout": f"Inst big ({version} Ubuntu:24.04/noble [amd64])\n"}
+        return {"results": [f"Installed: big-{version}-1.noarch"]}
+
+    def test_apt_installs_only_what_it_still_says_after_the_download(self):
+        one, two, three = (self.shown("apt", v) for v in (1, 2, 3))
+        done, ran = self.install({"rc": 0}, use="apt", previewed=one)
+        self.assertEqual((done, self.fetched(ran)), ({"changed": True}, ["big=1"]))
+        done, ran = self.install({"rc": 0}, {"rc": 0}, use="apt", previewed=one, looks=[two])
+        self.assertEqual((self.fetched(ran), ran[-1][0]), (["big=1", "big=2"], "apt"))
+        self.assertIn("index changed", done["msg"])
+        # A version the new lists no longer hold is one apt-get does not find: rc 100.
+        done, ran = self.install({"rc": 100}, {"rc": 0}, use="apt", previewed=one, looks=[two])
+        self.assertEqual((self.fetched(ran), done["changed"]), (["big=1", "big=2"], True))
+        done, ran = self.install({"rc": 0}, {"rc": 0}, use="apt", previewed=one, looks=[two, three])
+        self.assertEqual((done["failed"], [name for name, _ in ran]), (True, ["command", "command"]))
+        self.assertIn("nothing was installed", done["msg"])
+
+    def test_an_install_another_process_made_meanwhile_is_left_to_the_module(self):
+        done, ran = self.install({"rc": 0}, use="apt", previewed=self.shown("apt", 1), looks=[{"stdout": ""}])
+        self.assertEqual((len(self.fetched(ran)), ran[-1][0]), (1, "apt"))
+        self.assertEqual(done, {"changed": True})
 
     def test_a_transaction_that_brings_nothing_is_the_modules_alone(self):
         action = {"results": ["Removed: big-0-1.noarch"]}

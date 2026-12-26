@@ -1,0 +1,43 @@
+---
+# One case (moves_case): `next`, what the index does at each download; `version` installed at
+# the end ("" for none); `downloads` made; `says`, what the task's message holds.
+- name: "The index as it was: {{ moves_case.name }}"
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      /srv/moves/publish.sh 1
+      {{ 'dnf -q -y remove moves moves-extra' if ansible_facts.os_family == 'RedHat' else 'apt-get -q -y purge moves moves-extra' }}
+      : > /srv/moves/downloads
+      printf '{{ moves_case.next | map('regex_replace', '$', '\n') | join }}' > /srv/moves/next
+  changed_when: true
+
+- name: "Install it: {{ moves_case.name }}"
+  repo_package:
+    name: moves
+    state: present
+    refuse: ["^moves-extra$"]
+    refuse_reason: this test takes no extra
+  environment:
+    PATH: "/srv/moves/bin:{{ ansible_facts.env.PATH }}"
+  register: moves_done
+  failed_when: false
+
+- name: "Read what is installed: {{ moves_case.name }}"
+  ansible.builtin.shell:
+    cmd: >-
+      {{ "rpm -q --qf '%{VERSION}' moves || true" if ansible_facts.os_family == 'RedHat'
+         else "dpkg-query -W -f '${Version}' moves 2>/dev/null | cut -d- -f1" }};
+      echo; wc -l < /srv/moves/downloads
+  register: moves_there
+  changed_when: false
+
+- name: "Check it is what was judged, or nothing: {{ moves_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - (moves_there.stdout_lines[0] is search('not installed') | ternary('', moves_there.stdout_lines[0])) == moves_case.version
+      - moves_there.stdout_lines[-1] | int == moves_case.downloads
+      - moves_done.changed == (moves_case.version | length > 0)
+      - (moves_done.msg | default('')) is search(moves_case.says)
+      - moves_case.says | length > 0 or (moves_done.msg | default('')) is not search('index changed')
+    fail_msg: "{{ moves_there.stdout_lines }} {{ moves_done.msg | default('') }}"
+    success_msg: "{{ moves_there.stdout_lines }} {{ moves_done.msg | default('') }}"

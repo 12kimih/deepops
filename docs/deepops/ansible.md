@@ -216,6 +216,9 @@ transaction. What a run installs or upgrades is downloaded first, broken transfe
 the package manager's cache: a download that is not through by then fails with nothing
 installed, and what came stays for the next run (`plugins/packages/bounded.sh`, for
 `repo_package` and for every `apt-get` and `dnf` command line of the roles).
+A repository whose index changed after `repo_package` judged the install (`refuse`, the
+packages held back) is judged and downloaded once more, and the task's message says so; one
+that changes again fails with nothing installed.
 And every install names its packages for the host's
 record, so no role lists them a second time
 ([component state](component-state.md#the-packages-a-role-installs)). Removing a

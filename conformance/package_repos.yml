@@ -117,6 +117,11 @@ upstreams:
         text: 'dnf --downloadonly resolves, downloads and checks the signatures of the same transaction the command makes without it (install of names, of NEVRAs and of a package file, upgrade, reinstall, distro-sync, builddep), and -C (the dnf module''s cacheonly) then installs it with the server gone. -C names a repository it passes over (skip_if_unavailable) on standard error and goes on.'
         source: "observed: each command on Rocky Linux 9.9 and 10.3 against a repository on the host itself, 2026-12-26"
         code: ["plugins/packages/bounded.sh", "plugins/action/repo_package.py#\"cacheonly\": True", "roles/maintenance/tasks/upgrade.yml#Upgrade every package (RHEL family)"]
+      - id: dnf-index-moved
+        kind: other
+        text: 'Held to its cache, dnf resolves a name anew against the index it read last. Where that index names a newer version than the one downloaded, the transaction ends before anything is installed: "Some packages have invalid cache, but cannot be downloaded due to "--cacheonly" option". An index that changes after the download is not read.'
+        source: "observed: a repository on the host itself that gained a version before or after dnf --downloadonly (Rocky Linux 9.9, dnf 4.14.0), 2026-12-27; dnf 4.14.0 base.py (_select_remote_pkgs)"
+        code: ["plugins/action/repo_package.py#CACHE_LACKS", roles/package_repos/molecule/index_moves/verify.yml]
   - name: apt sources, keys and pins (package_repos)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
@@ -165,3 +170,8 @@ upstreams:
         text: 'apt-get asks four times for a package whose transfer breaks (Acquire::Retries, 3 where unset), then ends with "E: Failed to fetch" and "E: Unable to fetch some archives" ("E: Some files failed to download" with --download-only), nothing installed; a transfer that goes on has no limit however slow. After --download-only the same command takes every package from its archive directory. --no-download refuses a package file given by path ("Pathname to install is not absolute").'
         source: "observed: apt-get 2.8.4 (Ubuntu 24.04) and 3.2.1 (26.04) against a repository on the host itself that broke each connection or sent 2 KB/s, 2026-12-26"
         code: ["plugins/packages/bounded.sh", "plugins/action/repo_package.py#def apt_specs"]
+      - id: apt-index-moved
+        kind: other
+        text: 'An apt-get install of a name after --download-only takes the lists as they are then: lists renewed in between have it download and install another version, with no error. A version asked for by name=version that the new lists do not hold is not found, exit status 100.'
+        source: "observed: roles/package_repos/molecule/index_moves with the repo_package before it (Ubuntu 24.04), 2026-12-27"
+        code: ["plugins/action/repo_package.py#def _install", roles/package_repos/molecule/index_moves/verify.yml]

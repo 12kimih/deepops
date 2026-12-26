@@ -119,6 +119,13 @@ the transaction the module's preview resolved, each package at its version (fetc
 a download that did not end in time fails with nothing installed, and any other trouble
 is left for the module to name.
 
+The index can change before the install: another process renews it, or the next mirror asked
+holds another day's (nvidia_dcgm on Rocky 9, 2026-12-27). What the module then resolves is not
+what was previewed and downloaded. dnf, held to its cache, refuses it (CACHE_LACKS); apt would
+download the other versions itself, unbounded, and no refusal or hold had seen them, so apt is
+asked again after the download. Either way the install is previewed and judged anew, downloaded
+and installed, once more and no further, and the task's message says so.
+
 The module is `use` (apt or dnf; default: the host's package manager, as
 ansible.builtin.package finds it), which takes every other argument as given.
 """
@@ -338,6 +345,9 @@ def installs_of(simulation):
 
 # bounded.sh's exit status for a download that did not end in time (timeout(1)'s).
 TIMED_OUT = 124
+# What dnf says when it is held to its cache and that lacks a package of the transaction.
+CACHE_LACKS = "Some packages have invalid cache"
+MOVED = "the package index changed after the install was previewed"
 # The dnf module's arguments that say where packages come from, as dnf's options.
 DNF_SOURCES = {"enablerepo": "--enablerepo", "disablerepo": "--disablerepo",
                "disable_excludes": "--disableexcludes", "conf_file": "--config"}  # fmt: skip
@@ -478,6 +488,11 @@ def preview_verdict(previewed, use, refuse, reason, held, owned, replaces=()):
     return None
 
 
+def with_note(done, note):
+    """The module's result DONE, NOTE in its message."""
+    return {**done, "msg": "; ".join(filter(None, [str(done.get("msg") or ""), note]))} if note else done
+
+
 def with_removals(result, removals, simulated):
     """The preview of an install that follows removals the preview did not make."""
     rc, out, err = simulated.get("rc"), simulated.get("stdout", ""), simulated.get("stderr", "")
@@ -562,6 +577,11 @@ class ActionModule(ActionBase):
         held = self._held(task_vars) if installs else []
         owned = self._owned(args, task_vars) if held else set()
         previewed = {}
+
+        def look():
+            found = self._preview(use, args, task_vars)
+            return found, preview_verdict(found, use, refuse, reason, held, owned, replaces)
+
         if installs and not self._task.check_mode:
             # Before anything is installed: the module's own answer to what the install brings,
             # from the package lists the install would read (refreshed first, if asked).
@@ -574,18 +594,11 @@ class ActionModule(ActionBase):
                 if refreshed.get("failed"):
                     result.update(refreshed)
                     return result
-            self._previewing = True
-            try:
-                previewed = self._execute_module(
-                    module_name=MODULES[use], module_args=args, task_vars=task_vars
-                )
-            finally:
-                self._previewing = False
-            stop = preview_verdict(previewed, use, refuse, reason, held, owned, replaces)
+            previewed, stop = look()
             if stop:
                 result.update(stop)
                 return result
-        done = self._install(use, args, previewed, task_vars)
+        done = self._install(use, args, previewed, look, task_vars)
         if self._task.check_mode and done.get("failed") and pending:
             done = preview(done, pending, args.get("name", []))
         elif self._task.check_mode and done.get("failed") and removals and use == "apt":
@@ -608,11 +621,21 @@ class ActionModule(ActionBase):
                 self._own(result, args, use, task_vars)
         return result
 
-    def _install(self, use, args, previewed, task_vars):
-        """The module's install of what it PREVIEWED, downloaded before and in time."""
-        argv = fetch_argv(use, args, previewed, self._lock_wait(task_vars))
-        if argv:
-            limit = int(task_var(self._templar, task_vars, "deepops_package_download_limit", 3600))
+    def _preview(self, use, args, task_vars):
+        """The module's own answer to what the install with ARGS would do."""
+        self._previewing = True
+        try:
+            return self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+        finally:
+            self._previewing = False
+
+    def _install(self, use, args, previewed, look, task_vars):
+        """The module's install of what it PREVIEWED, downloaded before and in time. LOOK
+        previews and judges it anew, (preview, what stops it or None), where the index changed."""
+        wait = self._lock_wait(task_vars)
+        limit = int(task_var(self._templar, task_vars, "deepops_package_download_limit", 3600))
+        argv, again = fetch_argv(use, args, previewed, wait), ""
+        while argv:
             fetched = self._execute_module(
                 module_name="ansible.legacy.command",
                 module_args={"argv": ["sh", "-c", BOUNDED, "bounded", str(limit), "--fetch", *argv]},
@@ -620,9 +643,25 @@ class ActionModule(ActionBase):
             )
             if fetched.get("rc") == TIMED_OUT:
                 return {"failed": True, "changed": False, "msg": str(fetched.get("stderr", "")).strip()}
-            if use == "dnf" and fetched.get("rc") == 0:
-                args = {**args, "cacheonly": True}
-        return self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+            cached = use == "dnf" and fetched.get("rc") == 0
+            if cached:
+                done = self._execute_module(
+                    module_name=MODULES[use], module_args={**args, "cacheonly": True}, task_vars=task_vars
+                )
+                if CACHE_LACKS not in str(done.get("msg")):
+                    return with_note(done, again)
+            previewed, stop = look()
+            if stop:
+                return stop
+            now = fetch_argv(use, args, previewed, wait)
+            if not now or (now == argv and not cached):  # nothing left to bring, or its own trouble
+                break
+            why = MOVED if now != argv else CACHE_LACKS
+            if again:
+                return {"failed": True, "changed": False, "msg": f"{why}, twice: nothing was installed"}
+            argv, again = now, f"{why}: previewed and downloaded once more"
+        done = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+        return with_note(done, again)
 
     def _own(self, result, args, use, task_vars):
         """Each named package installed as a dependency, marked installed by the user."""
@@ -716,31 +755,31 @@ class ActionModule(ActionBase):
             "allowerasing": True,
             "disable_gpg_check": unchecked,
         }
-        self._previewing = True
-        try:
-            previewed = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
-        finally:
-            self._previewing = False
-        stop = preview_verdict(previewed, use, [], "", held, owned)
+
+        def look():
+            found = self._preview(use, args, task_vars)
+            stop = preview_verdict(found, use, [], "", held, owned)
+            others = unchecked_others(installs_in(use, found), names) if unchecked and not stop else []
+            if others:
+                stop = {
+                    "failed": True,
+                    "changed": False,
+                    "msg": (
+                        f"dnf checks no signature of {', '.join(files)} (localpkg_gpgcheck off), and "
+                        f"the transaction would also bring {', '.join(others)} from a repository, "
+                        "unchecked with them: install those first, by name"
+                    ),
+                }
+            return found, stop
+
+        previewed, stop = look()
         if stop:
             result.update(stop)
-            return result
-        others = unchecked_others(installs_in(use, previewed), names) if unchecked else []
-        if others:
-            result.update(
-                failed=True,
-                changed=False,
-                msg=(
-                    f"dnf checks no signature of {', '.join(files)} (localpkg_gpgcheck off), and "
-                    f"the transaction would also bring {', '.join(others)} from a repository, "
-                    "unchecked with them: install those first, by name"
-                ),
-            )
             return result
         if self._task.check_mode:
             result.update(previewed, repo_package_installs=installs_in(use, previewed))
         else:
-            result.update(self._install(use, args, previewed, task_vars))
+            result.update(self._install(use, args, previewed, look, task_vars))
         if not result.get("failed") and not self._task.delegate_to:
             self._note(result, {"name": names}, use, task_vars)
         return result
