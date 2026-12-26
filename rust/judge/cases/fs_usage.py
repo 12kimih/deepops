@@ -6,7 +6,7 @@ import random
 import re
 
 from devices import ENV, NAMES, STOPPED, answers, broken_configs, config, failing_writes, probe
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 SCOPE = "system.slice/slurmstepd.scope"
 JOB, JOB8, LOGIN, SERVICE, INIT = (
@@ -242,7 +242,8 @@ def states(add, two):
         "whole": whole,
         "of nothing": {},
         "of nulls": {"done": None, "node": None, "jobs": None},
-        "a list": None,
+        "damaged": None,
+        "a list": [1],
         "without counts": {"done": {key: {}, old: 5}},
         "without jobs": {**whole, "jobs": {}},
         "of a job without a user": {
@@ -256,6 +257,14 @@ def states(add, two):
             files={"state/fs.json": json.dumps(state) if state is not None else "{"},
             end=STOPPED,
         )
+    add(
+        "a state that cannot be read",
+        two,
+        files={"state/fs.json": unreadable},
+        end=STOPPED,
+        once=False,
+        uncaught="fs-usage",
+    )
 
 
 def made_up(add, seed, r):

@@ -288,6 +288,47 @@ class Whole(unittest.TestCase):
         self.assertEqual(said["live"], ["live 1\n", []])
 
 
+class Judged(unittest.TestCase):
+    """The live Python is held to what each program was judged with, not to the whole release."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = Path(tmp.name)
+        (self.top / "cluster_tools").mkdir()
+        for name in ("one.py", "both.py", "two.py"):
+            (self.top / "cluster_tools" / name).write_text(name)
+        self.binary = self.top / "binary"
+        self.binary.write_text("x")
+        files = {
+            name: shadow.digest(self.top / "cluster_tools" / name) for name in ("one.py", "both.py", "two.py")
+        }
+        self.said = {"sha256": shadow.digest(self.binary), "files": {
+            "one": {name: files[name] for name in ("one.py", "both.py")}, "two": {name: files[name] for name in ("two.py", "both.py")}}}  # fmt: skip
+        Path(f"{self.binary}.json").write_text(json.dumps(self.said))
+
+    def why(self, module):
+        sides = {"python": "another", "rust": "c0", "judged against": RELEASE}
+        return shadow.comparable(sides, module, shadow.judged_files(self.binary), str(self.top))
+
+    def test_another_release_with_the_same_files_is_compared(self):
+        self.assertEqual((self.why("one"), self.why("two")), ("", ""))
+        self.assertIn("not judged with", self.why("three"))
+
+    def test_a_file_that_moved_stops_the_programs_that_load_it(self):
+        (self.top / "cluster_tools/two.py").write_text("moved")
+        self.assertEqual(
+            (self.why("one"), self.why("two")), ("", "its Python here is not the judged one: two.py")
+        )
+        (self.top / "cluster_tools/both.py").unlink()
+        self.assertEqual(self.why("one"), "its Python here is not the judged one: both.py")
+
+    def test_what_is_said_of_another_binary_counts_for_nothing(self):
+        self.binary.write_text("another build")
+        self.assertIsNone(shadow.judged_files(self.binary))
+        self.assertIn("another Python", self.why("one"))
+
+
 class Box(unittest.TestCase):
     def test_a_program_that_tries_everything_changes_nothing(self):
         done = in_namespace("box")

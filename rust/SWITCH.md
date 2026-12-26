@@ -7,8 +7,8 @@ watches the first days, and which program goes when.
 What is here: the launcher (`roles/cluster_tools_lib/templates/command.j2`), the command
 `cluster-tools-side` (`files/side.py`), `release.py rust`, the tasks of a deploy
 (`tasks/release.yml`, `tasks/side.yml`), the units, the alerts, and the job that builds and judges
-(`rust/tools/release_build.py`). With an empty list, which is the default, none of it is on a host
-but the launcher, and that does what it did before.
+(`rust/tools/release_build.py`). With an empty list, which is the default, a host has the launcher, which
+does what it did before, and the binary beside the package, which nothing runs.
 
 **The first condition.** No program goes over on any host before the molecule scenario
 `cluster_tools_lib/side` has passed with a real systemd: it is what shows that a failing unit takes its
@@ -113,7 +113,7 @@ playbook of one role does not run step 4: a command it brings to a host for the 
 on the Python and goes over with the next run of `playbooks/slurm-cluster/cluster-tools.yml`.
 
 The first step on a cluster is a whole deploy with an empty list: it brings the new launcher to
-every command, and nothing else changes.
+every command and the binary beside the package, where it lies ready. The Python does all the work.
 
 ## A hold stays
 
@@ -180,12 +180,17 @@ last one it was not held back, failed on no host, and the shadow in reverse foun
 
 | Step | Days | And at least |
 |---|---|---|
-| one host, whose loss costs least; never a login node or a controller first | 2 | 3 runs by its timer |
+| one host, whose loss costs least; never a login node or a controller first, but for a program that runs there alone | 2 | 3 runs by its timer |
 | every host of its kind | 5 | |
 | the whole cluster | 14 | one deploy of the package and one reboot of a host |
 | the other clusters, one after the other, each with one host first | 2 and 14 each | |
 
 The days alone would pass a program that runs once a day after two runs; so the runs count too.
+
+A program that has its unit on the controller alone has no lesser host to begin on. For the first group
+that is so on the clusters seen so far (`journald`, `log_search`, `pin_watch`, `raid_metrics`,
+`tls_expiry`; `neighbour_metrics` runs nowhere there). In place of the first host it has a day of
+shadows on the controller, some hours apart, all "same", before it goes over there.
 
 **Which.** By what a fault would cost, and by whether it would show. A group starts when the one
 before it has finished its 5 days on a kind of host.

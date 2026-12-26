@@ -3,8 +3,9 @@
 
     release_build.py python            the name of the Python package's release at this commit
     release_build.py build OUT_DIR     builds the binary of this commit into OUT_DIR as
-                                       cluster-tools-COMMIT; prints {"path", "sha256", "commit",
-                                       "python", "programs", "behind"}
+                                       cluster-tools-COMMIT, with what is said of it beside it
+                                       (.json): {"path", "sha256", "commit", "python", "programs",
+                                       "behind", "files"}; prints that without the files
     release_build.py deliver DIR       judges what is not judged as it is now, builds that binary
                                        and puts it where a deploy takes it from:
                                        DIR/RELEASE/cluster-tools and judged.json
@@ -114,7 +115,7 @@ def build(out_dir):
         beside.rename(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     has = said_by(str(path), "--list").split()
-    return {
+    said = {
         "path": str(path),
         "sha256": digest,
         "commit": commit,
@@ -122,6 +123,16 @@ def build(out_dir):
         "programs": [name for name in has if stand.get(name) == ""],
         "behind": {name: stand.get(name, "it has no cases") for name in has if stand.get(name) != ""},
     }
+    # The Python each was judged with, file by file as a release has them: the shadow holds a host to it.
+    now = judged.present()
+    said["files"] = {
+        name: {
+            Path(one).name: hashlib.sha256((ROOT / one).read_bytes()).hexdigest() for one in now[name]["ids"]
+        }
+        for name in said["programs"]
+    }
+    Path(f"{path}.json").write_text(json.dumps(said, sort_keys=True) + "\n")
+    return said
 
 
 def delivered(directory):
@@ -149,7 +160,9 @@ def deliver(directory):
         beside = Path(directory, f".{python}.{os.getpid()}")
         try:
             said = {**build(beside), "content": now}
-            Path(said.pop("path")).rename(beside / "cluster-tools")
+            made = said.pop("path")
+            Path(made).rename(beside / "cluster-tools")
+            Path(f"{made}.json").unlink()
             (beside / "judged.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
             place = Path(directory, python)
             if place.exists():
@@ -207,7 +220,8 @@ def main(argv):
     if argv == ["python"]:
         print(python_release())
     elif len(argv) == 2 and argv[0] in ("build", "deliver"):
-        print(json.dumps({"build": build, "deliver": deliver}[argv[0]](argv[1])))
+        said = {"build": build, "deliver": deliver}[argv[0]](argv[1])
+        print(json.dumps({key: value for key, value in said.items() if key != "files"}))
     elif len(argv) == 2 and argv[0] == "pushed":
         said = pushed(argv[1])
         if said:

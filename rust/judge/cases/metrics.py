@@ -52,10 +52,14 @@ def node(name, partition, gres="gpu:x:8", state=("MIXED",), threads=2, **more):
 NODES = [node("n1", "big"), node("n2", "small"), node("n3", "cpu", ""), node("n4", "whole", "gpu:y:8")]
 
 
-def cluster(jobs, nodes=None, partitions=PARTITIONS, select=("CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE")):
-    """The files of a cluster's replies."""
+def cluster(
+    jobs, nodes=None, partitions=PARTITIONS, select=("CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"), **conf
+):
+    """The files of a cluster's replies; CONF more of its slurm.conf."""
     meta = {"slurm": {"release": "26.05.6", "cluster": "made"}}
-    config = {"slurm_conf": {"SelectTypeParameters": list(select), "PreemptType": "", "PreemptMode": []}}
+    config = {
+        "slurm_conf": {"SelectTypeParameters": list(select), "PreemptType": "", "PreemptMode": [], **conf}
+    }
     replies = {
         "jobs": {"jobs": jobs},
         "nodes": {"nodes": NODES if nodes is None else nodes},
@@ -303,6 +307,7 @@ def off_default(add):
             job(13, partition="cpu", tres="cpu=4,mem=100G"), job(14, "PENDING", tres="cpu=16,mem=145G,gres/gpu=4,gres/gpu:x=4", cpus_per_tres="gpu:12"), job(15, "COMPLETED", tres="cpu=16,mem=145G,gres/gpu=4"), job(16, tres="cpu=16,mem=145G,gres/gpu=4", submit_time=value(NOW - 5000)), job(17, tres=""), job(18, partition="none", tres="cpu=4,mem=1G"),
             job(19, partition="", tres="cpu=4,mem=1G,gres/gpu=1"), job(20, "PENDING", "cpu", "cpu=3,mem=1.5G", array_job_id=value(20), array_task_string="1-3"), job(21, tres="cpu=95,mem=861.3G,gres/gpu=4,gres/gpu:x=4"), job(22, tres="cpu=97,mem=879G,gres/gpu=4,gres/gpu:x=4")]  # fmt: skip
     site = {"submit_policy": POLICY}
+    of_the_cluster(add, site)
     # A waiting job's memory halfway between two partitions' (4320 and 9280 MiB a CPU): the smaller.
     for offered in ("cpu,small", "small,cpu"):
         halfway = job(1, "PENDING", offered, "cpu=2,mem=13600M")
@@ -339,7 +344,56 @@ def off_default(add):
         add(f"made up off default {seed}", cluster(some), site=site)
 
 
+def of_the_cluster(add, site):
+    """The defaults slurm.conf sets for every partition, and a partition's own over them."""
+    lines = """PartitionName=gpu Nodes=n1 JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED
+PartitionName=gpu.cpu Nodes=n1 JobDefaults=DefCpuPerGPU=99 DefMemPerCPU=7 MaxMemPerNode=UNLIMITED
+PartitionName=own Nodes=n1 JobDefaults=DefCpuPerGPU=4,DefMemPerGPU=9000 MaxMemPerNode=UNLIMITED
+PartitionName=node Nodes=n1 JobDefaults=(null) DefMemPerNode=5000 MaxMemPerNode=UNLIMITED
+PartitionName=nothing Nodes=n1 JobDefaults=DefCpuPerGPU=0 DefMemPerCPU=0 MaxMemPerNode=UNLIMITED
+"""
+    kinds = ("gpu", "own", "node", "nothing", "gpu.cpu", "gpu.cpu,gpu", "none")
+    sizes = ("cpu=48,mem=48000M,gres/gpu=2", "cpu=24,mem=24000M,gres/gpu=2,gres/gpu:x=2", "cpu=16,mem=18000M,gres/gpu=2", "cpu=4,mem=2000M", "cpu=4,mem=4000M", "cpu=4,mem=5000M",
+             "cpu=176,mem=900000M,gres/gpu=8,gres/gpu:a=4,gres/gpu:b=4", "cpu=176,mem=900000M,gres/gpu=8,gres/gpu:a=8")  # fmt: skip
+    jobs = [
+        job(100 * i + 2 * j + (state == "PENDING"), state, kind, size)
+        for i, kind in enumerate(kinds)
+        for j, size in enumerate(sizes)
+        for state in ("RUNNING", "PENDING")
+    ]
+    nodes = [node("n1", "gpu", threads=2, partitions=["gpu", "gpu.cpu", "own", "node", "nothing"])]
+    per_gpu = [{"type": ["DefCpuPerGPU"], "value": 12}]
+    for name, conf in {
+        "of its CPUs and GPUs": {"DefMemPerCPU": value(1000), "JobDefaults": per_gpu},
+        "plain numbers": {"DefMemPerCPU": 1000, "JobDefaults": [{"type": ["DefCpuPerGPU"], "value": value(12)}]},
+        "memory for each GPU": {"DefMemPerCPU": value(1000), "JobDefaults": [*per_gpu, {"type": ["DefMemPerGPU"], "value": 12000}]},
+        "the last of two": {"JobDefaults": [{"type": ["DefCpuPerGPU", "DefMemPerGPU"], "value": 3}, {"type": ["DefCpuPerGPU"], "value": 12}]},
+        "one unset": {"DefMemPerCPU": UNSET, "JobDefaults": [*per_gpu, {"type": ["DefCpuPerGPU"], "value": UNSET}]},
+        "none": {"DefMemPerCPU": value(0), "JobDefaults": None},
+    }.items():  # fmt: skip
+        add(f"defaults of the cluster, {name}", cluster(jobs, nodes, lines, **conf), site=site)
+    # Requeued, a job has a new submit time and the size it was first submitted with.
+    again = [
+        job(i, partition="cpu", tres="cpu=4,mem=100G", **more)
+        for i, more in enumerate(({"restart_cnt": n} for n in (0, 1, 2, value(1), value(0), UNSET, None)), 1)
+    ]
+    add(
+        "jobs that were requeued",
+        cluster([*again, job(9, partition="cpu", tres="cpu=4,mem=100G")]),
+        site=site,
+    )
+
+
 BREAKS = [
+    ("metrics", ' or slurm.num(job.get("restart_cnt"))', ""),
+    ("slurm", 'or sum(k.startswith("gres/gpu:") for k in tres) > 1:', "or False:"),
+    ("slurm", 'out["DefMemPerCPU"] = num(conf.get("DefMemPerCPU"))', "pass"),
+    ("slurm", 'for item in conf.get("JobDefaults") or []:', "for item in []:"),
+    ("slurm", 'if any(k.startswith("DefMemPer") for k in own):', "if False:"),
+    ("slurm", "DefMemPerGPU|DefMemPerNode)=", "DefMemPerGPU)="),
+    ("slurm", "return {**{k: v for k, v in out.items() if v}, **own}", "return {**own, **{k: v for k, v in out.items() if v}}"),
+    ("slurm", 'return ",".join(dict.fromkeys(names))', 'return ",".join(names)'),
+    ("slurm", 'j["partition"] = own_partition(j["partition"])', 'j["partition"] = j["partition"] or ""'),
     ("slurm", "(abs(got - w), w)", "(abs(got - w), -w)"),
     ("metrics", "if flags & PLANNED:", "if flags & PLANNED and not down:"),
     ("metrics", 'reason.startswith("gpu-diag: ")', 'reason.startswith("gpu-diag")'),

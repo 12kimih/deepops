@@ -2,9 +2,12 @@
 """What the judge refuses to count as equal: a run that shows nothing of the program, which both
 programs do alike (judge.py, Case.abrupt)."""
 
+import os
 import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import judge
 from judge import ENDED, NOTHING, Case
@@ -96,6 +99,48 @@ class ShowsNothing(unittest.TestCase):
         self.assertEqual(len(self.quiet), 1)
         self.judged("open('new', 'w')")
         self.assertEqual(len(self.quiet), 0)
+
+
+class Parts(unittest.TestCase):
+    """A run shared out to processes is the run whole."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = judge.Runner(sys.executable)
+        cls.addClassCleanup(cls.runner.holder.cleanup)
+
+    def run_in(self, jobs, load):
+        def says(word):
+            return lambda case: [
+                sys.executable, "-c", f"print({case.name!r}, {word if case.name == '3' else ''!r})"
+            ]  # fmt: skip
+
+        return judge.in_parts(self.runner, load, jobs, says("a"), says("b"))
+
+    def test_each_case_is_run_once_whoever_runs_it(self):
+        home = {f"x: {n}": "x" for n in range(7)}
+
+        def load(part, of):
+            return [Case(str(n), "x", fakes="", prepare=lambda place: None) for n in range(part, 7, of)], home
+
+        for jobs in (1, 3 * judge.EACH):
+            with self.subTest(jobs):
+                self.runner.top = Path(tempfile.mkdtemp(dir=self.runner.holder.name))
+                results, quiet, _, told = self.run_in(jobs, load)
+                self.assertEqual(told, home)
+                self.assertEqual(sorted(case.name for case, _ in results), list("0123456"))
+                self.assertEqual([case.name for case, found in results if found], ["3"])
+                self.assertEqual(quiet, [])
+
+    def test_a_part_that_dies_or_refuses_is_no_run(self):
+        for ends, why in (
+            (lambda *_: os._exit(7), "died with 7"),
+            (lambda *_: sys.exit("no cases"), "no cases"),
+            (lambda part, of: ([], {f"x: {n}": "x" for n in range(7)}), "0 cases run of .7, 7."),
+        ):
+            with self.subTest(why), self.assertRaisesRegex(SystemExit, why):
+                self.runner.top = Path(tempfile.mkdtemp(dir=self.runner.holder.name))
+                self.run_in(2 * judge.EACH, ends)
 
 
 if __name__ == "__main__":

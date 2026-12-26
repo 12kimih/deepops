@@ -138,6 +138,36 @@ def placed_cluster():
     return scene("placed", edited(busy_cluster(), jobs=jobs, partitions=partitions))
 
 
+def twin_cluster():
+    """GPU partitions with a twin for the CPU jobs of their nodes: its limit above the room there is,
+    below it, none, and names that only look like a twin's."""
+
+    def partitions(data):
+        by_name = {p["name"]: p for p in data["partitions"]}
+        for name, limit in (("a10-1", value(79)), ("a30-2", value(20)), ("a30-1", UNSET), ("debug", None)):
+            most = {**by_name[name]["maximums"], "cpus_per_node": limit}
+            twin = {**by_name[name], "name": f"{name}.cpu", "maximums": None if limit is None else most}
+            data["partitions"].append(twin)
+        data["partitions"].append({**by_name["a10-2"], "name": "alone.cpu"})
+
+    def nodes(data):
+        for node in data["nodes"]:
+            node["partitions"] += [f"{p}.cpu" for p in node["partitions"] if p != "a10-2"]
+        # Cores kept for its GPUs leave its other jobs fewer CPUs than the twin does.
+        data["nodes"][-1]["partitions"].append("alone.cpu")
+        data["nodes"][-1]["res_cores_per_gpu"] = 1
+
+    def jobs(data):
+        for i, job in enumerate(data["jobs"]):
+            own = job["partition"]
+            job["partition"] = (own, f"{own}.cpu", f"{own},{own}.cpu", f"{own}.cpu,a10-1")[i % 4]
+        data["jobs"] += [
+            scenario.running(95000 + i, "user5", f"{p}.cpu", n, 8, 8, 0) for i, (p, n) in enumerate((("a30-1", "gpu2"), ("a30-2", "gpu6"), ("debug", "gpu6")))
+        ]  # fmt: skip
+
+    return scene("twins", edited(busy_cluster(), partitions=partitions, nodes=nodes, jobs=jobs))
+
+
 def value(n):
     return {"set": True, "infinite": False, "number": n}
 
@@ -377,6 +407,12 @@ def cases():
         ("--pool-order", "nodes", "--json"),
     ):  # fmt: skip
         add(f"jobs in their places {' '.join(args)}", args, placed)
+
+    twins = twin_cluster()
+    for args in (
+        (), ("--json",), ("-a", "--split", "-W", "-d"), ("-p", "a30-1"), ("-p", "a30-1.cpu"), ("-N",), ("--pool-order", "nodes", "--json"),
+    ):  # fmt: skip
+        add(f"partitions with a twin {' '.join(args)}", args, twins)
 
     # The colours of a load at each level and to either side of it.
     add("loads at their levels", ("-N", "--color", "always"), scene("loads", edited(busy, nodes=loads)))
@@ -657,6 +693,11 @@ BREAKS = [
     ("sq", "occ = max(occ, 1000 * n[\"gres_used\"] // n[\"gres_total\"])", "occ = 1000 * n[\"gres_used\"] // n[\"gres_total\"]"),
     ("sq", "return min(map(host_key, nodes))", "return max(map(host_key, nodes))"),
     ("sq", "pool_order=args.pool_order", 'pool_order="gpus"'),
+    # Each part of how a partition's twin stands under its name.
+    ("sq", 'n["cpu_room"] = min(n["cpu_room"], limit)', 'n["cpu_room"] = limit'),
+    ("sq", 'if p["name"] in n["partitions"]:', "if True:"),
+    ("slurm", 'list(dict.fromkeys(own_partition(p) for p in n["partitions"] or []))', 'n["partitions"]'),
+    ("slurm", '"cpu_jobs_per_node": limit}', '"cpu_jobs_per_node": None}'),
     # Each part of what places a job in the list.
     ("sq", "rank.get(p, len(rank)) for p in", "rank.get(p, 0) for p in"),
     ("sq", 'pool = min((rank.get', 'pool = max((rank.get'),

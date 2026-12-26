@@ -68,8 +68,10 @@ class Host:
         }
 
     def put(self, path, content):
-        """CONTENT in the file PATH: a text, bytes or a value written as JSON."""
-        self.files[path] = content if isinstance(content, (str, bytes)) else json.dumps(content)
+        """CONTENT in the file PATH: a text, bytes, a function that makes it or a value written as
+        JSON."""
+        as_it_is = isinstance(content, (str, bytes)) or callable(content)
+        self.files[path] = content if as_it_is else json.dumps(content)
 
     def link(self, path, target):
         self.spec["links"][path] = target

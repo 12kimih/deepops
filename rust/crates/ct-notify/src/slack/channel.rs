@@ -1,6 +1,6 @@
 //! What stands in a channel: read, found again, pinned, deleted, recorded under a message.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::ControlFlow;
 
 use ct_sys::time;
@@ -29,8 +29,8 @@ pub struct Lacking {
 
 impl Slack {
     /// Goes through the items of a list Slack pages, until one ends it. Only an empty cursor ends
-    /// the list, and a page that cannot be read is an error: a list cut short is never taken for
-    /// the whole.
+    /// the list. A page that cannot be read is an error, and so is a next page read before, which
+    /// would be read again without end: a list cut short is never taken for the whole.
     fn each<T>(
         &mut self,
         method: &str,
@@ -38,9 +38,8 @@ impl Slack {
         params: &[(&str, &str)],
         mut look: impl FnMut(Json) -> ControlFlow<T>,
     ) -> Result<Option<T>, Error> {
-        // BUG(port): a server that names the same next page again is asked for it without end,
-        // by a client that has no budget.
         let mut cursor = String::new();
+        let mut read = HashSet::new();
         loop {
             let mut asked = params.to_vec();
             asked.push(("limit", PAGE));
@@ -57,6 +56,11 @@ impl Slack {
             next.text().clone_into(&mut cursor);
             if cursor.is_empty() {
                 return Ok(None);
+            }
+            if !read.insert(cursor.clone()) {
+                return Err(Error::refused(format!(
+                    "Slack {method} failed: its next page is one read before"
+                )));
             }
         }
     }

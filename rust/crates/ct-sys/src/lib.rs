@@ -5,6 +5,7 @@ pub mod blockdev;
 pub mod digest;
 pub mod exits;
 pub mod files;
+pub mod kept;
 pub mod output;
 pub mod proc;
 pub mod procfs;

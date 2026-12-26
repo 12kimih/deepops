@@ -205,6 +205,9 @@ def cases():
     add("no Slurm here, no usage", ("--no-usage",), fakes="")
     add("a database that does not answer", (), env={"FAKE_DBD_SLEEP": "30", "CLUSTER_TOOLS_TIMEOUT": "1"})
     add("a reader that has gone", ("-a",), unread=True)
+    twins = sq.twin_cluster()
+    for args in ((), ("--json",), ("-a", "--json"), ("-m",)):
+        add(f"partitions with a twin {' '.join(args)}", args, twins)
     empty = sq.scene("qos-empty", sq.edited(busy, qos=lambda d: d.update(qos=[]), assoc=lambda d: d.update(associations=[]),
                                             partitions=lambda d: d.update(partitions=[]), jobs=lambda d: d.update(jobs=[])))  # fmt: skip
     for args in ((), ("--json",), ("-a",), ("-m",)):
@@ -223,6 +226,9 @@ def cases():
 
 
 BREAKS = [
+    # Of the partitions, a twin is its partition; what only has a twin's name is one of its own.
+    ("slurm", 'data["partitions"] = [p for p in records if p not in twins]', 'data["partitions"] = records'),
+    ("slurm", "for p in records if p not in twins]", 'for p in records if not p["name"].endswith(TWIN)]'),
     ("qos", "BAR = 6  #", "BAR = 7  #"),
     ("qos", "BAR_MIN = 3", "BAR_MIN = 2"),
     ("qos", "NAME_MAX = 20", "NAME_MAX = 8"),

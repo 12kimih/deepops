@@ -227,6 +227,7 @@ class Written(unittest.TestCase):
             "shared_data.py:unused": "a figure of the last listing",
             "shared_data_adopt.py:verify": "what was checked already, checked again",
             "site.py:_read": "the site's facts, which the deploy writes",
+            "side.py:read": "the switch's marks, each of which counts by being there",
             "state.py:configure": "a file not moved into the database, which stays",
         }
         found = set()

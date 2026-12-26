@@ -8,7 +8,7 @@ import random
 import socket
 import threading
 
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 HOUR = 3600
 SECRET = "p w'\"$x"
@@ -266,6 +266,14 @@ def cases():
     }.items():  # fmt: skip
         files = {"state/state.json": state} if isinstance(state, bytes) else None
         add(f"a state {name}", [gone()], None if files else state, files=files)
+    for args in (RUN, (*RUN, "--dry-run"), ("publish", "config.json")):
+        add(
+            f"a state that cannot be read, {args}",
+            [gone()],
+            args=args,
+            files={"state/state.json": unreadable},
+        )
+        add(f"a damaged state, {args}", [gone()], '{"nodes": ', args=args)
     add("a state since NaN", [gone()], '{"nodes": {"n1": {"since": NaN}}}', uncaught="node-recovery")
     add(
         "a state since for ever",
@@ -435,4 +443,5 @@ BREAKS = [
     ("node_recovery", 'node.get("address") or name', "name"),
     ("node_recovery", "return code == 0, (out or err).strip()", "return code == 0, (err or out).strip()"),
     ("node_recovery", 'if acting and not (node.get("reason") or "").startswith(CAPPED):', "if acting:"),
+    ("node_recovery", "holding=not dry_run", "holding=True"),
 ]  # fmt: skip
