@@ -303,7 +303,9 @@ def collect_gpus(prom, window):
     judge: seen through the window, and known to have had no fault in it
     (host_gpu:fault:bool, rules/gpu.yml: the alerts on a GPU's own hardware). Nobody is
     held to using a GPU that overheats or failed; one whose health is unknown is not
-    judged either. A GPU repaired is judged again by itself, a window later."""
+    judged either, nor one with no figure of the last ten minutes: SEEN leaves out as much
+    as a tenth of the window, and an exporter silent at its end hides a job that has begun
+    to use its GPU. A GPU repaired is judged again by itself, a window later."""
     # max_over_time takes whatever samples there are: after an exporter's outage the last
     # minutes stood for the whole window. A GPU seen too little has no data, never idle.
     minutes = per_gpu(
@@ -316,13 +318,16 @@ def collect_gpus(prom, window):
     # GPU would read as healthy meanwhile.
     healthy = per_gpu(prom, f"count_over_time((host_gpu:fault:bool == 0)[{window}s:1m])")
     fault = per_gpu(prom, f"max_over_time(host_gpu:fault:bool[{window}s])")
+    recent = per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])")
     return {
         "util_max": {
             g: v
             for g, v in peaks.items()
-            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * max(window // 60, 1) and not fault.get(g)
+            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * max(window // 60, 1)
+            and fault.get(g) == 0
+            and g in recent
         },
-        "util": per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])"),
+        "util": recent,
         "mem_gib": per_gpu(prom, "DCGM_FI_DEV_FB_USED_BYTES / 2^30"),
     }
 

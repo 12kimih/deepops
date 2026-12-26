@@ -781,13 +781,25 @@ class GpuIndexTests(unittest.TestCase):
         judged = self.judged(seen=(1, 0, 1), healthy=(1, 1, None), fault=(0, 0, None), window=36)
         self.assertEqual(judged, {("n", 0): 0})
 
+    def test_a_gpu_with_no_figure_now_is_not_judged(self):
+        """An exporter silent for the window's last minutes hides the job that has begun
+        to use its GPU: nine tenths of the window seen say nothing of now."""
+        judged = self.judged(seen=(120, 110), healthy=(120,) * 2, fault=(0,) * 2, recent=(0, None))
+        self.assertEqual(judged, {("n", 0): 0})
+
+    def test_a_gpu_whose_worst_fault_is_not_answered_is_not_judged(self):
+        judged = self.judged(seen=(120,) * 2, healthy=(120,) * 2, fault=(0, None))
+        self.assertEqual(judged, {("n", 0): 0})
+
     @staticmethod
-    def judged(seen, healthy, fault, window=7200):
+    def judged(seen, healthy, fault, window=7200, recent=None):
         """collect_gpus' util_max of GPUs at 0%, by the minutes each was SEEN and known
-        HEALTHY, and its worst FAULT in the window."""
+        HEALTHY, its worst FAULT in the window and its RECENT mean (0 when not given)."""
 
         def query(expr):
-            if "host_gpu:fault:bool" in expr:
+            if "[10m]" in expr:
+                values = recent or (0,) * len(seen)
+            elif "host_gpu:fault:bool" in expr:
                 values = healthy if "count_over_time(" in expr else fault
             else:
                 values = seen if "count_over_time(" in expr else (0,) * len(seen)
