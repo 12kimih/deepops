@@ -242,13 +242,7 @@ def unarmed(cfg, settings):
 
 
 def node_of(record):
-    """{state, reason, boot} of a node record of Slurm's JSON. A release without the boot
-    time is refused by name: read as zero, no reboot would ever be seen to end."""
-    if "boot_time" not in record:
-        raise slurm.SchemaError(
-            f"Slurm's node {record.get('name')} has no boot_time; cluster_tools.rolling_updates needs "
-            "updating for this release"
-        )
+    """{state, reason, boot} of a node record of Slurm's JSON."""
     return {"state": list(record["state"] or []), "reason": record["reason"] or "",
             "boot": slurm.num(record["boot_time"]) or 0}  # fmt: skip
 

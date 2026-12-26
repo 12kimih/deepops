@@ -298,6 +298,17 @@ class SchemaTests(unittest.TestCase):
             slurm.check("jobs", data)
         self.assertIn("Slurm 26.05.0 jobs lack user_name;", str(ctx.exception))
 
+    def test_a_field_a_tool_acts_on_is_never_taken_for_empty(self):
+        """Read with get(), a renamed one said "in no reservation", "never booted" or "no
+        end": the tools that reserve, reboot and power-cycle nodes went on without it."""
+        for kind, field in (("nodes", "address"), ("nodes", "boot_time"), ("nodes", "reservation"),
+                            ("jobs", "end_time"), ("jobs", "suspend_time"), ("jobs", "admin_comment")):  # fmt: skip
+            data = json.loads((self.releases()[0] / f"{kind}.json").read_text())
+            slurm.check(kind, data)
+            data[kind][0].pop(field, None)
+            with self.subTest(field=field), self.assertRaisesRegex(slurm.SchemaError, f"lack {field};"):
+                slurm.check(kind, data)
+
     def test_an_error_inside_the_reply_is_raised(self):
         data = {"meta": {}, "errors": [{"description": "Unable to contact slurm controller"}], "jobs": []}
         with self.assertRaisesRegex(slurm.SchemaError, "Unable to contact slurm controller"):

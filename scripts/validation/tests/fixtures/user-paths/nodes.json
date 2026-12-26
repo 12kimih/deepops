@@ -7,8 +7,14 @@
  },
  "nodes": [
   {
+   "address": "node1",
    "alloc_cpus": 52,
    "alloc_memory": 286208,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000000,
+    "set": true
+   },
    "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
@@ -27,6 +33,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 10,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "46-47,94-95",
@@ -39,8 +46,14 @@
    "tres_used": "cpu=52,mem=279.50G,gres/gpu=4,gres/gpu:a100=4"
   },
   {
+   "address": "node2",
    "alloc_cpus": 92,
    "alloc_memory": 506368,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000060,
+    "set": true
+   },
    "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
@@ -59,6 +72,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 10,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "46-47,94-95",
@@ -71,8 +85,14 @@
    "tres_used": "cpu=92,mem=494.50G,gres/gpu=8,gres/gpu:h100=8"
   },
   {
+   "address": "node3",
    "alloc_cpus": 12,
    "alloc_memory": 66048,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000120,
+    "set": true
+   },
    "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
@@ -91,6 +111,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 10,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "46-47,94-95",
@@ -103,8 +124,14 @@
    "tres_used": "cpu=12,mem=64.50G"
   },
   {
+   "address": "node4",
    "alloc_cpus": 71,
    "alloc_memory": 389376,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000180,
+    "set": true
+   },
    "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
@@ -123,6 +150,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 10,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "46-47,94-95",
@@ -136,8 +164,14 @@
    "tres_used": "cpu=71,mem=389376M,gres/gpu=7,gres/gpu:h100=7"
   },
   {
+   "address": "node5",
    "alloc_cpus": 52,
    "alloc_memory": 286208,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000240,
+    "set": true
+   },
    "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
@@ -156,6 +190,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 10,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "46-47,94-95",
@@ -169,8 +204,14 @@
    "tres_used": "cpu=52,mem=279.50G,gres/gpu=4,gres/gpu:a100=4"
   },
   {
+   "address": "node6",
    "alloc_cpus": 128,
    "alloc_memory": 462848,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000300,
+    "set": true
+   },
    "cores": 72,
    "cpus": 144,
    "effective_cpus": 140,
@@ -189,6 +230,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 16,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "70-71,142-143",
@@ -202,8 +244,14 @@
    "tres_used": "cpu=128,mem=452G,gres/gpu=8,gres/gpu:h100=8"
   },
   {
+   "address": "node7",
    "alloc_cpus": 140,
    "alloc_memory": 506240,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000360,
+    "set": true
+   },
    "cores": 72,
    "cpus": 144,
    "effective_cpus": 140,
@@ -222,6 +270,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 16,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "70-71,142-143",
@@ -234,8 +283,14 @@
    "tres_used": "cpu=140,mem=506240M,gres/gpu=8,gres/gpu:h100=8"
   },
   {
+   "address": "node8",
    "alloc_cpus": 60,
    "alloc_memory": 370688,
+   "boot_time": {
+    "infinite": false,
+    "number": 1794000420,
+    "set": true
+   },
    "cores": 40,
    "cpus": 80,
    "effective_cpus": 76,
@@ -254,6 +309,7 @@
    },
    "reason_set_by_user": "",
    "res_cores_per_gpu": 8,
+   "reservation": "",
    "sockets": 2,
    "specialized_cores": 4,
    "specialized_cpus": "38-39,78-79",
