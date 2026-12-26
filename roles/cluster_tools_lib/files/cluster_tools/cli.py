@@ -12,6 +12,7 @@ command line always has the last word. Python 3.9 or newer, standard library onl
 import argparse
 import os
 import pwd
+import resource
 import shlex
 import sys
 
@@ -487,6 +488,17 @@ def line_output(stream=None):
     stream = sys.stdout if stream is None else stream
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(line_buffering=True, errors="surrogateescape")
+
+
+def no_core():
+    """No core of this process or of what it starts is ever stored: a program of ours that
+    crashes holds what it read, a Slack token, a database's or a BMC's password, and a core
+    lies two weeks on the disk (roles/coredump). The soft limit is 0 on most hosts already;
+    a unit's LimitCORE or a shell's `ulimit -c` can raise it, so each program sets its own.
+    systemd-coredump keeps to it and still logs the crash; the hard limit stays, for what
+    a person starts from here. Every program of ours calls this first, as line_output()."""
+    _, hard = resource.getrlimit(resource.RLIMIT_CORE)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, hard))
 
 
 def me():
