@@ -18,6 +18,7 @@ and nothing else.
 
 import functools
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -173,6 +174,39 @@ def checked(args):
     raise ValueError(f"docker {verb}: not a command tests may run (tests/lib/containers.py)")
 
 
+# The most a pull may take: under the least limit scripts/check.sh gives a step.
+PULL_SECONDS = 280
+PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+class NotHere(Exception):
+    """An image this host has not, and could not get in time."""
+
+
+@functools.cache
+def fetch(image):
+    """IMAGE on this host, pulled when it is not. docker run pulls too, inside the time its
+    caller gives the container to start: on a host's first run over a slow network each test
+    ran out of it, and said docker run was slow (2026-12-26)."""
+    if call("image", "inspect", image, capture_output=True).returncode == 0:
+        return
+    try:
+        got = call(
+            "pull", "--quiet", image, capture_output=True, text=True, errors="replace", timeout=PULL_SECONDS
+        )
+        said = got.stderr.strip() if got.returncode else ""
+    except subprocess.TimeoutExpired:
+        said = f"not in {PULL_SECONDS} s"
+    if said:
+        raise NotHere(f"{image} is not on this host, and docker pull did not get it: {said}. "
+                      "A pull goes on from what came: docker pull it, or run the check again.")  # fmt: skip
+
+
 def docker(*args, **kw):
-    """docker ARGS, as subprocess.run with KW."""
-    return call(*checked(args), **kw)
+    """docker ARGS, as subprocess.run with KW; the pinned image of a container to run is
+    there first (fetch)."""
+    args = checked(args)
+    if args[0] in ("run", "create"):
+        for image in filter(PINNED.search, args):
+            fetch(image)
+    return call(*args, **kw)

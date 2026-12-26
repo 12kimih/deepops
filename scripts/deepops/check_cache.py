@@ -129,7 +129,7 @@ import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
-FORMAT = 4
+FORMAT = 5
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
@@ -179,6 +179,8 @@ MAX_BYTES = 256 << 20
 UNPACKED = 8
 # Packs, one a run, that a run may find before it makes one of them all.
 MAX_PACKS = 16
+# Runners (runner_key) whose passes stay: a branch's that changes check.sh, main's, another's.
+RUNNERS = 6
 # A pass found good is said to be in use once it was last so this long ago.
 USED_SECONDS = 6 * 3600
 # What a step read stays known this long after it last ran, for reach.
@@ -1334,9 +1336,9 @@ PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
 MOUNTED = re.compile(r"(?:^|,)(?:src|source)=([^,]*)")
 
 
-def service_questions(argv, places):
+def service_questions(argv, places, own=lambda path: False):
     """What the program started with ARGV asked of a service of this host, as inputs, or None
-    when it is not known what its answer hangs on."""
+    when it is not known what its answer hangs on. OWN(path): whether the step made it."""
     name = os.path.basename(argv[0]) if argv else ""
     words = [a for a in argv[1:] if not a.startswith("-")]
     if not words or argv[-1] == "...":  # the trace cut it short
@@ -1353,13 +1355,15 @@ def service_questions(argv, places):
     questions = [("S", json.dumps(["docker", argv[0]]), "s")]
     if words[0] in OWN_CONTAINERS:
         return questions
+    if (words[0] == "pull" or words[:2] == ["image", "inspect"]) and PINNED.search(argv[-1]):
+        return questions  # the same image wherever it is
     if words[0] not in ("run", "create") or not any(PINNED.search(a) for a in argv):
         return None
     if any(a in ("-v", "--volume", "--env-file") or a.startswith(("--volume=", "--env-file=")) for a in argv):
         return None
     # What a container reads of a directory it was given nobody sees: all in it counts.
     for source in (m[1] for a in argv for m in [MOUNTED.search(a)] if m):
-        place = places.place(source)
+        place = None if own(clean(source)) else places.place(source)
         if place is not None and place[0] != "T":
             return None
         if place is not None:  # else the step's own scratch
@@ -1394,6 +1398,16 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
     the index's entries now, against the plan's (git rewrites the index to refresh it)."""
     problems = list(trace.problems)
     places._pids = frozenset(trace.pids)
+    made = {path for path, first in trace.first.items() if first == "made"}
+
+    def own(path):  # under a directory the step made
+        head = path.rpartition("/")[0]
+        while head:
+            if head in made:
+                return True
+            head = head.rpartition("/")[0]
+        return False
+
     asked = set()  # what services of the host were asked, as inputs
     for family, address, port, ok, errno, argv in trace.reached:
         if family == "unix":
@@ -1404,7 +1418,7 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             if address.startswith("/") and not ok and errno in ("ENOENT", "ENOTDIR"):
                 trace.look(clean(address), False)  # a socket that is not there: a path that is not
                 continue
-            questions = service_questions(argv, places)
+            questions = service_questions(argv, places, lambda path: path in made or own(path))
             if questions is None:
                 problems.append(f"it reached the socket {address}")
             else:
@@ -1420,16 +1434,6 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             problems.append(f"it reached {address} port {port}" + ("" if loopback else " (the network)"))
         else:
             problems.append(f"it reached a {family} socket")
-    made = {path for path, first in trace.first.items() if first == "made"}
-
-    def own(path):  # under a directory the step made
-        head = path.rpartition("/")[0]
-        while head:
-            if head in made:
-                return True
-            head = head.rpartition("/")[0]
-        return False
-
     asked.update(("P", ROUTES[f], "r") for f in trace.routed)
     found = {question: places.state(*question) for question in asked}
     problems += [f"no answer again to: {rest}" for (_, rest, _), state in found.items() if state == "?"]
@@ -1657,9 +1661,11 @@ class Store:
     digest of what it holds: one cut short, or damaged, is no pack.
 
     A pack: chunks {name: its paths, as JSON}, states {chunk digest: the states of a
-    chunk of the tree's own paths}, entries {id: entry}, used {id: when last found good}.
-    An entry: key, name, days, chunks {name: digest}, notes, names (the tree's tracked
-    names, as the state "n"), made, kept (false: what a step read that may not be cached)."""
+    chunk of the tree's own paths}, pairs [[chunk, digest]], entries {id: entry}, used
+    {id: when last found good}. An entry: key, name, runner (the check's own, runner_key),
+    days, chunks (which of the pairs: three hundred a step, most of them every step's),
+    notes, names (the tree's tracked names, as the state "n"), made, kept (false: what a
+    step read that may not be cached)."""
 
     def __init__(self, root):
         self.root = Path(root)
@@ -1691,6 +1697,8 @@ class Store:
             pack = _load(zlib.decompress(data))
             if pack["format"] != FORMAT:
                 raise ValueError
+            for entry in pack["entries"].values():
+                entry["pairs"] = pack["pairs"]  # not looked up before it is asked for (named)
         except (ValueError, KeyError, zlib.error):
             return True  # another version's, or damaged: its passes are unknown
         self.bytes += len(data)
@@ -1700,6 +1708,13 @@ class Store:
         for ident, when in pack["used"].items():
             self.used[ident] = max(when, self.used.get(ident, 0))
         return True
+
+    @staticmethod
+    def named(entry):
+        """{chunk: digest} of ENTRY."""
+        if "pairs" not in entry:
+            return entry["chunks"]
+        return dict(entry["pairs"][i] for i in entry["chunks"])
 
     def last(self, ident):
         return max(self.used.get(ident, 0), self.entries[ident]["made"])
@@ -1714,10 +1729,14 @@ class Store:
         if not entries and not used:
             return
         _private(self.root)
-        named = {name for e in entries.values() for name in e["chunks"]}
-        digests_named = {d for e in entries.values() for d in e["chunks"].values()}
+        at = {}  # each pair of a chunk and its digest -> its place among them
+        packed_entries = {}
+        for ident, entry in entries.items():
+            places = [at.setdefault(pair, len(at)) for pair in self.named(entry).items()]
+            packed_entries[ident] = {k: v for k, v in entry.items() if k != "pairs"} | {"chunks": places}
+        named, digests_named = {name for name, _ in at}, {digest for _, digest in at}
         pack = {
-            "format": FORMAT, "entries": entries, "used": used,
+            "format": FORMAT, "entries": packed_entries, "used": used, "pairs": list(at),
             "chunks": {k: v for k, v in chunks.items() if k in named},
             "states": {k: v for k, v in states.items() if k in digests_named},
         }  # fmt: skip
@@ -1734,16 +1753,20 @@ class Store:
         )
 
     def tidy(self, today, limit=MAX_BYTES, now=None):
-        """One pack for all, once there are many: without the passes of another day, past
-        PER_STEP of one step, and past LIMIT bytes the least recently used ones."""
+        """One pack for all, once there are many: without the passes of another day, those of
+        a check's runner no longer in use (all but the RUNNERS last used), past PER_STEP of
+        one step, and past LIMIT bytes the least recently used ones."""
         now = time.time() if now is None else now
         if len(self.packs) <= MAX_PACKS and self.bytes <= limit:
             return
-        per_key, kept, size, chunk_sizes = {}, {}, 0, {}
+        per_key, kept, size, sizes, runners = {}, {}, 0, {}, []
         newest = set(self.by_name.values())
         for ident in sorted(self.entries, key=self.last, reverse=True):
             entry = self.entries[ident]
+            if entry["runner"] not in runners:
+                runners.append(entry["runner"])
             good = entry["kept"] and entry["days"] in (today, ANY_DAY)
+            good = good and entry["runner"] in runners[:RUNNERS]
             per_key[entry["key"]] = per_key.get(entry["key"], 0) + good
             # What a step read when it last ran says which change reaches it (reach).
             if ident in newest:
@@ -1752,9 +1775,9 @@ class Store:
                 good = False
             if not good:
                 continue
-            new = {n for n in entry["chunks"] if n not in chunk_sizes}
-            chunk_sizes.update({n: len(self.chunks.get(n, "")) for n in new})
-            size += len(_dump(entry)) + sum(chunk_sizes[n] for n in new)
+            new = {n: len(self.chunks.get(n, "")) for n in self.named(entry) if n not in sizes}
+            sizes.update(new)
+            size += 6 * len(entry["chunks"]) + sum(new.values())
             if kept and size > limit * UNPACKED:
                 break
             kept[ident] = entry
@@ -1941,7 +1964,7 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
             entry = store.entries[ident]
             if entry["days"] != good_for(name, today):
                 continue
-            changed = [c for c, d in entry["chunks"].items() if judged.digest(c) != d]
+            changed = [c for c, d in store.named(entry).items() if judged.digest(c) != d]
             if changed:
                 if why:
                     groups = sorted({judged.group(c) for c in changed})
@@ -2006,7 +2029,7 @@ def record(state_dir, index, trace_path, started, log_path=None):
     digests().save()
     name = state["names"][index]
     entry = {
-        "key": state["keys"][index], "name": name, "days": good_for(name, state["days"]), "chunks": found,
+        "key": state["keys"][index], "name": name, "runner": _sha(json.dumps(runner_key(places)).encode()), "days": good_for(name, state["days"]), "chunks": found,
         "notes": notes, "names": places.state("GT", "index", "n"), "made": time.time(), "kept": not problems,
     }  # fmt: skip
     _write(state_dir / "entries" / str(index), _dump(entry))
@@ -2050,7 +2073,7 @@ def _reads(store, name):
     if ident is None:
         return None
     entry, reads = store.entries[ident], []
-    for chunk, digest in entry["chunks"].items():
+    for chunk, digest in store.named(entry).items():
         if digest not in store.states:
             continue
         for (label, rest, kind), state in zip(

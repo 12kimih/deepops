@@ -138,7 +138,7 @@ class Services(unittest.TestCase):
             places = self.places(tmp)
 
             def asked(*argv):
-                found = cc.service_questions(argv, places)
+                found = cc.service_questions(argv, places, lambda path: path.startswith("/run/made/"))
                 return (
                     found if found is None else [(k, r if k == "T" else json.loads(r)) for k, r, _ in found]
                 )
@@ -159,7 +159,11 @@ class Services(unittest.TestCase):
                 (["docker", "run", "--mount", f"type=bind,src={tmp}/logs/x,dst=/a", pinned], [engine]),
                 (["docker", "run", "--mount", "type=bind,src=/etc,dst=/a", pinned], None),
                 (["docker", "run", "--env-file", "/etc/x", pinned], None),
+                (["docker", "run", "--mount", "type=bind,src=/run/made/x,dst=/a", pinned], [engine]),
                 (["docker", "stop", "mine"], [engine]),
+                (["docker", "image", "inspect", pinned], [engine]),
+                (["docker", "pull", "--quiet", pinned], [engine]),
+                (["docker", "pull", "registry.example/x:1"], None),
                 (["docker", "images"], None),
                 (["docker", "run", pinned, "..."], None),
                 (["python3", "x.py"], None),
@@ -736,9 +740,9 @@ class Packs(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "store"
 
-    def entry(self, key, made, days="today", kept=True, chunk=None):
+    def entry(self, key, made, days="today", kept=True, chunk=None, runner="r"):
         chunk = chunk or f"c-{key}"
-        return {"key": key, "name": f"step {key}", "days": days, "chunks": {chunk: "d"}, "notes": [],
+        return {"key": key, "name": f"step {key}", "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
                 "names": "", "made": made, "kept": kept}  # fmt: skip
 
     def add(self, ident, entry, used=None):
@@ -783,6 +787,15 @@ class Packs(unittest.TestCase):
         left = set(reader.load().entries) & set(self.store().entries)
         self.assertEqual(left, {f"k{n}" for n in range(1, cc.MAX_PACKS + 1)})
         self.assertEqual(set(self.store().chunks), {f"c-k{n}" for n in range(1, cc.MAX_PACKS + 1)})
+
+    def test_the_passes_of_a_runner_no_longer_in_use_go(self):
+        """An edit of check.sh or of this file leaves every pass before it unknown: a day of
+        them took three quarters of the store, and five seconds of every check's start."""
+        for n in range(cc.RUNNERS + 2):
+            self.add(f"k{n}", self.entry("k", 1000 + n, runner=f"r{n}"))
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
+            self.store().tidy("today")
+        self.assertEqual(self.store().passes("k"), [f"k{n}" for n in range(cc.RUNNERS + 1, 1, -1)])
 
     def test_past_the_bounds_the_least_recently_used_pass_goes(self):
         for n in range(cc.PER_STEP + 2):
@@ -848,13 +861,13 @@ class Wiring(unittest.TestCase):
         )
         given = {
             "PATH": os.environ["PATH"], "HOME": "/h", "LC_ALL": "C", "DEEPOPS_X": "1", "UV_CACHE_DIR": "/u",
-            "SLURM_JOB_ID": "7", "HOSTNAME": "a", "LS_COLORS": "x", "ANSIBLE_ROLES_PATH": "/r",
+            "DOCKER_CONFIG": "/d", "CONTAINERS_STORAGE_CONF": "/c", "SLURM_JOB_ID": "7", "HOSTNAME": "a", "LS_COLORS": "x", "ANSIBLE_ROLES_PATH": "/r",
             "UV_CONCURRENT_BUILDS": "48", "CARGO_BUILD_JOBS": "48", "OMP_NUM_THREADS": "48", "MAKEFLAGS": "-j48",
         }  # fmt: skip
         said = subprocess.run(["bash", "-c", f"{block[0]}\nenv"], env=given, capture_output=True, text=True,
                               errors="replace", check=True).stdout  # fmt: skip
         self.assertEqual({line.split("=")[0] for line in said.splitlines()} - {"SHLVL", "_"},
-                         {"PATH", "HOME", "LC_ALL", "DEEPOPS_X", "UV_CACHE_DIR"})  # fmt: skip
+                         {"PATH", "HOME", "LC_ALL", "DEEPOPS_X", "UV_CACHE_DIR", "DOCKER_CONFIG", "CONTAINERS_STORAGE_CONF"})  # fmt: skip
         self.assertRegex(CHECK, r"export .*\bOMP_NUM_THREADS=1\b.*\bCARGO_BUILD_JOBS=1\b")
 
     def test_check_sh_runs_every_step_without_the_cache_when_told_or_in_ci(self):

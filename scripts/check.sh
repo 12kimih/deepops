@@ -116,7 +116,10 @@ while IFS= read -r name; do
         UV_CONCURRENT_*|CARGO_BUILD_JOBS) export -n "${name?}" ;;
         HOME|USER|LOGNAME|SHELL|PATH|LANG|LANGUAGE|LC_*|TZ|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_RUNTIME_DIR) ;;
         DEEPOPS_*|CHECK_*|CI|GITHUB_*|RUNNER_*|JUDGE_*|SETTING_COST_SAY|PROMTOOL|KPS_CHART_DIR) ;;
-        UV_*|PIP_*|PYTHON*|PRE_COMMIT*|GO*|CGO_*|CARGO_*|RUSTUP_*|RUSTC_*|GIT_*|DOCKER_HOST|CONTAINER_HOST) ;;
+        UV_*|PIP_*|PYTHON*|PRE_COMMIT*|GO*|CGO_*|CARGO_*|RUSTUP_*|RUSTC_*|GIT_*) ;;
+        # What a container engine's command goes by: its daemon, its registries' logins, its
+        # storage (docker(1); containers-common(5), podman).
+        DOCKER_*|CONTAINER_*|CONTAINERS_*|REGISTRY_AUTH_FILE|STORAGE_DRIVER|STORAGE_OPTS) ;;
         *_proxy|*_PROXY|SSL_CERT_*|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE) ;;
         *) export -n "${name?}" ;;
     esac
