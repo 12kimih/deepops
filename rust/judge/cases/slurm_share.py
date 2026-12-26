@@ -19,8 +19,8 @@ esac
 """
 LARGE = "printf 'x%.0s' {1..400000};"
 QUICK = ("--max-age", "0.7", "--idle", "1.6")
-# For the cases that are about no time: a busy host may hold a client up for a second or two.
-CALM = ("--max-age", "5", "--idle", "4")
+# Where one client comes after another: a busy host may hold either up for a second or two.
+CALM = ("--max-age", "4", "--idle", "7")
 
 
 def cases():
@@ -37,20 +37,25 @@ def cases():
     def at(*times, say="nodes\n", **kw):
         return [{"at": t, "say": say, **kw} for t in times]
 
+    def turns(*said, wait=0):
+        """Clients who come one after the other, WAIT seconds after the one before was answered."""
+        return [{"at": wait if i else 0, "say": say, "after": i > 0} for i, say in enumerate(said)]
+
+    n, j, p = "nodes\n", "jobs\n", "partitions\n"
     add("nobody asks", [])
     add("one", at(0))
-    add("again while it is fresh", at(0, 0.3))
-    add("again once it is old", at(0, 0.35, 1.3))
-    add("each kind", at(0) + at(0.2, say="jobs\n") + at(0.4, say="partitions\n") + at(0.6, say="nodes\n"))
+    add("again while it is fresh", turns(n, n), CALM)
+    add("again once it is old", [*turns(n, n), {"at": 4.2, "say": n, "after": True}], CALM)
+    add("each kind", turns(n, j, p, n), CALM)
     add("many at once", at(*[0.1] * 12), read="sleep 0.4")
     add("many at once of a Slurm that fails", at(*[0.1] * 12), read="sleep 0.4; echo 'slurm_load_node error: Unable to contact slurm controller' >&2; exit 1;")  # fmt: skip
     add("asked again while another is answered", at(0) + at(0.2, say="qos\n"), read="sleep 0.5")
     add("answered though nobody asks meanwhile", at(0), ("--max-age", "1", "--idle", "0.4"), read="sleep 1.3")
-    add("kept alive by those who ask", at(0, 1, 2, 3))
-    add("nothing kept", at(0, 0.3), ("--max-age", "0", "--idle", "1"))
-    add("less than nothing kept", at(0, 0.3), ("--max-age=-1", "--idle", "1"))
-    add("kept for ever", at(0, 0.5), ("--max-age", "inf", "--idle", "1"))
-    add("no number of seconds", at(0, 0.3), ("--max-age", "nan", "--idle", "1"))
+    add("kept alive by those who ask", turns(n, n, n, wait=2.5), ("--max-age", "2", "--idle", "4"))
+    add("nothing kept", turns(n, n), ("--max-age", "0", "--idle", "4"))
+    add("less than nothing kept", turns(n, n), ("--max-age=-1", "--idle", "4"))
+    add("kept for ever", turns(n, n, wait=0.5), ("--max-age", "inf", "--idle", "4"))
+    add("no number of seconds", turns(n, n), ("--max-age", "nan", "--idle", "4"))
     add("no patience", at(0.6), ("--max-age", "1", "--idle", "0"))
     add("less than no patience", at(0.6), ("--max-age", "1", "--idle=-3"))
     for name, said in {
@@ -81,19 +86,20 @@ def cases():
     add("a client that leaves", at(0, leave=True) + at(0.8), read="sleep 0.4")
 
     for private in ("jobs", "nodes", "partitions", "jobs,usage", " Usage , NODES", "usage,accounts", "users", "NONE", "", "cloud,events", "job s"):  # fmt: skip
-        add(f"PrivateData {private!r}", at(0) + at(0.2, say="jobs\n"), CALM, private=private)
+        add(f"PrivateData {private!r}", turns(n, j), CALM, private=private)
     add("no PrivateData", at(0), config="ClusterName = c\n")
     add("another's PrivateData", at(0), config="XPrivateData = jobs\n PrivateData = jobs\n")
     add("PrivateData without a value at the end", at(0), config="PrivateData =")
     add("PrivateData without a value, a flag below", at(0), config="PrivateData =\n  jobs\n")
     add("PrivateData twice", at(0), config="PrivateData=none\nPrivateData=jobs\n")
     add("an empty config", at(0), config="")
-    add("a config that fails", at(0, 0.3, 1.2), config="", status="1")
+    fresh_then_old = [*turns(n, n), {"at": 4.2, "say": n, "after": True}]
+    add("a config that fails", fresh_then_old, CALM, config="", status="1")
     fails = "echo 'slurm_load_node error: Unable to contact slurm controller' >&2; exit 1;"
-    add("a Slurm that fails", at(0, 0.3, 1.2), read=fails)
+    add("a Slurm that fails", fresh_then_old, CALM, read=fails)
     add("a Slurm that fails without a word", at(0), read="exit 5;")
     add("a Slurm that fails in Korean", at(0), read="printf '제어기 응답 없음\\nx' >&2; exit 5;")
-    add("a silent Slurm", at(0, 0.5), read="exec sleep 9;", env={"CLUSTER_TOOLS_TIMEOUT": "1"})
+    add("a silent Slurm", turns(n, n), CALM, read="exec sleep 9;", env={"CLUSTER_TOOLS_TIMEOUT": "1"})
     add("no Slurm client", at(0), fakes="")
     add("the socket is not Slurm's", at(0), read='[ ! -e /proc/self/fd/3 ] || echo "$*" >>holds;')
     add("bytes of no text", at(0), read="printf 'a\\xff\\r\\nb\\r';")

@@ -2,7 +2,8 @@
 socket (sd_listen_fds(3)), and asks it what PLAN says; a Case.through.
 
 The socket is the file `sock`, its descriptor 3 in the program. PLAN is a JSON list of clients,
-each with "at" (seconds after the start), "say" (what it sends) and what else it does: "wait"
+each with "at" (seconds after the start; with "after", seconds after the client before it in PLAN
+was done: on a busy host two that come a moment apart are taken up together), "say" (what it sends) and what else it does: "wait"
 seconds before it sends, "hold" to send nothing and stay so long, "leave" to close without
 reading, "deaf" to stay so many seconds without reading, "trickle" to send a byte every half
 second for so long. What a client was answered is in the file answers/N, N its place in PLAN; of
@@ -33,7 +34,16 @@ def left(number, s):
         f.write(found)
 
 
-def ask(number, client):
+def ask(number, client, done):
+    if client.get("after"):
+        done[number - 1].wait()
+    try:
+        talk(number, client)
+    finally:
+        done[number].set()
+
+
+def talk(number, client):
     time.sleep(client["at"])
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect("sock")
@@ -75,7 +85,8 @@ def main():
     os.mkdir("answers")
     if os.fork() == 0:
         listener.close()
-        asking = [threading.Thread(target=ask, args=each) for each in enumerate(plan)]
+        done = [threading.Event() for _ in plan]
+        asking = [threading.Thread(target=ask, args=(*each, done)) for each in enumerate(plan)]
         for thread in asking:
             thread.start()
         for thread in asking:
