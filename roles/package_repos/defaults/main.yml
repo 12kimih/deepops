@@ -90,3 +90,17 @@ package_repos_cuda_keyring_checksums:
 package_repos_cuda_rhel_gpgkeys:
   "9": D42D0685.pub
   "10": CDF6BA43.pub
+# The repositories a host can read from the site's mirror (package_mirror_reads, RHEL
+# family), by their id there, each a pattern of a whole name: those roles add
+# (tasks/repo.yml, tasks/cuda.yml) and every one of the release packages' own files
+# (tasks/release_package.yml: epel-cisco-openh264 beside epel). The site's own repositories
+# (software_extra_repos, tigervnc_desktop_apps) count too (tasks/mirror_reads.yml).
+package_repos_mirrored:
+  - cuda
+  - docker
+  - "epel(-.+)?"
+  - mariadb
+  - nginx
+  - nvidia-container-toolkit
+  - nvidia-doca
+  - "OpenHPC(-.+)?"

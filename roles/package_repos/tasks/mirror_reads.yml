@@ -1,0 +1,21 @@
+---
+# Before a repository is written: package_mirror_reads names repositories this role points at
+# the site's mirror, by the id they have on the hosts, and nothing else. A name it does not
+# know (a base repository's, a misspelt one) went unread, and every host read upstream while
+# the site took it for mirrored.
+- name: Refuse a repository in package_mirror_reads that nothing reads from the mirror
+  ansible.builtin.assert:
+    that: _unknown | length == 0
+    fail_msg: >-
+      package_mirror_reads names {{ _unknown | join(', ') }}, which no role reads from the
+      site's mirror (package_repos_mirrored, roles/package_repos): each key is a repository's
+      id on the hosts (dnf repolist). The distribution's own repositories (baseos, appstream,
+      crb, extras) are read from where os_updates_rocky_minor says.
+    quiet: true
+  vars:
+    # The site's own repositories, by the settings that add them.
+    _named: >-
+      {{ software_extra_repos | map(attribute='name') | list
+         + tigervnc_desktop_apps | default([]) | map(attribute='repo.name') | list }}
+    _known: "{{ package_repos_mirrored + _named | map('regex_escape') | list }}"
+    _unknown: "{{ package_mirror_reads | reject('match', '^(' ~ _known | join('|') ~ ')$') | list }}"

@@ -106,6 +106,11 @@ added; the edit is claimed (`package_mirror_read:<package>`), and a repository t
 `package_mirror_reads` reads its own source again. A node image reads it the same way:
 its build mounts the root read-only (`roles/warewulf`, `_warewulf_image_mounts`).
 
+A name in `package_mirror_reads` that nothing reads from the mirror stops the run and is
+said (`package_repos_mirrored`, `roles/package_repos`, names those that are): the
+distribution's own repositories (baseos, appstream, crb, extras) are read from where
+`os_updates_rocky_minor` says, never from here.
+
 A repository read from the mirror is `skip_if_unavailable`: a host whose mount of the
 storage is down (a parallel file system's client being repaired) still installs from its
 other repositories, the Rocky Linux ones among them, and an install from the mirror's

@@ -42,6 +42,10 @@
   vars:
     _state: "{{ package_repos_release.state | default('present') }}"
 
+- name: Check the repositories read from the site's mirror
+  ansible.builtin.include_tasks: mirror_reads.yml
+  when: package_mirror_reads | length > 0
+
 # rpmkeys(8): an imported key is erased like a package (gpg-pubkey-<ID>); its ID is the
 # fingerprint's last 8 digits.
 - name: Stop trusting the signing key
