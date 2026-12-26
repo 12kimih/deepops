@@ -59,8 +59,10 @@ kube_node
 [nis-master]
 #login01
 
-# LDAP directory node (runs slapd via the ldap_server role when ldap_suffix is set;
-# group_vars/ldap-server.yml). One host only; leave empty if you don't use LDAP.
+# LDAP directory server (roles/ldap_server when ldap_suffix is set: slapd on Ubuntu, 389
+# Directory Server on Rocky Linux; group_vars/ldap-server.yml). One host, or several that
+# [failover] lists too, each holding the whole directory (docs/deepops/accounts.md, More
+# than one server). Leave empty if you don't use LDAP.
 [ldap-server]
 #login01
 
@@ -138,7 +140,8 @@ slurm-login
 #server01
 #server02
 
-# The one of them Prometheus, Alertmanager, Grafana and the Slack app run on
+# Those of them that run Prometheus, Alertmanager, Grafana and the Slack app: one that
+# watches every server, or with monitoring_scope: host each, watching itself
 [server-metric]
 #server01
 
@@ -148,8 +151,8 @@ slurm-login
 # The hosts that take the cluster's one-host services (slurmdbd, the Slack app and its
 # manifests, the merged status messages, the LDAP server's first), in the order each
 # takes over when those before it are gone: the first is the primary. Three controllers
-# or more here each hold the accounting database, one Galera cluster, slurmdbd on the
-# first and its backup on the second (docs/deepops/multi-cluster.md). A group's first
+# or more here each hold the accounting database, one Galera cluster, and slurmdbd runs on
+# whichever of them holds the lease (docs/deepops/multi-cluster.md). A group's first
 # host for such a service is its first here; hosts not listed follow in the inventory's
 # order, which is the order when the group is empty.
 [failover]

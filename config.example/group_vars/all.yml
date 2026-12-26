@@ -669,7 +669,8 @@ docker_iptables_enabled: true
 # absent: no key lets root in over SSH on any host, once the last-resort login is proven.
 #root_access_state: present
 # The recovery password of the last-resort accounts and root (roles/people_defaults):
-# 8 or more characters, vaulted. "": each host keeps the passwords it has.
+# 8 or more characters, at most 20 where the BMCs take the same one (bmc_password),
+# vaulted. "": each host keeps the passwords it has.
 #break_glass_password: ""
 # Whether each session of a last-resort account is reported (BreakGlassLogin); false
 # where that account is another party's own, used on its expected visits.
@@ -909,7 +910,7 @@ etcd_deployment_type: kubeadm
 
 # What the rules forbid is ended as it is found: a tunnel program, a
 # person's process on a GPU in no job, any process of a person in no job on a jobs-only
-# computing node, a container outside Slurm past its days on a computing node, a job
+# computing node, a container outside Slurm on a computing node, a job
 # holding a GPU count per node the site does not allow, a job whose GPUs stayed idle
 # slurm_usage_report_idle_hours (cancelled with no notice before). Each
 # "enforce" (the default) or "report" (only counted: the administrators' record, no DM).
