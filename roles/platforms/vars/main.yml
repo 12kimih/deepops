@@ -63,7 +63,6 @@ deepops_platforms:
       - maas-controller
       - maintenance_window
       - miniforge
-      - mofed
       - move-home-dirs
       - nat_gateway
       - netapp-trident
@@ -126,7 +125,6 @@ deepops_platforms:
       - home_links
       - k8s-internal-container-registry
       - maas-controller
-      - mofed
       - move-home-dirs
       - netapp-trident
       - netplan
@@ -175,7 +173,6 @@ deepops_platforms:
       - k8s-internal-container-registry
       - maas-controller
       - miniforge
-      - mofed
       - move-home-dirs
       - nat_gateway
       - netapp-trident
