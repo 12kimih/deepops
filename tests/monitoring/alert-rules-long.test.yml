@@ -205,6 +205,9 @@ tests:
   - name: a failed backup pages; a stale one pages unless it already failed
     interval: 1h
     input_series:
+      # of the run, not of a destination
+      - series: 'slurm_backup_last_run_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0+3600x48'
       - series: 'slurm_backup_last_status{host="m", instance="m:9100", destination="/a"}'
         values: '0x48'
       - series: 'slurm_backup_last_success_timestamp_seconds{host="m", instance="m:9100", destination="/a"}'
@@ -219,7 +222,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /a}
             exp_annotations:
-              evidence: "Last run: never. Last success: 1h 0m 0s ago. Last size: no data. Units: no data."
+              evidence: "Last run: 0s ago. Last success: 1h 0m 0s ago. Last size: no data. Units: no data."
               summary: "The last Slurm backup to /a failed"
               description: "`journalctl -u slurm-backup@backup` on m says why; the accounting database and controller state have no fresh copy there."
       - eval_time: 30h
@@ -230,7 +233,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /b}
             exp_annotations:
-              evidence: "Last run: never. Last success: 1d 16h 0m 0s ago. Last size: no data. Units: no data. Host up for: no data."
+              evidence: "Last run: 0s ago. Last success: 1d 16h 0m 0s ago. Last size: no data. Units: no data. Host up for: no data."
               summary: "No Slurm backup to /b has succeeded for 36 hours"
               description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on m."
 
