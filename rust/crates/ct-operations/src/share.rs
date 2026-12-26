@@ -45,6 +45,8 @@ const LISTEN_FD: i32 = 3;
 /// before the program leaves, so one stopped client (Ctrl-Z) would else keep everybody of the
 /// host without an answer.
 const CLIENT: Duration = Duration::from_secs(5);
+/// How long a client waits that finds every descriptor in use.
+const CROWDED: Duration = Duration::from_millis(100);
 /// More of a request is not read: no kind is as long.
 const REQUEST: u64 = 64;
 
@@ -113,9 +115,20 @@ fn passed_socket() -> io::Result<UnixListener> {
 fn serve(listener: &UnixListener, share: &Share, idle: f64) -> Result<(), Failure> {
     thread::scope(|answering| {
         while waits(listener, idle)? {
-            // One that left before it was taken up is no request.
-            let Ok((client, _)) = listener.accept() else {
-                continue;
+            let client = match listener.accept() {
+                Ok((client, _)) => client,
+                // One that left before it was taken up is no request. Where the process has no
+                // descriptor left the client stays in the queue and is seen again at once: a
+                // moment for those being answered to give theirs back.
+                Err(error) => {
+                    if matches!(
+                        error.raw_os_error().map(Errno::from_raw),
+                        Some(Errno::EMFILE | Errno::ENFILE)
+                    ) {
+                        thread::sleep(CROWDED);
+                    }
+                    continue;
+                }
             };
             let started =
                 thread::Builder::new().spawn_scoped(answering, move || answer(&client, share));
