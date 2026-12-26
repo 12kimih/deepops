@@ -33,8 +33,8 @@ from pathlib import Path
 from .files import write_textfile
 from .prom import key, render
 
-NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
-SHA256 = re.compile(r"^[0-9a-f]{64}$")
+NAME = re.compile(r"[a-z_][a-z0-9_]*")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 TIMEOUT = 30
 SHORT = 12  # a digest in a label, as git shortens a commit: enough to tell two apart
 
@@ -49,11 +49,11 @@ def declarations(directory):
         except (OSError, ValueError, AttributeError) as e:
             problems.append(f"{path}: {e}")
             continue
-        if not NAME.match(path.stem):
+        if not NAME.fullmatch(path.stem):
             problems.append(f"{path}: {path.stem!r} is not a name (lowercase, digits, underscores)")
         elif not isinstance(url, str) or not url.startswith("https://"):
             problems.append(f"{path}: url must be an https URL")
-        elif not isinstance(sha, str) or not SHA256.match(sha):
+        elif not isinstance(sha, str) or not SHA256.fullmatch(sha):
             problems.append(f"{path}: sha256 must be 64 lowercase hex digits")
         else:
             out[path.stem] = {"url": url, "sha256": sha}

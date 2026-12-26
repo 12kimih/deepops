@@ -33,7 +33,7 @@ from pathlib import Path
 from .files import write_textfile
 from .prom import key, render
 
-SERVICE = re.compile(r"^[a-z_][a-z0-9_]*$")
+SERVICE = re.compile(r"[a-z_][a-z0-9_]*")
 PEM = re.compile(rb"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", re.S)
 UTC_TIME, GENERALIZED_TIME = 0x17, 0x18
 
@@ -110,7 +110,7 @@ def declarations(directory):
         except (OSError, ValueError, AttributeError) as e:
             problems.append(f"{path}: {e}")
             continue
-        if not SERVICE.match(service):
+        if not SERVICE.fullmatch(service):
             problems.append(f"{path}: {service!r} is not a metric name part")
         elif not isinstance(cert, str) or not cert.startswith("/"):
             problems.append(f"{path}: cert must be an absolute path")

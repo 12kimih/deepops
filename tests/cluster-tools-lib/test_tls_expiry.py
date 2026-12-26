@@ -103,9 +103,10 @@ class Expiry(unittest.TestCase):
         (declared / "Bad-Name.json").write_text(json.dumps({"cert": "/x"}))
         (declared / "relative.json").write_text(json.dumps({"cert": "x.crt"}))
         (declared / "broken.json").write_text("{")
+        (declared / "ended\n.json").write_text(json.dumps({"cert": "/x"}))
         got, problems = te.declarations(declared)
         self.assertEqual(got, {})
-        self.assertEqual(len(problems), 3)
+        self.assertEqual(len(problems), 4)
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(te.main([str(declared), str(self.dir / "out.prom")]), 1)
 
