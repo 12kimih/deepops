@@ -1,5 +1,7 @@
 //! Jobs: their names, the tasks a record stands for, and the CPUs they hold or will hold.
 
+use std::collections::HashMap;
+
 use ct_text::number::parse_int;
 use ct_text::text::all_digits;
 use ct_text::{Json, number};
@@ -150,9 +152,8 @@ impl Select {
         let value = config.map_or(&Json::Null, |config| {
             config.data.get(list).get("SelectTypeParameters")
         });
-        let one = [value.clone()];
         let flags = if value.as_str().is_some_and(|text| !text.is_empty()) {
-            one.as_slice()
+            std::slice::from_ref(value)
         } else {
             value.items()
         };
@@ -321,6 +322,31 @@ pub struct Judged {
     pub cpu_jobs: bool,
 }
 
+/// The CPUs --cpus-per-gpu counts as one on each partition: the threads of a core where it counts
+/// cores (its node with the most), else 1.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cores(HashMap<String, i64>);
+
+impl Cores {
+    pub fn of(nodes: &Reply, select: Select) -> Self {
+        let mut most: HashMap<String, i64> = HashMap::new();
+        for node in nodes.records().iter().filter(|_| select.task_per_core) {
+            let threads = node.get("threads").as_int().filter(|&n| n != 0);
+            let threads = threads.unwrap_or(1);
+            for partition in node.get("partitions").items() {
+                most.entry(partition.text().to_owned())
+                    .and_modify(|most| *most = threads.max(*most))
+                    .or_insert(threads);
+            }
+        }
+        Cores(most)
+    }
+
+    fn on(&self, partition: &str) -> i64 {
+        self.0.get(partition).copied().unwrap_or(1)
+    }
+}
+
 /// What of a job is not its partition's default. Read from Slurm alone, never from what the
 /// submit policy was told: only a judge apart from both sees them differ.
 ///
@@ -330,8 +356,7 @@ pub struct Judged {
 pub fn off_default(
     job: &Json,
     defaults: &IndexMap<String, Defaults>,
-    nodes: &Reply,
-    select: Select,
+    cores: &Cores,
     judged: Judged,
 ) -> Off {
     let state = JobState::of(job.get("job_state"));
@@ -382,29 +407,7 @@ pub fn off_default(
     else {
         return Off::default();
     };
-    let of_part = |node: &&Json| {
-        node.get("partitions")
-            .items()
-            .iter()
-            .any(|p| p.text() == part)
-    };
-    let threads = |node: &Json| {
-        node.get("threads")
-            .as_int()
-            .filter(|&n| n != 0)
-            .unwrap_or(1)
-    };
-    let core = if select.task_per_core {
-        nodes
-            .records()
-            .iter()
-            .filter(of_part)
-            .map(threads)
-            .max()
-            .unwrap_or(1)
-    } else {
-        1
-    };
+    let core = cores.on(part);
     let want = default.cpu_per_gpu * core * gpus;
     // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
     // rest, in whole cores each.
