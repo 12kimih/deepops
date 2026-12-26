@@ -1,7 +1,7 @@
 ---
 # sudo reads the rule and the no-mail setting, the distribution's stock rule for its
 # administrators' group (sudo, wheel on the RHEL family) grants alice and no longer bob,
-# and root's leftover rule is gone.
+# root's leftover rule is gone, and an administrator's sudo finds a command of ours by name.
 - name: Verify
   hosts: all
   become: true
@@ -39,6 +39,14 @@
       register: sudo_settings
       changed_when: false
 
+    # As alice, whose sudo asks for no password, with a PATH that does not help sudo.
+    - name: Run a command in /usr/local by its name, as an administrator does
+      ansible.builtin.command:
+        argv: [runuser, -u, alice, --, env, PATH=/usr/bin:/bin, sudo, -n, "deepops-in-{{ item }}"]
+      register: by_name
+      changed_when: false
+      loop: [bin, sbin]
+
     - name: Look for root's leftover rule
       ansible.builtin.stat:
         path: /etc/sudoers.d/root
@@ -60,4 +68,5 @@
           - grants.results[1].stdout is search('not allowed to run sudo')
           - sudo_settings.stdout is not search('Path to mail program')
           - not root_rule.stat.exists
+          - "by_name.results | map(attribute='stdout') == ['bin as root', 'sbin as root']"
         fail_msg: "{{ ansible_facts.getent_group[admin_group] }} {{ grants.results | map(attribute='stdout') | list }}"

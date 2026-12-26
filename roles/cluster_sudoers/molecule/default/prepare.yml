@@ -1,6 +1,6 @@
 ---
 # Two roster people with local accounts, bob a former administrator still in the groups,
-# and the rule a bootstrap run as root left.
+# the rule a bootstrap run as root left, and a command in each directory of /usr/local.
 - name: Prepare
   hosts: all
   become: true
@@ -28,3 +28,10 @@
         dest: /etc/sudoers.d/root
         content: "root ALL=(ALL) NOPASSWD:ALL\n"
         mode: "0440"
+
+    - name: Install a command where deepops installs those of administrators
+      ansible.builtin.copy:
+        dest: "/usr/local/{{ item }}/deepops-in-{{ item }}"
+        content: "#!/bin/sh\necho {{ item }} as $(id -un)\n"
+        mode: "0755"
+      loop: [bin, sbin]

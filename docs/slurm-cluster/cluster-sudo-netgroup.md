@@ -147,6 +147,25 @@ on each host what the login still needs. What only an outage proves: SSSD answer
 account check "unknown" in time with its server gone, and motd scripts that wait on the
 network while running. See [bmc.md](../deepops/bmc.md#when-the-head-node-does-not-come-back).
 
+## Commands by their names
+
+Every command deepops installs for administrators is in `/usr/local/sbin` or
+`/usr/local/bin`, and its alerts, guides and docs name it alone (`sudo host-drift`). Which
+directories sudo looks in is its `secure_path`, whatever the caller's own `PATH` holds:
+
+| | `secure_path` in the distribution's `/etc/sudoers` |
+|---|---|
+| Ubuntu 24.04, 26.04 | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin` |
+| Rocky Linux 9, 10 | `/sbin:/bin:/usr/sbin:/usr/bin` |
+
+So on the RHEL family `cluster_sudoers` writes `/etc/sudoers.d/deepops-secure-path` with
+Ubuntu's order, on every host it runs on; sudo reads it after `/etc/sudoers`, and the later
+setting holds. The distribution leaves `/usr/local` out because it cannot know who may write
+there: the role looks first, and where anyone but root may write in `/usr/local`,
+`/usr/local/sbin` or `/usr/local/bin` it takes the file away and fails, naming the
+directory. `tests/cluster-sudoers/test_sudo_commands.py` holds every `sudo` command in the
+alerts, guides, messages and docs to one that is in that path.
+
 ## Unmanaged drop-ins
 
 `playbooks/bootstrap/bootstrap-sudo.yml` grants permanent passwordless root to

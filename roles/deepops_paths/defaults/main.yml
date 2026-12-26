@@ -160,8 +160,8 @@ apparmor_userns_items: "{{ ['file:' ~ apparmor_userns_sysctl_file] if ansible_fa
 # the daily container storage cleanup counts it (roles/container_storage_gc).
 deepops_container_label: deepops.unit
 # The Helm and Kubernetes clients every role drives (roles/helm_release, roles/runai);
-# Kubespray puts both in its bin_dir, /usr/local/bin. By path: sudo's secure_path on
-# Rocky Linux 9 leaves that directory out, so root's tasks do not find them by name.
+# Kubespray puts both in its bin_dir, /usr/local/bin. By path: the RHEL family's sudo looks
+# there only once roles/cluster_sudoers told it to, which no Kubernetes playbook runs.
 helm_bin: /usr/local/bin/helm
 kubectl_bin: /usr/local/bin/kubectl
 # One file per role waiting for a reboot (roles/maintenance reboot_request); the reboot

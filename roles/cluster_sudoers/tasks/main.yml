@@ -244,6 +244,42 @@
     state: absent
   when: cluster_sudoers_nopasswd_logins | length == 0
 
+# The commands deepops installs for administrators, by the names its messages and docs say.
+- name: Read who may write where sudo is to look for commands
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop: "{{ _cluster_sudoers_path_dirs }}"
+  register: cluster_sudoers_path_dirs
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Let sudo find the commands in /usr/local
+  ansible.builtin.copy:
+    content: |
+      # Ansible managed -- edits will be overwritten (roles/cluster_sudoers).
+      # The distribution's own secure_path (/etc/sudoers) leaves out /usr/local, where
+      # the cluster's commands are.
+      Defaults secure_path = {{ _cluster_sudoers_path }}
+    dest: "{{ _cluster_sudoers_path_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+  when:
+    - ansible_facts.os_family == 'RedHat'
+    - _cluster_sudoers_path_unsafe | length == 0
+
+- name: Leave /usr/local out of sudo's path while others may write there
+  ansible.builtin.file:
+    path: "{{ _cluster_sudoers_path_file }}"
+    state: absent
+  when:
+    - ansible_facts.os_family == 'RedHat'
+    - _cluster_sudoers_path_unsafe | length > 0
+
 # A drop-in installed by a package belongs to that component and removing it would
 # break it, so ownership is asked of the package manager rather than guessed from a
 # hardcoded list of names. Prints "<yes|no> <basename>" per file.
@@ -290,7 +326,7 @@
       {{ cluster_sudoers_dropins.stdout_lines | select('match', '^no ')
          | map('regex_replace', '^no ', '') | list
          | difference([cluster_sudoers_file, _cluster_sudoers_unattended_file | basename,
-                       _cluster_sudoers_mail_file | basename])
+                       _cluster_sudoers_mail_file | basename, _cluster_sudoers_path_file | basename])
          | difference(cluster_sudoers_keep)
          | difference(cluster_sudoers_recorded) | sort }}
     cluster_sudoers_recorded: >-
@@ -420,3 +456,15 @@
     component_record_name: cluster_sudoers
     component_record_items: "{{ cluster_sudoers_items }}"
   tags: [always]
+
+# Last: everything else this role keeps is in place, and the host still says what is wrong.
+- name: Require /usr/local to be root's alone
+  ansible.builtin.assert:
+    that: _cluster_sudoers_path_unsafe | length == 0
+    fail_msg: >-
+      {{ _cluster_sudoers_path_unsafe | join(', ') }} on {{ inventory_hostname }} can be written by others than
+      root, so sudo is not told to look for commands there: whoever may write there would choose
+      what an administrator runs as root. See who needs it, then `chown root:root` and
+      `chmod go-w` it and run this again.
+    quiet: true
+  when: ansible_facts.os_family == 'RedHat'

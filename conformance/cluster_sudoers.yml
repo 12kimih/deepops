@@ -19,6 +19,7 @@ upstreams:
       - {url: "man:sudoers(5)", title: "sudoers(5), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:visudo(8)", title: "visudo(8), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "https://www.sudo.ws/releases/stable/", title: "sudo stable releases (first 100k characters)", read: 2026-12-06}
+      - {url: "file:/etc/sudoers", title: "/etc/sudoers of sudo 1.9.15p5-3ubuntu5.24.04.5", read: 2026-12-27}
     requirements:
       - id: drop-in-names
         text: sudo skips drop-in names that "end in '~' or contain a '.' character".
@@ -50,6 +51,15 @@ upstreams:
         source: "man:visudo(8)"
         code: [roles/cluster_sudoers/tasks/netgroup.yml#Install the administrator sudoers rule, roles/cluster_sudoers/tasks/main.yml#Install the NOPASSWD rule of the logins named, roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
         verdict: conforms
+      - id: secure-path
+        text: >-
+          The package's own /etc/sudoers sets secure_path to
+          /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin, so sudo finds
+          the commands in /usr/local and the role writes nothing; its order is the one the RHEL
+          family is given.
+        source: "file:/etc/sudoers"
+        code: [roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_path_items]
+        verdict: conforms
     commands:
       - {command: "sudo -l -n (an administrator: (ALL : ALL) ALL from the netgroup rule)", needs: [user-netgroups, validate-writes, drop-in-names]}
     own_settings:
@@ -72,7 +82,7 @@ upstreams:
       - {url: "man:sudoers(5)", title: "sudoers(5), sudo-1.9.17p2-4.el9_9.3 (Rocky Linux 9.9) and sudo-1.9.17-10.p2.el10_3.13 (10.3)", read: 2026-12-11}
       - {url: "man:visudo(8)", title: "visudo(8), the same packages", read: 2026-12-11}
       - {url: "man:gpasswd(1)", title: "gpasswd(1), shadow-utils-4.9-17.el9 and shadow-utils-4.15.0-13.el10", read: 2026-12-11}
-      - {url: "file:/etc/sudoers", title: "/etc/sudoers of the same sudo packages: root's and %wheel's rules, #includedir (9) and @includedir (10) /etc/sudoers.d", read: 2026-12-11}
+      - {url: "file:/etc/sudoers", title: "/etc/sudoers of the same sudo packages: root's and %wheel's rules, #includedir (9) and @includedir (10) /etc/sudoers.d; secure_path", read: 2026-12-27}
     requirements:
       - id: drop-in-names
         text: sudo skips drop-in names that "end in `~' or contain a `.' character".
@@ -119,6 +129,19 @@ upstreams:
         source: "man:gpasswd(1)"
         code: [roles/cluster_sudoers/tasks/main.yml#Set the local groups' members]
         verdict: conforms
+      - id: secure-path
+        text: >-
+          secure_path: "If set, sudo will use this value in place of the user's PATH
+          environment variable", one use being "to make it possible for sudo to find system
+          administrator commands located in directories that may not be in the default user
+          path"; without a safe value "a user with limited privileges may be able to run
+          arbitrary commands by manipulating the PATH". The package's own /etc/sudoers sets
+          /sbin:/bin:/usr/sbin:/usr/bin (line 88 in both releases), without /usr/local;
+          "Defaults settings are applied in order, later entries will override earlier ones",
+          and its @includedir is its last line, so a drop-in's value holds.
+        source: "man:sudoers(5)"
+        code: [roles/cluster_sudoers/tasks/main.yml#Let sudo find the commands in /usr/local, roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_path, roles/cluster_sudoers/tasks/main.yml#Require /usr/local to be root's alone]
+        verdict: conforms
     assumptions:
       - id: package-owner
         kind: other
@@ -151,6 +174,7 @@ upstreams:
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/sudoers.5.md", title: "sudoers(5), sudo-rs 0.2.13", read: 2026-12-26}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/visudo.8.md", title: "visudo(8), sudo-rs 0.2.13", read: 2026-12-26}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/sudoers/ast.rs", title: "sudo-rs 0.2.13, src/sudoers/ast.rs (what a user may be)", read: 2026-12-26}
+      - {url: "file:/etc/sudoers", title: "/etc/sudoers of sudo-common 1.2ubuntu", read: 2026-12-27}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/visudo/mod.rs", title: "sudo-rs 0.2.13, src/visudo/mod.rs (check)", read: 2026-12-26}
       - {url: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/src/defaults/mod.rs", title: "sudo-rs 0.2.13, src/defaults/mod.rs (the settings it knows)", read: 2026-12-26}
     requirements:
@@ -173,6 +197,14 @@ upstreams:
         text: '"sudo-rs will not include the sendmail support of original sudo"; mailerpath is a setting it knows and ignores, so the no-mail drop-in is valid to both.'
         source: https://github.com/trifectatechfoundation/sudo-rs/blob/main/README.md
         code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
+        verdict: conforms
+      - id: rs-secure-path
+        text: >-
+          "secure_path: If set, sudo will use this value in place of the user's PATH environment
+          variable." The /etc/sudoers of sudo-common 1.2ubuntu, which sudo-rs and sudo.ws both
+          read, sets Ubuntu 24.04's value, so the role writes nothing.
+        source: "https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.13/docs/man/sudoers.5.md"
+        code: [roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_path_items]
         verdict: conforms
       - id: rs-visudo-check
         text: 'visudo -c "Only check if there are errors in the existing sudoers file": it reads the included files, prints "syntax error: ..." and exits 1 for a broken one, which the role''s check matches. It looks at the mode and owner of /etc/sudoers alone, where the original names a drop-in that is not 0440.'

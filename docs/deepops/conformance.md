@@ -229,9 +229,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_bot | slack-bolt | `1.31.1` | 2 requirements |  |
 | cluster_bot | slack-sdk | `3.53.0` | 3 requirements |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | 1 requirements |  |
-| cluster_sudoers | sudo | `ubuntu-24.04` | 6 requirements |  |
-| cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 8 requirements |  |
-| cluster_sudoers | sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages) | `ubuntu-26.04` | 5 requirements |  |
+| cluster_sudoers | sudo | `ubuntu-24.04` | 7 requirements |  |
+| cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 9 requirements |  |
+| cluster_sudoers | sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages) | `ubuntu-26.04` | 6 requirements |  |
 | cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |

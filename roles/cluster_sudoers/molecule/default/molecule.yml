@@ -1,7 +1,8 @@
 ---
 # The administrators' rule from a netgroup (no directory here, so its lookup is not
 # required), the local administrator groups kept to the roster's administrators, sudo told
-# to send no mail, and root's own leftover rule from a bootstrap run removed.
+# to send no mail, root's own leftover rule from a bootstrap run removed, and a command in
+# /usr/local found by its name, but not while others than root may write there.
 provisioner:
   inventory:
     group_vars:
@@ -13,3 +14,5 @@ provisioner:
         cluster_sudoers_nopasswd_logins: [alice]
         cluster_sudoers_local_people: [alice, bob]
         cluster_sudoers_mail: false
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, destroy]
