@@ -127,6 +127,9 @@ _warewulf_image_procs: >-
   sleep 1; [ -z "$(in_image "$1")" ];; esac
 # The image as a host of the play (the chroot connection's), added by image_open.
 _warewulf_image_host: "warewulf-image-{{ _warewulf_set_image_name }}"
+# The most an image's initramfs or its build may take, each left running beside the other
+# image's (tasks/image_job.yml): under a minute each on two images of 5 GB.
+_warewulf_image_job_seconds: 3600
 # The node set's boot (warewulf_ipxe_menu_entry): the two stage needs warewulf-dracut in
 # its image, the release's package for the image's own platform.
 _warewulf_set_menu_entry: "{{ warewulf_node_sets.get(warewulf_set.key, {}).ipxe_menu_entry | default(warewulf_ipxe_menu_entry) }}"

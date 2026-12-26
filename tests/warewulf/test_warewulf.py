@@ -1,5 +1,6 @@
 """plugins/filter/warewulf.py: Warewulf's node registry from the inventory, its images."""
 
+import json
 import re
 import os
 import subprocess
@@ -11,9 +12,11 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path[:0] = [str(ROOT / "tests" / "lib"), str(ROOT / "scripts" / "deepops")]
 import bounds  # noqa: E402
 import in_tree  # noqa: E402
+import local_scratch  # noqa: E402
+import unrecorded  # noqa: E402
 
 _ww = in_tree.load("plugins/filter/warewulf.py")
 
@@ -309,6 +312,60 @@ class Overlays(unittest.TestCase):
             self.assertNotEqual(files("issue", "gone").returncode, 0)
 
 
+JOBS = """
+- hosts: all
+  gather_facts: false
+  vars: {{ansible_async_dir: "{base}/async", _warewulf_image_job_seconds: 60}}
+  tasks:
+    - name: leave each running
+      change_command:
+        argv: [sh, -c, "{{{{ item.run }}}}"]
+        unless: [sh, -c, "{{{{ item.unless }}}}"]
+      async: 60
+      poll: 0
+      register: job
+      loop:
+        - {{run: "sleep 2; touch {base}/first", unless: "false"}}
+        - {{run: "touch {base}/needless", unless: "true"}}
+        - {{run: "sleep 1; echo no space >&2; exit 3", unless: "false"}}
+    - ansible.builtin.copy: {{dest: "{base}/at-once", content: "{{{{ job.results | map(attribute='ansible_job_id', default='') | list | to_json }}}}"}}
+      check_mode: false
+    - include_tasks: {tasks}/image_job.yml
+      vars: {{_warewulf_job: "{{{{ item.ansible_job_id | default('') }}}}", _warewulf_job_name: a build}}
+      loop: "{{{{ job.results }}}}"
+"""
+
+
+class ImageJobs(unittest.TestCase):
+    """What is left running for each image (tasks/image_job.yml waits for it): a real run."""
+
+    def play(self, *extra):
+        base = local_scratch.directory("image-jobs")
+        self.addCleanup(local_scratch.remove, base)
+        (base / "play.yml").write_text(JOBS.format(base=base, tasks=ROOT / "roles/warewulf/tasks"))
+        done = subprocess.run(
+            ["ansible-playbook", "-i", "server,", "-c", "local", str(base / "play.yml"), *extra,
+             "-e", f"ansible_python_interpreter={sys.executable}"],
+            cwd=ROOT, env=unrecorded.env(), capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+        )  # fmt: skip
+        return done, base
+
+    def test_the_wait_ends_with_each_job_and_stops_at_a_failed_one(self):
+        done, base = self.play()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("no space", done.stdout, "why it failed is shown")
+        jobs = json.loads((base / "at-once").read_text())
+        self.assertEqual([bool(j) for j in jobs], [True, False, True], "what is there already runs nothing")
+        self.assertTrue((base / "first").exists(), "waited for")
+        self.assertFalse((base / "needless").exists())
+
+    def test_a_preview_leaves_nothing_running(self):
+        done, base = self.play("--check")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertEqual(json.loads((base / "at-once").read_text()), ["", "", ""])
+        self.assertFalse((base / "first").exists())
+
+
 class ImageChroot(unittest.TestCase):
     """The roles run in an image on the server's own kernel: they cannot change it."""
 
@@ -439,6 +496,31 @@ class ImageClose(unittest.TestCase):
         ]
         self.assertEqual(len(builds), 1)
         self.assertIn("ansible.builtin.fail", close["rescue"][-1])  # and the run still stops
+
+    def test_what_runs_beside_the_other_image_is_waited_for(self):
+        """Each image's initramfs is made before its mounts go, and no image counts as
+        built, nor do the services restart, before its build ended."""
+        steps = {n: yaml.safe_load((self.TASKS / f"{n}.yml").read_text())
+                 for n in ("image_boot", "image_close_set", "image_close")}  # fmt: skip
+        left = {n: [i for i, t in enumerate(v) if t.get("poll") == 0] for n, v in steps.items()}
+        self.assertEqual({n: len(v) for n, v in left.items()},
+                         {"image_boot": 1, "image_close_set": 1, "image_close": 0})  # fmt: skip
+        for name, (at, *_) in ((n, v) for n, v in left.items() if v):
+            noted = steps[name][at + 1]["ansible.builtin.set_fact"]
+            self.assertIn(steps[name][at]["register"], str(noted), "its job is kept for the wait")
+
+        def includes(tasks):
+            return [t.get("ansible.builtin.include_tasks") for t in tasks]
+
+        close = includes(steps["image_close_set"])
+        umount = next(
+            i for i, t in enumerate(steps["image_close_set"]) if "umount" in str(t.get("change_command"))
+        )
+        self.assertLess(close.index("image_job.yml"), umount)
+        block = next(t for t in steps["image_close"] if "block" in t)["block"]
+        self.assertEqual(
+            includes(block)[:3], ["image_boot.yml", "image_close_set.yml", "image_job.yml"], "before all else"
+        )
 
     def test_the_close_reads_no_fact_only_the_server_deploy_sets(self):
         # The close shares task files with the server's deploy (tasks/present.yml): a fact
