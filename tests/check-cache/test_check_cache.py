@@ -473,11 +473,13 @@ class Steps(unittest.TestCase):
             self.assertEqual(self.why(command)[0], "step: another kernel")
         with unittest.mock.patch.dict(os.environ, DEEPOPS_X="hunter2"):
             self.assertKept(command)
-        store = b"".join(p.read_bytes() for p in cc.store_dir(self.tree).iterdir())
+        store = b"".join(p.read_bytes() for p in cc.store_dir(self.tree).glob("v*/*.pack"))
         self.assertNotIn(
             b"hunter2",
             store
-            + b"".join(map(zlib.decompress, [p.read_bytes() for p in cc.store_dir(self.tree).iterdir()])),
+            + b"".join(
+                map(zlib.decompress, [p.read_bytes() for p in cc.store_dir(self.tree).glob("v*/*.pack")])
+            ),
         )
 
     def test_which_host_it_is_counts_until_the_step_has_passed_on_two(self):
@@ -852,6 +854,9 @@ class Packs(unittest.TestCase):
         chunks = {name: json.dumps([["O", "/x", "s"]]) for name in entry["chunks"]}
         cc.Store(self.root).load().add({ident: entry}, chunks, {}, used or {}, hosts or {})
 
+    def packs(self):
+        return list((self.root / cc.VERSION).glob("*.pack"))
+
     def store(self):
         return cc.Store(self.root).load()
 
@@ -859,7 +864,7 @@ class Packs(unittest.TestCase):
         self.add("a", self.entry("k", 1, chunk="shared"))
         self.add("b", self.entry("k", 2, chunk="shared"))
         self.assertEqual(self.store().passes("k"), ["b", "a"], "the latest first")
-        self.assertEqual(len(list(self.root.iterdir())), 2, "a file a run")
+        self.assertEqual(len(self.packs()), 2, "a file a run")
         self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
 
     def test_what_a_step_read_without_a_pass_is_no_pass(self):
@@ -870,11 +875,28 @@ class Packs(unittest.TestCase):
     def test_a_pack_cut_short_or_of_another_format_is_none(self):
         self.add("a", self.entry("k", 1))
         self.add("b", self.entry("j", 1))
-        first, second = sorted(self.root.glob("*.pack"))
+        first, second = sorted(self.packs())
         first.write_bytes(first.read_bytes()[:-3])
         self.assertEqual(sorted(self.store().entries), ["b"])
-        second.rename(self.root / "1-1-0.v0.pack")
-        self.assertEqual(self.store().packs, [first], "not read, so not known to be another's by reading it")
+        self.assertEqual((self.store().packs, self.store().damaged), ([second], [first]))
+
+    def test_no_version_of_the_file_removes_what_another_wrote(self):
+        """One in an older worktree merged the packs of the newest with its own, which it
+        could not read, and every landing of that evening ran everything."""
+        self.add("a", self.entry("k", 1))
+        ours = self.packs()
+        older = [self.root / "1-1-0.pack", self.root / "v1" / "1-1-0.pack"]
+        for path in older:
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"what this version cannot read")
+        with unittest.mock.patch.object(cc, "VERSION", "v1"), unittest.mock.patch.object(cc, "MAX_PACKS", 0):
+            cc.Store(self.root).load().tidy("today")
+        self.assertEqual(sorted([*self.packs(), *older]), sorted([*ours, *older]))
+        os.utime(older[0], (1000, 1000))
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 0):
+            self.store().tidy("today")
+        self.assertEqual([p.exists() for p in older], [False, True], "days later, another's goes")
+        self.assertEqual(self.store().passes("k"), ["a"])
 
     def test_many_packs_become_one_of_what_is_still_good(self):
         for n in range(cc.MAX_PACKS + 1):
@@ -883,10 +905,10 @@ class Packs(unittest.TestCase):
         self.add("k0", old)
         # Another run reads the packs before they go, and finds the directory changed.
         reader = cc.Store(self.root)
-        gone = sorted(self.root.glob("*.pack"))[0]
+        gone = sorted(self.packs())[0]
         self.assertTrue(reader._read(gone))
         self.store().tidy("today")
-        self.assertEqual(len(list(self.root.glob("*.pack"))), 1)
+        self.assertEqual(len(self.packs()), 1)
         left = set(reader.load().entries) & set(self.store().entries)
         self.assertEqual(left, {f"k{n}" for n in range(1, cc.MAX_PACKS + 1)})
         self.assertEqual(set(self.store().chunks), {f"c-k{n}" for n in range(1, cc.MAX_PACKS + 1)})

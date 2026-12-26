@@ -135,9 +135,11 @@ import cli  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 # A change to what an entry means changes this: every pass kept before is then unknown.
 FORMAT = 6
-# A pack says its format in its name: another version's was read whole, a hundred megabytes,
-# to be told so.
-SUFFIX = f".v{FORMAT}.pack"
+# Each format's packs are in a directory of their own: another version of this file, in some
+# other worktree, neither reads them whole to be told that it cannot, nor, as those before
+# did, removes them with its own once there are many (2026-12-26: a check of the same commit
+# ten minutes later found no pass of the first).
+VERSION = f"v{FORMAT}"
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/(check-cache|test-scope)/": "they run steps under strace, which a traced process cannot",
@@ -185,6 +187,8 @@ HOST_CACHES = re.compile(
 # pack holds some UNPACKED times what it takes.
 MAX_BYTES = 256 << 20
 UNPACKED = 8
+# Another version's packs stay this long after they were written.
+OLD_DAYS = 2
 # Packs, one a run, that a run may find before it makes one of them all.
 MAX_PACKS = 16
 # Runners (runner_key) whose passes stay: a branch's that changes check.sh, main's, another's.
@@ -1695,15 +1699,17 @@ class Store:
     step read that may not be cached)."""
 
     def __init__(self, root):
-        self.root = Path(root)
-        self.packs, self.bytes = [], 0
+        self.top = Path(root)
+        self.root = self.top / VERSION
+        self.packs, self.bytes = [], 0  # those read
         self.chunks, self.states, self.entries, self.used = {}, {}, {}, {}
         self.by_key, self.by_name, self.hosts = {}, {}, {}
+        self.damaged = []
 
     def load(self):
         for _ in range(5):
-            seen = sorted(self.root.glob(f"*{SUFFIX}")) if self.root.is_dir() else []
-            if all([self._read(p) for p in seen if p not in self.packs]):
+            seen = sorted(self.root.glob("*.pack")) if self.root.is_dir() else []
+            if all([self._read(p) for p in seen if p not in self.packs and p not in self.damaged]):
                 break  # none went meanwhile
         for ident, entry in self.entries.items():
             self.by_key.setdefault(entry["key"], []).append(ident)
@@ -1717,7 +1723,6 @@ class Store:
             data = path.read_bytes()
         except OSError:
             return False
-        self.packs.append(path)
         try:
             if _sha(data) != path.name.split(".")[0].rpartition("-")[2]:
                 raise ValueError
@@ -1725,7 +1730,9 @@ class Store:
             for entry in pack["entries"].values():
                 entry["pairs"] = pack["pairs"]  # not looked up before it is asked for (named)
         except (ValueError, KeyError, zlib.error):
-            return True  # another version's, or damaged: its passes are unknown
+            self.damaged.append(path)  # its passes are unknown
+            return True
+        self.packs.append(path)
         self.bytes += len(data)
         self.chunks.update(pack["chunks"])
         self.states.update(pack["states"])
@@ -1763,6 +1770,7 @@ class Store:
         """One pack of these, when there is anything in them."""
         if not (entries or used or hosts):
             return
+        _private(self.top)
         _private(self.root)
         at = {}  # each pair of a chunk and its digest -> its place among them
         packed_entries = {}
@@ -1776,7 +1784,7 @@ class Store:
             "states": {k: v for k, v in states.items() if k in digests_named},
         }  # fmt: skip
         data = zlib.compress(_dump(pack), 3)
-        _write(self.root / f"{time.time_ns()}-{os.getpid()}-{_sha(data)}{SUFFIX}", data)
+        _write(self.root / f"{time.time_ns()}-{os.getpid()}-{_sha(data)}.pack", data)
 
     def add(self, entries, chunks, states, used, hosts):
         """What a run proved, as a pack of its own; what another pack holds is not said again."""
@@ -1821,9 +1829,12 @@ class Store:
         self.write(kept, self.chunks, self.states, used, self.hosts)
         for path in self.packs:
             path.unlink(missing_ok=True)
-        for path in self.root.glob("*.pack"):  # another version's of this file, no longer added to
+        # What nobody has added to for days: the damaged, another version's, those of before
+        # each had its directory.
+        for path in [*self.damaged, *self.top.glob("*.pack"), *self.top.glob("v*/*.pack")]:
             try:
-                if not path.name.endswith(SUFFIX) and now - path.stat().st_mtime > 2 * 86400:
+                own = path.parent == self.root and path not in self.damaged
+                if not own and now - path.stat().st_mtime > OLD_DAYS * 86400:
                     path.unlink(missing_ok=True)
             except OSError:
                 continue
