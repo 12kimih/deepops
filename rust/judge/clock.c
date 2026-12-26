@@ -1,7 +1,8 @@
 /* The clock both programs see: real time stands still at $JUDGE_NOW (or at the seconds in the
    file $JUDGE_NOW names, read at each call, which a case may move). Preloaded into each run,
    so that what a program says of the time is compared too. Waits go by the monotonic clock,
-   which is left alone.
+   which is left alone. The time since the boot stands still too where $JUDGE_UPTIME says it,
+   and the monotonic clock where $JUDGE_MONOTONIC does, for a case that waits for nothing.
 
    Where $JUDGE_NOW is a file, a program's sleep passes at once: the file and both of the
    program's clocks move on by it, so a daemon's rounds and a client's waits before its next
@@ -105,6 +106,15 @@ int clock_gettime(clockid_t clock, struct timespec *at) {
     if (clock == CLOCK_REALTIME || clock == CLOCK_REALTIME_COARSE) {
         at->tv_sec = now();
         at->tv_nsec = 0;
+        return 0;
+    }
+    const char *still = clock == CLOCK_BOOTTIME    ? getenv("JUDGE_UPTIME")
+                        : clock == CLOCK_MONOTONIC ? getenv("JUDGE_MONOTONIC")
+                                                   : NULL;
+    if (still) {
+        double seconds = atof(still);
+        at->tv_sec = (time_t)seconds;
+        at->tv_nsec = (long)((seconds - (double)at->tv_sec) * 1e9);
         return 0;
     }
     if (!own) own = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");

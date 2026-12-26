@@ -2,8 +2,11 @@
 # What the component installs, for its record (roles/component_record). The packages by
 # family, as patterns the package manager resolves: the branch and the kernel flavour
 # are in their names, a branch switch is purge.yml's, and what they pulled in goes with
-# them (roles/host_baseline). Never the container toolkit's (nvidia-container-*,
-# libnvidia-container*), a component of its own.
+# them (roles/host_baseline). From 620 the driver carries the compatibility libraries of
+# the standalone Fabric Manager and IMEX (libnvidia-fmdrv, libnvidia-imex), which no
+# earlier branch has: a switch back purges them by name ("Do not rely on autoremove for
+# this step", the guide's Optional Components). Never the container toolkit's
+# (nvidia-container-*, libnvidia-container*), a component of its own.
 _nvidia_driver_packages:
   Debian:
     - linux-modules-nvidia-*
@@ -21,6 +24,9 @@ _nvidia_driver_packages:
     - nvidia-open*
     - cuda-drivers*
     - nvidia-fabricmanager*
+    - nvidia-imex*
+    - libnvidia-fmdrv*
+    - libnvidia-imex*
     - libnvidia-nscq*
     - libnvidia-cfg1-*
     - libnvidia-common-*
@@ -45,6 +51,8 @@ _nvidia_driver_packages:
     - nvidia-fabric-manager*
     - libnvidia-nscq*
     - nvidia-imex*
+    - libnvidia-fmdrv*
+    - libnvidia-imex*
     - libnvsdm*
     - libnvidia-cfg*
     - libnvidia-fbc*
@@ -126,7 +134,7 @@ nvidia_driver_rhel_kernel_devel: >-
 # Fabric Manager, NSCQ, NVSDM and IMEX, as the guide's NVSwitch section lists them: on a
 # stream, through 615 its fm profile, from 620 the packages NVIDIA releases apart from the
 # driver (libnvsdm on x86_64 only); on Rocky 10 the four by name, held to the branch by
-# the lock.
+# the lock (from 620 the -direct packages answer to the two old names there).
 nvidia_driver_rhel_fabricmanager_packages: >-
   {{ (['@' ~ nvidia_driver_rhel_stream ~ '/fm'] if nvidia_driver_branch | int <= 615
       else ['nvidia-fabricmanager-direct', 'libnvidia-nscq', 'nvidia-imex-direct']

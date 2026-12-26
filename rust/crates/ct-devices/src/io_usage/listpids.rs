@@ -13,8 +13,11 @@ use ct_text::text::{all_digits, lines, words};
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The job id of every process Slurm tracks here, by the process' number; None when scontrol
-/// fails, which is said.
-pub(crate) fn ask(scontrol: &str) -> Result<Option<HashMap<String, String>>, Failure> {
+/// fails, which the program that asks says.
+pub(crate) fn ask(
+    program: &str,
+    scontrol: &str,
+) -> Result<Option<HashMap<String, String>>, Failure> {
     let done = outcome(Call::new([scontrol, "listpids"], TIMEOUT));
     signals::check()?;
     let rows = lines(&done.stdout);
@@ -24,9 +27,8 @@ pub(crate) fn ask(scontrol: &str) -> Result<Option<HashMap<String, String>>, Fai
     let Some((pid, job)) = columns.filter(|_| done.status == 0) else {
         let why = lines(&done.stderr).last().map(|&line| line.to_owned());
         let why = why.unwrap_or_else(|| format!("exit {}, no PID JOBID header", done.status));
-        // BUG(port): fs-usage asks through this too, and its journal then blames io-usage.
         output::say(&format!(
-            "io-usage: {scontrol} listpids: {why}; job ids unknown"
+            "{program}: {scontrol} listpids: {why}; job ids unknown"
         ));
         return Ok(None);
     };

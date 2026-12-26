@@ -160,8 +160,7 @@ fn duration(text: &str) -> Result<f64, String> {
     }
     let mut seconds = 0.0;
     for (number, unit) in parts {
-        // BUG(port): a unit nobody knows is a failure with the unit as its only word.
-        seconds += number * unit_seconds(unit).ok_or_else(|| repr(unit))?;
+        seconds += number * unit_seconds(unit).ok_or_else(none)?;
     }
     Ok(seconds)
 }

@@ -68,12 +68,7 @@ def cases():
         "no limit": f"{H100}, [N/A]\n{A40}, 300.00\n", "one without a limit": f"{H100}, 700.00\n{H100}, [N/A]\n{A40}, 299.01\n", "whole watts": f"{H100}, 700\n{A40}, 300.4", "nothing": "", "no nvidia-smi answer": None,
         "a comma in the name": f"A, B, 5\n{H100},  71.5 \n", "odd lines": f"x\n\n,3\n{H100}, inf\n", "a limit of nothing": f"{H100}, 0\n{A40}, -3.5", "NaN": f"{A40}, nan\n", "Korean": f"{H100}, 칠백\n",
     }.items():  # fmt: skip
-        add(
-            f"limits with {name}",
-            ("-r", "3"),
-            listing=listing,
-            uncaught="dcgm-diag" if name in ("NaN", "odd lines") else "",
-        )
+        add(f"limits with {name}", ("-r", "3"), listing=listing)
     add("limits printed by an nvidia-smi that fails", ("-r", "3"), listing=(9, LISTING, "lost a GPU"))
     add("a model with a comma in its name", ("-r", "3"), discovery("A, B"), "A, B, 5.5\nA, 700\n")
     add("one model", ("-r", "3"), discovery(A40, A40))
@@ -90,8 +85,10 @@ def cases():
         "says only an error": "# x\necho only >&2", "is killed": "# x\nkill -9 $$", "says bytes": "# x\nprintf '\\xff\\xfe{}\\n'", "says numbers": "# x\necho '{\"a\": 12345678901234567890123, \"b\": NaN, \"c\": -0.0, \"d\": \"\\ud55c\\n\"}'",
     }  # fmt: skip
     for name, script in ends.items():
-        add(f"a run {name}", diag=script)
-        add(f"a run {name}, as JSON", ("-r", "3", "-j"), diag=script)
+        # Its own status is the program's, that of a signal too.
+        why = "dcgmi ends so" if name in ("fails", "is killed") else ""
+        add(f"a run {name}", diag=script, abrupt=why)
+        add(f"a run {name}, as JSON", ("-r", "3", "-j"), diag=script, abrupt=why)
     add("no dcgmi", fakes="")
     for seed in range(30):
         r = random.Random(seed)
@@ -112,10 +109,10 @@ def cases():
 
 
 BREAKS = [
+    ('dcgm_diag', 'all(map(math.isfinite, w))', 'math.nan not in w'),
     ("dcgm_diag", "POWER_LEVEL = 3", "POWER_LEVEL = 4"),
     ("dcgm_diag", "math.ceil(limits[name]) - 1", "math.floor(limits[name]) - 1"),
     ("dcgm_diag", "name: min(w)", "name: max(w)"),
-    ("dcgm_diag", "if name and None not in w", "if name and w != [None]"),
     ("dcgm_diag", "status = status or rc", "status = rc"),
     ("dcgm_diag", 'if "NvSwitch" in line or "Switch ID" in line:', 'if "Switch ID" in line:\n            continue\n        if "never" in line:'),
     ("dcgm_diag", 'for t in (out, err) if t', "for t in (out, err)"),

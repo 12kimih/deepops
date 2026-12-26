@@ -56,6 +56,23 @@ name_attribute_path = {{ _grafana_slack_login }}
 {# Nobody but the roster's people of this workspace: without a role the sign-in is refused. #}
 role_attribute_path = "https://slack.com/team_id" == '{{ slack_team_id }}' && {{ _grafana_slack_login }} && 'Viewer' || ''
 role_attribute_strict = true
+{% if _grafana_logs_enabled | bool %}
+{# The administrators are in the logs' organisation too. Nobody else gets a word here, and
+   role_attribute_path alone decides for them: a mapping of `*` would let strangers in. #}
+org_attribute_path = "https://slack.com/team_id" == '{{ slack_team_id }}' && contains(`{{ _grafana_logs_slack_admins | to_json }}`, "https://slack.com/user_id") && `["logs"]` || `[]`
+org_mapping = logs:1:Viewer logs:{{ grafana_logs_org }}:{{ _grafana_logs_role }}
+{% endif %}
+{% endif %}
+{% if _grafana_logs_enabled | bool %}
+
+{# What an administrator sees of the logs leaves that organisation by no link: a snapshot
+   holds a panel's data and a shared dashboard asks its data source, each for whoever has
+   the address, signed in or not. #}
+[snapshots]
+enabled = false
+
+[public_dashboards]
+enabled = false
 {% endif %}
 
 [analytics]

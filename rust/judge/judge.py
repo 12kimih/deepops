@@ -76,7 +76,8 @@ import os
 site.PATH = os.environ["CLUSTER_TOOLS_SITE"]
 cli.line_output()
 from importlib import import_module
-sys.exit(import_module("cluster_tools." + sys.argv.pop(1)).main())
+main = import_module("cluster_tools." + sys.argv.pop(1)).main
+sys.exit(main() if main.__defaults__ or not main.__code__.co_argcount else main(sys.argv))
 """
 
 # Stands before a fake program on PATH and writes down how it was called.
@@ -85,6 +86,29 @@ printf '%s\\0' "${{0##*/}}" "$@" >>"$JUDGE_CALLS"
 printf '\\n' >>"$JUDGE_CALLS"
 exec {target} "$@"
 """
+
+# Read by the shell of every stand-in: a failure of its own, not one it plays, is written down.
+# Both programs meet it alike, so it would count as equal with nothing compared.
+WATCH = """
+command_not_found_handle() { echo "${0##*/}: $1: not found" >>"$JUDGE_BROKEN"; return 127; }
+__watched() {
+    [[ $2 == ". "* ]] || return "$1"
+    local file
+    eval "file=${2#. }"
+    [ -e "$file" ] || echo "${0##*/}: $file: not there" >>"$JUDGE_BROKEN"
+    return "$1"
+}
+trap '__watched $? "$BASH_COMMAND"' ERR
+"""
+# `cat` for the stand-ins, which mostly show a file.
+SHOWN = """#!/bin/bash
+{cat} "$@"
+status=$?
+[ $status != 1 ] || [ /proc/$$/fd/2 -ef /dev/null ] || echo "cat: $*: not shown" >>"$JUDGE_BROKEN"
+exit $status
+"""
+# How a Python ends that never came to the program's own work.
+NOT_STARTED = re.compile(rb"^(?:ModuleNotFound|Import|Syntax|Indentation|Name)Error\b", re.M)
 
 
 @dataclasses.dataclass
@@ -113,7 +137,12 @@ class Case:
 
     UNCAUGHT, the program's name, is for a failure the Python has no words for: its traceback is
     taken down to the exception's own text, which the Rust says after its name. Both must end
-    with 1, and the case is listed in PORTING.md, Known differences."""
+    with 1, and the case is listed in PORTING.md, Known differences.
+
+    A run that did not start, hung, was ended by a signal or met a stand-in that failed of itself
+    shows nothing, though both programs do it alike: the case fails. ABRUPT says why where that
+    is what the case is about; one that sends the signal itself (SIGNAL, KEYS, $JUDGE_END) need
+    not."""
 
     name: str
     program: str
@@ -134,6 +163,7 @@ class Case:
     uncaught: str = ""
     driver: str = ""
     server: object = None
+    abrupt: str = ""
 
 
 DRIVERS = HERE.parent / "crates"
@@ -156,6 +186,8 @@ class Seen:
     calls: list
     unused: list  # the lines of the case's HOST the program never came by
     folded: int = 0  # tracebacks taken down to their exception's text (Case.uncaught)
+    broken: list = dataclasses.field(default_factory=list)  # what stand-ins failed at of themselves
+    quiet: bool = False  # it said nothing, called nothing and changed no file
 
 
 def reference():
@@ -186,7 +218,13 @@ class Runner:
             subprocess.run(
                 ["cc", "-shared", "-fPIC", "-O2", "-o", str(library), str(source), "-ldl"], check=True
             )
-        self.paths = {"": sandbox_path(None, TOOLS)}
+        tools = self.top / "tools"
+        tools.mkdir()
+        (tools / "cat").write_text(SHOWN.format(cat=shutil.which("cat")))
+        (tools / "cat").chmod(0o755)
+        self.watch = self.top / "watch.sh"
+        self.watch.write_text(WATCH)
+        self.paths = {"": f"{tools}:{sandbox_path(None, TOOLS)}"}
         for name, directory in FAKES.items():
             recorded = self.top / f"fakes-{name}"
             recorded.mkdir()
@@ -240,7 +278,8 @@ class Runner:
         env = {"PATH": self.paths[case.fakes], "HOME": str(inside), "LANG": "C.UTF-8", "TZ": "Asia/Seoul",
                "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(inside / "no-site.json"),
                "CLUSTER_TOOLS_USAGE_CONFIG": str(inside / "no-rules.json"), "JUDGE_CALLS": str(calls),
-               "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock), "https_proxy": NOWHERE}  # fmt: skip
+               "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock), "https_proxy": NOWHERE,
+               "BASH_ENV": str(self.watch), "JUDGE_BROKEN": str(place / "broken")}  # fmt: skip
         env.update({k: filled(v) for k, v in case.env.items() if v is not None})
         env = {k: v for k, v in env.items() if case.env.get(k, "") is not None}
         if case.prepare:
@@ -257,6 +296,7 @@ class Runner:
         argv = [*map(filled, case.through), *argv, *map(filled, case.args)]
         if case.server:
             case.server.begin(inside)
+        before = looked(inside)
         if case.tty:
             out, err, status = on_terminal(argv, env, inside, case)
         else:
@@ -268,8 +308,11 @@ class Runner:
         self.made_up.update(
             {line.removeprefix("?").split("\t")[0] for n, line in enumerate(lines) if n in came_by}
         )
+        quiet = not (out or err or called) and looked(inside) == before
+        failed = place / "broken"
+        broken = failed.read_text(errors="replace").splitlines() if failed.exists() else []
         unused = [line for n, line in enumerate(lines) if n not in came_by and not line.startswith("?")]
-        seen = Seen(out, err, status, tree(inside), called, unused)
+        seen = Seen(out, err, status, tree(inside), called, unused, broken=broken, quiet=quiet)
         if case.uncaught:
             seen.stderr, seen.folded = TRACEBACK.subn(case.uncaught.encode() + b": ", seen.stderr)
         for pattern, stands, _ in case.masks:
@@ -289,6 +332,48 @@ class Runner:
 _FRAMES = rb"Traceback \(most recent call last\):\n(?: .*\n)+"
 _BEFORE = _FRAMES + rb"(?:(?!Traceback ).*\n)+?\n(?:During handling|The above exception) .*:\n\n"
 TRACEBACK = re.compile(rb"(?:" + _BEFORE + rb")*" + _FRAMES + rb"[\w.]+(?:: |(?=\n))")
+
+
+def looked(top):
+    """What of the files under TOP a program that does something would change. Looked at without
+    a trace: a directory listed otherwise is one used just now, which some programs judge by."""
+    seen, left = set(), [str(top)]
+    while left:
+        directory = left.pop()
+        try:
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOATIME | os.O_NOFOLLOW)
+        except PermissionError:  # of a mode, or an owner, that shows nothing
+            continue
+        try:
+            for name in os.listdir(fd):
+                try:
+                    st = os.lstat(name, dir_fd=fd)
+                except PermissionError:  # one that shows its names alone
+                    seen.add((directory, name))
+                    continue
+                seen.add((directory, name, st.st_mode, st.st_ino, st.st_size, st.st_mtime_ns))
+                if stat.S_ISDIR(st.st_mode):
+                    left.append(f"{directory}/{name}")
+        finally:
+            os.close(fd)
+    return seen
+
+
+def shows_nothing(case, run):
+    """Why RUN of CASE is no run of the program to compare, or None (Case, ABRUPT)."""
+    if run.status == "hung":
+        return "it hung"
+    if b"Traceback" in run.stderr and NOT_STARTED.search(run.stderr):
+        return "the Python did not start: " + run.stderr.decode(errors="replace").strip().split("\n")[-1]
+    if case.abrupt:
+        return None
+    typed = [key for _, key in case.keys]
+    sent = case.signal or "JUDGE_END" in case.env or any(isinstance(k, int) or "\x03" in k for k in typed)
+    if not sent and (run.status < 0 or run.status >= 126):
+        return f"it ended with {run.status}: not started, or killed"
+    if run.broken:
+        return "a stand-in failed of itself: " + "; ".join(sorted(set(run.broken))[:5])
+    return None
 
 
 def cleared(place):
@@ -436,7 +521,7 @@ def differences(old, new):
             continue
         if what == "files":
             names = sorted(n for n in {*a, *b} if a.get(n) != b.get(n))
-            found.append((what, "\n".join(f"{n}: {a.get(n)!r:.300} | {b.get(n)!r:.300}" for n in names)))
+            found.append((what, "\n".join(f"{n}: {file_difference(a.get(n), b.get(n))}" for n in names)))
         elif isinstance(a, bytes):
             lines = difflib.unified_diff(shown(a), shown(b), "python", "rust", lineterm="", n=1)
             found.append((what, "\n".join(list(lines)[:40])))
@@ -449,36 +534,56 @@ def differences(old, new):
     return found
 
 
+def file_difference(old, new):
+    """How a file, (mode, content) or None, differs; one of many lines by its lines."""
+    texts = [f[1] for f in (old, new) if f and isinstance(f[1], bytes) and f[1].count(b"\n") > 1]
+    if len(texts) == 2 and old[0] == new[0]:
+        lines = difflib.unified_diff(*map(shown, texts), "python", "rust", lineterm="", n=0)
+        return "\n".join(f"{line:.300}" for line in list(lines)[2:30])
+    return f"{old!r:.300} | {new!r:.300}"
+
+
 def shown(data):
     return [line.encode("unicode_escape").decode() if "\x1b" in line else line
             for line in data.decode(errors="backslashreplace").split("\n")]  # fmt: skip
 
 
-def judge(runner, case, place, ours, theirs):
-    """The differences between the two programs' runs of one case."""
+# What differs of a case that compared nothing, and of one whose second run ended in a traceback.
+NOTHING, ENDED = "nothing compared", "traceback"
+
+
+def judge(runner, case, place, ours, theirs, quiet=None):
+    """The differences between the two programs' runs of one case; one in which both were quiet
+    is put in QUIET."""
     old, new = runner.run(case, ours, place), runner.run(case, theirs, place)
     cleared(place)
-    if old.status == "hung":
-        return [("status", "the Python hung: no case")]
     if case.through and REFUSED.encode() in old.stderr + new.stderr:
-        return [("status", (old.stderr + new.stderr).decode(errors="replace"))]
+        return [(NOTHING, (old.stderr + new.stderr).decode(errors="replace"))]
+    runs = (("first", old), ("second", new))
+    empty = [(who, why) for who, run in runs if (why := shows_nothing(case, run))]
+    if empty:
+        return [(NOTHING, f"the {who} run: {why}") for who, why in empty]
     if case.uncaught and (old.status != 1 or not old.folded):
         return [("status", f"no traceback, or the status {old.status}: Case.uncaught is not for this one")]
+    if quiet is not None and old.quiet and new.quiet:
+        quiet.append(case)
+    if b"Traceback (most recent" in new.stderr and b"Traceback (most recent" not in old.stderr:
+        return [(ENDED, ""), *differences(old, new)]
     unused = [(who, line) for who, run in (("first", old), ("second", new)) for line in run.unused]
     return differences(old, new) + [("host", f"the {who} run never came by {line!r}") for who, line in unused]
 
 
-def every(runner, cases, jobs, ours, theirs, stop_at=None):
-    """[(case, differences)] of CASES, JOBS at once; until STOP_AT cases differ."""
+def every(runner, cases, jobs, ours, theirs, *, quiet=None, enough=None):
+    """[(case, differences)] of CASES, JOBS at once; until ENOUGH(a result) says so."""
     results = []
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         waiting = {
-            pool.submit(judge, runner, case, runner.top / f"case{i}", ours(case), theirs(case)): case
+            pool.submit(judge, runner, case, runner.top / f"case{i}", ours(case), theirs(case), quiet): case
             for i, case in enumerate(cases)
         }
         for done in concurrent.futures.as_completed(waiting):
             results.append((waiting[done], done.result()))
-            if stop_at and sum(1 for _, found in results if found) >= stop_at:
+            if enough and enough(results[-1]):
                 for other in waiting:
                     other.cancel()
                 break
@@ -494,7 +599,7 @@ def programs(names):
     return {name: importlib.import_module(f"cases.{name}") for name in names or found}
 
 
-def said(results, made_up):
+def said(results, made_up, quiet):
     """Prints what differed, grouped by what of a run it was; the exit status."""
     failed = sorted((r for r in results if r[1]), key=lambda r: r[0].name)
     for case, found in failed[:20]:
@@ -511,7 +616,13 @@ def said(results, made_up):
         print(f"masked: {pattern} ({why})")
     if uncaught := sum(1 for case, _ in results if case.uncaught):
         print(f"{uncaught} cases of a failure the Python leaves to a traceback: its last line is compared")
-    print(f"summary: {len(results)} cases, {len(failed)} differ")
+    if quiet:
+        names = ", ".join(sorted(f"{case.program}: {case.name}" for case in quiet)[:10])
+        print(
+            f"{len(quiet)} cases in which both said, called and changed nothing, by their status alone: {names}"
+        )
+    empty = sum(1 for _, found in failed if found[0][0] == NOTHING)
+    print(f"summary: {len(results)} cases, {len(failed)} differ, {empty} of them compared nothing")
     return 1 if failed or not results else 0
 
 
@@ -535,23 +646,32 @@ def broken_copy(top, module, old, new):
 
 
 def prove(runner, modules, jobs):
-    """Every break of every program caught; the exit status."""
-    missed = total = 0
+    """Every break of every program caught by what the program then does; the exit status. One
+    that only keeps it from starting, or from ending by itself, proves nothing of the cases, and
+    one that shows by a traceback alone little: both are counted apart."""
+    counted = Counter()
     for name, module in modules.items():
         cases = module.cases()
         for number, (part, old, new) in enumerate(module.BREAKS):
-            total += 1
             lib = broken_copy(runner.top / f"broken-{name}-{number}", part, old, new)
-            results = every(runner, cases, jobs, runner.python_argv, lambda case, lib=lib: runner.python_argv(case, lib),
-                            stop_at=1)  # fmt: skip
-            caught = next((case.name for case, found in results if found), None)
-            print(
-                f"{'caught' if caught else 'MISSED'}  {part}.py: {old!r} -> {new!r}"
-                + (f"  ({caught})" if caught else "")
-            )
-            missed += not caught
-    print(f"summary: {total} breaks, {missed} missed")
-    return 1 if missed or not total else 0
+            by = {}  # {how it was caught: the case}
+
+            def enough(result, by=by):
+                case, found = result
+                if found:
+                    kinds = {NOTHING: "did not run", ENDED: "by a traceback"}
+                    by.setdefault(kinds.get(found[0][0], "caught"), case.name)
+                return "caught" in by
+
+            every(runner, cases, jobs, runner.python_argv,
+                  lambda case, lib=lib: runner.python_argv(case, lib), enough=enough)  # fmt: skip
+            how = next((kind for kind in ("caught", "by a traceback", "did not run") if kind in by), "MISSED")
+            print(f"{how}  {part}.py: {old!r} -> {new!r}" + (f"  ({by[how]})" if how in by else ""))
+            counted[how] += 1
+    total = sum(counted.values())
+    print(f"summary: {total} breaks, {counted['MISSED']} missed, {counted['did not run']} only kept it from running, "
+          f"{counted['by a traceback']} caught by a traceback alone")  # fmt: skip
+    return 1 if counted["MISSED"] or counted["did not run"] or not total else 0
 
 
 def main(argv=None):
@@ -592,7 +712,9 @@ def main(argv=None):
     twice = {name for name in names if names.count(name) > 1}
     if twice:
         sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
-    return said(every(runner, cases, args.jobs, runner.python_argv, theirs), runner.made_up)
+    quiet = []
+    results = every(runner, cases, args.jobs, runner.python_argv, theirs, quiet=quiet)
+    return said(results, runner.made_up, quiet)
 
 
 if __name__ == "__main__":

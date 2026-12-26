@@ -84,7 +84,8 @@ computed again after someone left still charges their lab.
 ## Gaps
 
 A minute without a sample is interpolated between its neighbours when the gap is
-`energy_ledger_max_gap_minutes` (5) or shorter. A longer gap is not guessed: its energy
+`energy_ledger_max_gap_minutes` (5) or shorter; one at midnight has its neighbours in the
+day before or after. A longer gap is not guessed: its energy
 goes to no one and the day is marked incomplete, with the minutes missing per node. The
 report charges a run whose nodes were not measured the whole time its rated figure
 instead, and says how many kWh that was. A
@@ -97,16 +98,19 @@ missing) is marked as well.
 `energy_ledger_dir` (`/var/lib/energy-ledger`) holds one JSON file per day under `days/`
 and the monthly reports under `reports/`; `roles/slurm_backup` archives the directory
 with the controller's other state. A day can be computed again while Prometheus keeps
-its data (`prometheus_retention_time`):
+its data (`prometheus_retention_time`); one it holds less of than when the day was
+computed stays as it is:
 
 ```bash
 sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --date 2026-01-31
+sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --from 2026-01-10 --to 2026-01-31
 sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --month 2026-01
 sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --from 2026-01-10 --to 2026-02-09 --json
 ```
 
 The daily timer (`energy_ledger_schedule`) computes yesterday and any day the ledger
-lacks within `energy_ledger_catch_up_days`; on the 1st it writes the month that ended to
+lacks within `energy_ledger_catch_up_days`; a day that cannot be computed fails the run and
+keeps none of the others back; on the 1st it writes the month that ended to
 `reports/`. Its metrics (`energy_ledger_last_success_timestamp_seconds`,
 `energy_ledger_month_kwh{lab,figure}`, `energy_ledger_month_incomplete_days`) feed the
 GPU allocation dashboard's last panels and the alert EnergyLedgerStale.

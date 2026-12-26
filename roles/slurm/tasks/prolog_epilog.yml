@@ -1,9 +1,9 @@
 ---
 # The prolog, the epilog and the task prolog are one set: they share the libraries
-# (compute.yml), one layout of the users' directories and the task prolog's shell, and
+# (job_scripts.yml), one layout of the users' directories and the task prolog's shell, and
 # a part of one counts on what a part of the other does (a prolog that makes what an
 # epilog keeps). Either tag, prolog or epilog, deploys all of it, never half;
-# tests/slurm-prolog-tags holds every task here and in compute.yml to both.
+# tests/slurm-prolog-tags holds every task here and in job_scripts.yml to both.
 - name: Copy prolog script
   ansible.builtin.template:
     src: etc/slurm/prolog.sh

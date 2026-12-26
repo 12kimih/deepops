@@ -43,6 +43,7 @@ import time
 from collections import defaultdict
 
 from . import config, proc
+from .cleanup import unescape_mount
 from .files import write_textfile
 from .prom import label_value as label
 
@@ -70,6 +71,8 @@ def load_config(path):
         raise config.ConfigError(f"{path}: mounts are the measured mounts' paths")
     if not all(isinstance(h, str) and h for h in cfg["clients"].values()):
         raise config.ConfigError(f"{path}: clients maps each address to a host name")
+    if cfg.get("stall_seconds", STALL) < 1:
+        raise config.ConfigError(f"{path}: stall_seconds must be 1 or more")
     return cfg
 
 
@@ -91,8 +94,8 @@ def devices(mounts, mountinfo="/proc/self/mountinfo"):
         with open(mountinfo) as f:
             for line in f:
                 fields = line.split()
-                if len(fields) > 4 and fields[4] in mounts:
-                    out[fields[2]] = fields[4]
+                if len(fields) > 4 and (point := unescape_mount(fields[4])) in mounts:
+                    out[fields[2]] = point
     except OSError:
         pass
     return out

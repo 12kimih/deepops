@@ -32,6 +32,7 @@ class Server:
 
     def send_message(self, msg):
         self.said.append(("send", msg["To"]))
+        return {"b@example.org": (550, b"no")}
 
 
 class Mail(unittest.TestCase):
@@ -67,7 +68,8 @@ class Mail(unittest.TestCase):
         ):
             with self.subTest(security):
                 Server.said = []
-                mail.send({**SMTP, "security": security}, msg, Server)
+                refused = mail.send({**SMTP, "security": security}, msg, Server)
+                self.assertEqual(list(refused), ["b@example.org"])
                 self.assertEqual([s[0] for s in Server.said], steps)
                 self.assertEqual(Server.said[0][3], security == "ssl")
 

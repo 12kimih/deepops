@@ -1,0 +1,30 @@
+#!{{ slurm_task_shell }} sh
+# The CPUs of a GPU job's srun ranks. A job's CPUs are its partition's for its GPUs, which
+# may be known only once it started (job_submit.lua [2c]), while srun gives a rank CPUs of
+# its own only for a -c, which it reads from the batch script's environment
+# (SLURM_CPUS_PER_TASK; srun(1) INPUT ENVIRONMENT VARIABLES). So the batch step, which this
+# runs in before the script, works it out: the job's CPUs on the node, shared by its tasks
+# there. The submit policy asks for it with CLUSTER_RANK_CPUS=1; with 0 (the job's -c is
+# known, or its srun may lay out any tasks) only what sbatch wrote of sizes the policy
+# dropped goes, each an option of srun's too: with both a -c and --cpus-per-gpu it refuses
+# to start. The name is taken out here, so no srun step and no job submitted from this one
+# reads it.
+[ -n "${CLUSTER_RANK_CPUS:-}" ] || exit 0
+echo 'unset CLUSTER_RANK_CPUS'
+echo 'unset SLURM_CPUS_PER_GPU'
+echo 'unset SLURM_THREADS_PER_CORE'
+kept=
+IFS=,
+for one in ${SLURM_TRES_PER_TASK:-}; do
+    case $one in
+        cpu[:=]*) ;;
+        *) kept=$kept${kept:+,}$one ;;
+    esac
+done
+unset IFS
+if [ -n "$kept" ]; then echo "export SLURM_TRES_PER_TASK=$kept"; else echo 'unset SLURM_TRES_PER_TASK'; fi
+# "4(x2)" or "4,3": the batch script runs on the first node.
+tasks=${SLURM_TASKS_PER_NODE%%[!0-9]*}
+if [ "$CLUSTER_RANK_CPUS" = 1 ] && [ "${tasks:-0}" -gt 0 ] && [ "${SLURM_CPUS_ON_NODE:-0}" -ge "$tasks" ]; then
+    echo "export SLURM_CPUS_PER_TASK=$((SLURM_CPUS_ON_NODE / tasks))"
+fi

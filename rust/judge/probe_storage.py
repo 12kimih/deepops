@@ -83,7 +83,20 @@ def shown(made):
         "above_fill=0", "grace_days=3", "other", "mode=", "=5"), r.randint(0, 6)))]  # fmt: skip
     rows = []
     for n in range(r.randint(0, 9)):
-        name = r.choice(("a", "b c", "학습", "tab\there", "back\\slash", "new\nline")) + str(n)
+        name = r.choice(
+            (
+                "a",
+                "b c",
+                "학습",
+                "tab\there",
+                "back\\slash",
+                "new\nline",
+                "cr\rx",
+                "sep\u2028\x85y",
+                "esc\x1b[1m",
+                "\\x41\\u0041",
+            )
+        ) + str(n)
         path, folder = root / "alice" / name, r.random() < 0.4
         if r.random() < 0.8:
             path.mkdir() if folder else path.write_text("x")
@@ -94,7 +107,12 @@ def shown(made):
             f"{r.choice(('-', '2036-08-01', '2036-07-01'))}\t{r.choice((0, 1, 5000, 10**10))}\t{r.choice((1, 1, 1500))}\t{shown}"
         )
     if r.random() < 0.1:
-        rows.insert(0, r.choice(("", "short\tline", "a\tb\tc\td", "# mode=off")))
+        rows.insert(
+            0,
+            r.choice(
+                ("", "short\tline", "a\tb\tc\td", "# mode=off", "2036-08-01\t5\t1\t/x\\xzz\\u12\\q\\x7f\\")
+            ),
+        )
     (root / "alice/.purge-list").write_text("\n".join([*head, *rows]) + r.choice(("\n", "")))
     return [str(root), "alice", NOW + r.choice((0, 0.5)), ".purge-list", r.choice((None, None, 0, 1, 2, 5))]
 

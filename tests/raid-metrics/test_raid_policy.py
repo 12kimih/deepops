@@ -220,6 +220,18 @@ class Checks(unittest.TestCase):
             patrol_read=pr, consistency_check={"mode": "conc", "delay_hours": 168, "start": "2026/12/17 03"}
         )
 
+    def test_what_apply_could_not_set_is_refused_before_it(self):
+        on = {"mode": "auto", "delay_hours": 168, "start": "2026/12/13 03"}
+        for bad, why in (({**on, "delay_hours": None}, "delay_hours is a whole number"),
+                         ({**on, "rate": None}, "rate is a percent"),
+                         ({**on, "start": "2026/13/01 03"}, "start is"),
+                         ({**on, "start": "2026/02/30 03"}, "start is"),
+                         ({"delay_hours": 168}, "need its mode"),
+                         ({"start": "2026/12/13 03"}, "need its mode")):  # fmt: skip
+            for name in rp.CHECKS:
+                with self.subTest(name=name, bad=bad), self.assertRaisesRegex(ConfigError, why):
+                    self.config(**{name: {**bad, **({"mode": "off"} if "mode" in bad else {})}})
+
     def test_a_row_not_read_as_expected_stops_the_run(self):
         path, _ = fake_storcli.storcli(self, fake_storcli.answers(**{
             "/c0 show patrolread": ok({"Controller Properties": [{"Ctrl_Prop": "PR Current State", "Value": "Active 0"}]})}))  # fmt: skip

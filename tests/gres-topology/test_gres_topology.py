@@ -73,6 +73,14 @@ class Node(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("not on one socket", out)
 
+    def test_a_list_that_is_none_names_its_line(self):
+        for line in ("File=/dev/nvidia0 Cores=0-x", "File=/dev/nvidia[-1] Cores=0-3"):
+            with self.subTest(line=line):
+                status, out = self.check(line, "File=/dev/nvidia[2,3] Cores=0-3")
+                self.assertEqual(status, 1)
+                self.assertIn(f"{line}: not lists of numbers", out)
+                self.assertIn("its socket's cores are 4-7", out, "the lines after it are judged too")
+
     def test_a_gpu_back_under_another_minor_fails_the_written_line(self):
         shutil.rmtree(self.proc / "driver/nvidia/gpus")
         self.gpu("0000:1A:00.0", 2, "0-3,8-11")

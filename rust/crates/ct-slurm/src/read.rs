@@ -82,18 +82,6 @@ impl Kind {
             .unwrap_or(&NOTHING)
     }
 
-    /// Fields read where a reply has them, beside those every record must have: what is not
-    /// named in either is passed over as the reply is read.
-    fn optional(self) -> &'static [&'static str] {
-        match self {
-            Kind::Nodes => &["gres_used", "address", "boot_time", "reservation"],
-            Kind::Jobs => &["admin_comment", "end_time", "gres_detail"],
-            Kind::Partitions => &["flags", "groups"],
-            Kind::Associations => &["partition", "max"],
-            _ => &[],
-        }
-    }
-
     fn program(self) -> &'static str {
         self.query().command.first().copied().unwrap_or_default()
     }
@@ -139,6 +127,10 @@ pub struct Slurm {
     timeout: Duration,
     share: String,
 }
+
+/// Fields of a job a tool reads that a reply need not have, kept beside those of the table. One
+/// that is in neither is not in the record: whoever needs another names it here.
+const JOB_EXTRAS: &[&str] = &["admin_comment", "end_time", "gres_detail"];
 
 /// One reply, its records checked for their fields.
 #[derive(Debug, Clone, Default)]
@@ -346,19 +338,21 @@ fn timeout_setting() -> u64 {
 pub fn parse(kind: Kind, text: &str, cluster: &str) -> Result<Reply, Error> {
     let query = kind.query();
     let schema = |what: String| Error::Schema(format!("{}: {what}", kind.program()));
-    let fields: Vec<&str> = query
-        .fields
-        .iter()
-        .chain(kind.optional())
-        .copied()
-        .collect();
-    let parsed = json::parse_records(
-        text,
-        Records {
-            list: query.list,
-            fields: &fields,
-        },
-    );
+    let parsed = match kind {
+        // By far the largest reply: thousands of records of a hundred fields each.
+        Kind::Jobs | Kind::JobsDetail => {
+            let fields: Vec<&str> = query.fields.iter().chain(JOB_EXTRAS).copied().collect();
+            let list = query.list;
+            json::parse_records(
+                text,
+                Records {
+                    list,
+                    fields: &fields,
+                },
+            )
+        }
+        _ => json::parse(text),
+    };
     let data =
         parsed.map_err(|error| schema(format!("unreadable JSON for {}: {error}", kind.name())))?;
     if !matches!(data, Json::Map(_)) {

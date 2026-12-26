@@ -281,8 +281,10 @@ def run(cfg, dry_run=False, api=None, now=None, sender=mail.send, log=print):
         log(f"status mail: {LEVELS[model['level']]}; written to {path}, not sent")
         return 0
     subject = f"[{org}][{LEVELS[model['level']]}] 클러스터 상태 리포트 {when}"
-    sender(cfg["smtp"], mail.build(subject, mail.sender(cfg), cfg["recipients"],
-                                   render_text(model, title, when), page))  # fmt: skip
+    refused = sender(cfg["smtp"], mail.build(subject, mail.sender(cfg), cfg["recipients"],
+                                             render_text(model, title, when), page))  # fmt: skip
+    if refused:
+        raise mail.Refused(refused)
     log(f"status mail: {LEVELS[model['level']]}; sent to {len(cfg['recipients'])}")
     return 0
 

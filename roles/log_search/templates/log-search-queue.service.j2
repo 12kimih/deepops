@@ -1,0 +1,14 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Measure what waits in rsyslog's queue to the log search
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+TimeoutStartSec=1min
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _log_search_queue_command }} {{ _log_search_queue_textfile }} {{ _log_search_spool_dir }}/{{ _log_search_queue }} {{ log_search_queue_max_disk | size_bytes('rsyslog') }}
+# Every minute: systemd's start and finish lines stay out of the journal.
+SyslogLevel=notice
+LogLevelMax=notice

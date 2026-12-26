@@ -15,6 +15,12 @@ dgx_redhat_platforms:
     nvswitch: true
     nvlink5: false
     station: false
+  - match: "DGX[ -]?A800|DGXA800"
+    configuration_group: "DGX A800 Configurations"
+    supported_major_versions: ["9"]
+    nvswitch: true
+    nvlink5: false
+    station: false
   - match: "DGX[ -]?H100|DGXH100"
     configuration_group: "DGX H100 Configurations"
     supported_major_versions: ["9"]

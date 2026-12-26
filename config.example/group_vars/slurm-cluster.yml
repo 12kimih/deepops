@@ -252,7 +252,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Routes GPU jobs by type, stamps the type on every GPU request (typed QoS limits see
 # it), sizes GPU jobs (and optionally CPU-only jobs' memory) from the partition
 # defaults and keeps interactive GPU sessions on a team QoS: roles/slurm's template,
-# rendered from slurm_job_submit_policy (its [1] block explains each key).
+# rendered from slurm_job_submit_policy (its [1] block explains each key), which names
+# only what differs from slurm_job_submit_policy_defaults (roles/slurm_paths).
 # https://slurm.schedmd.com/job_submit_plugins.html
 #slurm_job_submit_plugins: "lua"  # example
 #slurm_job_submit_policy:  # example
@@ -780,9 +781,10 @@ hpcsdk_install_in_path: false
 #slurm_cluster_install_openmpi: false
 #openmpi_version: 5.0.11
 #openmpi_install_prefix: "/usr/local"
-# OpenMPI 5.0.x built against the distribution PMIx, hwloc and libevent that Slurm
-# uses (mpi_guide.html; the role installs their headers).
-#openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external --with-ucx"
+# OpenMPI 5.0.x built against the distribution hwloc and libevent that Slurm uses, and
+# its PMIx where that is new enough (openmpi_pmix; mpi_guide.html; the role installs
+# their headers).
+#openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix={{ openmpi_pmix }} --with-hwloc=external --with-libevent=external --with-ucx"
 
 ################################################################################
 # GPU Power Limit                                                              #
@@ -1086,3 +1088,6 @@ hpcsdk_install_in_path: false
 # The server is slurm-master[0]; the clients are every other host of [slurm-cluster].
 # A log server of the site's own:
 #rsyslog_client_tcp_host: logs.example.org  # example
+# Every host's lines searched in Grafana, by administrators alone (VictoriaLogs on the log
+# server, which must be in [slurm-metric] too). docs/slurm-cluster/log-search.md
+#slurm_enable_log_search: false

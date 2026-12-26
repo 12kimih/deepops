@@ -350,6 +350,16 @@ pub const FORMS: &[Form] = &[
         fractions: false,
     },
     Form {
+        name: "victorialogs",
+        reader: "VictoriaLogs (KiB, MiB, GiB, TiB base 1024; KB, MB, GB, TB base 1000)",
+        units: &[("", 1), ("KIB", 1024), ("MIB", 1048576), ("GIB", 1073741824), ("TIB", 1099511627776)],
+        decimal: &[("KB", 1000), ("MB", 1000000), ("GB", 1000000000), ("TB", 1000000000000)],
+        bare: 1,
+        fold: true,
+        percent: false,
+        fractions: true,
+    },
+    Form {
         name: "kernel",
         reader: "the kernel (memparse: k, m, g, t, p, e in either case, base 1024)",
         units: &[("", 1), ("K", 1024), ("M", 1048576), ("G", 1073741824), ("T", 1099511627776), ("P", 1125899906842624), ("E", 1152921504606846976)],

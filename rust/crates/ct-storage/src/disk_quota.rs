@@ -35,7 +35,7 @@ use crate::bot_serve::asked;
 use crate::disk_increase::{self, Disk, Document};
 use crate::fault::Error;
 use crate::names;
-use commands::space;
+use commands::{Step, space};
 use config::Config;
 
 const PROGRAM: &str = "disk-quota";
@@ -227,16 +227,35 @@ fn take_steps(config: &Config, action: Action, check: bool) -> Result<u8, Error>
     } else {
         steps::apply(config, now)?
     };
-    for step in steps {
-        print(&step.text)?;
-        if !check {
-            step.action.take()?;
-        }
-    }
+    let whole = say_and_take(&steps, check)?;
     if action == Action::Apply {
         for line in steps::left_lines(config)? {
             print(&line)?;
         }
     }
-    Ok(OK)
+    Ok(if whole { OK } else { AT_RISK })
+}
+
+/// Says each step and, unless `check`, takes it: whether all of them were. One that fails is said
+/// and the others are taken all the same, so one person's refused limit leaves nobody else
+/// without theirs; one that later steps stand on ends them.
+fn say_and_take(steps: &[Step], check: bool) -> Result<bool, Error> {
+    let mut whole = true;
+    for step in steps {
+        print(&step.text)?;
+        if check {
+            continue;
+        }
+        if let Err(error) = step.action.take() {
+            if ends_all(&error) {
+                return Err(error);
+            }
+            output::say(&format!("{PROGRAM}: {}: {error}", step.text));
+            if step.is_needed() {
+                return Ok(false);
+            }
+            whole = false;
+        }
+    }
+    Ok(whole)
 }

@@ -122,7 +122,7 @@ fn apply(config: &Config) -> Result<u8, Failure> {
     let found = drives::all(storcli)?;
     let controllers = controllers(&found);
     for (controller, check, settings) in schedule::by_check(&differing(config, &controllers)?) {
-        for words in config.schedule(check).commands(check, &settings)? {
+        for words in config.schedule(check).commands(check, &settings) {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
             answered(storcli, &controller, &words)?;
             output::write(&format!(

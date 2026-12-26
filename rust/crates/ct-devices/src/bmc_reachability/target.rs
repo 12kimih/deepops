@@ -1,49 +1,32 @@
 //! The address of a BMC as a config gives it.
 
 use std::fs;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6};
 
 use ct_text::Json;
-
-use crate::said::said;
 
 /// An address, and how it was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Target {
     written: String,
-    address: Option<IpAddr>,
+    address: IpAddr,
     /// The interface of a link's own IPv6 address, by its name or its number.
     scope: Option<String>,
 }
 
 impl Target {
-    /// The address a value is, None for one that is none. A whole number is an address too.
+    /// The address a value is, None for one that is none.
     pub(super) fn of(value: &Json) -> Option<Self> {
-        let (address, scope) = match value {
-            Json::Str(text) => match text.split_once('%') {
-                Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => (
-                    Some(IpAddr::V6(address.parse().ok()?)),
-                    Some(scope.to_owned()),
-                ),
-                Some(_) => return None,
-                None => (Some(text.parse().ok()?), None),
-            },
-            // BUG(port): a flag passes for a number, and nothing answers under its name.
-            Json::Bool(_) => (None, None),
-            Json::Int(number) => {
-                let number = u128::try_from(*number).ok()?;
-                // One past 32 bits is of IPv6, which nobody writes so: no socket takes it.
-                let v4 = u32::try_from(number).ok();
-                (v4.map(|bits| Ipv4Addr::from_bits(bits).into()), None)
+        let text = value.as_str()?;
+        let (address, scope) = match text.split_once('%') {
+            Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => {
+                (IpAddr::V6(address.parse().ok()?), Some(scope.to_owned()))
             }
-            Json::Big(digits) => {
-                digits.parse::<u128>().ok()?;
-                (None, None)
-            }
-            _ => return None,
+            Some(_) => return None,
+            None => (text.parse().ok()?, None),
         };
         Some(Target {
-            written: said(value),
+            written: text.to_owned(),
             address,
             scope,
         })
@@ -55,7 +38,7 @@ impl Target {
 
     /// Where a packet for it goes.
     pub(super) fn place(&self, port: u16) -> Option<SocketAddr> {
-        match (self.address?, &self.scope) {
+        match (self.address, &self.scope) {
             (IpAddr::V6(address), Some(scope)) => {
                 let place = SocketAddrV6::new(address, port, 0, interface(address, scope)?);
                 Some(place.into())

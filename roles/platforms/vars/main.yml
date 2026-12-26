@@ -83,6 +83,7 @@ deepops_platforms:
       - lmod
       - local_tmp
       - locale
+      - log_search
       - login_private_dirs
       - login_shells
       - maas-controller

@@ -17,10 +17,23 @@
   vars:
     marked_files_absent: [/etc/modules-load.d/nv_peer_mem.conf]
 
-- name: Look for MLNX_OFED or DOCA-OFED
+- name: Look for MLNX_OFED
   ansible.builtin.command:
     argv: [ofed_info, -s]
   register: nvidia_peer_memory_ofed
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: nvidia_peer_memory_load | string == 'auto'
+
+# DOCA-OFED has no ofed_info of its own any more (the ofed-scripts package ended before
+# DOCA 3.6): its kernel modules' package tells it.
+- name: Look for DOCA-OFED's kernel modules
+  ansible.builtin.command:
+    argv: >-
+      {{ ['dpkg-query', '-W', '-f', '${db:Status-Status}', 'mlnx-ofed-kernel-dkms'] if ansible_facts.os_family == 'Debian'
+         else ['rpm', '-q', '--qf', 'installed', 'mlnx-ofa_kernel-dkms'] }}
+  register: nvidia_peer_memory_doca
   changed_when: false
   failed_when: false
   check_mode: false  # read-only
@@ -33,4 +46,6 @@
     kernel_modules: [nvidia_peermem]
   when:
     - (ansible_facts.ansible_local.gpus.count | default(0) | int) > 0
-    - (nvidia_peer_memory_ofed.rc | default(1) == 0) if nvidia_peer_memory_load | string == 'auto' else nvidia_peer_memory_load | bool
+    - >-
+      (nvidia_peer_memory_ofed.rc | default(1) == 0 or nvidia_peer_memory_doca.stdout | default('') == 'installed')
+      if nvidia_peer_memory_load | string == 'auto' else nvidia_peer_memory_load | bool

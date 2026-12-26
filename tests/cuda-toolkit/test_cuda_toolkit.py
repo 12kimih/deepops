@@ -3,10 +3,14 @@ and roles/nvidia_versions."""
 
 import importlib.util
 import re
+import sys
 import unittest
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ansible_yaml import render  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,7 +33,15 @@ COMPAT = VERSIONS["nvidia_cuda_compat_driver_branches"]
 PLATFORMS = yaml.safe_load((ROOT / "roles/cuda_toolkit_defaults/vars/main.yml").read_text())[
     "cuda_toolkit_platforms"
 ]
-UBUNTU = PLATFORMS["Debian"]
+
+
+def ubuntu(release):
+    """cuda_toolkit_platform on an Ubuntu release."""
+    facts = {"ansible_facts": {"distribution_version": release}}
+    return {k: render(v, facts) if isinstance(v, str) else v for k, v in PLATFORMS["Debian"].items()}
+
+
+UBUNTU = ubuntu("24.04")
 
 
 def rhel(major):
@@ -129,6 +141,17 @@ class Offered(unittest.TestCase):
         self.assertEqual(minors(offered(platform=rhel("9"))), minors(offered()))
         self.assertFalse(ct.cuda_shipped({"version": "12.9.1", "shipped": ["rhel9"]}, rhel("10")))
         self.assertTrue(ct.cuda_shipped({"version": "12.9.1", "shipped": []}, UBUNTU))
+
+    def test_ubuntu_26_04_offers_what_nvidia_ships_for_it(self):
+        # Older ones compile nothing there: glibc 2.43 declares names their headers define.
+        self.assertEqual(minors(offered(release="13.5", branch=620, platform=ubuntu("26.04"))),
+                         ["13.3", "13.4", "13.5"])  # fmt: skip
+        self.assertEqual(minors(offered(release="13.5", branch=620))[0], "11.8")
+
+    def test_ubuntu_26_04_builds_them_all_with_its_default_compiler(self):
+        entries = offered(release="13.5", branch=620, platform=ubuntu("26.04"))
+        chosen = ct.cuda_host_compilers(entries, GCC, 15, [11, 12, 13, 14, 16])
+        self.assertEqual({(e["gcc"], e["gcc_package"]) for e in chosen}, {(15, "")})
 
     def test_each_platform_takes_the_compat_package_of_its_repository(self):
         for platform, suffix in (

@@ -325,7 +325,9 @@ def tunnels(found, cfg, proc_root=None, pid=None):
     return [(uid, hit, hit in cfg.get("tunnel_programs_allowed", ())) for hit in hits]
 
 
-def end_tunnels(cfg, proc_root="/proc", log=lambda line: print(f"egress-policy-metrics: {line}"), **how):
+def end_tunnels(
+    cfg, proc_root="/proc", log=lambda line: forbidden.say(f"egress-policy-metrics: {line}"), **how
+):
     """End every tunnel program a person runs that the site does not allow them, on CFG's
     tunnel_mode (cluster_tools.forbidden): the labels of those it ended."""
     ranges = uid_ranges(cfg["user_uids"])

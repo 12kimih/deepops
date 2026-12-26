@@ -5,6 +5,7 @@
 //! or Ctrl-C the whole group is killed: what a pipeline started would outlive its shell. Every
 //! one answers in one locale, whatever the host's or the person's is, since its words are read.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::fmt;
@@ -42,6 +43,7 @@ pub struct Call {
     environment: Vec<(String, String)>,
     directory: Option<PathBuf>,
     without: Vec<String>,
+    paths: Vec<PathBuf>,
 }
 
 /// Where a program's standard input comes from.
@@ -182,6 +184,7 @@ impl Call {
             environment: Vec::new(),
             directory: None,
             without: Vec::new(),
+            paths: Vec::new(),
         }
     }
 
@@ -234,6 +237,13 @@ impl Call {
         self
     }
 
+    /// Paths of any bytes after the other arguments.
+    #[must_use]
+    pub fn paths(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.paths.extend(paths);
+        self
+    }
+
     /// Runs it to its end, whatever its status is.
     pub fn run(self) -> Result<Done, Error> {
         self.run_raw().map(Raw::text)
@@ -241,7 +251,9 @@ impl Call {
 
     /// Runs it to its end; any status but 0 is a failure, as every other end is.
     pub fn check(self) -> Result<Raw, Failed> {
-        let argv = self.argv.clone();
+        let mut argv = self.argv.clone();
+        let paths = self.paths.iter().map(|path| path.to_string_lossy());
+        argv.extend(paths.map(Cow::into_owned));
         let how = match self.run_raw() {
             Ok(raw) if raw.status == 0 => return Ok(raw),
             Ok(raw) => How::Ended(raw),
@@ -308,6 +320,7 @@ impl Call {
         let mut command = Command::new(program);
         command
             .args(arguments)
+            .args(&self.paths)
             .env_remove("LANGUAGE")
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .env("LC_ALL", LOCALE)

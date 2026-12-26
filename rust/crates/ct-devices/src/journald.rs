@@ -31,7 +31,7 @@ pub(crate) fn main(words: &[String]) -> ExitCode {
         _ => return usage(),
     };
     match parse_float(days) {
-        Some(days) if days > 0.0 || days.is_nan() => run_main(NAME, || {
+        Some(days) if days > 0.0 && days.is_finite() => run_main(NAME, || {
             run(Path::new(textfile), days, rules.map(String::as_str))
         }),
         _ => usage(),
@@ -60,15 +60,6 @@ fn run(textfile: &Path, days: f64, rules: Option<&str>) -> Result<u8, Failure> {
     let mut measured = Values::default();
     if let Some(rules) = rules {
         tmpfiles_age::measure(glob(rules), &mut measured).map_err(|why| died(NAME, &why))?;
-    }
-    if !days.is_finite() {
-        // BUG(port): a retention of no number of days is told only here, in Python's own words.
-        let why = if days.is_nan() {
-            "cannot convert float NaN to integer"
-        } else {
-            "cannot convert float infinity to integer"
-        };
-        return Err(died(NAME, why));
     }
     let mut values = Values::default();
     values.put(

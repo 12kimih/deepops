@@ -234,6 +234,8 @@ SOURCES = {
     "prometheus": r"prometheus_\w+|up|scrape_\w+|ALERTS|ALERTS_FOR_STATE",
     "alertmanager": r"alertmanager_\w+",
     "thanos": r"thanos_\w+",  # the Thanos sidecar's and Query's own (roles/thanos)
+    "log_search": r"vl_\w+",  # VictoriaLogs' own, where the search runs (roles/log_search)
+    "log_search_queue": r"log_search_queue_(max_)?bytes",  # rsyslog's queue to it
     "thanos_endpoints": r"deepops_thanos_(endpoints|peer)",  # the sidecars a Query reads (roles/thanos)
     "process": r"process_\w+",  # every exporter's own process
 }

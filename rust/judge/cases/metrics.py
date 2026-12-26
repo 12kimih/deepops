@@ -5,9 +5,20 @@ import json
 import os
 import random
 
-import scenario
 import world
-from cases.sq import FIXTURES, NOW, REPLIES, UNSET, Case, clusters, edited, made_up, scene, value
+from cases.sq import (
+    NOW,
+    REPLIES,
+    UNSET,
+    Case,
+    busy_cluster,
+    clusters,
+    drained_cluster,
+    edited,
+    made_up,
+    scene,
+    value,
+)
 
 # The queue's stand-in serves no partitions in text.
 SCONTROL = """[ -z "$FAKE_FAIL" ] || { echo "$FAKE_FAIL" >&2; exit 1; }
@@ -98,7 +109,7 @@ def cases():
             )
         )
 
-    busy, recorded = scene("busy", scenario.write), REPLIES / "slurm-26.05"
+    busy, recorded = busy_cluster(), REPLIES / "slurm-26.05"
     for args in ((), ("-h",), ("a", "b"), ("--max-age", "1500", "gpu.prom"), ("--max-age", "0", "gpu.prom"), ("--max-age", "5m", "gpu.prom"), ("--max-age",), ("--max-age", "5"), ("gpu.prom", "--max-age", "5"), ("--max-age=5", "gpu.prom"), ("--max-age", "007", "gpu.prom"),
                  ("--max-age", "٣", "gpu.prom"), ("none/gpu.prom",), ("/proc/gpu.prom",)):  # fmt: skip
         add(f"arguments {args}", busy, args)
@@ -106,7 +117,7 @@ def cases():
     for name, replies in {
         "busy": busy,
         "recorded": recorded,
-        "drained": FIXTURES,
+        "drained": drained_cluster(),
         "several": scene("several", clusters),
     }.items():
         add(name, replies)
@@ -181,6 +192,7 @@ def failures(add, busy):
         "no partitions",
         {k: v for k, v in cluster([job()]).items() if "partitions" not in k},
         site={"submit_policy": POLICY},
+        abrupt="a reply that is not there",
     )
 
 
@@ -305,8 +317,7 @@ def off_default(add):
             tres = f"cpu={cpus},mem={r.choice((1, 4.22, 9, 58, 290, 435, 870))}G" + (
                 f",gres/gpu={gpus}" + (f",gres/gpu:{kind}={gpus}" if r.random() < 0.8 else "") if gpus else ""
             )
-            # One partition for a CPU job: of two as near the Python takes either.
-            parts = r.sample(("big", "small", "whole", "cpu"), r.randint(1, 3) if gpus else 1)
+            parts = r.sample(("big", "small", "whole", "cpu"), r.randint(1, 3))
             some.append(
                 job(
                     n + 1,
@@ -320,6 +331,7 @@ def off_default(add):
 
 
 BREAKS = [
+    ("slurm", "(abs(got - w), w)", "(abs(got - w), -w)"),
     ("metrics", "if flags & PLANNED:", "if flags & PLANNED and not down:"),
     ("metrics", 'reason.startswith("gpu-diag: ")', 'reason.startswith("gpu-diag")'),
     ("metrics", 'r"NHC\\b|Not', 'r"NHC|Not'),

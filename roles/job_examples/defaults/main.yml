@@ -10,7 +10,7 @@ job_examples_state: present
 
 # The GPU type the scripts name, and the GPUs per node of the small ones and of the
 # training ones: the fewest the policy takes, and the fewest from four up (else the most).
-job_examples_gpu_type: "{{ slurm_job_submit_policy.default_gpu_type | default('') }}"
+job_examples_gpu_type: "{{ slurm_submit_policy.default_gpu_type }}"
 job_examples_gpus: "{{ _job_examples_counts | min }}"
 job_examples_training_gpus: >-
   {{ (_job_examples_counts | select('ge', 4) | list or [_job_examples_counts | max]) | min }}

@@ -295,7 +295,7 @@ impl<J: Judge> Tree<'_, J> {
             .map_err(Error::unnamed)?;
         for name in names {
             let entry = Entry::below(directory, &name).map_err(Error::unnamed)?;
-            let shown = names::text(&name);
+            let shown = escape(&names::text(&name));
             if entry.device() != self.device {
                 return Ok(Some(format!("{shown}: another filesystem")));
             }

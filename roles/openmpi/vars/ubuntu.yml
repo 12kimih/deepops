@@ -1,6 +1,10 @@
 ---
+# Ubuntu 24.04 ships PMIx 5.0.1, 26.04 5.0.9.
+openmpi_pmix: external
 openmpi_deps:
   - build-essential
+  # configure finds PMIx's headers, which are in no default search path, through pmix.pc.
+  - pkg-config
   - libnuma-dev
   # The PMIx, hwloc and libevent Slurm's packages use (openmpi_configure).
   - libpmix-dev

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
+import platform_images  # noqa: E402
 import repo_scan  # noqa: E402
 import unrecorded  # noqa: E402
 from ansible_yaml import load, render  # noqa: E402
@@ -277,18 +278,21 @@ class NftTableHeld(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
-class NftTableKernel(unittest.TestCase):
-    """nft_table's keep and restore scripts, as its tasks give them to way_back, with the
-    unit's reload standing in as `nft -f` of the ruleset (its ExecReload)."""
+class NftTableKernel:
+    """On each platform (PLATFORM, a key of deepops_platforms), nft_table's keep and
+    restore scripts, as its tasks give them to way_back, with the unit's reload standing in
+    as `nft -f` of the ruleset (its ExecReload)."""
 
+    PLATFORM = ""
     IMAGE = "deepops-way-back-test"
 
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp(prefix="way-back-")
         Path(cls.dir, "Dockerfile").write_text(
-            "FROM ubuntu:24.04\nRUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq"
-            " --no-install-recommends nftables netbase >/dev/null && rm -rf /var/lib/apt/lists/*\n"
+            platform_images.dockerfile(
+                cls.PLATFORM, {"Debian": ["nftables", "netbase"], "RedHat": ["nftables", "setup"]}
+            )
         )
         containers.docker("build", "-q", "-t", cls.IMAGE, cls.dir, check=True, capture_output=True)
 
@@ -366,6 +370,9 @@ echo "calls: $(cat /calls 2>/dev/null | tr '\\n' ' ')"
         self.assertIn("after: \n", out)
         self.assertIn("calls: systemctl disable --now t.service", out)
         self.assertIn("file: \n", out)
+
+
+platform_images.each(globals(), NftTableKernel)
 
 
 if __name__ == "__main__":

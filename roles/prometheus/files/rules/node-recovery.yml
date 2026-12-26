@@ -2,7 +2,8 @@
 # The power cycles of nodes whose operating system is gone (roles/node_recovery textfile
 # metrics, cluster_tools.node_recovery, run every minute on the first controller): each
 # cycle, each node left for a person, each run that held back because too many nodes were
-# gone at once, what report would have cycled, a BMC that failed, and the runs stopping.
+# gone at once, what report would have cycled, a node that could not be asked, a BMC that
+# failed, and the runs stopping.
 # The series carry the controller's host label and the node in node: a node's own
 # HostDown never hides them.
 groups:
@@ -66,6 +67,22 @@ groups:
             node-recovery runs on report (node_recovery_mode): nothing was cycled.
             Cycle it by hand with playbooks/utilities/power.yml, or set
             node_recovery_mode to enforce.
+          # dashboard: hosts('node')
+          # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
+          #   slurm_node('node')
+          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: NodeRecoveryUnasked
+        expr: node_recovery_status{status="unasked"} == 1
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "node-recovery cannot tell whether {{ $labels.node }} is alive: its ping could not ask, so it is left alone"
+          description: >-
+            `journalctl -u node-recovery` on {{ $labels.host }} has ping's words: no ping
+            there, no route to the node, or an address nobody knows (NodeAddr). Until that is
+            right the node is not cycled, dead or not: look at it through its BMC.
           # dashboard: hosts('node')
           # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
           #   slurm_node('node')

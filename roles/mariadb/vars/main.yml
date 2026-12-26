@@ -27,6 +27,11 @@ mariadb_server_packages: >-
   {{ ['MariaDB-server', 'MariaDB-client', 'MariaDB-common', 'MariaDB-shared', 'MariaDB-backup']
      if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else ['mariadb-server'] }}
 mariadb_packages: "{{ mariadb_server_packages }}"
+# The distribution's client library, which other packages bring (net-snmp's) before any
+# server is there: MariaDB-shared takes its place and provides it, libmariadb.so.3 included.
+mariadb_replaces: >-
+  {{ ['mariadb-connector-c', 'mariadb-connector-c-config']
+     if ansible_facts.os_family == 'RedHat' and mariadb_from_vendor | bool else [] }}
 # MariaDB's long-term series, oldest first: a Galera cluster goes from each to the next
 # (mariadb-galera-step.yml), which mariadb-upgrade.yml runs up to three times.
 mariadb_long_term: ["10.6", "10.11", "11.4", "11.8", "12.3"]

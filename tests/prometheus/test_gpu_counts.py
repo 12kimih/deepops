@@ -23,12 +23,12 @@ SAMPLE = re.compile(r'^deepops_slurm_gpus_per_node_allowed_mask(?:\{(\w+)="([^"]
 
 
 def policy(**overrides):
-    return {**role_defaults("slurm_paths")["slurm_job_submit_policy"], **overrides}
+    return {**role_defaults("slurm_paths")["slurm_job_submit_policy_defaults"], **overrides}
 
 
 def published(p):
     """{(label, name): mask} of the textfile for policy P; ("", "") is the cluster's."""
-    variables = {"slurm_job_submit_policy": p}
+    variables = {"slurm_submit_policy": p}
     variables["_prometheus_gpu_counts"] = render(TASK["vars"]["_prometheus_gpu_counts"], variables)
     text = render(TASK["vars"]["textfile_keep_content"], variables)
     out = {}

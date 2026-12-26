@@ -35,14 +35,13 @@ import json
 import os
 import re
 import sys
-import tempfile
 import threading
-import time
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 
 from . import mariadb
 from .config import ConfigError
 from .exits import NoAnswer
+from .files import set_aside, write_atomic
 
 _LOCKS = {}
 _GUARD = threading.Lock()
@@ -139,18 +138,7 @@ def write(path, data, mode=0o600):
         return
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".", suffix=".tmp")  # 0600 from the start
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        with suppress(FileNotFoundError):
-            os.unlink(tmp)
-        raise
+    write_atomic(path, json.dumps(data), mode)
 
 
 @contextmanager
@@ -196,7 +184,5 @@ def _current(path, default):
         why = "not a JSON object"
     if isinstance(doc, dict):
         return doc
-    aside = f"{path}.bad.{int(time.time())}"
-    os.replace(path, aside)
-    print(f"cluster-bot: {path}: {why}; set aside as {aside}, starting afresh", file=sys.stderr)
+    print(f"cluster-bot: {path}: {why}; set aside as {set_aside(path)}, starting afresh", file=sys.stderr)
     return default

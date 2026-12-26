@@ -17,8 +17,12 @@ ct-sys.workspace = true
 ct-term.workspace = true
 ct-text.workspace = true
 ct-walk.workspace = true
+ct-web.workspace = true
+flate2.workspace = true
 indexmap.workspace = true
+md-5.workspace = true
 nix.workspace = true
+rustix.workspace = true
 thiserror.workspace = true
 
 [lints]

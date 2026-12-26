@@ -180,6 +180,50 @@ class HomeLinks(unittest.TestCase):
         self.assertEqual((self.root / "alice/.local/b").read_text(), "written meanwhile")
         self.assertFalse((self.home / (".local" + hl.OLD)).exists())
 
+    def test_a_move_killed_at_any_step_loses_nothing(self):
+        # Each command of the script in turn is the one it dies in, a removal half done.
+        shims = self.tmp / "shims"
+        shims.mkdir()
+        for tool in ("cp", "mv", "rm", "ln"):
+            real = shutil.which(tool)
+            half = f'for last; do :; done; {real} -f -- "$last/a" "$last/only-there"' if tool == "rm" else ":"
+            (shims / tool).write_text(f"""#!/bin/sh
+n=$(($(cat "$COUNT") + 1))
+echo $n > "$COUNT"
+if [ $n -eq "$AT" ]; then
+  {half}
+  kill -KILL $PPID
+  exit 1
+fi
+exec {real} "$@"
+""")
+            (shims / tool).chmod(0o755)
+        want = {"a": "here", "only-there": "kept", "only-here": "moved", "z": "kept too"}
+        killed = steps = 0
+        for at in range(1, 20):
+            base = self.tmp / f"n{at}"
+            src, dst, count = base / "home/.cache", base / "data/.cache", base / "count"
+            src.mkdir(parents=True)
+            dst.mkdir(parents=True)
+            for name, text in (("a", "there"), ("only-there", "kept"), ("z", "kept too")):
+                (dst / name).write_text(text)
+                os.utime(dst / name, (1000, 1000))
+            (src / "a").write_text("here")
+            (src / "only-here").write_text("moved")
+            count.write_text("0")
+            env = {"PATH": f"{shims}:{os.environ['PATH']}", "COUNT": str(count), "AT": str(at)}
+            argv = ["/bin/sh", "-c", hl.SCRIPT, "home-links", str(src), str(dst), "move"]
+            killed = subprocess.run(argv, env=env, capture_output=True).returncode != 0
+            steps += killed
+            if killed:
+                subprocess.run(argv, check=True, capture_output=True)
+            with self.subTest(at=at):
+                self.assertEqual({p.name: p.read_text() for p in dst.iterdir()}, want)
+                left = [p.name for p in (*src.parent.iterdir(), *dst.parent.iterdir())]
+                self.assertEqual(left, [".cache", ".cache"])
+        self.assertFalse(killed, "the last round ran to its end: every step was tried")
+        self.assertGreater(steps, 7)
+
     def test_a_plan_changes_nothing(self):
         self.put("home/alice/.local/x")
         counts, out = self.apply(plan_only=True)

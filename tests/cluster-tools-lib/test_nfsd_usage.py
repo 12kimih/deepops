@@ -97,6 +97,12 @@ class Parse(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_a_mount_whose_path_the_kernel_escapes(self):
+        with tempfile.TemporaryDirectory() as d:
+            table = Path(d, "mountinfo")
+            table.write_text("40 29 8:17 / /srv/my\\040data rw - xfs /dev/sdb1 rw\n")
+            self.assertEqual(nfsd_usage.devices(["/srv/my data"], str(table)), {"8:17": "/srv/my data"})
+
     def test_the_textfile_holds_the_last_print_then_goes_when_the_program_exits(self):
         with tempfile.TemporaryDirectory() as d:
             h = Host(d, tail="exit 3")
@@ -153,6 +159,9 @@ class Run(unittest.TestCase):
             path = Path(d) / "c.json"
             path.write_text(json.dumps(Host(d).cfg(mounts=["home"])))
             with self.assertRaises(nfsd_usage.config.ConfigError):
+                nfsd_usage.load_config(str(path))
+            path.write_text(json.dumps(Host(d).cfg(stall_seconds=0)))
+            with self.assertRaisesRegex(nfsd_usage.config.ConfigError, "stall_seconds"):
                 nfsd_usage.load_config(str(path))
 
 

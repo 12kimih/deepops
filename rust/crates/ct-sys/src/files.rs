@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, renameat};
+use nix::errno::Errno;
+use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, RenameFlags, openat, renameat2};
 use nix::sys::stat::{Mode, fstatat};
 
-use crate::exits::Failure;
+use crate::exits::{Failure, reason};
 use crate::{signals, time};
 
 /// Replaces a file with the text: a new file beside it, synced, renamed over it, then its
@@ -21,20 +22,15 @@ pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), Failure> {
     let whole = std::path::absolute(path).map_err(failed)?;
     let directory = whole.parent().unwrap_or(Path::new("/"));
     let (temporary, mut file) = create_beside(&whole, directory).map_err(failed)?;
-    // BUG(port): a failure to write names no file, one to put it in its place the temporary one.
-    let unnamed = |error| Failure::File { path: None, error };
     let written = file
         .write_all(text.as_bytes())
         .and_then(|()| file.set_permissions(Permissions::from_mode(mode)))
         .and_then(|()| file.sync_all())
-        .map_err(unnamed)
-        .and_then(|()| {
-            fs::rename(&temporary, &whole).map_err(|error| Failure::file(&temporary, error))
-        });
-    if let Err(failure) = written {
+        .and_then(|()| fs::rename(&temporary, &whole));
+    if let Err(error) = written {
         // The write's own failure is what counts; a leftover is a dot file nothing reads.
         drop(fs::remove_file(&temporary));
-        return Err(failure);
+        return Err(failed(error));
     }
     File::open(directory)
         .and_then(|directory| directory.sync_all())
@@ -149,25 +145,60 @@ impl Entry {
     }
 }
 
+/// Moves a damaged state file to `PATH.bad.TIME`, never written over, so what it holds can be
+/// read back by a person; its new name. For the one that holds its lock, or a whole file another
+/// process has just put there would go instead.
+pub fn set_aside(path: &Path) -> Result<PathBuf, Failure> {
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(format!(".bad.{}", time::seconds_now()));
+    fs::rename(path, &aside).map_err(|error| Failure::file(path, error))?;
+    Ok(aside.into())
+}
+
+/// Renames an entry to a name that must be free: an error of kind `AlreadyExists` where it is
+/// not. A plain rename replaces what somebody makes there between a look that finds nothing and
+/// the rename, and root's does so in a sticky directory too. Where the kernel or the filesystem
+/// has no such rename the error says so: never a plain one in its place.
+pub fn rename_new<'a>(from: impl Into<At<'a>>, to: impl Into<At<'a>>) -> io::Result<()> {
+    let (from, to) = (from.into(), to.into());
+    let new = RenameFlags::RENAME_NOREPLACE;
+    match renameat2(from.directory, from.name, to.directory, to.name, new) {
+        Ok(()) => Ok(()),
+        Err(error @ (Errno::ENOSYS | Errno::EINVAL | Errno::ENOTSUP)) => {
+            let why = reason(&error.into());
+            Err(io::Error::other(format!(
+                "no rename here that replaces nothing ({why})"
+            )))
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Renames an entry and keeps the move only if what arrived is the entry held open since it was
-/// looked at; whether it moved.
+/// looked at; whether it moved. The new name must be free ([`rename_new`]).
 ///
 /// Root that looks at an entry of a directory everyone writes in and then renames it by name
 /// moves whatever has the name by then. Nothing renames by descriptor, so what arrived is
 /// looked at after the rename, and one that is not the entry seen is renamed back at once.
+/// Where its name is taken again by then it stays where it went, and the error says so.
 pub fn rename_seen<'a>(
     from: impl Into<At<'a>>,
     to: impl Into<At<'a>>,
     seen: Identity,
 ) -> io::Result<bool> {
     let (from, to) = (from.into(), to.into());
-    renameat(from.directory, from.name, to.directory, to.name)?;
+    rename_new(from, to)?;
     let arrived = fstatat(to.directory, to.name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
     if (arrived.st_dev, arrived.st_ino, arrived.st_uid) == (seen.device, seen.inode, seen.owner) {
         return Ok(true);
     }
-    renameat(to.directory, to.name, from.directory, from.name)?;
-    Ok(false)
+    match rename_new(to, from) {
+        Ok(()) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(io::Error::other(
+            "it changed hands while it was moved and stays where it went: its name is taken again",
+        )),
+        Err(error) => Err(error),
+    }
 }
 
 /// A state file held by this process alone until this is dropped.

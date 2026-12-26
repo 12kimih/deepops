@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -94,6 +96,32 @@ class Mirror(unittest.TestCase):
             os.stat(Path(self.cfg["root"]) / ".sync/epel/repodata/repomd.xml").st_ino,
             os.stat(self.snapshot("2026-12-02") / "repodata/repomd.xml").st_ino,
         )
+
+    def test_a_link_to_a_directory_is_in_the_snapshot_too(self):
+        fetched = Path(self.cfg["root"]) / ".sync/epel"
+        (fetched / "Packages/a").mkdir(parents=True)
+        (fetched / "Packages/a/tool.rpm").write_text("tool")
+        (fetched / "Packages/latest").symlink_to("a")
+        self.assertEqual(self.sync("2026-12-01"), 0)
+        made = self.snapshot("2026-12-01") / "Packages/latest"
+        self.assertTrue(made.is_symlink())
+        self.assertEqual((os.readlink(made), (made / "tool.rpm").read_text()), ("a", "tool"))
+
+    def test_a_directory_that_cannot_be_read_publishes_nothing(self):
+        self.sync("2026-12-01")
+        unread = Path(self.cfg["root"]) / ".sync/epel/Packages"
+        unread.mkdir()
+        real = os.scandir
+
+        def scandir(path):
+            if str(path) == str(unread) and "link_tree" in {f.name for f in traceback.extract_stack()}:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path)
+
+        with mock.patch.object(pm.os, "scandir", scandir), self.assertRaises(PermissionError):
+            self.sync("2026-12-02")
+        self.assertEqual(pm.latest(self.cfg["root"]), "2026-12-01")
+        self.assertEqual(pm.snapshots(self.cfg["root"]), ["2026-12-01"])
 
     def test_a_failed_repository_publishes_nothing(self):
         self.sync("2026-12-01")

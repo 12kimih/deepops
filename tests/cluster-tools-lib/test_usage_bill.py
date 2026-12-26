@@ -272,6 +272,15 @@ class Report(unittest.TestCase):
 
 
 class Running(unittest.TestCase):
+    def test_a_refused_recipient_is_named_and_the_others_not_sent_again(self):
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(OSError, r"refused b@example.org \(550 no such user\)"):
+                ub.run(bill(dir=d), today=D(2026, 12, 10), now=at(D(2026, 12, 10), 9), log=lambda *_: None,
+                       sender=lambda b, m: {"b@example.org": (550, b"no such user")},
+                       read=lambda day: [r], maint=accounting.Maintenance())  # fmt: skip
+            self.assertIn("20261110_20261209", json.loads(Path(d, "state.json").read_text())["sent"])
+
     def test_sent_once_per_period_and_refused_without_jobs(self):
         sent = []
         r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))

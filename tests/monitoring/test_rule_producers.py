@@ -7,7 +7,7 @@ Slurm, 2026-11-23 audit).
 A name counts as produced when it is the output of a recording rule, a metric the
 pinned Slurm serves on an endpoint Prometheus scrapes (tests/cluster-tools/slurm-names.json),
 one of the exporters' own families (node_exporter, ipmi-exporter, Prometheus,
-Alertmanager; DCGM's fields are held to the exporter's counters file by
+Alertmanager, VictoriaLogs; DCGM's fields are held to the exporter's counters file by
 test_dcgm_counters), or a word some producer writes: a role's files, templates or tasks,
 the cluster tools, the scripts. For such a written metric, each label a matcher selects
 on must appear in a producer of it (scrape labels aside). Whether a component that
@@ -28,7 +28,7 @@ from validate_monitoring import metric_names, repo_rules  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import tracked  # noqa: E402
 
-EXPORTER_FAMILIES = ("node_", "ipmi_", "prometheus_", "alertmanager_", "thanos_", "DCGM_")
+EXPORTER_FAMILIES = ("node_", "ipmi_", "prometheus_", "alertmanager_", "thanos_", "DCGM_", "vl_")
 BUILTIN = {"up", "ALERTS", "ALERTS_FOR_STATE"}
 SCRAPE_LABELS = {"host", "instance", "job", "__name__"}
 SELECTOR = re.compile(r"([A-Za-z_:][A-Za-z0-9_:]*)\{([^}]*)\}")
