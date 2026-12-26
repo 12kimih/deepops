@@ -152,6 +152,17 @@ REFUSED = r"(?<=요청 불가: |처리 실패: )"
 
 # Each earlier phrase the code wrote and what it writes now (noun
 # phrases), as patterns on the Markdown of a message, in order.
+
+# A ban as a record's line said it until 2026-12-26.
+_BAN = r"- `([^`\n]+)` on (\S+) \(([^)\s]+)\) since (\d{4}-\d\d-\d\d [\d:]+)"
+
+
+def _ban_table(m):
+    """A record's lines of bans as today's table (bans_blocks.table_of)."""
+    names = ("ip", "host", "jail", "since")
+    return bans_blocks.table_of([dict(zip(names, found)) for found in re.findall(_BAN, m[0])])
+
+
 WORDING = (
     *_status_titles(),
     # A BMC's event log as ipmitool wrote it on a host whose locale was Korean (until
@@ -313,7 +324,8 @@ WORDING = (
     # (cluster_tools.cards.counted); the headers themselves: COUNTED_TITLES.
     (r"(?m)^\*\*(New|Lifted) bans: (\d+)\*\*$",
      lambda m: f"**{m[1]} bans**\n{bans_blocks.addresses(int(m[2]))}"),
-    (r"^Banned addresses: \d+: every ban", f"{bans_blocks.LIST_TITLE}: every ban"),
+    # 2026-12-26 (owner): the bans of a record in the list's own table, since when first.
+    (rf"(?m)^{_BAN}(?:\n{_BAN})*$", _ban_table),
     (r"^Idle GPU use (\d+) weeks running: (.+)$",
      lambda m: f"{usage_report.REPEATERS_TITLE}: {m[2]}, {usage_report.repeat_weeks(int(m[1]))}"),
     (r"(\*\*)?The bot's token lacks (\d+) scopes(\*\*)?\n",
@@ -656,11 +668,9 @@ def _is_part(block):
 
 
 # Bold names that start a block but name no part (cards.part), so no divider: the ban
-# list's summary and the ban log's entries (cluster_bot.bans_blocks), the scopes notice.
+# list's records (cluster_bot.bans_blocks), the scopes notice.
 NOT_PARTS = re.compile(
-    "|".join(
-        map(re.escape, ("By host", bans_blocks.NEW_TITLE, bans_blocks.LIFTED_TITLE, scopes.MISSING_TITLE))
-    )
+    "|".join(map(re.escape, (bans_blocks.NEW_TITLE, bans_blocks.LIFTED_TITLE, scopes.MISSING_TITLE)))
 )
 
 
@@ -1240,8 +1250,6 @@ def _next_day_clocks(m):
 # a title is a name, how many the first line below it): (pattern, match -> (today's
 # name, the line)).
 COUNTED_TITLES = (
-    (r"Banned addresses: (\d+)", lambda m: (bans_blocks.LIST_TITLE, bans_blocks.addresses(int(m[1])))),
-    (r"Banned addresses: (none|unread)", lambda m: (bans_blocks.LIST_TITLE, m[1].capitalize())),
     (r"Idle GPU use (\d+) weeks running",
      lambda m: (usage_report.REPEATERS_TITLE, usage_report.repeat_weeks(int(m[1])))),
 )  # fmt: skip

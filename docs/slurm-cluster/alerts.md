@@ -110,17 +110,29 @@ Evidence: Services, Host up for.
 
 Why: Slack not answering, or the daily check not running: the alert above is blind.
 
+### ClusterBotHostRefused
+
+**Host's bans not read.** The bans on {target} cannot be read: {reason} (severity `warning`, after `20m`)
+
+Effect: Addresses banned on the other hosts are not banned there, and the list of banned addresses shows its bans as they were last read.
+
+To do: Run `playbooks/generic/cluster-bot.yml`, which names what to deploy on {target}. Where it finds nothing, `journalctl -u cluster-bot-bans` on {host} has the host's answer.
+
+Evidence: Not read.
+
+Why: A host that answers the ban round and keeps the bot out, or cannot do what it asks (cluster_bot.rounds REFUSED; one that is off is HostDown's). It was a failed unit on the bot's host, and the bot's own words in the ban list (2026-12-26).
+
 ### ClusterBotRoundStale
 
 **Slack bot's regular work stopped.** The cluster bot on {host} has not finished its {round} work for 3 hours (severity `warning`)
 
-Effect: An address banned on one host is not banned on the others. / Unused shared data is not removed and nobody is told that a download ended. / The channels' guides in Slack are not kept up to date. / The announcement channel does not show the docs site's notices. / What this work does for people in Slack is not done.
+Effect: An address banned on one host is not banned on the others. / The pinned list of banned addresses and its canvas are not kept up to date. / Unused shared data is not removed and nobody is told that a download ended. / The channels' guides in Slack are not kept up to date. / The announcement channel does not show the docs site's notices. / What this work does for people in Slack is not done.
 
-To do: Read why on the host: `journalctl -u cluster-bot-{round}` where it has a timer of its own, else `journalctl -u cluster-bot`. The usual causes are a host out of reach and a refused key.
+To do: `journalctl -u cluster-bot-bans` on the host says why: Slack out of reach, or a channel whose tabs only its managers may change. / Read why on the host: `journalctl -u cluster-bot-{round}` where it has a timer of its own, else `journalctl -u cluster-bot`. The usual causes are a host out of reach and a refused key.
 
 Evidence: Services, Host up for.
 
-Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed to every banning host, the shared data's removals due, the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). A round that keeps failing said so only in the journal before; one whose bot or timer stopped too. A deploy drops the figure of a round that runs there no more.
+Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed between the banning hosts, their list kept (ban-list, by the bans' round), the shared data's removals due, the channels kept as the docs site says, and the Socket Mode bot's own rounds (reminders, account and project notices). A round that keeps failing said so only in the journal before; one whose bot or timer stopped too. A deploy drops the figure of a round that runs there no more.
 
 ## cluster-tools.yml
 

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 from cluster_bot import bans_blocks, data_blocks, remove, scopes  # noqa: E402
 from cluster_bot import blocks as bot_blocks  # noqa: E402
-from cluster_bot.requests import Failed, Outcome  # noqa: E402
+from cluster_bot.requests import Outcome  # noqa: E402
 from cluster_tools import cards, emoji, rich, slack  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
@@ -53,10 +53,10 @@ def shown(message):
 
 def admin_messages():
     """(name, message) of everything the cluster posts in the administrators' channel."""
-    errors = {"gpu1": Failed("the bot's key is not accepted", "run the playbook")}
-    yield "ban list", bans_blocks.ban_list([BAN] * 3, errors, "/example")
-    yield "ban list, none", bans_blocks.ban_list([], {}, "/example")
-    yield "ban list, unread", bans_blocks.ban_list([], errors, "/example", read=False)
+    site_bans, link = {"198.51.100.1": ["2025-01-02", "n1 (sshd)"]}, "https://lab.slack.example/docs/T1/F1"
+    yield "ban list", bans_blocks.ban_list([BAN] * 3, site_bans, {"n1": "2026-11-20 03:10"}, link)
+    yield "ban list, none", bans_blocks.ban_list([], {}, {})
+    yield "ban list, unread", bans_blocks.ban_list([], {}, {"n1": ""})
     yield "new bans", bans_blocks.new_bans([BAN] * 2)
     yield "lifted bans", bans_blocks.lifted_bans([BAN])
     yield "held", bot_blocks.held_admin("alice", "new account bob (team-a)", "k1")
