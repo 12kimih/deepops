@@ -304,7 +304,7 @@ def tres_words(tres, threads=1):
             kind = _gpu_type(key)
             out.append(f"{n} {'' if kind == ANY else kind + ' '}GPU{'s' * (n != 1)}")
         elif key == "node":
-            out.append(f"{n} nodes")
+            out.append(f"{n} node{'s' * (n != 1)}")
         else:
             out.append(f"{key}={n}")
     return ", ".join(out)
@@ -516,9 +516,9 @@ def facts(model):
         pu, parts = r["per_user"], []
         if tres := _per_person(pu["tres"]):
             parts.append(f"at most {tres_words(tres, r.get('threads', 1))} per person")
-        if pu["running_jobs"]:
+        if pu["running_jobs"] is not None:  # 0 is a limit too: none may run
             parts.append(_jobs(pu["running_jobs"], "running"))
-        if pu["submitted_jobs"]:
+        if pu["submitted_jobs"] is not None:
             parts.append(_jobs(pu["submitted_jobs"], "queued"))
         if parts:
             lines.append([(f"{r['name']}: ", "part"), (", ".join(parts) + ".", "sub")])
