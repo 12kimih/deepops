@@ -190,9 +190,7 @@ class BoundaryTests(unittest.TestCase):
             if p != READER
             for n in self.job_calls(ast.parse(p.read_text()))
         ]
-        self.assertEqual(
-            offenders, [], "act on a job with slurm.cancel or slurm.comment, read it with job_records"
-        )
+        self.assertEqual(offenders, [], "act on a job with slurm.cancel, read it with job_records")
         acting = {
             f.name
             for f in ast.walk(ast.parse(READER.read_text()))
@@ -200,7 +198,7 @@ class BoundaryTests(unittest.TestCase):
         }
         self.assertEqual(
             acting,
-            {"cancel", "cancel_marked", "comment", "judge_again", "offer"},
+            {"cancel", "judge_again", "offer"},
             "each takes a record and names it by address()",
         )
 

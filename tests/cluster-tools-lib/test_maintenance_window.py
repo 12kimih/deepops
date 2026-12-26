@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -39,6 +40,7 @@ ME = pwd.getpwuid(os.getuid()).pw_name
 UID = os.getuid()
 # The commands with which a window takes something: a job, a session, the cluster for longer.
 TAKING = ("scancel", "loginctl terminate-user", "scontrol update")
+CANCEL = f"scancel --admin-comment={mw.rule_cancel_comment(mw.CANCEL_RULE)} "  # and the jobs
 
 
 def setUpModule():
@@ -375,7 +377,7 @@ class TheRun(Base):
         ]
         run, _ = self.started([self.move()])
         run.cancel_jobs([data])
-        self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 9_3"])
+        self.assertEqual([c for c in self.words() if c.startswith("scancel")], [CANCEL + "9_3"])
         self.assertEqual([j["job_id"] for j in self.w.queue], [10])
 
     def test_a_window_that_moves_a_directory_ends_only_what_works_there(self):
@@ -387,7 +389,7 @@ class TheRun(Base):
         self.w.reserved = False
         run, chat = self.started([self.move(), self.private()])
         self.assertEqual(run.tick_now(), 0)
-        self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 2"])
+        self.assertEqual([c for c in self.words() if c.startswith("scancel")], [CANCEL + "2"])
         self.assertEqual([j["job_id"] for j in self.w.queue], [1], "a job working elsewhere runs on")
         self.assertEqual(
             [c for c in self.words() if c.startswith("loginctl")],
@@ -449,7 +451,7 @@ class TheRun(Base):
         run, _ = self.started([{"kind": "stop"}])
         run.tick_now()
         self.assertEqual(
-            [c for c in self.words() if c.startswith("scancel")], ["scancel 1"], "a pending job waits"
+            [c for c in self.words() if c.startswith("scancel")], [CANCEL + "1"], "a pending job waits"
         )
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
         self.assertEqual(run.state["phase"], "done")
@@ -597,7 +599,7 @@ class TheRun(Base):
         run, chat = self.started([{"kind": "stop"}], armed=False)
         run.tick_now()
         self.assertEqual((run.state["phase"], Stop.carried), ("waiting", 0))
-        self.assertIn("scancel 1", self.words())
+        self.assertIn(CANCEL + "1", self.words())
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "works" in t])
         self.w.t = mw.when(END) + 60
         late, _ = self.started([{"kind": "stop"}], armed=False)
@@ -612,7 +614,7 @@ class TheRun(Base):
         run, chat = self.started([hand])  # armed, but the run never carries it
         run.tick_now()
         self.assertEqual(run.state["phase"], "waiting")
-        self.assertIn("scancel 1", self.words())
+        self.assertIn(CANCEL + "1", self.words())
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "NVIDIA driver 620, reboot" in t])
         # the administrators' `works`: done, the cluster opens
         done, _ = self.started([hand])
@@ -1018,13 +1020,8 @@ class TheRun(Base):
         self.w.reserved = False
         run, chat = self.started([{"kind": "stop"}])
         run.tick_now()
-        marks = [c for c in self.words() if "AdminComment=" in c]
-        self.assertEqual(len(marks), 2, self.words())
-        self.assertTrue(
-            all(c.endswith(f"AdminComment={mw.rule_cancel_comment(mw.CANCEL_RULE)}") for c in marks)
-        )
-        first = [c for c in self.words() if c.startswith("scancel") or "AdminComment=" in c]
-        self.assertTrue(first[-1].startswith("scancel"), "marked before the cancel")
+        # One request marks and cancels them all: one for each mark took minutes for thousands.
+        self.assertEqual([c for c in self.words() if not c.startswith("scontrol show")], [CANCEL + "2 3"])
         told = [d for d in chat.dms if d[0] == mw.CANCELLED_KIND]
         self.assertEqual([d[1] for d in told], ["user2"])
         self.assertTrue([t for _, _, t in chat.posts if t == mw.cancelled_text(mw.when(START), ["2", "3"])])
@@ -1199,7 +1196,7 @@ class TheRun(Base):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(mw.works(run), 0)
         again = run
-        self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 2"])
+        self.assertEqual([c for c in self.words() if c.startswith("scancel")], [CANCEL + "2"])
         self.assertEqual((again.state["phase"], self.w.queue), ("done", []))
         self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice" / "set.tar").exists())
         # a rehearsal never cancels, whatever its state says
@@ -1491,6 +1488,66 @@ class Works(Base):
         self.assertEqual(again.works_now(), 0)
         self.assertEqual((again.state["phase"], self.entries()), ("done", []))
 
+    def test_a_stop_in_the_middle_of_the_private_dirs_takes_the_settings_back(self):
+        """SIGTERM (a stop, the end of the unit's time) ended the run where it stood: the
+        settings stayed on, and every login opened on an instance its entries had not reached."""
+        run, _ = self.started([self.private()])
+        conf = self.w.dir / "namespace.conf"
+
+        def stopped(*_, **__):
+            self.assertTrue(conf.exists())
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(10)
+
+        with mock.patch.object(private_dirs, "migrate", stopped):
+            pid = os.fork()
+            if not pid:  # the signal ends the process that gets it
+                try:
+                    with mw.proc.unwound():
+                        run.tick_now()
+                finally:
+                    os._exit(1)
+            _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), -signal.SIGTERM)
+        self.assertFalse(conf.exists())
+        self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists())
+
+    def cut_off(self):
+        """The state a run killed in the middle of the private directories leaves: its mark,
+        and the settings on."""
+        run, _ = self.started([self.private()])
+        run.phase("running")
+        run.state.update(prepared=True, carried=True)
+        run.began("private_dirs")
+        private_dirs.activate(self.private()["conf_file"], self.private()["conf_text"])
+
+    def test_what_a_killed_run_left_on_is_taken_back_by_the_next_look(self):
+        for how in ("the next look", "call-off", "the window's end"):
+            with self.subTest(how=how):
+                (self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                self.w.t, self.w.reserved = mw.when(START), True
+                self.cut_off()
+                self.w.t = mw.when(END) if how == "the window's end" else mw.when(START) + 60
+                run, chat = self.started([self.private()])
+                self.assertTrue((self.w.dir / "namespace.conf").exists())
+                run.called_off("admin1") if how == "call-off" else run.tick_now()
+                self.assertFalse((self.w.dir / "namespace.conf").exists())
+                self.assertEqual(run.state["phase"], "skipped")
+                self.assertTrue(
+                    [t for c, _, t in chat.posts if c == "#admin" and "the settings taken back" in t]
+                )
+
+    def test_settings_that_cannot_be_taken_back_do_not_hide_what_failed_first(self):
+        run, chat = self.started([self.private()])
+        with (
+            mock.patch.object(private_dirs, "migrate", side_effect=OSError(5, "Input/output error")),
+            mock.patch.object(private_dirs, "deactivate", side_effect=OSError(30, "Read-only file system")),
+        ):
+            run.tick_now()
+        said = " ".join(t for c, _, t in chat.posts if c == "#admin")
+        self.assertIn("Input/output error", said)
+        self.assertIn("could not be removed (Read-only file system)", said)
+
     def test_a_skipped_work_is_told_whatever_the_system_shows(self):
         run, chat = self.started([{"kind": "stop"}])
         Stop.is_done = True
@@ -1704,7 +1761,7 @@ class Taking(Base):
                         by = next((k.value.value for k in call.keywords if k.arg == "by"), "")
                     if what:
                         seen.add(what)
-                        programs = {"slurm.cancel": "scancel", "slurm.comment": "scontrol",
+                        programs = {"slurm.cancel": "scancel",
                                     "self.host.end_group": "loginctl"}  # fmt: skip
                         program = programs.get(what, what.split()[0] if " " in what else "")
                         where = f"{owner.name}.{function.name}, line {call.lineno}"
@@ -1717,6 +1774,42 @@ class Taking(Base):
         self.assertFalse(
             [w for f in rest for c in ast.walk(f) if isinstance(c, ast.Call) and (w := self.takes(c))]
         )
+
+    def test_a_state_that_cannot_be_read_is_told_and_the_cluster_stays_as_it_is(self):
+        """Nobody was told: the window stood still, and only its metrics grew old."""
+        path = self.w.dir / "state" / "state.json"
+        config = self.config([{"kind": "stop"}])
+        path.parent.mkdir()
+        for how in ("{", "[]", "directory"):
+            with self.subTest(how=how):
+                if how == "directory":  # read as an I/O error is: it is there and gives nothing
+                    path.unlink()
+                    path.mkdir()
+                else:
+                    path.write_text(how)
+                chat, self.w.calls = FakeSlack(), []
+                with self.assertRaises(mw.Unreadable):
+                    mw.Run(config, self.w, chat)
+                ((channel, _, text),) = chat.posts
+                self.assertEqual(channel, "#admin")
+                self.assertIn(str(path), text)
+                self.assertIn("nothing is stopped, carried or opened", text)
+                self.assertEqual((self.w.calls, self.w.reserved), ([], True))
+
+    def test_a_rehearsal_that_is_held_says_so(self):
+        """It asked for an extension of a reservation it does not have: it ended on its own
+        refusal, neither held nor said why."""
+        self.w.banners = False
+        run, _ = self.started([self.move()], **self.rehearsal())
+        self.assertEqual(run.works_now(), 2)
+        self.assertEqual(run.state["phase"], "held")
+        self.assertIn("no SSH server answers", run.state["why"])
+        self.assertFalse([c for c in self.words() if c.startswith(("scontrol", "scancel"))])
+
+    def test_a_token_that_cannot_be_read_is_said(self):
+        run = mw.Run(self.config([], token_file=str(self.w.dir / "none")), self.w)
+        run.say("x")
+        self.assertTrue([t for t in self.w.logged if "none: No such file or directory: nobody is told" in t])
 
     def test_no_state_file_stands_for_the_go_ahead(self):
         other = ["2026-12-09T02:00", "2026-12-09T09:00", ["stop"]]
