@@ -30,6 +30,8 @@ pub(super) struct Begun<'a> {
     pub said: String,
     /// Its key among the notices, for a run that keeps a record of them.
     pub key: Option<String>,
+    /// Whether its person is told, or the administrators' record alone, for a run that tells some.
+    pub is_told: Option<bool>,
     /// A login process: no record but its own run's says who ended it.
     pub is_process: bool,
 }
@@ -45,6 +47,9 @@ impl Begun<'_> {
         ]);
         if let Some(key) = self.key {
             record.insert("key", key.into());
+        }
+        if let Some(is_told) = self.is_told {
+            record.insert("told", is_told.into());
         }
         if self.is_process {
             record.insert("process", true.into());

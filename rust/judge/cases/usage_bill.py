@@ -7,7 +7,7 @@ from time import localtime, strftime
 
 from cases.energy_ledger import CONFIG as LEDGER
 from cases.energy_ledger import day_file, node, partitions, reply, row
-from judge import Case
+from judge import Case, held_by_another
 from ranges import at
 
 DAY = 86400
@@ -339,6 +339,11 @@ def cases():
         for key in (now, before, "2026"):
             out.append(Case(f"being sent, {name}, settled {key}", "usage_bill", ("settle", json.dumps([BILL, key])), fakes="reports",
                             files={"bills/state.json": json.dumps(record)}, env=NOW, masks=(PID,), driver="ct-reports"))  # fmt: skip
+    # Another run has the record for good: this one ends once it has waited long enough.
+    held = held_by_another("bills/state.json.lock", 1000)
+    add("another has the record for good", slurm(*EDGES), **held)
+    out.append(Case("settled, another has the record for good", "usage_bill", ("settle", json.dumps([BILL, now])), fakes="reports", files={"bills/readme": ""},
+                    masks=(PID,), driver="ct-reports", through=held["through"], env={**NOW, **held["env"]}))  # fmt: skip
     for name, files in {"nothing": {}, "a broken record": {"bills/state.json": "{"}}.items():
         out.append(Case(f"settled, {name}", "usage_bill", ("settle", json.dumps([BILL, now])), fakes="reports", files=files, env=NOW, masks=(PID,), driver="ct-reports"))  # fmt: skip
     add("a directory to be made", slurm(*EDGES), {"dir": "{dir}/a/b"})
@@ -432,6 +437,7 @@ def cases():
 
 B = "usage_bill"
 BREAKS = [
+    (B, "STATE_WAIT = 600", "STATE_WAIT = 300"),
     (B, "wall = end - start\n        inside", "wall = max(1, elapsed)\n        inside"),
     (B, "inside = max(0, min(end, hi) - max(start, lo))", "inside = wall if lo <= start < hi else 0"),
     (B, "h = elapsed * inside / wall / 3600", "h = inside / 3600"),

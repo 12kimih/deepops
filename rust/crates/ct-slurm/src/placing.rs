@@ -1,6 +1,11 @@
 //! Where a job may run: whether it can at all, and which partitions would take one that cannot.
 
+use std::fs;
+use std::os::unix::fs::MetadataExt as _;
+use std::path::Path;
+
 use ct_text::Json;
+use ct_text::number::float;
 use ct_text::text::{listed, strip};
 use indexmap::{IndexMap, IndexSet};
 
@@ -72,12 +77,27 @@ pub fn needs_limits(jobs: &Reply) -> bool {
     jobs.any(|job| OVER_CPU_LIMIT.contains(&job.get("state_reason").text()))
 }
 
+/// Where Slurm's own configuration is on a host.
+pub const SLURM_DIR: &str = "/etc/slurm";
+
+/// When what sizes and places jobs last changed: the later of slurm.conf's and the submit policy's
+/// writing, None without either. A job from before has what held then, right or wrong, until it
+/// ends.
+pub fn policy_since() -> Option<f64> {
+    let written = |name: &str| {
+        // One that is not there says nothing of when.
+        let entry = fs::metadata(Path::new(SLURM_DIR).join(name)).ok()?;
+        Some(float(entry.mtime()) + float(entry.mtime_nsec()) * 1e-9)
+    };
+    let times = ["slurm.conf", "job_submit.lua"].into_iter();
+    times.filter_map(written).reduce(f64::max)
+}
+
 /// Whether a job was submitted before what sizes and places jobs last changed. So is one that was
 /// requeued: Slurm gives it a new submit time then, and what it asks for is from before.
 pub fn of_before(job: &Json, since: f64) -> bool {
     let submitted = num(job.get("submit_time")).unwrap_or(0);
-    ct_text::number::float(submitted) < since
-        || num(job.get("restart_cnt")).is_some_and(|times| times != 0)
+    float(submitted) < since || num(job.get("restart_cnt")).is_some_and(|times| times != 0)
 }
 
 /// Names a site writes as a list, or as one text with commas.
