@@ -1,10 +1,13 @@
 """cluster_tools.ssh_rate: the one decision on a new SSH login (roles/ssh_rate). The PAM
 side, in a container: tests/ssh-rate/test_pam.py."""
 
+import json
 import os
 import pwd
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -104,7 +107,7 @@ class Decide(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: [p.unlink() for p in d.iterdir()] and d.rmdir())
         path = d / "c.json"
-        path.write_text(__import__("json").dumps(CFG))
+        path.write_text(json.dumps(CFG))
         cfg = ssh_rate.load_config(str(path))
         self.assertEqual(ssh_rate.growth(cfg), (1, 0))
         data = opened(5)
@@ -141,7 +144,7 @@ class Pam(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         # Read as the gate reads its file: the warn level worked out from the fraction.
         path = Path(self.dir.name) / "ssh-rate.json"
-        path.write_text(__import__("json").dumps({**CFG, "state_dir": os.path.join(self.dir.name, "state"),
+        path.write_text(json.dumps({**CFG, "state_dir": os.path.join(self.dir.name, "state"),
                                                   "textfile": os.path.join(self.dir.name, "ssh-rate.prom")}))  # fmt: skip
         self.cfg = ssh_rate.load_config(path)
         person = pwd.struct_passwd(("kim", "x", 5000, 5000, "", "/home/kim", "/bin/bash"))
@@ -172,7 +175,7 @@ class Pam(unittest.TestCase):
 
     def test_only_sshd_is_counted_or_refused(self):
         config = Path(self.dir.name, "c.json")
-        config.write_text(__import__("json").dumps(self.cfg))
+        config.write_text(json.dumps(self.cfg))
         for _ in range(10):
             self.login("kim")
         with mock.patch.dict(os.environ, {"PAM_SERVICE": "sudo", "PAM_USER": "kim"}):
@@ -212,7 +215,63 @@ class Pam(unittest.TestCase):
         with mock.patch.object(ssh_rate.fcntl, "flock", flock):
             ssh_rate.session(self.cfg, "kim", NOW + 1)
         self.assertTrue(os.path.exists(path), "the session's count is in the file at the path")
-        self.assertEqual(__import__("json").loads(Path(path).read_text())["sessions"], [NOW + 1])
+        self.assertEqual(json.loads(Path(path).read_text())["sessions"], [NOW + 1])
+
+    def run_as_pam(self, act, user="kim", **kw):
+        """The program as the gate starts it, on this test's config: a process of its own."""
+        config = Path(self.dir.name, "c.json")
+        config.write_text(json.dumps(self.cfg))
+        code = (
+            "import sys, types; sys.path.insert(0, sys.argv.pop(1)); from cluster_tools import ssh_rate;"
+            "ssh_rate.exempt = lambda login, cfg: False; sys.exit(ssh_rate.main())"
+        )
+        env = {**os.environ, "PAM_SERVICE": "sshd", "PAM_USER": user}
+        lib = str(ROOT / "roles/cluster_tools_lib/files")
+        return subprocess.run([sys.executable, "-c", code, lib, str(config), act], env=env, check=False,
+                              text=True, errors="replace", **kw)  # fmt: skip
+
+    def blocked(self):
+        state = Path(self.cfg["state_dir"])
+        state.mkdir(exist_ok=True)
+        until = {"sessions": [], "blocked_until": time.time() + 600, "block_start": time.time()}
+        (state / "kim").write_text(json.dumps(until))
+
+    def test_a_refusal_nobody_reads_is_a_refusal(self):
+        """The message to a reader that had gone ended the program with another status, which
+        the gate lets in."""
+        self.blocked()
+        ours, theirs = os.pipe()
+        os.close(ours)
+        self.addCleanup(os.close, theirs)
+        done = self.run_as_pam("account", stdout=theirs, stderr=subprocess.PIPE)
+        self.assertEqual((done.returncode, done.stderr), (ssh_rate.REFUSE, ""))
+
+    def test_a_record_that_cannot_be_read_counts_as_none(self):
+        """One such file let its person in uncounted for good, and ended every metrics run."""
+        for number, text in enumerate((
+            b"[]", b"5", b'"x"', b"\xff", b"{", b'{"sessions": 5}', b'{"sessions": ["x", null, true]}',
+            b'{"blocked_until": NaN, "sessions": [Infinity]}', b'{"repeats": "2", "block_start": []}',
+        )):  # fmt: skip
+            state = Path(self.dir.name, f"state-{number}")
+            state.mkdir()
+            self.cfg["state_dir"] = str(state)
+            with self.subTest(text=text):
+                (state / "boss").write_bytes(text)
+                self.assertEqual(ssh_rate.metrics(self.cfg, NOW), 0)
+                self.assertFalse((state / "boss").exists(), "nothing to count: the file goes")
+                (state / "kim").write_bytes(text)
+                self.assertEqual(self.login("kim"), 0)
+                self.assertEqual(json.loads((state / "kim").read_text())["sessions"], [NOW])
+
+    def test_what_it_cannot_do_is_one_line(self):
+        self.cfg["mode"] = "stop"
+        done = self.run_as_pam("metrics", capture_output=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertRegex(done.stderr, r"\Assh-rate: .*c\.json: mode is one of refuse, warn\n\Z")
+        self.cfg.update(mode="refuse", state_dir=str(Path(self.dir.name, "c.json", "state")))
+        done = self.run_as_pam("session", capture_output=True)
+        self.assertEqual(done.returncode, 3)
+        self.assertRegex(done.stderr, r"\Assh-rate: .*c\.json/state: Not a directory\n\Z")
 
 
 class WarnLevel(unittest.TestCase):
@@ -226,11 +285,11 @@ class WarnLevel(unittest.TestCase):
     def test_a_config_gives_the_fraction_and_a_count_it_once_gave_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.json"
-            path.write_text(__import__("json").dumps({**CFG, "warn_fraction": 0.5}))
+            path.write_text(json.dumps({**CFG, "warn_fraction": 0.5}))
             self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3)
-            path.write_text(__import__("json").dumps({**CFG, "warn_sessions": 1}))
+            path.write_text(json.dumps({**CFG, "warn_sessions": 1}))
             self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3, "retired: the fraction decides")
-            path.write_text(__import__("json").dumps({k: v for k, v in CFG.items() if k != "warn_fraction"}))
+            path.write_text(json.dumps({k: v for k, v in CFG.items() if k != "warn_fraction"}))
             with self.assertRaisesRegex(Exception, "warn_fraction is missing"):
                 ssh_rate.load_config(path)
 
