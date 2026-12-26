@@ -6,7 +6,9 @@
     send(smtp, msg)           -> hand MSG to the server; raises what smtplib raises, and
                                  returns the recipients it refused while it took the mail
                                  for the others: whoever sends raises Refused(them) once
-                                 it has noted what went out
+                                 it has noted what went out; Unknown when the server fell
+                                 silent over the message, which it may have taken. Any
+                                 other error is a mail that did not go
 
 SMTP is {host, port, security, user, password}, the deploy's cluster_mail_smtp_*
 (roles/deploy_defaults): security starttls, ssl or none, and a user that is empty for a
@@ -36,6 +38,15 @@ class Refused(OSError):
             f"{who} ({code} {text.decode(errors='replace')})" for who, (code, text) in sorted(refused.items())
         )
         super().__init__(f"the mail server refused {', '.join(said)}; the others have the mail")
+
+
+class Unknown(OSError):
+    """The mail server had the message, or part of it, and did not say whether it took it."""
+
+    def __init__(self, why):
+        super().__init__(
+            f"the mail server did not say whether it took the mail ({type(why).__name__}: {why})"
+        )
 
 
 class _EachAddress(EmailPolicy):
@@ -71,10 +82,13 @@ def sender(cfg):
     return cfg["sender"] or cfg["smtp"].get("user", "")
 
 
-def build(subject, sender, recipients, text, page="", attachments=()):
-    """The message; ATTACHMENTS: (file name, maintype, subtype, bytes) each."""
+def build(subject, sender, recipients, text, page="", attachments=(), message_id=""):
+    """The message; ATTACHMENTS: (file name, maintype, subtype, bytes) each. MESSAGE_ID, with
+    its <>, for one that may go out twice: the same for both. Without, the server gives one."""
     msg = EmailMessage(policy=_EachAddress())
     msg["Subject"], msg["From"], msg["To"] = subject, sender, ", ".join(recipients)
+    if message_id:
+        msg["Message-ID"] = message_id
     msg.set_content(text)
     if page:
         msg.add_alternative(page, subtype="html")
@@ -119,15 +133,38 @@ class _SmtpSsl(_Bounded, smtplib.SMTP_SSL):
     pass
 
 
+def _said_no(error):
+    """Whether ERROR of smtplib's send_message is the server's own no: not one it cut short, nor
+    an answer that says nothing (one without a code, a line without an end)."""
+    no = (smtplib.SMTPSenderRefused, smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError,
+          smtplib.SMTPNotSupportedError)  # fmt: skip
+    return isinstance(error, no) and getattr(error, "smtp_code", 0) >= 0
+
+
 def send(smtp, msg, smtp_class=None):
     context = ssl.create_default_context()
     if smtp["security"] == "ssl":
         server = (smtp_class or _SmtpSsl)(smtp["host"], smtp["port"], timeout=TIMEOUT, context=context)
     else:
         server = (smtp_class or _Smtp)(smtp["host"], smtp["port"], timeout=TIMEOUT)
-    with server:
-        if smtp["security"] == "starttls":
-            server.starttls(context=context)
-        if smtp["user"]:
-            server.login(smtp["user"], smtp["password"])
-        return server.send_message(msg)
+    refused = silent = None
+    try:
+        with server:
+            if smtp["security"] == "starttls":
+                server.starttls(context=context)
+            if smtp["user"]:
+                server.login(smtp["user"], smtp["password"])
+            server.ehlo_or_helo_if_needed()  # as send_message would: until here no mail went
+            try:
+                refused = server.send_message(msg)
+            except OSError as e:
+                if _said_no(e):
+                    raise
+                silent = e
+    except OSError:
+        # The goodbye that fails after the message says nothing of the message.
+        if refused is None and silent is None:
+            raise
+    if silent is not None:
+        raise Unknown(silent) from silent
+    return refused

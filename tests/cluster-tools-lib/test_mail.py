@@ -34,6 +34,9 @@ class Server:
     def login(self, user, password):
         self.said.append(("login", user, password))
 
+    def ehlo_or_helo_if_needed(self):
+        pass
+
     def send_message(self, msg):
         self.said.append(("send", msg["To"]))
         return {"b@example.org": (550, b"no")}
@@ -97,6 +100,69 @@ class Mail(unittest.TestCase):
                 self.assertEqual(list(refused), ["b@example.org"])
                 self.assertEqual([s[0] for s in Server.said], steps)
                 self.assertEqual(Server.said[0][3], security == "ssl")
+
+    def said_by(self, **answers):
+        """What send() does with a server that gives ANSWERS (b"" hangs up) to these commands."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        usual = {"greeting": b"220 here", "ehlo": b"250 here", "mail": b"250 ok", "rcpt": b"250 ok",
+                 "data": b"354 go on", "end": b"250 taken", "quit": b"221 bye"}  # fmt: skip
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn, conn.makefile("rb") as lines:
+                asked = "greeting"
+                while True:
+                    answer = {**usual, **answers}.get(asked, b"250 ok")
+                    if not answer:
+                        return
+                    conn.sendall(answer + b"\r\n")
+                    if asked == "quit":
+                        return
+                    if asked == "data":
+                        while lines.readline() not in (b".\r\n", b""):
+                            pass
+                        asked = "end"
+                    else:
+                        asked = lines.readline()[:4].decode().lower() or "quit"
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        smtp = {"host": "127.0.0.1", "port": listener.getsockname()[1], "security": "none", "user": ""}
+        return mail.send(smtp, mail.build("s", "a@example.org", ["b@example.org"], "t"))
+
+    def test_a_server_silent_over_the_message_may_have_taken_it(self):
+        for answer in (b"", b"what is this", b"250 " + b"x" * 9000):
+            with (
+                self.subTest(answer[:9]),
+                self.assertRaisesRegex(mail.Unknown, "did not say whether it took"),
+            ):
+                self.said_by(end=answer)
+
+    def test_a_mail_that_did_not_go_is_told_from_one_that_may_have(self):
+        for answers, error in (
+            ({"greeting": b""}, smtplib.SMTPServerDisconnected),
+            ({"greeting": b"554 no"}, smtplib.SMTPConnectError),
+            ({"mail": b"550 no"}, smtplib.SMTPSenderRefused),
+            ({"rcpt": b"550 no"}, smtplib.SMTPRecipientsRefused),
+            ({"end": b"554 no", "quit": b""}, smtplib.SMTPDataError),
+        ):
+            with self.subTest(answers), self.assertRaises(error):
+                self.said_by(**answers)
+
+    def test_a_goodbye_that_fails_says_nothing_of_the_mail_it_took(self):
+        """The server had the mail, and the bill would have gone again."""
+        for goodbye in (b"", b"421 closing", b"500 what"):
+            with self.subTest(goodbye):
+                self.assertEqual(self.said_by(quit=goodbye), {})
+
+    def test_a_message_has_the_id_it_is_given(self):
+        name = "<usage-bill.20261110_20261209.0123456789abcdef@" + "department." * 6 + "example.org>"
+        for given in ("", name):
+            msg = mail.build("s", "a@example.org", ["b@example.org"], "t", message_id=given)
+            head = msg.as_bytes().split(b"\n\n")[0]
+            self.assertEqual(b"Message-ID: " + name.encode() in head.splitlines(), bool(given))
 
     def test_an_answer_without_an_end_is_a_server_that_failed(self):
         """A server that says "250-" for ever filled the memory: smtplib bounds a line alone."""

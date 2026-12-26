@@ -329,6 +329,106 @@ class Running(unittest.TestCase):
                 self.assertEqual(
                     (len(sent), list(json.loads(state.read_text())["sent"])), (1, ["20261110_20261209"])
                 )
+                self.assertEqual([p.read_text() for p in Path(d).glob("state.json.bad.*")], [damaged])
+
+    def bills(self, d, sender, log=lambda *_: None, today=D(2026, 12, 10), **kw):
+        """A run of the bill in D, its mail given to SENDER."""
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))
+        return ub.run(bill(dir=d), today=today, now=at(today, 9), sender=sender, log=log,
+                      read=lambda day: [r], maint=accounting.Maintenance(), **kw)  # fmt: skip
+
+    def record(self, d):
+        return json.loads(Path(d, "state.json").read_text())
+
+    def test_a_run_that_ends_after_the_mail_went_does_not_have_it_mailed_again(self):
+        """The record was written after the mail alone: a run killed in between, or one whose
+        disk was full, left the next to mail everybody the same bill."""
+        key, sent = "20261110_20261209", []
+
+        class Killed(BaseException):
+            pass
+
+        def killed(_, msg):
+            sent.append(msg)
+            raise Killed
+
+        def full(_, msg):
+            sent.append(msg)
+            disk = mock.patch.object(ub, "write_atomic", side_effect=OSError(28, "No space left on device"))
+            disk.start()
+            self.addCleanup(disk.stop)
+
+        for sender, error in ((killed, Killed), (full, OSError)):
+            with self.subTest(sender.__name__), tempfile.TemporaryDirectory() as d:
+                sent.clear()
+                with self.assertRaises(error):
+                    self.bills(d, sender)
+                mock.patch.stopall()
+                self.assertEqual((list(self.record(d)["sending"]), self.record(d)["sent"]), ([key], {}))
+                before = Path(d, "state.json").read_bytes()
+                for _ in range(2):  # every time, until a person settles it
+                    with self.assertRaisesRegex(
+                        RuntimeError, f"nothing sent.*--settle {key}.*--bill --force"
+                    ):
+                        self.bills(d, lambda b, m: sent.append(m))
+                self.assertEqual((len(sent), Path(d, "state.json").read_bytes()), (1, before))
+                self.bills(d, lambda b, m: sent.append(m), force=True)
+                self.assertEqual((len(sent), sent[0]["Message-ID"]), (2, sent[1]["Message-ID"]))
+                self.assertEqual((self.record(d)["sending"], list(self.record(d)["sent"])), ({}, [key]))
+
+    def test_a_bill_being_sent_is_settled_by_a_person(self):
+        key, sent = "20261110_20261209", []
+        with tempfile.TemporaryDirectory() as d:
+            unknown = mock.Mock(side_effect=ub.mail.Unknown(TimeoutError("timed out")))
+            with self.assertRaisesRegex(
+                RuntimeError, f"did not say whether it took the mail.*--settle {key}"
+            ):
+                self.bills(d, unknown)
+            with self.assertRaisesRegex(RuntimeError, f"no bill of '2026' is being sent .being sent: {key}"):
+                ub.settle(bill(dir=d), "2026")
+            # The next period's bill goes, and the one nobody settled is said still.
+            with self.assertRaisesRegex(RuntimeError, f"^the mail of {key} was being sent at 2026-12-10T09"):
+                self.bills(d, lambda b, m: sent.append(m), today=D(2027, 1, 10))
+            self.assertEqual((len(sent), list(self.record(d)["sent"])), (1, ["20261210_20270109"]))
+            ub.settle(bill(dir=d), key, log=lambda *_: None)
+            self.assertEqual((self.record(d)["sending"], len(self.record(d)["sent"])), ({}, 2))
+            self.assertEqual(self.bills(d, lambda b, m: sent.append(m)), 0)
+            self.assertEqual(len(sent), 1)
+
+    def test_a_mail_the_server_refused_is_sent_by_the_next_run(self):
+        sent = []
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ConnectionRefusedError):
+                self.bills(d, mock.Mock(side_effect=ConnectionRefusedError(111, "Connection refused")))
+            self.assertEqual(self.record(d), {"sending": {}, "sent": {}})
+            self.assertEqual(self.bills(d, lambda b, m: sent.append(m)), 0)
+            self.assertEqual(len(sent), 1)
+
+    def test_a_forced_mail_that_is_refused_settles_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(RuntimeError):
+                self.bills(d, mock.Mock(side_effect=ub.mail.Unknown(TimeoutError("timed out"))))
+            before = self.record(d)
+            with self.assertRaises(ConnectionRefusedError):
+                self.bills(d, mock.Mock(side_effect=ConnectionRefusedError(111, "refused")), force=True)
+            self.assertEqual(self.record(d), before)
+
+    def test_it_is_being_sent_before_the_mail_server_is_asked(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as d:
+            self.bills(d, lambda b, m: seen.append(self.record(d)))
+        self.assertEqual([(list(s["sending"]), s["sent"]) for s in seen], [(["20261110_20261209"], {})])
+
+    def test_two_bills_of_other_figures_or_another_cluster_are_two_mails(self):
+        def message_id(model, name="c1"):
+            with mock.patch.object(ub.site, "info", return_value={"name": name}):
+                return ub._message_id(bill(), model)
+
+        model = Report.model(self)
+        self.assertRegex(message_id(model), r"^<usage-bill\.20261110_20261209\.[0-9a-f]{16}@example\.org>$")
+        self.assertEqual(message_id(model), message_id(Report.model(self)))
+        others = {message_id({**model, "cpu": model["cpu"] + 1}), message_id(model, "c2"), message_id(model)}
+        self.assertEqual(len(others), 3)
 
     def test_a_day_the_ledger_lacks_refuses_a_bill_by_energy(self):
         sent, r = [], job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))

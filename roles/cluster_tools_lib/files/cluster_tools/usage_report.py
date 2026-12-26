@@ -1413,6 +1413,12 @@ def report_once():
     )
     ap.add_argument("--force", action="store_true", help="with --bill: mail it even if that period was sent")
     ap.add_argument(
+        "--settle",
+        metavar="PERIOD",
+        help="with --bill: note the bill of PERIOD (YYYYMMDD_YYYYMMDD), whose sending no run saw to its "
+        "end, as sent, a recipient having it; nothing is mailed",
+    )
+    ap.add_argument(
         "--at",
         type=local_time,
         metavar="'YYYY-MM-DD HH:MM'",
@@ -1425,8 +1431,10 @@ def report_once():
     cfg = load_config(args.config)
     if args.force and not args.bill:
         ap.error("--force goes with --bill")
+    if args.settle is not None and (not args.bill or args.force or args.dry_run):
+        ap.error("--settle goes with --bill alone")
     if args.bill and (args.to or args.at is not None):
-        ap.error("--bill takes --dry-run and --force alone")
+        ap.error("--bill takes --dry-run, --force and --settle alone")
     if args.bill and not cfg["bill"]:
         ap.error("this cluster mails no usage bill (bill in the config, slurm_usage_report_bill_recipients)")
     if args.to and MEMBER.fullmatch(args.to) and not notices.tells(notify_of(cfg)):
@@ -1543,6 +1551,9 @@ def report_once():
 
 def bill(cfg, args):
     """The usage bill (cluster_tools.usage_bill), mailed once per period."""
+    if args.settle is not None:
+        usage_bill.settle(cfg["bill"], args.settle)
+        return
     usage_bill.run(cfg["bill"], dry_run=args.dry_run, force=args.force, host=os.uname().nodename)
 
 
