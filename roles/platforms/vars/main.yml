@@ -15,6 +15,9 @@
 #              managed role, is listed for its scenarios). Each managed role
 #              depends on this role first (tasks/main.yml): one still pending stops the
 #              play on that platform before it changes the host.
+#   not_offered  the managed roles that will never be ported to it, each with why: what
+#              the role installs is not made for it. It stops the play as a pending one
+#              does, with that reason (its conformance/ record has the source).
 deepops_platforms:
   ubuntu-24.04:
     name: Ubuntu 24.04
@@ -194,25 +197,30 @@ deepops_platforms:
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
-      - nis_client
-      - nis_server
       - nvidia-dgx
       - nvidia-dgx-firmware
       - nvidia-gpu-operator
       - nvidia-k8s-gpu-device-plugin
       - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager
-      - nvidia-network-operator
       - nvidia_cuda
       - nvidia_hpc_sdk
       - openmpi
       - prometheus-slurm-exporter
       - rolling_updates
       - runai
-      - shared_data_watch
       - shared_space
       - standalone-container-registry
       - tigervnc
+    not_offered:
+      nis_client: >-
+        Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
+      nis_server: >-
+        Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
+      nvidia-network-operator: >-
+        NVIDIA supports it on Red Hat Enterprise Linux and names no Rocky Linux
+      shared_data_watch: >-
+        the release's kernel (5.14) cannot watch a network filesystem with fanotify
   rocky-10:
     name: Rocky Linux 10
     facts: {distribution: Rocky, distribution_major_version: "10"}
@@ -243,8 +251,6 @@ deepops_platforms:
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
-      - nis_client
-      - nis_server
       - node_recovery
       - nvidia-dgx
       - nvidia-dgx-firmware
@@ -252,7 +258,6 @@ deepops_platforms:
       - nvidia-k8s-gpu-device-plugin
       - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager
-      - nvidia-network-operator
       - nvidia_cuda
       - nvidia_hpc_sdk
       - openhpc_software
@@ -269,3 +274,10 @@ deepops_platforms:
       - shared_space
       - standalone-container-registry
       - tigervnc
+    not_offered:
+      nis_client: >-
+        Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
+      nis_server: >-
+        Red Hat ended NIS with RHEL 8, and no repository has its packages; accounts come from LDAP
+      nvidia-network-operator: >-
+        NVIDIA supports it on Red Hat Enterprise Linux and names no Rocky Linux
