@@ -1481,7 +1481,15 @@ local function check_partition_access(partition, user)
     for name in string.gmatch(partition or "", "[^,]+") do
         local approved = PARTITION_ACCESS[name]
         if approved ~= nil then
-            local last_day = user ~= nil and approved[user] or nil
+            -- Slurm has no name for the user, or the UID as one, while the directory does not
+            -- answer it: an approved person was told to ask for approval (2026-12-26).
+            if user == nil or string.match(user, "^%d*$") then
+                slurm.log_user("Partition '%s' is for people the administrators approved, and Slurm " ..
+                               "cannot tell your name now (the directory does not answer it): submit " ..
+                               "again in a few minutes.", name)
+                return slurm.ERROR
+            end
+            local last_day = approved[user]
             if last_day == nil then
                 slurm.log_user("Partition '%s' is for people the administrators approved; ask them, " ..
                                "or submit to another partition.", name)

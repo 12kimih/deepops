@@ -111,7 +111,7 @@ from .i18n import tr
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import DmLog, Slack, member, mentioning
-from .accounts import is_person, service_uids, uid_min, unnamed
+from .accounts import is_person, name_of, service_uids, uid_min, unnamed
 
 # The window the host really has (roles/maintenance_window): a rehearsal shares nothing with it.
 LIVE = "/etc/cluster-tools/maintenance-window.json"
@@ -512,10 +512,7 @@ class Host:
                 continue
             if re.search(r"/user-\d+\.slice", cgroup):
                 continue
-            try:
-                login = pwd.getpwuid(uid).pw_name
-            except KeyError:
-                continue
+            login = name_of(uid)
             if login not in keep:
                 out[login] = out.get(login, 0) + 1
         return out
