@@ -10,6 +10,8 @@ that already matches does nothing; removal takes the quotas back. No real comman
 
 import contextlib
 import io
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -69,6 +71,9 @@ class FakeHost:
     def xfs_quota(self, mount, cmd):
         self.ran.append(["xfs_quota", "-x", "-c", cmd, mount])
         return self.xfs_report if cmd.startswith("quota ") else ""
+
+    def xfs_project(self, mount, path, pid):
+        self.ran.append(["project", mount, pid, path])
 
     def scan(self, argv):
         self.scanned.append(argv)
@@ -388,14 +393,38 @@ class Projects(unittest.TestCase):
         with self.assertRaisesRegex(dq.Error, "without prjquota"):
             plan(FakeHost(home="rw,usrquota"), {"projects": PROJECT, **LEVELS})
 
+    def test_xfs_quota_takes_a_path_whole(self):
+        """xfs_quota cuts a command at its spaces (libxcmd breakline): stood in for here, with
+        its projects file read as projects(5) has it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in ("/scratch/a b", "/scratch/c:d", "/scratch/plain"):
+                with self.subTest(path):
+                    Path(tmp, "xfs_quota").write_text(
+                        f"#!{sys.executable}\n"
+                        "import json, sys\n"
+                        "args = sys.argv[1:]\n"
+                        "words = args[args.index('-c') + 1].split(' ')\n"
+                        "of = [words[words.index('-p') + 1]] if '-p' in words else [\n"
+                        "    line.rstrip('\\n').split(':', 1)[1] for line in open(args[args.index('-D') + 1])\n"
+                        "    if line.split(':', 1)[0] == words[-1]]\n"
+                        f"json.dump([of, args[-1]], open({tmp + '/said'!r}, 'w'))\n"
+                    )
+                    os.chmod(Path(tmp, "xfs_quota"), 0o755)
+                    with (
+                        mock.patch.dict(os.environ, {"PATH": f"{tmp}:{os.environ['PATH']}"}),
+                        mock.patch.object(dq, "require_project_quota", return_value="xfs"),
+                    ):
+                        dq.project_set(dq.Host(), "/scratch", path, 77)
+                    self.assertEqual(json.loads(Path(tmp, "said").read_text()), [[path], "/scratch"])
+
     def test_xfs_projects_go_through_xfs_quota(self):
         host = FakeHost()
         host.files["/proc/self/mounts"] = "/dev/sda4 / ext4 rw 0 0\n/dev/sdc1 /scratch xfs rw,pquota 0 0\n"
         dq.project_set(host, "/scratch", "/scratch/alice-1", 1000)
         dq.project_limit(host, "/scratch", 1000, 5 * 1024**4, warn_bytes=4 * 1024**4)
         self.assertEqual(
-            [a[3] for a in host.ran if a[0] == "xfs_quota"],
-            ["project -s -p /scratch/alice-1 1000", f"limit -p bsoft=0 bhard={5 * TB}k 1000"],
+            [a[-1] if a[0] == "project" else a[3] for a in host.ran if a[0] in ("project", "xfs_quota")],
+            ["/scratch/alice-1", f"limit -p bsoft=0 bhard={5 * TB}k 1000"],
             "the warn level never reaches the kernel",
         )
         host.xfs_report = f"/dev/sdc1 2048 0 {5 * TB} 00 [--------] /scratch\n"

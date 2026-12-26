@@ -543,6 +543,12 @@ class Host:
     def xfs_quota(self, mount, cmd):
         return self.run(["xfs_quota", "-x", "-c", cmd, mount])
 
+    def xfs_project(self, mount, path, pid):
+        """Make PATH's tree project PID. xfs_quota cuts its command at every space, quoted or
+        not, so PATH goes to it as a line of a projects file of our own (projects(5))."""
+        proc.run(["xfs_quota", "-x", "-D", "/dev/stdin", "-c", f"project -s {pid}", mount],
+                 input=f"{pid}:{path}\n", timeout=TIMEOUT, capture_output=True, text=True)  # fmt: skip
+
     def remove(self, path):
         os.unlink(path)
 
@@ -671,7 +677,7 @@ def project_of(host, path):
 def project_set(host, mount, path, pid):
     """Make PATH's tree project PID, new files there inheriting it."""
     if require_project_quota(host, mount) == "xfs":
-        host.xfs_quota(mount, f"project -s -p {path} {pid}")
+        host.xfs_project(mount, path, pid)
     else:
         host.scan(["chattr", "-R", "-p", str(pid), "+P", path])
 
