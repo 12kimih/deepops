@@ -3,16 +3,14 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use ct_slurm::cgroup::{Place, classify, owner};
+use ct_slurm::cgroup::{Place, classify, most, owner};
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
-use ct_text::number::parse_int;
-use ct_text::text::all_digits;
 use indexmap::IndexMap;
 
 use super::host::{Cgroups, Host, Mount};
-use crate::accounts::Logins;
+use crate::accounts::{Logins, slice_uid};
 use crate::io_usage::listpids;
 
 /// What is known of a job, "" for what is not yet.
@@ -154,9 +152,10 @@ impl<'h> Look<'h> {
         }
         let mut parts = path.split('/');
         Ok(match (parts.next(), parts.next()) {
-            (Some("user.slice"), Some(slice)) if uid_of(slice).is_some() => {
-                Source::Login(uid_of(slice).map(|uid| logins.of(uid)).unwrap_or_default())
-            }
+            (Some("user.slice"), Some(slice)) => match slice_uid(slice) {
+                Some(uid) => Source::Login(logins.of(uid)),
+                None => Source::Other(path.clone()),
+            },
             (Some("system.slice"), Some(unit)) => Source::System(unit.to_owned()),
             _ => Source::Other(path.clone()),
         })
@@ -167,14 +166,10 @@ impl<'h> Look<'h> {
     fn learn(&self, path: &str, job: &mut Job, logins: &mut Logins) -> Result<(), Failure> {
         let own = self.host.processes(path);
         let known = self.pids()?;
-        let mut counts: IndexMap<&str, usize> = IndexMap::new();
-        for id in own.iter().filter_map(|pid| known.get(pid)) {
-            *counts.entry(id).or_default() += 1;
-        }
-        let most = counts.values().max().copied();
-        let first = counts.iter().find(|&(_, &count)| Some(count) == most);
-        if let Some((id, _)) = first.filter(|_| job.id.is_empty()) {
-            job.id = (*id).to_owned();
+        if job.id.is_empty()
+            && let Some(id) = most(own.iter().filter_map(|pid| known.get(pid)))
+        {
+            job.id.clone_from(id);
         }
         let uids: Vec<u32> = own.iter().filter_map(|pid| self.host.owner(pid)).collect();
         // Root's processes alone (slurmstepd's) say nothing of whose it is.
@@ -184,10 +179,4 @@ impl<'h> Look<'h> {
         }
         Ok(())
     }
-}
-
-/// The uid of a login's slice, "user-1000.slice".
-fn uid_of(slice: &str) -> Option<i64> {
-    let uid = slice.strip_prefix("user-")?.strip_suffix(".slice")?;
-    parse_int(uid).filter(|_| all_digits(uid))
 }
