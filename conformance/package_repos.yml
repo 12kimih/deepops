@@ -107,6 +107,11 @@ upstreams:
         text: 'ansible.builtin.dnf lists its resolved transaction in results as "Installed: NEVRA" (dnf''s install set) and "Removed: NEVRA" (its remove set, which holds the version an upgrade or downgrade replaces), in check mode as in a run; repo_package reads installs, refusals and held packages from it.'
         source: "observed: ansible-core 2.22.0 lib/ansible/module_utils/_embed/dnf.py (_ensure_impl)"
         code: [plugins/module_utils/dnf_transaction.py, plugins/action/repo_package.py]
+      - id: dnf-broken-download
+        kind: other
+        text: 'dnf asks a repository of one address four times for a package whose transfer breaks or stalls ("Less than 1000 bytes/sec transferred the last 30 seconds": minrate and timeout, dnf.conf(5)), from its first byte each time, then ends the transaction with "Cannot download, all mirrors were already tried without success", nothing installed; ansible.builtin.dnf fails with "Failed to download packages: ...". The packages it did download "will still persist until next successful transaction" (keepcache), so repo_package''s next run fetches only what is missing.'
+        source: "observed: NVIDIA's CUDA repository of Rocky Linux 10 (dnf.librepo.log) and a repository on the host itself that broke each connection (Rocky Linux 9.9 and 10.3), 2026-12-26; librepo 1.18.0 downloader.c (can_retry_download, select_suitable_mirror); https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst"
+        code: ["plugins/action/repo_package.py#def not_downloaded", "plugins/action/repo_package.py#def _install"]
   - name: apt sources, keys and pins (package_repos)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
