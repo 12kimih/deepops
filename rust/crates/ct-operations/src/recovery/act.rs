@@ -1,7 +1,5 @@
 //! What is done with what a look found.
 
-use std::collections::BTreeMap;
-
 use ct_site::enforcement::Mode;
 use ct_slurm::Slurm;
 use ct_sys::exits::Failure;
@@ -23,7 +21,7 @@ pub(super) const CAPPED: &str = "node-recovery: left for a person: ";
 /// Cycles each due node (enforce), says what report would, and leaves each capped node DOWN with
 /// its reason; each record gets what was done.
 pub(super) fn act(
-    found: BTreeMap<String, Found>,
+    found: Vec<(String, Found)>,
     nodes: &[Node],
     kept: &mut Kept,
     config: &Config,

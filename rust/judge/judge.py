@@ -154,7 +154,10 @@ class Case:
     A run that did not start, hung, was ended by a signal or met a stand-in that failed of itself
     shows nothing, though both programs do it alike: the case fails. ABRUPT says why where that
     is what the case is about; one that sends the signal itself (SIGNAL, KEYS, $JUDGE_END) need
-    not."""
+    not.
+
+    With TOGETHER the program asks several at once: which of its calls came first says nothing,
+    and they are compared in the order of their words."""
 
     name: str
     program: str
@@ -176,6 +179,7 @@ class Case:
     driver: str = ""
     server: object = None
     abrupt: str = ""
+    together: bool = False
 
 
 def unreadable(path):
@@ -355,6 +359,8 @@ class Runner:
             seen.calls = [masked(call) for call in seen.calls]
             seen.files = {name: (mode, masked(content) if isinstance(content, bytes) else content)
                           for name, (mode, content) in seen.files.items()}  # fmt: skip
+        if case.together:
+            seen.calls.sort()
         return seen
 
 

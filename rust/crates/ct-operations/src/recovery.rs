@@ -4,17 +4,21 @@
 //! first:
 //!
 //! 1. Slurm has had it `NOT_RESPONDING` for `after_seconds`, counted from the first run that saw
-//!    it so (the state file), never from a guess of Slurm's;
+//!    it so (the state file), never from a guess of Slurm's, and anew from its slurmd's last
+//!    registration;
 //! 2. it is not one a plan or a person holds: no maintenance reservation, no reboot Slurm issued
 //!    or was asked for, no power saving state, and no reason but Slurm's own or this tool's: a
 //!    person or a health check that drained or downed a node may be at its console;
 //! 3. its last cycle, and the last time its BMC did not say the power was on, are
 //!    `cooldown_seconds` ago or more: a node booting is left to boot, and after a power cut that
 //!    boot first checks its file systems;
-//! 4. its operating system answers neither a ping nor a TCP connection to its SSH port: a node
-//!    that answers either is never cycled;
+//! 4. it is silent on every way it is asked: a ping, and a TCP connection to its SSH port, its
+//!    slurmd's and its `node_exporter`'s. Whatever comes back from the node itself is a sign of
+//!    life, a refusal and its firewall's no among them; one that could not be asked on some way
+//!    is not silent either;
 //! 5. its BMC says the chassis power is on: one powered off was switched off on purpose, or has
-//!    lost its power;
+//!    lost its power. That the power is on says nothing of the operating system, so every run for
+//!    five minutes must have found the node silent and its power on;
 //! 6. it was cycled fewer than `max_cycles` times within `window_seconds`: one cycled that often
 //!    is left DOWN for a person, until that person resumes it or sets another reason;
 //! 7. no more than `max_nodes` nodes are due at once: more is a network, a switch, a power feed
