@@ -8,6 +8,7 @@ Python's: run at each check (scripts/check.sh), this is what says that they stil
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -176,6 +177,9 @@ FUNCTIONS = {
         v, indent=indent, ensure_ascii=not unicode, sort_keys=keys
     ),
     "printable": render.printable,
+    "of_file": lambda codes: io.TextIOWrapper(io.BytesIO(bytes(codes)), encoding="utf-8").read(),
+    "digest": lambda name, text: hashlib.new(name, text.encode()).hexdigest(),
+    "digest_read": lambda name, text: hashlib.new(name, text.encode()).hexdigest(),
     "repr": repr,
     "float_repr": lambda x: repr(float(x)).replace("nan", "nan"),
     "general": lambda x, n: f"{float(x):.{n}g}",
@@ -242,7 +246,7 @@ FUNCTIONS = {
     "label_value": prom.label_value,
 }
 # Functions whose refusal is a fact without words of its own: only that both refuse counts.
-WORDLESS = {"gres_files", "parse_int", "parse_float", "floor_div", "expand_ranges", "config"}
+WORDLESS = {"gres_files", "parse_int", "parse_float", "floor_div", "expand_ranges"}
 
 LETTERS = "abcxyz019 _-./,:=%[](){}\\\"'\t\n가나다한글日本🙂é́​\x1b\x07 　٣½"
 WORDS = (
@@ -591,6 +595,12 @@ class MadeUp:
                  "--from-day", "--from", "--quiet=1", "", "two words", "-z", "--nope", "/etc/y")  # fmt: skip
         return [r.choice(words) for _ in range(r.choice((0, 1, 2, 2, 3, 4)))]
 
+    def codes(self):
+        """The bytes of a text, most often with some that are no UTF-8: cut, overlong, half a
+        surrogate pair, past the last character."""
+        odd = (b"\xff", b"\x80", b"\xc0\xaf", b"\xe0\x80\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xf0\x9f\x99", b"\xea\xb0", b"\xc3", b"\xf5", b"\r\n", b"\r", b"")  # fmt: skip
+        return list(self.text(6).encode() + self.r.choice(odd) + self.text(3).encode() * self.r.randint(0, 1))
+
     def file(self):
         r = self.r
         good = {"url": "http://x", "days": 3}
@@ -612,6 +622,7 @@ class MadeUp:
     def calls(self):
         """{function: a maker of its arguments}."""
         r, language = self.r, lambda: self.r.choice(("en", "ko"))
+        hashes = ("sha1", "sha224", "sha256", "sha384", "sha512")
         kinds = (
             "a10",
             "a30",
@@ -672,6 +683,7 @@ class MadeUp:
             "folders": lambda: [r.choice((["/home"], ["/home/", "/home/projects"], ["/home/a"], [])), self.some_files(), r.choice((0, 30, 365)), r.choice((0, 1, 2, 50))],
             "project_values": lambda: [{n: r.choice((0, 1.5e9, 1.9e9 + 0.7)) for n in sample(("v", "김", "a b"))}, r.randint(0, 400)], "hexed": lambda: [self.text()],
             "json": lambda: [self.broken()], "dumps": lambda: [self.value(), r.choice((None, 0, 1, 2)), r.random() < 0.5, False],
+            "of_file": lambda: [self.codes()], "digest": lambda: [r.choice(hashes), self.text()], "digest_read": lambda: [r.choice(hashes), self.text(3) * r.choice((0, 1, 40, 30000))],
             "printable": lambda: [self.value()], "repr": lambda: [self.value()], "float_repr": lambda: [self.fraction()],
             "general": lambda: [self.fraction(), r.randint(1, 8)], "round": lambda: [r.uniform(-1e6, 1e6) if r.random() < 0.5 else r.randint(-99, 99) + 0.5],
             "round_to": lambda: [r.uniform(-1e6, 1e6), r.randint(1, 6)], "floor_div": lambda: [self.number(), r.randint(-9, 9)], "grouped": lambda: [self.number()],

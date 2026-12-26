@@ -22,6 +22,7 @@ use ct_slurm::order::{gpu_place, qos_place, qos_tier};
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
 use ct_slurm::{Kind, Reply, cgroup, gres, gres_conf, sizes};
+use ct_sys::digest::{self, Algorithm};
 use ct_sys::{output, time};
 use ct_term::measure::{self, Clock};
 use ct_term::palette::Role;
@@ -117,6 +118,20 @@ fn text_answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             .into()
         }
         "printable" => call.at(0).clone().printable(),
+        "of_file" => {
+            let bytes = call.at(0).items().iter().filter_map(Json::as_int);
+            return Some(
+                text::of_file(bytes.filter_map(|n| u8::try_from(n).ok()).collect())
+                    .map(Json::from)
+                    .map_err(|error| error.to_string()),
+            );
+        }
+        "digest" => Algorithm::named(call.text(0))
+            .map(|algorithm| digest::hex(algorithm, call.text(1).as_bytes()))
+            .into(),
+        "digest_read" => Algorithm::named(call.text(0))
+            .and_then(|algorithm| digest::hex_of(algorithm, call.text(1).as_bytes()).ok())
+            .into(),
         "repr" => call.at(0).repr().into(),
         "float_repr" => number::float_repr(call.float(0)).into(),
         "general" => number::general(call.float(0), call.size(1)).into(),

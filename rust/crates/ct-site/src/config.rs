@@ -10,6 +10,7 @@ use std::io::{self, Read as _};
 use ct_sys::exits::{Failure, reason};
 use ct_text::Json;
 use ct_text::json::{self, Map};
+use ct_text::text;
 
 /// The kind of value a key holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +90,7 @@ pub fn read(path: &str) -> Result<Map, Error> {
     } else {
         fs::read(path).map_err(unread)?
     };
-    let text = String::from_utf8(bytes).map_err(|error| wrong(format!("not JSON: {error}")))?;
+    let text = text::of_file(bytes).map_err(|error| wrong(format!("not JSON: {error}")))?;
     match json::parse(&text) {
         Ok(Json::Map(map)) => Ok(map),
         Ok(_) => Err(wrong("not a JSON object".to_owned())),
