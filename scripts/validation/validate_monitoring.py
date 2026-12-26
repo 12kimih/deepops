@@ -106,7 +106,7 @@ ABSENT_OK = {
     "only while there is one": (
         r"slurm_node_out_since_seconds|host_evidence_(unit_(restarted_timestamp_seconds|stopped_info)|boot_unclean"
         r"|gpu_process_bytes|outside_job_processes|login_(leftover|load|stuck)_processes|nft_table_missing_info)"
-        r"|deepops_(maintenance_window_expected_timestamp_seconds|component_held_info|break_glass_expected_info)"
+        r"|deepops_(maintenance_window_expected_timestamp_seconds|component_(held|unported)_info|break_glass_expected_info)"
         r"|node_recovery_(status|last_cycle_timestamp_seconds)|node_user_policy_user_manager_allowed"
         r"|slack_dm_unlinked_total|tmpfiles_entries_since_seconds|egress_policy_user_rejected_packets"
         r"|slurm_job_(off_default|unrunnable)|raid_metrics_part_unread"
@@ -176,7 +176,8 @@ SOURCES = {
     "project_folders": r"project_folder_\w+",
     # Each host's expected component versions and sources, the textfile written at each
     # prometheus.yml run and sync.py move (scripts/deepops/component_expected.py).
-    "component_expected": r"deepops:component_(pin|source|state):info|deepops_component_(expected_\w+|held_info)"
+    "component_expected": r"deepops:component_(pin|source|state|held|unported):info"
+    r"|deepops_component_(expected_\w+|(held|unported)_info)"
     r"|deepops_(maintenance_window|break_glass)_expected_\w+",
     # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).

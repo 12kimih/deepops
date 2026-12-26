@@ -73,7 +73,7 @@ import yaml_load  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config"
 BEHIND = "deepops:component_behind:info"
-HELD = "count by (component, reason) (deepops_component_held_info)"
+UNPORTED = "deepops:component_unported:info"
 IMAGES = "count by (image, component) (deepops:image_component_behind:info)"
 # The playbook that builds every node image, and the limit that reaches it (its header).
 IMAGE_PLAYBOOK = "playbooks/provisioning/warewulf-image.yml"
@@ -215,18 +215,22 @@ def build_images(password, call=subprocess.run):
     ).returncode
 
 
-def run_again(notes, playbooks, holds):
+def run_again(notes, playbooks, holds, unported):
     """What NOTES (deploy_runs.unfinished) leave to run again: the label sets of BEHIND for
-    them, and a line on each. PLAYBOOKS, HOLDS: component_expected.State's. A host the
-    playbook is no longer for (taken out of the inventory, its component gone) drops out,
+    them, and a line on each. PLAYBOOKS, HOLDS: component_expected.State's; UNPORTED:
+    monitoring()'s. A host the playbook is no longer for (taken out of the inventory, its
+    component gone, or its platform one the playbook is not ported to) drops out,
     and a playbook that deploys what the site holds back is said and left."""
     samples, said = [], []
     for n in notes:
         rows = {h: playbooks.get(h, {}) for h in n["hosts"]}
-        hosts = [h for h, row in rows.items() if n["playbook"] in row.values()]
+        hosts = [
+            h for h, row in rows.items()
+            if n["playbook"] in row.values() and any(h not in unported.get(c, ()) for c in n["components"])
+        ]  # fmt: skip
         if not hosts:
             continue
-        held = {c for h in hosts for c, p in rows[h].items() if p == n["playbook"] and c in holds}
+        held = {c for h in hosts for c, p in rows[h].items() if p == n["playbook"] and c in holds.get(h, {})}
         said.append(
             f"{n['playbook']}: its last run on {', '.join(hosts)} did not end well ({n['why']}; {n['by']},"
             f" {n['since'][:16]})" + (f": held back by the site ({', '.join(sorted(held))})" if held else "")
@@ -235,6 +239,14 @@ def run_again(notes, playbooks, holds):
             samples += [{"host": h, "component": c, "playbook": n["playbook"]}
                         for h in hosts for c in n["components"]]  # fmt: skip
     return samples, said
+
+
+def left_out(unported):
+    """[(hosts, components)] of UNPORTED ({component: [host]}), one for the hosts alike."""
+    rows = {}
+    for component, hosts in sorted(unported.items()):
+        rows.setdefault(", ".join(sorted(set(hosts), key=settings.natural)), []).append(component)
+    return [(hosts, ", ".join(components)) for hosts, components in sorted(rows.items())]
 
 
 def images_behind(samples):
@@ -342,7 +354,7 @@ class Monitoring:
         hosts = [h for h in order if self.state.states.get(h, {}).get("prometheus") in ("present", "kept")]
         if not hosts:
             sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")
-        self.hosts = list(config.hosts)
+        self.hosts, self.unported = list(config.hosts), {}
         values = component_expected.Values.of(config, hosts[0], owner_map)
         info = component_expected.value(values.get("cluster_info"), values)
         # The cluster in the notes of the runs (deploy_runs): its system ID, else its config.
@@ -548,22 +560,19 @@ def undeployed(state, hosts):
     """The label sets the monitoring would give HOSTS before anything was deployed, as
     its rule deepops:component_pending:info (reason never) has them, from the config's
     expected STATE (component_expected.state): every component the deploy wants present
-    on a host and the site does not hold back is behind, with its playbook; and the
-    site's holds. So is one it wants where the host has the hardware (the GPU and BMC
+    on a host and the site does not hold back there is behind, with its playbook. So is one it wants where the host has the hardware (the GPU and BMC
     exporters): the config cannot say whether it has, its playbook reads it there and
     leaves a host without it as it is. Left out, a new cluster had neither exporter and
     nothing said so (2026-12-26)."""
-    behind = [
+    import component_expected
+
+    wants = ("present", component_expected.IF_HARDWARE)
+    return [
         {"host": host, "component": component, "playbook": state.playbooks.get(host, {}).get(component, "")}
         for host in hosts
-        for component in sorted(
-            {c for c, want in state.states.get(host, {}).items() if want == "present"}
-            | set(state.if_hardware.get(host, ()))
-        )
-        if component not in state.holds
-    ]  # fmt: skip
-    held = [{"component": c, "reason": r} for c, r in sorted(state.holds.items())]
-    return behind, held
+        for component, want in sorted(state.states.get(host, {}).items())
+        if want in wants and component not in state.holds.get(host, {})
+    ]
 
 
 def rule(record, rules=RULES):
@@ -578,16 +587,16 @@ def rule(record, rules=RULES):
 
 
 def monitoring(config_dir=CONFIG, say=print, **kw):
-    """The metrics' label sets, with this checkout's expected state: what is behind, what
-    the site holds back, from every Prometheus that watches some host; the hosts that
-    export no component record, said; what the node images are behind on; and the
-    Monitoring that was asked. Where Prometheus was never deployed there is nothing
+    """The metrics' label sets, with this checkout's expected state: what is behind, from
+    every Prometheus that watches some host; the hosts that export no component record,
+    said; what the node images are behind on; and the Monitoring that was asked, with what
+    of the deploy is not ported to a host's platform (unported, {component: [host]}). Where Prometheus was never deployed there is nothing
     to ask: each host it would watch is new, and everything the deploy gives it is behind
     (undeployed()). A host that answers and exports no record is judged so by the rules
     themselves (deepops:component_record_unreported:info), asked as this checkout's rules
     have it (rule()) and judged here as a new one is: a Prometheus whose rules predate it
     would say nothing of them."""
-    behind, held, unreported, images = [], [], [], []
+    behind, unreported, images = [], [], []
     m = Monitoring(config_dir, **kw)
     asked = [p.host for p in m.prometheuses]
     deployed = m.deployed()
@@ -603,8 +612,10 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
             unreported += [h for h in new if h not in unreported]
     if live:
         m.refresh(live)
-        found.append([m.ask(live, BEHIND), m.ask(live, HELD)])
+        found.append(m.ask(live, BEHIND))
         images = m.ask(live, IMAGES)
+        for s in m.ask(live, UNPORTED):
+            m.unported.setdefault(s["component"], []).append(s["host"])
         silent = sorted(
             {s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported), key=settings.natural
         )
@@ -615,12 +626,10 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
             )
             found.append(undeployed(m.state, silent))
             unreported += silent
-    for pair in found:
-        for into, got in zip((behind, held), pair):
-            for x in got:  # each Prometheus says the site's holds alike
-                if x not in into:
-                    into.append(x)
-    return [behind, held, sorted(unreported, key=settings.natural), images, m]
+    for x in (x for got in found for x in got):
+        if x not in behind:
+            behind.append(x)
+    return [behind, sorted(unreported, key=settings.natural), images, m]
 
 
 def names(text):
@@ -725,7 +734,7 @@ def main(argv):
         parser.error(str(why))
     for line in unsynced():
         print(f"not deployed by this: {line}")
-    behind, held, unreported, samples, asked = monitoring()
+    behind, unreported, samples, asked = monitoring()
     images = images_behind(samples)
     notes = deploy_runs.unfinished(asked.cluster)
     for n in (n for n in notes if n["playbook"] == IMAGE_PLAYBOOK):
@@ -749,7 +758,7 @@ def main(argv):
         return deploy_runs.noted(build, asked.cluster, components)(IMAGE_PLAYBOOK, list(images), password)[0]
     if images:
         print("node images are built apart, a node boots the new one at its next reboot: deploy.py --images")
-    left, said = run_again(notes, asked.state.playbooks, asked.state.holds)
+    left, said = run_again(notes, asked.state.playbooks, asked.state.holds, asked.unported)
     behind += left
     ranks = order(behind=[s.get("playbook") for s in behind], records_first=bool(unreported))
     first = component_playbooks.movers()[:1]
@@ -760,9 +769,12 @@ def main(argv):
         print(line)
     if rest:
         print(f"renewed by any whole run: {', '.join(rest)}")
-    for h in held:
-        said = component_playbooks.held(h["component"], h["reason"], {x["component"] for x in held})
-        print(f"held back by the site: {said}")
+    for line in component_playbooks.held_lines(asked.state.holds, asked.hosts):
+        print(f"held back by the site: {line}")
+    for hosts, components in left_out(asked.unported):
+        print(
+            f"not ported to their platform yet, so left out on {hosts}: {components} (docs/deepops/platforms.md)"
+        )
     if not runs:
         print("nothing is behind")
     if args.list or not runs:

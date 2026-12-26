@@ -96,6 +96,12 @@ or a run from another operator's machine.
   (`end_role`). After removal the component's entry goes.
 - **Check mode.** absent previews (host_baseline already lists what apt would purge)
   and nothing writes the record under `--check`.
+- **Recorded once finished.** The digests are recorded by the last play that still installs,
+  applies or proves something: where `cluster-bot.yml`'s last play proves that the bot
+  reaches its hosts, that play records it, so a bot that reached nobody stays behind,
+  whoever ran the playbook. `tests/component-state/test_sources.py` refuses a play after the
+  record unless it records too, or stops every host before one that does, or says there why
+  its failure is not unseen.
 - **Seen by Prometheus.** roles/os_updates publishes each record
   (`os_updates_component_info`, `os_updates_package_component_info`,
   `os_updates_component_source_info`) as soon as a deploy writes it: the play's end runs
@@ -109,6 +115,13 @@ or a run from another operator's machine.
   series (`roles/prometheus/files/rules/components.yml`): a component at two versions
   across its hosts (a run limited to some of them) or a local package at two versions
   alerts with each host's version and the playbook that brings them level.
+- **Looked for, or not ported.** What a host should have if it has the hardware (the GPU
+  and BMC exporters, `state="if-hardware"`) is never deployed until its playbook looked
+  there, which records either way. What a host's platform has no role for yet
+  (`deepops_platforms` pending, [Platforms](platforms.md)) is nothing to deploy:
+  `deploy.py` says it in a line and leaves it out, no alert names it
+  (`deepops:component_unported:info`), and once the role is ported it is never deployed as
+  any other.
 - **Behind the repository.** Hosts can agree and still be behind: a pin bumped, the
   checkout synced, the playbook not run. `scripts/deepops/component_expected.py` reads
   each role's own `component_record_version` expression and resolves it per host from
@@ -173,7 +186,8 @@ or a run from another operator's machine.
   `deepops:component_record_unreported:info`) has nothing to compare, so everything wanted
   present there counts as never deployed (2026-12-02: master's rsyslog config dated from June,
   imjournal holding 27G of deleted journals, and nothing said so). A component the site
-  holds back (`deepops_deploy_holds`, `deepops_component_held_info`) never warns, while a
+  holds back on a host (`deepops_deploy_holds`, `deepops_component_held_info`) never warns
+  there, while another cluster of the inventory that does not hold it is behind as ever, and a
   part of it that is not held (`slurm_jobs`, below) warns as any does. A shared plugin is code of
   every component that uses it, so a change there flags them all at once (one
   notification, grouped by alert): the whole deploy brings them level.

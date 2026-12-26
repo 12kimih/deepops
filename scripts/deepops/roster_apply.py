@@ -135,7 +135,9 @@ def playbooks_of(config, commit):
         after = component_expected.state(config, None, commit)
         for host, components in component_expected.moved(before.sources, after.sources).items():
             row = after.playbooks.get(host, {})
-            names |= {Path(row[c]).stem for c in components if c in row and c not in after.holds}
+            names |= {
+                Path(row[c]).stem for c in components if c in row and c not in after.holds.get(host, {})
+            }
     return sorted(names)
 
 
