@@ -39,6 +39,7 @@ from pathlib import Path
 
 from . import config, proc
 from . import slurm_backup as sets
+from .files import StillHeld
 
 DUMPS = ("slapd-0.ldif.gz", "slapd-1.ldif.gz")
 DIRSRV_DUMPS = ("dirsrv-config.ldif.gz", "dirsrv-data.ldif.gz")
@@ -253,7 +254,11 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"ldap-backup: {e}", file=sys.stderr)
         return 2
-    return commands[argv[0]](cfg)
+    try:
+        return commands[argv[0]](cfg)
+    except StillHeld as e:
+        print(f"ldap-backup: {e}", file=sys.stderr)
+        return e.status
 
 
 if __name__ == "__main__":

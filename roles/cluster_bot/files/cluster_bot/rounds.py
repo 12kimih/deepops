@@ -59,7 +59,13 @@ import sys
 import time
 from datetime import date
 
-from cluster_tools import config, dates, rich, state  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import (
+    config,
+    dates,
+    files,
+    rich,
+    state,
+)  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.files import count_in_textfile
 from cluster_tools.notices import SLACK
 from cluster_tools.notices import channel as notice_channel
@@ -349,6 +355,9 @@ def main(argv=None):
     previous = signal.signal(signal.SIGTERM, _stop)
     try:
         return run(argv[1], cfg, messenger(cfg))
+    except files.StillHeld as e:  # another run of it, or the bot, has what it changes: the next one
+        print(f"cluster-bot {argv[1]}: {e}", file=sys.stderr)
+        return e.status
     except Stopped:
         print(f"cluster-bot {argv[1]}: stopped; what it did is recorded", file=sys.stderr)
         signal.signal(signal.SIGTERM, signal.SIG_DFL)

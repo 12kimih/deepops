@@ -60,7 +60,7 @@ from email.utils import parseaddr
 
 from . import accounting, dates, energy_ledger, mail, site, slurm, xlsx
 from .config import ConfigError
-from .files import held, set_aside, write_atomic
+from .files import alone, set_aside, write_atomic
 
 NUMBER = (int, float)
 KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
@@ -73,6 +73,8 @@ UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
 # How often, and how far apart, a read is tried again while slurmdbd does not answer.
 ATTEMPTS = 10
 WAIT_SECONDS = 30
+# How long a run waits for another, which may be sending the period's mails.
+STATE_WAIT = 600
 DAY = datetime.timedelta(days=1)
 
 
@@ -524,7 +526,7 @@ def settle(bill, period_key, now=None, log=print):
     arrived. RuntimeError where none is."""
     path = os.path.join(bill["dir"], "state.json")
     os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
-    with held(path, "slurm-usage-report --bill --settle"):
+    with alone(path, "slurm-usage-report --bill --settle", STATE_WAIT):
         state = read_state(path)
         if period_key not in state["sending"]:
             open_ones = ", ".join(sorted(state["sending"])) or "none"
@@ -539,7 +541,7 @@ def settle(bill, period_key, now=None, log=print):
 def run(bill, *args, **kw):
     """_run, one at a time: two at once would both find the period not sent."""
     os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
-    with held(os.path.join(bill["dir"], "state.json"), "slurm-usage-report --bill"):
+    with alone(os.path.join(bill["dir"], "state.json"), "slurm-usage-report --bill", STATE_WAIT):
         return _run(bill, *args, **kw)
 
 

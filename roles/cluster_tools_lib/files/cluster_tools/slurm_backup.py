@@ -43,7 +43,6 @@ password is ever on a command line). Python 3.9 or newer, standard library only.
 
 import contextlib
 import datetime as dt
-import fcntl
 import gzip
 import hashlib
 import os
@@ -57,7 +56,7 @@ from pathlib import Path
 
 from . import config, proc
 from .cleanup import mount_of, unescape_mount
-from .files import write_textfile
+from .files import StillHeld, alone, write_textfile
 from .prom import key, parse, render
 
 DB_FILE = "slurm_acct_db.sql.gz"
@@ -73,6 +72,8 @@ PREFIX = "slurm_backup_"
 # has its own): the dated names alone cannot tell whose a set is.
 PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
+# How long a backup or a restore test waits for the other: the longest a unit of theirs runs.
+LOCK_WAIT = 6 * 3600
 FSTAB = "/etc/fstab"
 # How long a dump waits for a server that is catching up, and between two looks (seconds).
 READY_WAIT, READY_EVERY = 1200, 10
@@ -190,11 +191,11 @@ def run_as(owner, argv, timeout, **kwargs):
 
 @contextlib.contextmanager
 def locked(cfg):
-    """Hold the one lock backup and restore-test share (waits for the other)."""
+    """Hold the one lock backup and restore-test share (waits for the other, LOCK_WAIT)."""
     work = Path(cfg["work_dir"])
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with open(work / "lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    lock = str(work / "lock")
+    with alone(lock, "backup", LOCK_WAIT, lock_path=lock):
         yield work
 
 
@@ -593,7 +594,11 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"slurm-backup: {e}", file=sys.stderr)
         return 2
-    return commands[argv[0]](cfg)
+    try:
+        return commands[argv[0]](cfg)
+    except StillHeld as e:
+        print(f"slurm-backup: {e}", file=sys.stderr)
+        return e.status
 
 
 if __name__ == "__main__":
