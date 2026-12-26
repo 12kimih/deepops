@@ -1349,7 +1349,7 @@ def service_questions(argv, places, own=lambda path: False):
             return [("S", json.dumps(["ask", list(argv)]), "s")]
         if len(words) < 2 or words[0] not in UNIT_ASKS or not flags <= UNIT_FLAGS:
             return None
-        return [("S", json.dumps(["unit", unit]), "s") for unit in words[1:]]
+        return [("S", json.dumps(["unit", argv[0], unit]), "s") for unit in words[1:]]
     if name != "docker":
         return None
     questions = [("S", json.dumps(["docker", argv[0]]), "s")]
@@ -1371,16 +1371,21 @@ def service_questions(argv, places, own=lambda path: False):
     return questions
 
 
-def _service(what, about):
+def _service(what, about, *more):
     """The answer now to a question of service_questions."""
     if what == "ask":
         ask = about
     elif what == "unit":
-        ask = ["systemctl", "show", f"--property={UNIT_SAYS}", about]
+        ask = [about, "show", f"--property={UNIT_SAYS}", *more]
     else:
         ask = [about, "version", "--format", "{{.Server.Version}}"]
+    # The steps' environment names a daemon that is nowhere (tests/lib/host_guard.py), and
+    # beside it the real one, which their containers' helper asks: so does this.
+    env = {k: v for k, v in os.environ.items() if k not in ("DOCKER_HOST", "CONTAINER_HOST")}
+    if os.environ.get("DEEPOPS_REAL_DOCKER_HOST"):
+        env["DOCKER_HOST"] = os.environ["DEEPOPS_REAL_DOCKER_HOST"]
     try:
-        done = subprocess.run(ask, capture_output=True, timeout=60, check=False)
+        done = subprocess.run(ask, env=env, capture_output=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         return "?"
     return "a:" + _sha(done.stdout) if done.returncode == 0 else "?"
@@ -1979,6 +1984,12 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
                 used.append(ident)
             (notes_dir / str(i)).write_text("".join(line + "\n" for line in entry["notes"]))
             break
+    # What /etc and /var hold now, also where no pass of this runner names it: on a host whose
+    # /etc is written to all the time a step listing it is kept by its names being the same.
+    for text in store.chunks.values():
+        if text.startswith(('[["O","/etc', '[["O","/var')):
+            for label, rest, kind in json.loads(text):
+                places.state(label, rest, kind)
     places.known = str(state_dir / "known")
     _write(Path(places.known), _dump([[k, v] for k, v in places.memo.items() if k[0] in ("O", "V")]))
     digests().save()

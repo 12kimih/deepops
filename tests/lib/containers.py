@@ -20,6 +20,8 @@ import functools
 import os
 import re
 import subprocess
+import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -56,7 +58,7 @@ def engine():
     return host_guard.real("docker")
 
 
-def call(*args, **kw):
+def call(*args, run=subprocess.run, **kw):
     env = {k: v for k, v in os.environ.items() if k not in ("DOCKER_HOST", "CONTAINER_HOST")}
     real = (
         os.environ.get(host_guard.REAL_HOST)
@@ -65,7 +67,7 @@ def call(*args, **kw):
     )
     if real:
         env["DOCKER_HOST"] = real
-    return subprocess.run([engine(), *args], env=env, **kw)
+    return run([engine(), *args], env=env, **kw)
 
 
 @functools.cache
@@ -174,13 +176,22 @@ def checked(args):
     raise ValueError(f"docker {verb}: not a command tests may run (tests/lib/containers.py)")
 
 
-# The most a pull may take: under the least limit scripts/check.sh gives a step.
-PULL_SECONDS = 280
+# The most a pull may take: a gigabyte over a slow network. The time of the step it is part
+# of begins anew while it runs (still_fetching): it waits on the network, and is not stuck.
+PULL_SECONDS = 1500
 PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
 
 
 class NotHere(Exception):
     """An image this host has not, and could not get in time."""
+
+
+def still_fetching():
+    """Have scripts/check.sh count the time of the step this runs in from now: by its file
+    of the step's process, beside the one a refused command is written to."""
+    log = os.environ.get("DEEPOPS_HOST_GUARD_LOG", "")
+    if log.endswith(".host") and os.path.exists(step := log.removesuffix(".host") + ".pid"):
+        os.utime(step)
 
 
 @functools.cache
@@ -190,13 +201,20 @@ def fetch(image):
     ran out of it, and said docker run was slow (2026-12-26)."""
     if call("image", "inspect", image, capture_output=True).returncode == 0:
         return
-    try:
-        got = call(
-            "pull", "--quiet", image, capture_output=True, text=True, errors="replace", timeout=PULL_SECONDS
-        )
-        said = got.stderr.strip() if got.returncode else ""
-    except subprocess.TimeoutExpired:
-        said = f"not in {PULL_SECONDS} s"
+    said = ""
+    with tempfile.TemporaryFile() as err:
+        pull = call("pull", "--quiet", image, stdout=subprocess.DEVNULL, stderr=err, run=subprocess.Popen)
+        until = time.monotonic() + PULL_SECONDS
+        while pull.poll() is None and time.monotonic() < until:
+            still_fetching()
+            time.sleep(1)
+        if pull.poll() is None:
+            pull.kill()
+            said = f"not in {PULL_SECONDS} s"
+        failed = pull.wait() != 0
+        err.seek(0)
+        if failed and not said:
+            said = err.read().decode(errors="replace").strip() or f"docker pull ended with {pull.returncode}"
     if said:
         raise NotHere(f"{image} is not on this host, and docker pull did not get it: {said}. "
                       "A pull goes on from what came: docker pull it, or run the check again.")  # fmt: skip

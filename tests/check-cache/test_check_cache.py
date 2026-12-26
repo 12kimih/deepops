@@ -145,8 +145,8 @@ class Services(unittest.TestCase):
 
             engine = ("S", ["docker", "docker"])
             for argv, questions in (
-                (["systemctl", "show", "a.service"], [("S", ["unit", "a.service"])]),
-                (["systemctl", "is-active", "--quiet", "a", "b"], [("S", ["unit", "a"]), ("S", ["unit", "b"])]),
+                (["systemctl", "show", "a.service"], [("S", ["unit", "systemctl", "a.service"])]),
+                (["systemctl", "is-active", "--quiet", "a", "b"], [("S", ["unit", "systemctl", "a"]), ("S", ["unit", "systemctl", "b"])]),
                 (["systemctl", "restart", "a.service"], None),
                 (["systemctl", "show"], None),
                 (["systemctl", "list-unit-files", "--type=service"],
@@ -169,6 +169,23 @@ class Services(unittest.TestCase):
                 (["python3", "x.py"], None),
             ):  # fmt: skip
                 self.assertEqual(asked(*argv), questions, argv)
+
+    def test_a_service_is_asked_past_the_guard_the_steps_run_under(self):
+        """check.sh names a daemon that is nowhere: every answer was none, no pass kept."""
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = Path(tmp) / "docker"
+            engine.write_text('#!/bin/sh\necho "at ${DOCKER_HOST-its default}"\n')
+            engine.chmod(0o755)
+            answers = []
+            for given in ({"DOCKER_HOST": "unix:///nowhere", "DEEPOPS_REAL_DOCKER_HOST": ""}, {},
+                          {"DOCKER_HOST": "unix:///nowhere", "DEEPOPS_REAL_DOCKER_HOST": "unix:///real"}):  # fmt: skip
+                with unittest.mock.patch.dict(os.environ, given):
+                    if not given:
+                        os.environ.pop("DOCKER_HOST", None)
+                        os.environ.pop("DEEPOPS_REAL_DOCKER_HOST", None)
+                    answers.append(cc._service("docker", str(engine)))
+            self.assertEqual(answers[0], answers[1])
+            self.assertNotEqual(answers[0], answers[2])
 
     def test_all_in_a_directory_a_container_was_given_counts(self):
         with tempfile.TemporaryDirectory() as tmp:

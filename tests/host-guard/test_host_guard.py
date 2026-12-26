@@ -139,12 +139,13 @@ class Fetch(unittest.TestCase):
         self.addCleanup(containers.fetch.cache_clear)
         self.called, self.answers = [], {}
 
-    def call(self, *args, **kw):
-        self.called.append((args[0], args[1] if args[0] == "image" else ""))
+    def call(self, *args, run=None, stderr=None, **kw):
+        self.called.append(args[0])
         answer = self.answers.get(args[0], 0)
-        if isinstance(answer, Exception):
-            raise answer
-        return subprocess.CompletedProcess(args, answer, "", "no route")
+        if run is None:
+            return subprocess.CompletedProcess(args, answer, "", "")
+        # The pull: ANSWER a shell's words.
+        return subprocess.Popen(["sh", "-c", str(answer)], stderr=stderr)
 
     def run_it(self):
         with mock.patch.object(containers, "call", self.call):
@@ -152,21 +153,35 @@ class Fetch(unittest.TestCase):
 
     def test_one_that_is_there_is_not_pulled(self):
         self.run_it()
-        self.assertEqual([c[0] for c in self.called], ["image", "run"])
+        self.assertEqual(self.called, ["image", "run"])
 
     def test_a_missing_one_is_pulled_in_its_own_time_and_once(self):
-        self.answers = {"image": 1}
+        self.answers = {"image": 1, "pull": "exit 0"}
         self.run_it()
         self.run_it()
-        self.assertEqual([c[0] for c in self.called], ["image", "pull", "run", "run"])
+        self.assertEqual(self.called, ["image", "pull", "run", "run"])
+
+    def test_a_step_waiting_for_one_is_not_past_its_time(self):
+        """check.sh ends a step that stands still past its limit, by its .pid file's time."""
+        with tempfile.TemporaryDirectory() as tmp:
+            step = Path(tmp) / "7.pid"
+            step.write_text("1")
+            os.utime(step, (1000, 1000))
+            self.answers = {"image": 1, "pull": "sleep 0.2"}
+            with mock.patch.dict(os.environ, DEEPOPS_HOST_GUARD_LOG=f"{tmp}/7.host"):
+                self.run_it()
+            self.assertGreater(step.stat().st_mtime, 1000)
+        self.assertRegex((ROOT / "scripts/check.sh").read_text(), r"age=.*stat -c %Y \"\$\{file\}\"")
 
     def test_one_that_does_not_come_is_said_and_no_container_is_run(self):
-        for answer, says in ((1, "no route"), (subprocess.TimeoutExpired("docker", 1), "not in")):
+        for answer, says in (("echo no route >&2; exit 1", "no route"), ("sleep 30", "not in 0 s")):
             containers.fetch.cache_clear()
             self.called, self.answers = [], {"image": 1, "pull": answer}
-            with self.assertRaisesRegex(containers.NotHere, says):
-                self.run_it()
-            self.assertNotIn("run", [c[0] for c in self.called])
+            seconds = 0 if "sleep" in answer else 9
+            with mock.patch.object(containers, "PULL_SECONDS", seconds):
+                with self.assertRaisesRegex(containers.NotHere, says):
+                    self.run_it()
+            self.assertNotIn("run", self.called)
 
 
 class Containers(Host):
