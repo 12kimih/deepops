@@ -91,9 +91,9 @@ upstreams:
   - name: rsyslog (the feed to VictoriaLogs)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04, rocky-9, rocky-10]
+    version: [ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10]
     roles: [log_search]
-    packages: {ubuntu-24.04: rsyslog-elasticsearch, rocky-9: rsyslog-elasticsearch, rocky-10: rsyslog-elasticsearch}
+    packages: {ubuntu-24.04: rsyslog-elasticsearch, ubuntu-26.04: rsyslog-elasticsearch, rocky-9: rsyslog-elasticsearch, rocky-10: rsyslog-elasticsearch}
     upstream: 'git https://github.com/rsyslog/rsyslog v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:

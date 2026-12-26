@@ -70,7 +70,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [rocky-9, rocky-10]
-    unaudited: [ubuntu-24.04]
+    unaudited: [ubuntu-24.04, ubuntu-26.04]
     unaudited_reason: Ubuntu's grub.d path is the record above.
     roles: [serial_console]
     release_notes: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_kernel_command_line_parameters

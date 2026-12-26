@@ -294,7 +294,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | log_search | VictoriaLogs | `v1.57.0` | 8 requirements |  |
-| log_search | rsyslog (the feed to VictoriaLogs) | `ubuntu-24.04, rocky-9, rocky-10` | 2 requirements |  |
+| log_search | rsyslog (the feed to VictoriaLogs) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 2 requirements |  |
 | login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | login_shells | bash and zsh (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
