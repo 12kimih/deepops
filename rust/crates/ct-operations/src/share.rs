@@ -32,6 +32,7 @@ use ct_text::number::parse_float;
 use ct_text::text::strip;
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, poll};
+use nix::unistd::close;
 use rustix::process::{PidfdFlags, PidfdGetfdFlags, getpid, pidfd_getfd, pidfd_open};
 
 use crate::ended::unplanned;
@@ -107,6 +108,9 @@ fn passed_socket() -> io::Result<UnixListener> {
     let listener = UnixListener::from(pidfd_getfd(own, LISTEN_FD, PidfdGetfdFlags::empty())?);
     // Asks what only a socket answers.
     listener.local_addr()?;
+    // The one taken over is closed in each program started here; the one passed would not be, and
+    // a scontrol that outlives this program would hold the socket.
+    close(LISTEN_FD)?;
     Ok(listener)
 }
 
