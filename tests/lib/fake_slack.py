@@ -319,10 +319,12 @@ class FakeChannel:
         self.log.append(("post", text))
         return ts
 
-    def update(self, channel, ts, text, blocks=None, metadata=None, attachments=None):
-        from cluster_tools.slack import Error
+    def update(self, channel, ts, text, blocks=None, metadata=None, attachments=None, old=None):
+        from cluster_tools.slack import Error, mentioned
 
         refuse_blocks(blocks)
+        if old is not None and mentioned({"text": text, "blocks": blocks}) - mentioned(old):
+            raise Error(f"Slack chat.update to {channel}: a mention {ts} did not have")
         if not any(m["ts"] == ts for m in self.messages):
             raise Error("Slack chat.update failed: message_not_found")
         refuse_foreign("chat.update", self.at(ts), self.BOT[0])

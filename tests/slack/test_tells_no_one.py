@@ -38,9 +38,9 @@ MAKERS = {
     f"{TOOLS}/job_notice.py": "tells",
     f"{BOT}/sender.py": "tells(cfg)",
     f"{BOT}/scopes.py": "",
-    f"{BOT}/notices.py": "",
+    f"{BOT}/notices.py": "tells(cfg)",
     f"{BOT}/tidy.py": "",
-    f"{BOT}/restyle.py": "",
+    f"{BOT}/restyle.py": "tells(cfg)",
     f"{BOT}/restore.py": "",
 }
 # The files that name Slack's addresses: the client; Alertmanager's own sender, whose one
@@ -132,8 +132,53 @@ class TheClient(Sent):
             client.call("canvases.access.set", canvas_id="F0", access_level="read", user_ids=f'["{MEMBER}"]')
         self.assertEqual(self.wire.sent, [])
         client.call("canvases.access.set", canvas_id="F0", access_level="read", channel_ids='["C0"]')
-        client.call("chat.postMessage", channel="#a", text="<!subteam^S0ADMINS> x")
-        self.assertEqual(len(self.wire.sent), 2, "a channel, and the administrators' group")
+        client.call("chat.postMessage", channel="#a", text="x")
+        self.assertEqual(len(self.wire.sent), 2)
+
+    def test_of_groups_only_the_administrators_own_is_called_and_in_their_channel_alone(self):
+        """Their alerts must call somebody; nothing else may ring for anyone, everyone least."""
+        admins, places = "<!subteam^S0ADMINS>", {"C0ADMIN": "admin", "#alerts": "admin", "C0NEWS": "announce"}
+        client = slack.Slack("xoxb-x", places=places, admins=admins)
+
+        def element(kind, **of):
+            return json.dumps([{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
+                {"type": kind, **of}]}]}])  # fmt: skip
+
+        for channel in ("C0ADMIN", "#alerts"):
+            for said in ({"text": f"{admins} x"}, {"text": "<!subteam^S0ADMINS|@admins> x"},
+                         {"text": "x", "blocks": element("usergroup", usergroup_id="S0ADMINS")}):  # fmt: skip
+                self.wire.sent.clear()
+                client.call("chat.postMessage", channel=channel, **said)
+                self.assertEqual([m for m, _ in self.wire.sent][-1:], ["chat.postMessage"])
+        self.wire.sent.clear()
+        client.post("C0ADMIN", f"{admins} disk full", cls="action", key="k")
+        self.assertIn("chat.postMessage", [m for m, _ in self.wire.sent])
+        everyone = [{"text": f"<!{w}> x"} for w in ("here", "channel", "everyone", "here|here")]
+        everyone += [
+            {"text": "x", "blocks": element("broadcast", range=w)} for w in ("here", "channel", "everyone")
+        ]
+        others = [{"text": "<!subteam^S0ALL> x"}, {"text": f"{admins} <!subteam^S0ALL> x"}, {"text": f"{admins} <!here>"},
+                  {"text": f"{admins} <@{MEMBER}>"}, {"text": "x", "blocks": element("usergroup", usergroup_id="S0ALL")}]  # fmt: skip
+        self.wire.sent.clear()
+        refused = [(client, c, said) for said in (*everyone, *others) for c in ("C0ADMIN", "C0NEWS", "#x")]
+        refused += [(client, c, {"text": f"{admins} x"}) for c in ("C0NEWS", "#x", DM, MEMBER)]
+        # Without the group, or with anything else in its place, nobody is spared.
+        for named in ("", "<!here>", "<!channel>", f"<@{MEMBER}>", "S0ADMINS"):
+            other = slack.Slack("xoxb-x", places=places, admins=named)
+            refused += [(other, "C0ADMIN", {"text": f"{named or admins} <!here> x"})]
+            refused += [(other, "C0ADMIN", {"text": f"{admins} x"})]
+        for who, channel, said in refused:
+            for method in ("chat.postMessage", "chat.update"):
+                with self.subTest(admins=who.admins, channel=channel, said=said, method=method):
+                    with self.assertRaisesRegex(slack.Error, "tells no one"):
+                        who.call(method, channel=channel, ts="1", **said)
+        self.assertEqual([m for m, _ in self.wire.sent if m.startswith("chat.")], [])
+
+    def test_an_edit_that_keeps_a_mention_is_refused_too(self):
+        old = {"ts": "1", "text": "<!here> x"}
+        with self.assertRaisesRegex(slack.Error, "tells no one"):
+            slack.Slack("xoxb-x").update("C0", "1", "<!here> **x**", old=old)
+        self.assertEqual(self.wire.sent, [])
 
     def test_a_channel_is_still_written_and_a_person_told_where_the_cluster_tells(self):
         client = slack.Slack("xoxb-x")
@@ -215,18 +260,20 @@ class Driven(Sent):
     """Each maker's client on a cluster that tells no one, asked for a DM."""
 
     BOT_CFG = {"bot_token": "xoxb-x", "notify_medium": "none", "channels": {"admin": "C0ADMIN", "help": ""},
-               "dm_log": {"channel": "C0ADMIN"}, "command": "", "members": {MEMBER: "kim"}, "admin_mention": ""}  # fmt: skip
+               "dm_log": {"channel": "C0ADMIN"}, "command": "", "members": {MEMBER: "kim"},
+               "admin_mention": "<!subteam^S0ADMINS>"}  # fmt: skip
 
     def clients(self):
         yield "the bot and its rounds", sender.messenger(self.BOT_CFG)
         args = types.SimpleNamespace(dry_run=False, to="")
         yield "the usage report", usage_report.client(
             {"notify_medium": "none", "slack_token": "xoxb-x", "dm_log_channel": "C0ADMIN", "channel": "C0STATUS",
-             "admin_channel": "C0ADMIN"}, args)  # fmt: skip
+             "admin_channel": "C0ADMIN", "admin_mention": "<!subteam^S0ADMINS>"}, args)  # fmt: skip
         window = object.__new__(maintenance_window.Run)
         window._slack, window.rehearsal = None, False
         window.host = types.SimpleNamespace(read=lambda path: "xoxb-x")
-        window.cfg = {"token_file": "/t", "notify_medium": "none", "dm_log_channel": "C0ADMIN"}
+        window.cfg = {"token_file": "/t", "notify_medium": "none", "dm_log_channel": "C0ADMIN",
+                      "admin_channel": "C0ADMIN", "admin_group_id": "S0ADMINS"}  # fmt: skip
         yield "the maintenance window", window.slack()
 
     def test_the_notice_is_recorded_for_the_administrators_and_sent_to_no_one(self):
@@ -236,6 +283,20 @@ class Driven(Sent):
                 client.dm(MEMBER, "a notice", kind="disk", login="kim")
                 self.assertEqual(self.wire.to_people(), [])
                 self.assertEqual({p["channel"] for m, p in self.wire.sent if m == "chat.postMessage"}, {"C0ADMIN"})  # fmt: skip
+
+    def test_every_sender_still_calls_the_administrators(self):
+        """An action in their channel mentions their group, on such a cluster as on any."""
+        for name, client in self.clients():
+            with self.subTest(name):
+                self.wire.sent.clear()
+                client.post(
+                    "C0ADMIN", *slack.mentioning("<!subteam^S0ADMINS>", "disk full"), cls="action", key="k"
+                )
+                posts = [p for m, p in self.wire.sent if m == "chat.postMessage"]
+                self.assertEqual([p["channel"] for p in posts], ["C0ADMIN"])
+                self.assertIn("S0ADMINS", posts[0]["blocks"])
+                with self.assertRaisesRegex(slack.Error, "tells no one"):
+                    client.call("chat.postMessage", channel="C0ADMIN", text="<!here> x")
 
     def test_a_job_notice_calls_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -313,6 +374,12 @@ class TheDeploy(unittest.TestCase):
             self.assertEqual(got, shape)
             self.assertIn(got, commands.SHAPES)
         self.assertFalse(self.bot("_cluster_bot_ready", cluster_bot_people=False), "no Socket Mode bot")
+
+    def test_an_announcement_rings_for_nobody(self):
+        config = (ROOT / "roles/cluster_bot/vars/main.yml").read_text()
+        mention = re.search(r"^    mention: \"(.*)\"$", config, re.M)[1]
+        for told, said in ((True, "<!here>"), (False, "")):
+            self.assertEqual(render(mention, {"slack_announce_mention": "<!here>", "cluster_person_notices": told}), said)  # fmt: skip
 
     def test_a_person_is_no_channel(self):
         base = {"cluster_notify_medium": "none", "slack_channel_ids": {}, "slack_channels": {"admin": "#a"}}

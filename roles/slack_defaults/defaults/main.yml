@@ -43,6 +43,7 @@ slack_channel_ids: {}
 # Who every announcement in the announce channel notifies (a user docs' notice, which the
 # cluster bot posts: cluster_bot.notices), opening the notice's closing line, as Slack's API writes it: @here (the channel's members online), @channel
 # (all of them), a user group by its S... ID, or empty for no one (@here). The bot's earlier notice posts take it too, by an edit that notifies no one again.
+# A cluster that tells its people nothing (cluster_person_notices) announces without it.
 slack_announce_mention: "<!here>"
 
 # Where Alertmanager posts the alerts (roles/alertmanager), where each alert group's first

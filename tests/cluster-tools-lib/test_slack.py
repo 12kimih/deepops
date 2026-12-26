@@ -209,6 +209,30 @@ class SlackTests(unittest.TestCase):
                 client = Sent("xoxb-test", tells=True, dm_log=broken, counts=counts)
                 self.assertEqual(client.dm("U1", "x", kind="job", login="kim"), ("D1", "1.2"))
 
+    def test_an_edit_of_a_look_keeps_the_messages_mentions_and_adds_none(self):
+        """The restyle on a cluster that tells people: Slack rings for nobody at an edit, and what
+        an old message says stays; a mention it did not have would be news."""
+        edits = []
+
+        class Client(slack.Slack):
+            def call(self, method, **params):
+                edits.append(method)
+                return {"ok": True}
+
+        client = Client("xoxb-test", tells=True)
+        old = {"ts": "1", "text": "<!here> <@U1> x", "blocks": rich.blocks("<!here> <@U1> <!subteam^S1> x")}
+        for text in ("**x** <@U1>", "<!here> <@U1> x", "<!subteam^S1> <!here>", "x"):
+            client.update("C0", "1", text, rich.blocks(text), old=old)
+        self.assertEqual(len(edits), 4)
+        for text in ("<@U2> x", "<!channel> x", "<!subteam^S2> x", "<!here> <@U1> <@U2>"):
+            with self.subTest(text), self.assertRaisesRegex(slack.Error, "did not mention"):
+                client.update("C0", "1", text, rich.blocks(text), old=old)
+        with self.assertRaisesRegex(slack.Error, "did not mention"):
+            client.update("C0", "1", "x", attachments=[{"text": "<@U2>"}], old=old)
+        self.assertEqual(len(edits), 4)
+        client.update("C0", "1", "<@U2> x")
+        self.assertEqual(len(edits), 5, "an edit of the message itself, by its own maker")
+
     def test_a_budget_spent_sends_nothing_more_and_bounds_each_wait(self):
         """A run with a time to keep (the usage report's SLACK_BUDGET): no call is made once
         the budget is spent, and a timeout or a wait never runs past it."""

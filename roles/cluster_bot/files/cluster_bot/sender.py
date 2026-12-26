@@ -30,4 +30,4 @@ def messenger(cfg):
         places[cfg["notices"]["channel"]] = "announce"
     return Slack(cfg["bot_token"], dm_log=DmLog(log["channel"]) if log["channel"] else None,
                  counts=DmCounts(log["metrics"], "cluster-bot") if log.get("metrics") else None,
-                 places=places, tells=tells(cfg))  # fmt: skip
+                 places=places, tells=tells(cfg), admins=cfg.get("admin_mention", ""))  # fmt: skip

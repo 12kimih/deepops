@@ -1159,7 +1159,8 @@ def client(cfg, args):
     places = {c: role for c, role in ((cfg.get("channel"), "status"), (cfg.get("admin_channel"), "admin"),
                                       (cfg.get("dm_log_channel"), "admin")) if c}  # fmt: skip
     return Slack(cfg["slack_token"], args.dry_run, dm_log=dm_log, counts=counts, places=places,
-                 budget=SLACK_BUDGET, tells=notices.tells(notify_of(cfg)), ledger=ledger)  # fmt: skip
+                 budget=SLACK_BUDGET, tells=notices.tells(notify_of(cfg)), ledger=ledger,
+                 admins=cfg["admin_mention"])  # fmt: skip
 
 
 def made(cfg):

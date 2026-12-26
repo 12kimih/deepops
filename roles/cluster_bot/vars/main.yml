@@ -170,7 +170,8 @@ _cluster_bot_cfg:
   notices:
     url: "{{ (_cluster_bot_docs_url ~ '/notices.json') if _cluster_bot_docs_url | length > 0 else '' }}"
     channel: "{{ slack_channel_targets.announce }}"
-    mention: "{{ slack_announce_mention }}"
+    # A cluster that tells its people nothing announces without ringing for them.
+    mention: "{{ slack_announce_mention if cluster_person_notices | bool else '' }}"
     seen: "{{ _cluster_bot_docs.notices_seen }}"
     pinned: "{{ _cluster_bot_docs.notices_pinned }}"
   # The owner's tidy of these channels (cluster_bot.tidy, `cluster-bot tidy`): who
