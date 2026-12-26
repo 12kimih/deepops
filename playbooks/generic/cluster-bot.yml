@@ -12,11 +12,6 @@
       cluster_bot_state: "{{ deepops_components.cluster_bot | component_phase(deepops_phase) }}"
   tags:
     - cluster-bot
-  post_tasks:
-    - name: Record what this play deployed
-      ansible.builtin.include_role:
-        name: component_record
-        tasks_from: sources
 
 # The hosts that already offer the bot a service (roles/cluster_bot_access: fail2ban
 # runs before this play) authorize the key it may just have made.
@@ -32,7 +27,9 @@
     - cluster-bot
 
 # Proven as the bot: every host it uses answers for the service it uses there
-# (roles/cluster_bot, reach.yml), or the run fails with the playbook that offers it.
+# (roles/cluster_bot, reach.yml), or the run fails with the playbook that offers it. The
+# first play's roles are recorded here, once proven: recorded there, a bot that reached
+# nobody was deployed (2026-12-26).
 - hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
@@ -45,5 +42,12 @@
         public: true
       vars:
         cluster_bot_state: "{{ deepops_components.cluster_bot | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [cluster_bot]
   tags:
     - cluster-bot

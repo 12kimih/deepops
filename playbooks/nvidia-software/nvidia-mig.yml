@@ -8,7 +8,8 @@
 # those nodes go on to the second, maintenance_serial at a time (default 1), and each
 # must be drained and empty in Slurm first (roles/maintenance require_drained; -e
 # maintenance_undrained_ok=true goes ahead anyway). A node whose GPUs already hold the
-# layout is never asked to drain.
+# layout is never asked to drain. A node is recorded once its layout is in place: in the
+# first play where nothing is pending, else in the second.
 
 # Check if MIG capabilities and software on nodes
 - hosts: all
@@ -179,6 +180,7 @@
         tasks_from: sources
       vars:
         component_record_sources_also: [facts, nvidia-mig-manager]
+      when: not mig_change_pending | bool
 
 # Only the nodes with a change pending, a batch at a time, each drained and empty first.
 - hosts: mig_pending
@@ -252,3 +254,10 @@
       when:
         - mig_apply is changed
         - mig_cdi_refresh.stat.exists
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [facts, nvidia-mig-manager]

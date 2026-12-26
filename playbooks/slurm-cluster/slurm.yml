@@ -79,8 +79,10 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
+      when: inventory_hostname not in groups | machines('slurm-master')
 
-# Set up slurm-login-on-compute if enabled
+# Set up slurm-login-on-compute if enabled, and record the controllers, which only this
+# play finishes.
 - hosts: "slurm-master:&{{ hostlist | default('all') }}"
   become: true
   roles:
@@ -92,3 +94,10 @@
         public: true
         tasks_from: login-compute-setup
       when: slurm_login_on_compute
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [slurm]

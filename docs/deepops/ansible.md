@@ -203,9 +203,9 @@ at once take turns. A playbook run by hand is refused at once.
 
 ### A run that did not end well
 
-A host records what a play deployed at the end of that play, and a playbook may have plays
-after it: one that proves what the first installed, or applies it. So the record alone
-cannot say that such a later play failed. `deploy.py` therefore notes each playbook with
+A playbook records what it deployed on its hosts once it is finished there ([component
+state](component-state.md)), and a few have a play after that on other hosts, or are cut
+short between the two. The record alone cannot say so. `deploy.py` therefore notes each playbook with
 its hosts before it starts it, and takes the note away when the run ended well
 (`scripts/deepops/deploy_runs.py`). A run that failed, was killed or interrupted keeps it,
 and the next `deploy.py` runs that playbook on those hosts again, saying why ("its last run
