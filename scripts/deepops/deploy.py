@@ -398,8 +398,7 @@ class Checkouts:
 
     def turn(self):
         """Let a sync that waits move them, then hold them again."""
-        self.release()
-        deploy_lock.give_way(self.repos)
+        deploy_lock.give_way(self.held, self.repos)
         self.hold()
 
     def at(self):
