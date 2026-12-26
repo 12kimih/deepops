@@ -18,7 +18,9 @@ the commit with its hooks, the check, the rebase and the push. Its commit hook r
 whole check (`DEEPOPS_CHECK_WHOLE`) and records it for the tree committed, so the push finds
 it proved; after a rebase only the steps whose inputs it changed run. Where the host
 submits to Slurm and the checkout is on shared storage, both run in a batch job (`--here`:
-on this host), the push always here, through the queue below. It says of each stage what
+on this host), the push always here, through the queue below. A series is one landing too:
+`-m MESSAGE PATH... --then -m MESSAGE PATH...` makes a commit of each, in that order, and the last
+one's hook proves them all. It says what a job still waits for, and of each stage what
 ran, what the step cache had and how long it took. What a site's jobs need besides is the
 clone's to say: `git config deepops.landJob "OPTIONS"` (for `sbatch`, which also reads its
 own `SBATCH_*` variables) and `git config deepops.landSetup FILE` (a shell file the job
