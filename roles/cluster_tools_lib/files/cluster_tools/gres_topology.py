@@ -161,6 +161,22 @@ def gpus(sys_root=SYS, proc_root=PROC):
     return out
 
 
+def _problem(line, measured, socket_cores):
+    """What is wrong with LINE (judge), "" where nothing is; ValueError where a list of it
+    is none."""
+    seen = [f for f in files(line["File"]) if f in measured]
+    if not seen:
+        return ""
+    sockets = {measured[f] for f in seen}
+    if None in sockets or len(sockets) > 1:
+        return f"File={line['File']}: its GPUs are not on one socket"
+    want = compact(socket_cores.get(sockets.pop(), []))
+    have = compact(ranges(line.get("Cores", ""))) if line.get("Cores") is not None else ""
+    if have == want:
+        return ""
+    return f"File={line['File']} Cores={have or 'none'}: its socket's cores are {want}"
+
+
 def judge(lines, measured, socket_cores, autodetect="off"):
     """The problems of LINES (gres.conf mappings) against MEASURED ({file: socket}) and
     SOCKET_CORES ({socket: [cores]}), one string each. Under AUTODETECT (the node's, other
@@ -175,18 +191,11 @@ def judge(lines, measured, socket_cores, autodetect="off"):
             continue
         if autodetect != "off" and line.get("Cores") is None:
             continue
-        named = files(line["File"])
-        seen = [f for f in named if f in measured]
-        if not seen:
-            continue
-        sockets = {measured[f] for f in seen}
-        if None in sockets or len(sockets) > 1:
-            problems.append(f"File={line['File']}: its GPUs are not on one socket")
-            continue
-        want = compact(socket_cores.get(sockets.pop(), []))
-        have = compact(ranges(line.get("Cores", ""))) if line.get("Cores") is not None else ""
-        if have != want:
-            problems.append(f"File={line['File']} Cores={have or 'none'}: its socket's cores are {want}")
+        try:
+            problem = _problem(line, measured, socket_cores)
+        except ValueError:
+            problem = f"File={line['File']} Cores={line.get('Cores', 'none')}: not lists of numbers"
+        problems += [problem] if problem else []
     return problems
 
 
