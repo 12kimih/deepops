@@ -79,7 +79,7 @@ impl Error {
 
     /// What ends the program with this error. What nobody expects, a failed command among it,
     /// is said here and ends with status 1.
-    pub(crate) fn ends(self, program: &str) -> Failure {
+    pub fn ends(self, program: &str) -> Failure {
         match self {
             Error::Refused(why) | Error::NobodyNamed(why) => Failure::CannotRun(why),
             Error::System { paths, error } => Failure::File {
