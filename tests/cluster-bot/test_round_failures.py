@@ -211,7 +211,7 @@ class Held(unittest.TestCase):
     def ask(self):
         state = {"ip": {"v": {"value": "192.0.2.7"}}, "reason": {"v": {"value": "r"}}}
         self.app.handlers[("view", "unban.submit")](ack=mock.Mock(), body={"user": {"id": "UALICE"}},
-                                                    client=mock.Mock(), view={"state": {"values": state}})  # fmt: skip
+                                                    view={"state": {"values": state}})  # fmt: skip
 
     def test_a_post_that_fails_withdraws_it_so_it_may_be_asked_again(self):
         real = self.dms.post

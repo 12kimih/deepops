@@ -8,18 +8,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CODE = (ROOT / "roles/cluster_tools_lib/files/cluster_tools", ROOT / "roles/cluster_bot/files/cluster_bot")
-# A call that changes or removes a posted message: Slack.update, the Bolt client's
+# A call that changes or removes a posted message: Slack.update, a Bolt client's
 # chat_update, the Web API methods named outright, and the library's verbs that do it
 # (cluster_tools.slack delete and revise, cluster_bot.remove delete_logged).
 EDIT = re.compile(
-    r"slack_?\.update\(|\.chat_update\(|\"chat\.(?:update|delete)\"|(?<!def )\b(?:delete|revise|delete_logged)\(\s*(?:slack|self)"
+    r"(?:slack_?|dms)\.update\(|\.chat_update\(|\"chat\.(?:update|delete)\"|(?<!def )\b(?:delete|revise|delete_logged)\(\s*(?:slack|self)"
 )
 # Where each is, how many, and why no record goes with it (a message's
 # body the latest, its thread every record before; a delete logged whole).
 REVIEWED = {
     "cluster_tools/slack.py": (
         16,
-        "the wire calls, and the two names reaches_person() judges a call by; DailyLog's title (its count) and a second day message posted with no "
+        "the wire calls, and the two names a client that tells nobody judges a call by; DailyLog's title (its count) and a second day message posted with no "
         "reply yet; keep(): its card (a view whose records its owner appends: the GPU day's "
         "hours, the ban list's changes) and its own pages; a second copy or a message "
         "reposted goes with its pages only (records=False), a record never; revise(): what "

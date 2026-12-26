@@ -216,7 +216,7 @@ class SlackTests(unittest.TestCase):
                     mock.patch("time.sleep"),
                     self.assertRaisesRegex(slack.Error, f"{method} failed"),
                 ):
-                    slack.Slack("xoxb-test").call(method)
+                    slack.Slack("xoxb-test").call(method, channel="C0")
                 self.assertEqual(urlopen.call_count, calls)
 
     def test_a_post_with_no_answer_is_sent_again_only_when_it_did_not_land(self):

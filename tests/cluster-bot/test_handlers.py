@@ -78,13 +78,27 @@ from cluster_tools import rich  # noqa: E402
 from cluster_bot import app, commands, rounds, sender  # noqa: E402
 from cluster_tools import job_notice  # noqa: E402
 from cluster_tools.slack import CLASSES, MEMBER, mentions  # noqa: E402
+from cluster_tools.slack import Error as SlackError  # noqa: E402
 
 
 class DMs(FakeDM):
-    """The bot's DM sender: each DM as (member, text, blocks, kind, login, log)."""
+    """The bot's sender: each DM as (member, text, blocks, kind, login, log), each edit as
+    Slack.update takes it, and each other call as (method, its parameters, a view read)."""
 
     def __init__(self):
-        self.sent, self.posts = [], []
+        self.sent, self.posts, self.edits, self.calls = [], [], [], []
+
+    def permit(self, method, params=None):
+        pass
+
+    def call(self, method, **params):
+        self.calls.append((method, {**params, "view": json.loads(params["view"])}))
+
+    def update(self, channel, ts, text, blocks=None):
+        self.edits.append({"channel": channel, "ts": ts, **rich.message(text, blocks or None)})
+
+    def views(self, method="views.open"):
+        return [params["view"] for m, params in self.calls if m == method]
 
     def dm(self, member, text, blocks=None, *, kind, login, log=True):
         refuse_unlinked(member, kind, login)
@@ -126,7 +140,7 @@ def submitted(state, user, callback, metadata=""):
     }
 
 
-class Handlers(unittest.TestCase):
+class Harness(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -142,7 +156,6 @@ class Handlers(unittest.TestCase):
         self.engine.approvers.return_value = []  # held for the administrators
         self.engine.submit.return_value = mock.Mock(status="done", text="ok", request={})
         self.join = mock.Mock(teams=mock.Mock(return_value=["team-a"]))
-        self.client = mock.MagicMock()
         self.respond = mock.Mock(return_value=mock.Mock(status_code=200))
         self.dms = DMs()
         self.app = app.build(CFG, self.engine, self.join, unban=mock.Mock(), dms=self.dms)
@@ -151,15 +164,14 @@ class Handlers(unittest.TestCase):
     def no_dm_bypasses_the_sender(self):
         """Every message goes through cluster_tools.slack: a DM through dm(), which logs
         the notices for the administrators, a channel post through post(), declared and
-        counted; the bot's own client posts nothing."""
-        self.client.chat_postMessage.assert_not_called()
+        counted. Bolt's own client is offered to no listener (call())."""
         self.assertEqual([p for p in self.dms.posts if MEMBER.fullmatch(p["channel"])], [], "a DM as a post")
 
     def call(self, kind, name, **kw):
         """As Bolt calls a listener: the one it finds, with only the arguments it declares."""
         fn = self.app.find(kind, name)
         self.assertIsNotNone(fn, f"no listener for the {kind} {name}")
-        offered = {"ack": mock.Mock(), "client": self.client, "respond": self.respond, **kw}
+        offered = {"ack": mock.Mock(), "respond": self.respond, **kw}
         fn(**{k: v for k, v in offered.items() if k in inspect.signature(fn).parameters})
         return offered["ack"]
 
@@ -175,6 +187,8 @@ class Handlers(unittest.TestCase):
             out[(labels["problem"], labels["kind"], labels["name"])] = int(float(v))
         return out
 
+
+class Handlers(Harness):
     def test_a_link_button_made_elsewhere_is_answered_and_any_other_action_is_counted(self):
         """2026-12-06: a notice's link button carries an action id Slack gave it; each
         click was an "Unhandled request" and a warning beside the button. The answer for
@@ -253,10 +267,9 @@ class Handlers(unittest.TestCase):
                 body={"user_id": "UNEW", "channel_id": "C", "trigger_id": "T", "text": "join"},
             )
             self.assertIn("GitHub answered 502", "".join(c.args[0] for c in err.write.call_args_list))
-        self.client.views_open.assert_not_called()
+        self.assertEqual(self.dms.calls, [])
         said = self.respond.call_args.kwargs
         self.assertEqual((said["response_type"], said["replace_original"]), ("ephemeral", False))
-        self.client.chat_postEphemeral.assert_not_called()  # it reaches only a channel the bot is in
         self.assertIn("팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.", said["text"])
 
     def test_an_answer_slack_refuses_is_said_in_the_log(self):
@@ -272,7 +285,7 @@ class Handlers(unittest.TestCase):
             "/cluster",
             body={"user_id": "UNEW", "channel_id": "C", "trigger_id": "T", "text": "join"},
         )
-        self.assertEqual(self.client.views_open.call_args.kwargs["view"]["callback_id"], "join.submit")
+        self.assertEqual(self.dms.views()[-1]["callback_id"], "join.submit")
         state = {"login": {"v": {"value": " carl "}}, "name": {"v": {"value": "Carl"}},
                  "team": {"v": {"selected_option": {"value": "team-a"}}}, "key": {"v": {"value": "ssh-ed25519 AAA"}}}  # fmt: skip
         body, view = submitted(state, "UNEW", "join.submit")
@@ -288,7 +301,7 @@ class Handlers(unittest.TestCase):
             "/cluster",
             body={"user_id": "UALICE", "channel_id": "C", "trigger_id": "T", "text": "unban"},
         )
-        self.assertEqual(self.client.views_open.call_args.kwargs["view"]["callback_id"], "unban.submit")
+        self.assertEqual(self.dms.views()[-1]["callback_id"], "unban.submit")
         body, view = submitted({"ip": {"v": {"value": "not-an-ip"}}, "reason": {"v": {"value": None}}},
                                "UALICE", "unban.submit")  # fmt: skip
         ack = self.call("view", "unban.submit", body=body, view=view)
@@ -400,7 +413,7 @@ class Handlers(unittest.TestCase):
             "/cluster",
             body={"user_id": "UALICE", "channel_id": "C", "trigger_id": "T", "text": "data"},
         )
-        self.assertEqual(self.client.views_open.call_args.kwargs["view"]["callback_id"], "data.submit")
+        self.assertEqual(self.dms.views()[-1]["callback_id"], "data.submit")
         state = {"category": {"v": {"selected_option": {"value": "datasets"}}}, "name": {"v": {"value": "coco"}},
                  "url": {"v": {"value": "http://insecure.example/coco.tar"}}, "size": {"v": {"value": "20G"}},
                  "sha256": {"v": {"value": None}}, "purpose": {"v": {"value": "detection"}}}  # fmt: skip
@@ -420,7 +433,7 @@ class Handlers(unittest.TestCase):
             "/cluster",
             body={"user_id": "USTRANGER", "channel_id": "C", "trigger_id": "T", "text": "unban"},
         )
-        self.client.views_open.assert_not_called()
+        self.assertEqual(self.dms.calls, [])
         self.respond.assert_called_once()
 
     def test_someone_with_an_account_cannot_join_again(self):
@@ -429,7 +442,7 @@ class Handlers(unittest.TestCase):
             "/cluster",
             body={"user_id": "UALICE", "channel_id": "C", "trigger_id": "T", "text": "join"},
         )
-        self.client.views_open.assert_not_called()
+        self.assertEqual(self.dms.calls, [])
         reply = self.respond.call_args.kwargs["text"]
         self.assertIn("ssh -p 2222 alice@login.example.org", reply, "and how to log in, from the settings")
 
@@ -469,7 +482,7 @@ class Handlers(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["name"], "alice", "named by login, as text")
         self.respond.assert_called_once()
         self.assertEqual(self.respond.call_args.kwargs["response_type"], "ephemeral")
-        self.client.chat_postMessage.assert_not_called()
+        self.assertEqual((self.dms.sent, self.dms.posts), ([], []))
 
     def test_only_an_admin_decides_a_held_request(self):
         body = {"user": {"id": "UALICE"}, "channel": {"id": "C"}, "message": {"ts": "1"}}
@@ -523,27 +536,27 @@ class Handlers(unittest.TestCase):
                            {"type": "actions", "elements": []}]}  # fmt: skip
         body = {"user": {"id": "UBOSS"}, "channel": {"id": "CADMIN"}, "message": held}
         self.call("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"})
-        edit = self.client.chat_update.call_args.kwargs
+        edit = self.dms.edits[-1]
         self.assertEqual(edit["text"], "Approval needed: unban 192.0.2.1 (asked by alice)\nDenied by boss.")
         self.assertEqual(edit["blocks"][0], held["blocks"][0], "what it said, as it said it")
         self.assertNotIn("actions", [b["type"] for b in edit["blocks"]], "its buttons gone")
         self.assertEqual(rich.read(edit["blocks"][-1:]), "Denied by boss.")
         body["channel"]["id"] = "DBOSS"  # held for an owner, by DM: the decision in Korean
         self.call("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"})
-        self.assertTrue(self.client.chat_update.call_args.kwargs["text"].endswith("\n거절되었습니다 (boss)"))
-        self.client.chat_update.reset_mock()
+        self.assertTrue(self.dms.edits[-1]["text"].endswith("\n거절되었습니다 (boss)"))
+        self.dms.edits.clear()
         self.engine.deny.return_value = mock.Mock(text="이미 처리된 요청", request=None)
         for channel, said in (("CADMIN", "Already decided."), ("DBOSS", "이미 처리된 요청")):
             body["channel"]["id"] = channel
             self.call(
                 "action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"}
             )
-            self.client.chat_update.assert_not_called()
+            self.assertEqual(self.dms.edits, [])
             self.assertEqual(self.respond.call_args.kwargs["text"], said)
 
     def test_the_home_tab_turns_job_notices_off_and_job_notice_obeys(self):
         self.call("event", "app_home_opened", event={"tab": "home", "user": "UALICE"})
-        view = self.client.views_publish.call_args.kwargs["view"]
+        view = self.dms.views("views.publish")[-1]
         toggle = next(b for b in view["blocks"] if b.get("accessory"))["accessory"]
         self.assertEqual((toggle["action_id"], toggle["value"]), ("home.notices", "off"))
         self.call("action", "home.notices", body={"user": {"id": "UALICE"}}, action={"value": "off"})
@@ -556,11 +569,71 @@ class Handlers(unittest.TestCase):
 
     def test_the_home_tab_says_how_to_ask_for_help(self):
         self.call("event", "app_home_opened", event={"tab": "home", "user": "UALICE"})
-        view = self.client.views_publish.call_args.kwargs["view"]
+        view = self.dms.views("views.publish")[-1]
         text = rich.read(view["blocks"])
         self.assertIn("#help", text)
         self.assertIn("스레드", text)
         self.assertIn("@admins 잡이", text, "a ready-made example that tags the group")
+
+
+class NobodyTold(Harness):
+    """People's side of the bot under the client of a cluster that tells nobody. It does not
+    start there (main); were it started, everything it does for a person is refused before a
+    request leaves, the forms, the Home tab and the answers as much as the DMs."""
+
+    def setUp(self):
+        super().setUp()
+        off = {
+            **CFG,
+            "notify_medium": "none",
+            "projects": {
+                "places": {"home": "/home", "scratch": "/s", "scratch_kept": True},
+                "deployed": {"p": {}},
+            },
+        }
+        shared = mock.Mock(kinds=["datasets"], root="/s")
+        rule = {"amount": 1 << 40, "places": 1, "guaranteed_days": 30, "max_days": 90, "notice_days": 3}
+        now = {"rule": rule, "running": [], "waiting": []}
+        increase = mock.Mock(of=mock.Mock(return_value=(None, now)), filesystem="/home")
+        self.app = app.build(off, self.engine, self.join, unban=mock.Mock(), project=mock.Mock(), data=shared,
+                             increase=increase, dms=sender.messenger(off))  # fmt: skip
+        rows = mock.patch.object(app, "usage_lines", return_value=["row"])  # its rows ask Prometheus
+        rows.start()
+        self.addCleanup(rows.stop)
+        wire = mock.patch("urllib.request.urlopen", side_effect=AssertionError("a request left"))
+        self.wire = wire.start()
+        self.addCleanup(wire.stop)
+
+    def refused(self, kind, name, **kw):
+        with self.assertRaises(SlackError) as caught:
+            self.call(kind, name, **kw)
+        self.assertEqual(caught.exception.code, "tells_no_one")
+        self.assertEqual([c.args[0].full_url for c in self.wire.call_args_list], [])
+        self.respond.assert_not_called()
+
+    def test_every_answer_form_and_view_is_refused(self):
+        for word in commands.NAMES:
+            for who in ("UALICE", "UNEW"):  # a person of the roster, and one it lacks
+                with self.subTest(command=word, who=who):
+                    self.refused(
+                        "command", "/cluster", body={"user_id": who, "trigger_id": "T", "text": word}
+                    )
+        self.refused("event", "app_home_opened", event={"tab": "home", "user": "UALICE"})
+        body = {"user": {"id": "UALICE"}, "trigger_id": "T"}
+        self.refused("action", "home.notices", body=body, action={"value": "off"})
+        self.refused("action", "project.new", body=body)
+        for op in ("manage", "purpose"):
+            menu = {"selected_option": {"value": f"{op}:p"}}
+            self.refused("action", "project.menu", body=body, action=menu)
+        shortcut = {"user": {"id": "UALICE"}, "channel": {"id": "CNEWS"}, "message": {"ts": "5.0"}}
+        with mock.patch.object(app.remove, "run", return_value="no"):
+            self.refused("shortcut", app.remove.SHORTCUT, shortcut=shortcut)
+
+    def test_a_decision_in_a_dm_is_not_edited(self):
+        self.engine.deny.return_value = mock.Mock(status="refused", text="x", data={}, request={"user": "a"})
+        body = {"user": {"id": "UBOSS"}, "channel": {"id": "DBOSS"},
+                "message": {"ts": "1", "text": "x", "blocks": []}}  # fmt: skip
+        self.refused("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k"})
 
 
 if __name__ == "__main__":

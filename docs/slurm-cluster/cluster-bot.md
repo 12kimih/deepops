@@ -30,8 +30,11 @@ host at once, as an approved request does.
 
 With `cluster_notify_medium: none` no tool of the cluster can send a DM. There is one
 client for Slack (`cluster_tools.slack.Slack`); it tells nobody unless its maker says the
-cluster does, and one that tells nobody refuses, before Slack is asked, to open a DM and
-to post or edit in one, whichever tool asks. The app cannot either: its token has no
+cluster does, and one that tells nobody refuses, before Slack is asked, every method it
+does not know to reach no person: a DM, a form, a file, a reminder, an invitation, and any
+method Slack adds later. It posts and edits in channels alone, and never with a mention of a
+person. The bot's own forms, Home tab and answers go through the same client, and the bot
+does not start on such a cluster. The app cannot reach a person either: its token has no
 `im:write` ([Turning it on](#turning-it-on)). A deploy refuses a channel setting that holds
 a person's ID. `tests/slack/test_tells_no_one.py` names every maker of a client, fails on
 a new one, and drives each on such a cluster with the network recorded.

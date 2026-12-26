@@ -83,9 +83,12 @@ A cluster that tells no one (cluster_tools.notices: medium none) makes the same 
 through the same dm(), on a client with TELLS false: no DM goes, the log's entry is the
 notice, word for word what a person would have read, and says it was not sent. One log, one look and one caller's code on every cluster.
 A client tells nobody unless its maker says the cluster does (TELLS, from its medium), and
-one that tells nobody cannot reach a person at all: call(), the one way to Slack, refuses
-to open a DM or to post or edit in one (reaches_person), whoever asks, so a new tool that
-forgets the medium is refused, never heard.
+one that tells nobody cannot reach a person at all: call(), the one way to Slack, takes
+only what is known to reach no person (reaches_person: REACHES_NOBODY, and a message whose
+place is a channel and which mentions no person), whoever asks. So a new tool that forgets
+the medium, and a method nobody has judged yet, are refused, never heard. What is sent to
+Slack past call() (the bot's answer to a command, to an address Slack gave it) asks
+permit() first.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError,
 NoAnswer the Error of a call Slack gave no answer to (a timeout, a reset, HTTP 5xx).
@@ -193,8 +196,29 @@ ACTION_KNOWN = 60 * 86400
 # group or everyone (only an administrators' action may), as text and as rich text.
 PERSON = re.compile(r"<@[UW][A-Z0-9]+")
 GROUP = re.compile(r"<!(?:subteam\^|here\b|channel\b|everyone\b)")
-# A place only one person reads: a member (U..., W...), a DM (D...) or a person by @name.
-PRIVATE = re.compile(r"[DUW][A-Z0-9]+|@.+")
+# A place a channel's members read: its name or its ID. A member (U..., W...), a DM (D...)
+# and a person by @name are none.
+CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")
+# The Web API methods known to reach no person, of those the code calls: a read, or a change
+# to a channel, a message in one or an app's settings. One is added here when code first
+# calls it, once its page of Slack's list says so (https://docs.slack.dev/reference/methods,
+# read 2026-12-26); until then a client that tells nobody refuses it. Not here, for they
+# reach a person: conversations.open and .invite, views.*, chat.postEphemeral and
+# .scheduleMessage, files.*, reminders.add, and more with each year. The posts and edits
+# (POSTS) go by their place and what they say.
+REACHES_NOBODY = frozenset({
+    "apps.connectManager", "apps.manifest.export", "apps.manifest.update", "auth.test", "bookmarks.add",
+    "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "canvases.edit",
+    "chat.delete", "chat.getPermalink", "conversations.canvases.create", "conversations.history",
+    "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose",
+    "conversations.setTopic", "pins.add", "pins.remove", "usergroups.list", "users.lookupByEmail",
+})  # fmt: skip
+POSTS = {"chat.postMessage", "chat.update"}
+# What the client itself gives a post or an edit. Another parameter may make a name in the
+# text a mention (link_names, parse) or carry a text of its own (markdown_text).
+POST_PARAMS = {
+    "channel", "ts", "text", "blocks", "attachments", "metadata", "thread_ts", "unfurl_links", "unfurl_media",
+}  # fmt: skip
 # The bot's top-level posts in one channel within an hour past which the rest are folded
 # into one message's thread (post()); the budget alert fires at the same count.
 POST_BUDGET = 20
@@ -234,15 +258,22 @@ class NoAnswer(Error):
 
 
 def reaches_person(method, params):
-    """Whether the Web API call METHOD with PARAMS may reach a person rather than a channel: a
-    DM opened, a view shown to one, a message posted or edited in a DM, and every other way
-    of Slack's to send one (a message only one member sees, one for later), which no tool
-    here uses."""
-    if method in ("chat.postMessage", "chat.update"):
-        return PRIVATE.fullmatch(params.get("channel") or "") is not None
-    if method in ("chat.delete", "chat.getPermalink"):
-        return False
-    return method == "conversations.open" or method.startswith(("chat.", "views."))
+    """Whether the Web API call METHOD with PARAMS may reach a person rather than a channel:
+    every one that is not known not to. A post or an edit reaches one unless its place is a
+    channel and it mentions no person (a mention rings for them wherever it stands); a
+    canvas's access, where it is given to members by ID; any other, unless it is one of
+    REACHES_NOBODY."""
+    if method in POSTS:
+        if not CHANNEL.fullmatch(params.get("channel") or "") or not POST_PARAMS.issuperset(params):
+            return True
+        try:
+            said = {k: json.loads(params.get(k) or "[]") for k in ("blocks", "attachments")}
+        except ValueError:
+            return True
+        return mentions({"text": params.get("text") or "", **said})[0]
+    if method == "canvases.access.set":
+        return bool(params.get("user_ids"))
+    return method not in REACHES_NOBODY
 
 
 class NotDelivered(Error):
@@ -418,9 +449,14 @@ class Slack:
             raise Error(f"Slack {method} not sent: this run's time for Slack is spent", code="over_budget")
         return min(self.timeout, left)
 
-    def call(self, method, **params):
-        if not self.tells and reaches_person(method, params):
+    def permit(self, method, params=None):
+        """Error (code "tells_no_one") when this client tells nobody and METHOD with PARAMS may
+        reach a person: the one check, asked by call() and by whatever sends to Slack past it."""
+        if not self.tells and reaches_person(method, params or {}):
             raise Error(f"Slack {method} not sent: this cluster tells no one", code="tells_no_one")
+
+    def call(self, method, **params):
+        self.permit(method, params)
         if self.dry_run and method != "users.lookupByEmail":
             self._print(method, params)
             return {"ok": True, "ts": "dry-run", "channel": {"id": "dry-run"}}

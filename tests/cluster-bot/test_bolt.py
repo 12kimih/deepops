@@ -54,6 +54,7 @@ from cluster_bot import app as bot
 class DMs:
     def dm(self, *args, **kwargs): pass
     def post(self, *args, **kwargs): pass
+    def permit(self, *args): pass
 cfg = {"bot_token": "xoxb-test", "command": "/example-cluster", "members": {"UALICE": "alice"}, "admins": [],
        "channels": {"help": "#help", "admin": "#admin"}, "admin_mention": "", "prefs_file": prefs,
        "requests": {"metrics": metrics}}
