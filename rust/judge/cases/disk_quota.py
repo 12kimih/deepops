@@ -752,7 +752,7 @@ def increases():
     late = held_by_another("state/increases.json.lock", 1000)
     late["env"]["SSH_ORIGINAL_COMMAND"] = "ask bob x"
     found.append(run("another has the increases for good: serve", "serve", settings, files=kept, **late))
-    late = held_by_another("state/increases.json.lock", 1000)
+    late = held_by_another("state/increases.json.lock", 100)
     found.append(run("another has the increases for good: metrics", "metrics", settings, files=kept, **late))
     space_fails = lambda directory: [line for line in host(directory) if "space" not in line] + ["space\t5"]  # noqa: E731
     found.append(run("the space cannot be read: metrics", "metrics", settings, files=kept, host=space_fails))
