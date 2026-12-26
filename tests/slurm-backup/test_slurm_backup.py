@@ -4,12 +4,14 @@ cluster_tools.ldap_backup, which delivers through it, at one destination."""
 import gzip
 import json
 import os
+import random
 import shutil
 import stat
 import sys
 import tarfile
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -72,6 +74,20 @@ class Pure(unittest.TestCase):
             'slurm_backup_last_run_timestamp_seconds{} 5\nslurm_backup_last_status{destination="/b"} 1\n',
         )
         self.assertEqual(prom.parse(text), {k: str(v) for k, v in values.items()})
+
+
+def replace(made, name, data):
+    """The file NAME of the set at MADE as DATA, its checksum that of DATA: damaged before it
+    was summed (a full disk, a program killed), so the checksums say nothing."""
+    sums = made / sb.SUMS_FILE
+    was = sb.sha256(made / name)
+    (made / name).write_bytes(data)
+    sums.write_text(sums.read_text().replace(was, sb.sha256(made / name)))
+
+
+def cut_short(made, name):
+    whole = (made / name).read_bytes()
+    replace(made, name, whole[: len(whole) // 2])
 
 
 class Controller(unittest.TestCase):
@@ -271,12 +287,45 @@ class Backup(Controller):
     def test_a_state_file_replaced_during_the_archive_is_skipped(self):
         real = sb.os.walk
 
-        def walk(root):
-            for dirpath, dirnames, filenames in real(root):
+        def walk(root, onerror):
+            for dirpath, dirnames, filenames in real(root, onerror=onerror):
                 yield dirpath, dirnames, [*filenames, "job_state.new"]  # renamed away since
 
         with mock.patch.object(sb.os, "walk", walk):
             self.assertEqual(self.run_on("2026-11-21", 6), 0)
+
+    def test_a_directory_that_cannot_be_read_fails_the_backup(self):
+        """os.walk leaves one out without a word: the set lacked it and was reported whole."""
+        kept = self.base / "slurmctld" / "hash.1"
+        kept.mkdir()
+        (kept / "job.7").write_text("script")
+        real = os.scandir
+
+        def scandir(path):
+            if str(path) == str(kept):
+                raise error
+            return real(path)
+
+        with mock.patch.object(sb.os, "scandir", scandir):
+            error = PermissionError(13, "Permission denied", str(kept))
+            self.assertEqual(self.run_on("2026-11-21", 6), 1)
+            self.assertNotIn("2026-11-21", self.sets())
+            error = FileNotFoundError(2, "No such file or directory", str(kept))  # removed since
+            self.assertEqual(self.run_on("2026-11-22", 7), 0)
+        self.assertIn("2026-11-22", self.sets())
+
+    def sets(self):
+        daily = self.base / "primary" / "slurm" / "daily"
+        return os.listdir(daily) if daily.exists() else []
+
+    def test_an_archive_cut_short_before_its_checksum_fails_the_restore_test_and_is_reported(self):
+        """gzip says so with EOFError, which ended the run in a traceback, the last test's
+        success still in the metrics."""
+        (self.base / "slurmctld" / "hash.1").write_bytes(random.Random(3).randbytes(1 << 18))
+        self.run_on("2026-11-21", 6)
+        cut_short(self.base / "primary" / "slurm" / "daily" / "2026-11-21", sb.STATE_FILE)
+        self.assertEqual(sb.restore_test(self.cfg), 1)
+        self.assertIn("slurm_backup_restore_test_status{} 0", self.prom())
 
     def test_a_set_appears_only_when_complete(self):
         stale = self.base / "primary" / "slurm" / "daily" / ".2026-11-20.partial"
@@ -425,6 +474,20 @@ class Producers(Controller):
                 self.assertEqual(
                     (found.parent.parent.name, found.name, problems), (producer, "2026-11-22", [])
                 )
+
+    def test_a_damaged_dump_of_the_directory_fails_its_restore_test_and_is_reported(self):
+        made = self.base / "primary" / "ldap" / "daily" / "2026-11-21"
+        whole = gzip.compress(b"dn: n0\n" * 100)
+        for error, data in ((EOFError, whole[:-12]), (zlib.error, whole[:10] + b"\xff" * 20),
+                            (gzip.BadGzipFile, b"dn: n0\n")):  # fmt: skip
+            with self.subTest(error=error.__name__):
+                self.ldap_on("2026-11-21")
+                replace(made, lb.DUMPS[0], data)
+                with self.assertRaises(error):
+                    gzip.decompress(data)
+                self.assertEqual(lb.restore_test(self.ldap), 1)
+                text = (self.base / "prom" / "ldap-backup.prom").read_text()
+                self.assertIn("ldap_backup_restore_test_status{} 0", text)
 
     def earlier(self, kind, name, files):
         """A set where every producer wrote before each had its own folder."""
