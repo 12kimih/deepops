@@ -264,6 +264,10 @@ impl Config {
         let made = home.make(&self.subdir, self.home_mode)?;
         let below = home.below(&self.subdir)?;
         if made {
+            // The home is its owner's, who may have put another's directory in its place.
+            if !below.is_empty()? {
+                return Ok(false);
+            }
             let group = accounts::by_uid(each.uid).map(|user| user.gid.as_raw());
             below.give(each.uid, group, self.home_mode)?;
         } else if below.own()?.owner() != each.uid {

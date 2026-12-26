@@ -41,8 +41,10 @@ pub use keep::{Keep, Page, Record};
 pub use mention::{
     Mentions, mentioning, mentioning_closing, mentions, said, shows_alike, unmentioning,
 };
+pub(crate) use message::seconds;
 pub use message::{Message, Own, marked};
 pub use post::{Class, Post, fold_text};
+pub(crate) use wire::as_said;
 
 /// What the administrators' records say of a removal whose notice reached no one.
 pub const UNTOLD: &str = "notice before it not delivered";

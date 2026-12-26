@@ -355,6 +355,8 @@ pub(super) fn download(config: &Config, kind: &str, name: &str) -> Result<Json, 
     remove_quietly(&partial);
     make_directory(&partial, 0o755).map_err(|error| Failure::file(&partial, error))?;
     let brought = bring(config, &entry, &partial).and_then(|brought| {
+        // BUG(port): the rename is not synced, and the ledger, which is, says done next: after a
+        // power cut a finished entry may not be in its place.
         let renamed = fs::rename(&partial, &place);
         renamed.map_err(|error| {
             let paths = [&partial, &place].map(|path| names::text(path.as_os_str()));

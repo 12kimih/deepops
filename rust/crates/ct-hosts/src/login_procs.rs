@@ -16,7 +16,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::sync::LazyLock;
 
 use ct_slurm::cgroup::{Place, classify};
 use ct_sys::{accounts, blockdev, procfs};
@@ -24,14 +23,10 @@ use ct_text::number::{float, parse_int};
 use ct_text::text::{all_digits, glob_matches, lines, words};
 use ct_walk::Mounts;
 use nix::sys::stat::major;
-use regex::Regex;
 
-use crate::fixed;
 use crate::forbidden::{self, Judged, Refusal, Stat};
 use crate::host::{self, base, home_of};
 
-static USER_SLICE: LazyLock<Regex> =
-    LazyLock::new(|| fixed(r"/user\.slice/user-(\d+)\.slice(?:/|$)"));
 /// The programs a login session stands on, by the process's name, a name or a shell pattern:
 /// code-* is the VS Code CLI that runs its server.
 const NEVER: [&str; 10] = [
@@ -72,8 +67,7 @@ pub struct Process {
 pub fn describe(proc_root: &Path, pid: u32) -> Option<Process> {
     let read = |file| host::of(proc_root, pid, file);
     let (cgroup, stat, status) = (read("cgroup")?, read("stat")?, read("status")?);
-    let owner = USER_SLICE.captures(&cgroup).and_then(|found| found.get(1));
-    let slice_uid = parse_int(owner?.as_str())?;
+    let slice_uid = parse_int(host::slice_of(&cgroup)?)?;
     if classify(&cgroup) != Place::Outside {
         return None;
     }

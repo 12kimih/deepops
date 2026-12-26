@@ -196,7 +196,7 @@ fn keep(call: &Call<'_>, held: &mut Held, slack: &mut Slack) -> Result<Json, Err
 pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<Answer> {
     let null = |()| Json::Null;
     let done = match name {
-        "language" => Ok(match slack.language(call.text(0)) {
+        "language" => slack.language(call.text(0)).map(|language| match language {
             Language::Korean => "ko".into(),
             Language::English => "en".into(),
         }),

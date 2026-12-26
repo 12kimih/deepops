@@ -285,7 +285,7 @@ pub(super) fn left_as_is(
         account.own && !people.contains_key(*login) && !config.release.contains(*login)
     });
     let mut names: Vec<String> = left.map(|(login, _)| login.clone()).collect();
-    names.sort_by_key(|name| {
+    names.sort_by_cached_key(|name| {
         let digits = all_digits(name);
         let number = number::parse_int(name).filter(|_| digits).unwrap_or(0);
         (digits, number, name.clone())

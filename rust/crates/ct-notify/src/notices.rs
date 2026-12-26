@@ -10,6 +10,7 @@
 //! whether a notice is made is another question ([`Medium::makes`]), since the administrators may
 //! keep a record of what people would have been told.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use ct_site::config::Error as ConfigError;
@@ -155,9 +156,10 @@ pub struct Memory {
 /// up to date.
 pub fn due<'a>(current: &[&'a str], told: &mut Map, now: &Json, memory: Memory) -> Vec<&'a str> {
     let time = now.as_float().unwrap_or(0.0);
+    let here: HashSet<&str> = current.iter().copied().collect();
     let gone: Vec<String> = told
         .keys()
-        .filter(|key| !current.contains(key))
+        .filter(|key| !here.contains(key))
         .filter(|key| {
             told_at(told, key).is_none_or(|at| memory.clear.is_some_and(|clear| time - at >= clear))
         })

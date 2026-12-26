@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::os::fd::OwnedFd;
 
 use ct_sys::time;
@@ -19,6 +19,7 @@ use super::say;
 use super::tree::{Entry, Kind, open_for_list};
 use crate::bot_serve::joined;
 use crate::fault::Error;
+use crate::handles::{RANDOM, unforeseen};
 use crate::names;
 
 const HEADER: &str = "# scratch space purge list";
@@ -257,7 +258,8 @@ fn create(directory: &OwnedFd, path: &str, name: &str) -> Result<(OsString, File
     let flags =
         OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
     for _ in 0..TRIES {
-        let temporary = names::os(&format!(".{name}.{}", random()?));
+        let digits = unforeseen::<6>().map_err(|error| Error::at(RANDOM, error))?;
+        let temporary = names::os(&format!(".{name}.{digits}"));
         match openat(directory, temporary.as_os_str(), flags, READABLE) {
             Ok(file) => return Ok((temporary, File::from(file))),
             Err(Errno::EEXIST) => {}
@@ -267,19 +269,6 @@ fn create(directory: &OwnedFd, path: &str, name: &str) -> Result<(OsString, File
     Err(Error::unnamed(std::io::Error::other(format!(
         "{path}: no temporary name for {name}"
     ))))
-}
-
-/// Twelve digits nobody can tell before: a name the directory's owner cannot have taken.
-fn random() -> Result<String, Error> {
-    const SOURCE: &str = "/dev/urandom";
-    let mut bytes = [0_u8; 6];
-    File::open(SOURCE)
-        .and_then(|mut source| source.read_exact(&mut bytes))
-        .map_err(|error| Error::at(SOURCE, error))?;
-    let halves = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
-    Ok(halves
-        .filter_map(|half| char::from_digit(half.into(), 16))
-        .collect())
 }
 
 #[cfg(test)]

@@ -1,9 +1,23 @@
 //! What a host says of itself, in the words every program here uses.
 
 use std::path::Path;
+use std::sync::LazyLock;
 
 use ct_sys::procfs;
 use ct_text::text::{lines, strip};
+use regex::Regex;
+
+use crate::fixed;
+
+/// A person's own part of the cgroup tree: what their logins run.
+static USER_SLICE: LazyLock<Regex> =
+    LazyLock::new(|| fixed(r"/user\.slice/user-(\d+)\.slice(?:/|$)"));
+
+/// The number of the user whose slice a process is in, by its cgroup file, as it is written.
+pub(crate) fn slice_of(cgroup: &str) -> Option<&str> {
+    let found = USER_SLICE.captures(cgroup)?.get(1)?;
+    Some(found.as_str())
+}
 
 /// The processes there are now; none where there is no such /proc.
 pub(crate) fn pids(proc_root: &Path) -> Vec<u32> {

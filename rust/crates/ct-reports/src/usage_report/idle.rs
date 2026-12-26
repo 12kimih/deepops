@@ -354,7 +354,7 @@ impl Reports<'_> {
         now: f64,
         failures: &mut Vec<String>,
     ) -> Result<Vec<Gone>, Failure> {
-        let mut cancels = kept.take("idle_cancels");
+        let mut cancels = kept.map("idle_cancels");
         let mut gone = self.unfinished(&mut cancels, now, failures);
         kept.put("idle_cancels", cancels);
         for one in seen.iter().filter(|seen| self.is_due(seen, now)) {
@@ -398,14 +398,17 @@ impl Reports<'_> {
         });
         kept.save()?;
         if self.config.sends_notices() {
-            let mut users = kept.take("users");
-            for (user, jobs) in by_owner(&gone) {
+            let mut users = kept.map("users");
+            let told = by_owner(&gone).into_iter().try_for_each(|(user, jobs)| {
                 let told = self.tell(slack, &mut users, user, &jobs, now);
                 went_on(told, failures, |why| {
                     format!("telling {user} of the cancel: {why}")
-                })?;
-            }
+                })
+                .map(drop)
+            });
+            // The members looked up so far are kept where a stop ends the telling.
             kept.put("users", users);
+            told?;
         }
         Ok(gone)
     }
@@ -480,7 +483,7 @@ fn would_cancel(job: &Gone, kept: &mut Kept, now: f64) {
 
 /// Changes a map of the state in place.
 fn edit(kept: &mut Kept, key: &str, change: impl FnOnce(&mut Map)) {
-    let mut map = kept.take(key);
+    let mut map = kept.map(key);
     change(&mut map);
     kept.put(key, map);
 }

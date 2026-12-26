@@ -170,6 +170,8 @@ impl Day {
 
 /// The file of a day as it stands; None where there is none, or none that can be read.
 pub(super) fn read(path: &Path) -> Option<Json> {
+    // BUG(port): a file that is there and cannot be read, or was cut short, counts as none, so `day`
+    // computes over it and the labs it kept are those of today.
     let text = fs::read_to_string(path).ok()?;
     parse(&text).ok()
 }

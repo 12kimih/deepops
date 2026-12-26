@@ -1,9 +1,9 @@
 //! A copy of a message, for a log or an earlier version: who was named shows, and nobody is told.
 
 use ct_text::Json;
-use ct_text::json::{Map, object};
+use ct_text::json::object;
 
-use super::{ATTACHMENT_TEXT, MRKDWN, kind};
+use super::{ATTACHMENT_TEXT, MRKDWN, kind, with};
 
 /// Blocks as a copy shows them: each mention turned into its text, and no `block_id`, which Slack
 /// gives each block and refuses twice in one message.
@@ -60,13 +60,6 @@ pub fn attachments(attachments: &[Json]) -> Vec<Json> {
         Json::Map(quieted.collect())
     };
     attachments.iter().map(one).collect()
-}
-
-/// An object with one value put in.
-fn with(own: &Json, key: &str, value: Json) -> Json {
-    let mut map = own.as_map().cloned().unwrap_or_else(Map::new);
-    map.insert(key, value);
-    Json::Map(map)
 }
 
 /// A text Slack reads (a message's fallback, a section's) with every mention turned into its text.

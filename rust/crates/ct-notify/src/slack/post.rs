@@ -121,7 +121,7 @@ impl Slack {
                 " to {channel}: a person is told by DM, never mentioned in a channel"
             )));
         }
-        if post.class == Some(Class::Notice) && self.role(channel) != "announce" {
+        if post.class == Some(Class::Notice) && self.role(channel)? != "announce" {
             return Err(refused(&format!(
                 " to {channel}: an announcement goes to the announce channel"
             )));
@@ -155,18 +155,19 @@ impl Slack {
             (None, None) => "top",
         };
         let ts = self.send(channel, &content, thread.or(folded.as_deref()), metadata)?;
-        self.count_post(channel, post.class.map_or("reply", Class::name), place);
+        self.count_post(channel, post.class.map_or("reply", Class::name), place)?;
         Ok(ts)
     }
 
-    fn count_post(&mut self, channel: &str, class: &str, place: &str) {
+    fn count_post(&mut self, channel: &str, class: &str, place: &str) -> Result<(), Error> {
         if self.counts.is_none() || self.dry_run {
-            return;
+            return Ok(());
         }
-        let role = self.role(channel);
+        let role = self.role(channel)?;
         if let Some(counts) = &self.counts {
             counts.posted(&role, class, place);
         }
+        Ok(())
     }
 
     /// The time of the bot's action of a key in a channel; None also when the history cannot be
@@ -197,23 +198,23 @@ impl Slack {
     }
 
     /// The language a channel is written in, by its role; English where that is not known.
-    pub fn language(&mut self, channel: &str) -> Language {
-        language_of(&self.role(channel))
+    pub fn language(&mut self, channel: &str) -> Result<Language, Error> {
+        Ok(language_of(&self.role(channel)?))
     }
 
     /// A channel's role, "other" for one of none.
-    pub(super) fn role(&mut self, channel: &str) -> String {
+    pub(super) fn role(&mut self, channel: &str) -> Result<String, Error> {
         let named = self.places.iter().find(|(name, _)| name == channel);
         if let Some((_, role)) = named {
-            return role.clone();
+            return Ok(role.clone());
         }
         let by_name = self.places.iter().any(|(name, _)| name.starts_with('#'));
         let found = if by_name && !channel.starts_with('#') {
-            self.role_by_id(channel)
+            self.role_by_id(channel)?
         } else {
             None
         };
-        found.unwrap_or_else(|| "other".to_owned())
+        Ok(found.unwrap_or_else(|| "other".to_owned()))
     }
 
     /// The time of this hour's fold in a channel where the bot's posts are past the budget,
@@ -241,9 +242,9 @@ impl Slack {
         if let Some(found) = recent.iter().find(|m| m.key() == Some(&key)) {
             return Ok(Some(found.ts().to_owned()));
         }
-        let content = Content::new(&fold_text(self.language(channel), now), None);
+        let content = Content::new(&fold_text(self.language(channel)?, now), None);
         let ts = self.send(&id, &content, None, Some(Slack::plain_mark(&key)))?;
-        self.count_post(channel, "fold", "top");
+        self.count_post(channel, "fold", "top")?;
         Ok(Some(ts))
     }
 

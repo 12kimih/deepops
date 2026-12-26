@@ -1,12 +1,14 @@
 //! The day's one message in the status channel: the state now while its day runs, edited every
 //! hour, with each hour's record under it for good; the day's summary once it is over.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod tables;
 
-use ct_notify::cards::{self, Column, Report};
+use std::collections::BTreeSet;
+
+use ct_notify::cards::{self, Report};
 use ct_notify::rich;
 use ct_notify::slack::text::escape;
-use ct_notify::slack::text::{bar, pages};
+use ct_notify::slack::text::pages;
 use ct_notify::slack::{Page, Reply, Slack};
 use ct_sys::exits::Failure;
 use ct_sys::time::{self, OtherDay};
@@ -15,25 +17,20 @@ use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::{Map, object};
 use ct_text::number::{float, truncate};
-use ct_usage::idle::{Gpu, Waiting, words};
-use indexmap::IndexMap;
+use ct_usage::idle::{Gpu, words};
 
+use self::tables::{nodes_part, pending_part, people_part};
 use super::hours::{Hours, facts, outside_title};
 use super::idle::{Gone, Owned, by_owner};
-use super::kept::Kept;
+use super::kept::{Day, Kept};
 use super::period::day_span;
-use super::{
-    DAY_KEY, OutNode, PIN_LOOKBACK, Reports, Seen, State, UNKNOWN, label, stored, went_on,
-};
+use super::{DAY_KEY, PIN_LOOKBACK, Reports, Seen, State, UNKNOWN, label, went_on};
 
 const ENGLISH: Language = Language::English;
 /// How many of a card's facts its first line says.
 const FIRST_FACTS: usize = 3;
 /// How long a gauge is.
 const BAR: usize = 10;
-/// How much of a reason a table shows.
-const REASON: usize = 32;
-
 /// A label, its value and its state ([`cards::Fact`]).
 pub(super) type Fact = (String, String, &'static str);
 
@@ -445,7 +442,7 @@ impl Reports<'_> {
         failures: &mut Vec<String>,
     ) -> Result<(), Failure> {
         let today = time::day(time::local(truncate(state.now)));
-        let mut day = Day::take(kept, "day");
+        let mut day = Day::of(kept, "day");
         if !day.date.is_empty() && day.date != today {
             let date = day.date.clone();
             let found = self.hours_or_none(day_span(&date, None), &date, Some(failures))?;
@@ -488,122 +485,4 @@ impl Reports<'_> {
         slack.append(&record.channel, &record.ts, &replies, &key)?;
         Ok(())
     }
-}
-
-/// A day message as the state has it.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Day {
-    pub date: String,
-    pub samples: Vec<Json>,
-    /// What [`Slack::keep`] knows of it, null for nothing yet.
-    pub kept: Json,
-}
-
-impl Day {
-    pub(super) fn take(kept: &mut Kept, key: &str) -> Self {
-        let day = Json::Map(kept.take(key));
-        Day {
-            date: day.get("date").text().to_owned(),
-            samples: day.get("samples").items().to_vec(),
-            kept: day.get("kept").clone(),
-        }
-    }
-
-    pub(super) fn put(self, kept: &mut Kept, key: &str) {
-        if self.date.is_empty() {
-            return kept.put(key, Map::new());
-        }
-        kept.put(
-            key,
-            Map::from_iter([
-                ("date", self.date.into()),
-                ("samples", Json::List(self.samples)),
-                ("kept", self.kept),
-            ]),
-        );
-    }
-
-    pub(super) fn record(&self) -> Option<ct_notify::slack::Record> {
-        stored(&self.kept)
-    }
-}
-
-/// The nodes that run no job, with why.
-fn nodes_part(out: &[OutNode]) -> Result<Vec<Json>, Failure> {
-    if out.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows = out.iter().map(|node| {
-        let since = node.since.map(|since| time::minute(time::local(since)));
-        vec![
-            node.name.clone(),
-            node.state.to_owned(),
-            since.unwrap_or_default(),
-            node.by.clone(),
-            node.reason.clone(),
-        ]
-    });
-    let columns = ["node", "state", "since", "by", "reason"].map(Column::Of);
-    let table = cards::grid(&columns, &rows.collect::<Vec<_>>());
-    cards::part(&title("down_nodes"), &[table]).map_err(label)
-}
-
-/// The jobs that wait by person, the most GPUs first: the longest wait, and why.
-fn pending_part(pending: &IndexMap<String, Waiting>) -> Result<Vec<Json>, Failure> {
-    if pending.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut people: Vec<(&String, &Waiting)> = pending.iter().collect();
-    people.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.gpus));
-    let rows = people.into_iter().map(|(user, waiting)| {
-        let mut reasons: Vec<(&String, &i64)> = waiting.reasons.iter().collect();
-        reasons.sort_by_key(|(_, jobs)| std::cmp::Reverse(**jobs));
-        let reasons = reasons.into_iter().map(|(reason, jobs)| {
-            let first = reason.split(',').next().unwrap_or_default();
-            let first: String = first.chars().take(REASON).collect();
-            format!("{first} ({jobs})")
-        });
-        vec![
-            user.clone(),
-            waiting.jobs.to_string(),
-            waiting.gpus.to_string(),
-            span(truncate(waiting.wait), ENGLISH),
-            reasons.collect::<Vec<_>>().join(", "),
-        ]
-    });
-    let columns = ["user", "jobs", "gpus", "wait", "reason"].map(Column::Of);
-    let table = cards::grid(&columns, &rows.collect::<Vec<_>>());
-    cards::part(&title("pending_jobs"), &[table]).map_err(label)
-}
-
-/// Each person's running GPU jobs, the most GPUs first.
-fn people_part(jobs: &[Seen], all: i64) -> Result<Vec<Json>, Failure> {
-    let mut people: BTreeMap<&str, Vec<&Seen>> = BTreeMap::new();
-    for seen in jobs.iter().filter(|seen| !seen.job.gpus.is_empty()) {
-        people.entry(&seen.job.user).or_default().push(seen);
-    }
-    if people.is_empty() {
-        return Ok(Vec::new());
-    }
-    let gpus = |jobs: &[&Seen]| -> usize { jobs.iter().map(|seen| seen.job.gpus.len()).sum() };
-    let mut people: Vec<(&str, Vec<&Seen>)> = people.into_iter().collect();
-    people.sort_by_key(|(_, jobs)| std::cmp::Reverse(gpus(jobs)));
-    let rows = people.into_iter().map(|(user, jobs)| {
-        let held = i64::try_from(gpus(&jobs)).unwrap_or(i64::MAX);
-        let idle: usize = jobs.iter().map(|seen| seen.found.idle_on.len()).sum();
-        vec![
-            user.to_owned(),
-            format!("{held} ({:.1}%)", 100.0 * float(held) / float(all)),
-            jobs.len().to_string(),
-            if idle == 0 {
-                "-".to_owned()
-            } else {
-                idle.to_string()
-            },
-            bar(mean_use(jobs.iter().copied()), BAR),
-        ]
-    });
-    let columns = ["user", "gpus", "jobs", "idle", "util"].map(Column::Of);
-    let table = cards::grid(&columns, &rows.collect::<Vec<_>>());
-    cards::part(&title("running_jobs"), &[table]).map_err(label)
 }

@@ -11,8 +11,8 @@ use ct_sys::files::write_atomic;
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps, object};
 
-use super::Reports;
 use super::idle::is_begun;
+use super::{Reports, stored};
 
 /// A file of state, and what it held.
 pub(super) struct Kept {
@@ -21,6 +21,8 @@ pub(super) struct Kept {
 }
 
 fn read(path: &PathBuf) -> Map {
+    // BUG(port): one that is there and cannot be read (no permission, a disk's error) is a fresh start
+    // too, without a word, and the save at the end writes over what it held.
     let text = fs::read_to_string(path).unwrap_or_default();
     match json::parse(&text) {
         Ok(Json::Map(state)) => state,
@@ -129,12 +131,12 @@ impl Kept {
         Kept { path, state: own }
     }
 
-    /// A map of the state, for its caller to change and [`Kept::put`] back: its place stays.
-    pub(super) fn take(&mut self, key: &str) -> Map {
-        match self.state.get_mut(key) {
-            Some(Json::Map(map)) => std::mem::take(map),
-            _ => Map::new(),
-        }
+    /// A copy of a map of the state, for its caller to change and [`Kept::put`] back. The state
+    /// keeps its own until then: a step that ends early changes nothing of it, and the save that
+    /// comes whatever fails writes what was there.
+    pub(super) fn map(&self, key: &str) -> Map {
+        let map = self.state.get(key).and_then(Json::as_map);
+        map.cloned().unwrap_or_default()
     }
 
     pub(super) fn put(&mut self, key: &str, map: Map) {
@@ -149,5 +151,70 @@ impl Kept {
     /// Writes these alone, in this order.
     pub(super) fn save_as<const N: usize>(&self, state: [(&str, Json); N]) -> Result<(), Failure> {
         write_atomic(&self.path, &dumps(&object(state), Style::default()), 0o600)
+    }
+}
+
+/// A day message as the state has it.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Day {
+    pub date: String,
+    pub samples: Vec<Json>,
+    /// What [`Slack::keep`] knows of it, null for nothing yet.
+    pub kept: Json,
+}
+
+impl Day {
+    pub(super) fn of(kept: &Kept, key: &str) -> Self {
+        let day = Json::Map(kept.map(key));
+        Day {
+            date: day.get("date").text().to_owned(),
+            samples: day.get("samples").items().to_vec(),
+            kept: day.get("kept").clone(),
+        }
+    }
+
+    pub(super) fn put(self, kept: &mut Kept, key: &str) {
+        if self.date.is_empty() {
+            return kept.put(key, Map::new());
+        }
+        kept.put(
+            key,
+            Map::from_iter([
+                ("date", self.date.into()),
+                ("samples", Json::List(self.samples)),
+                ("kept", self.kept),
+            ]),
+        );
+    }
+
+    pub(super) fn record(&self) -> Option<ct_notify::slack::Record> {
+        stored(&self.kept)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_step_was_given_and_did_not_put_back_is_still_saved() {
+        let place = std::env::temp_dir().join(format!("ct-reports-kept-{}", std::process::id()));
+        let state = r#"{"day": {"date": "2026-12-26"}, "users": {"ann": {"id": "UANN"}}}"#;
+        let Ok(Json::Map(whole)) = json::parse(state) else {
+            panic!("no state")
+        };
+        let mut kept = Kept {
+            path: place.clone(),
+            state: whole,
+        };
+        let mut users = kept.map("users");
+        users.remove("ann");
+        kept.save().unwrap();
+        assert_eq!(fs::read_to_string(&place).unwrap(), state);
+        kept.put("users", users);
+        kept.save().unwrap();
+        let put = r#"{"day": {"date": "2026-12-26"}, "users": {}}"#;
+        assert_eq!(fs::read_to_string(&place).unwrap(), put);
+        fs::remove_file(&place).unwrap();
     }
 }

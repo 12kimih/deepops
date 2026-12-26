@@ -9,11 +9,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ct_hosts::login_procs::{self, Before};
+use ct_sys::accounts;
 use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_usage::io_report::{Person, Process};
-use nix::unistd::User;
 
 use super::kept::Kept;
 use super::{Reports, joined, journal};
@@ -27,8 +27,7 @@ const CGROUPS: &str = "/sys/fs/cgroup";
 
 /// The number of an account of this host.
 pub(super) fn uid_of(user: &str) -> Option<i64> {
-    let found = User::from_name(user).ok().flatten()?;
-    Some(i64::from(found.uid.as_raw()))
+    accounts::by_name(user).map(|user| i64::from(user.uid.as_raw()))
 }
 
 /// Ends a person's login process; whether it is gone, or why it was not ended.

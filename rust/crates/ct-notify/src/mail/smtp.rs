@@ -210,6 +210,7 @@ impl Session {
 
     fn reply(&mut self) -> Result<Reply, SendError> {
         const CLOSED: &str = "Connection unexpectedly closed";
+        // BUG(port): a server that never ends its answer ("250-" for ever) fills the memory.
         let mut said: Vec<Vec<u8>> = Vec::new();
         let code = loop {
             let mut line = Vec::new();

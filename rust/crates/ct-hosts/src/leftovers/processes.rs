@@ -13,9 +13,6 @@ use regex::Regex;
 use crate::forbidden::{Judged, Stat, TICKS};
 use crate::{fixed, host};
 
-/// A person's own part of the cgroup tree: what their logins run.
-static USER_SLICE: LazyLock<Regex> =
-    LazyLock::new(|| fixed(r"/user\.slice/user-(\d+)\.slice(?:/|$)"));
 /// The person's systemd manager and what it runs.
 static MANAGER: LazyLock<Regex> =
     LazyLock::new(|| fixed(r"/user\.slice/user-\d+\.slice/user@\d+\.service(?:/|$)"));
@@ -109,7 +106,7 @@ impl Process {
 
 /// Whether a cgroup file is of a login process.
 pub(crate) fn is_login(text: &str) -> bool {
-    USER_SLICE.is_match(text) && cgroup::classify(text) == Place::Outside
+    host::slice_of(text).is_some() && cgroup::classify(text) == Place::Outside
 }
 
 /// Every process now; root's to read in full (exe).

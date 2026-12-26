@@ -10,6 +10,7 @@ use super::config::Config;
 use super::plan::Plan;
 use super::remove::Done;
 use super::walk::Found;
+use crate::amount::Amount;
 use crate::names;
 
 /// What there is to say of a run beside its plan.
@@ -24,8 +25,7 @@ pub(super) struct Run<'r> {
 /// A person's units with a removal date.
 #[derive(Debug, Default)]
 struct Due {
-    files: i64,
-    bytes: i64,
+    amount: Amount,
     /// The earliest date.
     next: Option<f64>,
     deferred: i64,
@@ -62,32 +62,30 @@ pub(super) fn text(config: &Config, plan: &Plan, run: &Run<'_>, now: f64) -> Str
             .0
             .extend(project_values(&config.root, &uses, config.stale_days));
     }
-    let mut people: BTreeMap<&str, ((i64, i64), Option<Due>)> = BTreeMap::new();
+    let mut people: BTreeMap<&str, (Amount, Option<Due>)> = BTreeMap::new();
     for entry in plan.values() {
         let (listed, due) = people.entry(&entry.user).or_default();
-        listed.0 += entry.files;
-        listed.1 += entry.bytes;
+        listed.add(entry.files, entry.bytes);
         let Some(date) = entry.due else {
             continue;
         };
         let due = due.get_or_insert_default();
-        due.files += entry.files;
-        due.bytes += entry.bytes;
+        due.amount.add(entry.files, entry.bytes);
         due.next = Some(due.next.map_or(date, |next| next.min(date)));
         if entry.deferred().is_some() {
             due.deferred += entry.files;
         }
         due.dated = due.dated.max(entry.dated.unwrap_or(0.0));
     }
-    for (user, ((files, bytes), due)) in people {
-        values.of(user, "listed_files", files);
-        values.of(user, "listed_bytes", bytes);
+    for (user, (listed, due)) in people {
+        values.of(user, "listed_files", listed.files);
+        values.of(user, "listed_bytes", listed.bytes);
         let Some(due) = due else {
             continue;
         };
-        values.of(user, "due_files", due.files);
+        values.of(user, "due_files", due.amount.files);
         values.of(user, "deferred_files", due.deferred);
-        values.of(user, "due_bytes", due.bytes);
+        values.of(user, "due_bytes", due.amount.bytes);
         let next = truncate(due.next.unwrap_or(0.0));
         values.of(user, "next_timestamp_seconds", next);
         values.of(user, "listed_timestamp_seconds", truncate(due.dated));

@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 
 use ct_text::Json;
 use ct_text::chars::is_word;
-use ct_text::json::{Map, object};
+use ct_text::json::object;
 use ct_text::text::strip;
 
 use super::wire::as_said;
-use crate::rich::inline::{identifier, is_code};
-use crate::rich::{self, ATTACHMENT_TEXT, Content, MRKDWN, kind};
+use crate::rich::inline::{identifier, is_code, is_code_byte};
+use crate::rich::{self, ATTACHMENT_TEXT, Content, MRKDWN, kind, with};
 
 /// Whom a message mentions, each as Slack writes it between `<` and `>`: `@U...`,
 /// `!subteam^S...`, `!here`.
@@ -113,10 +113,6 @@ fn written(text: &str) -> Option<&str> {
     text.get(..end?)
 }
 
-fn is_code_byte(b: u8) -> bool {
-    b.is_ascii_uppercase() || b.is_ascii_digit()
-}
-
 /// A text and its blocks with a mention first (`<!subteam^S0123ABCD>`), so that Slack notifies
 /// them: a message with blocks notifies whom its blocks mention, its text is only the fallback.
 /// An empty mention leaves both as they are.
@@ -183,13 +179,6 @@ fn parted(elements: &[Json]) -> (Vec<Json>, Vec<Json>) {
         return (head, tail);
     }
     (Vec::new(), elements.to_vec())
-}
-
-/// An object with one value put in.
-fn with(own: &Json, key: &str, value: Json) -> Json {
-    let mut map = own.as_map().cloned().unwrap_or_else(Map::new);
-    map.insert(key, value);
-    Json::Map(map)
 }
 
 /// The mention a text of [`mentioning`]'s starts with ("" for none) and the rest of it.

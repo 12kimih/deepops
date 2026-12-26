@@ -207,7 +207,7 @@ fn minutes_of(series: &[Json], start: i64, count: usize, by: &[&str]) -> Result<
                 let why = format!("Prometheus gave {shown} for a sample, no time and value");
                 return Err(Failure::NoAnswer(why));
             };
-            let minute = round((at - float(start)) / float(MINUTE)) - 1;
+            let minute = round((at - float(start)) / float(MINUTE)).saturating_sub(1);
             let Some(place) = usize::try_from(minute).ok().and_then(|i| row.get_mut(i)) else {
                 continue;
             };
@@ -275,6 +275,9 @@ fn count_of(number: usize) -> f64 {
     float(i64::try_from(number).unwrap_or(i64::MAX))
 }
 
+/// The labels of the jobs that hold each GPU in each minute, by host and by GPU.
+type Held = IndexMap<String, IndexMap<String, Vec<BTreeSet<String>>>>;
+
 /// Each minute's readings of a day, by host and by GPU.
 #[derive(Debug, Clone, Default)]
 pub struct Power {
@@ -282,8 +285,7 @@ pub struct Power {
     pub wall: IndexMap<String, Row>,
     /// Each GPU's energy within the minute, in joules.
     pub gpu: IndexMap<String, IndexMap<String, Row>>,
-    /// The labels of the jobs that hold each GPU.
-    pub held: IndexMap<String, IndexMap<String, Vec<BTreeSet<String>>>>,
+    pub held: Held,
 }
 
 /// The minutes of a row without those beyond the day at each end, its short gaps filled: one at
@@ -297,7 +299,14 @@ fn within(mut row: Row, beyond: usize, max_gap: usize) -> Option<Row> {
     row.get(day).map(<[_]>::to_vec)
 }
 
-fn range(api: &Prometheus, expression: &str, span: Span) -> Result<Vec<Json>, Failure> {
+/// What `read` makes of the series a range query by the minute gives. A day of every GPU is some
+/// hundred thousand samples: they are read where they stand, and gone before the next query.
+fn range<T>(
+    api: &Prometheus,
+    expression: &str,
+    span: Span,
+    read: impl FnOnce(&[Json]) -> Result<T, Failure>,
+) -> Result<T, Failure> {
     let reply = api.read(
         "/api/v1/query_range",
         &[
@@ -313,7 +322,36 @@ fn range(api: &Prometheus, expression: &str, span: Span) -> Result<Vec<Json>, Fa
             "Prometheus range query failed: {expression}"
         )));
     }
-    Ok(reply.dig(&["data", "result"]).items().to_vec())
+    read(reply.dig(&["data", "result"]).items())
+}
+
+/// The labels of the jobs that hold each GPU of each host, by the minute. A series at a time: there
+/// is one of the whole day for each job, however short.
+fn held(series: &[Json], day: Span) -> Result<Held, Failure> {
+    let (mut out, count) = (Held::new(), day.minutes());
+    for one in series {
+        let rows = minutes_of(
+            std::slice::from_ref(one),
+            day.start,
+            count,
+            &["host", "gpu", "job_id"],
+        )?;
+        for (key, row) in rows {
+            let [host, gpu, job] = key.as_slice() else {
+                continue;
+            };
+            let gpus = out.entry(host.clone()).or_default();
+            let slots = gpus
+                .entry(gpu.clone())
+                .or_insert_with(|| vec![BTreeSet::new(); count]);
+            for (slot, held) in slots.iter_mut().zip(row) {
+                if held.is_some_and(|held| held != 0.0) {
+                    slot.insert(job.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The readings of a day. Those of a few minutes beyond each end are read too, for the gaps
@@ -333,14 +371,21 @@ pub fn power(url: &str, day: Span, max_gap: usize) -> Result<Power, Failure> {
     };
     let (start, count) = (whole.start, whole.minutes());
     let mut out = Power::default();
-    for (key, row) in minutes_of(&range(&api, WALL, ends(whole))?, start, count, &["host"])? {
+    let wall = range(&api, WALL, ends(whole), |series| {
+        minutes_of(series, start, count, &["host"])
+    })?;
+    for (key, row) in wall {
         if let (Some(row), [host]) = (within(row, beyond, max_gap), key.as_slice()) {
             out.wall.insert(host.clone(), row);
         }
     }
     let by_gpu = ["host", "gpu"];
-    let mut energy = counter_minutes(&range(&api, GPU_ENERGY, whole)?, start, count, &by_gpu)?;
-    let power = minutes_of(&range(&api, GPU_POWER, ends(whole))?, start, count, &by_gpu)?;
+    let mut energy = range(&api, GPU_ENERGY, whole, |series| {
+        counter_minutes(series, start, count, &by_gpu)
+    })?;
+    let power = range(&api, GPU_POWER, ends(whole), |series| {
+        minutes_of(series, start, count, &by_gpu)
+    })?;
     for (key, watts) in power {
         let row = energy.entry(key).or_insert_with(|| vec![None; count]);
         for (joules, watts) in row.iter_mut().zip(watts) {
@@ -353,22 +398,7 @@ pub fn power(url: &str, day: Span, max_gap: usize) -> Result<Power, Failure> {
             gpus.insert(gpu.clone(), row);
         }
     }
-    let count = day.minutes();
-    let holders = range(&api, GPU_HELD, ends(day))?;
-    for (key, row) in minutes_of(&holders, day.start, count, &["host", "gpu", "job_id"])? {
-        let [host, gpu, job] = key.as_slice() else {
-            continue;
-        };
-        let gpus = out.held.entry(host.clone()).or_default();
-        let slots = gpus
-            .entry(gpu.clone())
-            .or_insert_with(|| vec![BTreeSet::new(); count]);
-        for (slot, held) in slots.iter_mut().zip(row) {
-            if held.is_some_and(|held| held != 0.0) {
-                slot.insert(job.clone());
-            }
-        }
-    }
+    out.held = range(&api, GPU_HELD, ends(day), |series| held(series, day))?;
     Ok(out)
 }
 

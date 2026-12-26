@@ -28,6 +28,9 @@ use ct_text::text::repr;
 
 use crate::signals;
 
+/// Between two looks whether a signal asked this process to end. A signal ends the wait of the
+/// one thread it is given to, and which one that is the kernel says.
+const LOOK: Duration = Duration::from_millis(500);
 /// How long the pipes of a killed group are drained before they are given up.
 const REAP: Duration = Duration::from_secs(5);
 /// The locale of every program started: English, plain dates, UTF-8 names whole.
@@ -269,13 +272,7 @@ impl Call {
     pub fn run_raw(mut self) -> Result<Raw, Error> {
         let program = self.argv.first().cloned().unwrap_or_default();
         let deadline = Instant::now() + self.timeout;
-        let mut child = self.start().map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => Error::NotFound(program.clone()),
-            _ => Error::NotStarted {
-                program: program.clone(),
-                error,
-            },
-        })?;
+        let mut child = self.start().map_err(|error| not_started(&program, error))?;
         let mut group = Group {
             leader: leader(&child),
             ended: false,
@@ -346,6 +343,16 @@ impl Call {
             }
         }
         Ok(command)
+    }
+}
+
+/// Why a program did not start.
+fn not_started(program: &str, error: io::Error) -> Error {
+    let program = program.to_owned();
+    if error.kind() == io::ErrorKind::NotFound {
+        Error::NotFound(program)
+    } else {
+        Error::NotStarted { program, error }
     }
 }
 
@@ -427,6 +434,7 @@ fn communicate(
         never_block(pipe)?;
     }
     let (mut left, mut out, mut err) = (input, Vec::new(), Vec::new());
+    let mut buffer = vec![0; PIPE];
     while stdin.is_some() || stdout.is_some() || stderr.is_some() {
         if left.is_empty() {
             stdin = None;
@@ -473,10 +481,10 @@ fn communicate(
                 Err(error) => return Err(error.into()),
             }
         }
-        if at_stdout && take(stdout.as_mut(), &mut out)? {
+        if at_stdout && take(stdout.as_mut(), &mut buffer, &mut out)? {
             stdout = None;
         }
-        if at_stderr && take(stderr.as_mut(), &mut err)? {
+        if at_stderr && take(stderr.as_mut(), &mut buffer, &mut err)? {
             stderr = None;
         }
     }
@@ -491,11 +499,13 @@ fn communicate(
     }
 }
 
-/// Reads what is there; whether the pipe has ended.
-fn take(pipe: Option<&mut impl Read>, into: &mut Vec<u8>) -> io::Result<bool> {
+/// As much as a pipe holds, by default.
+const PIPE: usize = 1 << 16;
+
+/// Reads what is there, by way of the buffer; whether the pipe has ended.
+fn take(pipe: Option<&mut impl Read>, buffer: &mut [u8], into: &mut Vec<u8>) -> io::Result<bool> {
     let Some(pipe) = pipe else { return Ok(true) };
-    let mut buffer = vec![0; 1 << 16];
-    match pipe.read(&mut buffer) {
+    match pipe.read(buffer) {
         Ok(count) => {
             into.extend_from_slice(buffer.get(..count).unwrap_or_default());
             Ok(count == 0)
@@ -510,7 +520,8 @@ fn never_block(pipe: &impl AsFd) -> Result<(), Errno> {
     fcntl(pipe, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK)).map(|_| ())
 }
 
-/// The time left, in a poll's own unit, unless it is over or Ctrl-C was pressed.
+/// The time left up to the next look, in a poll's own unit, unless it is over or Ctrl-C was
+/// pressed.
 fn remaining(deadline: Instant) -> Result<PollTimeout, Cut> {
     if signals::check().is_err() {
         return Err(Cut::Stopped);
@@ -519,7 +530,7 @@ fn remaining(deadline: Instant) -> Result<PollTimeout, Cut> {
     if left.is_zero() {
         return Err(Cut::Timeout);
     }
-    Ok(signals::milliseconds(left))
+    Ok(signals::milliseconds(left.min(LOOK)))
 }
 
 /// Text as `subprocess` gives it: bytes that are no UTF-8 replaced, every line end a newline.
@@ -545,22 +556,15 @@ pub struct Stream {
 
 impl Stream {
     pub fn start(argv: &[&str], silence: Duration) -> Result<Self, Error> {
-        let program = argv.first().copied().unwrap_or_default().to_owned();
-        let not_started = |error: io::Error| match error.kind() {
-            io::ErrorKind::NotFound => Error::NotFound(program.clone()),
-            _ => Error::NotStarted {
-                program: program.clone(),
-                error,
-            },
-        };
+        let program = argv.first().copied().unwrap_or_default();
         let mut child = Call::new(argv.iter().copied(), silence)
             .command()
             .and_then(|mut command| command.stderr(Stdio::inherit()).spawn())
-            .map_err(not_started)?;
+            .map_err(|error| not_started(program, error))?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| not_started(io::ErrorKind::BrokenPipe.into()))?;
+            .ok_or_else(|| not_started(program, io::ErrorKind::BrokenPipe.into()))?;
         Ok(Stream {
             child,
             stdout,
@@ -573,11 +577,11 @@ impl Stream {
     /// The next line, None once the program closed its output; an error after too long a
     /// silence. An end without a newline is no line.
     pub fn next_line(&mut self) -> Result<Option<String>, Error> {
+        let mut until = Instant::now() + self.silence;
         loop {
             if let Some(line) = self.ready.pop_front() {
                 return Ok(Some(line));
             }
-            let until = Instant::now() + self.silence;
             let mut waited = [PollFd::new(self.stdout.as_fd(), PollFlags::POLLIN)];
             let wait = match remaining(until) {
                 Ok(wait) => wait,
@@ -585,37 +589,47 @@ impl Stream {
                 Err(_) => return Err(Error::Stopped),
             };
             match poll(&mut waited, wait) {
-                Ok(0) if Instant::now() >= until => return Err(Error::Timeout(self.silence)),
                 Ok(0) | Err(Errno::EINTR) => continue,
                 Ok(_) => {}
-                Err(error) => {
-                    return Err(Error::NotStarted {
-                        program: "poll".to_owned(),
-                        error: error.into(),
-                    });
-                }
+                Err(error) => return Err(not_started("poll", error.into())),
             }
-            let ended = take(Some(&mut self.stdout), &mut self.pending).map_err(|error| {
-                Error::NotStarted {
-                    program: "read".to_owned(),
-                    error,
-                }
-            })?;
-            while let Some(end) = self.pending.iter().position(|&b| b == b'\n') {
-                let rest = self.pending.split_off(end + 1);
-                let line = std::mem::replace(&mut self.pending, rest);
-                self.ready.push_back(
-                    String::from_utf8_lossy(line.strip_suffix(b"\n").unwrap_or(&line)).into_owned(),
-                );
-            }
+            let mut buffer = vec![0; PIPE];
+            let ended = take(Some(&mut self.stdout), &mut buffer, &mut self.pending)
+                .map_err(|error| not_started("read", error))?;
+            until = Instant::now() + self.silence;
+            self.part();
             if ended && self.ready.is_empty() {
                 return Ok(None);
             }
         }
     }
 
-    /// The program's exit status, once it closed its output and is about to end.
+    /// Takes the whole lines out of what is pending.
+    fn part(&mut self) {
+        let Some(end) = self.pending.iter().rposition(|&b| b == b'\n') else {
+            return;
+        };
+        let rest = self.pending.split_off(end + 1);
+        self.pending.truncate(end);
+        let lines = self.pending.split(|&b| b == b'\n');
+        self.ready
+            .extend(lines.map(|line| String::from_utf8_lossy(line).into_owned()));
+        self.pending = rest;
+    }
+
+    /// The program's exit status, once it closed its output and is about to end; one that does
+    /// not is killed.
     pub fn status(&mut self) -> io::Result<i32> {
+        let until = Instant::now() + REAP;
+        while Instant::now() < until {
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(number(status));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if let Some(leader) = leader(&self.child) {
+            _ = killpg(leader, Signal::SIGKILL);
+        }
         self.child.wait().map(number)
     }
 
@@ -727,6 +741,29 @@ mod tests {
         ));
         assert!(began.elapsed() < Duration::from_secs(10));
         std::fs::remove_dir_all(&place).unwrap();
+    }
+
+    #[test]
+    fn a_stream_that_falls_silent_is_told_of_whatever_the_wait_is_cut_into() {
+        let silence = LOOK * 2;
+        let mut stream = Stream::start(&["sh", "-c", "echo a; echo b; sleep 30"], silence).unwrap();
+        let began = Instant::now();
+        assert_eq!(stream.next_line().unwrap().as_deref(), Some("a"));
+        assert_eq!(stream.next_line().unwrap().as_deref(), Some("b"));
+        assert!(matches!(stream.next_line(), Err(Error::Timeout(_))));
+        assert!(began.elapsed() < silence * 5, "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn a_stream_gives_whole_lines_however_they_come() {
+        let script = "printf 'a\n\nb'; sleep 0.1; printf 'c\nend'";
+        let mut stream = Stream::start(&["sh", "-c", script], Duration::from_secs(20)).unwrap();
+        let mut lines = Vec::new();
+        while let Some(line) = stream.next_line().unwrap() {
+            lines.push(line);
+        }
+        assert_eq!(lines, ["a", "", "bc"]);
+        assert_eq!(stream.status().unwrap(), 0);
     }
 
     #[test]

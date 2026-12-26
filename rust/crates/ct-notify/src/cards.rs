@@ -127,6 +127,7 @@ impl<'a> Column<'a> {
             Column::Named(name) => (name, true),
             Column::Of(key) => {
                 let found = COLUMNS.iter().find(|(own, _)| *own == key);
+                debug_assert!(found.is_some(), "no column has the key {key}");
                 found.map_or((key, false), |&(_, header)| header)
             }
         }
@@ -189,6 +190,7 @@ fn is_counted(label: &str) -> bool {
 /// `Usage by user: node1:/home`.
 pub fn titled(key: &str, place: &str) -> String {
     let title = word(TITLES, key).unwrap_or_default();
+    debug_assert!(!title.is_empty(), "no section or list has the key {key}");
     if place.is_empty() {
         title.to_owned()
     } else {

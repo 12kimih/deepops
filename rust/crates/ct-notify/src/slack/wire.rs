@@ -190,7 +190,7 @@ pub(super) fn retry_after(answer: &Answer) -> Option<Duration> {
 }
 
 /// `str(value)`: a text as it is, anything else as Python writes it.
-pub(super) fn as_said(value: &Json) -> String {
+pub(crate) fn as_said(value: &Json) -> String {
     match value {
         Json::Str(text) => text.clone(),
         other => other.repr(),

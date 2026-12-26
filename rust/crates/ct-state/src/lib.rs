@@ -2,7 +2,7 @@
 //! replaced at once, in files or in the database every failover host has a copy of.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,7 +13,7 @@ use ct_sys::proc::{Call, How};
 use ct_sys::{files, output};
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps};
-use ct_text::text::{lines, of_file, repr, strip};
+use ct_text::text::{hex, lines, of_file, repr, strip};
 
 /// How long the database may take over a statement.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -86,12 +86,7 @@ impl Database {
 
 /// A text as a literal of a statement: hex, so none of it is ever SQL.
 pub fn hexed(text: &str) -> String {
-    let digits: String = text
-        .bytes()
-        .flat_map(|b| [b >> 4, b & 15])
-        .filter_map(|half| char::from_digit(half.into(), 16))
-        .collect();
-    format!("UNHEX('{digits}')")
+    format!("UNHEX('{}')", hex(text.as_bytes()))
 }
 
 fn unhexed(digits: &str) -> Option<String> {
@@ -269,7 +264,8 @@ impl Store {
         let own = Arc::clone(each.entry(whole).or_default());
         drop(each);
         let _here = own.lock().unwrap_or_else(PoisonError::into_inner);
-        let _elsewhere = lock_beside(path)?;
+        private_parent(path)?;
+        let _elsewhere = files::lock_beside(path).map_err(Error::File)?;
         let mut document = self.current(path)?;
         let done = change(&mut document);
         if done.is_ok() || on_failure == OnFailure::Keep {
@@ -329,20 +325,4 @@ fn private_parent(path: &Path) -> Result<(), Error> {
             .create(directory)
     });
     made.map_err(|error| Error::File(Failure::file(directory, error)))
-}
-
-/// The lock file beside a document, locked until it is dropped.
-fn lock_beside(path: &Path) -> Result<File, Error> {
-    private_parent(path)?;
-    let mut name = path.as_os_str().to_owned();
-    name.push(".lock");
-    let name = PathBuf::from(name);
-    let failed = |error| Error::File(Failure::file(&name, error));
-    let lock = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(&name)
-        .map_err(failed)?;
-    lock.lock().map_err(failed)?;
-    Ok(lock)
 }

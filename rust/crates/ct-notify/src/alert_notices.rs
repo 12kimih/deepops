@@ -29,7 +29,7 @@ use ct_text::text::strip;
 use self::open::{Group, Said, closed, open_card, says_open};
 use crate::alertmanager::{self, Alertmanager, Place};
 use crate::rich;
-use crate::slack::{Error, Keep, Message, Own, Record, Reply, Setup, Slack, unmentioning};
+use crate::slack::{Error, Keep, Message, Own, Record, Reply, Setup, Slack, seconds, unmentioning};
 
 const USAGE: &str = "usage: alert-notices CONFIG.json [once]";
 /// The footer Alertmanager's notices have: what tells its messages from the bot's own.
@@ -303,11 +303,6 @@ impl Service {
         }
         Ok(())
     }
-}
-
-/// A time of Slack's as a number.
-fn seconds(ts: &str) -> f64 {
-    ct_text::number::parse_float(ts).unwrap_or(0.0)
 }
 
 fn say(line: &str) {

@@ -266,7 +266,8 @@ what shows it instead.
 
 ## When a program's Python goes
 
-Two of everything is for the way over, not for good. A program loses its Python when it has been on
+Two of everything is for the way over, not for good, but for the two programs that say what is
+charged ([below](#the-bill-and-the-energy-ledger-stay-in-both)). Any other program loses its Python when it has been on
 the Rust for **30 days on every host of every cluster** that runs it, without a hold and without
 `ClusterToolsRustFailed`, and over at least one release of the package in that time. Prometheus
 says it: `cluster_tools_rust` was 1 throughout on every host that has it. Then, in one commit a
@@ -293,6 +294,20 @@ Python first, as the judge takes it for the truth.
 **Open, and not needed before that day**: `judge.py record`, and the binary that finds its program by
 the name it was called by. The first program can come to this 30 days after its last cluster at the
 earliest.
+
+### The bill and the energy ledger stay in both
+
+`usage_bill.py` and `energy_ledger.py` are kept for good, beside the Rust and beside whatever scripts a
+site billed by before them. What a lab is charged can then be worked out anew by a second program, years
+later too, and shown to come to the same. For these two the four steps above are never taken:
+
+- They stay in `cluster_tools` with every module they import (`accounting`, `xlsx`, `mail` and the shared
+  ones among them) and with their tests, whatever else of the package has gone. `usage_bill` is called by
+  `usage_report --bill` alone: where that program's Python goes, the commit gives the bill a command of
+  its own first.
+- The judge goes on running both sides on their cases, breaks included; nothing is recorded in the
+  Python's place.
+- A change of what is counted, and a fault found, goes into both in one change, the Python first.
 
 ## Commands of a login, last
 

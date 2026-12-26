@@ -45,6 +45,7 @@ fn project_of(path: &str) -> Result<Option<i64>, Error> {
 /// Makes a tree a project's, new files there inheriting it.
 pub(super) fn set(mount: &str, path: &str, id: i64) -> Result<(), Error> {
     match required(mount)? {
+        // BUG(port): xfs_quota splits its command at spaces: a path with one is another path.
         Kind::Xfs => xfs_quota(mount, &format!("project -s -p {path} {id}")).map(drop),
         _ => scan(&argv(&["chattr", "-R", "-p", &id.to_string(), "+P", path])),
     }

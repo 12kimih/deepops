@@ -165,15 +165,13 @@ impl Groups<'_> {
         total
     }
 
-    /// A group's share; None for one that used nothing at all.
-    fn share(&self, group: &str, of: Of) -> Option<f64> {
-        let total = self.total(of);
-        let figures = self.of.get(group).filter(|_| total > 0.0)?;
-        Some(share(of.figure(figures, self.rates), total))
-    }
-
     fn rows(&self, of: Of, before: &Groups<'_>) -> Vec<Row> {
-        let total = self.total(of);
+        let (total, earlier) = (self.total(of), before.total(of));
+        // None for a group that used nothing at all in the period before.
+        let share_before = |group: &str| {
+            let figures = before.of.get(group).filter(|_| earlier > 0.0)?;
+            Some(share(of.figure(figures, before.rates), earlier))
+        };
         let all = self.of.iter();
         let figures = all.map(|(name, figures)| (name, of.figure(figures, self.rates)));
         let row = |(name, value): (&String, f64)| Row {
@@ -181,7 +179,7 @@ impl Groups<'_> {
             part: String::new(),
             value,
             share: share(value, total),
-            before: before.share(name, of),
+            before: share_before(name),
         };
         ranked(figures).into_iter().map(row).collect()
     }

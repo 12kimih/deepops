@@ -141,7 +141,20 @@ def written():
         "가" * 30,
         "사용 내역 2026-11 (연구실).xlsx",
     )
-    return calls + [build(files=[[name, "application", "pdf", "YWJj"]]) for name in names]
+    calls += [build(files=[[name, "application", "pdf", "YWJj"]]) for name in names]
+    # What follows a line break would be a header, or a command to the server, of its own.
+    broken = (
+        "a@b.c\nBcc: x@y.z",
+        "a@b.c\r\nRCPT TO:<x@y.z>",
+        "a@b.c\rx",
+        "Kim\nLee <a@b.c>",
+        "\na@b.c",
+        "연구\n실 <a@b.c>",
+    )
+    calls += [build(sender=a) for a in broken] + [build(recipients=["c@d.e", a]) for a in broken]
+    calls += [build(recipients=["a@b.c\n", "c@d.e"])]
+    names = ("a\nb.csv", "a.csv\n", "a.csv\r", "\na.csv", "a\x0bb", "a\x1cb", "가\n나", "가\n", "a\x85b")
+    return calls + [build(files=[[name, "text", "csv", "YWJj"]]) for name in names]
 
 
 def made_up(seed):

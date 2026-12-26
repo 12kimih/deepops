@@ -61,6 +61,8 @@ fn pack(path: &Path) -> io::Result<Packed> {
     if let Some(name) = latin.filter(|name| !name.is_empty()) {
         header = header.filename(name);
     }
+    // BUG(port): readable to everyone until it is whole, where its directory lets them in: the mode
+    // is set at the end (`keep`), not as it is made.
     let file = BufWriter::with_capacity(CHUNK, File::create(path)?);
     Ok(Hashed::new(header.write(file, Compression::best())))
 }
