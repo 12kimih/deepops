@@ -15,11 +15,12 @@ spec = importlib.util.spec_from_file_location("slurm_conf", ROOT / "plugins/filt
 slurm_conf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(slurm_conf)
 
-# Partitions as slurm.conf lists them; the nodes count up through old, big, cpu, new.
-NODES = {"n1": "gpu:a100:4", "n2": "gpu:h100:8", "n3": "", "n10": "gpu:h200:8"}
+# Partitions as slurm.conf lists them; the nodes count up through big, old, cpu, new.
+NODES = {"n1": "gpu:h100:8", "n2": "gpu:a100:4", "n3": "", "n10": "gpu:h200:8"}
 # One spans them all, for maintenance: last in every list.
-ON = {"maint": "n[1-3,10]", "new": "n10", "cpu": "n3", "big": "n2", "old": "n1"}
-BY_GPUS, BY_NODES = ["new", "big", "old", "cpu", "maint"], ["old", "big", "cpu", "new", "maint"]
+ON = {"maint": "n[1-3,10]", "new": "n10", "cpu": "n3", "big": "n1", "old": "n2"}
+# Without GPUs first either way.
+BY_GPUS, BY_NODES = ["cpu", "old", "big", "new", "maint"], ["cpu", "big", "old", "new", "maint"]
 
 
 def answers(order=None):
@@ -50,13 +51,13 @@ class Order(unittest.TestCase):
         self.assertEqual(pools.partitions(parts, None), list(ON), "no nodes read: slurm.conf's")
 
     def test_the_gpu_types_follow_the_pools(self):
-        self.assertEqual(published("gpus"), ["h200", "h100", "a100"])
-        self.assertEqual(published("nodes"), ["a100", "h100", "h200"])
+        self.assertEqual(published("gpus"), ["a100", "h100", "h200"])
+        self.assertEqual(published("nodes"), ["h100", "a100", "h200"])
         with self.assertRaises(slurm_conf.Error):
             published("size")
-        for order, want in (("nodes", ["a100", "h100", "h200", "b200", "zz", ""]),
-                            ("gpus", ["h200", "h100", "a100", "b200", "zz", ""]),
-                            (None, ["b200", "h200", "h100", "a100", "zz", ""])):  # fmt: skip
+        for order, want in (("nodes", ["h100", "a100", "h200", "b200", "zz", ""]),
+                            ("gpus", ["a100", "h100", "h200", "b200", "zz", ""]),
+                            (None, ["a100", "h100", "h200", "b200", "zz", ""])):  # fmt: skip
             with self.subTest(order), answers(order)[2]:  # a type of no node after those of some
                 self.assertEqual(
                     sorted(["", "zz", "h100", "b200", "a100", "h200"], key=vocab.gpu_order), want
@@ -71,7 +72,7 @@ class Order(unittest.TestCase):
                 )
                 self.assertEqual(model["qos"][0]["partitions"], names)
 
-    def test_the_partitions_a_qos_order_reads(self):
+    def test_the_partitions_a_deploy_publishes(self):
         settings = [{"PartitionName": p, "Nodes": "ALL" if p == "maint" else n} for p, n in ON.items()]
         for order, names in (("gpus", BY_GPUS), ("nodes", BY_NODES)):
             shown = slurm_conf.slurm_partitions_shown(hostvars(), list(NODES), settings, order)

@@ -226,7 +226,9 @@ class PeerRead(Run):
             with self.subTest(kind=kind):
                 out = self.ok(PEER_PLAY, **kind)
                 got = self.result(out)
-                self.assertEqual((got["done"], got["unread"]), (["h1"], ["h2", "h3"]))
+                self.assertEqual(
+                    (got["done"], got["unread"]), (["h1"], ["h3", "h2"]), "as the caller lists them"
+                )
 
     def test_one_kind_of_read(self):
         done = self.play(PEER_PLAY, facts=["network"], argv=["true"])

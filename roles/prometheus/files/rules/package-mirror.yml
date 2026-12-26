@@ -11,17 +11,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Package mirror cannot fetch"
           summary: "The package mirror on {{ $labels.host }} could not fetch {{ $labels.repo }}"
-          description: >-
-            No snapshot is published until every repository is fetched; the hosts read the
-            last whole one meanwhile. `journalctl -u package-mirror` on {{ $labels.host }}
-            names what failed (the upstream, a package's signature, the storage);
-            `sudo package-mirror show` lists the snapshots.
+          description: "The hosts get no new updates until it can. They keep using the last complete copy."
+          action: >-
+            `journalctl -u package-mirror` on the host says why: the source, a
+            package's signature or the storage.
           # evidence: rows('Not fetched', 'package_mirror_repo_synced{host=%q} == 0', '{repo}', by='host', none='none');
           #   rows('Packages', 'package_mirror_repo_packages{host=%q}', '{repo} {value:count}', by='host');
           #   rows('Last success', 'time() - package_mirror_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('package-mirror')
-          evidence: "Not fetched: {{ with printf `package_mirror_repo_synced{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"repo\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.repo }}{{ end }}{{ else }}none{{ end }}. Packages: {{ with printf `package_mirror_repo_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"repo\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.repo }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Last success: {{ with printf `time() - package_mirror_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(package-mirror)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Not fetched: {{ with printf `package_mirror_repo_synced{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"repo\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.repo }}{{ end }}{{ else }}none{{ end }}. Packages: {{ with printf `package_mirror_repo_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"repo\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.repo }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Last success: {{ with printf `time() - package_mirror_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(package-mirror)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Counted from the newest whole snapshot: the nightly fetch did not run, or every run
       # since stopped before it published. A failed fetch says so above instead.
       - alert: PackageMirrorStale
@@ -31,13 +31,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The package mirror on {{ $labels.host }} has published no snapshot for 3 days"
-          description: >-
-            The hosts keep reading the last whole snapshot, so no update reaches them:
-            `systemctl list-timers package-mirror.timer` and `journalctl -u package-mirror`
-            on the host.
+          title: "Package mirror old"
+          summary: "The package mirror on {{ $labels.host }} has had no new copy for 3 days"
+          description: "The hosts get no new updates. They keep using the last complete copy."
+          action: >-
+            On the host, `journalctl -u package-mirror` says why and `systemctl
+            list-timers package-mirror.timer` whether it is due.
           # evidence: stale('package-mirror')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(package-mirror)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(package-mirror)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The unit installed, never a snapshot (never ran, or every run failed since a boot
       # emptied the textfile directory). A first fetch takes hours, at night.
       - alert: PackageMirrorNeverReported
@@ -48,7 +49,9 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The package mirror on {{ $labels.host }} has published no snapshot"
-          description: "`journalctl -u package-mirror` on the host says why no fetch completed."
+          title: "Package mirror empty"
+          summary: "The package mirror on {{ $labels.host }} has never had a complete copy"
+          description: "The hosts get no updates from it."
+          action: "`journalctl -u package-mirror` on the host says why."
           # evidence: never('package-mirror')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(package-mirror)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(package-mirror)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

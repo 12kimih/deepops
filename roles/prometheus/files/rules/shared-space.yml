@@ -13,12 +13,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's usage on {{ $labels.host }} has not been exported for 7 hours"
-          description: >-
-            The disk report and the budget alert show old figures: `journalctl -u
-            shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host.
+          title: "Shared data figures old"
+          summary: "The usage of the shared data on {{ $labels.host }} has not been counted for 7 hours"
+          description: "The disk report shows old figures."
+          action: >-
+            On the host, `journalctl -u shared-data-metrics` says why and `systemctl
+            list-timers shared-data-metrics.timer` whether it is due.
           # evidence: stale('shared-data-metrics')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The cleanup's clock is unknown: a host's open watch not heard from (the clock
       # "watch", roles/shared_data_watch), or, where none runs, a filesystem that records
@@ -30,14 +32,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data cleanup on {{ $labels.host }} cannot tell what is used"
-          description: >-
-            It sends no notice and removes nothing. Where the open watch runs, a host of it
-            is not heard from (SharedDataWatchSilent names it); elsewhere the data's
-            filesystem is mounted noatime: mount it relatime (host_baseline_mount_options).
+          title: "Shared data cleanup removes nothing"
+          summary: "The cleanup of the shared data on {{ $labels.host }} cannot tell what is used"
+          description: "Unused data stays, and nobody is told of it."
+          action: >-
+            If an alert says that the watch on the shared data is silent, fix that
+            host. Else mount the data's filesystem relatime
+            (host_baseline_mount_options).
           # evidence: rows('Entries', 'shared_data_entries{host=%q}', '{value}', by='host');
           #   rows('Open watch last heard', 'time() - shared_data_watch_last_success_timestamp_seconds', '{host} {value:duration} ago')
-          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Open watch last heard: {{ with query `time() - shared_data_watch_last_success_timestamp_seconds` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Open watch last heard: {{ with query `(time() - shared_data_watch_last_success_timestamp_seconds) * on (host) group_left (host_place) deepops:host_place:info or label_replace((time() - shared_data_watch_last_success_timestamp_seconds) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # A host's open watch (roles/shared_data_watch) silent: what its processes open goes
       # unrecorded, so the cleanup's clock is unknown until it reports again.
@@ -46,12 +50,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's open watch on {{ $labels.host }} has not reported for 10 minutes"
-          description: >-
-            The shared data cleanup pauses until it does: `systemctl status
-            shared-data-watch` and `journalctl -u shared-data-watch` on the host.
+          title: "Watch on the shared data silent"
+          summary: "{{ $labels.host }} has not reported who uses the shared data for 10 minutes"
+          description: "Unused shared data is not cleaned up until it does."
+          action: >-
+            `systemctl status shared-data-watch` and `journalctl -u shared-data-watch`
+            on the host say why.
           # evidence: stale('shared-data-watch')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-watch)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-watch)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       - alert: SharedDataWatchNeverReported
         expr: |
@@ -61,10 +67,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's open watch on {{ $labels.host }} has never reported"
-          description: "`systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host."
+          title: "Watch on the shared data never ran"
+          summary: "{{ $labels.host }} has never reported who uses the shared data"
+          description: "Unused shared data is not cleaned up until it does."
+          action: >-
+            `systemctl status shared-data-watch` and `journalctl -u shared-data-watch`
+            on the host say why.
           # evidence: never('shared-data-watch')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-watch)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-watch)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # A directory the watch could not mark (root cannot read it there: its mode): the
       # entry counts as opened at every rescan, so the cleanup never reaches it.
@@ -74,11 +84,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "{{ $value }} shared data entries on {{ $labels.host }} have a directory the open watch cannot mark"
-          description: >-
-            Those entries count as used at every rescan and are never cleaned up: make
-            their directories readable by everyone (the shared data is public), or see
-            `journalctl -u shared-data-watch` on the host.
+          title: "Shared data that cannot be watched"
+          summary: >-
+            {{ printf "%.0f" $value }} {{ if eq $value 1.0 }}entry{{ else }}entries{{
+            end }} of the shared data on {{ $labels.host }} cannot be watched
+          description: "They count as used and are never cleaned up."
+          action: >-
+            Make their folders readable by everyone, as shared data is public.
+            `journalctl -u shared-data-watch` on the host names them.
           # evidence: fact("{value:count} entries")
           evidence: "{{ printf \"%.0f\" $value }} entries."
           dashboard: "d/storage-io?"
@@ -92,10 +105,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's usage on {{ $labels.host }} has never been exported"
-          description: "`journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
+          title: "Shared data never counted"
+          summary: "The usage of the shared data on {{ $labels.host }} has never been counted"
+          description: "The disk report leaves it out."
+          action: >-
+            On the host, `journalctl -u shared-data-metrics` says why and `systemctl
+            list-timers shared-data-metrics.timer` whether it is due.
           # evidence: never('shared-data-metrics')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # Each part of the data is its requester's (the ledger) or the site's (declared). A
       # name no entry records was put there by hand: nobody answers for it, the cleanup
@@ -106,12 +123,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data on {{ $labels.host }} holds {{ $value | humanize1024 }}B that no request recorded"
-          description: >-
-            The cluster bot's requests record whose each entry is (/<cluster> data); these
-            were written another way. Ask for the data through the bot and remove the
-            copy, or, where a role of the site writes it, declare it
-            (shared_space_data_declared).
+          title: "Shared data nobody asked for"
+          summary: >-
+            {{ $value | humanize1024 }}B of the shared data on {{ $labels.host }} were
+            put there without a request
+          description: "Whose they are and where they come from is not recorded."
+          action: >-
+            Ask for the data through the Slack bot and remove the copy. If a role of
+            the site writes it, declare it in shared_space_data_declared.
           # evidence: rows('Unlisted', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="none"}', '{part} {value:bytes}', by=('host', 'filesystem', 'project'));
           #   rows('Held by people who left', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="left"}', '{part} {value:bytes} ({user})', by=('host', 'filesystem', 'project'), none='none')
           evidence: "Unlisted: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"none\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Held by people who left: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"left\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B ({{ $s.Labels.user }}){{ end }}{{ else }}none{{ end }}."
@@ -124,14 +143,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} files of the shared data's {{ $labels.part }} on {{ $labels.host }} are not what was published"
-          description: >-
-            They differ from the published files or fail their own checks (a zip
-            member's CRC-32), and people read them as they are. The ledger's
-            verified.bad names each; `journalctl -u shared-data-<kind>-<name>` on the
-            host shows the run. The requester downloads it again, or an administrator
-            removes it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME'
-            cluster-shared-data /etc/cluster-tools/shared-data.json serve`.
+          title: "Shared data damaged"
+          summary: >-
+            The shared data {{ $labels.part }} on {{ $labels.host }} has {{ printf
+            "%.0f" $value }} file{{ if ne $value 1.0 }}s{{ end }} other than published
+          description: "People use them as they are, and may get wrong results."
+          action: >-
+            Have its requester download it again, or remove it as root on the host:
+            `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data
+            /etc/cluster-tools/shared-data.json serve`. `journalctl -u
+            'shared-data-*'` there shows the check.
           # evidence: fact("{part}: {value:count} files differ, requested by {user}")
           evidence: "{{ $labels.part }}: {{ printf \"%.0f\" $value }} files differ, requested by {{ $labels.user }}."
           dashboard: "d/storage-io?"
@@ -142,12 +163,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's {{ $labels.part }} on {{ $labels.host }} was adopted {{ $value | humanizeDuration }} ago and never verified"
-          description: >-
-            Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without
-            a result: `journalctl -u shared-data-<kind>-<name>` on the host says why.
-            Start it again (it goes on where it left off; docs/slurm-cluster/shared-space.md),
-            or remove the entry.
+          title: "Shared data not checked"
+          summary: "The shared data {{ $labels.part }} on {{ $labels.host }} was never checked"
+          description: "Whether its files are what was published is not known."
+          action: >-
+            `journalctl -u 'shared-data-*'` on the host says why its check stopped.
+            Start its service again (docs/slurm-cluster/shared-space.md), or remove
+            the entry.
           # evidence: fact("{part}: adopted {value:duration} ago, requested by {user}")
           evidence: "{{ $labels.part }}: adopted {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}."
           dashboard: "d/storage-io?"
@@ -161,13 +183,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "The shared data's {{ $labels.part }} on {{ $labels.host }} has not been used for {{ $value | humanizeDuration }}"
-          description: >-
-            No file of it was opened on any host for longer than the shared data's unused
-            time (shared_space_data_stale_days). Keep it, or ask its requester and remove
-            it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME'
-            cluster-shared-data /etc/cluster-tools/shared-data.json serve` (the ledger
-            keeps its source and checksum, so a new request brings the same files back).
+          title: "Shared data not used"
+          summary: >-
+            The shared data {{ $labels.part }} on {{ $labels.host }} has not been used
+            for {{ $value | humanizeDuration }}
+          description: "It takes up space."
+          action: >-
+            Keep it, or ask its requester and remove it as root on the host:
+            `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data
+            /etc/cluster-tools/shared-data.json serve`. A new request brings the same
+            files back.
           # evidence: fact("{part}: last used {value:duration} ago, requested by {user}")
           evidence: "{{ $labels.part }}: last used {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}."
           dashboard: "d/storage-io?"
@@ -183,11 +208,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "The collaboration folder {{ $labels.project }} on {{ $labels.host }}:{{ $labels.filesystem }} has not been used for {{ $value | humanizeDuration }}"
-          description: >-
-            No file or directory in it was used for longer than the cluster's unused time
-            (cluster_user_stale_days), and no cleanup removes from it. Keep it, or ask its
-            owners (`getent group <project>`) and remove it by hand.
+          title: "Project folder not used"
+          summary: >-
+            The project folder {{ $labels.project }} on {{ $labels.host }}:{{
+            $labels.filesystem }} has not been used for {{ $value | humanizeDuration
+            }}
+          description: "It takes up space, and nothing removes it by itself."
+          action: "Keep it, or ask its owners (`getent group {{ $labels.project }}`) and remove it by hand."
           # evidence: fact("{project}: last used {value:duration} ago")
           evidence: "{{ $labels.project }}: last used {{ $value | humanizeDuration }} ago."
           dashboard: "d/storage-io?"

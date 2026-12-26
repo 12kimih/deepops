@@ -727,6 +727,31 @@ def slurm_partitions_shown(hostvars, nodes, partitions, order):
     return [partitions[i] for i in pools.ordered(on, types, order, nodes.index)]
 
 
+def slurm_partition_names(partitions):
+    """The names of PARTITIONS (slurm_partitions), in their order."""
+    return [str(next(v for k, v in p.items() if str(k).lower() == "partitionname")) for p in partitions]
+
+
+def slurm_hosts_shown(hosts, hostvars, clusters, order):
+    """HOSTS (names, the site's own list of its machines) in the order every list has them.
+    Where the site is several Slurm clusters (CLUSTERS, slurm_clusters), a server is a pool of
+    its own, so they stand as pools do in ORDER (slurm_pool_order, cluster_tools.pools): by
+    their GPUs' generation, or as listed. A host of no cluster comes first, as pools without
+    GPUs do."""
+    hosts = list(hosts)
+    if order not in pools.ORDERS:
+        raise Error(f"slurm_pool_order must be {' or '.join(pools.ORDERS)}, not {order!r}")
+    if len(clusters) < 2:
+        return hosts
+    of = {
+        h: i for i, cluster in enumerate(sorted(clusters, key=lambda c: hosts.index(c[0]))) for h in cluster
+    }
+    on = {i: [h for h in hosts if of.get(h) == i] for i in sorted(set(of.values()))}
+    types = {n["name"]: pools.typed(n["gres"]) for n in slurm_cluster(hostvars, list(of), [])["nodes"]}
+    place = {i: at for at, i in enumerate(pools.ordered(on, types, order, hosts.index))}
+    return sorted(hosts, key=lambda h: place.get(of.get(h), -1))
+
+
 def _logical_lines(text):
     """TEXT's lines as Slurm reads them (parse_config.c _get_next_line): each line's
     comment dropped (a # after an even number of backslashes), then a line ending in an
@@ -1417,6 +1442,8 @@ class FilterModule:
             "slurm_clusters": slurm_clusters,
             "slurm_gpu_types": slurm_gpu_types,
             "slurm_partitions_shown": slurm_partitions_shown,
+            "slurm_hosts_shown": slurm_hosts_shown,
+            "slurm_partition_names": slurm_partition_names,
             "slurm_conf_diff": slurm_conf_diff,
             "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,

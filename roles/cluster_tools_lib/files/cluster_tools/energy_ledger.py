@@ -69,13 +69,12 @@ import sys
 import time
 from pathlib import Path
 
-from . import pools, slurm
+from . import order, slurm, vocab
 from .cli import run_main
 from .config import ConfigError, require
 from .files import matching, read_state, write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Prometheus
-from .site import host_key, natural
 
 VERSION = 1
 MINUTE = 60
@@ -326,11 +325,11 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
             }  # fmt: skip
         return rows[k]
 
-    for host in sorted(set(wall) - compute, key=host_key):
+    for host in sorted(set(wall) - compute, key=order.host):
         row, missing = fill_gaps(wall[host], max_gap)
         shared[host] = {"wall_j": sum(w * MINUTE for w in row if w is not None), "missing_minutes": missing}
 
-    for node in sorted(compute, key=host_key):
+    for node in sorted(compute, key=order.host):
         rating = ratings.get(node) or {}
         gw, cw = float(rating.get("gpu_watts", 0)), float(rating.get("cpu_watts", 0))
         n_gpus, n_cpus = int(rating.get("gpus", 0)), int(rating.get("cpus", 0))
@@ -456,7 +455,7 @@ def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenan
 
 def _of_host(line):
     """The order of the "HOST: what it lacks" lines: the hosts' own (site.host_key)."""
-    return host_key(line.partition(":")[0])
+    return order.host(line.partition(":")[0])
 
 
 def labs_active(members, day):
@@ -465,6 +464,13 @@ def labs_active(members, day):
     return sorted(
         {m["group"] for m in members.values() if m.get("group") and (not m.get("ends") or m["ends"] >= iso)}
     )
+
+
+def pools_now(label):
+    """LABEL (partition_labels') as a report of today says it: without the partitions the
+    site no longer has, vocab.PAST where it has none of them."""
+    have = order.site_pools()
+    return "+".join(p for p in label.split("+") if not have or p in have) or vocab.PAST
 
 
 def partition_labels(partitions, leave_out=()):
@@ -476,7 +482,7 @@ def partition_labels(partitions, leave_out=()):
             continue
         for node in slurm.hostnames(((p.get("nodes") or {}).get("configured")) or ""):
             out.setdefault(node, []).append(p.get("name") or "")
-    return {n: "+".join(sorted(set(names))) for n, names in out.items()}
+    return {n: "+".join(sorted(set(names), key=order.pool)) for n, names in out.items()}
 
 
 # --- The period's report ----------------------------------------------------------------
@@ -501,7 +507,7 @@ def report(days, cfg, exclude=()):
     """Each lab's energy over DAYS ({date: ledger}) as the report shows it. The runs of the
     logins in EXCLUDE (who operate the cluster and pay for none) are the pool's, beside
     the maintenance."""
-    labs, pool, first = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}, {}
+    labs, pool = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}
     rated_for = 0.0  # what charged() took from the ratings
     measured_pool, total_measured = 0.0, 0.0
     pool_days = []  # (that day's pool in kWh, the labs active that day)
@@ -513,8 +519,7 @@ def report(days, cfg, exclude=()):
     for day, led in sorted(days.items()):
         today = 0.0
         for node, o in led["nodes"].items():
-            named = o["partition"] or node
-            first[named] = min(first.get(named, host_key(node)), host_key(node))
+            named = pools_now(o["partition"]) if o["partition"] else node
             pool["idle"][named] = pool["idle"].get(named, 0.0) + o["idle_allocated_kwh"]
             today += o["idle_allocated_kwh"]
             measured_pool += o["idle_measured_kwh"]
@@ -573,15 +578,15 @@ def report(days, cfg, exclude=()):
             "measured_kwh": r["measured"], "measured_percent": _pct(r["measured"], totals["measured"]),
             "rated_kwh": r["rated"], "rated_percent": _pct(r["rated"], totals["rated"]),
         })  # fmt: skip
-    # The pools in the site's order (cluster_tools.pools); a ledger knows no GPU's type.
-    by_node = pools.by() == "nodes"
-    idle = dict(sorted(pool["idle"].items(), key=lambda r: first[r[0]] if by_node else natural(r[0])))
+    # A node's label may name several partitions (partition_labels): it stands at its first.
+    idle = dict(sorted(pool["idle"].items(), key=lambda r: order.first_pool(r[0].split("+"))))
+    shared_hosts = dict(sorted(pool["shared"].items(), key=lambda r: order.host(r[0])))
     first, last = min(days), max(days)
     return {
         "from": first.isoformat(), "to": last.isoformat(), "pool_split": cfg["pool_split"],
         "bill_figure": cfg["bill_figure"], "labs": rows, "measured_total_kwh": total_measured,
         "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": idle,
-                 "shared_hosts_kwh": pool["shared"], "maintenance_kwh": pool["maintenance"]},
+                 "shared_hosts_kwh": shared_hosts, "maintenance_kwh": pool["maintenance"]},
         "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
         "unknown_runs": {"count": len(unknown["runs"]), "hours": sum(unknown["runs"].values()) / 3600,
                          "kwh": unknown["kwh"], "job_ids": sorted({j for j, _ in unknown["runs"]})},
@@ -609,7 +614,7 @@ def _pct(value, total):
 def render_text(model):
     """The report as plain text: the section the usage bill can carry."""
     out = [
-        f"Energy ledger {model['from']} to {model['to']}: {model['measured_total_kwh']:.1f} kWh measured",
+        f"Energy use {model['from']} ~ {model['to']}: {model['measured_total_kwh']:.1f} kWh measured",
         f"Common pool {model['pool']['total_kwh']:.1f} kWh, split {model['pool_split']}"
         + {
             "equal": " among the labs with an active member, by days active",
@@ -629,10 +634,7 @@ def render_text(model):
     pool = model["pool"]
     out += ["", "Common pool:"]
     out += [f"  idle {p}: {v:.1f} kWh" for p, v in pool["idle_by_partition_kwh"].items()]
-    out += [
-        f"  shared host {h}: {v:.1f} kWh"
-        for h, v in sorted(pool["shared_hosts_kwh"].items(), key=lambda r: host_key(r[0]))
-    ]
+    out += [f"  shared host {h}: {v:.1f} kWh" for h, v in pool["shared_hosts_kwh"].items()]
     out.append(f"  maintenance: {pool['maintenance_kwh']:.1f} kWh")
     if pool["unshared_kwh"]:
         out.append(f"  not shared (no lab to share it): {pool['unshared_kwh']:.1f} kWh")

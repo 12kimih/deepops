@@ -11,17 +11,20 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.host }} is unreachable"
+          title: "Host down"
+          summary: "{{ $labels.host }} is down"
           description: >-
-            No exporter on {{ $labels.host }} has answered for 3 minutes: the host is down, hung
-            or off the network. A BMC runs whenever mains reaches its server, on or off: one that
-            does not answer either means no power there (breaker, PDU, cord), or its network cut.
+            It does not answer, and jobs and logins on it are lost or stand still. It
+            is off, hangs or is cut off from the network.
+          action: >-
+            See above whether its BMC answers. If it does, look at its console through
+            it. If not, check its power and network.
           # evidence: rows('Last answered', 'time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))', '{value:duration} ago', by='host', none='not within a day');
           #   slurm_node();
           #   node_jobs();
-          #   rows('Its BMC answers (1) or not (0)', 'max by (target) (bmc_reachability_up{target=%q})', '{value}', by='host', none='not watched');
+          #   rows('Its BMC answers', 'max by (target) (bmc_reachability_up{target=%q})', '{value:yes}', by='host', none='not watched');
           #   rows('Hosts down now', 'max by (host) (up) == 0', '{host}', none='none')
-          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Its BMC answers (1) or not (0): {{ with printf `max by (target) (bmc_reachability_up{target=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}not watched{{ end }}. Hosts down now: {{ with query `max by (host) (up) == 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}none{{ end }}."
+          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Its BMC answers: {{ with printf `max by (target) (bmc_reachability_up{target=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}not watched{{ end }}. Hosts down now: {{ with query `(max by (host) (up) == 0) * on (host) group_left (host_place) deepops:host_place:info or label_replace((max by (host) (up) == 0) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # Where each host runs its own Prometheus (standalone servers), none scrapes another,
       # and one that is off could tell nobody. What each already asks of the others says it:
@@ -43,15 +46,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.peer }} is unreachable"
+          title: "Host down"
+          summary: "{{ $labels.peer }} is down"
           description: >-
-            Neither the monitoring nor the directory of {{ $labels.peer }} answers the
-            cluster's other hosts: the host is off, hung or off the network. Its own alerts cannot
-            be sent meanwhile. After a power cut it starts by itself only where its BMC is set
-            to (bmc_power_restore_policy); else switch it on.
+            It does not answer the other hosts, and cannot send its own alerts. It is
+            off, hangs or is cut off from the network.
+          action: "Look at it through its BMC. After a power cut, switch it on."
           # dashboard: hosts('peer')
           # evidence: rows('Unreachable now', 'max by (peer) (deepops:peer_down)', '{peer}')
-          evidence: "Unreachable now: {{ with query `max by (peer) (deepops:peer_down)` }}{{ range $i, $s := sortByLabel \"peer\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Unreachable now: {{ with query `(max by (peer) (deepops:peer_down)) * on (peer) group_left (peer_place) deepops:peer_place:info or label_replace((max by (peer) (deepops:peer_down)) unless on (peer) deepops:peer_place:info, \"peer_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"peer_place\" (sortByLabel \"peer\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.peer }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: ExporterDown
         expr: up == 0 unless on (host) (max by (host) (up) == 0)
@@ -59,15 +62,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.module }} down on {{ $labels.host }}"
-          description: >-
-            The {{ $labels.module }} target has failed to scrape for 10 minutes while other
-            targets on {{ $labels.host }} answer.{{ if eq $labels.module "node-exporter" }}
-            A hung collector is the usual cause: check that systemd answers with
-            `timeout 5 systemctl is-system-running`.{{ end }}
+          title: "Host watched only in part"
+          summary: "{{ $labels.module }} on {{ $labels.host }} does not answer"
+          description: "Part of what is watched on this host goes unseen. The host itself answers."
+          action: >-
+            {{ if eq $labels.module "node-exporter" }}Check that `timeout 5 systemctl
+            is-system-running` answers on the host, then its service: {{ else }}Check
+            its service on the host: {{ end }}`systemctl status '*{{ $labels.module
+            }}*'`.
           # evidence: rows('Last answered', 'time() - max(max_over_time(timestamp(up{instance=%q} == 1)[1d:1m]))', '{value:duration} ago', by='instance', none='not within a day');
           #   rows('The same exporter down on', 'up{module=%q} == 0', '{host}', by='module');
-          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"(docker[.])?%s[.]service"} == 1', '{name} {state}', by=('host', 'module'));
+          #   rows('Services', 'node_systemd_unit_state{host=%q, name=~"(docker[.])?%s[.]service"} == 1', '{name} {state}', by=('host', 'module'));
           #   booted()
-          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{instance=%q} == 1)[1d:1m]))` $labels.instance | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. The same exporter down on: {{ with printf `up{module=%q} == 0` $labels.module | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.])?%s[.]service\"} == 1` $labels.host $labels.module | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{instance=%q} == 1)[1d:1m]))` $labels.instance | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. The same exporter down on: {{ with printf `(up{module=%q} == 0) * on (host) group_left (host_place) deepops:host_place:info or label_replace((up{module=%q} == 0) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.module $labels.module | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.])?%s[.]service\"} == 1` $labels.host $labels.module | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

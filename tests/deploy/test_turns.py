@@ -28,7 +28,7 @@ def say(*a, **k):
 
 def plan(rows):
     return {"at": trees.at(), "limit": [], "only": [], "skip": [], "ranks": [], "first": [],
-            "behind": [dict(zip(("host", "component", "playbook", "source"), r)) for r in rows]}
+            "hosts": [], "behind": [dict(zip(("host", "component", "playbook", "source"), r)) for r in rows]}
 
 def run(playbook, hosts, password):
     at = trees.at()
@@ -158,7 +158,7 @@ class Beside(unittest.TestCase):
         p = self.deploy([["n1", "a", "a.yml", "1"]])
         self.until(p, "in ")
         began = self.start(SYNC, "--wait", "2")
-        self.until(began, "sync: waiting up to 2 s")
+        self.until(began, "sync: waiting up to ")  # what is left, counted down
         second = self.deploy([["n2", "a", "a.yml", "1"]])  # another run starts beside the waiting sync
         self.until(second, "in ")
         self.assertEqual(began.wait(30), deploy.sync.BUSY)
@@ -201,7 +201,16 @@ class Again(unittest.TestCase):
         """And one made later leaves out what ran meanwhile at the same commit."""
         said, now, at = [], [0], [{"/c": "1" * 40}]
         rows = [{"host": "n1", "component": c, "playbook": f"{c}.yml", "source": "1"} for c in "abc"]
-        made = {"at": at[0], "limit": [], "only": [], "skip": [], "ranks": [], "first": [], "behind": rows}
+        made = {
+            "at": at[0],
+            "limit": [],
+            "only": [],
+            "skip": [],
+            "ranks": [],
+            "first": [],
+            "hosts": [],
+            "behind": rows,
+        }
         plans = [deploy.Unplanned("exit 1: no Prometheus"), {**made, "at": {"/c": "2" * 40}}]
 
         def replan():
@@ -235,7 +244,7 @@ class Again(unittest.TestCase):
         self.assertIn("planned again, 0 playbooks left", said[-1])
 
     def test_the_moved_checkouts_own_program_makes_it(self):
-        made = {k: [] for k in ("at", "limit", "only", "skip", "behind", "ranks", "first")}
+        made = {k: [] for k in ("at", "limit", "only", "skip", "behind", "ranks", "first", "hosts")}
         given = {}
 
         def call(argv, **kw):

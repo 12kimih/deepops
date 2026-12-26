@@ -43,13 +43,12 @@ and changes nothing; cluster_tools.usage_report --alerts sends the DMs. Python 3
 newer, standard library only.
 """
 
-from . import rules, vocab
+from . import order, rules, vocab
 from .i18n import tr
 from .disk_report import host_of
 from .enforcement import REPORT_ONLY
 from .io_report import quoted
 from .render import size
-from .site import host_key
 from .slack import escape
 
 ALERTS = "ALERTS"
@@ -377,7 +376,7 @@ def collect(prom, user=None):
             held = job_node_gpus(prom) if held is None else held
             labels[JOB_NODE_GPUS] = held.get((m.get("job_id", ""), m.get("node", "")))
         out.append({"rule": m[LABEL], "user": m["user"], "host": host_of(m), "labels": labels})
-    out.sort(key=lambda i: (i["rule"], host_key(i["host"]), i["user"], fact(i)))
+    out.sort(key=lambda i: (i["rule"], order.host(i["host"]), i["user"], fact(i)))
     return out
 
 

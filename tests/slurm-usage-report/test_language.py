@@ -64,7 +64,7 @@ def strings(node):
 def a_job(jid, user, idle):
     return {"id": jid, "label": jid, "user": user, "gpus": [("n1", 0), ("n1", 1)], "gpu_type": "a10",
             "runtime": 9000, "qos": "normal", "util": 0.0 if idle else 50.0, "mem_gib": None, "mem_known": 0,
-            "idle": idle, "idle_on": [("n1", 0)] if idle else [], "running": True}  # fmt: skip
+            "idle": idle, "idle_on": [("n1", 0)] if idle else [], "running": True, "order": (int(jid),)}  # fmt: skip
 
 
 class Language(unittest.TestCase):

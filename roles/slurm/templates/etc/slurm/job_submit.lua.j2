@@ -173,6 +173,8 @@ local DEFAULT_GPU_TYPE      = {{ lua_str(p.default_gpu_type) }}
 local STRICT_GPU_TYPE       = {{ lua_bool(p.strict_gpu_type) }}
 local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
+-- The partitions and the GPU types as every list has them (roles/slurm_paths).
+local NAMES_SHOWN           = { {% for name in _slurm_names_shown %}{{ lua_str(name) }}{{ ", " if not loop.last }}{% endfor %} }
 local CPU_JOBS_USE_DEFAULT_MEMORY = {{ lua_bool(p.cpu_jobs_use_default_memory) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPUS_PER_NODE_BY_PARTITION = {
@@ -306,11 +308,22 @@ local function note(fmt, ...)
     NOTES[#NOTES + 1] = string.format(fmt, ...)
 end
 
-local function sorted_keys(t)
+-- NAMES (partitions, GPU types) in the site's order, any other after them.
+local PLACE = {}
+for i, name in ipairs(NAMES_SHOWN) do PLACE[name] = i end
+local function in_order(names)
+    table.sort(names, function(a, b)
+        local x, y = PLACE[a] or math.huge, PLACE[b] or math.huge
+        if x ~= y then return x < y end
+        return a < b
+    end)
+    return names
+end
+
+local function names_of(t)
     local keys = {}
     for k in pairs(t) do keys[#keys + 1] = k end
-    table.sort(keys)
-    return table.concat(keys, ", ")
+    return table.concat(in_order(keys), ", ")
 end
 
 -- [2] Read a GPU request the way slurmctld reads it, in this one place. Slurm takes GPUs
@@ -469,7 +482,7 @@ local function stamp_gpu_type(job_desc, req, gtype)
     end
 end
 
--- The GPU types of the partitions of a list, sorted, each once.
+-- The GPU types of the partitions of a list, in the site's order, each once.
 local function gpu_types_of_partition(partition)
     local seen, out = {}, {}
     for name in string.gmatch(partition or "", "[^,]+") do
@@ -477,8 +490,7 @@ local function gpu_types_of_partition(partition)
             if not seen[t] then seen[t], out[#out + 1] = true, t end
         end
     end
-    table.sort(out)
-    return out
+    return in_order(out)
 end
 
 -- The GPU type a partition list implies. nil when it holds no GPU partition, or holds
@@ -519,14 +531,14 @@ local function handle_untypeable(partition, count)
     end
     slurm.log_user("GPU type unspecified and %s. Name it explicitly " ..
                    "(e.g. --gres=gpu:<type>:%d, types: %s), or submit to one of: %s.",
-                   why, count > 0 and count or 1, sorted_keys(GPU_TYPE_TO_PARTITION),
-                   sorted_keys(PARTITION_GPU_TYPES))
+                   why, count > 0 and count or 1, names_of(GPU_TYPE_TO_PARTITION),
+                   names_of(PARTITION_GPU_TYPES))
     return slurm.ERROR
 end
 
 local function reject_unknown_type(gpu_type)
     slurm.log_user("Unknown GPU type '%s'. Valid types: %s.",
-                   gpu_type, sorted_keys(GPU_TYPE_TO_PARTITION))
+                   gpu_type, names_of(GPU_TYPE_TO_PARTITION))
     return slurm.ERROR
 end
 
@@ -546,7 +558,7 @@ local function reject_request(req)
     else
         slurm.log_user("--ntasks-per-gpu without GPUs asks Slurm for GPUs of no type; " ..
                        "request them too, e.g. --gpus=<type>:N (types: %s).",
-                       sorted_keys(GPU_TYPE_TO_PARTITION))
+                       names_of(GPU_TYPE_TO_PARTITION))
     end
     return slurm.ERROR
 end
@@ -1613,7 +1625,7 @@ end
 local function check_gpu_partition(partition)
     if partition_kind(partition) ~= "cpu" then return slurm.SUCCESS end
     slurm.log_user("Partition '%s' has no GPUs. Name a GPU partition (%s), or none for the " ..
-                   "job to go where its GPU type is.", partition, sorted_keys(PARTITION_GPU_TYPES))
+                   "job to go where its GPU type is.", partition, names_of(PARTITION_GPU_TYPES))
     return slurm.ERROR
 end
 

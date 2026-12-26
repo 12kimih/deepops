@@ -25,6 +25,9 @@ import cli  # noqa: E402
 import repo_files  # noqa: E402
 import yaml_load  # noqa: E402
 
+sys.path.insert(0, str(repo_files.ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools.site import order_key  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 PATH = "roles/prometheus/files/rules/components.yml"
 APPLIES = re.compile(r"deepops_components\.(\w+)\s*\|\s*component_phase\b")
@@ -103,17 +106,18 @@ def held(name, reason, holds, root=ROOT):
     return f"{name}: {reason}" + (f" (not held, deployed as ever: {', '.join(left)})" if left else "")
 
 
-def held_lines(holds, every, names=None, root=ROOT):
+def held_lines(holds, every, names=None, root=ROOT, hosts=()):
     """A line for each component HOLDS ({host: {name: reason}}) hold back, of NAMES alone when
-    given: held(), with its hosts where some of EVERY host do not hold it."""
+    given: held(), with its hosts where some of EVERY host do not hold it, in the order of
+    HOSTS."""
     rows = {}
-    for host, row in holds.items():
+    for host, row in sorted(holds.items(), key=lambda r: order_key(r[0], hosts)):
         for name, reason in row.items():
             if names is None or name in names:
                 rows.setdefault((name, held(name, reason, row, root)), []).append(host)
     return [
-        line + ("" if set(hosts) >= set(every) else f" on {', '.join(hosts)}")
-        for (_, line), hosts in sorted(rows.items())
+        line + ("" if set(on) >= set(every) else f" on {', '.join(on)}")
+        for (_, line), on in sorted(rows.items())
     ]
 
 

@@ -61,7 +61,7 @@ def node(name, gres, state=("IDLE",), reason="", user="", changed=0):
 
 def setUpModule():
     """No order read from the host's rules file: each QoS by the word its name starts with."""
-    patch = mock.patch.object(report, "site_qos", return_value=())
+    patch = mock.patch.object(report.order, "_rules", lambda path: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -293,9 +293,10 @@ class IdleTests(unittest.TestCase):
         report.track_idle([j], old, now=5000, window=7200)
         self.assertEqual(old["1"], {"since": -2200, "seen": 5000})
 
-    def test_a_persons_jobs_are_one_group_most_gpus_first(self):
+    def test_a_persons_jobs_are_one_group_in_the_order_every_list_has(self):
         a, b = self.job("a", 7200, [("n", 0)]), self.job("b", 7200, [("n", 1), ("n", 2)])
         c = dict(self.job("c", 7200, [("n", 3)]), user="v")
+        a["order"], b["order"], c["order"] = (2,), (1,), (0,)
         self.assertEqual({u: [j["id"] for j in js] for u, js in report.by_owner([a, b, c]).items()},
                          {"u": ["b", "a"], "v": ["c"]})  # fmt: skip
         self.assertEqual(report.job_lines([a]), "- `a`: GPU 1장, 2시간째 실행 중")
@@ -319,6 +320,7 @@ class RenderTests(unittest.TestCase):
                         "util": 50.0,
                         "mem_gib": 10.0,
                         "mem_known": 1,
+                        "order": (),
                         "idle": False,
                         "idle_on": [],
                     }
@@ -386,7 +388,7 @@ class RenderTests(unittest.TestCase):
         def job(jid, user, gpus):
             return {"id": jid, "label": jid, "user": user, "runtime": 60, "gpus": [("g", i) for i in range(gpus)],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 50.0, "mem_gib": 1.0,
-                    "mem_known": 1, "idle": False, "idle_on": []}  # fmt: skip
+                    "mem_known": 1, "idle": False, "idle_on": [], "order": ()}  # fmt: skip
 
         data = {"jobs": [job("1", "u0", 8)], "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {},
                 "hours": rows}  # fmt: skip
@@ -451,8 +453,8 @@ class RenderTests(unittest.TestCase):
             asked,
         )
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 1.5, "idle": 0.5}])
-        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
-                                              {"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
+        self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25},
+                                              {"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25}])  # fmt: skip
 
     def test_the_hours_are_the_same_whatever_order_prometheus_answers_in(self):
         """Whole minutes summed, hours once: a sum of hours (minutes / 60) differs in its
@@ -578,7 +580,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(text.index(report.cards.TOP_TITLE), text.index(report.KINDS_TITLE))
         table = text[text.index(report.KINDS_TITLE) :].splitlines()
         self.assertEqual([line.split() for line in table[3:6]],
-                         [["t1", "high", "60h", "0%", "b", "60h"], ["low", "30h", "10%", "a", "30h"],
+                         [["t1", "low", "30h", "10%", "a", "30h"], ["high", "60h", "0%", "b", "60h"],
                           ["t2", "high", "9.5h", "100%", "b", "9.5h"]])  # fmt: skip
         self.assertEqual(report.kinds_part([]), [])
         week = rich.read(report.render_week(rows, 5)[1])
@@ -610,7 +612,8 @@ class RenderTests(unittest.TestCase):
         def gpu_job(jid, user, idle):
             return {"id": jid, "label": jid, "user": user, "runtime": 7200, "gpus": [("gpu1", int(jid))],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 0.0 if idle else 80.0,
-                    "mem_gib": 1.0, "mem_known": 1, "idle": idle, "idle_on": [("gpu1", int(jid))] if idle else []}  # fmt: skip
+                    "mem_gib": 1.0, "mem_known": 1, "idle": idle, "idle_on": [("gpu1", int(jid))] if idle else [],
+                    "order": (int(jid),)}  # fmt: skip
 
         jobs = [gpu_job("1", "alice", False), gpu_job("2", "bob", True), gpu_job("3", "carol", False)]
         data = {"jobs": jobs, "idle": [jobs[1]], "total_gpus": 8, "reasons": [], "now": 0, "pending": {}}
@@ -637,7 +640,7 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
 def idle_job(jid, user):
     return {"id": jid, "label": jid, "user": user, "gpus": [("gpu1", 0)], "gpu_type": "a10", "runtime": 9000,
             "qos": "normal", "partition": "p", "util": 0.0, "mem_gib": 1.0, "mem_known": 1, "idle": True,
-            "idle_on": [("gpu1", 0)], "run": [0, 0]}  # fmt: skip
+            "idle_on": [("gpu1", 0)], "run": [0, 0], "order": ()}  # fmt: skip
 
 
 class RunTests(unittest.TestCase):
@@ -684,7 +687,7 @@ class RunTests(unittest.TestCase):
                     mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                     mock.patch.object(report, "site_info", lambda: {}), \
                     mock.patch.object(report, "keep", keep), \
-                    mock.patch.object(report, "pin_only", lambda *a: kept["pinned"].append(a[1:])), \
+                    mock.patch.object(report, "pin_newest", lambda *a: kept["pinned"].append(a[1:])), \
                     mock.patch.object(report, "append", append), \
                     mock.patch.object(report.time, "time", lambda: now), \
                     mock.patch.object(report, "Slack", Slack):  # fmt: skip
@@ -713,8 +716,8 @@ class RunTests(unittest.TestCase):
             dms, kept, codes = self.run_hours(d, hours, [idle_job("1", "alice")])
             self.assertEqual(codes, [0, 0, 0])
             appended, pinned = kept.pop("appended"), kept.pop("pinned")
-            self.assertEqual({p[:3] for p in pinned}, {("C", key, report.DAY_KEY) for key in kept},
-                             "today's message pinned every run, the earlier days' pins taken off")  # fmt: skip
+            self.assertEqual([(p[0], next(iter(p[1]))) for p in pinned], [("C", report.DAY_KEY)] * 3,
+                             "every run sets the pins right, the day's on top")  # fmt: skip
             [key] = kept
             self.assertEqual(len(kept[key]), 3, "the same message, kept three times")
             card, thread, record = kept[key][-1]
@@ -927,6 +930,7 @@ class CancelTests(unittest.TestCase):
             "gpus": [("n", 0)],
             "idle_on": [("n", 0)],
             "runtime": 9,
+            "order": (),
             "run": [0, 0],
             "state": {"since": since},
         }
@@ -1258,28 +1262,46 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"], "the most held first")
         text, blocks = report.render_week(rows, 5, top=2, now=7 * 86400)
         self.assertIn("GPU hours 250h, idle 130h (52%)", text)
-        self.assertEqual(
-            blocks[0]["text"]["text"], ":bar_chart: Weekly GPU usage  1970-01-01 09:00 ~ 1970-01-08 09:00"
-        )
-        self.assertTrue(text.startswith("Weekly GPU usage 1970-01-01 09:00 ~ 1970-01-08 09:00: "), text)
+        self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: Weekly GPU usage  1970-01-01 ~ 1970-01-07")
+        self.assertTrue(text.startswith("Weekly GPU usage 1970-01-01 ~ 1970-01-07: "), text)
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
         self.assertIn("*GPU hours*\n250h", body, "the label names the measure, the value the hours")
         self.assertIn("*Idle GPU hours*\n130h (52%)", body)
         top = body[body.index(cards.TOP_TITLE) :]
         self.assertEqual(
             [line.split() for line in top.splitlines()[3:5]],
-            [["bob", "120h", "-", "120h", "75%"], ["alice", "100h", "-", "100h", "40%"]],
+            [["bob", "120h", "-", "75%"], ["alice", "100h", "-", "40%"]],
         )
         self.assertNotIn("GPU시간", body + text, "one unit, hours, under a label that names GPUs")
         self.assertNotIn("유휴 시간 상위", body)
         self.assertNotIn("<@", str(blocks) + text, "no mention")
-        note = rich.read([b for b in blocks if b["type"] == "context"])
-        self.assertIn("5% or less", note, "the threshold the hours were counted at, not a fixed 0%")
-        self.assertNotIn("멘션", note)
+        self.assertEqual([b for b in blocks if b["type"] == "context"], [], "no small print")
         self.assertEqual(report.util_at_most(0), "0%", "nothing is under 0%")
         self.assertEqual(report.util_at_most(5), "5% 이하")
-        _, zero = report.render_week(rows, 0)
-        self.assertNotIn("0% or less", rich.read(zero))
+
+    def test_a_week_is_the_whole_days_before_its_run(self):
+        """Run on a Monday morning it is the calendar week that ended, as its title says; it
+        was the 7 x 24 hours before the run, so its title named two halves of a Monday."""
+        monday = report.datetime(2026, 12, 28, 9, 0).timestamp()
+        start, end = report.last_week(monday)
+        self.assertEqual(report.dates.minute(start), "2026-12-21 00:00")
+        self.assertEqual(report.dates.minute(end), "2026-12-28 00:00")
+        self.assertIn("Weekly GPU usage 2026-12-21 ~ 2026-12-27: ", report.render_week([], 5, now=monday)[0])
+
+    def test_no_message_shows_a_qos_the_site_does_not_have(self):
+        """Slurm's own `normal`, taken away on a site that names its QoS, stood in its reports
+        for weeks: a past job's hours stay, under a plain name."""
+        rows = [
+            {"user": "a", "gpu_type": "t1", "qos": q, "held": 10.0, "idle": 1.0} for q in ("batch", "normal")
+        ]
+        with mock.patch.object(report.order, "site_qos", return_value=("batch",)):
+            shown = rich.read(report.render_week(rows, 5)[1])
+        self.assertNotIn("normal", shown)
+        self.assertRegex(shown, r"User +Total +GPU +batch +earlier +Idle\na +20h +t1 +10h +10h +10%")
+        self.assertIn("normal", rich.read(report.render_week(rows, 5)[1]), "a site that names none")
+        shown = rich.read(report.render_week([{**r, "qos": ""} for r in rows], 5)[1])
+        self.assertNotIn("QoS", shown, "a cluster without one")
+        self.assertRegex(shown, r"User +Total +GPU +Idle\na +20h +t1 +10%")
 
     def test_a_streak_of_heavy_weeks_is_reported_and_a_rerun_replaces_its_week(self):
         weeks = {}
@@ -1295,9 +1317,9 @@ class WeeklyTests(unittest.TestCase):
         text, blocks = report.render_repeaters(["bob"], {"bob": weeks["bob"][:2]}, [], self.CFG)
         self.assertIn("bob", text)
         shown = rich.read(blocks)
-        self.assertIn("What to do", shown)
+        self.assertIn("\nTo do\n", shown)
         self.assertIn("- week 1: 90 idle of 120 GPU-hours", shown)
-        self.assertIn("50 idle GPU-hours and 50%", rich.read(blocks[-1:]))
+        self.assertIn("2 weeks running, each with over 50 idle GPU-hours and 50% of the hours held", shown)
 
     def test_the_weeks_are_kept_in_one_order(self):
         """A set's order is another in every run: the same weeks gave another file each time."""
@@ -1355,7 +1377,7 @@ class OutsideSlurm(unittest.TestCase):
         text, blocks = report.render_period("weekly", self.ROWS, 5, "2026-12-10 - 2026-12-17")
         shown = rich.read(blocks)
         self.assertIn("GPU hours 10h", text)
-        self.assertIn("Unmanaged GPU hours 30h (20% idle)", text)
+        self.assertIn("Unmanaged GPU hours 30h outside Slurm (20% idle)", text)
         self.assertIn("GPU job users", shown)
         self.assertIn("*GPU job users*\n1\n", shown, "the jobs' people alone")
         self.assertRegex(shown, r"\nb +30h .* 30h +20%\n", "the top list counts both")
@@ -1367,7 +1389,14 @@ class OutsideSlurm(unittest.TestCase):
         text, blocks = report.source_page("node01", self.ROWS, {"held": 1, "configured": 8, "outside": 3})
         shown = rich.read(blocks)
         self.assertEqual(text, "node01: 40h")
-        for fact in ("1/8", "Unmanaged GPUs", "GPU hours", "10h", "30h (20% idle)"):
+        for fact in (
+            "1/8",
+            "Unmanaged GPUs",
+            "GPU hours",
+            "10h",
+            "3 outside Slurm",
+            "30h outside Slurm (20% idle)",
+        ):
             self.assertIn(fact, shown)
 
 

@@ -69,7 +69,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-from cluster_tools import fstypes, proc, site, sizes, slurm  # noqa: E402
+from cluster_tools import fstypes, order, proc, site, sizes, slurm, vocab  # noqa: E402
 
 import slurm_job  # noqa: E402
 from role_defaults import job_set_names, role_default, role_list, role_list_mapping, role_mapping  # noqa: E402
@@ -2854,11 +2854,11 @@ def choose_node(
     (--reservation) may take that reservation's nodes, in maintenance too; WHOLE_CORES:
     each task takes whole cores (node_cpus). PARTITIONS: where the job lands
     (job_partitions), so only their nodes can run it; empty for any."""
-    unknown = sorted(set(only or ()) - {n["name"] for n in nodes})
+    unknown = sorted(set(only or ()) - {n["name"] for n in nodes}, key=site.host_key)
     if unknown:
         raise Skip(f"Slurm has no node {', '.join(unknown)}")
     idle, displace, why = [], [], {}
-    for n in sorted(nodes, key=lambda n: site.natural(n["name"])):
+    for n in sorted(nodes, key=lambda n: site.host_key(n["name"])):
         name = n["name"]
         if only and name not in only:
             continue
@@ -2892,11 +2892,15 @@ def choose_node(
             )
             continue
         holders = running_on(jobs, name)
-        others = sorted({j["qos"] for j in holders} - set(may_preempt))
+        others = sorted({j["qos"] for j in holders} - set(may_preempt), key=order.qos)
         if may_preempt and holders and not others:
             ids = ", ".join(f"{j['job_id']} ({j['qos']})" for j in holders)
             displace.append(
-                (len(holders), name, f"would displace only {', '.join(sorted(may_preempt))} jobs: {ids}")
+                (
+                    len(holders),
+                    name,
+                    f"would displace only {', '.join(sorted(may_preempt, key=order.qos))} jobs: {ids}",
+                )
             )
         else:
             why[name] = "busy" + (f", held by {', '.join(others)} jobs" if others else "")
@@ -2973,7 +2977,7 @@ def tier_policy_rules(ctx):
         for name in RULE_STEPS:
             record(ctx, STEPS[name], "skip", str(e), "scontrol --json show nodes", "")
         return
-    types = sorted({t for n in nodes for t in slurm.node_gpus(n["gres"]) if t})
+    types = sorted({t for n in nodes for t in slurm.node_gpus(n["gres"]) if t}, key=vocab.gpu_order)
     gpu_type = gpu_type_of(ctx, nodes)
     try:
         policy = submit_policy(ctx)

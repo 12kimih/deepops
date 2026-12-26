@@ -12,14 +12,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Container image stores on {{ $labels.host }} have not been cleaned up for 3 days"
-          description: >-
-            The daily cleanup failed or did not run, so podman storage and the enroot
-            cache can fill the local disk: `journalctl -u container-storage-gc` and
-            `systemctl list-timers container-storage-gc.timer` on the host.
+          title: "Container cleanup overdue"
+          summary: "Unused container images on {{ $labels.host }} have not been cleaned up for 3 days"
+          description: "Container images can fill the local disk."
+          action: >-
+            On the host, `journalctl -u container-storage-gc` says why and `systemctl
+            list-timers container-storage-gc.timer` whether it is due.
           # evidence: stale('container-storage-gc');
           #   rows('Store use', 'container_storage_gc_used_ratio{host=%q}', '{value:percent}', by='host')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Store use: {{ with printf `container_storage_gc_used_ratio{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Store use: {{ with printf `container_storage_gc_used_ratio{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The stores' filesystem records no reads (noatime): the cleanup cannot tell a store
       # only read from one unused, so none goes as unused (cluster_tools.cleanup
@@ -29,11 +30,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The container store cleanup on {{ $labels.host }} cannot tell when {{ $labels.store }} stores were last read"
+          title: "Container cleanup removes nothing"
+          summary: >-
+            The container cleanup on {{ $labels.host }} cannot tell when {{
+            $labels.store }} images were last used
           description: >-
-            The filesystem of the {{ $labels.store }} stores is mounted noatime, so no store
-            is removed as unused: mount it relatime (host_baseline_mount_options).
-            `journalctl -u container-storage-gc` names the mount.
+            No image is removed as unused, so they can fill the local disk. Their
+            filesystem is mounted noatime.
+          action: >-
+            Mount it relatime (host_baseline_mount_options). `journalctl -u
+            container-storage-gc` on the host names the mount.
           # evidence: rows('Store use', 'container_storage_gc_used_ratio{host=%q, store=%q}', '{value:percent}', by=('host', 'store'))
           evidence: "Store use: {{ with printf `container_storage_gc_used_ratio{host=%q, store=%q}` $labels.host $labels.store | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -48,10 +54,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The container storage cleanup on {{ $labels.host }} has reported no success for 3 days"
-          description: "`journalctl -u container-storage-gc` and `systemctl list-timers container-storage-gc.timer` on the host."
+          title: "Container cleanup never ran"
+          summary: "The container cleanup on {{ $labels.host }} has not succeeded once in 3 days"
+          description: "Container images can fill the local disk."
+          action: >-
+            On the host, `journalctl -u container-storage-gc` says why and `systemctl
+            list-timers container-storage-gc.timer` whether it is due.
           # evidence: never('container-storage-gc')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A running container without deepops' label (roles/container_service sets it),
       # made more than a minute ago: someone's own, outside Slurm, its limits and its
@@ -71,17 +81,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: container-outside-slurm}
         annotations:
+          title: "Containers outside Slurm"
           summary: >-
-            {{ $value }} container(s) {{ if $labels.user }}of {{ $labels.user }}{{ else }}of
-            an unknown owner{{ end }} on {{ $labels.host }} run outside Slurm
+            {{ if $labels.user }}{{ $labels.user }}{{ else }}Somebody{{ end }} runs {{
+            printf "%.0f" $value }} container{{ if ne $value 1.0 }}s{{ end }} outside
+            Slurm on {{ $labels.host }}
           description: >-
-            Docker containers deepops did not start have run on the node for more than a
-            minute, outside Slurm's limits and cleanup:
-            `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing
-            node: an owner named here sees it in `usage` (none: no bind mount names a
-            person's home). A person's are removed within the minute
-            (cluster_remove_containers); these were not: remove them, and have the work run as
-            a job (pyxis, or podman in a job; docs/container/podman.md).
+            They use the node past Slurm's limits, beside the jobs. This is forbidden
+            there, and they were not removed by themselves.
+          action: >-
+            List them with `docker ps --filter label!=deepops.unit` on the host and
+            remove them. The work belongs in a job (docs/container/podman.md).
           # evidence: rows('Containers outside Slurm on the host', 'host_evidence_docker_unmanaged{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
           #   rows('Over a minute old', 'host_evidence_docker_unmanaged_stale{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
           #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
@@ -98,13 +108,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: container-outside-slurm, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} removed the container {{ $labels.process }} of {{ $labels.user }}, which ran outside Slurm"
-          description: >-
-            Containers outside Slurm are forbidden on a computing node; a person's is
-            stopped and removed once it has run a minute (cluster_remove_containers), as
-            `docker rm` without -v: its volumes stay (`docker volume ls` on the host).
-            {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
+          title: "Container outside Slurm removed"
+          summary: >-
+            {{ $labels.host }} removed the container {{ $labels.process }} of {{
+            $labels.user }}, which ran outside Slurm
+          description: "Containers outside Slurm are forbidden there. Its volumes were kept."
+          action: "Nothing. {{ $labels.user }} was told by DM."
           # evidence: fact('Removed {value:duration} ago');
           #   rows('Removed in the last hour', 'rule_ended_timestamp_seconds{rule="container-outside-slurm", user=%q}', '{process} on {host} {value:time}', by='user')
-          evidence: "Removed {{ $value | humanizeDuration }} ago. Removed in the last hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Removed {{ $value | humanizeDuration }} ago. Removed in the last hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

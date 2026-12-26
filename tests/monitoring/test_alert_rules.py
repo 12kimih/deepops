@@ -358,19 +358,48 @@ class AlertRuleTests(unittest.TestCase):
         stale = int(re.search(r"> (\d+)", rules["PowerPolicyStale"]["expr"]).group(1))
         self.assertGreaterEqual(stale, 3 * interval)
 
-    def test_every_alert_says_what_to_do(self):
-        # A summary says what happened; whoever is paged needs the next step too (which
-        # unit, which command, on which host). Watchdog only feeds the dead man's switch.
-        bare = [
-            f"{path.name}: {rule['alert']}"
-            for path in sorted(RULES.glob("*.yml"))
-            for group in yaml_load.load(path.read_text())["groups"]
-            for rule in group["rules"]
-            if "alert" in rule
-            and rule["alert"] != "Watchdog"
-            and not (rule.get("annotations") or {}).get("description")
-        ]
-        self.assertEqual(bare, [], "give each alert a description: what to run, where")
+    def notes(self):
+        """(file, alert, its annotations) of every alert a person reads; Watchdog only feeds
+        the dead man's switch."""
+        for path in sorted(RULES.glob("*.yml")):
+            for group in yaml_load.load(path.read_text())["groups"]:
+                for rule in group["rules"]:
+                    if "alert" in rule and rule["alert"] != "Watchdog":
+                        yield path.name, rule["alert"], rule.get("annotations") or {}
+
+    def test_every_alert_reads_from_the_top(self):
+        """What is wrong (title), where (summary), how bad (description), what to do (action):
+        whoever is paged may not know deepops."""
+        bare = [f"{file}: {alert}: no {name}" for file, alert, notes in self.notes()
+                for name in ("title", "summary", "description", "action") if not notes.get(name, "").strip()]  # fmt: skip
+        self.assertEqual(bare, [])
+
+    def test_an_alert_is_worded_for_who_does_not_know_deepops(self):
+        """A title and a summary are plain words: a title names no host and no figure, as it
+        heads several alerts, neither names a command, and what is wrong is never the name
+        of an alert. The effect on people names no command either; that is the action's."""
+        names = {alert for _, alert, _ in self.notes()}
+        odd = []
+        for file, alert, notes in self.notes():
+            here = f"{file}: {alert}"
+            title = notes.get("title", "")
+            if "{{" in title or re.search(r"\d", title) or len(title) > 50 or title.endswith("."):
+                odd.append(
+                    f"{here}: a title is up to 50 characters, with no label, figure or full stop: {title!r}"
+                )
+            if notes.get("summary", "").rstrip().endswith("."):
+                odd.append(f"{here}: a summary has no full stop")
+            for name in ("title", "summary", "description"):
+                if "`" in notes.get(name, ""):
+                    odd.append(f"{here}: a command in the {name}: it belongs in the action")
+            for name in ("title", "summary", "description", "action"):
+                said = names & set(
+                    re.findall(r"\b[A-Z][a-z]\w+\b", re.sub(r"\{\{.*?\}\}", "", notes.get(name, "")))
+                )
+                odd += [f"{here}: the {name} names the alert {n}: say what it is about" for n in sorted(said)]
+                if "(s)" in notes.get(name, ""):
+                    odd.append(f"{here}: (s) in the {name}: write the word for one and for several")
+        self.assertEqual(odd, [])
 
     def test_no_annotation_holds_markdown_slack_would_show_raw(self):
         """Every message reads in Slack as it was meant. An alert's
@@ -384,7 +413,7 @@ class AlertRuleTests(unittest.TestCase):
             for group in yaml_load.load(path.read_text())["groups"]:
                 for rule in group["rules"]:
                     notes = rule.get("annotations") or {}
-                    for name in ("summary", "description", "evidence"):
+                    for name in ("title", "summary", "description", "action", "evidence"):
                         if raw.search(notes.get(name, "")):
                             found.append(
                                 f"{path.name}: {rule['alert']}: {name} holds Markdown mrkdwn shows raw"

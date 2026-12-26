@@ -8,15 +8,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "The last Slurm backup to {{ $labels.destination }} failed"
-          description: >-
-            `journalctl -u slurm-backup@backup` on {{ $labels.host }} says why; the accounting
-            database and controller state have no fresh copy there.
+          title: "Slurm backup failed"
+          summary: "The last Slurm backup from {{ $labels.host }} to {{ $labels.destination }} failed"
+          description: "The accounting database and the controller's state have no fresh copy there."
+          action: >-
+            Read why with `journalctl -u slurm-backup@backup` on {{ $labels.host }},
+            fix it, then run `systemctl start slurm-backup@backup`.
           # evidence: rows('Last run', 'time() - slurm_backup_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - slurm_backup_last_success_timestamp_seconds{host=%q, destination=%q}', '{value:duration} ago', by=('host', 'destination'), none='never');
           #   rows('Last size', 'slurm_backup_last_size_bytes{host=%q, destination=%q}', '{value:bytes}', by=('host', 'destination'));
           #   units('slurm-backup@backup')
-          evidence: "Last run: {{ with printf `time() - slurm_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last size: {{ with printf `slurm_backup_last_size_bytes{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - slurm_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last size: {{ with printf `slurm_backup_last_size_bytes{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Counted from the last success or, while there is none (never run, or every run
       # killed before it wrote a result), from when the destination was configured.
       - alert: SlurmBackupStale
@@ -27,28 +29,33 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "No Slurm backup to {{ $labels.destination }} has succeeded for 36 hours"
+          title: "Slurm backup overdue"
+          summary: "No Slurm backup from {{ $labels.host }} to {{ $labels.destination }} for 36 hours"
           description: >-
-            The daily backup did not run or stopped before writing its result:
-            `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on
-            {{ $labels.host }}.
+            The accounting database and the controller's state have no fresh copy
+            there. The daily backup did not run, or stopped before its end.
+          action: >-
+            On {{ $labels.host }}, `systemctl list-timers 'slurm-backup*'` shows
+            whether it is due and `journalctl -u slurm-backup@backup` why it stopped.
           # evidence: rows('Last run', 'time() - slurm_backup_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - slurm_backup_last_success_timestamp_seconds{host=%q, destination=%q}', '{value:duration} ago', by=('host', 'destination'), none='never');
           #   rows('Last size', 'slurm_backup_last_size_bytes{host=%q, destination=%q}', '{value:bytes}', by=('host', 'destination'));
           #   units('slurm-backup@backup');
           #   booted()
-          evidence: "Last run: {{ with printf `time() - slurm_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last size: {{ with printf `slurm_backup_last_size_bytes{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - slurm_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last size: {{ with printf `slurm_backup_last_size_bytes{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SlurmBackupRestoreTestFailed
         expr: slurm_backup_restore_test_status == 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Slurm backup restore test failed"
           summary: "The monthly Slurm backup restore test failed on {{ $labels.host }}"
-          description: "A backup that does not restore is no backup: `journalctl -u slurm-backup@restore-test`."
+          description: "The Slurm backups may not be usable when they are needed."
+          action: "Read why with `journalctl -u slurm-backup@restore-test` on the host."
           # evidence: rows('Last run', 'time() - slurm_backup_restore_test_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - slurm_backup_restore_test_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('slurm-backup@restore-test')
-          evidence: "Last run: {{ with printf `time() - slurm_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - slurm_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SlurmBackupRestoreTestStale
         expr: |
           time() - (slurm_backup_restore_test_last_success_timestamp_seconds or slurm_backup_restore_test_configured_timestamp_seconds)
@@ -57,10 +64,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Slurm backup restore test overdue"
           summary: "No Slurm backup restore test has passed on {{ $labels.host }} for 40 days"
-          description: "The monthly restore test did not run, or never has: `systemctl list-timers slurm-backup*`."
+          description: "Nobody knows whether the Slurm backups can be restored."
+          action: >-
+            On the host, `systemctl list-timers 'slurm-backup*'` shows whether the
+            monthly test is due and `journalctl -u slurm-backup@restore-test` why it
+            stopped.
           # evidence: rows('Last run', 'time() - slurm_backup_restore_test_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - slurm_backup_restore_test_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('slurm-backup@restore-test');
           #   booted()
-          evidence: "Last run: {{ with printf `time() - slurm_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - slurm_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - slurm_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

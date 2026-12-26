@@ -91,12 +91,35 @@ class Fragments(unittest.TestCase):
         template = ae.expand("items_on('Items', 'm{kind=%q}', 'item', 'host', by='kind', limit=2, cut=9)")
         self.assertEqual(ae.queries(template), [
             'count by (item) (m{kind="x"})',
-            'count by (host) (m{kind="x", item="x"})',
+            ae.placed('count by (host) (m{kind="x", item="x"})', "host"),
             'count(count by (item) (m{kind="x"})) - 2 > 0',
         ])  # fmt: skip
         self.assertIn("{{ if lt $i 2 }}", template)
         self.assertIn('reReplaceAll "^(.{9}).+$" "${1} (cut)"', template)
         self.assertTrue(template.startswith("Items: ") and "no data" in template)
+
+
+class Order(unittest.TestCase):
+    """The rows of an alert's text stand as every list has the site's hosts, partitions and
+    QoS (cluster_tools.order): Prometheus sorts by a label's text alone, n10 before n2."""
+
+    def test_a_placed_label_is_sorted_by_its_place_then_its_name(self):
+        template = ae.expand("rows('Down', 'up{job=%q} == 0', '{host}', by='job')")
+        place, name = 'sortByLabel "host_place"', 'sortByLabel "host"'
+        self.assertLess(template.index(place), template.index(name), "the last sort has the last word")
+        self.assertIn("group_left (host_place) deepops:host_place:info", template)
+
+    def test_a_job_stands_where_it_runs(self):
+        template = ae.expand("rows('Jobs', 'j', '{user} job {job_id} on {partition} {host}')")
+        self.assertEqual(
+            re.findall(r'sortByLabel "(\w+)"', template),
+            ["partition_place", "partition", "host_place", "host", "job_id", "user"],
+        )
+
+    def test_every_placed_label_has_its_rule(self):
+        rules = yaml.safe_load((ROOT / "roles/prometheus/files/rules/list-order.yml").read_text())
+        recorded = {r["record"] for g in rules["groups"] for r in g["rules"]}
+        self.assertEqual(recorded, {f"deepops:{label}_place:info" for label in ae.PLACED})
 
 
 class Dashboards(unittest.TestCase):

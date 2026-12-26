@@ -9,30 +9,31 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The rolling update stopped on {{ $labels.node }}"
+          title: "Monthly update stopped"
+          summary: "The monthly update stopped at {{ $labels.node }}"
           description: >-
-            {{ $labels.node }} did not come back after its update ({{ $labels.reason }}); it stays
-            as it is, and no other node is taken this round. `journalctl -t deepops-upgrade` on
-            the node says how its upgrade went; `scontrol show node {{ $labels.node }}`, then
-            `scontrol update nodename={{ $labels.node }} state=resume` once it is right. The next
-            month's round begins afresh.
+            {{ $labels.node }} did not come back ({{ $labels.reason }}), and no other
+            node is updated this month.
+          action: >-
+            `journalctl -t deepops-upgrade` on the node says how far it came. Once it
+            is right, `scontrol update nodename={{ $labels.node }} state=resume`.
           # evidence: fact('Reason: {reason}');
           #   slurm_node('node');
           #   booted('node');
           #   rows('Running kernel', 'max by (release) (node_uname_info{host=%q})', '{release}', by='node');
-          #   rows('Reboot asked', 'os_updates_reboot_required{host=%q}', '{value}', by='node')
-          evidence: "Reason: {{ $labels.reason }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Running kernel: {{ with printf `max by (release) (node_uname_info{host=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"release\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with printf `os_updates_reboot_required{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Needs a reboot', 'os_updates_reboot_required{host=%q}', '{value:yes}', by='node')
+          evidence: "Reason: {{ $labels.reason }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Running kernel: {{ with printf `max by (release) (node_uname_info{host=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"release\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Needs a reboot: {{ with printf `os_updates_reboot_required{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: RollingUpdateStale
         expr: time() - rolling_updates_last_success_timestamp_seconds > 86400
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The rolling update on {{ $labels.host }} has not run for a day"
-          description: >-
-            Its hourly timer stopped or fails: `systemctl status rolling-updates.timer
-            rolling-updates.service` on {{ $labels.host }}.
+          title: "Monthly update does not run"
+          summary: "{{ $labels.host }} has not looked at the monthly update for a day"
+          description: "The nodes get no updates."
+          action: "`systemctl status rolling-updates.timer rolling-updates.service` on the host says why."
           # dashboard: hosts()
           # evidence: stale('rolling-updates')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(rolling-updates)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(rolling-updates)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

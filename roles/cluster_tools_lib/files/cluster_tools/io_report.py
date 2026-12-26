@@ -33,10 +33,9 @@ cancel) and records them for the status channel's day message. Python 3.9 or new
 from collections import defaultdict
 
 from .i18n import tr
-from . import enforcement
+from . import enforcement, order
 from .disk_report import host_of
 from .render import span
-from .site import host_key
 from .slack import escape
 from .vocab import IO_OVER, IO_SHARE
 
@@ -126,7 +125,7 @@ def collect(prom, mounts, minutes, window=0, user=None):
         if slow is not None and host_of(r["metric"]) not in slow:
             slow.append(host_of(r["metric"]))
     for disk in disks.values():
-        disk["slow"].sort()
+        disk["slow"].sort(key=order.host)
     long = held(prom, window, pick) if window else {}
     lately = held(prom, NOW, pick) if window else {}
     rows = []
@@ -343,7 +342,7 @@ def parts(item, gone=()):
     for host, job, seconds in item.get("proven", ()):
         if job in jobs:
             jobs[job]["proven"] += seconds
-    out = [{"job": job, "hosts": sorted(got["hosts"], key=host_key), "share": got["seconds"] * scale,
+    out = [{"job": job, "hosts": sorted(got["hosts"], key=order.host), "share": got["seconds"] * scale,
             "proven": min(got["proven"], got["seconds"]) * scale} for job, got in jobs.items()]  # fmt: skip
     for host, seconds in item["logins"]:
         named = [p for p in item.get("procs", ()) if p[0] == host]
@@ -356,4 +355,11 @@ def parts(item, gone=()):
     out += [{"node": host, "hosts": [host], "share": seconds * scale, "proven": seconds * scale}
             for host, seconds in item.get("nodes", ())]  # fmt: skip
     out = [s for s in out if not ("job" in s or "proc" in s) or source_id(s) not in gone]
-    return sorted(out, key=lambda s: (-s["share"], "job" not in s, str(s.get("job", s["hosts"][0]))))
+    return sorted(
+        out,
+        key=lambda s: (
+            -s["share"],
+            "job" not in s,
+            order.natural(s["job"]) if "job" in s else order.host(s["hosts"][0]),
+        ),
+    )

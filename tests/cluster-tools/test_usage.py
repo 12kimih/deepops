@@ -10,7 +10,7 @@ from unittest import mock
 
 from common import run_tool
 
-from cluster_tools import i18n, qos, render, rules, usage
+from cluster_tools import i18n, order, qos, render, rules, usage
 
 
 class Usage(unittest.TestCase):
@@ -153,19 +153,20 @@ class OrderTests(unittest.TestCase):
                 {"name": q, "limits": {"max": {"jobs": {"per": {"user": cap}}}}} for q in ("hi_d", "hi_l")
             ]
         }
-        cfg = {"account_order": ["l", "d"], "qos_order": ["hi_l", "hi_d"]}
-        found = rules.queued("kim", {"jobs": []}, assoc, qos_data=qos_data, cfg=cfg)
+        site = {"account_order": ["l", "d"], "qos_order": ["hi_l", "hi_d"]}
+        with mock.patch.object(order, "_rules", lambda path: site):
+            found = rules.queued("kim", {"jobs": []}, assoc, qos_data=qos_data)
+            limits = qos.account_limits(assoc, None, "kim")
         self.assertEqual([p.name for p in found.parts], ["l", "d", "z", "QoS hi_l", "QoS hi_d"])
-        self.assertEqual([a["account"] for a in qos.account_limits(assoc, None, "kim", cfg)], ["l", "d", "z"])
+        self.assertEqual([a["account"] for a in limits], ["l", "d", "z"])
 
     def test_what_preempts_is_listed_as_the_table_is(self):
         def one(name, *victims):
             return {"name": name, "preempt": {"list": list(victims)}}
 
         data = {"qos": [one("a"), one("b", "a"), one("top", "a", "b")]}
-        model = qos.build(
-            data, {"associations": []}, None, "kim", False, cfg={"qos_order": ["top", "b", "a"]}
-        )
+        with mock.patch.object(order, "_rules", lambda path: {"qos_order": ["top", "b", "a"]}):
+            model = qos.build(data, {"associations": []}, None, "kim", False)
         rows = {r["name"]: r for r in model["qos"]}
         self.assertEqual((rows["top"]["preempts"], rows["a"]["preempted_by"]), (["b", "a"], ["top", "b"]))
 

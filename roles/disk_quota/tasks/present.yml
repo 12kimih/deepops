@@ -82,8 +82,10 @@
       change_command:
         argv: ["{{ _disk_quota_command }}", "{{ _disk_quota_config }}", apply]
       register: disk_quota_apply
-      changed_when: ansible_check_mode or (disk_quota_apply.stdout | length > 0)
-      when: disk_quota_plan.stdout | default('') | length > 0
+      changed_when: >-
+        ansible_check_mode or
+        (disk_quota_apply.stdout_lines | reject('search', _disk_quota_notes) | list | length > 0)
+      when: disk_quota_plan.stdout_lines | default([]) | reject('search', _disk_quota_notes) | list | length > 0
       tags: [people]
 
 - name: Install the usage metrics units

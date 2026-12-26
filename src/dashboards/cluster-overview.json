@@ -709,7 +709,7 @@
       },
       "targets": [
         {
-          "expr": "((max by (host) (1 - max by (host, mountpoint) (node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}) / max by (host, mountpoint) (node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((max by (host) (1 - max by (host, mountpoint) (node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}) / max by (host, mountpoint) (node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")))",
+          "expr": "((max by (host) (1 - max by (host, mountpoint) (node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}) / max by (host, mountpoint) (node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((max by (host) (1 - max by (host, mountpoint) (node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}) / max by (host, mountpoint) (node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\")",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1040,7 +1040,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(((avg by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((avg by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))), \"_place\", \"$1\", \"place\", \"(.+)\")",
+          "expr": "label_replace(((avg by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((avg by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\"), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{host}}",
           "datasource": {
             "type": "prometheus",
@@ -1112,7 +1112,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(((max by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((max by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))), \"_place\", \"$1\", \"place\", \"(.+)\")",
+          "expr": "label_replace(((max by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((max by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\"), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{host}}",
           "datasource": {
             "type": "prometheus",
@@ -1185,7 +1185,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(((1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\", module=\"node-exporter\"}[$__rate_interval]))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\", module=\"node-exporter\"}[$__rate_interval]))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))), \"_place\", \"$1\", \"place\", \"(.+)\")",
+          "expr": "label_replace(((1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\", module=\"node-exporter\"}[$__rate_interval]))) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\", module=\"node-exporter\"}[$__rate_interval]))) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\"), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{host}}",
           "datasource": {
             "type": "prometheus",
@@ -1258,7 +1258,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(((1 - max by (host) (node_memory_MemAvailable_bytes) / max by (host) (node_memory_MemTotal_bytes)) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((1 - max by (host) (node_memory_MemAvailable_bytes) / max by (host) (node_memory_MemTotal_bytes)) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))), \"_place\", \"$1\", \"place\", \"(.+)\")",
+          "expr": "label_replace(((1 - max by (host) (node_memory_MemAvailable_bytes) / max by (host) (node_memory_MemTotal_bytes)) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((1 - max by (host) (node_memory_MemAvailable_bytes) / max by (host) (node_memory_MemTotal_bytes)) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\"), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{host}}",
           "datasource": {
             "type": "prometheus",

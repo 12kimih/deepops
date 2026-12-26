@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Write each alert's `evidence` annotation from the line above it.
 
-An alert says what is wrong (summary) and what to do (description); its evidence is the
-facts of that moment, read from Prometheus when the alert is sent: who, what, how much,
-since when. It never guesses a cause: where the data names none it gives the numbers,
+An alert says what is wrong and where (title, summary), what that means for people
+(description) and what to do (action); its evidence is the facts of that moment, read
+from Prometheus when the alert is sent: who, what, how much, since when. It never guesses a cause: where the data names none it gives the numbers,
 and where a query finds nothing it says "no data". Each alert states its evidence in a
 comment, as calls of the fragments below, and this script writes the annotation under it:
 
       annotations:
+        title: ...
         summary: ...
         description: ...
+        action: ...
         # evidence: fact("{value:percent} free"); disk_users()
         evidence: "..."        <- written here, never by hand
 
@@ -26,7 +28,8 @@ result. tests/monitoring/test_alert_evidence.py holds every alert to an evidence
 reason in EXEMPT) and every query to PromQL that parses.
 
 In a text, {label} is a label and {value} the value, optionally {value:FORMAT}:
-bytes, percent, duration (seconds), time (Unix), si, count (no decimals), .1f.
+bytes, percent, duration (seconds), time (Unix), si, count (no decimals), .1f, yes (1 is
+yes, 0 no), sensor (a BMC sensor's state in a word).
 In fact() they are the alert's own; in rows() each result's.
 
 In a query, %q is filled with the alert's label named in `by`, in order (quoted), %s
@@ -74,6 +77,7 @@ DASHBOARDS = {
     "ingress-policy.yml": "hosts()",
     "io-usage.yml": "storage()",
     "ldap-server.yml": None,
+    "list-order.yml": None,
     "log-search.yml": None,  # its dashboard is in the logs' organisation, whose number the site's Grafana gave it
     "maintenance-window.yml": None,
     "monitoring.yml": None,
@@ -104,10 +108,15 @@ FORMATS = {
     "bytes": "{{{{ {x} | humanize1024 }}}}B",
     "percent": "{{{{ {x} | humanizePercentage }}}}",
     "duration": "{{{{ {x} | humanizeDuration }}}}",
-    "time": "{{{{ {x} | humanizeTimestamp }}}}",
+    # The host's own time, as every message writes one (cluster_tools.dates.minute); its
+    # container has the host's zone (roles/prometheus).
+    "time": '{{{{ (toTime {x}).Local.Format "2006-01-02 15:04" }}}}',
     "si": "{{{{ {x} | humanize }}}}",
     "count": '{{{{ printf "%.0f" {x} }}}}',
     ".1f": '{{{{ printf "%.1f" {x} }}}}',
+    "yes": "{{{{ if eq {x} 1.0 }}}}yes{{{{ else }}}}no{{{{ end }}}}",
+    # An ipmi_*_state: ipmi_exporter's 0, 1 and 2.
+    "sensor": "{{{{ if eq {x} 0.0 }}}}ok{{{{ else if eq {x} 1.0 }}}}warning{{{{ else }}}}critical{{{{ end }}}}",
 }
 FIELD = re.compile(r"\{(\w+)(?::([\w.]+))?\}")
 
@@ -140,9 +149,50 @@ def fact(text):
     return _text(text, "$value", lambda name: f"$labels.{name}") + "."
 
 
-def rows(lead, query, row, by=(), ordered=False, none=NO_DATA):
+# The labels that name one of the kinds every list has in the site's own order
+# (cluster_tools.order): a query's rows get the place of each (deepops:LABEL_place:info, rules
+# list-order.yml) as the label LABEL_place, which they are sorted by; a name the site does not
+# list comes last. Prometheus sorts by a label's text alone.
+PLACED = ("host", "node", "peer", "partition", "gpu_type", "qos", "account")
+# What a row names a job with: a job stands where it runs, so these come before its ID.
+WHERE_JOBS_RUN = ("partition", "host", "node", "qos")
+
+
+def _place(label):
+    return f"{label}_place"
+
+
+def placed(query, label):
+    """QUERY with the place of its LABEL."""
+    info = f"deepops:{_place(label)}:info"
+    return (f"({query}) * on ({label}) group_left ({_place(label)}) {info} or "
+            f'label_replace(({query}) unless on ({label}) {info}, "{_place(label)}", "~", "", "")')  # fmt: skip
+
+
+def _sorted(items, keys):
+    """The template expression of ITEMS sorted by the labels KEYS, the first the most
+    significant: sortByLabel is stable, so the last sort is the first key. One of PLACED
+    goes by its place, then (those the site does not list) by its name."""
+    for key in reversed(keys):
+        for label in (key, _place(key)) if key in PLACED else (key,):
+            items = f'sortByLabel "{label}" {items if items == "." else f"({items})"}'
+    return items
+
+
+def _keys(row):
+    """The labels ROW names, in its order, a job's after where it runs."""
+    keys = list(dict.fromkeys(name for name, _ in FIELD.findall(row) if name != "value"))
+    if "job_id" in keys:
+        first = [k for k in WHERE_JOBS_RUN if k in keys]
+        keys = first + ["job_id"] + [k for k in keys if k not in (*first, "job_id")]
+    return keys
+
+
+def rows(lead, query, row, by=(), ordered=False, none=NO_DATA, first=()):
     """LEAD: one ROW per result of QUERY, comma-separated, or NONE where it finds nothing.
-    The results come in the order of ROW's labels, the first the most significant (a
+    The results come in the order of ROW's labels, the first the most significant, a host, a
+    partition or another of PLACED by its place in the site's order, a job where it runs, after
+    the labels FIRST that no ROW says (a
     query's own order is none: two evaluations may differ), or in the query's where it is
     ORDERED (sort_desc, topk(1, ...))."""
     if "`" in query:
@@ -151,6 +201,10 @@ def rows(lead, query, row, by=(), ordered=False, none=NO_DATA):
     places = len(re.findall(r"%(?:[qs]|\.0f)", query.replace("%%", "")))
     if places != len(by):
         raise MacroError(f"{places} placeholders for {len(by)} labels in by: {query!r}")
+    keys = [] if ordered else list(dict.fromkeys((*first, *_keys(row))))
+    for key in keys:
+        if key in PLACED:
+            query, by = placed(query, key), by * 2
     source = f"query `{query}`"
     if by:
         source = (
@@ -158,11 +212,7 @@ def rows(lead, query, row, by=(), ordered=False, none=NO_DATA):
             + " ".join("$value" if name == "value" else f"$labels.{name}" for name in by)
             + " | query"
         )
-    items = "."
-    if not ordered:
-        keys = list(dict.fromkeys(name for name, _ in FIELD.findall(row) if name != "value"))
-        for key in reversed(keys):  # sortByLabel is stable: the last sort is the first key
-            items = f'sortByLabel "{key}" {items}' if items == "." else f'sortByLabel "{key}" ({items})'
+    items = _sorted(".", keys)
     each = _text(row, "$s.Value", lambda name: f"$s.Labels.{name}")
     return (
         f"{lead}: {{{{ with {source} }}}}{{{{ range $i, $s := {items} }}}}{{{{ if $i }}}}, {{{{ end }}}}"
@@ -183,13 +233,16 @@ def items_on(lead, selector, item, on, by=(), limit=15, cut=160):
         raise MacroError(f"{places} placeholders for {len(by)} labels in by: {selector!r}")
     labels = " ".join(f"$labels.{name}" for name in by)
     items = f"printf `count by ({item}) ({selector})` {labels} | query"
-    where = f"printf `count by ({on}) ({selector[:-1]}, {item}=%q}})` {labels} $s.Labels.{item} | query"
+    asked, given = f"count by ({on}) ({selector[:-1]}, {item}=%q}})", f"{labels} $s.Labels.{item}"
+    if on in PLACED:
+        asked, given = placed(asked, on), f"{given} {given}"
+    where = f"printf `{asked}` {given} | query"
     rest = f"printf `count(count by ({item}) ({selector})) - {int(limit)} > 0` {labels} | query"
     return (
         f'{lead}: {{{{ with {items} }}}}{{{{ range $i, $s := sortByLabel "{item}" . }}}}{{{{ if lt $i {int(limit)} }}}}'
         f"{{{{ if $i }}}}; {{{{ end }}}}"
         f'{{{{ reReplaceAll "^(.{{{int(cut)}}}).+$" "${{1}} (cut)" $s.Labels.{item} }}}} on '
-        f'{{{{ range $j, $w := sortByLabel "{on}" ({where}) }}}}{{{{ if $j }}}}, {{{{ end }}}}{{{{ $w.Labels.{on} }}}}{{{{ end }}}}'
+        f"{{{{ range $j, $w := {_sorted(where, (on,))} }}}}{{{{ if $j }}}}, {{{{ end }}}}{{{{ $w.Labels.{on} }}}}{{{{ end }}}}"
         f"{{{{ end }}}}{{{{ end }}}}{{{{ else }}}}{NO_DATA}{{{{ end }}}}."
         f'{{{{ with {rest} }}}} And {{{{ printf "%.0f" (. | first | value) }}}} more.{{{{ end }}}}'
     )
@@ -199,9 +252,9 @@ def units(pattern, host="host"):
     """The state of the host's systemd services whose name matches PATTERN (a regex
     without the .service); HOST=None looks on every host."""
     if host is None:
-        return rows("Units", f'node_systemd_unit_state{{name=~"({pattern})[.]service"}} == 1',
+        return rows("Services", f'node_systemd_unit_state{{name=~"({pattern})[.]service"}} == 1',
                     "{name} on {host} {state}")  # fmt: skip
-    return rows("Units", f'node_systemd_unit_state{{host=%q, name=~"({pattern})[.]service"}} == 1',
+    return rows("Services", f'node_systemd_unit_state{{host=%q, name=~"({pattern})[.]service"}} == 1',
                 "{name} {state}", by=host)  # fmt: skip
 
 
@@ -230,9 +283,9 @@ def slurm_node(host="host"):
 
 
 def node_jobs(host="host"):
-    """The jobs holding the node's GPUs."""
-    return rows("Jobs holding its GPUs", "count by (user, job_id) (slurm_gpu_allocated{node=%q})",
-                "{user} job {job_id} ({value} GPUs)", by=host, none="none")  # fmt: skip
+    """The jobs holding the node's GPUs, by their QoS as every list has a node's jobs."""
+    return rows("Jobs holding its GPUs", "count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})",
+                "{user} job {job_id} ({value} GPUs)", by=host, none="none", first=("qos",))  # fmt: skip
 
 
 def gpu_holder():
@@ -282,7 +335,7 @@ def unit_result():
 def gpu_temperatures():
     """Every GPU's temperature on the node: one hot card or all of them."""
     return rows("GPU temperatures on the node", "max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})",
-                "{gpu}: {value} C", by="host")  # fmt: skip
+                "{gpu}: {value} °C", by="host")  # fmt: skip
 
 
 def disk_free(filesystem="mountpoint"):
@@ -346,12 +399,12 @@ def shared_inode_users():
 
 def siblings(alert, row, by="host"):
     """The same alert's other instances for the same BY label: one item or many."""
-    return rows(f"{alert} for it now", f'ALERTS{{alertname="{alert}", {by}=%q}}', row, by=by)
+    return rows("Also there now", f'ALERTS{{alertname="{alert}", {by}=%q}}', row, by=by)
 
 
 def spread(alert, by="host"):
     """How many of the same alert each BY label has: one host's or everyone's."""
-    return rows(f"{alert} by {by}", f'count by ({by}) (ALERTS{{alertname="{alert}"}})',
+    return rows(f"Every {by} with it", f'count by ({by}) (ALERTS{{alertname="{alert}"}})',
                 f"{{{by}}} {{value}}")  # fmt: skip
 
 

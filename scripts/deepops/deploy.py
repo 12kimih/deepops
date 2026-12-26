@@ -117,11 +117,11 @@ def order(root=ROOT, behind=(), records_first=False):
     return list(dict.fromkeys(first + imports[site]))
 
 
-def plan(samples, ranks, limit=(), only=(), skip=(), first=()):
+def plan(samples, ranks, limit=(), only=(), skip=(), first=(), hosts=()):
     """([(playbook, its hosts behind, their components)] in RANKS' order, a playbook it
     does not hold last; the components behind that name no playbook). SAMPLES: the
     metric's label sets. LIMIT: these hosts alone; ONLY, SKIP: playbook names (nhc).
-    FIRST: the playbooks the others refuse to run without; ONLY keeps those too, on the
+    HOSTS: the order every list has the hosts in. FIRST: the playbooks the others refuse to run without; ONLY keeps those too, on the
     hosts its own playbooks go to (2026-12-23: a roster edit alone was refused, the
     package behind since the last sync)."""
     found, rest = {}, set()
@@ -135,18 +135,22 @@ def plan(samples, ranks, limit=(), only=(), skip=(), first=()):
         name = Path(playbook).stem
         if name in skip or only and name not in only and playbook not in first:
             continue
-        hosts, components = found.setdefault(playbook, (set(), set()))
-        hosts.add(s["host"])
+        on, components = found.setdefault(playbook, (set(), set()))
+        on.add(s["host"])
         components.add(s["component"])
     if only:
-        reached = {h for p, (hosts, _) in found.items() if Path(p).stem in only for h in hosts}
+        reached = {h for p, (on, _) in found.items() if Path(p).stem in only for h in on}
         for playbook in [p for p in found if Path(p).stem not in only]:
             found[playbook][0].intersection_update(reached)
             if not found[playbook][0]:
                 del found[playbook]
     place = {p: i for i, p in enumerate(ranks)}
     runs = sorted(found, key=lambda p: (place.get(p, len(place)), p))
-    return [(p, sorted(found[p][0], key=settings.natural), sorted(found[p][1])) for p in runs], sorted(rest)
+
+    def listed(p):
+        return sorted(found[p][0], key=lambda h: settings.order_key(h, hosts)), sorted(found[p][1])
+
+    return [(p, *listed(p)) for p in runs], sorted(rest)
 
 
 # The playbook that applies the roster imports whole playbooks, for their people's share.
@@ -255,11 +259,14 @@ def run_again(notes, playbooks, holds, unported):
     return samples, said
 
 
-def left_out(unported):
-    """[(hosts, components)] of UNPORTED ({component: [host]}), one for the hosts alike."""
+def left_out(unported, order=()):
+    """[(hosts, components)] of UNPORTED ({component: [host]}), one for the hosts alike, in
+    the ORDER every list has them."""
     rows = {}
     for component, hosts in sorted(unported.items()):
-        rows.setdefault(", ".join(sorted(set(hosts), key=settings.natural)), []).append(component)
+        rows.setdefault(", ".join(sorted(set(hosts), key=lambda h: settings.order_key(h, order))), []).append(
+            component
+        )
     return [(hosts, ", ".join(components)) for hosts, components in sorted(rows.items())]
 
 
@@ -456,7 +463,9 @@ class Turns:
                      "going on with the plan there is", flush=True)  # fmt: skip
             return left, first
         rows = [r for r in made["behind"] if not self.has_run(r, made["at"])]
-        runs, _ = plan(rows, made["ranks"], made["limit"], made["only"], made["skip"], made["first"])
+        runs, _ = plan(
+            rows, made["ranks"], made["limit"], made["only"], made["skip"], made["first"], made["hosts"]
+        )
         self.plan = made
         self.components.update({p: names for p, _, names in runs})
         old, new = {p for p, _, _ in left}, {p for p, _, _ in runs}
@@ -512,7 +521,7 @@ class Monitoring:
         hosts = [h for h in order if self.state.states.get(h, {}).get("prometheus") in ("present", "kept")]
         if not hosts:
             sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")
-        self.hosts, self.unported = list(config.hosts), {}
+        self.hosts, self.unported, self.host_key = config.in_order, {}, config.host_key
         values = component_expected.Values.of(config, hosts[0], owner_map)
         info = component_expected.value(values.get("cluster_info"), values)
         # The cluster in the notes of the runs (deploy_runs): its system ID, else its config.
@@ -774,9 +783,7 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
         images = m.ask(live, IMAGES)
         for s in m.ask(live, UNPORTED):
             m.unported.setdefault(s["component"], []).append(s["host"])
-        silent = sorted(
-            {s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported), key=settings.natural
-        )
+        silent = sorted({s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported), key=m.host_key)
         if silent:
             say(
                 f"{', '.join(silent)} export no component record ({RECORDER} not deployed there): nothing "
@@ -787,7 +794,7 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
     for x in (x for got in found for x in got):
         if x not in behind:
             behind.append(x)
-    return [behind, sorted(unreported, key=settings.natural), images, m]
+    return [behind, sorted(unreported, key=m.host_key), images, m]
 
 
 def names(text):
@@ -871,7 +878,7 @@ def become_password(prompt, stdin=None, call=subprocess.run):
 def gathered(args, say=print):
     """What is behind now and how to run it, as ARGS chooses, with the checkouts standing
     still meanwhile: {at (Checkouts.at), limit, only, skip, behind (the rows of BEHIND, each
-    with the source this checkout deploys), ranks, first}, which --plan-to writes as JSON and
+    with the source this checkout deploys), ranks, first, hosts (their order)}, which --plan-to writes as JSON and
     Turns reads; and what the caller says of it alone: (the plan, images, again (run_again's
     lines), notes, asked (the Monitoring))."""
     only, skip, limit = playbook_names(args.only), playbook_names(args.skip), limited(args.limit)
@@ -886,7 +893,7 @@ def gathered(args, say=print):
             "at": checkouts.at(), "limit": limit, "only": only, "skip": skip,
             "behind": [{k: r.get(k) or "" for k in ("host", "component", "playbook", "source")} for r in behind],
             "ranks": order(behind=[r.get("playbook") for r in behind], records_first=bool(unreported)),
-            "first": component_playbooks.movers()[:1],
+            "first": component_playbooks.movers()[:1], "hosts": asked.hosts,
         }  # fmt: skip
     return made, images_behind(samples), again, notes, asked
 
@@ -904,7 +911,7 @@ def planned_again(args, call=subprocess.run):
             if done.returncode:
                 raise ValueError(f"exit {done.returncode}")
             made = json.loads(Path(f.name).read_text())
-            missing = {"at", "limit", "only", "skip", "behind", "ranks", "first"} - set(made)
+            missing = {"at", "limit", "only", "skip", "behind", "ranks", "first", "hosts"} - set(made)
             if missing:
                 raise ValueError(f"the newer deploy.py gives no {', '.join(sorted(missing))}")
         except ValueError as why:
@@ -982,16 +989,16 @@ def main(argv):
         return deploy_runs.noted(build, asked.cluster, components)(IMAGE_PLAYBOOK, list(images), password)[0]
     if images:
         print("node images are built apart, a node boots the new one at its next reboot: deploy.py --images")
-    runs, rest = plan(*(made[k] for k in ("behind", "ranks", "limit", "only", "skip", "first")))
+    runs, rest = plan(*(made[k] for k in ("behind", "ranks", "limit", "only", "skip", "first", "hosts")))
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")
     for line in again:
         print(line)
     if rest:
         print(f"renewed by any whole run: {', '.join(rest)}")
-    for line in component_playbooks.held_lines(asked.state.holds, asked.hosts):
+    for line in component_playbooks.held_lines(asked.state.holds, asked.hosts, hosts=asked.hosts):
         print(f"held back by the site: {line}")
-    for hosts, components in left_out(asked.unported):
+    for hosts, components in left_out(asked.unported, asked.hosts):
         print(
             f"not ported to their platform yet, so left out on {hosts}: {components} (docs/deepops/platforms.md)"
         )

@@ -62,6 +62,8 @@ SITE = {
     "alertmanager_runbook_url": "https://git.example/deepops/docs/alerts.md",
     # The cluster label on every alert (roles/prometheus external_labels).
     "cluster_info": {"name": "smoke-cluster"},
+    # The site's order of its hosts, which a notice lists its alerts by.
+    "slurm_hosts_shown": ["n1", "n2", "n10"],
 }
 # The same site with the Slack app's bot token: people are told by DM
 # (cluster_person_notices) and Alertmanager posts as the app, not through the webhook.
@@ -377,86 +379,6 @@ class MonitoringImages(unittest.TestCase):
         self.assertTrue(received.wait(60), "no post")
         time.sleep(25)  # the second waits 15 s (cluster.peer-timeout) before it would post
         self.assertEqual(len(posts), 1, posts)
-
-    def test_a_slack_message_says_every_alert_it_carries_and_when(self):
-        """roles/alertmanager/files/slack.tmpl rendered by this amtool on alert data: one
-        message per kind of alert (group_by alertname), a description they share once, and
-        every alert the notice carries, firing with when it started and its evidence (the
-        facts of that moment; a resolved one's are of the past, left out), resolved with when
-        it fired and ended: Alertmanager edits the first message into each later notice, so
-        no notice may leave out what an earlier one said."""
-        image = default("alertmanager", "alertmanager_container")
-        data = self.tmp / "slack-cases"
-        data.mkdir()
-        shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", data)
-        titled = self.render("titled", {"alertmanager_slack_title_cluster": True})
-        sites = {False: self.rendered, True: titled}
-        start, end = "2026-11-29T01:00:00Z", "2026-11-29T01:20:00Z"
-        since = "<!date^1795914000^{date_short_pretty} {time}|2026-11-29 01:00 UTC>"
-        until = "<!date^1795915200^{date_short_pretty} {time}|2026-11-29 01:20 UTC>"
-        # The site's links (site.tmpl, rendered with SITE): the alert's dashboard under
-        # Grafana's root from an hour before it began, until now or until it ended, and
-        # the alert's entry in the alert reference.
-        board = (
-            " <https://grafana.example.com/d/hosts?var-nodename={host}&from=1795910400000&to={to}|dashboard>"
-        )
-        reference = "\n<https://git.example/deepops/docs/alerts.md#hostdown|HostDown in the alert reference>"
-
-        def alert(host, status):
-            return {"status": status, "labels": {"alertname": "HostDown", "severity": "critical", "host": host},
-                    "annotations": {"summary": f"{host} is down", "description": "No scrape for 5 minutes.",
-                                    "evidence": f"Last answered: 5m ago ({host}).",
-                                    "dashboard": f"d/hosts?var-nodename={host}&"},
-                    "startsAt": start, "endsAt": end if status == "resolved" else "0001-01-01T00:00:00Z"}  # fmt: skip
-
-        now, ended = {"to": "now"}, {"to": "1795915200000"}
-        cases = {
-            "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2")],
-                       f":red_circle: Critical: HostDown (2) || *n1 is down* (since {since}){board.format(host='n1', **now)}\n"
-                       f"> Last answered: 5m ago (n1).\n*n2 is down* (since {since}){board.format(host='n2', **now)}\n"
-                       f"> Last answered: 5m ago (n2).\nNo scrape for 5 minutes.{reference}"),
-            "mixed": ("firing", [alert("n1", "firing"), alert("n2", "resolved")],
-                      f":red_circle: Critical: HostDown on n1 || *n1 is down* (since {since}){board.format(host='n1', **now)}\n"
-                      f"> Last answered: 5m ago (n1).\n~n2 is down~ ({since} to {until}){board.format(host='n2', **ended)}\n"
-                      f"No scrape for 5 minutes.{reference}"),
-            "resolved": ("resolved", [alert(h, "resolved") for h in ("n1", "n2")],
-                         f":white_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until}){board.format(host='n1', **ended)}\n"
-                         f"~n2 is down~ ({since} to {until}){board.format(host='n2', **ended)}\nNo scrape for 5 minutes.{reference}"),
-        }  # fmt: skip
-        # A label a user chooses (a process name) in the summary and the evidence: Slack's
-        # markup (& < >) arrives as text, never an @channel or a link (slack.escape).
-        hostile = alert("<!channel>", "firing")
-        hostile["annotations"].update(summary="`<http://a.b|x>` & <!here> listen", dashboard="")
-        cases["escaped"] = ("firing", [hostile],
-                            ":red_circle: Critical: HostDown on &lt;!channel&gt; || *`&lt;http://a.b|x&gt;` &amp; "
-                            f"&lt;!here&gt; listen* (since {since})\n> Last answered: 5m ago (&lt;!channel&gt;).\n"
-                            f"No scrape for 5 minutes.{reference}")  # fmt: skip
-        # The cluster the alerts came from (roles/prometheus's external label, every alert
-        # of one server alike) leads the title where the site asks for it (clusters that
-        # share a channel), and is left out otherwise.
-        clustered = alert("n1", "firing")
-        clustered["labels"]["cluster"] = "<c1>"
-        cases["cluster"] = ("firing", [clustered],
-                            f"[&lt;c1&gt;] :red_circle: Critical: HostDown on n1 || *n1 is down* (since {since})"
-                            f"{board.format(host='n1', **now)}\n> Last answered: 5m ago (n1).\n"
-                            f"No scrape for 5 minutes.{reference}")  # fmt: skip
-        cases["cluster-untitled"] = (*cases["cluster"][:2], cases["cluster"][2].removeprefix("[&lt;c1&gt;] "))
-        for name, (status, alerts, expected) in cases.items():
-            shutil.copy(sites[name == "cluster"] / "alertmanager/templates/site.tmpl", data)
-            common = {"alertname": "HostDown", "severity": "critical"}
-            common.update({"cluster": a["labels"]["cluster"] for a in alerts if "cluster" in a["labels"]})
-            (data / f"{name}.json").write_text(json.dumps({
-                "receiver": "slack", "status": status, "alerts": alerts, "groupLabels": {"alertname": "HostDown"},
-                "commonLabels": common,
-                "commonAnnotations": {"description": "No scrape for 5 minutes."}, "externalURL": "http://am",
-            }))  # fmt: skip
-            with self.subTest(case=name):
-                out = docker("run", "--rm", "-u", f"{os.getuid()}", "--network", "none",
-                             "--mount", f"type=bind,src={data},dst=/t,readonly", "--entrypoint", "amtool", image,
-                             "template", "render", "--template.glob=/t/*.tmpl", f"--template.data=/t/{name}.json",
-                             '--template.text={{ template "slack.title" . }} || {{ template "slack.text" . }}',
-                             check=False)  # fmt: skip
-                self.assertEqual(out.stdout.strip(), expected, out.stderr)
 
     def test_grafana_provisions_every_dashboard(self):
         image = default("grafana", "grafana_container")

@@ -30,7 +30,8 @@
                                                appended to its thread first
     message(slack, channel, ts, thread_ts)  -> one message as Slack holds it
     find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
-    pin_only(slack, channel, ts, family, oldest) -> TS pinned, the bot's others of FAMILY not
+    pin_newest(slack, channel, kinds, oldest) -> the newest message of each kind (a key's
+                                               first word) pinned, the bot's others of it not
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
                                                the day's one message (DmLog: the DMs')
 
@@ -117,7 +118,7 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-from . import dates, rich
+from . import dates, emoji, rich
 from .files import count_in_textfile
 from .prom import key
 from .render import printable, width
@@ -1511,16 +1512,70 @@ def key_of(message):
     return payload.get("key") if meta.get("event_type") == KEPT and not payload.get("part") else None
 
 
-def pin_only(slack, channel, ts, family, oldest):
-    """TS pinned in CHANNEL (an ID) as the one standing of FAMILY (a key's first word:
-    "gpu-day", "disk-day"): every other of the bot's messages of that family pinned since
-    OLDEST (a Unix time) is unpinned, so the channel's pins show today's."""
-    pin_message(slack, channel, ts)
-    ids = own(slack)
-    for m in history(slack, channel, oldest):
-        key = key_of(m) or ""
-        if m["ts"] != ts and m.get("pinned_to") and is_own(m, ids) and key.split(" ", 1)[0] == family:
-            unpin_message(slack, channel, m["ts"])
+def family(key):
+    """The kind a kept message's KEY is of, its first word: "gpu-day 2026-12-07"'s gpu-day."""
+    return (key or "").split(" ", 1)[0]
+
+
+def pinned_by(slack, message):
+    """Whether the bot itself set the pin MESSAGE has (Slack's pinned_info; a message that
+    says nothing of who did is the bot's own to unpin): a person's pin is never taken off."""
+    who = (message.get("pinned_info") or {}).get("pinned_by")
+    return bool(message.get("pinned_to")) and who in (None, own_user(slack))
+
+
+def _titled(message, titles):
+    """MESSAGE's header names it one of TITLES, a report's (cards.status: its mark, the title,
+    two spaces, when)."""
+    head = next((b for b in message.get("blocks") or [] if b.get("type") == "header"), {})
+    said = ((head.get("text") or {}).get("text") or "").removeprefix(emoji.REPORT).strip()
+    return any(said.startswith(f"{title}  ") for title in titles)
+
+
+def _adopted(slack, channel, kind, found):
+    """The newest of the messages FOUND, posted before their kind was kept, given KIND's key
+    with its day, what it says left as it is; [] for none."""
+    if not found:
+        return []
+    m = max(found, key=lambda m: float(m["ts"]))
+    mark = marked(f"{kind} {dates.day(float(m['ts']))}")
+    slack.update(channel, m["ts"], m.get("text", ""), m.get("blocks"), metadata=mark)
+    return [{**m, "metadata": mark}]
+
+
+def pin_newest(slack, channel, kinds, oldest, titles=None, log=None):
+    """The one rule of what a channel's pins show: of each of KINDS ({family(): whether it is
+    on}, in the order they are to stand, the top one first) the bot's newest kept message in
+    CHANNEL (an ID) since OLDEST (a Unix time) is pinned, and no pin the bot set on another of
+    it stays; a kind that is off has none. The newest by the day in its key, so a day drawn
+    again later takes no pin. Read from the channel itself, so a pin somebody took off, a run
+    that failed before it moved one and a message another host keeps all come right at the
+    next call. TITLES ({kind: titles}): of a kind with no kept message yet, the newest post of
+    one of them is taken for it (_adopted). A pin that fails is said (LOG), stops no other
+    and is no failure of the caller's: the next call sets it."""
+    log = log or (lambda line: print(f"slack: {line}", file=sys.stderr))
+    try:
+        ids, read = own(slack), history(slack, channel, oldest)
+    except Error as e:
+        log(f"the pins were not looked at: {e}")
+        return
+    mine = [m for m in read if is_own(m, ids)]
+    for kind in reversed(kinds):  # Slack shows the latest pin on top
+        found = [m for m in mine if family(key_of(m)) == kind]
+        try:
+            if not found and kinds[kind]:
+                of = [m for m in mine if key_of(m) is None and _titled(m, (titles or {}).get(kind, ()))]
+                found = _adopted(slack, channel, kind, of)
+            found.sort(key=lambda m: (key_of(m), float(m["ts"])), reverse=True)
+            stands = found[:1] if kinds[kind] else []
+            for m in stands:
+                if not m.get("pinned_to"):
+                    pin_message(slack, channel, m["ts"])
+            for m in found[len(stands) :]:
+                if pinned_by(slack, m):
+                    unpin_message(slack, channel, m["ts"])
+        except Error as e:
+            log(f"{kind}: its pin was not moved: {e}")
 
 
 def recorded(message):

@@ -22,7 +22,7 @@ draws the same I/O queries (io below) over time. Python 3.9 or newer, standard l
 
 import sys
 
-from . import rules, slurm
+from . import order, rules, slurm
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
@@ -109,7 +109,7 @@ def collect(api, user, hours, top, mounts=None, hosts=(), minutes=15):
         listed = [
             {"host": h, label: name, **d} for (h, name), d in moved.items() if d["read"] or d["written"]
         ]
-        listed.sort(key=lambda r: (-(r["read"] + r["written"]), r["host"], r[label]))
+        listed.sort(key=lambda r: (-(r["read"] + r["written"]), order.host(r["host"]), r[label]))
         out[f"{who}s"] = listed[:top]
     if not mounts:
         return out
@@ -134,7 +134,7 @@ def collect(api, user, hours, top, mounts=None, hosts=(), minutes=15):
                 if mount in totals:
                     out["nodes"].append({"host": host, "mount": mount, "direction": direction, "rate": rate,
                                          "share": spent.get((host, mount), 0.0) / totals[mount]})  # fmt: skip
-        out["nodes"].sort(key=lambda n: (-n["share"], n["host"]))
+        out["nodes"].sort(key=lambda n: (-n["share"], order.host(n["host"])))
     return out
 
 

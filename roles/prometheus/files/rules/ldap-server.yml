@@ -16,46 +16,51 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The directory on {{ $labels.host }} and on {{ $labels.peer }} differ, or {{ $labels.peer }} does not answer"
-          description: >-
-            A password changed on one of them does not count on the other. Read slapd's own
-            words on both
-            (`journalctl -u slapd | grep syncrepl`): a certificate that ended, a password of
-            the replicator that differs, port 389 closed between them. Deploying
-            playbooks/generic/ldap-server.yml to every directory server sets all three again.
-          # evidence: rows('In step with', 'ldap_replication_in_step{host=%q}', '{peer} {value:count}', by='host');
+          title: "Account servers differ"
+          summary: "The account servers {{ $labels.host }} and {{ $labels.peer }} are not in step"
+          description: "A new account or password on one does not work where the other is asked."
+          action: >-
+            `journalctl -u slapd | grep syncrepl` on both says why: an expired
+            certificate, a wrong password, or port 389 closed.
+            playbooks/generic/ldap-server.yml on every account server sets all three
+            again.
+          # evidence: rows('In step with', 'ldap_replication_in_step{host=%q}', '{peer} {value:yes}', by='host');
           #   rows('Checked', 'time() - ldap_replication_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('slapd');
           #   booted()
-          evidence: "In step with: {{ with printf `ldap_replication_in_step{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"peer\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Checked: {{ with printf `time() - ldap_replication_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slapd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "In step with: {{ with printf `(ldap_replication_in_step{host=%q}) * on (peer) group_left (peer_place) deepops:peer_place:info or label_replace((ldap_replication_in_step{host=%q}) unless on (peer) deepops:peer_place:info, \"peer_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"peer_place\" (sortByLabel \"peer\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.peer }} {{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}. Checked: {{ with printf `time() - ldap_replication_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slapd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: LdapReplicationCheckStale
         expr: time() - ldap_replication_last_success_timestamp_seconds > 3600
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Whether the directory on {{ $labels.host }} follows the others is not checked"
-          description: >-
-            `systemctl status ldap-replication.timer ldap-replication.service slapd` on
-            {{ $labels.host }}.
+          title: "Account servers not compared"
+          summary: "Whether the account server {{ $labels.host }} is in step with the others is not checked"
+          description: "Accounts or passwords that differ would go unseen."
+          action: "`systemctl status ldap-replication.timer ldap-replication slapd` on the host says why."
           # evidence: rows('Checked', 'time() - ldap_replication_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('ldap-replication|slapd');
           #   booted()
-          evidence: "Checked: {{ with printf `time() - ldap_replication_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-replication|slapd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Checked: {{ with printf `time() - ldap_replication_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-replication|slapd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: LdapBackupFailed
         expr: ldap_backup_last_status == 0
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "The last backup of the directory to {{ $labels.destination }} failed"
-          description: >-
-            `journalctl -u ldap-backup@backup` on {{ $labels.host }} says why; the accounts and
-            their passwords have no fresh copy there.
+          title: "Account backup failed"
+          summary: >-
+            The last backup of the accounts from {{ $labels.host }} to {{
+            $labels.destination }} failed
+          description: "The accounts and their passwords have no fresh copy there."
+          action: >-
+            Read why with `journalctl -u ldap-backup@backup` on {{ $labels.host }},
+            fix it, then run `systemctl start ldap-backup@backup`.
           # evidence: rows('Last run', 'time() - ldap_backup_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - ldap_backup_last_success_timestamp_seconds{host=%q, destination=%q}', '{value:duration} ago', by=('host', 'destination'), none='never');
           #   rows('Last size', 'ldap_backup_last_size_bytes{host=%q, destination=%q}', '{value:bytes}', by=('host', 'destination'));
           #   units('ldap-backup@backup')
-          evidence: "Last run: {{ with printf `time() - ldap_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last size: {{ with printf `ldap_backup_last_size_bytes{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - ldap_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last size: {{ with printf `ldap_backup_last_size_bytes{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Counted from the last success or, while there is none, from when the destination was
       # configured, as SlurmBackupStale.
       - alert: LdapBackupStale
@@ -66,27 +71,34 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "No backup of the directory to {{ $labels.destination }} has succeeded for 36 hours"
+          title: "Account backup overdue"
+          summary: >-
+            No backup of the accounts from {{ $labels.host }} to {{
+            $labels.destination }} for 36 hours
           description: >-
-            The daily backup did not run or stopped before writing its result:
-            `systemctl list-timers 'ldap-backup*'` and `journalctl -u ldap-backup@backup` on
-            {{ $labels.host }}.
+            The accounts and their passwords have no fresh copy there. The daily
+            backup did not run, or stopped before its end.
+          action: >-
+            On {{ $labels.host }}, `systemctl list-timers 'ldap-backup*'` shows
+            whether it is due and `journalctl -u ldap-backup@backup` why it stopped.
           # evidence: rows('Last run', 'time() - ldap_backup_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - ldap_backup_last_success_timestamp_seconds{host=%q, destination=%q}', '{value:duration} ago', by=('host', 'destination'), none='never');
           #   units('ldap-backup@backup');
           #   booted()
-          evidence: "Last run: {{ with printf `time() - ldap_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - ldap_backup_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_last_success_timestamp_seconds{host=%q, destination=%q}` $labels.host $labels.destination | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@backup)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: LdapBackupRestoreTestFailed
         expr: ldap_backup_restore_test_status == 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The monthly restore test of the directory's backup failed on {{ $labels.host }}"
-          description: "A backup that does not restore is no backup: `journalctl -u ldap-backup@restore-test`."
+          title: "Account backup restore test failed"
+          summary: "The monthly restore test of the account backup failed on {{ $labels.host }}"
+          description: "The account backups may not be usable when they are needed."
+          action: "Read why with `journalctl -u ldap-backup@restore-test` on the host."
           # evidence: rows('Last run', 'time() - ldap_backup_restore_test_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - ldap_backup_restore_test_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('ldap-backup@restore-test')
-          evidence: "Last run: {{ with printf `time() - ldap_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - ldap_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: LdapBackupRestoreTestStale
         expr: |
           time() - (ldap_backup_restore_test_last_success_timestamp_seconds or ldap_backup_restore_test_configured_timestamp_seconds)
@@ -95,10 +107,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "No restore test of the directory's backup has passed on {{ $labels.host }} for 40 days"
-          description: "The monthly restore test did not run, or never has: `systemctl list-timers 'ldap-backup*'`."
+          title: "Account backup restore test overdue"
+          summary: "No restore test of the account backup has passed on {{ $labels.host }} for 40 days"
+          description: "Nobody knows whether the account backups can be restored."
+          action: >-
+            On the host, `systemctl list-timers 'ldap-backup*'` shows whether the
+            monthly test is due and `journalctl -u ldap-backup@restore-test` why it
+            stopped.
           # evidence: rows('Last run', 'time() - ldap_backup_restore_test_last_run_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   rows('Last success', 'time() - ldap_backup_restore_test_last_success_timestamp_seconds{host=%q}', '{value:duration} ago', by='host', none='never');
           #   units('ldap-backup@restore-test');
           #   booted()
-          evidence: "Last run: {{ with printf `time() - ldap_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last run: {{ with printf `time() - ldap_backup_restore_test_last_run_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Last success: {{ with printf `time() - ldap_backup_restore_test_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ldap-backup@restore-test)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

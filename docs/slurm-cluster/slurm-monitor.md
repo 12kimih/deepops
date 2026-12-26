@@ -398,12 +398,15 @@ named there with why nothing must keep writing it.
 
 ### What an alert says
 
-Every alert has three parts, each with one job:
+A person who does not know DeepOps understands an alert at a glance: what is wrong and
+where, since when, how bad it is, what to do, in that order. Each part has one job:
 
 | Annotation | Says | Written |
 |---|---|---|
-| `summary` | what is wrong, where | by hand |
-| `description` | what it means and what to do | by hand, no numbers of the moment |
+| `title` | what is wrong, in a few plain words with no host and no figure: the title of a message of several alerts and the alert's line in the pinned list | by hand |
+| `summary` | what is wrong and where, one sentence with no full stop: the title of a message of one alert | by hand |
+| `description` | how bad: what it means for people, with no command | by hand |
+| `action` | what to do, first step first; the only part that names programs, settings and commands ("on the host" is the host the summary names) | by hand |
 | `evidence` | the facts of that moment: who, what, how much, since when | by `scripts/deepops/alert_evidence.py`, from the `# evidence:` line above it |
 | `dashboard` | the Grafana page that shows the alert's subject, a path under Grafana's root with its variables from the alert's labels | by the same script: the dashboard of the alert's rule file, or the one a `# dashboard:` line names |
 
@@ -412,15 +415,35 @@ template), so one message is enough to see the state: the largest users of a ful
 the job holding a GPU with an XID, a stopped collector's unit state and the host's uptime,
 each host's version where they differ. It states facts only and never guesses a cause;
 where a query finds nothing it says `no data`, and where the absence is the fact it says so
-(`no job`). In Slack it is the quoted line under each firing alert.
+(`no job`). A time is written as every message writes one, in the host's time zone
+(`locale_timezone`, which Prometheus' container shares).
+
+A message in Slack (`roles/alertmanager/files/slack.tmpl`):
+
+```text
+Critical: The last Slurm backup from ctl to /backup failed
+Since 2026-12-26 22:10 (Dashboard)
+Effect: The accounting database and the controller's state have no fresh copy there.
+Now: Last run: 12m ago. Last success: 1d 2h ago. Services: slurm-backup@backup.service failed.
+To do: Read why with `journalctl -u slurm-backup@backup` on ctl, fix it, then run ...
+About this alert
+Alertmanager: SlurmBackupFailed
+```
+
+The state is a word with its mark: Critical (a red circle), Warning (orange), Notice (blue,
+severity info) or Resolved (a check mark). Of several alerts the title says what they share
+and how many ("Host down (3)"), and the text names each. The alert's own name, by which it is
+silenced and found in the rules, is in the footer.
 
 An alert states its evidence as calls of shared fragments, and the script writes the
 annotation under that line (`scripts/check.sh` refuses a stale or hand-written one):
 
 ```yaml
         annotations:
+          title: "Disk almost full"
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 90% full"
-          description: "Writes fail once it is full: ask its largest users to clean up."
+          description: "Once it is full, everything that writes to it fails."
+          action: "Ask the largest users to clean up."
           # evidence: fact('Free: {value:percent}');
           #   disk_users()
           evidence: "..."   # written by scripts/deepops/alert_evidence.py
@@ -431,10 +454,10 @@ by=...)` lists a query's results (`%q` in the query takes the alert's labels nam
 `by`); the rest (`stale`, `never`, `units`, `booted`, `disk_users`, `gpu_holder`,
 `node_jobs`, `raid_drives`, ...) are those two with one query each, so the same fact reads
 the same in every alert. A value takes a format: `{value:bytes}`, `percent`, `duration`,
-`time`, `si`, `count`, `.1f`. A new alert needs a `# evidence:` line or a reason in the
+`time`, `si`, `count`, `.1f`, `yes` (1 is yes, 0 no), `sensor`. A new alert needs a `# evidence:` line or a reason in the
 script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is checked as
 PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
-data. What Prometheus does not hold (a log line) is not in the evidence: the description
+data. What Prometheus does not hold (a log line) is not in the evidence: the action
 names the command that shows it. The facts no exporter gives are read on each host
 every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.yml`, on
 with the monitoring): the processes on a GPU in no Slurm job
@@ -478,7 +501,7 @@ config, never in the rules): each alert's dashboard under `alertmanager_dashboar
 resolved), and the alert's entry in the [alert reference](alerts.md) under
 `alertmanager_runbook_url` (where the site reads that page, for example the page of the
 deploy's repository on its git host). The reference is generated from the rule files
-(`scripts/deepops/alert_reference.py`: each alert's summary, description, what its
+(`scripts/deepops/alert_reference.py`: each alert's title, summary, description, action, what its
 evidence lists and the comment above the rule), so it cannot fall behind them. Either
 link is left out while its address is empty.
 
@@ -673,7 +696,7 @@ The token needs `chat:write` (Alertmanager posts and edits; the service keeps th
 notice), `channels:history` and `groups:history` (the channel's notices and threads, public
 or private), `users:read` (`bots.info`: which notices are the token's own) and, for a
 channel given by `#name`, `channels:read` and `groups:read`; the status reports add
-`pins:write`, for the day's pinned message (the shape `posts` of `cluster_bot.commands`). The
+`pins:write`, for the newest of each report (the shape `posts` of `cluster_bot.commands`). The
 cluster bot's manifest holds them all, whether or not the bot serves people
 ([cluster-bot.md](cluster-bot.md#turning-it-on)). For a cluster that runs no cluster bot, the
 manifest of exactly those, with no slash command, events or Socket
@@ -867,6 +890,32 @@ Preview a run with
 `sudo node-recovery run /etc/cluster-tools/node-recovery.json --dry-run`; the journal
 (`journalctl -u node-recovery`) says each action and why.
 
+## The order of every list
+
+`sq`, `qos`, `usage`, the messages, the alerts' texts, the status mail, the bills, the
+dashboards, the generated docs and what a deploy says have each kind of thing in one order,
+everything ascending. `cluster_tools.order` holds the one key of each kind:
+
+| Kind | Order |
+|---|---|
+| Hosts | the site's own list of them (`slurm_hosts_shown`): their numbers; servers that are each a Slurm cluster of their own, as pools |
+| Partitions | those without GPUs, then by the GPUs' generation, the oldest first (`slurm_pool_order: gpus`), or by their first node (`nodes`); one that holds another's nodes and more is last |
+| GPU types | by generation, the oldest first, or by the first node that has one, as the partitions |
+| QoS | by priority, the lowest first; those of one priority as `slurm_accounting_file` lists them |
+| Accounts, teams | as `slurm_accounting_file` lists them, never the alphabet |
+| Jobs on nodes | by partition, by node, then by QoS (`slurm_job_order: qos`) or by the first GPU held there (`gpus`) |
+| Waiting jobs | by partition, then the highest priority first: what starts next |
+
+A name the site does not list comes after those it does. A ranking (people by GPU-hours or
+bytes, folders by size) has the largest first, and a list of what happened the newest.
+
+A deploy works the lists out of the settings once and publishes them to the programs (the
+site facts and the usage rules' file) and to Prometheus (`deepops_host_order`,
+`deepops_gpu_type_order`, `deepops_partition_order`, `deepops_qos_order` and
+`deepops_account_order`, whose `place` a dashboard's table and an alert's rows sort by). To
+turn an order, change its key there, not a program: `tests/order` walks what each prints for
+made-up sites, and refuses a sort of these kinds by any other key.
+
 ## Usage bill
 
 With `slurm_usage_report_bill_recipients` set, the usage report mails a bill once per
@@ -918,10 +967,10 @@ in each and read by no one): where a person stands is the bot's Home tab and `us
 whose rows name each rule by a link to its page in the user docs (`rules.lines`; a DM's
 header takes plain text only, so the link is there). `cluster-bot restyle` takes the
 line from the earlier messages. Each
-day has one message ("GPU usage": every status message is titled `<resource> usage`,
-a week's `Weekly <resource> usage`, by `cluster_tools.cards.status_title`; the status and
-administrators' channels are in English, `cluster_tools.slack.LANGUAGE`; kept by
-`cluster_tools.slack.keep`, pinned while its day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
+day has one message ("Daily GPU usage 2026-12-26"; every status message's title says its
+period and its resource, `cluster_tools.cards.status_title`: `Daily storage usage`, `Weekly GPU
+usage`, `Monthly GPU usage`; the status and administrators' channels are in English,
+`cluster_tools.slack.LANGUAGE`; kept by `cluster_tools.slack.keep`), edited every
 hour with the state now: GPUs allocated, average utilisation, the day's GPU-hours so far
 by person, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
 running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
@@ -938,17 +987,30 @@ What a run keeps for the next (whom it told, since when each job is idle) is in
 start; one that cannot be read or is damaged is refused: that kind of run does nothing and fails,
 naming the file, until it is put back or moved away, since begun afresh it would tell everybody
 again and forget the cancels it has not told.
+The channel's pins are the newest of each report, one of each and nothing older, the day's
+GPU report on top, then the day's storage report, the week's and the month's
+(`cards.PINNED_REPORTS`). Every report, after it is posted, sets all of them right from what
+the channel holds (`cluster_tools.slack.pin_newest`): a new report takes the pin of the one
+before it, a pin that failed or was taken off is set at the next run, within the hour, and a
+report this cluster does not run has none. A report is known by its key in Slack's metadata,
+and only a pin the bot set is taken off. Slack lists the latest pin first, so the week's
+report stands on top from the morning it is posted until the next day's begins.
+A message ends with its last part: it has no small print. What it lacks (a server or a host
+that did not answer, hours without a record) is a part of its own, "Missing figures", and
+the Grafana page is the line "Dashboard", as in an alert's message.
 Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
-week's 7 x 24 hours; where GPUs are used outside jobs, also each minute a person used one
+week's seven whole days, Monday to Sunday when it runs on a Monday; where GPUs are used outside jobs, also each minute a person used one
 outside Slurm, as the QoS `unmanaged` (`cluster_tools.vocab`), with the jobs' totals and the hours outside Slurm
 said apart), one part, "Top users" (`usage_report.hours_part`: the first
-`cards.top()` people, a row for each GPU type and a column for each QoS tier, the types newest
-first and the tiers high to low, `vocab.gpu_order` and `vocab.qos_order`, in every table), and one figure, hours under a
+`cards.top()` people, a row for each GPU type and a column for each QoS, both in the one order every list has
+them in, [below](#the-order-of-every-list)), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
-too. Every status message's top list has the one title "Top users"
+too. A QoS the site no longer has is shown as `earlier`, with the hours its jobs held
+(`usage_report.of_site`), and a cluster without a QoS shows no QoS column.
+Every status message's top list has the one title "Top users"
 (`cards.TOP_TITLE`): the list names people, and the message's own title says what is
 measured. Every section's and list's title follows one rule:
 "[qualifier] [subject]", naming what the list holds (Top users, Users over the
@@ -962,6 +1024,7 @@ built anywhere else fails `tests/cluster-tools-lib/test_cards.py`. Every
 date, time and period a message shows takes one form, ISO's date and the 24-hour clock
 (`cluster_tools.dates`: "2026-12-07", "2026-12-07 14:00", a period "2026-11-30 14:00 ~
 2026-12-07 14:00"; a moment shows its clock alone, "14:00", only on the message's own day,
+whole days are "2026-12-21 ~ 2026-12-27";
 so a cancel at 01:00 told at 23:00 says "2026-12-08 01:00"; a maintenance notice adds the
 weekday);
 `tests/cluster-tools-lib/test_dates.py` fails on a date formatted anywhere else but
@@ -1074,8 +1137,8 @@ daily storage message has a part for each own server: its every filesystem whose
 point `cluster_status_disk_mounts` (a regex, `/` by default) matches, each device once,
 with its disk's kind (SSD or HDD, by the disk's rotational flag) and how full it is, then
 the server's largest users with what each holds on every mount (each mount's own first
-three are always among them); the thread lists each server's every person. The servers stand in the list's order
-everywhere: build it with `failover_order`. Where several hosts share one database
+three are always among them); the thread lists each server's every person. The servers stand as every list has
+the site's hosts ([below](#the-order-of-every-list)). Where several hosts share one database
 ([multi-cluster.md](../deepops/multi-cluster.md)) each runs the report and the one holding
 the one-host services posts (`slurm_usage_report_posts_with`), so the messages go on when
 it is gone. A source that does not answer is
@@ -1083,8 +1146,8 @@ named in the message and stops no other. The status channel then shows only thes
 messages; restyle leaves their lists as the report drew them, and `--at` draws no earlier
 day again.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Storage
-usage"), one message a day kept as `disk-day <date>` (a second run that day draws it
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Daily
+storage usage"), one message a day kept as `disk-day <date>` (a second run that day draws it
 again in place),
 each day's its own message and kept (the tidy never deletes one), today's pinned in
 place of the day before's, from
@@ -1111,7 +1174,7 @@ A host whose usage was not reported in the last hour is named, since its figures
 older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
 draws that day's report again as of that local time from what Prometheus held then (its
 retention bounds how far back), posted as that day's message when it is missing: no DM,
-no pin, nothing recorded (`sudo /usr/local/libexec/slurm-usage-report --disk --at
+the pin left on today's, nothing recorded (`sudo /usr/local/libexec/slurm-usage-report --disk --at
 '2026-01-31 09:00'`; `--to` previews it).
 
 The role needs the cluster's Slack app bot token (`slack_bot_token` in

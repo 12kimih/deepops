@@ -20,20 +20,22 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
+          title: "Changes made by hand"
           summary: >-
-            {{ with printf "sum(host_drift_items{kind=%q})" $labels.kind | query }}{{ . | first | value }}{{ end }}
-            hand change(s) of kind {{ $labels.kind }} on {{ $value }} host(s)
-          description: >-
-            Something on these hosts changed without a package or a deepops role: `sudo
-            host-drift show` on each lists them. Settle every one: the role that should own
-            it takes it over (its setting or template), it goes (stale_files_site_rules,
-            playbooks/utilities/stale-files.yml), or the site accepts it in
-            host_drift_allowed (every host) or host_drift_allowed_here (one host) with a
-            reason; the next run (hourly) clears it.
+            Changes made by hand wait on {{ printf "%.0f" $value }} host{{ if ne
+            $value 1.0 }}s{{ end }}: {{ with printf "sum(host_drift_items{kind=%q})"
+            $labels.kind | query }}{{ . | first | value }}{{ end }} of kind {{
+            $labels.kind }}
+          description: "A later deploy or upgrade may undo them, or be broken by them."
+          action: >-
+            List them with `sudo host-drift show` on each host and settle each: let
+            its role take it over, remove it (playbooks/utilities/stale-files.yml), or
+            accept it with a reason (host_drift_allowed, for one host
+            host_drift_allowed_here).
           # evidence: items_on('Items', 'host_drift_item_info{kind=%q}', 'item', 'host', by='kind');
           #   rows('Past the hosts\' info limit', 'sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0',
           #   '{value:count} more (sudo host-drift show)', by=('kind', 'kind'), none='none')
-          evidence: "Items: {{ with printf `count by (item) (host_drift_item_info{kind=%q})` $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if lt $i 15 }}{{ if $i }}; {{ end }}{{ reReplaceAll \"^(.{160}).+$\" \"${1} (cut)\" $s.Labels.item }} on {{ range $j, $w := sortByLabel \"host\" (printf `count by (host) (host_drift_item_info{kind=%q, item=%q})` $labels.kind $s.Labels.item | query) }}{{ if $j }}, {{ end }}{{ $w.Labels.host }}{{ end }}{{ end }}{{ end }}{{ else }}no data{{ end }}.{{ with printf `count(count by (item) (host_drift_item_info{kind=%q})) - 15 > 0` $labels.kind | query }} And {{ printf \"%.0f\" (. | first | value) }} more.{{ end }} Past the hosts' info limit: {{ with printf `sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0` $labels.kind $labels.kind | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} more (sudo host-drift show){{ end }}{{ else }}none{{ end }}."
+          evidence: "Items: {{ with printf `count by (item) (host_drift_item_info{kind=%q})` $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if lt $i 15 }}{{ if $i }}; {{ end }}{{ reReplaceAll \"^(.{160}).+$\" \"${1} (cut)\" $s.Labels.item }} on {{ range $j, $w := sortByLabel \"host_place\" (sortByLabel \"host\" (printf `(count by (host) (host_drift_item_info{kind=%q, item=%q})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((count by (host) (host_drift_item_info{kind=%q, item=%q})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.kind $s.Labels.item $labels.kind $s.Labels.item | query)) }}{{ if $j }}, {{ end }}{{ $w.Labels.host }}{{ end }}{{ end }}{{ end }}{{ else }}no data{{ end }}.{{ with printf `count(count by (item) (host_drift_item_info{kind=%q})) - 15 > 0` $labels.kind | query }} And {{ printf \"%.0f\" (. | first | value) }} more.{{ end }} Past the hosts' info limit: {{ with printf `sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0` $labels.kind $labels.kind | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} more (sudo host-drift show){{ end }}{{ else }}none{{ end }}."
       # A hand change that was not there before: someone's access or a fix made by hand,
       # to look at now rather than with the list. Kinds a person makes (a file, a unit, a
       # conffile edit, an apt or dnf run); a prompt copy is a package upgrade's. An item there at
@@ -45,15 +47,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} new hand change(s) of kind {{ $labels.kind }} on {{ $labels.host }}"
-          description: >-
-            Not there at the run before. Whoever made it says why, or `sudo host-drift show`
-            on {{ $labels.host }} names it; settle it as any hand change (a role takes it
-            over, it goes, or host_drift_allowed_here accepts it with a reason). After
-            host_drift_new_hours it joins HostHandChanges.
+          title: "New change made by hand"
+          summary: "Somebody changed {{ $labels.host }} by hand ({{ $value }} of kind {{ $labels.kind }})"
+          description: "A later deploy or upgrade may undo it, or be broken by it."
+          action: >-
+            `sudo host-drift show` on the host names it. Ask who made it, then let its
+            role take it over, undo it, or accept it with a reason
+            (host_drift_allowed_here).
           # evidence: rows('New', 'host_drift_new_item_timestamp_seconds{host=%q, kind=%q}', '{item} since {value:time}',
           #   by=('host', 'kind'))
-          evidence: "New: {{ with printf `host_drift_new_item_timestamp_seconds{host=%q, kind=%q}` $labels.host $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "New: {{ with printf `host_drift_new_item_timestamp_seconds{host=%q, kind=%q}` $labels.host $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }} since {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
       # pam-auth-update rewrites every common-* file from its record, whoever runs it, and
       # authselect its files from the profile it selects: a stack that differs changes
       # again at the next run, and pam_systemd where sshd adopts logins into Slurm jobs
@@ -64,15 +67,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The PAM stack on {{ $labels.host }} is not what its PAM writer records"
-          description: >-
-            `sudo host-drift show` there names the file and line. Set the line through its
-            role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute
-            nodes, playbooks/slurm-cluster/node-access.yml), never by editing
-            /etc/pam.d/common-* (pam-auth-update) or authselect's files by hand.
+          title: "Login rules changed by hand"
+          summary: "The login rules (PAM) on {{ $labels.host }} are not what they should be"
+          description: "Logins there may be refused, or let through, against the cluster's rules."
+          action: >-
+            `sudo host-drift show` on the host names the file and the line. Set it
+            through its role (on compute nodes
+            playbooks/slurm-cluster/node-access.yml), never in /etc/pam.d by hand.
           # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="pam"}', '{item}', by='host');
           #   spread('HostPamStackDrift')
-          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"pam\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. HostPamStackDrift by host: {{ with query `count by (host) (ALERTS{alertname=\"HostPamStackDrift\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"pam\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. Every host with it: {{ with query `(count by (host) (ALERTS{alertname=\"HostPamStackDrift\"})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((count by (host) (ALERTS{alertname=\"HostPamStackDrift\"})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # apt takes a package it cannot authenticate (apt-secure(8)): an apt.conf option
       # (APT::Get::AllowUnauthenticated, Acquire::AllowInsecureRepositories and the like)
       # or a source's trusted / allow-insecure. A tampered mirror or a man in the middle
@@ -83,11 +87,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "apt on {{ $labels.host }} accepts packages it cannot authenticate"
-          description: >-
-            Each item names the file and the option. Remove the file or the option (a
-            hand file: stale_files_site_rules_here, then the host-baseline run removes it),
-            or give the repository a signing key (package_repos_repo, roles/package_repos).
+          title: "Unsigned packages accepted"
+          summary: "{{ $labels.host }} installs packages without checking who made them (apt)"
+          description: "A forged package could get in."
+          action: >-
+            Remove the file or the option named above, or give the repository its
+            signing key (package_repos_repo).
           # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="apt_insecure"}', '{item}', by='host')
           evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"apt_insecure\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}."
       # dnf takes a package it cannot authenticate: an enabled repository with gpgcheck
@@ -100,12 +105,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "dnf on {{ $labels.host }} accepts packages it cannot authenticate"
-          description: >-
-            Each item names the file and the repository. Turn its gpgcheck on with the
-            repository's signing key (package_repos_repo, roles/package_repos), or remove
-            the repository (a hand file: stale_files_site_rules_here, then the
-            host-baseline run removes it).
+          title: "Unsigned packages accepted"
+          summary: "{{ $labels.host }} installs packages without checking who made them (dnf)"
+          description: "A forged package could get in."
+          action: >-
+            Turn on gpgcheck for the repository named above with its signing key
+            (package_repos_repo), or remove the repository.
           # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="dnf_insecure"}', '{item}', by='host')
           evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"dnf_insecure\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}."
       - alert: HostDriftStale
@@ -113,13 +118,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The drift check on {{ $labels.host }} has not run for 3 hours"
-          description: >-
-            host-drift failed or stopped, so a hand change would go unseen:
-            `journalctl -u host-drift` and `systemctl list-timers host-drift.timer` on the
-            host.
+          title: "Check for changes by hand stopped"
+          summary: "{{ $labels.host }} has not been checked for changes made by hand for 3 hours"
+          description: "A change made by hand would go unseen."
+          action: >-
+            On the host, `journalctl -u host-drift` says why and `systemctl
+            list-timers host-drift.timer` whether it is due.
           # evidence: stale('host-drift')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-drift)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-drift)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The unit installed, never a success: the alert above has no timestamp to compare.
       - alert: HostDriftNeverReported
         expr: |
@@ -129,7 +135,9 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The drift check on {{ $labels.host }} has reported no success"
-          description: "`journalctl -u host-drift` on the host names why it failed."
+          title: "Check for changes by hand never ran"
+          summary: "{{ $labels.host }} has never been checked for changes made by hand"
+          description: "A change made by hand would go unseen."
+          action: "`journalctl -u host-drift` on the host says why."
           # evidence: never('host-drift')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-drift)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-drift)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

@@ -71,13 +71,12 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config, enforcement, proc, slurm, vocab
+from . import config, enforcement, order, proc, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import alone, write_atomic
 from .files import read_state as read_kept
 from .prom import series
-from .site import host_key
 
 NUMBER = (int, float)
 CONFIG_KEYS = {
@@ -380,7 +379,7 @@ def look(nodes, kept, cfg, now, probe, log=print, clock=time.monotonic):
         said = list(pool.map(ask, asking))
     for (name, _), answer in zip(asking, said):
         found[name] = judged(name, kept[name], cfg, now, *answer, log)
-    due = sorted((n for n, s in found.items() if s == "due"), key=host_key)
+    due = sorted((n for n, s in found.items() if s == "due"), key=order.host)
     if len(due) > cfg["max_nodes"]:
         log(f"node-recovery: {len(due)} nodes gone at once ({', '.join(due)}), more than {cfg['max_nodes']}: "
             "none is cycled")  # fmt: skip
@@ -400,7 +399,7 @@ def act(found, nodes, kept, cfg, now, dry_run=False, log=print, bmc_call=bmc, do
     at every run, on a node that is booting."""
     by_name = {n["name"]: n for n in nodes}
     acting = enforcement.acts(cfg["mode"]) and not dry_run
-    for name, status in sorted(found.items(), key=lambda r: host_key(r[0])):
+    for name, status in sorted(found.items(), key=lambda r: order.host(r[0])):
         rec, node = kept[name], by_name[name]
         held_for = int(now - rec["since"])
         if status == "due" and not acting:

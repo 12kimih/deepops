@@ -11,7 +11,8 @@
 
 Nodes upgraded at different times run different kernels and package versions, so a
 job behaves differently depending on where it lands, and a fix applied "everywhere"
-is not. One line per difference, naming which hosts have which value. A package
+is not. One line per difference, naming which hosts have which value, in the order STATES
+has them (the caller's: slurm_hosts_shown). A package
 counts only where it is installed on two or more hosts: a package only one host has
 (the controller's database) is a role difference, not drift.
 
@@ -53,7 +54,7 @@ def fleet_package_versions(packages):
 def _spread(values):
     """{host: value} -> "v1 on h1,h2; v2 on h3", or None when all agree."""
     by_value = {}
-    for host, value in sorted(values.items()):
+    for host, value in values.items():
         by_value.setdefault(str(value), []).append(host)
     if len(by_value) < 2:
         return None
@@ -82,10 +83,10 @@ def fleet_drift(states):
             if spread:
                 lines.append(f"package {name}: {spread}")
     by_id = {}
-    for host, state in sorted(states.items()):
+    for host, state in states.items():
         if state.get("machine_id"):
             by_id.setdefault(state["machine_id"], []).append(host)
-    for hosts in sorted(hs for hs in by_id.values() if len(hs) > 1):
+    for hosts in (hs for hs in by_id.values() if len(hs) > 1):
         lines.append(
             f"machine-id shared by {','.join(hosts)}: on each but one, "
             "rm /etc/machine-id && systemd-machine-id-setup, then reboot"
@@ -95,7 +96,7 @@ def fleet_drift(states):
         spread = _spread(loaded)
         if spread:
             lines.append(f"nvidia module loaded: {spread}")
-    for host, state in sorted(states.items()):
+    for host, state in states.items():
         on_disk = state.get("nvidia_on_disk", "")
         if state.get("nvidia_loaded") and on_disk and state["nvidia_loaded"] != on_disk:
             lines.append(f"nvidia module on {host}: {state['nvidia_loaded']} loaded, {on_disk} installed")

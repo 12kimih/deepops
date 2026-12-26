@@ -22,13 +22,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The facts{{ if $labels.part }} {{ $labels.part }} gives{{ end }} of {{ $labels.host }} its alerts state have not been read for 10 minutes"
+          title: "Details for alerts missing"
+          summary: >-
+            {{ $labels.host }} has not gathered the details for its alerts for 10
+            minutes{{ if $labels.part }} (no answer from {{ $labels.part }}){{ end }}
           description: >-
-            host-evidence {{ if $labels.part }}gets no answer from {{ $labels.part }}{{ else }}failed or stopped{{ end }},
-            so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers
-            host-evidence.timer` on the host.
+            Alerts of this host cannot name the process or person behind them, and its
+            rules against processes outside jobs may not act.
+          action: >-
+            On the host, `journalctl -u host-evidence` says why and `systemctl
+            list-timers host-evidence.timer` whether it is due.
           # evidence: stale('host-evidence')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The unit installed, never a success: the alert above has no timestamp to compare.
       - alert: HostEvidenceNeverReported
@@ -39,10 +44,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The facts of {{ $labels.host }} its alerts state were never read"
-          description: "`journalctl -u host-evidence` on the host names why it failed."
+          title: "Details for alerts never gathered"
+          summary: "{{ $labels.host }} has never gathered the details for its alerts"
+          description: >-
+            Alerts of this host cannot name the process or person behind them, and its
+            rules against processes outside jobs may not act.
+          action: "`journalctl -u host-evidence` on the host says why."
           # evidence: never('host-evidence')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A rule that ends things left what it found, for the host has no name for whose it is
       # (cluster_tools.forbidden): nothing is ended of an account without one. The
@@ -53,15 +62,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Rules on {{ $labels.host }} end nothing of accounts the host cannot name"
+          title: "Rules spare unknown accounts"
+          summary: "The rules on {{ $labels.host }} end nothing of accounts whose names it cannot look up"
           description: >-
-            A rule found what it ends and left it: the account has no name on
-            {{ $labels.host }}, so whether it is exempt is not known. Either the directory does
-            not answer there or the account is gone: `getent passwd LOGIN` of a person of the
-            directory and `systemctl status sssd` on the host tell which. The rules go on by
-            themselves once the names are back; of an account that is gone,
-            `journalctl -u host-evidence -u egress-policy-metrics` names the UID and
-            `ps -U UID -o pid,lstart,args` its processes, to end by hand.
+            Forbidden processes of these accounts go on. Either the directory does not
+            answer there, or the account is gone.
+          action: >-
+            `systemctl status sssd` and `getent passwd LOGIN` on the host tell which.
+            For an account that is gone, `journalctl -u host-evidence -u
+            egress-policy-metrics` names its UID and `ps -U UID -o pid,lstart,args`
+            the processes to end by hand.
           # evidence: rows('Accounts without a name', 'rule_unnamed_accounts{host=%q}', '{rule} {value:count}', by='host')
           evidence: "Accounts without a name: {{ with printf `rule_unnamed_accounts{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"rule\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -73,12 +83,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} cannot tell a service's account from a person's"
+          title: "Rules do nothing on a host"
+          summary: "{{ $labels.host }} cannot tell people's accounts from services'"
           description: >-
-            /etc/cluster-tools/cluster.json on {{ $labels.host }} is missing, damaged or an older
-            role's, so nobody is taken for a person there: the rules end nothing, and the programs
-            that remove or move people's files refuse to run. `journalctl -u host-evidence` says what
-            is wrong with the file; `playbooks/slurm-cluster/cluster-tools.yml` writes it again.
+            No rule acts on this host: forbidden processes go on and files are not
+            cleaned up. Its file /etc/cluster-tools/cluster.json is missing or
+            damaged.
+          action: >-
+            Run playbooks/slurm-cluster/cluster-tools.yml, which writes the file
+            again. `journalctl -u host-evidence` on the host says what is wrong with
+            it.
           # evidence: rows('Unread', 'host_evidence_site_facts_unread{host=%q}', '{value:count}', by='host')
           evidence: "Unread: {{ with printf `host_evidence_site_facts_unread{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -98,14 +112,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: user, user_rule: login-leftovers}
         annotations:
-          summary: "{{ $labels.user }} left {{ printf \"%.0f\" $value }} {{ $labels.process }} process(es) of kind {{ $labels.kind }} on {{ $labels.host }} ({{ $labels.mode }})"
+          title: "Leftover processes"
+          summary: >-
+            {{ $labels.user }} left {{ printf "%.0f" $value }} {{ if eq $value 1.0
+            }}process{{ else }}processes{{ end }} of {{ $labels.process }} behind on
+            {{ $labels.host }}
           description: >-
-            A login node's leftover rule (cluster_tools.login_leftovers) found these past the
-            threshold of kind {{ $labels.kind }}. On report nothing is ended: the record is
-            `journalctl -u host-evidence -g login-leftovers` on {{ $labels.host }}, one line a
-            process with its reason, what the kind would end once it is set to enforce
-            (login_leftovers_{{ $labels.kind }}_mode). On enforce they were not ended: the
-            same journal says why.
+            They hold memory of the login node (kind {{ $labels.kind }}). {{ if eq
+            $labels.mode "report" }}The rule only reports here and ends nothing.{{
+            else }}The rule could not end them.{{ end }}
+          action: "`journalctl -u host-evidence -g login-leftovers` on the host lists each with its reason."
           # evidence: fact('Processes: {value:count}');
           #   rows('This kind here', 'host_evidence_login_leftover_processes{host=%q, user=%q, kind=%q}', '{process} {value:count}', by=('host', 'user', 'kind'));
           #   rows('Other kinds here', 'sum by (kind) (host_evidence_login_leftover_processes{host=%q, user=%q, kind!=%q})', '{kind} {value:count}', by=('host', 'user', 'kind'), none='none')
@@ -119,15 +135,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: user, user_rule: login-leftovers, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, a leftover of kind {{ $labels.kind }}"
-          description: >-
-            The login node's leftover rule ended it on enforce (login_leftovers_{{ $labels.kind }}_mode).
-            {{ $labels.user }} is told by DM where the cluster tells people
-            (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-leftovers`
-            on the host names each process ended and why.
+          title: "Leftover process ended"
+          summary: >-
+            {{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, left
+            behind on the login node
+          description: "It held memory of the login node (kind {{ $labels.kind }})."
+          action: >-
+            Nothing. {{ $labels.user }} was told by DM where the cluster tells people.
+            `journalctl -u host-evidence -g login-leftovers` on the host lists each.
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-leftovers", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A program that loads the scheduler or the shared storage from a login node
       # (cluster_tools.login_load), still there past its threshold: on report, or not ended.
@@ -137,13 +155,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: user, user_rule: login-load}
         annotations:
-          summary: "{{ $labels.process }} of {{ $labels.user }} on {{ $labels.host }} loads a shared service ({{ $labels.kind }}, {{ $labels.mode }})"
+          title: "Process loads a shared service"
+          summary: >-
+            {{ $labels.process }} of {{ $labels.user }} on {{ $labels.host }} loads a
+            shared service ({{ $labels.kind }})
           description: >-
-            Kind polling asks the scheduler over and over, tree-size weighs a tree on the shared
-            storage. On report nothing is ended (login_load_*_mode). On enforce this one was not:
-            it is the shell of the person's own terminal, or it would not end
-            (`journalctl -u host-evidence -g login-load` on {{ $labels.host }}). Ask them to
-            stop it.
+            Everybody's commands can slow down. {{ if eq $labels.mode "report" }}The
+            rule only reports here and ends nothing.{{ else }}The rule could not end
+            it.{{ end }}
+          action: >-
+            Ask {{ $labels.user }} to stop it. `journalctl -u host-evidence -g
+            login-load` on the host names the process.
           # evidence: fact('Programs: {value:count}');
           #   rows('Others of theirs here', 'host_evidence_login_load_processes{host=%q, user=%q}', '{kind} {process}', by=('host', 'user'))
           evidence: "Programs: {{ printf \"%.0f\" $value }}. Others of theirs here: {{ with printf `host_evidence_login_load_processes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }}{{ end }}{{ else }}no data{{ end }}."
@@ -154,15 +176,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: user, user_rule: login-load, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, which loaded a shared service ({{ $labels.kind }})"
-          description: >-
-            The login node's load rule ended it on enforce (login_load_*_mode).
-            {{ $labels.user }} is told by DM where the cluster tells people
-            (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-load` on the
-            host names each process ended and why.
+          title: "Process that loaded a shared service ended"
+          summary: >-
+            {{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }},
+            which loaded a shared service ({{ $labels.kind }})
+          description: "It could slow down everybody's commands."
+          action: "Nothing. {{ $labels.user }} was told by DM where the cluster tells people."
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-load", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"login-load\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A person's process in uninterruptible sleep (state D) for
       # login_leftovers_stuck_minutes on a login node: no signal ends it, so the rule
@@ -174,13 +196,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ printf \"%.0f\" $value }} process(es) on {{ $labels.host }} have waited in state D for long"
-          description: >-
-            Processes of people on {{ $labels.host }} sleep uninterruptibly (state D), past
-            login_leftovers_stuck_minutes: they cannot be ended until their wait ends. As
-            root on the host, `ps -eo pid,user,stat,wchan:32,args | awk '$3 ~ /D/'` shows
-            what each waits in; NfsClientStalled and the journal stall alerts say whether
-            the storage is the cause.
+          title: "Processes stuck"
+          summary: >-
+            {{ printf "%.0f" $value }} {{ if eq $value 1.0 }}process{{ else
+            }}processes{{ end }} on {{ $labels.host }} stuck for long
+          description: "They wait for storage or a device and cannot be ended until it answers."
+          action: >-
+            As root on the host, `ps -eo pid,user,stat,wchan:32,args | awk '$3 ~ /D/'`
+            shows what each waits for. An open alert about slow or stalled storage is
+            probably the cause.
           # evidence: fact('Processes: {value:count}');
           #   rows('Stuck here', 'host_evidence_login_stuck_processes{host=%q}', '{user} {process} {value:count}', by='host')
           evidence: "Processes: {{ printf \"%.0f\" $value }}. Stuck here: {{ with printf `host_evidence_login_stuck_processes{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."

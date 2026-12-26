@@ -17,13 +17,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The {{ $labels.app }} Slack app could not be kept as its manifest"
-          description: >-
-            Slack's copy can differ from the manifest the deploy writes (a command, a scope,
-            a redirect URL) until it is. `journalctl -u slack-apps` on {{ $labels.host }}
-            says why: slack_manager_token is the manager app's user token, of a person who
-            owns the app (docs/slurm-cluster/cluster-bot.md). `systemctl start slack-apps`
-            there checks again.
+          title: "Slack app differs from its settings"
+          summary: "The Slack app {{ $labels.app }} could not be brought in line with its settings"
+          description: "A command or permission in Slack may be missing or out of date."
+          action: >-
+            `journalctl -u slack-apps` on {{ $labels.host }} says why, most often an
+            expired slack_manager_token (docs/slurm-cluster/cluster-bot.md).
+            `systemctl start slack-apps` there checks again.
           # evidence: rows('Problem', 'slack_app_problem{host=%q, app=%q}', '{problem}', by=('host', 'app'))
           evidence: "Problem: {{ with printf `slack_app_problem{host=%q, app=%q}` $labels.host $labels.app | query }}{{ range $i, $s := sortByLabel \"problem\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.problem }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SlackAppsUnchecked
@@ -35,9 +35,11 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The cluster's Slack apps on {{ $labels.host }} have not been checked for two days"
-          description: >-
-            An app edited in Slack would stay so: `journalctl -u slack-apps` and `systemctl
-            list-timers slack-apps.timer` on the host say why.
+          title: "Slack apps not checked"
+          summary: "The Slack apps have not been checked on {{ $labels.host }} for two days"
+          description: "A change somebody made to one in Slack would go unseen."
+          action: >-
+            On the host, `journalctl -u slack-apps` says why and `systemctl
+            list-timers slack-apps.timer` whether it is due.
           # evidence: stale('slack-apps')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slack-apps)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slack-apps)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
