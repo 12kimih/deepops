@@ -54,9 +54,9 @@ import time
 # copies shipped beside this file.
 if __name__.startswith("ansible."):
     # module_utils.deepops_marks, module_utils.package_files: as the digests name them
-    from ansible.module_utils import deepops_marks, dpkg_status, package_files
+    from ansible.module_utils import deepops_marks, dpkg_status, fstypes, package_files, path_placement
 else:
-    from . import deepops_marks, dpkg_status, package_files
+    from . import deepops_marks, dpkg_status, fstypes, package_files, path_placement
 
 # A copy's name: the file it sits beside (group "beside"), then what left it. A package's
 # offer (group "offer") is the version dpkg, ucf or rpm would have installed over a
@@ -126,6 +126,13 @@ def labelled(path):
     return f"{path}{DEEPOPS}" if ours else path
 
 
+def leads_to(path):
+    """Where the link PATH leads, never asked of a share whose file server may be gone."""
+    with open(path_placement.MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
+        table = path_placement.mounts(f.read())
+    return path_placement.lands(path, table, path_placement.network_types(fstypes.SHARED_PROMQL))
+
+
 def unowned_config(config_dirs, owned, claimed):
     found = []
     for top in config_dirs:
@@ -138,7 +145,7 @@ def unowned_config(config_dirs, owned, claimed):
             if os.path.isdir(path) and not os.path.islink(path):
                 continue
             # A link to a package's own file is its maintainer script's (landscape's motd).
-            if os.path.islink(path) and package_files.canonical(os.path.realpath(path)) in owned:
+            if os.path.islink(path) and package_files.canonical(leads_to(path)) in owned:
                 continue
             if script_wrote(path) or snapd_wrote(path, owned):
                 continue
