@@ -203,7 +203,10 @@ ansible-playbook -K playbooks/utilities/maintenance-rehearsal.yml
 runs the same tool as root on a tree made for it and removed after: both kinds of work
 (with a stand-in, under its own name, of each directory that holds one entry per person),
 then a move whose destination exists, which must refuse and leave the entry where it
-was. No job, session, reservation or Slack channel is touched. The private directories
+was. No job, session, reservation or Slack channel is touched. A rehearsal asks for no
+go-ahead, so its config is refused unless every place it writes in or takes from is in the
+directory of its own state file and none of it (its name, its paths, its settings file) is
+the live window's. The private directories
 are rehearsed for real: pam_namespace is given the tree's own `tmp` for the time of the
 rehearsal, and a new session of the account running the playbook must see its instance
 there, so the PAM profile must be on first (`playbooks/generic/login-private-dirs.yml`
