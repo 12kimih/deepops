@@ -20,8 +20,12 @@
               - "'Unattended-Upgrade::Automatic-Reboot \"false\"' in apt_config.stdout"
               - "'Package-Blacklist:: \"^linux' in apt_config.stdout"
 
+        # Without its line for each package a pin names: thousands, and a run that kept them
+        # all never came back from the task (2026-12-26).
         - name: Dry-run an unattended upgrade
-          ansible.builtin.command: unattended-upgrade --dry-run --debug
+          ansible.builtin.shell:
+            cmd: set -o pipefail; unattended-upgrade --dry-run --debug 2>&1 | grep -v 'Applying pinning'
+            executable: /bin/bash
           register: dry_run
           changed_when: false
 
