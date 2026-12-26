@@ -81,6 +81,14 @@ one that is not installed too: a role that takes its files away from a unit of t
 distribution's leaves that as it found it otherwise. In a preview the files are not written yet, so
 `written` says whether the run would change one; a run takes no notice of it.
 
+With `own_files: false` the unit's own files are left out: a role that writes a daemon a
+drop-in only systemd reads (when to start it again) does not restart it for that. With
+`reloads: true` the unit is one that reads its `reads` again at a reload (its
+ExecReload=): it is reloaded where one of them changed since it started or was last
+reloaded, whoever did either, and restarted only for a program that was replaced; its
+own files are left out as well. The reload is asked of systemd each time, which
+is where the next run learns of it.
+
 A start or restart that failed carries the unit's last journal lines, so the run says
 why (systemctl says only "see journalctl"): a textfile producer a deploy runs at once
 (roles/textfile_keep, tasks_from: refresh) fails the deploy with what it printed.
@@ -105,7 +113,7 @@ from ansible.plugins.action import ActionBase
 
 UTILS = Path(__file__).resolve().parents[1] / "module_utils"
 sys.path.insert(0, str(UTILS))
-from deepops_unit_age import JUDGE, judged, unit_name  # noqa: E402
+from deepops_unit_age import JUDGE, a_reload_does, judged, unit_name  # noqa: E402
 
 RELOAD = UTILS / "systemd_reload.py"
 
@@ -212,12 +220,12 @@ def describe(args):
     return steps
 
 
-def current_state(standing, whys, start=True):
-    """The systemd_service state that makes a unit current, from the judgment of it: none for
-    a oneshot that ran and has nothing new to run for, nor, without START, for one that is
-    off."""
+def current_state(standing, whys, start=True, reload=False):
+    """The systemd_service state that makes a unit current, from the judgment of it: a restart,
+    or a RELOAD where that does; none for a oneshot that ran and has nothing new to run for,
+    nor, without START, for one that is off."""
     if whys:
-        return "restarted"
+        return "reloaded" if reload else "restarted"
     return None if standing == "ran" or (standing == "off" and not start) else "started"
 
 
@@ -334,19 +342,26 @@ class ActionModule(ActionBase):
         args = dict(self._task.args)
         settle = int(args.pop("settle", SETTLE))
         reads, written = args.pop("reads", None) or [], boolean(args.pop("written", False), strict=False)
-        start = args.pop("start", None)
+        start, reloads, own = (args.pop(name, None) for name in ("start", "reloads", "own_files"))
         if in_image(getattr(self._connection, "transport", "")):
             return self.offline(args, result, task_vars)
         whys = []
         if args.get("state") == "current":
             reads = [reads] if isinstance(reads, str) else reads
-            whys = self.make_current(args, reads, written, start is None or boolean(start), task_vars)
+            how = "" if own is None or boolean(own) else "--reads"
+            how = "--reloads" if boolean(reloads or False) else how
+            whys = self.make_current(args, reads, written, start is None or boolean(start), how, task_vars)
             # A reload that is asked for is made all the same: what starts the unit later is to
             # find its new file.
             if set(args) <= {"name", "daemon_reload"} and not args.get("daemon_reload"):
                 return {**result, "changed": False, "msg": f"{args['name']} is left as it is"}
-        elif start is not None or ((reads or written) and args.get("state") not in ("stopped", "restarted")):
-            result.update(failed=True, msg="systemd_unit: reads, written and start go with state=current")
+        elif {start, reloads, own} != {None} or (
+            (reads or written) and args.get("state") not in ("stopped", "restarted")
+        ):
+            result.update(
+                failed=True,
+                msg="systemd_unit: reads, written, start, own_files and reloads go with state=current",
+            )
             return result
         reloaded = args.get("daemon_reload") not in (None, False, "due")
         if args.get("daemon_reload") == "due":
@@ -370,8 +385,9 @@ class ActionModule(ActionBase):
             )
         )
         if whys and not result.get("failed"):
-            result["restarted_for"] = whys
-            result["diff"] = {"prepared": "".join(f"restart {args['name']}: {why}\n" for why in whys)}
+            verb = STATES[args["state"]]
+            result[f"{args['state']}_for"] = whys
+            result["diff"] = {"prepared": "".join(f"{verb} {args['name']}: {why}\n" for why in whys)}
         if disabled_nothing(args, result) or self.started_nothing(args, result, task_vars):
             result["changed"] = False
         if joins_a_start(args, result) and not self._task.check_mode:
@@ -456,20 +472,20 @@ class ActionModule(ActionBase):
         shown = self.command(["systemctl", "show", args["name"]], task_vars).get("stdout") or ""
         return kept_off(dict(line.split("=", 1) for line in shown.splitlines() if "=" in line))
 
-    def make_current(self, args, reads, written, start, task_vars):
+    def make_current(self, args, reads, written, start, how, task_vars):
         """Put what makes the task's unit current into ARGS' state, and return why a running
         one is restarted. The files are judged before systemd is reloaded, by their paths."""
         self._reading = True
         try:
-            said = self.command(
-                ["sh", "-c", JUDGE, "sh", unit_name(args["name"]), *map(str, reads)], task_vars
-            )
+            about = [how] * bool(how) + [unit_name(args["name"]), *map(str, reads)]
+            said = self.command(["sh", "-c", JUDGE, "sh", *about], task_vars)
         finally:
             self._reading = False
         standing, whys = judged(said.get("stdout"))
+        reload = how == "--reloads" and (not whys or a_reload_does(said.get("stdout")))
         if self._task.check_mode and written and standing != "off" and not whys:
             whys = ["this run would change what it reads"]
-        args["state"] = current_state(standing, whys, start)
+        args["state"] = current_state(standing, whys, start, reload)
         if args["state"] is None:
             del args["state"]
         return whys

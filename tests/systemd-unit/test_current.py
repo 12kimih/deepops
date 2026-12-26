@@ -4,6 +4,7 @@ changed. A run that stopped between writing a file and the restart left the file
 the next one restarted nothing: a Galera server went on with the certificate it had, DCGM's
 host engine on TCP while every check asked its socket (2026-12-26)."""
 
+import datetime
 import os
 import shutil
 import subprocess
@@ -58,11 +59,14 @@ class Host(unittest.TestCase):
         for name, value in properties.items():
             (self.dir / name).write_text(f"{value}\n")
 
-    def judged(self, *reads, unit="x.service"):
-        argv = ["sh", "-c", age.JUDGE, "sh", unit, *map(str, reads)]
+    def said(self, *args):
+        argv = ["sh", "-c", age.JUDGE, "sh", *map(str, args)]
         done = subprocess.run(argv, env=self.env, capture_output=True, text=True, timeout=bounds.CHILD)
         self.assertEqual(done.stderr, "")
-        return age.judged(done.stdout)
+        return done.stdout
+
+    def judged(self, *reads, unit="x.service"):
+        return age.judged(self.said(unit, *reads))
 
 
 class Judgment(Host):
@@ -135,6 +139,26 @@ class Judgment(Host):
         program.unlink()
         self.assertEqual(self.judged(), ("", []), "removed: nothing newer to run")
 
+    def test_a_reload_that_succeeded_counts_as_a_start_for_what_a_unit_reads(self):
+        """sshd and unbound read their files again at a reload, which leaves the start's time."""
+        early, late = at(self.dir / "early", 1), at(self.dir / "late", 3)
+        self.unit(StateChangeTimestamp=BEGAN, ReloadResult="success", FragmentPath=late)
+        both = self.said("--reloads", "x.service", early, late)
+        self.assertEqual(both, f"unread {early}\nunread {late}\n", "not its unit's own file, newer as well")
+        self.assertTrue(age.a_reload_does(both))
+        reloaded = datetime.datetime.strptime(BEGAN, "%a %Y-%m-%d %H:%M:%S.%f UTC") + datetime.timedelta(
+            seconds=2
+        )
+        self.unit(StateChangeTimestamp=reloaded.strftime("%a %Y-%m-%d %H:%M:%S.%f UTC"))
+        self.assertEqual(self.said("--reloads", "x.service", early, late), f"unread {late}\n")
+        self.unit(ReloadResult="exit-code")
+        self.assertEqual(
+            self.said("--reloads", "x.service", early, late), both, "a reload that failed read nothing"
+        )
+        self.assertEqual(age.judged(both)[1][0], f"{early} changed after it was last read")
+        self.assertFalse(age.a_reload_does(both + "replaced /usr/sbin/x\n"), "a new program needs a restart")
+        self.assertFalse(age.a_reload_does(""))
+
     def test_a_name_without_a_type_is_a_services(self):
         self.assertEqual([age.unit_name(n) for n in ("munge", "a.b", "x.timer", "user@1.service")],
                          ["munge.service", "a.b.service", "x.timer", "user@1.service"])  # fmt: skip
@@ -206,8 +230,22 @@ class Task(Host):
         self.act(start=False, daemon_reload=False)
         self.assertEqual(self.asked, [])
 
+    def test_a_unit_that_reads_at_a_reload_is_reloaded(self):
+        self.unit(StateChangeTimestamp=BEGAN, ReloadResult="success")
+        new = str(at(self.dir / "new", 1))
+        self.assertFalse(self.act(reloads=True)["changed"])
+        self.assertEqual(self.asked, [{"name": "x", "state": "started"}])
+        done = self.act(reloads=True, reads=new)
+        self.assertEqual(self.asked, [{"name": "x", "state": "reloaded"}])
+        self.assertEqual(done["reloaded_for"], [f"{new} changed after it was last read"])
+        self.assertIn("reload x: ", done["diff"]["prepared"])
+        self.assertIn("reload x: ", self.act(check=True, reloads=True, written=True)["diff"]["prepared"])
+        self.unit(ActiveState="inactive")
+        self.act(reloads=True, reads=new)
+        self.assertEqual(self.asked, [{"name": "x", "state": "started"}])
+
     def test_its_arguments_go_with_it_alone(self):
-        for args in ({"reads": ["/etc/x"]}, {"written": True}, {"start": False}):
+        for args in ({"reads": ["/etc/x"]}, {"written": True}, {"start": False}, {"reloads": True}):
             self.assertTrue(self.act(state="started", **args)["failed"], args)
         self.act(state="stopped", reads=["/etc/x"])
         self.assertEqual(self.asked, [{"name": "x", "state": "stopped"}], "a unit held back for now")

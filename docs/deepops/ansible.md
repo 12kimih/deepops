@@ -167,7 +167,10 @@ the task names (`reads`), or the program, when a package replaced it.
 ```
 
 `start: false` leaves a unit that is off as it is (a distribution's service a role takes
-its settings away from). A restart through a handler is looked for by
+its settings away from). `reloads: true` is for a daemon that reads its `reads` again at a
+reload (sshd, unbound): it is reloaded instead, and a reload somebody else made counts.
+`own_files: false` leaves the unit's own files out, for a drop-in only systemd reads (when
+to start the unit again). A restart through a handler is looked for by
 `roles/restart_due` instead. `tests/restart-due/test_host_decides.py` holds both over the
 whole tree, with what does otherwise and why.
 

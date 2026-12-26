@@ -2,7 +2,7 @@
 judgment of it, for a restart in the middle of a role's tasks (systemd_unit, state
 current) and for one made by a handler (roles/restart_due).
 
-    sh -c JUDGE sh UNIT [PATH..]    a line per finding, nothing for a unit that is current:
+    sh -c JUDGE sh [--reads | --reloads] UNIT [PATH..]    a line per finding, nothing for a unit that is current:
         off              it does not run and is to be started
         ran              a oneshot that ran and ended well: nothing is to be started (one that
                          no unit refers to is unloaded as it ends, its run forgotten: off)
@@ -10,8 +10,14 @@ current) and for one made by a handler (roles/restart_due).
                          drop-ins and their directory, where a removed one shows, the
                          program its ExecStart= names) and the PATHs given, a directory
                          standing for the files in it
+        unread PATH      (--reloads) PATH, one of those given, changed after the unit
+                         started and after its last reload
         replaced PATH    the program that runs is no longer the one installed there: a
                          package replaced it and started nothing
+
+--reads leaves out the unit's own files: a drop-in that says when systemd starts the unit
+again, or after what, is for its next start. --reloads does too, and is for a daemon that reads the PATHs again when systemd reloads it (ExecReload=):
+a reload that succeeded counts as its start does.
 
 A run that changed a file and stopped before its restart leaves the file right, so the next
 run, asking what it changed itself, restarted nothing: a database server went on with the
@@ -33,6 +39,7 @@ case $exe in *' (deleted)') exe=${exe% (deleted)}; [ ! -e "$exe" ] || echo "repl
 
 JUDGE = (
     r"""
+how=; case $1 in --*) how=$1; shift ;; esac
 u=$1; shift
 get() { systemctl show --timestamp=us+utc -P "$1" "$u" 2>/dev/null; }
 case $u in *.service) began=ExecMainStartTimestamp ;; *) began=ActiveEnterTimestamp ;; esac
@@ -43,12 +50,20 @@ case $(get ActiveState) in
      echo ran ;;
 esac
 since=$(get $began); [ -n "$since" ] || exit 0
-for f in $(get FragmentPath) $(get DropInPaths) $(get ExecStart | sed -n 's/^{ path=\([^ ;]*\) ;.*/\1/p'); do
-  case $f in *.control/*|*/service.d/*|*/timer.d/*|*/socket.d/*|*/path.d/*) ;; *) set -- "$@" "$f" ;; esac
-done
+word=newer
+if [ -z "$how" ]; then
+  for f in $(get FragmentPath) $(get DropInPaths) $(get ExecStart | sed -n 's/^{ path=\([^ ;]*\) ;.*/\1/p'); do
+    case $f in *.control/*|*/service.d/*|*/timer.d/*|*/socket.d/*|*/path.d/*) ;; *) set -- "$@" "$f" ;; esac
+  done
+  set -- "$@" "/etc/systemd/system/$u.d"
+elif [ "$how" = --reloads ]; then
+  # A reload ends with the unit active again, its last change of state; one under way or
+  # failed read nothing that counts.
+  word=unread; [ "$(get ActiveState)/$(get ReloadResult)" != active/success ] || since=$(get StateChangeTimestamp)
+fi
 now=$(date -u '+%F %T.%N UTC')
-find -L "$@" "/etc/systemd/system/$u.d" -maxdepth 8 -name __pycache__ -prune -o \
-  -newermt "${since#* }" ! -newermt "$now" -printf 'newer %p\n' 2>/dev/null | sort -u
+[ $# = 0 ] || find -L "$@" -maxdepth 8 -name __pycache__ -prune -o \
+  -newermt "${since#* }" ! -newermt "$now" -printf "$word %p\\n" 2>/dev/null | sort -u
 set -- "$u"
 """
     + PROGRAM
@@ -65,6 +80,18 @@ def judged(stdout):
     """("off", "ran" or "" for a unit that runs, [why it is not current, ...]) of JUDGE's or
     PROGRAM's output."""
     lines = (stdout or "").splitlines()
-    said = {"newer ": "{} changed after it started", "replaced ": "{} was replaced under it"}
+    said = {
+        "newer ": "{} changed after it started",
+        "unread ": "{} changed after it was last read",
+        "replaced ": "{} was replaced under it",
+    }
     whys = [text.format(line[len(k) :]) for line in lines for k, text in said.items() if line.startswith(k)]
     return next((word for word in ("off", "ran") if word in lines), ""), whys
+
+
+def a_reload_does(stdout):
+    """Whether all that JUDGE's output has against a running unit goes with a reload."""
+    whys = [
+        line for line in (stdout or "").splitlines() if line.split(" ")[0] in ("newer", "unread", "replaced")
+    ]
+    return bool(whys) and all(line.startswith("unread ") for line in whys)
