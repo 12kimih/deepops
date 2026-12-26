@@ -72,6 +72,37 @@ class Files(Base):
         self.assertEqual(self.kept(), [], "no half copy is left either")
         self.assertIn("does not read back", self.err.getvalue())
 
+    def test_a_copy_is_its_owners_alone_from_its_first_byte(self):
+        """It took its mode once it was whole: until then a login that reached it read
+        the logs in it. One
+        a killed run left, readable to all, is not written on either."""
+        self.put("a", b"text", 9)
+        self.put("block/meta.json", json.dumps({"minTime": 0, "maxTime": 1000, "ulid": "X"}).encode(), 9)
+        modes = []
+
+        def looked(of):
+            def spy(*args, **kw):
+                modes.extend(p.stat().st_mode & 0o777 for p in self.root.rglob("*.partial"))
+                return of(*args, **kw)
+
+            return spy
+
+        old = os.umask(0o022)
+        self.addCleanup(os.umask, old)
+        copying, adding = record_archive.shutil.copyfileobj, tarfile.TarFile.add
+        for kind, left in (("files", "a.gz"), ("blocks", "1970-01-01_1970-01-01_X.tar.gz")):
+            with self.subTest(kind):
+                modes.clear()
+                (self.root / "r").mkdir(exist_ok=True)
+                partial = self.root / "r" / f"{left}.partial"
+                partial.write_bytes(b"half")
+                partial.chmod(0o644)
+                with mock.patch.object(record_archive.shutil, "copyfileobj", looked(copying)), \
+                        mock.patch.object(tarfile.TarFile, "add", looked(adding)):  # fmt: skip
+                    self.assertEqual(self.run_once(kind), 0, self.err.getvalue())
+                self.assertIn(f"r/{left}", self.kept())
+                self.assertEqual(set(modes), {0o600})
+
     def test_one_that_cannot_be_kept_keeps_none_of_the_others_back(self):
         """Those after it by name were not kept that day nor any other, and the service
         deleted them by age."""
