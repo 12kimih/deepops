@@ -1,6 +1,8 @@
 """Unit tests for cluster_tools.failover_lease, no database: the database's answers are given, and
 the clock is the test's."""
 
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -8,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-from cluster_tools import failover_lease as lease, mariadb  # noqa: E402
+from cluster_tools import failover_lease as lease, mariadb, prom  # noqa: E402
 
 CFG = {"host": "b", "place": 1, "ttl": 30, "interval": 5, "target": "deepops-primary.target"}
 
@@ -98,6 +100,40 @@ class Daemon(unittest.TestCase):
         self.assertEqual(
             applied, [("stop", CFG["target"]), ("start", CFG["target"]), ("stop", CFG["target"])]
         )
+
+    def test_a_host_says_when_it_last_saw_the_lease_held(self):
+        """On every standby host, and on all of them once nobody holds it, the primary's
+        gauge is 0 and what reads it is quiet: the time alone tells the two apart."""
+        clock = Clock()
+
+        def later(seconds):
+            clock.now += 60
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {**CFG, "textfile": str(Path(tmp) / "failover_lease.prom")}
+            for answers, last in (
+                ([held("a", 30000)] * 3, 220),  # another host holds it all along
+                ([held("a", 30000), held("", 0), held("", 0)], 100),  # then nobody
+                ([held("a", 30000), mariadb.Error("no quorum"), mariadb.Error("no quorum")], 100),
+            ):
+                clock.now = 100.0
+                with self.subTest(answers=answers):
+                    lease.run(cfg, Answers(*answers), lambda *a: None, later, rounds=3, now=clock)
+                    values = prom.parse(Path(cfg["textfile"]).read_text())
+                    self.assertEqual(values[prom.key("deepops_failover_primary")], "0")
+                    self.assertEqual(
+                        values[prom.key("deepops_failover_lease_last_success_timestamp_seconds")], str(last)
+                    )
+
+    def test_metrics_that_cannot_be_written_stop_nothing(self):
+        applied = []
+        cfg = {**CFG, "textfile": f"{__file__}/failover_lease.prom"}  # its directory is a file
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            lease.run(
+                cfg, Answers(held("b", 30000)), lambda *a: applied.append(a[0]), lambda s: None, rounds=1
+            )
+        self.assertEqual(applied, ["start", "stop"], "the stop is the end's own")
+        self.assertIn(cfg["textfile"], said.getvalue())
 
     def test_stopping_while_holding_gives_the_lease_up(self):
         applied = []

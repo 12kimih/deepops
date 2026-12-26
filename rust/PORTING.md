@@ -408,7 +408,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | 1 | hosts | 6,094 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
 | 1 | devices | 4,836 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
 | 2 | usage | 5,565 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
-| 2 | operations | 5,576 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
+| 2 | operations | 5,596 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
 | 3 | reports | 5,962 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
 
 | Module | Lines | Package | Uses | Python that stays needs it | State |
@@ -446,7 +446,7 @@ and finds a directory's account through NSS on each. A build for musl does not f
 | energy_ledger | 861 | reports | accounting, cli, config, files, prom, prometheus, slurm | `people.py` | ported |
 | enforcement | 66 | base | config, exits | `enforcement.py` | ported |
 | exits | 39 | base | - | - | ported |
-| failover_lease | 200 | operations | exits, files, mariadb, proc | - | ported |
+| failover_lease | 220 | operations | exits, files, mariadb, proc | - | ported |
 | files | 190 | base | dates, prom | - | ported |
 | forbidden | 153 | hosts | enforcement, procfs, prom | `validate_monitoring.py` | ported |
 | fs_rule | 189 | reports | enforcement, ladder, login_procs, procfs | - | ported |
