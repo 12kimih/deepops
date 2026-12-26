@@ -22,6 +22,7 @@
     restart_due_unit: nginx.service
     restart_due_paths: "{{ [web_gateway_conf] + (web_gateway_cert_files if web_gateway_tls == 'files' else []) }}"
     restart_due_handler: Reload nginx
+    restart_due_reloads: true
 
 - name: Create the certificate's directory
   ansible.builtin.file:

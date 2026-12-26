@@ -54,6 +54,14 @@ PEER_PLAY = """
         msg: "RESULT={{ {'done': peer_read_done, 'unread': peer_read_unread, 'output': peer_read_output | dictsort | map('first') | list,
                           'h1_interfaces': (peer_read_output.h1.interfaces | default([]) | length > 0) if facts else false} | to_json | b64encode }}"
 """
+ORDER_PLAY = f"""
+- hosts: h1
+  gather_facts: false
+  vars_files: [{ROOT}/roles/peer_read/vars/main.yml]
+  tasks:
+    - ansible.builtin.debug:
+        msg: "RESULT={{{{ _peer_read_order | to_json | b64encode }}}}"
+"""
 MAC_PLAY = f"""
 - hosts: all
   gather_facts: false
@@ -146,6 +154,12 @@ class PeerRead(Run):
         self.assertEqual((got["done"], got["unread"], got["output"]), (["h1"], ["h3"], ["h1"]))
         self.assertTrue(got["h1_interfaces"])  # named as hostvars names facts (no ansible_ prefix)
         self.assertIn("could not be read in this run", out)
+
+    def test_the_peers_are_read_in_the_callers_order(self):
+        """An order of the read's own is another in every run, and so is what is written of it."""
+        hosts = [f"p{n}" for n in (7, 3, 9, 1, 8, 2, 6, 4, 5)]
+        out = self.ok(ORDER_PLAY, peer_read_hosts=hosts)
+        self.assertEqual(self.result(out), hosts)
 
     def test_an_image_reads_its_server_without_ssh_and_the_others_as_they_are(self):
         """2026-12-16: the image play runs on the server as root, and the server refuses

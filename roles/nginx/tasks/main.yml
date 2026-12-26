@@ -6,6 +6,7 @@
     restart_due_unit: nginx.service
     restart_due_paths: ["{{ nginx_conf }}", "{{ nginx_modules_dir }}/*.conf", "{{ nginx_stream_dir }}/*.conf"]
     restart_due_handler: Reload nginx
+    restart_due_reloads: true
 
 - name: Add nginx.org's repository
   ansible.builtin.include_role:

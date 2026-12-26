@@ -18,7 +18,11 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
 TRUST = "roles/internal_ca/tasks/trust.yml"
-NAMES = ["Make the directory the CA is trusted in", "Trust the CA"]
+NAMES = [
+    "Look for the directory the CA is trusted in",
+    "Make the directory the CA is trusted in",
+    "Trust the CA",
+]
 # Run as the test's own account: the ownership is root's on a host.
 AS_ME = {"    owner: root\n": "", "    group: root\n": ""}
 
@@ -32,6 +36,18 @@ class Trust(unittest.TestCase):
             self.assertEqual(code, 0, out[-3000:])
             self.assertEqual(path.read_text(), "CERT\n")
             self.assertEqual(path.parent.stat().st_mode & 0o777, 0o755)
+
+    def test_a_directory_that_is_there_keeps_its_mode(self):
+        """A service's own TLS directory, closed for its private key, was opened by every deploy."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "tls" / "ca.crt"
+            path.parent.mkdir(mode=0o750)
+            path.parent.chmod(0o750)
+            code, out = role_tasks.run(TRUST, NAMES, {"internal_ca_trust_path": str(path),
+                                                      "internal_ca_certificate": "CERT\n"}, replace=AS_ME)  # fmt: skip
+            self.assertEqual(code, 0, out[-3000:])
+            self.assertEqual(path.read_text(), "CERT\n")
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o750)
 
     def test_no_certificate_makes_nothing(self):
         with tempfile.TemporaryDirectory() as d:

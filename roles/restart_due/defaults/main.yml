@@ -26,6 +26,8 @@
 restart_due_unit: ""
 restart_due_paths: []
 restart_due_handler: ""
+# Whether a reload of the unit reads the files too (a handler that reloads it).
+restart_due_reloads: false
 # Two roles may each write a part of one unit's configuration (rsyslog's).
 restart_due_owner: "{{ ansible_parent_role_names | first }}"
 # What each file held when this last looked. In /run on purpose: a boot starts every
