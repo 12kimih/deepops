@@ -5,6 +5,7 @@
 //! person is told and the alert are one judgement. A message goes only of what was done; what
 //! still runs is the administrators', and shown to the person by `usage`.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 
 use ct_notify::slack::text::escape_code;
@@ -580,9 +581,21 @@ fn connections_level(prometheus: Option<&Prometheus>, language: Language) -> Res
     })
 }
 
+/// The alerts firing for one person, asked for once and only when a rule needs them: a list of
+/// all rules has nine that do.
+#[derive(Default)]
+pub struct Firing(OnceCell<Result<Vec<Item>, Error>>);
+
+impl Firing {
+    fn of(&self, prometheus: &Prometheus, user: &str) -> Result<&[Item], Error> {
+        let found = self.0.get_or_init(|| collect(prometheus, Some(user)));
+        found.as_deref().map_err(Clone::clone)
+    }
+}
+
 /// A person under one of the rules an alert enforces by naming them: the alerts firing for them
 /// now, a part for each host, read as the messages are.
-pub fn measure(asked: &rules::Asked<'_>, kind: Kind) -> Result<Row, Unread> {
+pub fn measure(asked: &rules::Asked<'_>, kind: Kind, firing: &Firing) -> Result<Row, Unread> {
     let (language, rule) = (asked.language, kind.id());
     let run = asked
         .part("person_alerts")
@@ -596,13 +609,13 @@ pub fn measure(asked: &rules::Asked<'_>, kind: Kind) -> Result<Row, Unread> {
         return Ok(Row::unknown(language, rule, why));
     };
     let limit = kind.limit(Some(prometheus), language)?;
-    let mut mine = collect(prometheus, Some(asked.user))?;
-    mine.retain(|item| item.kind == kind);
+    let mine = firing.of(prometheus, asked.user)?.iter();
+    let mine: Vec<&Item> = mine.filter(|item| item.kind == kind).collect();
     if mine.is_empty() {
         let none = say(language, NOTHING);
         return Ok(Row::new(language, rule, none, limit, State::Ok));
     }
-    let part = |item: &Item| {
+    let part = |item: &&Item| {
         let state = if item.outcome.is_empty() {
             State::Warn
         } else {
