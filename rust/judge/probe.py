@@ -387,7 +387,7 @@ FUNCTIONS = {
     "moment": dates.moment,
     "expand_ranges": slurm.expand_ranges,
     "hostnames": slurm.hostnames,
-    "hostlist": lambda names: slurm.hostlist(names, site.natural),
+    "hostlist": slurm.hostlist,
     "size_parse": sizes.parse,
     "size_text": sizes.text,
     "binary_round": sizes.binary_round,

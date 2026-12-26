@@ -137,7 +137,8 @@ BREAKS = [
     ("person_alerts", 'if m.get("mode") == "report":', "if False:"),
     ("person_alerts", "    elif everyone:\n", "    elif False:\n"),
     ("person_alerts", '("process", "device", "job_id", "kind", OUTCOME)', '("process", "device", "job_id", "kind")'),
-    ("person_alerts", 'out.sort(key=lambda i: (i["rule"], i["host"], i["user"], fact(i)))', 'out.sort(key=lambda i: (i["rule"], i["host"], i["user"]))'),
+    ("person_alerts", 'out.sort(key=lambda i: (i["rule"], host_key(i["host"]), i["user"], fact(i)))', 'out.sort(key=lambda i: (i["rule"], host_key(i["host"]), i["user"]))'),
+    ("person_alerts", 'host_key(i["host"]), i["user"], fact(i)', 'i["host"], i["user"], fact(i)'),
     ("person_alerts", "escape(m.get(label, \"\"), code=True)", "m.get(label, \"\")"),
     ("person_alerts", "ended = m.get(OUTCOME) == ENDED", "ended = bool(m.get(OUTCOME))"),
 ]  # fmt: skip

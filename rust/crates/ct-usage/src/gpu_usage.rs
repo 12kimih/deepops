@@ -20,7 +20,7 @@ use ct_term::theme::{Theme, piece};
 use ct_text::Json;
 use ct_text::json::Map;
 use ct_text::number::{float, parse_int, truncate};
-use ct_text::text::{all_digits, strip};
+use ct_text::text::{all_digits, natural, strip};
 use indexmap::IndexMap;
 
 use crate::idle;
@@ -282,7 +282,7 @@ impl Reader<'_> {
                 row.figures.insert(figure.key, value(&sample).into());
             }
         }
-        found.sort_keys();
+        found.sort_by_cached_key(|place, _| natural(place));
         Ok(found.into_values().collect())
     }
 

@@ -1,11 +1,11 @@
 //! Which nodes are due for a power cycle, and why the others are not.
 
-use std::collections::BTreeMap;
-
+use ct_site::Site;
 use ct_slurm::states::{NodeState, node_reason, node_reason_joined};
 use ct_sys::exits::Failure;
 use ct_sys::signals;
 use ct_text::Json;
+use indexmap::IndexMap;
 
 use super::act::{CAPPED, REASON};
 use super::config::{Bmc, Config};
@@ -78,14 +78,15 @@ pub(super) enum Found {
 }
 
 /// Every node that has not responded for too long, with what was found. The records follow:
-/// since when, and when a BMC did not say the power was on.
+/// since when, and when a BMC did not say the power was on. In the site's order of hosts.
 pub(super) fn look(
     nodes: &[Node],
     kept: &mut Kept,
     config: &Config,
     now: f64,
-) -> Result<BTreeMap<String, Found>, Failure> {
-    let mut found = BTreeMap::new();
+    site: &Site,
+) -> Result<IndexMap<String, Found>, Failure> {
+    let mut found = IndexMap::new();
     for node in nodes {
         let Some(bmc) = config.targets.get(&node.name) else {
             continue;
@@ -109,6 +110,7 @@ pub(super) fn look(
         }
         found.insert(node.name.clone(), of(node, bmc, record, config, now)?);
     }
+    found.sort_by_cached_key(|name, _| site.host_key(name));
     let due: Vec<&str> = found
         .iter()
         .filter(|(_, found)| **found == Found::Due)

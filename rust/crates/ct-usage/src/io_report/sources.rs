@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use ct_notify::slack::text::escape;
+use ct_site::Site;
 use indexmap::IndexMap;
 
 use super::{MATERIAL, Person, largest, percent};
@@ -84,7 +85,7 @@ impl Person {
     /// process that is named, what is left of each node's logins, and what the server measured
     /// from a node they run no job on. Those `gone` were cancelled already, though the window
     /// still holds their I/O.
-    pub fn parts(&self, gone: &BTreeSet<String>) -> Vec<Source> {
+    pub fn parts(&self, gone: &BTreeSet<String>, site: &Site) -> Vec<Source> {
         let scale = if self.seconds == 0.0 {
             0.0
         } else {
@@ -101,11 +102,15 @@ impl Person {
                 *proven += time.seconds;
             }
         }
-        let job = |(job, (seconds, proven, hosts)): (&str, (f64, f64, BTreeSet<&str>))| Source {
-            what: What::Job(job.to_owned()),
-            hosts: hosts.into_iter().map(str::to_owned).collect(),
-            share: seconds * scale,
-            proven: proven.min(seconds) * scale,
+        let job = |(job, (seconds, proven, hosts)): (&str, (f64, f64, BTreeSet<&str>))| {
+            let mut hosts: Vec<String> = hosts.into_iter().map(str::to_owned).collect();
+            hosts.sort_by_cached_key(|host| site.host_key(host));
+            Source {
+                what: What::Job(job.to_owned()),
+                hosts,
+                share: seconds * scale,
+                proven: proven.min(seconds) * scale,
+            }
         };
         let mut found: Vec<Source> = jobs.into_iter().map(job).collect();
         let measured = |what: What, host: &str, share: f64| Source {
@@ -173,12 +178,25 @@ impl Targets {
         share: f64,
         gone: &BTreeSet<String>,
         unnamed: &BTreeSet<String>,
+        site: &Site,
     ) -> Self {
         let mut found = Targets::default();
         let proven = |source: &Source| source.proven;
-        found.take = picked(person, share, gone, unnamed, proven, &mut found.unmeasured);
+        found.take = picked(
+            person,
+            share,
+            (gone, unnamed, site),
+            proven,
+            &mut found.unmeasured,
+        );
         let estimated = |source: &Source| source.share;
-        let estimate = picked(person, share, gone, unnamed, estimated, &mut Vec::new());
+        let estimate = picked(
+            person,
+            share,
+            (gone, unnamed, site),
+            estimated,
+            &mut Vec::new(),
+        );
         let taken: BTreeSet<String> = found.take.iter().map(Source::id).collect();
         let only =
             |source: &Source| matches!(source.what, What::Job(_)) && !taken.contains(&source.id());
@@ -190,20 +208,19 @@ impl Targets {
 fn picked(
     person: &Person,
     share: f64,
-    gone: &BTreeSet<String>,
-    unnamed: &BTreeSet<String>,
+    (gone, unnamed, site): (&BTreeSet<String>, &BTreeSet<String>, &Site),
     of: fn(&Source) -> f64,
     unmeasured: &mut Vec<Source>,
 ) -> Vec<Source> {
     let sum = |total: f64, source: &Source| total + of(source);
-    let all = person.parts(&BTreeSet::new());
+    let all = person.parts(&BTreeSet::new(), site);
     // What went already is no part of what is left, though the mean still holds its I/O.
     let went = all
         .iter()
         .filter(|source| !matches!(source.what, What::Login { .. }) && gone.contains(&source.id()));
     let mut left = all.iter().fold(0.0, sum) - went.fold(0.0, sum);
     let mut found = Vec::new();
-    for source in largest(person.parts(gone), of) {
+    for source in largest(person.parts(gone, site), of) {
         let own = of(&source);
         if left < share || own < MATERIAL * share {
             break;

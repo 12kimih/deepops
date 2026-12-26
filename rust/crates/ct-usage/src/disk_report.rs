@@ -152,6 +152,8 @@ pub struct Report {
     pub reported: IndexMap<String, f64>,
     pub cleanup: IndexMap<Place, Vec<Folder>>,
     pub shared: Vec<Place>,
+    /// Whose order of hosts lists go by.
+    pub site: Site,
 }
 
 /// The value of each series of an instant query, by its host and so many of its labels.
@@ -430,6 +432,7 @@ impl Report {
             shared: in_order(shared, site),
             users,
             projects,
+            site: site.clone(),
         }))
     }
 
