@@ -53,6 +53,13 @@ class Usage(unittest.TestCase):
         self.assertEqual((states["disk"], states["membership-end"]), ("?", "?"))
         self.assertNotEqual(states["queued-jobs"], "?")
 
+    def test_a_cluster_without_disk_limits_is_not_unknown_for_want_of_a_prometheus(self):
+        """`usage submit` showed a rule the cluster does not run as one whose source is gone,
+        and ended with 3."""
+        done = self.run_with({"prometheus_url": "", "queued": {}}, "submit", "--json")
+        states = {r["rule"]: r["state"] for r in json.loads(done.stdout)["rules"]}
+        self.assertEqual((done.returncode, states["disk"]), (0, "off"))
+
     def test_login_limits_nobody_can_read_hide_no_other_rule(self):
         cfg = {"login": {"TasksMax": 10}, "queued": {}}
         for broken in ("login_sample", "login"):
