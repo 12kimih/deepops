@@ -7,8 +7,8 @@ watches the first days, and which program goes when.
 What is here: the launcher (`roles/cluster_tools_lib/templates/command.j2`), the command
 `cluster-tools-side` (`files/side.py`), `release.py rust`, the tasks of a deploy
 (`tasks/release.yml`, `tasks/side.yml`), the units, the alerts, and the job that builds and judges
-(`rust/tools/release_build.py`). With an empty list, which is the default, none of it is on a host
-but the launcher, and that does what it did before.
+(`rust/tools/release_build.py`). With an empty list, which is the default, a host has the launcher, which
+does what it did before, and the binary beside the package, which nothing runs.
 
 **The first condition.** No program goes over on any host before the molecule scenario
 `cluster_tools_lib/side` has passed with a real systemd: it is what shows that a failing unit takes its
@@ -77,17 +77,19 @@ nothing until the clone says once where and how:
     git config deepops.rustBuilds DIR
     git config deepops.rustBuildJob "sbatch --qos=short -c 16 -t 1:30:00 --wrap"
 
-The job works in a clone of its own. It judges the commit whole (`rust/tools/check.sh whole`), which
-leaves the one record there is of it (`rust/tools/judged.py`, a ref of the clone), builds the binary, and
-writes `DIR/HASH/cluster-tools` and `judged.json`: that record with the digest and the programs. **A
-binary for a host comes only from a commit with a whole judgement of its own, without a difference**:
-one program that differs holds back all, and a host whose Python changed runs all of it in Python
-until that is mended. A push that changes neither the Python, the Rust nor what judges them starts
+The job works in a clone of its own. It judges what is not judged as it is now (`rust/tools/check.sh
+judge`), which leaves a record in the clone (`rust/tools/judged.py`), builds the binary, and writes
+`DIR/HASH/cluster-tools` and `judged.json`: the digest, the programs that are judged at this commit, and of
+every other one what put it behind. **A program runs in Rust only as it was judged**: with its Python,
+every module that can load, its Rust and its cases. A commit that moves the Python of three programs
+puts these three behind and no other, until their port is judged; a difference found in one holds back
+that one and what uses it. A push that changes neither the Python, the Rust nor what judges them starts
 nothing.
 
-The deploy takes the binary with the package (`cluster_tools_lib_rust_builds: DIR`). One that comes
-before the job is through finds none, and the host runs that release's Python until the next
-deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` says so.
+The deploy takes the binary with the package (`cluster_tools_lib_rust_builds: DIR`), gives the host the
+Rust of the programs named in it, and says of each listed one that is behind which commit moved it. One
+that comes before the job is through finds no binary, and the host runs that release's Python until the
+next deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` says so.
 
 ## A deploy
 
@@ -100,8 +102,10 @@ deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` s
 3. The release goes live by the one switch.
 4. Last, when every role has written its commands (`tasks/side.yml`, in the package's playbook and
    at the end of a site deploy): `cluster-tools-side apply`. It takes over what is new in the list,
-   takes back what left it, writes `OnFailure=` for the units of the listed programs, and names
-   what is held back and what has no judged binary. A program the host has no command for is passed
+   takes back what left it, writes `OnFailure=` for the units of the listed programs and a drop-in
+   by which `cluster-tools-side.timer` names them (systemd forgets when a unit ran that nothing
+   loaded names, and the verdict on a failure is read from that), and says what is held back and
+   what has no judged binary. A program the host has no command for is passed
    over, as one list serves many hosts; a name the binary does not have fails the deploy.
 
 `--check` runs `cluster-tools-side apply --check` with the new list and shows what would change. A
@@ -109,7 +113,7 @@ playbook of one role does not run step 4: a command it brings to a host for the 
 on the Python and goes over with the next run of `playbooks/slurm-cluster/cluster-tools.yml`.
 
 The first step on a cluster is a whole deploy with an empty list: it brings the new launcher to
-every command, and nothing else changes.
+every command and the binary beside the package, where it lies ready. The Python does all the work.
 
 ## A hold stays
 
@@ -132,7 +136,7 @@ people's temporary files; and a node without one would forget all the same. So t
 
 ## Component records
 
-`cluster_tools_side` claims the command, its config, its units, the directory and each `OnFailure=`
+`cluster_tools_side` claims the command, its config, its units, the directory and each
 drop-in, so neither the hand-change report nor `stale_files` counts them; with an empty list all of
 it is removed and the claim is empty. The binary is below the library's directory, which the
 library's claim has already. The settings are values the role's own code reads, so they are in its
@@ -176,12 +180,17 @@ last one it was not held back, failed on no host, and the shadow in reverse foun
 
 | Step | Days | And at least |
 |---|---|---|
-| one host, whose loss costs least; never a login node or a controller first | 2 | 3 runs by its timer |
+| one host, whose loss costs least; never a login node or a controller first, but for a program that runs there alone | 2 | 3 runs by its timer |
 | every host of its kind | 5 | |
 | the whole cluster | 14 | one deploy of the package and one reboot of a host |
 | the other clusters, one after the other, each with one host first | 2 and 14 each | |
 
 The days alone would pass a program that runs once a day after two runs; so the runs count too.
+
+A program that has its unit on the controller alone has no lesser host to begin on. For the first group
+that is so on the clusters seen so far (`journald`, `log_search`, `pin_watch`, `raid_metrics`,
+`tls_expiry`; `neighbour_metrics` runs nowhere there). In place of the first host it has a day of
+shadows on the controller, some hours apart, all "same", before it goes over there.
 
 **Which.** By what a fault would cost, and by whether it would show. A group starts when the one
 before it has finished its 5 days on a kind of host.

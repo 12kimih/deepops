@@ -88,15 +88,15 @@ where Storage Scale installs them). Python 3.9 or newer, standard library only.
 
 import json
 import os
-import pwd
 import re
 import sys
 import time
 from collections import Counter
 
 from . import config, job_cgroup, proc, procfs
+from .accounts import name_of
 from .blockdev import device_name, whole_disk_of
-from .files import write_atomic, write_textfile
+from .files import read_state, write_atomic, write_textfile
 from .procfs import read
 from .prom import label_value as label
 
@@ -134,13 +134,6 @@ def load_config(path):
     if not all(isinstance(s, str) and s for s in cfg["slices"]):
         raise config.ConfigError(f"{path}: slices must be cgroup paths")
     return cfg
-
-
-def name_of(uid):
-    try:
-        return pwd.getpwuid(uid).pw_name
-    except KeyError:
-        return str(uid)
 
 
 def process(proc_root, pid):
@@ -498,11 +491,7 @@ def textfile(
 
 def run(cfg, now=None):
     now = time.time() if now is None else now
-    try:
-        with open(cfg["state_file"]) as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        state = {}
+    state = read_state(cfg["state_file"], "io-usage", "every count begins at 0", holding=True) or {}
     live = processes(cfg["proc_root"])
     in_jobs = {key: seen for key, seen in live.items() if not USER_SLICE.match(key)}
     pids = listpids(cfg.get("scontrol", "scontrol")) if in_jobs else {}  # no job here: no Slurm to ask

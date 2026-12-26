@@ -45,13 +45,13 @@ fn by_host(prometheus: &Prometheus, expression: &str) -> Result<BTreeMap<String,
 }
 
 /// A metric's series of the person alone.
-fn of_person(asked: &Asked, metric: &str) -> String {
+fn of_person(asked: &Asked<'_>, metric: &str) -> String {
     format!("{metric}{{user=\"{}\"}}", label_value(asked.user))
 }
 
 /// The person's new SSH sessions on each login node against its limit, and a refusal now, by the
 /// counts the enforcer decides by.
-pub(super) fn ssh(asked: &Asked) -> Result<Row, Unread> {
+pub(super) fn ssh(asked: &Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     if asked.part("ssh").is_none() {
         return Ok(Row::off(language, SSH));
@@ -107,7 +107,7 @@ pub(super) fn ssh(asked: &Asked) -> Result<Row, Unread> {
 }
 
 /// Whether a cleanup is in effect, by when it last ran anywhere: false for never.
-fn runs(asked: &Asked, prometheus: &Prometheus, metric: &str) -> Result<bool, Unread> {
+fn runs(asked: &Asked<'_>, prometheus: &Prometheus, metric: &str) -> Result<bool, Unread> {
     let last = by_host(prometheus, metric)?;
     let Some(last) = last.into_values().max_by(f64::total_cmp) else {
         return Ok(false);
@@ -128,7 +128,7 @@ fn figure(rule: &Json, name: &str) -> Result<String, Unread> {
 
 /// What of the person's the last run of the scratch space's purge listed to go, and when first:
 /// the run's own figures of each person, for the list itself is in their own directory.
-pub fn scratch(asked: &Asked) -> Result<Row, Unread> {
+pub fn scratch(asked: &Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     let Some(rule) = asked.part("scratch") else {
         return Ok(Row::off(language, SCRATCH));
@@ -202,7 +202,7 @@ pub fn scratch(asked: &Asked) -> Result<Row, Unread> {
 
 /// The cleanup of the container images on each node: its terms, while it runs. What it counts
 /// is no person's.
-pub(super) fn container_cache(asked: &Asked) -> Result<Row, Unread> {
+pub(super) fn container_cache(asked: &Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     let Some(rule) = asked.part("container_cache") else {
         return Ok(Row::off(language, CACHE));
@@ -235,7 +235,7 @@ enum End {
     At(Json),
 }
 
-fn end_of(asked: &Asked) -> Result<End, Unread> {
+fn end_of(asked: &Asked<'_>) -> Result<End, Unread> {
     let directory = asked.rules.get("ends_dir").map_or("", Json::text);
     if directory.is_empty() {
         return Ok(End::Off);
@@ -263,7 +263,7 @@ fn day(text: &str) -> Option<Date> {
 }
 
 /// The end of the person's membership, as the submit holds apply it: from the day after it.
-pub fn membership(asked: &Asked) -> Result<Row, Unread> {
+pub fn membership(asked: &Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     let entry = match end_of(asked)? {
         End::Off => return Ok(Row::off(language, MEMBERSHIP)),

@@ -80,11 +80,19 @@ fn merge(
         let why = each(source, &name, |seen| {
             let there = target.look(&name)?;
             let ours = seen.look;
-            if there.is_some_and(|there| {
+            let both = there.filter(|there| {
                 ours.is_directory() && there.is_directory() && ours.owner() == there.owner()
-            }) {
+            });
+            if let Some(there) = both {
+                // Both are in directories their owner writes in: what is open is what was looked
+                // at, or its entries would go into, or come out of, another's directory put there
+                // since.
                 let inner = source.below(&name)?;
                 let outer = target.below(&name)?;
+                let same = inner.own()?.identity == ours.identity;
+                if !same || outer.own()?.identity != there.identity {
+                    return Err(io::Error::other(super::CHANGED));
+                }
                 merge((&inner, &entry), (&outer, &into.join(&name)), moved, failed)?;
                 return source.remove_directory(&name);
             }

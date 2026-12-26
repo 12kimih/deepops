@@ -28,9 +28,10 @@ if switched:
         print(f"{binary}: {e.strerror}; the Python runs", file=sys.stderr)
 
 sys.path.insert(0, "{{ cluster_tools_lib_dir }}")
-from cluster_tools.cli import line_output  # noqa: E402
+from cluster_tools.cli import line_output, no_core  # noqa: E402
 
 line_output()  # a line at a time into the journal, never held back (cli.line_output)
+no_core()  # a crash stores no core, which would hold the secrets read (cli.no_core)
 from {{ cluster_tools_lib_command.module }} import main  # noqa: E402
 
 sys.exit(main())

@@ -12,7 +12,8 @@ use std::path::Path;
 use ct_sys::exits::{Failure, reason};
 use ct_sys::output;
 
-use super::{Action, Row, below, paths, put};
+use super::{Action, Row, below, paths};
+use crate::sysfs::put;
 
 /// The PCI Express capability's number.
 const PCI_EXPRESS: u8 = 0x10;

@@ -5,7 +5,7 @@ import json
 import random
 
 from devices import ENV, NAMES, answers, broken_configs, config, failing_writes
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 SCOPE = "/system.slice/slurmstepd.scope"
 CONFIG = {
@@ -169,6 +169,9 @@ def cases():
     disk_cases(add, job)
     scale_cases(add, job)
     add("a textfile that cannot be", job, keys={"textfile": "/proc/io.prom"}, uncaught="io-usage")
+    add("a state that cannot be read", job, {"state/io.json": unreadable}, uncaught="io-usage")
+    for text in ("{", "[]", "", '"x"'):
+        add(f"a state of {text!r}", job, state=text)
     add("a state that cannot be", job, keys={"state_file": "/proc/io.json"}, uncaught="io-usage")
     for name, lines in failing_writes("io.prom", "io.json"):
         add(name, job, host=lines, uncaught="io-usage")

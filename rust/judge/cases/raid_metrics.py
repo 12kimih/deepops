@@ -6,7 +6,7 @@ import random
 
 from devices import ENV, answers, broken_configs, by_arguments, config, failing_writes
 from fake_storcli import ANSWERS, failed, ok
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 CONFIG = {"storcli": "storcli", "textfile": "raid.prom"}
 PATROL = {"PR Mode": "Auto", "PR Execution Delay": "168 hours", "PR iterations completed": "86",
@@ -162,6 +162,11 @@ def cases():
         "drives in one answer",
         {**with_drive, "/c0/eall/sall show all": ok(drives), "/c0/sall show all": failed("none")},
     )
+    silent = {f"/c0{below}/sall show all": failed("none") for below in ("/eall", "")}
+    add("drives none of which is told of", {**with_drive, **silent})
+    add("drives told of in words nobody knows", {**with_drive, **silent, "/c0/sall show all": ok({"Disk 1": {"State": {"Media Error Count": 3}}})})  # fmt: skip
+    add("a drive told of without a count", {**with_drive, **silent, "/c0/sall show all": ok({"Drive /c0/s8 - Detailed Information": {}})})  # fmt: skip
+    add("no drive, and none told of", {**edited(edits["no lists"]), **silent})
     for state in (
         "Active 0",
         "Active 12",
@@ -249,6 +254,7 @@ def cases():
         "without a count": {"0/patrol_read": {"at": 1700000000}}, "a count of null": {"0/patrol_read": {"at": 1700000000, "count": None}},
         "a list": [1], "damaged": "{", "empty": "", "a float count": {"0/patrol_read": {"at": 7, "count": 86.0}},
     }  # fmt: skip
+    add("a state that cannot be read", keys={"state": "state/s.json"}, files={"state/s.json": unreadable})
     for name, state in states.items():
         files = (
             {} if state is None else {"state/s.json": state if isinstance(state, str) else json.dumps(state)}
@@ -335,6 +341,8 @@ BREAKS = [
     ("raid_metrics", "int(days * 86400)", "int(days) * 86400"),
     ("raid_metrics", "if smart is not None:", 'if smart == "No":'),
     ("raid_metrics", "sort_keys=True", "sort_keys=False"),
+    ("raid_metrics", 'if data.get("PD LIST") and not details:', "if not details:"),
+    ("raid_metrics", 'and not details:', "and details:"),
     ("storcli", "cwd=cwd", "cwd=None"),
     ("storcli", 'r"(NR|R)?(AWB|WB|WT)(C|D)?"', 'r"(NR|R)?(WB|WT)(C|D)?"'),
     ("storcli", 'error or status.get("Description", "")', 'status.get("Description", "")'),

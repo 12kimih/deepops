@@ -238,7 +238,7 @@ impl Slack {
         let failed = |why: &str| Error::refused(format!("Slack {METHOD} failed: {why}"));
         let request = Request::permitted(self.tells, &Mentions::default(), METHOD, &[])?;
         let answer = request
-            .send(&self.token, self.timeout)
+            .send(&self.token, self.within(METHOD, self.timeout)?)
             .map_err(|why| failed(&why))?;
         if !answer.is_success() {
             return Err(failed(&wire::failed(&answer)));

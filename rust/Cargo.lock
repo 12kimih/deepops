@@ -320,6 +320,7 @@ dependencies = [
  "ct-sys",
  "ct-text",
  "indexmap",
+ "nix",
  "thiserror",
 ]
 
@@ -362,6 +363,7 @@ dependencies = [
  "ct-text",
  "jiff",
  "nix",
+ "rustix",
  "signal-hook",
  "thiserror",
 ]

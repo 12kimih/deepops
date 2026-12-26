@@ -1,6 +1,8 @@
 ---
-# cluster_tools -- publish the site's own commands, shell defaults and login banner.
-# Opt-in: every setting below is empty, so the role is a no-op until config fills it in.
+# cluster_tools -- the cluster's commands (roles/cluster_tools_defaults) and the site's own,
+# the shell defaults, the login banner, each person's limits on a login node and what such
+# a host keeps for its system. The defaults publish all of these but the site's own, which
+# its config lists.
 
 # present or absent (docs/deepops/component-state.md); a deploy sets it from
 # deepops_components.
@@ -87,7 +89,7 @@ cluster_tools_motd_color: true
 # on them within cluster_user_actions_days, how often and when last), printed under the
 # banner once per login: in an interactive login shell on a terminal only, never in a
 # command over ssh, scp or rsync, nor again in a shell started from it; nothing when no
-# rule acted, and a login waits on it a few seconds at most. People see what they keep
+# rule acted, and a login waits on it less than a second. People see what they keep
 # doing wrong where they work, whether or not a notice reached them. false removes it.
 cluster_tools_login_actions: true
 

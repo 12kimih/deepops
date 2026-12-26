@@ -1,13 +1,19 @@
 """files: writing a file so a reader sees the old one or the new one, never half of it;
-and moving an entry out of a directory others write in only if it is the one looked at
-(rename_seen), never over one somebody made meanwhile (rename_new). Python 3.9 or newer,
-standard library only.
+reading the state a program keeps so one that cannot be read is never taken for none and
+written over (read_state, take_state); moving an entry out of a directory others write in
+only if it is the one looked at (rename_seen), never over one somebody made meanwhile
+(rename_new); and making a directory or a link for a person where they write, given to
+them only as the one made (made_directory, made_link). Python 3.9 or newer, standard
+library only.
 """
 
 import ctypes
 import errno
 import fcntl
+import json
 import os
+import stat
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -36,11 +42,17 @@ def write_atomic(path, text, mode=0o644):
         if isinstance(e, OSError):
             raise OSError(e.errno, e.strerror, path) from None
         raise
-    dfd = os.open(directory, os.O_RDONLY)
+    sync_directory(directory)
+
+
+def sync_directory(path):
+    """What was made in, renamed into or removed from the directory PATH is on its disk: a
+    record that says so may be written now."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        os.fsync(dfd)
+        os.fsync(fd)
     finally:
-        os.close(dfd)
+        os.close(fd)
 
 
 @contextmanager
@@ -55,8 +67,15 @@ def held_open(path, dir_fd=None):
         os.close(fd)
 
 
+def same(st, seen):
+    """Whether two stats are of one entry that is still its owner's. One of the two is of an
+    entry held open (held_open)."""
+    return (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid)
+
+
 # renameat2(2): the directory of a path given alone, and its flag that replaces nothing.
-_AT_FDCWD, _RENAME_NOREPLACE = -100, 1
+# fchownat(2): the flag that takes the open descriptor itself for the entry.
+_AT_FDCWD, _RENAME_NOREPLACE, _AT_EMPTY_PATH = -100, 1, 0x1000
 _libc = ctypes.CDLL(None, use_errno=True)
 
 
@@ -67,6 +86,67 @@ def set_aside(path):
     aside = f"{path}.bad.{int(time.time())}"
     os.replace(path, aside)
     return aside
+
+
+class Damaged(OSError):
+    """The state file PATH is there and is not what a program wrote (WHY): it stays as it is and
+    is refused until a person puts it back or, with nothing to put back, moves it away."""
+
+    def __init__(self, path, why):
+        what = f"{why}; left as it is, and refused until it is put back or, to begin without it, moved: mv {path} {path}.bad"
+        super().__init__(errno.EBADMSG, what, path)
+
+
+def read_state(path, who, then="starting afresh", holding=False, refuse=False):
+    """The state a program keeps in PATH (a JSON object), or None where it has none: no file
+    yet, or a damaged one (no JSON, or no object), which is said on stderr as WHO's, with what
+    the run does THEN. A run that writes the file after is HOLDING it (its lock, or it is the
+    only one that writes it): the damaged file is set aside first. One that is there and
+    cannot be read (an I/O error, no permission) raises its OSError: taken for none, what it
+    holds was written over by the next save. REFUSE: a damaged one raises too (Damaged), for a
+    state that people would be told or billed by again without it."""
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        return None
+    except ValueError as e:
+        why = f"not JSON ({e})"
+    else:
+        if isinstance(state, dict):
+            return state
+        why = "not a JSON object"
+    if refuse:
+        raise Damaged(path, why)
+    damaged(path, who, why, then, holding)
+    return None
+
+
+def damaged(path, who, why, then, holding):
+    """Say that the state file PATH of WHO is damaged (WHY) and what the run does THEN; the
+    file set aside first by the one HOLDING it (read_state)."""
+    aside = f"; set aside as {set_aside(path)}" if holding else ""
+    print(f"{who}: {path}: {why}{aside}, {then}", file=sys.stderr)
+
+
+def take_state(path, who, then):
+    """read_state for the one holding PATH whose work goes on without it: (the state, {} for
+    none; whether it may be written). One that cannot be read is said and stays as it is."""
+    try:
+        return read_state(path, who, then, holding=True) or {}, True
+    except OSError as e:
+        print(f"{who}: {path}: {e.strerror}; left as it is and not written, {then}", file=sys.stderr)
+        return {}, False
+
+
+def listed(directory, suffix):
+    """The files of DIRECTORY that end in SUFFIX, sorted, none where there is no directory. One
+    that cannot be read raises its OSError: Path.glob takes it for an empty one."""
+    try:
+        names = os.listdir(directory)
+    except FileNotFoundError:
+        return []
+    return [os.path.join(directory, name) for name in sorted(names) if name.endswith(suffix)]
 
 
 def rename_new(src, dst, src_dir_fd=None, dst_dir_fd=None):
@@ -102,7 +182,7 @@ def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
     OSError says so: neither of the two entries is lost."""
     rename_new(src, dst, src_dir_fd, dst_dir_fd)
     st = os.stat(dst, dir_fd=dst_dir_fd, follow_symlinks=False)
-    if (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid):
+    if same(st, seen):
         return True
     try:
         rename_new(dst, src, dst_dir_fd, src_dir_fd)
@@ -110,6 +190,54 @@ def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
         why = "it changed hands while it was moved and stays where it went: its name is taken again"
         raise OSError(errno.EEXIST, why, src, None, dst) from None
     return False
+
+
+def give(fd, uid, gid):
+    """The entry open as FD, of any kind, UID's and GID's (-1 leaves one as it is): of a link
+    itself too (held open with O_PATH), which no other call reaches but by its name."""
+    whose = [ctypes.c_uint(n & 0xFFFFFFFF) for n in (uid, gid)]
+    if _libc.fchownat(fd, b"", *whose, _AT_EMPTY_PATH) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def made_directory(name, uid, gid, mode=0o700, dir_fd=None):
+    """A new directory NAME (relative to DIR_FD, when given) of UID's and GID's with MODE: its
+    descriptor. FileExistsError when the name is taken.
+
+    Who writes in the directory above can put another one in its place before it is open.
+    So only what is open is given, and only while it is still this process' own account's
+    with nothing in it, as it was made: a directory of anybody else's stays as it is, an
+    empty one too, and the OSError says so."""
+    os.mkdir(name, 0o700, dir_fd=dir_fd)
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+    try:
+        if os.fstat(fd).st_uid != os.geteuid() or os.listdir(fd):
+            raise OSError(errno.ESTALE, "another has the name of the directory just made", name)
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def made_link(to, name, uid, gid, dir_fd=None):
+    """A new link NAME (relative to DIR_FD, when given) to TO, of UID's and GID's. As for
+    made_directory only what is held open is given, and only when it is the link as it was
+    made: where its directory's owner put something else in its place by then, that stays
+    as it is."""
+    os.symlink(to, name, dir_fd=dir_fd)
+    try:
+        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return
+    try:
+        st = os.fstat(fd)
+        if stat.S_ISLNK(st.st_mode) and st.st_uid == os.geteuid() and os.readlink("", dir_fd=fd) == to:
+            give(fd, uid, gid)
+    finally:
+        os.close(fd)
 
 
 def write_textfile(path, text, kept=""):
@@ -153,10 +281,29 @@ def count_in_textfile(path, add=None, put=None, first=None, drop=()):
         return dropped
 
 
+def _lock_file(path):
+    """The lock file PATH open, made where missing: its directory's owner's, mode 0600. Whoever
+    can open a file can hold its lock, reading being enough, so one that others may read is
+    closed to them; and one root made is the account's whose state it guards, or that
+    account's own runs could not open it."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        st, me = os.fstat(fd), os.geteuid()
+        owner = os.stat(os.path.dirname(os.path.abspath(path)))
+        if me == 0 and st.st_uid != owner.st_uid:
+            os.fchown(fd, owner.st_uid, owner.st_gid)
+        if me in (0, st.st_uid) and stat.S_IMODE(st.st_mode) != 0o600:
+            os.fchmod(fd, 0o600)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 @contextmanager
 def held(path, who, wait=None):
     """PATH (a state file) held by this process alone while the block runs: an exclusive
-    flock on PATH.lock, made beside it (mode 0600, with its directory). Yields "" once
+    flock on PATH.lock, made beside it (_lock_file, with its directory). Yields "" once
     held, or the holder's own words when another process still has it after WAIT
     seconds (None: as long as it takes). The holder's words (WHO, the PID, since when) are
     written into the lock file. The lock goes with the process, however it ends. A
@@ -164,7 +311,7 @@ def held(path, who, wait=None):
     change: every writer of a state file takes it around its load, act and save."""
     lock_path = path + ".lock"
     os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
-    with open(os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as lock:
+    with open(_lock_file(lock_path), "r+") as lock:
         if wait is None:
             fcntl.flock(lock, fcntl.LOCK_EX)
         else:

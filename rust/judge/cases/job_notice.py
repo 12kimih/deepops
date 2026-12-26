@@ -5,7 +5,7 @@ of jobs is judged run by run: each case starts from the state so many runs left.
 
 import json
 
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 from slack_stub import Fault, World, message
 from slurm_reply import record
 
@@ -14,6 +14,9 @@ CONFIG = {"token_file": "token", "members": {"kim": "U1", "lee": "lee@example.or
           "prefs_file": "prefs.json"}  # fmt: skip
 CALL = ("{dir}/c.json", "-s", "Slurm Job_id=42 Name=train Ended", "kim")
 OPEN, REPLY = f"{NOW - 300}.000100", f"{NOW - 290}.000100"
+
+# The lock file says who held it last, by its number.
+MASKS = ((r"PID \d+", "PID N", "a process's own number"),)
 
 
 def state(count, first=NOW - 300, replies=None, member="U1"):
@@ -58,7 +61,7 @@ class Cases:
             **(files or {}),
         }
         variables = {k: v for k, v in {**JOB, **(job or {})}.items() if v is not None}
-        self.found.append(Case(name=name, program="job_notice", args=args, server=slack, files={k: v for k, v in given.items() if v is not None},
+        self.found.append(Case(name=name, program="job_notice", args=args, server=slack, masks=MASKS, files={k: v for k, v in given.items() if v is not None},
                                env={**variables, **slack.env, "JUDGE_NOW": "{dir}/now", **(env or {})}))  # fmt: skip
 
 
@@ -201,6 +204,7 @@ def bursts(add):
         '{"U9": {"first": 1.5}}',
     ):
         add(f"state {text[:60]!r}", files={"state/jobs.json": text})
+    add("a state that cannot be read", files={"state/jobs.json": unreadable})
 
 
 def failures(add):
@@ -285,8 +289,10 @@ BREAKS = [
     ("job_notice", "        return 3\n", "        return 1\n"),
     ("job_notice", 'env.get("SLURM_JOB_USER") or recipient_login(', "recipient_login("),
     ("job_notice", 'return bool(job) and rule_cancelled(job.get("admin_comment"))', "return False"),
-    ("job_notice", "            write_atomic(path, json.dumps(state), mode=0o600)\n            raise", "            raise"),
-    ("job_notice", "raise\n        write_atomic(path, json.dumps(state), mode=0o600)", "raise\n        write_atomic(path, json.dumps(state))"),
+    ("job_notice", "            save()\n            raise", "            raise"),
+    ("job_notice", "write_atomic(path, json.dumps(state), mode=0o600)", "write_atomic(path, json.dumps(state))"),
+    ("job_notice", "            if writable:\n                write_atomic(path, json.dumps(state), mode=0o600)", "            pass"),
+    ("files", 'left as it is and not written', 'left as it is'),
     ("job_notice", 'print(f"job-notice: {e}", file=sys.stderr)  # slurmctld', "pass  # slurmctld"),
     ("slack", 'self._count(kind, "failed")', "pass"),
 ]  # fmt: skip

@@ -12,6 +12,7 @@ aws-lc-rs.workspace = true
 ct-text.workspace = true
 jiff.workspace = true
 nix.workspace = true
+rustix = { workspace = true, features = ["process"] }
 signal-hook.workspace = true
 thiserror.workspace = true
 

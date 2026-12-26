@@ -77,8 +77,12 @@ impl Process {
         let (stat, status, cgroup) = (read("stat")?, read("status"), read("cgroup"));
         let stat = Stat::new(&stat)?;
         let uid = procfs::uid(&status?)?;
-        let exe = procfs::link(&proc_root.join(pid.to_string()).join("exe")).unwrap_or_default();
-        let argv = read("cmdline").unwrap_or_default();
+        // Most processes of a host are the kernel's: these two would be asked for nothing.
+        let program = (!stat.is_kernel()).then(|| {
+            let exe = procfs::link(&proc_root.join(pid.to_string()).join("exe"));
+            (exe.unwrap_or_default(), read("cmdline").unwrap_or_default())
+        });
+        let (exe, argv) = program.unwrap_or_default();
         let ticks: i64 = (Stat::CPU..Stat::CPU + 4)
             .map(|place| stat.number(place))
             .sum();

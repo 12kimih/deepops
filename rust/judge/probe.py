@@ -200,7 +200,10 @@ def _people(text, services, uids):
         defs, facts = Path(directory, "login.defs"), Path(directory, "cluster.json")
         defs.write_text(text)
         facts.write_text(json.dumps({"service_uids": services}))
-        first, last, own = accounts.uid_min(defs), accounts.uid_max(defs), accounts.service_uids(facts)
+        try:
+            first, last, own = accounts.uid_min(defs), accounts.uid_max(defs), accounts.service_uids(facts)
+        except config.ConfigError:
+            return None
         return [[uid < first or uid in own, accounts.is_person(uid, first, last, own)] for uid in uids]
 
 
@@ -230,13 +233,15 @@ def _disk(mount, sys_root):
     return [disk, blockdev.whole_disk_of(mount, sys_root)]
 
 
-def _defaults(text):
-    """Without a default of 0, which is as none."""
-    return {part: {k: v for k, v in d.items() if v} for part, d in slurm.partition_defaults(text).items()}
-
-
 def _off_default(job, text, nodes, config, gpu_jobs, cpu_jobs):
-    return slurm.off_default(job, _defaults(text), {"nodes": nodes}, config, gpu_jobs, cpu_jobs)
+    return slurm.off_default(
+        job, slurm.partition_defaults(text), {"nodes": nodes}, config, gpu_jobs, cpu_jobs
+    )
+
+
+def _one_pool(kind, text):
+    """The records of a reply once each partition's twin stands under its name."""
+    return slurm.parse(kind, text)[slurm.QUERIES[kind][1]]
 
 
 def _listing(directory):
@@ -311,7 +316,9 @@ FUNCTIONS = {
     "strerror": os.strerror,
     "disk": _disk,
     "device_name": blockdev.device_name,
-    "partition_defaults": _defaults,
+    "partition_defaults": slurm.partition_defaults,
+    "own_partition": slurm.own_partition,
+    "one_pool": _one_pool,
     "off_default": _off_default,
     "job_ends": lambda jobs: {k: None if v == math.inf else v for k, v in slurm.job_ends(jobs).items()},
     "hold": _hold,
@@ -467,7 +474,7 @@ class MadeUp:
     def fraction(self):
         r = self.r
         return r.choice((0.0, 0.5, 1.5, 2.5, -0.5, 0.125, 1e16, 1e-5, 1e22, 123456.789, 999.5, 999.6, 1023.99, r.random(), r.uniform(-1e6, 1e6),
-                         r.uniform(0, 1e18), 10 ** r.uniform(-12, 20), float(self.number())))  # fmt: skip
+                         r.uniform(0, 1e18), 10 ** r.uniform(-12, 20), 2.0 ** r.randint(-1074, 1023), float(self.number())))  # fmt: skip
 
     def value(self, depth=0):
         r = self.r
@@ -693,8 +700,8 @@ class MadeUp:
         def line(name):
             said = [
                 f"{key}={r.choice((0, 1, 4, 8, 4000, 64000))}"
-                for key in ("DefMemPerCPU", "DefMemPerGPU")
-                if r.random() < 0.7
+                for key in ("DefMemPerCPU", "DefMemPerGPU", "DefMemPerNode")
+                if r.random() < 0.4
             ]
             said += (
                 [f"JobDefaults=DefCpuPerGPU={r.choice((1, 8, 16))},DefMemPerGPU={r.choice((8000, 64000))}"]
@@ -726,7 +733,8 @@ class MadeUp:
         tres = [f"cpu={cpus}"] if cpus else []
         tres += [f"mem={r.choice((4000, 8000, 64000, 128000, 32000))}M"] if r.random() < 0.9 else []
         tres += [f"gres/gpu={gpus}"] if gpus else []
-        tres += [f"gres/gpu:{r.choice(('h100', 'a100'))}={gpus}"] if gpus and r.random() < 0.6 else []
+        kinds = r.sample(("h100", "a100"), r.choice((0, 1, 1, 1, 2))) if gpus else []
+        tres += [f"gres/gpu:{kind}={gpus}" for kind in kinds]
         return {
             "job_state": r.choice(
                 (["RUNNING"], ["RUNNING"], ["PENDING"], ["COMPLETED"], ["pending"], ["SUSPENDED"])
@@ -736,6 +744,42 @@ class MadeUp:
             "tres_req_str": r.choice((",".join(tres), "", None)),
             "cpus_per_tres": r.choice(("", "", None, "gres/gpu:8")),
         }
+
+    def sizing(self):
+        """slurm.conf as Slurm holds it, with defaults for every partition or none."""
+        r = self.r
+
+        def figure():
+            n = r.choice((0, 1, 8, 4000, 64000))
+            return r.choice((n, {"set": True, "infinite": False, "number": n}, {"set": False}, None))
+
+        conf = {"SelectTypeParameters": r.choice(([], ["CR_CORE"], "CR_SOCKET", ["CR_ONE_TASK_PER_CORE"]))}
+        if r.random() < 0.6:
+            conf["DefMemPerCPU"] = figure()
+        if r.random() < 0.7:
+            kinds = ("DefCpuPerGPU", "DefMemPerGPU", "DefMemPerCPU")
+            some = [
+                {"type": r.sample(kinds, r.randint(0, 2)), "value": figure()} for _ in range(r.randint(0, 3))
+            ]
+            conf["JobDefaults"] = r.choice((some, some, some, None))
+        return r.choice(({"slurm_conf": conf},) * 5 + ({},))
+
+    def twins(self):
+        """A reply over partitions with twins and names that only look like one."""
+        r, names = self.r, ("a", "a.cpu", "b", "b.cpu", "c.cpu", "a.cpu.cpu", ".cpu", "a.cpux", "cpu", "")
+        kind = r.choice(("partitions", "nodes", "jobs", "accounting"))
+        listed = [r.choice(names) for _ in range(r.randint(0, 6))]
+        most = lambda: r.choice((None, {}, *({"cpus_per_node": n, "time": 5} for n in (None, 7, {"set": True, "infinite": False, "number": 40}, {"set": False, "infinite": True, "number": 0}))))  # noqa: E731  # fmt: skip
+        some = lambda: [r.choice(names) for _ in range(r.randint(0, 4))]  # noqa: E731
+        own = {
+            "partitions": lambda name: {"name": name, "maximums": most()},
+            "nodes": lambda name: {"name": name, "partitions": r.choice((None, some(), some(), some()))},
+            "jobs": lambda name: {"partition": r.choice((None, ",".join(some()), name))},
+            "accounting": lambda name: {"partition": r.choice((None, ",".join(some()), name))},
+        }[kind]
+        blank = dict.fromkeys(slurm.FIELDS[kind], "")
+        records = [{**blank, **own(name)} for name in listed]
+        return [kind, json.dumps({slurm.QUERIES[kind][1]: records}, ensure_ascii=False)]
 
     def ending(self):
         r = self.r
@@ -1001,7 +1045,7 @@ class MadeUp:
             "general": lambda: [self.fraction(), r.randint(1, 8)], "round": lambda: [r.uniform(-1e6, 1e6) if r.random() < 0.5 else r.randint(-99, 99) + 0.5],
             "round_to": lambda: [r.uniform(-1e6, 1e6), r.randint(1, 6)], "floor_div": lambda: [self.number(), r.randint(-9, 9)], "grouped": lambda: [self.number()],
             "parse_int": lambda: [r.choice((str(self.number()), f" {self.number()}\n", "1_000", "1__0", "_1", "+5", "- 5", "٣٤", "", "0x1", "1.0", self.text(3)))],
-            "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
+            "parse_float": lambda: [r.choice((str(self.fraction()), " 1.5 ", "1_0.5", "1._5", "\u07c6", "\u0661_\u0662.5", "NaN", "+inf", "Infinity", "1e5", ".5", "5.", "", "x", "0x1p3", "1e400"))],
             "word_characters": lambda: ["".join(chr(n) for n in (r.randint(1, 0x3000) if r.random() < 0.8 else r.randint(0xE000, 0x1FFFF) for _ in range(40)))], "midnight": lambda: [moment()],
             "strip": lambda: [self.text()], "words": lambda: [self.text()], "lines": lambda: [self.text().replace("x", r.choice(("\r\n", "\r", "\x0b", "\x85", " ")))],
             "glob": lambda: [r.choice((self.text(6), "QOSMaxGRESPerJob", "gpu10", "a-b]")), r.choice((self.text(5), "*", "gpu?0", "*Per*", "[a-c]*", "[!a]*", "a[-]b[]]", "*[0-9]", "gpu[1", "**x", "[]-a]?*"))],
@@ -1034,7 +1078,8 @@ class MadeUp:
             "process": lambda: [self.own(), self.status()], "strerror": lambda: [r.randint(1, 140)],
             "people": lambda: [self.login_defs(), sample((997, 1500, "1501", "x", 70000)), [r.choice((0, 996, 997, 999, 1000, 1500, 1501, 60000, 60001, 65534, 70000, r.randint(0, 70000))) for _ in range(6)]],
             "disk": lambda: [mount := r.choice((self.directory, "/", "/proc", "/dev/shm")), self.disks(mount)], "device_name": self.device,
-            "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), {"slurm_conf": {"SelectTypeParameters": r.choice(([], ["CR_CORE"], "CR_SOCKET"))}}, r.random() < 0.9, r.random() < 0.9],
+            "partition_defaults": lambda: [self.partitions()], "off_default": lambda: [self.sized(), self.partitions(), self.gpu_nodes(), self.sizing(), r.random() < 0.9, r.random() < 0.9],
+            "own_partition": lambda: [r.choice((None, ",".join(r.choice(("a", "a.cpu", "b.cpu", ".cpu", "", "a.cpu.cpu", "가.cpu", "b.CPU")) for _ in range(r.randint(0, 5)))))], "one_pool": self.twins,
             "job_ends": lambda: [[self.ending() for _ in range(r.randint(0, 5))]],
             "hold": lambda: [self.own(), self.text(8), r.choice((None, "", "a deploy", self.text(8)))], "rename_seen": lambda: [self.own(), r.random() < 0.4, r.random() < 0.2],
             "state": lambda: [self.own(), r.choice((None, "{}", '{"a": 1}', "[1]", "{", "", '"x"', json.dumps(self.kept(), ensure_ascii=False))), [[r.choice("abc"), self.kept(), r.random() < 0.3, r.random() < 0.5] for _ in range(r.randint(0, 3))]],

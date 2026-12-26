@@ -27,7 +27,7 @@ pub(crate) struct Said {
 impl Said {
     pub(crate) fn error(why: &str) -> Self {
         Said {
-            result: state::Result::Error.word(),
+            result: state::Outcome::Error.word(),
             failed: Vec::new(),
             why: why.to_owned(),
         }
@@ -35,7 +35,7 @@ impl Said {
 
     /// Whether the node's GPUs failed, twice.
     pub(crate) fn failed(&self) -> bool {
-        self.result == state::Result::Fail.word()
+        self.result == state::Outcome::Fail.word()
     }
 }
 
@@ -65,7 +65,7 @@ impl Diagnoses {
         let name = format!("ReservationName={}", self.reservation_of(node));
         // None is there, as it should be.
         drop(slurm.run(&["scontrol", "delete", &name]));
-        let minutes = ceil((seconds + float(2 * self.0.timeout) + 300.0) / 60.0);
+        let minutes = ceil((seconds + float(self.0.timeout.saturating_mul(2)) + 300.0) / 60.0);
         slurm.run(&[
             "scontrol",
             "create",

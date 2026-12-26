@@ -34,6 +34,7 @@ from .prometheus import Error as PrometheusError
 from .render import Grid, duration
 from .site import PATH as SITE_PATH
 from .site import info as site_info
+from .site import natural
 
 SOURCES = ("auto", "slurm", "prometheus")
 # Prometheus' series (rules/slurm.yml), labelled with the job as Slurm names it.
@@ -177,7 +178,7 @@ def prometheus_rows(api, label, start, end):
                 figures.setdefault(where, {})[key] = float(r["value"][1])
     return [
         {"source": "prometheus", "where": w, **{k: f.get(k) for k in FIGURES}}
-        for w, f in sorted(figures.items())
+        for w, f in sorted(figures.items(), key=lambda r: natural(r[0]))
     ]
 
 

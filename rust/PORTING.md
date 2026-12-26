@@ -20,9 +20,9 @@ Python, and with them every module they import.
 ## What is ported, and in what order
 
 [`port.toml`](port.toml) puts every module of the `cluster_tools` package in one package of work, and
-`tools/port_map.py check` (a step of `scripts/check.sh`) holds it to the imports as they are: a new
-module without a package, a package that stands on one of its own wave, and a ported module whose
-Python changed afterwards all fail. The table under [The map](#the-map) is written by it.
+`tools/port_map.py check` (a part of `tools/check.sh lint`) holds it to the imports as they are: a new
+module without a package and a package that stands on one of its own wave fail, for whoever changes the
+Rust next; the Python's own commits wait for none of it.
 
 The packages of one wave share no file and no crate, so each has one agent:
 
@@ -158,7 +158,9 @@ Three parts of the judge are for what a run of one program with its files cannot
 - **Time that passes** (`judge/clock.c`): where `JUDGE_NOW` names a file, a sleep of a second or more
   passes at once and moves both clocks of the program, so a daemon's rounds and a client's waits before its
   next try are judged by when they came. `JUDGE_END`, "SECONDS SIGNAL", ends a daemon by that signal at that
-  time. A wait for a descriptor or a child stays real.
+  time. A wait for a descriptor or a child stays real. A case that is about such a wait (a stand-in
+  that never answers, thirty seconds) sets `JUDGE_PACE` to 10: the program and the stand-ins it starts
+  then live ten times as fast, each limit still met before or after the same things.
 
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that
@@ -186,7 +188,8 @@ The guides these come from agree on them; where they did not, one was chosen.
    wait.
 7. **One place for each thing the host is asked**: programs through `ct_sys::proc`, files that are
    replaced through `ct_sys::files`, accounts through `ct_sys::accounts`, output through
-   `ct_sys::output`, HTTP through `ct_web`. A root program on a tree people write in works on open
+   `ct_sys::output`, HTTP through `ct_web`, a lock another process may hold through `ct_sys::files::lock`,
+   which a signal ends. A root program on a tree people write in works on open
    handles (`nix`'s `openat`, `O_NOFOLLOW`), never on a path twice. `rustix` is for the terminal and for
    process handles alone: it makes its system calls itself, where nothing the judge preloads sees them.
 8. **Python's arithmetic by its helper**: `//` and `%` are `div_euclid` and `rem_euclid` for a positive
@@ -234,30 +237,31 @@ judged by `judge/probe.py`, which calls each pair with the same values at every 
 3. Write it in the package's crate, a module for each part, under 500 lines each; name it in `PROGRAMS`.
 4. `judge.py run <module>` until nothing differs. When all differs, look at the case first.
 5. A shared function that is new goes to its crate and to `ct-probe` with its Python in `judge/probe.py`.
-6. `rust/tools/port_map.py ported <module>` records the Python it was judged against: a later change to
-   that file fails the check until the Rust follows.
-7. `rust/tools/check.sh lint` and `judge`, in a batch job.
+6. `rust/tools/port_map.py ported <module>` writes down that its Rust is there.
+7. `rust/tools/check.sh lint`, then commit, then `rust/tools/check.sh judge` in a batch job
+   (`sbatch --qos=short -c 16 -t 1:30:00`), on the commit: it judges what is not judged as it is now.
 
-**What a push judges, and what a host may run.** `rust/tools/check.sh judge`, a step of the full check,
-runs the cases of the programs whose Python, Rust or cases differ from origin/main, with every program that
-imports a changed module or stands on a changed crate, and says which it left out
-(`tools/port_map.py affected`). What all are built on or judged with (the shared crates, the judge itself,
-`Cargo.lock`, the toolchain's pin) means every program, unless the same content was judged whole already.
-`rust/tools/check.sh whole` judges everything and records the commit it judged
-(`tools/judged.py`, a ref under `refs/rust-judged/` of this clone): a batch job of its own,
-`sbatch --qos=short -c 16 -t 1:30:00`, on a tree without changes. `tools/release_build.py` builds a binary
-for a host only from a commit with such a record of its own; the record of an equal one does not do.
-`tools/release_build.py deliver` does both, and puts the binary where a deploy takes it from; a push starts it
-where the clone says how ([SWITCH.md](SWITCH.md)).
+**Each program is judged by itself.** What a judgement proves holds for three things as they were: the
+program's Python with every module of the package it can load, its crate with those it stands on (and
+`Cargo.lock` and the toolchain), and its cases. `tools/judged.py` makes one word of the three, the mark,
+and keeps the marks of a run that differed nowhere under the commit it judged (`refs/rust-judged/`, in
+this clone alone). A program is judged as long as its mark is there, and that of each module it can load
+that has cases of its own. So:
 
-A program that has fewer breaks than at the last whole judgement of this clone fails both: a merge that
-loses some loses tests and nobody notices. One that is right to go is said in the program's file of
-`judge/cases`, as `FEWER = (BEFORE, NOW, "why")`, which holds for that one step.
+- A change of the Python puts behind exactly the programs that can load what it changed. They run in
+  Python on every host until the port follows and is judged; no check of anybody's fails for it.
+  `tools/judged.py programs` says of each what put it behind.
+- A change of a shared crate, of `Cargo.lock` or of the toolchain puts every program behind, one of a
+  package's crate that package and those that stand on it.
+- `tools/check.sh ready`, a step of the full check, refuses a push that changes a program's Rust or
+  cases and has no judgement of it. It looks up marks and takes seconds; the judging is done before,
+  in a job.
+- `tools/release_build.py` builds the binary of a commit and names the programs that are judged in it: a
+  deploy gives a host the Rust of these alone ([SWITCH.md](SWITCH.md)).
 
-One difference in any case refuses the whole commit, not only the program that differs: production moves
-only once equality is proven whole. A refusal costs the push that mends the difference, and nothing stops
-meanwhile: the Python is there. To withhold one program would cost a judgement, made by hand and
-sometimes wrong, of which modules others share.
+A program whose cases have fewer breaks than any version of them before, on every way that led to the
+commit, is refused before it is judged: a merge that loses some loses tests and nobody notices. One that
+is right to go is said in the program's file of `judge/cases`, as `FEWER = (MOST, NOW, "why")`.
 
 Work in a worktree and a branch of your own, in your crate, your case files and your line of the binary's
 `PROGRAMS`; a change to a shared crate is small, of its own commit, and said to the others.
@@ -277,6 +281,8 @@ Work in a worktree and a branch of your own, in your crate, your case files and 
   command; `ct_cli` gives both.
 - **jiff** for local time (chrono is unmaintained, RUSTSEC-2026-0543), **ureq** with rustls for HTTP
   without async, **nix** and **rustix** for what the standard library lacks, so no crate has `unsafe`.
+- **A new version of a crate** is taken once it has been out for 14 days (`.cargo/config.toml`, which says how
+  to take a security fix sooner); a crate that is unsound or unmaintained is refused anywhere in the tree.
 - **The toolchain** is pinned in `rust-toolchain.toml`. Without root, rustup from <https://rustup.rs> with
   `RUSTUP_HOME` and `CARGO_HOME` below `~/.cache/rust-toolchain` (`rustup/`, `cargo/`), where
   `tools/check.sh` looks; `cargo install cargo-deny --locked` beside it for the dependencies' check.
@@ -294,6 +300,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | a second `--` on a command line | gives the next word the value `[]`, which no program expects | is that word | a fault of argparse, mended in later Pythons |
 | the site facts | always `/etc/cluster-tools/cluster.json` | `$CLUSTER_TOOLS_SITE` names another file | the judge and the tests set it; the Python's tests patch the module |
 | `sq -G` with a figure of NaN | a traceback | 0% | as the first |
+| `sq -i` with a number of seconds no clock holds | a traceback | waits as long as one does, some 136 years | as the first |
 | TLS failures | OpenSSL's words | rustls' words | two libraries |
 | a server certificate that is its own issuer (`CA:TRUE`), or names its host only in the CN | taken where the host trusts it | refused; the program says so as for any server that does not answer (`CaUsedAsEndEntity`, or that the name is not valid) | rustls' rules ([Before a site's switch](#before-a-sites-switch)) |
 | the words of an HTTP status | the server's | the standard's | the HTTP library keeps the number |
@@ -302,11 +309,11 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | names of files: a byte that is no UTF-8 beside a character from U+E000 on | sorts before it | sorts after most of them | how the byte is carried in a string |
 | disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
+| any walk of a tree (`ct_walk::walk`): a directory swapped for a link once it was looked at | the link is followed | passed over | a path is never used twice |
+| fs_usage, nfsd_usage: bpftrace closes its output and does not end | waited for without a bound | killed after 5 s | a bound on every wait |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
 | scratch_space: a Prometheus address that is no URL | a traceback | the notices' record counts as not read: nothing is removed | as the first row |
 | disk_quota, scratch_space, shared_data: sizes whose sum is past 8 EiB (a person's sparse files) | counted on | the largest figure, 8 EiB less a byte | a figure has 64 bits, and none may end the run |
-| move-to-owners: a directory with something in it stands where the subdirectory was just made | gets the owner and the mode meant for the new one | the entry is blocked | the home's owner could put another's directory there and be given it |
-| shared-data adopt: no link stands where the link to a moved file was just made | what stands there gets the requester as its owner | it keeps its owner | as above |
 | shared-data, an answer that is no HTTP | http.client's words | the HTTP library's | two libraries |
 | shared-data, a host name that is not ASCII | looked up in its IDNA form | refused as no address of a source | such a source has not been asked for; its name in xn-- form works |
 | shared-data, members of a zip archive packed with bzip2 or LZMA | unpacked and checked | "not a whole zip archive: compression type 12 (bzip2)" | two more decoders for archives nobody has brought |
@@ -399,147 +406,6 @@ and finds a directory's account through NSS on each. A build for musl does not f
 
 ## The map
 
-<!-- port_map.py: begin -->
-| Wave | Package | Lines | Crates | Stands on | Why Rust helps |
-|---|---|---|---|---|---|
-| 0 | base | 5,580 | ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk, ct-state, ct-cli | - | what more than one package uses, ported once and judged function by function |
-| 1 | queue | 1,659 | ct-queue | base, usage | the pilot: read-only, run by everyone all day, start-up time felt at each use |
-| 1 | notify | 4,192 | ct-notify | base, usage | the Slack client, its cards and the ledger of what was told: usage, reports, operations and the bot stand on it |
-| 1 | storage | 6,387 | ct-storage | base | root programs on trees people write in: handles instead of paths (openat2) are the gain |
-| 1 | hosts | 6,094 | ct-hosts | base, devices | every minute on every node over all of /proc: the most CPU the package takes from jobs |
-| 1 | devices | 4,836 | ct-devices | base | many small exporters and appliers with one shape each: probes that run for months, timers of a minute |
-| 2 | usage | 5,565 | ct-usage | base, notify, reports, storage | the rules people meet and the commands that show them; a login prints one of them |
-| 2 | operations | 5,576 | ct-operations | base, notify, storage, usage | state machines that drain, reboot and back up: enums for their states, exhaustive matches |
-| 3 | reports | 5,962 | ct-reports | base, hosts, notify, storage, usage | the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs |
-
-| Module | Lines | Package | Uses | Python that stays needs it | State |
-|---|---|---|---|---|---|
-| accounting | 85 | reports | slurm | - | ported |
-| accounts | 110 | base | site | - | ported |
-| action_usage | 132 | usage | actions, cli, dates, exits, i18n, io_report, render, rules, usage | - | ported |
-| actions | 117 | notify | files, notices, prom | `site_facts.py` | ported |
-| alert_acknowledged | 353 | notify | cli, config, exits, files, prom | `validate_monitoring.py` | ported |
-| alert_notices | 360 | notify | alert_acknowledged, cards, cli, config, dates, emoji, exits, rich, site, slack | - | ported |
-| banner | 128 | usage | cli, config, render | - | ported |
-| bans | 142 | operations | bot_serve, cli, exits, proc | `tool_modules.py` | ported |
-| blockdev | 70 | base | - | - | ported |
-| bmc_reachability | 162 | devices | cli, config, exits, files, prom | `validate_monitoring.py` | ported |
-| bot_serve | 151 | storage | exits, proc | - | ported |
-| cards | 356 | notify | earlier_titles, emoji, i18n, rich, rules, site, slack | `terms.py`, `site_facts.py` | ported |
-| cleanup | 361 | base | fstypes, prom | `storage_person.py`, `validate_monitoring.py` | ported |
-| cli | 586 | base | exits, i18n, render, site | `site_facts.py` | ported |
-| config | 162 | base | exits | `enforcement.py` | ported |
-| container_conf | 71 | hosts | - | - | ported |
-| container_gc | 430 | hosts | cleanup, cli, config, container_conf, enforcement, exits, files, proc, procfs, prom | `blocks.py` | ported |
-| cpus | 127 | devices | - | `user_environment.py`, `molecule.py`, `test_user_paths.py`, `validate_user_paths.py` | ported |
-| dates | 80 | base | i18n | - | ported |
-| dcgm_diag | 138 | devices | cli, exits, proc | - | ported |
-| deepops_marks | 49 | hosts | - | `host_audit.py`, `component_record.py`, `marked_file.py` | ported |
-| disk_increase | 261 | storage | bot_serve, config, exits, state | - | ported |
-| disk_quota | 1,217 | storage | cleanup, cli, config, disk_increase, exits, files, proc, prom, sizes, state, storage_scale | `mounts.py`, `sizes.py`, `site_facts.py` | ported |
-| disk_report | 745 | usage | cards, dates, i18n, prom, render, rules, site, slack | - | ported |
-| disk_usage | 415 | usage | cli, disk_report, exits, io_report, render, rules, scratch_space, usage | `storage_person.py` | ported |
-| docker_containers | 155 | hosts | accounts, forbidden, unix_http | - | ported |
-| dpkg_status | 52 | hosts | - | `dpkg.py` | ported |
-| earlier_titles | 14 | notify | - | - | ported |
-| egress_metrics | 765 | hosts | cli, config, enforcement, exits, files, forbidden, proc, procfs, prom, unix_http | `blocks.py` | ported |
-| emoji | 36 | notify | - | - | ported |
-| energy_ledger | 861 | reports | accounting, cli, config, files, prom, prometheus, slurm | `people.py` | ported |
-| enforcement | 66 | base | config, exits | `enforcement.py` | ported |
-| exits | 39 | base | - | - | ported |
-| failover_lease | 200 | operations | exits, files, mariadb, proc | - | ported |
-| files | 190 | base | dates, prom | - | ported |
-| forbidden | 153 | hosts | enforcement, procfs, prom | `validate_monitoring.py` | ported |
-| fs_rule | 189 | reports | enforcement, ladder, login_procs, procfs | - | ported |
-| fs_usage | 497 | devices | cleanup, config, files, io_usage, job_cgroup, nfsd_usage, proc, procfs, prom | - | ported |
-| fstypes | 60 | base | - | `mounts.py`, `validate_user_paths.py` | ported |
-| gpu_diag_idle | 767 | operations | cli, config, dates, exits, files, prom, slurm, vocab | - | ported |
-| gpu_live | 106 | base | prometheus | - | ported |
-| gpu_usage | 348 | usage | cli, exits, prometheus, render, rules, site, slurm, usage, usage_report | - | ported |
-| gres_topology | 285 | devices | exits, slurm | `slurm_gres.py` | ported |
-| home_links | 312 | storage | accounts, cleanup, cli, config, exits, files, fstypes, proc | `validate_user_paths.py` | ported |
-| host_audit | 827 | hosts | deepops_marks, dpkg_status, package_files | `host_audit.py`, `component_record.py`, `stale_files.py` | ported |
-| host_drift | 338 | hosts | cli, config, exits, files, host_audit, package_files, proc, prom | `host_audit.py` | ported |
-| host_evidence | 1,200 | hosts | accounts, cli, config, dates, docker_containers, enforcement, exits, files, forbidden, gres_topology, job_cgroup, login_leftovers, login_load, proc, procfs, prom, unit_guard | - | ported |
-| i18n | 216 | base | - | `site_facts.py` | ported |
-| io_fairness | 168 | devices | blockdev, config, files, prom | `io_fairness.py` | ported |
-| io_load | 238 | usage | cli, disk_report, exits, io_report, render, rules, slurm, usage | `storage_person.py` | ported |
-| io_report | 358 | usage | disk_report, enforcement, i18n, render, slack, vocab | `nfs_stalls.py` | ported |
-| io_usage | 539 | devices | blockdev, config, files, job_cgroup, proc, procfs, prom | - | ported |
-| job_cgroup | 149 | base | procfs | - | ported |
-| job_notice | 248 | notify | config, files, notices, render, slack, slurm, vocab | - | ported |
-| journald | 86 | devices | cli, exits, files, proc, prom, tmpfiles_age | - | ported |
-| ladder | 139 | reports | slurm, vocab | - | ported |
-| ldap_backup | 260 | operations | config, proc, slurm_backup | - | ported |
-| ldap_replication | 87 | operations | config, files, proc, prom | - | ported |
-| live | 163 | base | - | - | ported |
-| log_search | 56 | devices | cli, exits, files, prom | - | ported |
-| login_leftovers | 565 | hosts | accounts, config, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom | `people.py` | ported |
-| login_load | 290 | hosts | cleanup, config, enforcement, files, forbidden, job_cgroup, login_leftovers, procfs, prom, slurm | - | ported |
-| login_procs | 261 | hosts | accounts, blockdev, forbidden, job_cgroup, procfs | - | ported |
-| login_reserve | 206 | devices | cli, exits, files, proc, service_budget, sizes | `slurm_conf.py` | ported |
-| login_usage | 44 | usage | cli, rules, usage | - | ported |
-| logins | 117 | storage | - | - | ported |
-| mail | 96 | notify | config | - | ported |
-| maintenance_window | 1,996 | operations | accounts, cards, cli, config, dates, enforcement, exits, files, i18n, job_cgroup, move_to_owners, notices, private_dirs, proc, prom, rich, slack, slurm, vocab | `maintenance_window.py` | ported |
-| mariadb | 30 | base | proc | - | ported |
-| metrics | 265 | devices | cli, exits, files, gres_topology, prom, site, slurm, vocab | `slurm_gpu_allocation.py`, `validate_monitoring.py` | ported |
-| move_to_owners | 225 | storage | cli, config, exits, files, logins | - | ported |
-| neighbour_metrics | 167 | hosts | cli, config, exits, files, proc, prom | - | ported |
-| nfsd_usage | 223 | devices | cleanup, config, files, proc, prom | - | ported |
-| node_recovery | 428 | operations | cli, config, enforcement, exits, files, proc, prom, slurm, vocab | - | ported |
-| notices | 170 | notify | config, slack | `blocks.py`, `site_facts.py` | ported |
-| package_copies | 68 | hosts | cli, host_audit, package_files | - | ported |
-| package_files | 203 | hosts | - | `host_audit.py`, `staged_install.py`, `stale_files.py` | ported |
-| package_mirror | 297 | operations | cli, config, dates, exits, files, proc, prom | - | ported |
-| people_renumber | 662 | storage | cleanup, cli, config, exits, files, procfs | - | ported |
-| person_alerts | 443 | usage | disk_report, enforcement, i18n, io_report, render, rules, slack, vocab | `site_facts.py` | ported |
-| pin_watch | 109 | devices | files, prom | - | ported |
-| power_policy | 381 | devices | config, files, proc, prom | - | ported |
-| private_dirs | 583 | storage | accounts, cleanup, cli, config, exits, files, proc | - | ported |
-| proc | 166 | base | - | `deepops_doctor.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_finetune.py`, `validate_k8s.py`, `validate_runai.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
-| procfs | 94 | base | cleanup | - | ported |
-| prom | 63 | base | - | `raid.py`, `user_paths_record.py` | ported |
-| prometheus | 71 | base | exits, render | `job_qos_history.py`, `validate_monitoring.py`, `validate_user_paths.py` | ported |
-| qos | 589 | usage | cli, config, render, rules, site, slurm, vocab | - | ported |
-| raid_metrics | 417 | devices | cli, config, exits, files, prom, storcli | `raid.py` | ported |
-| raid_policy | 482 | devices | cli, config, exits, raid_metrics, storcli | - | ported |
-| record_archive | 250 | reports | cleanup, config, dates, files | - | ported |
-| render | 834 | base | i18n | `blocks.py` | ported |
-| rich | 618 | notify | - | `notices.py` | ported |
-| rolling_updates | 545 | operations | cli, config, disk_report, exits, files, gpu_diag_idle, prom, prometheus, slurm, vocab | - | ported |
-| rules | 1,216 | usage | config, dates, disk_report, emoji, enforcement, exits, i18n, io_report, notices, person_alerts, prometheus, qos, render, site, sizes, slurm, ssh_rate, submit_holds, usage_report, user_quota, vocab | `blocks.py`, `site_facts.py` | ported |
-| scratch_space | 1,354 | storage | accounts, bot_serve, cleanup, cli, config, enforcement, exits, files, proc, prom, prometheus, render, slurm, vocab | - | ported |
-| service_budget | 135 | devices | cli, exits, proc | - | ported |
-| shadow_mirror | 125 | operations | config, proc | `directory.py` | ported |
-| shared_data | 863 | storage | bot_serve, cleanup, cli, config, enforcement, exits, files, logins, proc, prom, prometheus, shared_data_adopt | `shared-data-watch.py` | ported |
-| shared_data_adopt | 541 | storage | exits, files | `data_manifest.py` | ported |
-| site | 81 | base | - | `config_lint.py`, `checks.py`, `readme.py`, `site_facts.py`, `validate_user_paths.py` | ported |
-| site_usage | 356 | reports | cards, config, dates, prometheus, render, slack | - | ported |
-| sizes | 282 | base | - | `byte_sizes.py`, `config_lint.py`, `validate_user_paths.py` | ported |
-| slack | 1,525 | notify | cards, dates, files, prom, render, rich | `validate_monitoring.py` | ported |
-| slack_apps | 299 | notify | cli, config, exits, files, prom, slack | - | ported |
-| slurm | 945 | base | exits, proc, render, sizes, vocab | `slurm_conf.py`, `slurm_gres.py`, `slurm_node.py`, `slurm_snapshot.py`, `generate.py`, `site_facts.py`, `job_qos_history.py`, `validate_finetune.py`, `validate_slurm.py`, `validate_user_paths.py` | ported |
-| slurm_backup | 596 | operations | cleanup, config, files, proc, prom | - | ported |
-| slurm_share | 133 | operations | exits, slurm | - | ported |
-| sq | 1,659 | queue | cli, dates, exits, gpu_live, live, qos, render, site, slurm, vocab | - | ported |
-| ssh_rate | 365 | usage | accounts, config, dates, exits, files, prom, render | `site_facts.py` | ported |
-| state | 188 | base | config, exits, files, mariadb | - | ported |
-| status_mail | 305 | reports | config, files, mail, prometheus, site | - | ported |
-| storage_scale | 101 | storage | - | `storage_scale.py` | ported |
-| storcli | 102 | devices | exits, proc | - | ported |
-| submit_holds | 186 | usage | cli, config, dates, disk_report, exits, files, prom, prometheus | `site_facts.py` | ported |
-| submit_usage | 66 | usage | cli, rules, slurm, usage | - | ported |
-| tls_expiry | 163 | devices | files, prom | - | ported |
-| tmpfiles_age | 153 | devices | cleanup, prom | - | ported |
-| unit_guard | 250 | hosts | - | `unit_guard.py` | ported |
-| units_kept | 116 | hosts | exits, files, proc, unit_guard | - | ported |
-| unix_http | 134 | hosts | proc | - | ported |
-| usage | 240 | usage | cli, config, exits, prometheus, render, rules, site | - | ported |
-| usage_bill | 549 | reports | accounting, config, dates, energy_ledger, files, mail, site, slurm, xlsx | - | ported |
-| usage_report | 3,091 | reports | actions, cards, config, dates, disk_report, enforcement, files, fs_rule, i18n, io_report, ladder, login_procs, notices, person_alerts, proc, prom, prometheus, qos, render, rich, rules, scratch_space, site, site_usage, slack, slurm, ssh_rate, usage_bill, vocab | `job_qos_history.py` | ported |
-| user_path_check | 142 | devices | cli, config, exits, files, proc, prom, state | - | ported |
-| user_quota | 52 | usage | - | - | ported |
-| vocab | 468 | base | - | `slurm_node.py`, `site_facts.py`, `slurm_job.py`, `test_validation_scripts.py`, `validate_slurm.py` | ported |
-| xlsx | 137 | reports | - | - | ported |
-<!-- port_map.py: end -->
+`rust/tools/port_map.py show` prints it: each package with its crates and what it stands on, each module
+with its lines, its imports, the Python outside the package that needs it, and whether its Rust is there.
+It is read from the sources each time and kept nowhere, for the Python moves without asking the Rust.

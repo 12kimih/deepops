@@ -16,12 +16,18 @@ from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from cluster_tools import prom  # noqa: E402
 from cluster_tools import scratch_space as ss  # noqa: E402
+import site_facts  # noqa: E402
 
 DAY = 86400
 NOW = 2_000_000_000
 ME = os.getuid()
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class Everyone(dict):
@@ -267,6 +273,12 @@ class Cleanup(Base):
                          {"user_name": "bob", "job_state": ["PENDING"]}]}  # fmt: skip
         with mock.patch.object(ss.slurm, "load", return_value=jobs):
             self.assertEqual(ss.Host().running_users(), {"alice"})
+        # What Slurm writes for a user the directory did not answer it: anybody's job.
+        for unnamed in ("", "1001"):
+            jobs["jobs"].append({"user_name": unnamed, "job_state": ["RUNNING"]})
+            with mock.patch.object(ss.slurm, "load", return_value=jobs):
+                self.assertIsNone(ss.Host().running_users(), unnamed)
+            jobs["jobs"].pop()
 
     def test_a_collaboration_folders_file_waits_for_any_members_job(self):
         old = self.file("projects/vision/shared.bin", 70)

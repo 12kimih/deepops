@@ -108,7 +108,9 @@ node's minutes were those.
 and the monthly reports under `reports/`; `roles/slurm_backup` archives the directory
 with the controller's other state. A day can be computed again while Prometheus keeps
 its data (`prometheus_retention_time`); one it holds less of than when the day was
-computed stays as it is:
+computed stays as it is. So does one whose file cannot be read or is damaged: computed
+over, it would charge that day to the labs of today. Every command that needs it fails and
+names the file, until it is put back from a backup or, with none, moved away:
 
 ```bash
 sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --date 2026-01-31
@@ -120,7 +122,7 @@ sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --from 2026-01
 The daily timer (`energy_ledger_schedule`) computes yesterday and any day the ledger
 lacks within `energy_ledger_catch_up_days`; a day that cannot be computed fails the run and
 keeps none of the others back; on the 1st it writes the month that ended to
-`reports/`. Its metrics (`energy_ledger_last_success_timestamp_seconds`,
+`reports/`, and fails where a day of it is missing. Its metrics (`energy_ledger_last_success_timestamp_seconds`,
 `energy_ledger_month_kwh{lab,figure}`, `energy_ledger_month_incomplete_days`,
 `energy_ledger_unknown_runs`, `energy_ledger_unknown_run_hours`) feed the GPU allocation
 dashboard's last panels and the alerts EnergyLedgerStale and EnergyLedgerUnknownRuns.

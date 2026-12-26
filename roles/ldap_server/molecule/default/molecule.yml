@@ -20,7 +20,7 @@ provisioner:
           carol: {uid: 1003, status: left}
           dave: {uid: 1004}
         ldap_suffix: dc=example,dc=internal
-        # The read-only account's password file, written by prepare.yml.
+        # The read-only accounts' password files, written by prepare.yml.
         ldap_secrets_dir: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/ldap"
         directory_service: ldap
         ldap_server_password_source: shadow

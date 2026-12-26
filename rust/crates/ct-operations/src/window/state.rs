@@ -1,11 +1,12 @@
 //! What a window remembers from one look to the next.
 
-use std::fs;
+use std::{fs, io};
 
 use ct_sys::exits::Failure;
 use ct_sys::files::write_atomic;
+use ct_sys::kept;
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Map, Style, dumps, object};
 
 use super::config::Config;
 use super::moment::Moment;
@@ -51,51 +52,132 @@ impl Phase {
     }
 }
 
+/// What the state holds, each by its name in the file: a flag asked for by a name nobody sets
+/// would read as unset, and a work be carried twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Key {
+    /// The start of the window it is of.
+    Window,
+    Phase,
+    /// Why it is in that phase, and since when.
+    Why,
+    At,
+    /// The end that holds.
+    End,
+    /// The start ran whole: what the works need stopped was told to stop.
+    Prepared,
+    /// The works were begun.
+    Carried,
+    /// The go-ahead on record.
+    Confirmed,
+    /// The window the administrators were told has lost its go-ahead.
+    Lost,
+    Steps,
+    Marks,
+    Notes,
+    Skipped,
+    /// Who was told what.
+    Told,
+    /// The Slack member of each login looked up.
+    Members,
+    /// When jobs were last looked for whose owners are told.
+    Looked,
+    /// The times before the start the status channel was reminded at.
+    Reminded,
+    /// The works that change things now, or were cut short.
+    Work,
+}
+
+impl Key {
+    fn word(self) -> &'static str {
+        match self {
+            Key::Window => "window",
+            Key::Phase => "phase",
+            Key::Why => "why",
+            Key::At => "at",
+            Key::End => "end",
+            Key::Prepared => "prepared",
+            Key::Carried => "carried",
+            Key::Confirmed => "confirmed",
+            Key::Lost => "lost",
+            Key::Steps => "steps",
+            Key::Marks => "marks",
+            Key::Notes => "notes",
+            Key::Skipped => "skipped",
+            Key::Told => "told",
+            Key::Members => "members",
+            Key::Looked => "looked",
+            Key::Reminded => "reminded",
+            Key::Work => "work",
+        }
+    }
+}
+
+/// An edge of a work that must be seen to end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Edge {
+    Begin,
+    End,
+}
+
+impl Edge {
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Edge::Begin => "begin",
+            Edge::End => "end",
+        }
+    }
+}
+
 /// The state, written back with whatever another version of this program put in it.
 #[derive(Debug, Clone)]
 pub(super) struct State(Map);
 
 impl State {
-    /// The state on file. A damaged one is a window that has just been stated: without its
-    /// go-ahead, which was in it, it takes nothing.
-    pub(super) fn load(config: &Config) -> Self {
-        let text = fs::read(&config.state_file).unwrap_or_default();
-        let read = json::parse(&String::from_utf8_lossy(&text));
-        let mut state = match read {
-            Ok(Json::Map(state)) => state,
-            _ => Map::new(),
+    /// The state on file, a new one where there is none. One that is damaged ends the run, as one
+    /// that cannot be read does: whether the logins are closed, what a work has begun and whether
+    /// the administrators gave their go-ahead stand in it alone.
+    pub(super) fn load(config: &Config) -> Result<Self, Failure> {
+        let path = &config.state_file;
+        let read = match fs::read(path) {
+            Ok(bytes) => kept::object(String::from_utf8_lossy(&bytes).into_owned().into_bytes()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+            Err(error) => return Err(Failure::file(path, error)),
         };
-        let or = |state: &Map, key: &str, empty: Json| state.get(key).cloned().unwrap_or(empty);
+        let mut state = State(read.map_err(|why| {
+            Failure::CannotRun(format!(
+                "{}: {why}: nothing done; put it right, or move it away to begin the window anew",
+                path.display()
+            ))
+        })?);
         let nothing = || Json::Map(Map::new());
-        if state.get("window").and_then(Json::as_str) != Some(&config.start) {
+        if state.get(Key::Window).as_str() != Some(&config.start) {
             // Who was told, and a work cut short, are remembered from one window to the next.
-            let kept = [
-                ("window", config.start.as_str().into()),
-                ("phase", Phase::Idle.word().into()),
-                ("told", or(&state, "told", nothing())),
-                ("work", or(&state, "work", nothing())),
-            ];
-            state = kept.into_iter().collect();
+            let before = std::mem::replace(&mut state, State(Map::new()));
+            state.set(Key::Window, config.start.as_str());
+            state.set(Key::Phase, Phase::Idle.word());
+            for key in [Key::Told, Key::Work] {
+                state.set(key, before.find(key).cloned().unwrap_or_else(nothing));
+            }
         }
-        let mut state = State(state);
-        if state.is(Phase::Idle) && !state.flag("prepared") {
+        if state.is(Phase::Idle) && !state.flag(Key::Prepared) {
             // One changed before the start is the end now.
-            state.set("end", config.end.as_str());
+            state.set(Key::End, config.end.as_str());
         }
         for (key, empty) in [
-            ("steps", Json::List(Vec::new())),
-            ("marks", nothing()),
-            ("told", nothing()),
-            ("work", nothing()),
-            ("notes", Json::List(Vec::new())),
-            ("skipped", Json::List(Vec::new())),
-            ("end", config.end.as_str().into()),
+            (Key::Steps, Json::List(Vec::new())),
+            (Key::Marks, nothing()),
+            (Key::Told, nothing()),
+            (Key::Work, nothing()),
+            (Key::Notes, Json::List(Vec::new())),
+            (Key::Skipped, Json::List(Vec::new())),
+            (Key::End, config.end.as_str().into()),
         ] {
-            if state.0.get(key).is_none() {
+            if state.find(key).is_none() {
                 state.set(key, empty);
             }
         }
-        state
+        Ok(state)
     }
 
     pub(super) fn save(&self, config: &Config) -> Result<(), Failure> {
@@ -112,17 +194,21 @@ impl State {
         write_atomic(path, &text, 0o600)
     }
 
-    pub(super) fn get(&self, key: &str) -> &Json {
-        self.0.get(key).unwrap_or(&Json::Null)
+    fn find(&self, key: Key) -> Option<&Json> {
+        self.0.get(key.word())
     }
 
-    pub(super) fn set(&mut self, key: &str, value: impl Into<Json>) {
-        self.0.insert(key, value.into());
+    pub(super) fn get(&self, key: Key) -> &Json {
+        self.find(key).unwrap_or(&Json::Null)
+    }
+
+    pub(super) fn set(&mut self, key: Key, value: impl Into<Json>) {
+        self.0.insert(key.word(), value.into());
     }
 
     /// Changes the map under a key; what the change gives.
-    pub(super) fn change<T>(&mut self, key: &str, change: impl FnOnce(&mut Map) -> T) -> T {
-        let mut map = match self.0.remove(key) {
+    pub(super) fn change<T>(&mut self, key: Key, change: impl FnOnce(&mut Map) -> T) -> T {
+        let mut map = match self.0.remove(key.word()) {
             Some(Json::Map(map)) => map,
             _ => Map::new(),
         };
@@ -131,19 +217,19 @@ impl State {
         done
     }
 
-    pub(super) fn push(&mut self, key: &str, value: impl Into<Json>) {
+    pub(super) fn push(&mut self, key: Key, value: impl Into<Json>) {
         let mut list = self.get(key).items().to_vec();
         list.push(value.into());
         self.set(key, Json::List(list));
     }
 
-    pub(super) fn flag(&self, key: &str) -> bool {
+    pub(super) fn flag(&self, key: Key) -> bool {
         self.get(key).truthy()
     }
 
     /// The phase as it is written: a word another version wrote is shown, and is none of ours.
     pub(super) fn phase(&self) -> &str {
-        self.get("phase").text()
+        self.get(Key::Phase).text()
     }
 
     pub(super) fn is(&self, phase: Phase) -> bool {
@@ -159,17 +245,17 @@ impl State {
     /// Whether the window's start ran and it is not over: something may be stopped, and a work
     /// half done.
     pub(super) fn is_under_way(&self) -> bool {
-        !self.is_over() && (!self.is(Phase::Idle) || self.flag("prepared"))
+        !self.is_over() && (!self.is(Phase::Idle) || self.flag(Key::Prepared))
     }
 
     /// The end that holds: the one confirmed, moved by an extension or a hold.
     pub(super) fn end(&self) -> &str {
-        self.get("end").text()
+        self.get(Key::End).text()
     }
 
     /// The window the go-ahead on record is for.
     pub(super) fn go_ahead(&self) -> &[Json] {
-        self.get("confirmed").get("window").items()
+        self.get(Key::Confirmed).get("window").items()
     }
 
     pub(super) fn confirm(&mut self, window: Json, who: &str, now: Moment) {
@@ -178,23 +264,27 @@ impl State {
             ("by", who.into()),
             ("at", now.minute().into()),
         ]);
-        self.set("confirmed", given);
+        self.set(Key::Confirmed, given);
     }
 
     pub(super) fn notes(&self) -> Vec<&str> {
-        self.get("notes").items().iter().map(Json::text).collect()
+        self.get(Key::Notes)
+            .items()
+            .iter()
+            .map(Json::text)
+            .collect()
     }
 
     /// Something an administrator should read that does not stop the window.
     pub(super) fn note(&mut self, text: &str) {
         if !self.notes().contains(&text) {
-            self.push("notes", text);
+            self.push(Key::Notes, text);
         }
     }
 
     /// Each work that was not carried, with why.
     pub(super) fn skipped(&self) -> Vec<(String, String)> {
-        let skipped = self.get("skipped").items().iter();
+        let skipped = self.get(Key::Skipped).items().iter();
         let text = |pair: &Json, n: usize| {
             let part = pair.items().get(n);
             part.map(Json::text).unwrap_or_default().to_owned()
@@ -205,13 +295,13 @@ impl State {
     pub(super) fn skip(&mut self, work: &str, why: &str) {
         let pair = (work.to_owned(), why.to_owned());
         if !self.skipped().contains(&pair) {
-            self.push("skipped", vec![pair.0, pair.1]);
+            self.push(Key::Skipped, vec![pair.0, pair.1]);
         }
     }
 
     /// Whether a work's own mark says it was seen to end.
     pub(super) fn has_ended(&self, work: &str) -> bool {
-        let mark = self.get("marks").get(work);
-        mark.find("end").is_some()
+        let mark = self.get(Key::Marks).get(work);
+        mark.find(Edge::End.word()).is_some()
     }
 }

@@ -137,6 +137,10 @@ read them. Node_exporter textfile series, every minute:
       are counted here (report, or not ended).
   rule_ended_timestamp_seconds{rule="process-outside-job",user,process}
       When such a process was ended (for an hour after).
+  host_evidence_site_facts_unread
+      1 while the site facts do not say who is a service (missing, damaged or an older
+      role's): nobody is taken for a person then, so nothing is ended of anybody and no
+      person's process outside a job, container or GPU process is counted.
   host_evidence_jobs_only
       1 where that rule was read, 0 where the host has none.
   host_evidence_docker_unmanaged{state,user}
@@ -200,6 +204,7 @@ from pathlib import Path
 
 from . import (accounts, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
                login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
+from .accounts import name_of
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -316,14 +321,7 @@ def load_config(path):
     return cfg
 
 
-def name_of(uid):
-    import pwd
-
-    try:
-        return pwd.getpwuid(uid).pw_name
-    except KeyError:
-        return str(uid)
-
+UNREAD = "host_evidence_site_facts_unread"
 
 # {part: whether every command of it answered} of this run (answer()).
 PARTS = {}
@@ -456,8 +454,8 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
 
     def end_one(item):
         def judge():
-            if not barred(item["pid"]):
-                raise PermissionError(f"process {item['pid']} is a job's or an exempt account's now")
+            if barred(item["pid"]) != item["user"]:
+                raise PermissionError(f"process {item['pid']} is a job's, an exempt or another account's now")
 
         return forbidden.end(item["pid"], item["start"], judge, root, **how)
 
@@ -476,10 +474,12 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
     ]
 
 
-def containers_outside(cfg, kept, now, log=lambda line: forbidden.say(f"host-evidence: {line}")):
+def containers_outside(
+    cfg, kept, now, services=frozenset(), log=lambda line: forbidden.say(f"host-evidence: {line}")
+):
     """{series: value} of the docker containers outside Slurm (cluster_tools.docker_containers),
-    a person's that runs past OUTSIDE_AFTER stopped on the config's mode; {} without a
-    dockerd, or with one that does not answer (said on stderr)."""
+    a person's (no account of SERVICES) that runs past OUTSIDE_AFTER stopped on the config's
+    mode; {} without a dockerd, or with one that does not answer (said on stderr)."""
     docker = cfg["docker"]
     try:
         found = docker_containers.listed(docker["socket"])
@@ -488,7 +488,6 @@ def containers_outside(cfg, kept, now, log=lambda line: forbidden.say(f"host-evi
         return {}
     if found is None:
         return {}
-    services = accounts.service_uids(cfg.get("site_info"))
     owners = docker_containers.homes(found, *map(int, cfg["people_uids"]), services)
     made_before = now - OUTSIDE_AFTER
     found, removed = docker_containers.remove_outside(docker["mode"], docker["socket"], docker["label"], found,
@@ -501,6 +500,18 @@ def containers_outside(cfg, kept, now, log=lambda line: forbidden.say(f"host-evi
         values[prom.key(name, state=state, user=user)] = count
     values.update(forbidden.ended_series(docker_containers.RULE, removed, kept, now))
     return values
+
+
+def services_of(cfg, values):
+    """The UIDs of deepops' services (accounts.service_uids). Where the site facts do not say,
+    everyone (accounts.EVERYONE): nothing is ended of anybody or counted as a person's in
+    this run, which says so and sets UNREAD in VALUES; its other facts stand."""
+    try:
+        return accounts.service_uids(cfg.get("site_info"))
+    except config.ConfigError as e:
+        forbidden.say(f"host-evidence: {e}: nobody is taken for a person, nothing is ended")
+        values[prom.key(UNREAD)] = 1
+        return accounts.EVERYONE
 
 
 def exempt_names(rule):
@@ -1106,7 +1117,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values[prom.key("host_evidence_nfsd_blocked", waits_on=label)] = count
     rule = jobs_only_rule(cfg.get("jobs_only", JOBS_ONLY))
     values[prom.key("host_evidence_jobs_only")] = 1 if rule else 0
-    services = accounts.service_uids(cfg.get("site_info"))
+    services = services_of(cfg, values)
     rule = {**rule, "services": services} if rule else rule
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     now = time.time() if now is None else now
@@ -1135,7 +1146,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         for (user, command), count in Counter((r["user"], r["process"]) for r in found).items():
             values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
     if cfg.get("docker") and cfg["docker"]["mode"] != enforcement.OFF:
-        values.update(containers_outside(cfg, kept, now))
+        values.update(containers_outside(cfg, kept, now, services))
     if cfg.get("login_leftovers"):
         values.update(login_leftovers.run(cfg["login_leftovers"], kept, now, proc_root=cfg["proc_root"]))
     if cfg.get("login_load"):

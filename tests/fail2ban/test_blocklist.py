@@ -77,6 +77,14 @@ class Declarations(unittest.TestCase):
         )
         self.assertEqual(declared.bans_ruled_out("", [], []), [])
 
+    def test_a_banned_network_is_read_too(self):
+        # `fail2ban-client set JAIL banip 198.51.100.0/24`, by hand, failed every later deploy.
+        banned = "[{'sshd': ['192.0.2.0/24', '198.51.100.0/24', '2001:db8::/32']}]"
+        self.assertEqual(
+            declared.bans_ruled_out(banned, ["198.51.100.3", "2001:db9::1"], []),
+            [{"jail": "sshd", "addresses": ["198.51.100.0/24"]}],
+        )
+
     def test_the_jails_name_is_one(self):
         self.assertEqual(declared.BLOCKLIST, bans.BLOCKLIST)
         self.assertIn(f"[{bans.BLOCKLIST}]", (ROLE / "templates/deepops.local.j2").read_text())

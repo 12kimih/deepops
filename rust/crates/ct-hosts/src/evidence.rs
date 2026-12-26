@@ -22,8 +22,8 @@ use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_prom::textfile::{self, Series};
-use ct_site::Site;
 use ct_site::enforcement::Mode;
+use ct_site::people::Services;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::{files, output, procfs, time};
 use ct_text::number::truncate;
@@ -88,6 +88,22 @@ fn usage() -> ExitCode {
     ExitCode::from(CANNOT_RUN)
 }
 
+/// deepops' service accounts. Where the site facts do not say, nothing is ended of anybody or
+/// counted as a person's in this run, which says so; its other facts stand.
+fn services_of(config: &Config, report: &mut Report) -> Services {
+    let read = config
+        .site_info
+        .as_deref()
+        .map_or_else(Services::of_host, Services::read);
+    read.unwrap_or_else(|error| {
+        crate::told(&format!(
+            "{error}: nobody is taken for a person, nothing is ended"
+        ));
+        report.put("host_evidence_site_facts_unread", &[], 1);
+        Services::Unknown
+    })
+}
+
 /// This host's series.
 fn collect(config: &Config) -> Result<Values, Failure> {
     let mut report = Report::default();
@@ -96,10 +112,7 @@ fn collect(config: &Config) -> Result<Values, Failure> {
     journal::report(proc_root, &mut report)?;
     let rule = outside::JobsOnly::read(&config.jobs_only)?;
     report.put("host_evidence_jobs_only", &[], u8::from(rule.is_some()));
-    let site = config
-        .site_info
-        .as_deref()
-        .map_or_else(Site::load, Site::read);
+    let services = services_of(config, &mut report);
     let moment = Moment {
         uptime: clock(ClockId::CLOCK_BOOTTIME)?,
         now: time::now(),
@@ -107,12 +120,12 @@ fn collect(config: &Config) -> Result<Values, Failure> {
     let now = moment.now;
     let kept = textfile::parse(&procfs::read(Path::new(&config.textfile)).unwrap_or_default());
     // The GPU processes first: their rule names the card.
-    let people = People::new(config.people.unwrap_or((1, 0)), &site, &config.subuid);
-    let (ended, left) = gpu::enforce(config, &mut answers, &people, &site, moment, &mut report);
+    let people = People::new(config.people.unwrap_or((1, 0)), &services, &config.subuid);
+    let (ended, left) = gpu::enforce(config, &mut answers, &people, moment, &mut report);
     gpu::types(config, &mut answers, &mut report);
     report.0.extend(ended_series(gpu::RULE, &ended, &kept, now));
     if let Some(rule) = rule {
-        let people = People::new(rule.span, &site, &config.subuid);
+        let people = People::new(rule.span, &services, &config.subuid);
         let gone = outside::enforce(config, &rule, &people, moment, &mut report);
         report
             .0
@@ -123,10 +136,12 @@ fn collect(config: &Config) -> Result<Values, Failure> {
         .as_ref()
         .filter(|docker| docker.mode != Mode::Off)
     {
-        outside::containers(config, docker, &site, &kept, now, &mut report);
+        outside::containers(docker, &people, &kept, now, &mut report);
     }
     if let Some(rule) = &config.login_leftovers {
-        report.0.extend(leftovers::run(rule, &kept, now, proc_root));
+        report
+            .0
+            .extend(leftovers::run(rule, &kept, now, proc_root)?);
     }
     if let Some(rule) = &config.login_load {
         report.0.extend(load::run(rule, &kept, now, proc_root)?);

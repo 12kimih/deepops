@@ -86,6 +86,22 @@ def local_accounts_check(accounts, shell="/usr/sbin/nologin", groups=None):
     }
 
 
+def accounts_lacking(accounts, getent_passwd, getent_group):
+    """What a host (its getent facts) has not of ACCOUNTS (local_accounts_check's result):
+    an account without its own entry or group by its name, one missing from a group it
+    joins as "NAME in GROUP"; [] when it has all of them."""
+    lacks = []
+    for name, account in sorted((accounts or {}).items()):
+        if name not in (getent_passwd or {}) or name not in (getent_group or {}):
+            lacks.append(name)
+            continue
+        for group in account.get("groups") or []:
+            entry = (getent_group or {}).get(group) or ["", "", ""]
+            if name not in (entry[2] or "").split(","):
+                lacks.append(f"{name} in {group}")
+    return lacks
+
+
 def overlap(first, second):
     """What two mappings of accounts share: a name, or an ID (UID or GID, the group's ID
     defaulting to the UID). Either one would make two accounts one."""
@@ -130,8 +146,16 @@ def cluster_sudoers_group_plan(groups, getent_group, accounts, members, people):
     return out
 
 
+def passwd_facts(lines):
+    """LINES of `getent passwd` as ansible's getent passwd facts: {name: [password, uid,
+    ...]}. For what one command asks of every source at once: the getent module keeps no
+    name it finds nowhere apart from an error."""
+    rows = [str(line).split(":") for line in lines or [] if ":" in str(line)]
+    return {row[0]: row[1:] for row in rows}
+
+
 def local_people(getent_passwd, uid_min, uid_max, services=()):
-    """The local accounts (GETENT_PASSWD, ansible's getent passwd facts: {name: [password,
+    """The accounts (GETENT_PASSWD, as ansible's getent passwd facts: {name: [password,
     uid, ...]}) whose UID is a person's, from UID_MIN to UID_MAX (login.defs UID_MIN and
     UID_MAX) and none of SERVICES (deepops' service accounts, system_account_uids, whose
     numbers may lie in that range): every person, roster or none; root and the system's
@@ -195,7 +219,9 @@ class FilterModule:
         return {
             "qos_in_order": qos_in_order,
             "cluster_sudoers_group_plan": cluster_sudoers_group_plan,
+            "accounts_lacking": accounts_lacking,
             "local_people": local_people,
+            "passwd_facts": passwd_facts,
             "local_accounts_check": local_accounts_check,
             "accounts_disjoint": accounts_disjoint,
             "with_site_numbers": with_site_numbers,

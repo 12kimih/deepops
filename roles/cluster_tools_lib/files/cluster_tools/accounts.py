@@ -5,7 +5,10 @@ The service accounts have fixed numbers that may lie in that range (slurm's 2207
 read by the range alone, a service was a person. 2026-12-15: the reserved-ports table
 dropped what slurmctld sent, and no client reached the controller. Their numbers are
 in the site facts (cluster_tools.site, service_uids: roles/cluster_tools_lib publishes
-roles/system_accounts' system_account_uids where these tools run; without them, none).
+roles/system_accounts' system_account_uids where these tools run). Facts that are missing
+or damaged are no answer, never "no services": until 2026-12-26 a broken file made every
+service a person to the rules that end, stop and remove. service_uids() refuses then, and
+a program with more to do than that takes nobody for a person meanwhile (EVERYONE).
 
 A directory's people are in no list: SSSD answers for a name or a number asked, and
 leaves them out of the whole passwd list (enumerate = false, its default), so
@@ -21,6 +24,7 @@ import os
 import pwd
 
 from . import site
+from .config import ConfigError
 
 LOGIN_DEFS = "/etc/login.defs"
 HOME_ROOT = "/home"  # where homes are, with no local account to show it
@@ -50,9 +54,21 @@ def uid_max(path=LOGIN_DEFS):
 
 def service_uids(path=None):
     """The UIDs of deepops' service accounts, a frozenset, from the site facts at PATH
-    (default cluster_tools.site's); none without them."""
-    found = site.info(path).get("service_uids") or []
-    return frozenset(int(u) for u in found if isinstance(u, int) or str(u).isdigit())
+    (default cluster_tools.site's); a ConfigError where they do not say."""
+    found = site.fact("service_uids", path)
+    if not isinstance(found, list) or not all(str(u).isdecimal() for u in found):
+        raise ConfigError(f"{path or site.PATH}: service_uids is not a list of numbers")
+    return frozenset(map(int, found))
+
+
+class _Everyone:
+    def __contains__(self, uid):
+        return True
+
+
+# In place of service_uids() where they are not known: nobody is taken for a person, so
+# nothing is ended, stopped, told or counted as a person's.
+EVERYONE = _Everyone()
 
 
 def is_service(uid, services=None):
@@ -66,6 +82,28 @@ def is_person(uid, first=None, last=None, services=None):
     first = uid_min() if first is None else first
     last = uid_max() if last is None else last
     return first <= uid <= last and uid not in (service_uids() if services is None else services)
+
+
+def name_of(uid):
+    """The login of UID, or UID as text while this host cannot name it (unnamed)."""
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def unnamed(user):
+    """Whether USER (name_of's answer, or Slurm's) stands for a login nobody gave: whose it is
+    is not known, so no rule may act on it (an exempt login is known by its name). A number,
+    as Slurm writes one too that it has no name for (uid_to_string of its
+    src/common/uid.c), or nothing.
+
+    Why there is none cannot be told here. Python's KeyError, the errno of getpwuid_r and
+    nss_sss itself say "no such account" for one the directory has never heard of and for
+    one it holds while sssd is out of reach alike (2026-12-26, sssd's directory hidden
+    from a process: NSS_STATUS_NOTFOUND, errno 0), and sssd does so for one it has not
+    cached while its server is away. A login of digits alone is none useradd(8) makes."""
+    return not user or user.isdigit()
 
 
 def home_owner(path, first=None, last=None, services=None):

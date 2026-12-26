@@ -55,7 +55,9 @@ of an sshd session. Used no CPU: its tree (the process and every descendant, wit
 CPU of the children each reaped) used less than CPU_PERCENT of one CPU in every run's
 interval since then (STATE remembers the tree's CPU time and when it last ran above it).
 A person's presence and a multiplexer's clients are remembered in STATE too: on the first
-run a host knows nothing, so every span starts then, never earlier.
+run a host knows nothing, so every span starts then, never earlier. Time the rule did not
+run (GAP: the watch stopped, its host suspended) counts for no span either: a login of
+those hours was seen by nobody.
 
 Mode report: everything is found, published and written to the record (a line in this
 unit's journal, the rule, the kind and the reason, once when a process first crosses
@@ -84,6 +86,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from . import accounts, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
+from .accounts import name_of
 from .config import ConfigError
 from .procfs import read as _read
 
@@ -118,6 +121,8 @@ USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
 MANAGER = re.compile(r"/user\.slice/user-\d+\.slice/user@\d+\.service(?:/|$)")
 TIMEOUT = 15
 HOUR = 3600.0
+# Seconds without a run after which the time between is not counted (a run is each minute).
+GAP = 600
 
 
 @dataclass
@@ -274,18 +279,27 @@ def config(cfg, where=""):
 
 
 def load_state(path):
-    """What the last run remembered: {seen, clients, procs, told}; empty when there is
-    none or it does not read (said on stderr): the spans then start again."""
-    text = _read(path)
-    try:
-        state = json.loads(text) if text else {}
-    except ValueError:
-        print(f"host-evidence: {RULE}: {path} does not read; every span starts again", file=sys.stderr)
-        state = {}
-    return {
-        k: state.get(k) if isinstance(state.get(k), dict) else {}
-        for k in ("seen", "clients", "procs", "told")
-    }
+    """What the last run remembered ({seen, clients, procs, told}) and whether this one may
+    write it (files.take_state); empty when there is none or it does not read: the spans then
+    start again."""
+    state, writable = files.take_state(path, f"host-evidence: {RULE}", "every span starts again")
+    parts = ("seen", "clients", "procs", "told")
+    return {k: state.get(k) if isinstance(state.get(k), dict) else {} for k in parts}, writable
+
+
+def leave_out(state, now):
+    """STATE with the time since the last run left out of every span, where that was more
+    than GAP ago: who logged in meanwhile, and what worked, nobody saw."""
+    gap = now - max((p.get("at", now) for p in state["procs"].values()), default=now)
+    if gap <= GAP:
+        return
+    for times in (state["seen"], state["clients"]):
+        for name in times:
+            times[name] = min(now, float(times[name]) + gap)
+    for p in state["procs"].values():
+        for name in ("busy", "since"):
+            if name in p:
+                p[name] = min(now, p[name] + gap)
 
 
 def ended_login(uid, ended_logins, today):
@@ -301,6 +315,7 @@ def judge(cfg, procs, present, state, now, ended_logins=None, today=None, homes=
     low, high = map(int, cfg["people_uids"])
     today = today or dates.day(now)
     ended_logins = ended_logins or {}
+    leave_out(state, now)
     fraction = cfg["cpu_percent"] / 100.0
     people = {p.pid: p for p in procs.values() if low <= p.uid <= high and USER_SLICE.search(p.cgroup)
               and job_cgroup.classify(p.cgroup)[0] == "none"}  # fmt: skip
@@ -469,13 +484,6 @@ def nudge(parent, proc_root="/proc"):
         os.close(fd)
 
 
-def name_of(uid):
-    try:
-        return pwd.getpwuid(uid).pw_name
-    except KeyError:
-        return str(uid)
-
-
 def run(
     cfg,
     kept,
@@ -488,7 +496,7 @@ def run(
 ):
     """One run on CFG (config()): judge, act per kind's mode, remember; the series to
     publish. KEPT: the last textfile's series (prom.parse), whose ends stand an hour."""
-    state = load_state(cfg["state"])
+    state, writable = load_state(cfg["state"])
     procs = read(proc_root)
     loginctl = cfg.get("loginctl", "loginctl")
     found = [f for f in judge(cfg, procs, present_now(loginctl), state, now, cfg.get("ended_logins"))
@@ -532,7 +540,8 @@ def run(
             values[k] = values.get(k, 0) + f.count
     state["told"] = still
     try:
-        files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
+        if writable:
+            files.write_atomic(cfg["state"], json.dumps(state, sort_keys=True) + "\n", 0o600)
     except OSError as e:
         print(f"host-evidence: {RULE}: {e}", file=sys.stderr)
     values.update(forbidden.ended_series(RULE, ended, kept, now))
@@ -559,7 +568,9 @@ def end_login(rule, f, user, proc_root, log, **how):
 
         return forbidden.end(p.pid, p.start, judge, proc_root, **how)
 
-    items = [{"proc": p, "user": user, "what": f"{f.kind}: {p.comm} (pid {p.pid}), {f.reason}"}
+    # Whose login has ended is on the site's list by number: the directory may know it no more.
+    listed = f.kind == "former"
+    items = [{"proc": p, "user": user, "listed": listed, "what": f"{f.kind}: {p.comm} (pid {p.pid}), {f.reason}"}
              for p in reversed(f.procs)]  # fmt: skip
     _, left = forbidden.act(enforcement.ENFORCE, rule, items, end_one, log)
     return not left

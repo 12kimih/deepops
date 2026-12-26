@@ -38,11 +38,8 @@
             group: root
             mode: "0600"
 
-        - name: Make the staging keyring
-          ansible.builtin.command:
-            argv: [rpmdb, --dbpath, "{{ storage_scale_client_stage.path }}/rpmdb", --initdb]
-          changed_when: false  # the staging directory's own, removed at the end
-
+        # The import makes the database: rpmdb --initdb runs confined under SELinux and may
+        # write none outside /var/lib/rpm.
         - name: Import the key into the staging keyring
           ansible.builtin.command:
             argv: [rpmkeys, --dbpath, "{{ storage_scale_client_stage.path }}/rpmdb", --import,

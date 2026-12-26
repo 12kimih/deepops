@@ -53,18 +53,27 @@ When updating a cluster deployed with DeepOps, we generally recommend updating i
 DeepOps has no release tags: `main` is the version to run, and every commit on it has passed the checks of [Testing](testing.md). Move the clone your deploys run from, and its configuration, with
 
 ```bash
-scripts/deepops/sync.py
+uv run scripts/deepops/sync.py
 ```
 
-It fast-forwards both and refuses while a deploy runs.
+It fast-forwards both, with the submodules a clone has checked out, and refuses while a deploy runs. It then says what the move changed: each host's components that are behind now, the playbooks that deploy them, and any Ansible collection to install anew (`uv run scripts/deepops/galaxy.py`). Nothing on a host has changed yet: see what a deploy would do, then run it, a first host before the rest:
+
+```bash
+uv run scripts/deepops/deploy.py --list        # what is behind, and where
+uv run scripts/deepops/deploy.py --check       # what deploying it would change
+uv run scripts/deepops/deploy.py -l <host>     # a first host
+uv run scripts/deepops/deploy.py               # every host
+```
+
+It asks the cluster's Prometheus what is behind ([component state](component-state.md#the-component-record)), so it serves Slurm clusters and standalone servers; a Kubernetes cluster is updated as below.
 
 ### Porting your configuration
 
 Settings change between versions. Two commands show what that means for your cluster:
 
 ```bash
-scripts/deepops/config_lint.py            # settings that were renamed or removed, with their new name
-scripts/deepops/settings.py diff          # what changes on each host since its last deploy
+uv run scripts/deepops/config_lint.py       # settings that were renamed or removed, with their new name
+uv run scripts/deepops/settings.py diff     # what changes on each host since its last deploy
 ```
 
 ## Updating Kubernetes clusters
@@ -82,7 +91,7 @@ By default, persistent volumes are stored on the first Kubernetes management nod
 
 In some instances, you may want to start fresh with a newly-deployed Kubernetes cluster, rather than upgrading existing components.
 
-Before resetting the cluster, ensure you have a DeepOps repo checked out at the same version tag of your initial deployment. For example, if the cluster was originally deployed using DeepOps 21.03, ensure you have checked out the 21.03 tag during the reset process.
+Before resetting the cluster, check out the DeepOps commit it was last deployed from, with its submodules (`git submodule update`): the reset undoes what that Kubespray installed. Each host names the commit in `/etc/ansible/facts.d/deepops_deploy.fact`.
 
 First, reset the cluster using the Kubespray reset playbook:
 
@@ -92,7 +101,7 @@ ansible-playbook submodules/kubespray/reset.yml
 
 Ensure this playbook has completed cleanly before continuing.
 
-Once the cluster has been reset, edit your DeepOps configuration to specify your desired software versions, or remove any pinned versions that you want to allow to be upgraded. If you want to update the DeepOps repository to a different version tag, do that as well.
+Once the cluster has been reset, edit your DeepOps configuration to specify your desired software versions, or remove any pinned versions that you want to allow to be upgraded. If you want to move the DeepOps repository, do that as well.
 
 Then re-run the DeepOps k8s-cluster playbook:
 

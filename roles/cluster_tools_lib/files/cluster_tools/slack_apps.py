@@ -51,7 +51,7 @@ from pathlib import Path
 from . import config, slack
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
-from .files import write_textfile
+from .files import listed, write_textfile
 from .prom import key, render
 
 CONFIG_KEYS = {
@@ -114,9 +114,11 @@ def app(text, where):
 
 
 def apps(directory, pending=None, pending_text=""):
-    """{name: app} of DIRECTORY's files, PENDING's from PENDING_TEXT instead of its file."""
+    """{name: app} of DIRECTORY's files, PENDING's from PENDING_TEXT instead of its file. A
+    directory that cannot be read raises: taken for one without apps, none would be kept and
+    the run a success."""
     out = {}
-    for path in sorted(Path(directory).glob("*.json")):
+    for path in map(Path, listed(directory, ".json")):
         if path.stem != pending:
             out[path.stem] = app(path.read_text(), path)
     if pending is not None:

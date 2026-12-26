@@ -37,7 +37,9 @@ import fcntl
 import gzip
 import hashlib
 import importlib
+import json
 import io
+import multiprocessing
 import os
 import pty
 import re
@@ -82,12 +84,10 @@ main = import_module("cluster_tools." + sys.argv.pop(1)).main
 sys.exit(main() if main.__defaults__ or not main.__code__.co_argcount else main(sys.argv))
 """
 
-# Stands before a fake program on PATH and writes down how it was called.
-RECORDER = """#!/bin/bash
-printf '%s\\0' "${{0##*/}}" "$@" >>"$JUDGE_CALLS"
-printf '\\n' >>"$JUDGE_CALLS"
-exec {target} "$@"
-"""
+# A file of one line that a program of judge/stand_in.c reads: "recorder" stands before a fake
+# program on PATH and writes down how it was called, "shown" is the `cat` of the stand-ins,
+# which mostly show a file.
+STANDS = "#!{program} {target}\n"
 
 # Read by the shell of every stand-in: a failure of its own, not one it plays, is written down.
 # Both programs meet it alike, so it would count as equal with nothing compared.
@@ -101,13 +101,6 @@ __watched() {
     return "$1"
 }
 trap '__watched $? "$BASH_COMMAND"' ERR
-"""
-# `cat` for the stand-ins, which mostly show a file.
-SHOWN = """#!/bin/bash
-{cat} "$@"
-status=$?
-[ $status != 1 ] || [ /proc/$$/fd/2 -ef /dev/null ] || echo "cat: $*: not shown" >>"$JUDGE_BROKEN"
-exit $status
 """
 # What slurm.parse says of a reply without a list or a field that every reader asks for.
 LACKS = re.compile(rb"(QUERIES|FIELDS)\s+needs\s+updating")
@@ -170,6 +163,11 @@ class Case:
     abrupt: str = ""
 
 
+def unreadable(path):
+    """A file that is there and cannot be read, for root as for anybody."""
+    path.mkdir()
+
+
 DRIVERS = HERE.parent / "crates"
 # The Python tests' own, and each directory of judge/fakes by its name.
 FAKES = {"slurm": ROOT / "tests/cluster-tools/bin"}
@@ -212,19 +210,24 @@ class Runner:
 
     def __init__(self, python, binary=None):
         self.python, self.binary = python, binary
-        self.lib = ROOT / "roles/cluster_tools_lib/files"
         self.holder = tempfile.TemporaryDirectory(prefix="judge-")
         self.top = Path(self.holder.name)
+        self.part = ""  # what the directories of its cases begin with, each right below TOP (world.py)
         self.clock, self.host = self.top / "clock.so", self.top / "host.so"
+        self.lib = package_copy(self.top / "package")
+        self.compile(self.lib)
         self.made_up = Counter()  # {a kind of HOST's settings: how many runs came by one}
         for library in (self.clock, self.host):
             source = HERE / f"{library.stem}.c"
             subprocess.run(
                 ["cc", "-shared", "-fPIC", "-O2", "-o", str(library), str(source), "-ldl"], check=True
             )
+        recorder, shown = self.top / "recorder", self.top / "shown"
+        subprocess.run(["cc", "-O2", "-o", str(recorder), str(HERE / "stand_in.c")], check=True)
+        os.link(recorder, shown)
         tools = self.top / "tools"
         tools.mkdir()
-        (tools / "cat").write_text(SHOWN.format(cat=shutil.which("cat")))
+        (tools / "cat").write_text(STANDS.format(program=shown, target=shutil.which("cat")))
         (tools / "cat").chmod(0o755)
         self.watch = self.top / "watch.sh"
         self.watch.write_text(WATCH)
@@ -233,9 +236,15 @@ class Runner:
             recorded = self.top / f"fakes-{name}"
             recorded.mkdir()
             for fake in directory.iterdir():
-                (recorded / fake.name).write_text(RECORDER.format(target=fake))
+                (recorded / fake.name).write_text(STANDS.format(program=recorder, target=fake))
                 (recorded / fake.name).chmod(0o755)
             self.paths[name] = f"{recorded}:{self.paths['']}"
+
+    def compile(self, lib):
+        """Compiles the package below LIB once for all runs. Each would else compile what it
+        imports anew: none writes anything there (-B)."""
+        # What does not compile is said here, and again by the run that comes to it.
+        subprocess.run([self.python, "-I", "-m", "compileall", "-q", str(lib)], check=False)
 
     def python_argv(self, case, lib=None):
         lib = str(lib or self.lib)
@@ -279,8 +288,11 @@ class Runner:
         for path in (*inside.rglob("*"), inside):
             os.utime(path, (NOW, NOW), follow_symlinks=False)
 
+        # As every host has them; a case that has none, or broken ones, names another file.
+        facts = place / "facts.json"
+        facts.write_text('{"service_uids": []}\n')
         env = {"PATH": self.paths[case.fakes], "HOME": str(inside), "LANG": "C.UTF-8", "TZ": "Asia/Seoul",
-               "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(inside / "no-site.json"),
+               "USER": "user1", "CLUSTER_TOOLS_SLURM_SHARE": "", "CLUSTER_TOOLS_SITE": str(facts),
                "CLUSTER_TOOLS_USAGE_CONFIG": str(inside / "no-rules.json"), "JUDGE_CALLS": str(calls),
                "JUDGE_NOW": str(NOW), "LD_PRELOAD": str(self.clock), "https_proxy": NOWHERE,
                "BASH_ENV": str(self.watch), "JUDGE_BROKEN": str(place / "broken")}  # fmt: skip
@@ -488,13 +500,19 @@ def entries(top):
             yield from entries(path)
 
 
+def held(path, st):
+    """What the file PATH holds. A sparse file may say any size and hold nothing: one larger than
+    a case ever writes is told by that size."""
+    return path.read_bytes() if st.st_size <= 1 << 30 else f"{st.st_size} bytes in {st.st_blocks} blocks"
+
+
 def tree(top):
     """{name: (mode, content)} of everything under TOP. Of a gzip file the content is what it
     holds: two libraries that deflate the same text give other bytes. A checksum of such a
     file, in a list beside it (sha256sum's), is compared by being right."""
     found, packed = {}, {}
     for path, st in entries(top):
-        content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        content = os.readlink(path) if path.is_symlink() else held(path, st) if path.is_file() else None
         if path.suffix == ".xlsx" and isinstance(content, bytes):
             content = workbook(content)
         if path.suffix == ".gz" and isinstance(content, bytes):
@@ -600,7 +618,9 @@ def every(runner, cases, jobs, ours, theirs, *, quiet=None, enough=None):
     results = []
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         waiting = {
-            pool.submit(judge, runner, case, runner.top / f"case{i}", ours(case), theirs(case), quiet): case
+            pool.submit(
+                judge, runner, case, runner.top / f"{runner.part}case{i}", ours(case), theirs(case), quiet
+            ): case
             for i, case in enumerate(cases)
         }
         for done in concurrent.futures.as_completed(waiting):
@@ -612,13 +632,112 @@ def every(runner, cases, jobs, ours, theirs, *, quiet=None, enough=None):
     return results
 
 
-def programs(names):
-    """{program: its case module} of NAMES, or of every one there is."""
+# How many cases one process of the judge keeps going: what it does of its own for them, the
+# making and reading of trees and the comparing, is Python's, one thread at a time.
+EACH = 8
+
+
+def in_parts(runner, load, jobs, ours, theirs):
+    """What every() gives for the cases of LOAD(part, of), the quiet ones, how often each kind of HOST's
+    settings was met, and {title of a case: its file} of all: by processes that each run the part of
+    so many that LOAD gives them with that map of them all. The cases are made, their modules imported, after the
+    fork: a server among them is a thread, which no fork takes along, and a directory one makes
+    for itself must be no other's."""
+    of = max(1, jobs // EACH)
+    fork, parts = multiprocessing.get_context("fork"), []
+    sys.stdout.flush()
+    for part in range(of):
+        got, given = fork.Pipe(duplex=False)
+        share = jobs // of + (part < jobs % of)
+        process = fork.Process(target=one_part, args=(given, runner, load, share, ours, theirs, part, of), daemon=True)  # fmt: skip
+        process.start()
+        given.close()
+        parts.append((process, got))
+    results, quiet, made_up, homes = [], [], Counter(), []
+    for process, got in parts:
+        try:
+            said = got.recv()
+        except EOFError:
+            process.join()
+            sys.exit(f"judge: a part of the run died with {process.exitcode}: nothing is judged")
+        if isinstance(said, str):
+            sys.exit(said)
+        home, some, still, met = said
+        homes.append(home)
+        results += some
+        quiet += still
+        made_up += met
+    if {len(home) for home in homes} != {len(results)} or any(home != homes[0] for home in homes):
+        sys.exit(f"judge: {len(results)} cases run of {sorted(map(len, homes))}: nothing is judged")
+    return results, quiet, made_up, homes[0]
+
+
+def one_part(given, runner, load, jobs, ours, theirs, part, of):
+    """One process's part of a run, sent to the one that started it: a text where there is no run."""
+
+    def told(case):
+        """CASE as far as a result shows it: what makes its files need not pass between processes."""
+        return dataclasses.replace(case, files={}, prepare=None, host=None, paths={}, server=None)
+
+    # What a module of cases makes for itself goes with the runner's directory: a process that
+    # was forked removes nothing at its end.
+    runner.part = f"p{part}"
+    tempfile.tempdir = str(runner.top / runner.part)
+    os.mkdir(tempfile.tempdir)
+    try:
+        (cases, home), quiet = load(part, of), []
+        results = every(runner, cases, jobs, ours, theirs, quiet=quiet)
+        given.send((home, [(told(c), found) for c, found in results], [*map(told, quiet)], runner.made_up))
+    except SystemExit as e:
+        given.send(str(e.code))
+
+
+def named(names):
+    """NAMES, or every program there are cases for."""
     found = sorted(p.stem for p in (HERE / "cases").glob("*.py") if p.stem != "__init__")
     unknown = set(names) - set(found)
     if unknown:
         sys.exit(f"judge: no cases for {', '.join(sorted(unknown))} (judge/cases has {', '.join(found)})")
-    return {name: importlib.import_module(f"cases.{name}") for name in names or found}
+    return [*dict.fromkeys(names)] or found
+
+
+def programs(names):
+    """{program: its case module} of NAMES."""
+    return {name: importlib.import_module(f"cases.{name}") for name in names}
+
+
+def fitting(names):
+    """(those of NAMES whose breaks fit their Python, the others). A break that no longer fits proves
+    nothing: its program waits for the mending, and the others go on."""
+
+    def look(given):
+        unfit = {}
+        for name, module in programs(names).items():
+            try:
+                for part, old, _ in module.BREAKS:
+                    broken_place(part, old)
+            except SystemExit as e:
+                unfit[name] = str(e)
+        given.send(unfit)
+
+    # In a process of its own, as in_parts: this one imports no module of cases before it forks.
+    fork = multiprocessing.get_context("fork")
+    got, given = fork.Pipe(duplex=False)
+    process = fork.Process(target=look, args=(given,), daemon=True)
+    process.start()
+    given.close()
+    try:
+        unfit = got.recv()
+    except EOFError:
+        sys.exit("judge: the files of cases cannot be read: nothing is judged")
+    process.join()
+    for name, why in unfit.items():
+        print(f"{why}; {name} is left out", file=sys.stderr)
+    return [name for name in names if name not in unfit], sorted(unfit)
+
+
+def title(case):
+    return f"{case.program}: {case.name}"
 
 
 def said(results, made_up, quiet):
@@ -659,17 +778,23 @@ def broken_place(module, old):
     return place
 
 
-def broken_copy(top, module, old, new):
-    """A copy of the package with OLD in MODULE made NEW; the directory it is in."""
+def package_copy(top):
+    """A copy of the package below TOP, with what it has from Ansible's; the directory it is in."""
     role = top / "roles/cluster_tools_lib"
     if not role.exists():
         for part in ("files", "vars"):
             shutil.copytree(ROOT / "roles/cluster_tools_lib" / part, role / part)
         for part in ("module_utils", "filter"):
             shutil.copytree(ROOT / "plugins" / part, top / "plugins" / part)
+    return role / "files"
+
+
+def broken_copy(top, module, old, new):
+    """A copy of the package with OLD in MODULE made NEW; the directory it is in."""
+    lib = package_copy(top)
     place = broken_place(module, old)
     (top / place).write_text((ROOT / place).read_text().replace(old, new))
-    return role / "files"
+    return lib
 
 
 def prove(runner, modules, jobs):
@@ -681,6 +806,7 @@ def prove(runner, modules, jobs):
         cases = module.cases()
         for number, (part, old, new) in enumerate(module.BREAKS):
             lib = broken_copy(runner.top / f"broken-{name}-{number}", part, old, new)
+            runner.compile(lib)
             by = {}  # {how it was caught: the case}
 
             def enough(result, by=by):
@@ -711,6 +837,7 @@ def main(argv=None):
     parser.add_argument(
         "--jobs", type=int, default=at_once, help="cases at once ($JUDGE_JOBS, else the CPUs)"
     )
+    parser.add_argument("--told", metavar="FILE", help="also write the counts of each file of cases there")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args(argv)
     python = reference()
@@ -724,31 +851,46 @@ def main(argv=None):
         import probe
 
         return probe.main(python, Path(args.binary).with_name("ct-probe"), args.seed)
-    modules = programs(args.programs)
-    for module in modules.values():
-        for part, old, _ in module.BREAKS:
-            broken_place(part, old)
+    names, unfit = fitting(named(args.programs))
     runner = Runner(python, args.binary)
     if args.action == "prove":
-        return prove(runner, modules, args.jobs)
-    cases = [case for module in modules.values() for case in module.cases()]
-    theirs = runner.python_argv
+        return prove(runner, programs(names), args.jobs) or int(bool(unfit))
+    theirs, has = runner.python_argv, None
     if args.action == "run":
         theirs = runner.binary_argv
         has = subprocess.run(
             [args.binary, "--list"], capture_output=True, text=True, errors="replace", check=True
         ).stdout.split()
-        lacking = sorted({case.program for case in cases if not case.driver} - set(has))
-        if lacking:
-            print(f"judge: the binary has no {', '.join(lacking)}", file=sys.stderr)
-            return 1
-    names = [f"{case.program}: {case.name}" for case in cases]
-    twice = {name for name in names if names.count(name) > 1}
-    if twice:
-        sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
-    quiet = []
-    results = every(runner, cases, args.jobs, runner.python_argv, theirs, quiet=quiet)
-    return said(results, runner.made_up, quiet)
+
+    def load(part, of):
+        """Program by program, each part beginning at another: thousands of cases listen at a port
+        of their own from when they are made, and those of the other parts are let go at once."""
+        mine, needed, home, twice = [], set(), {}, set()
+        first = part * len(names) // of
+        for at, name in [*enumerate(names)][first:] + [*enumerate(names)][:first]:
+            for i, case in enumerate(programs([name])[name].cases()):
+                twice |= {title(case)} & set(home)
+                home[title(case)] = name
+                needed |= set() if case.driver else {case.program}
+                if (at + i) % of == part:
+                    mine.append(case)
+        if has is not None and (lacking := needed - set(has)):
+            sys.exit(f"judge: the binary has no {', '.join(sorted(lacking))}")
+        if twice:
+            sys.exit(f"judge: two cases of one name: {', '.join(sorted(twice))}")
+        return mine, home
+
+    results, quiet, made_up, home = in_parts(runner, load, args.jobs, runner.python_argv, theirs)
+    if args.told:
+        # Of each file of cases: how many there are, how many differ, how many of these compared nothing.
+        counts = {name: [0, 0, 0] for name in (*names, *unfit)}
+        for case, found in results:
+            count = counts[home[title(case)]]
+            count[0] += 1
+            count[1] += bool(found)
+            count[2] += bool(found) and found[0][0] == NOTHING
+        Path(args.told).write_text(json.dumps(counts))
+    return said(results, made_up, quiet) or int(bool(unfit))
 
 
 if __name__ == "__main__":

@@ -18,7 +18,10 @@ and nothing else.
 
 import functools
 import os
+import re
 import subprocess
+import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -55,7 +58,7 @@ def engine():
     return host_guard.real("docker")
 
 
-def call(*args, **kw):
+def call(*args, run=subprocess.run, **kw):
     env = {k: v for k, v in os.environ.items() if k not in ("DOCKER_HOST", "CONTAINER_HOST")}
     real = (
         os.environ.get(host_guard.REAL_HOST)
@@ -64,7 +67,7 @@ def call(*args, **kw):
     )
     if real:
         env["DOCKER_HOST"] = real
-    return subprocess.run([engine(), *args], env=env, **kw)
+    return run([engine(), *args], env=env, **kw)
 
 
 @functools.cache
@@ -173,6 +176,106 @@ def checked(args):
     raise ValueError(f"docker {verb}: not a command tests may run (tests/lib/containers.py)")
 
 
+# The most a pull may take: a gigabyte over a slow network. The time of the step it is part
+# of begins anew while it runs (still_fetching): it waits on the network, and is not stuck.
+PULL_SECONDS = 1500
+PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+class NotHere(Exception):
+    """An image this host has not, and could not get in time."""
+
+
+def still_fetching():
+    """Have scripts/check.sh count the time of the step this runs in from now: by its file
+    of the step's process, beside the one a refused command is written to."""
+    log = os.environ.get("DEEPOPS_HOST_GUARD_LOG", "")
+    if log.endswith(".host") and os.path.exists(step := log.removesuffix(".host") + ".pid"):
+        os.utime(step)
+
+
+# How long an image nobody loaded stays beside the clone.
+KEPT_DAYS = 14
+
+
+def kept(image):
+    """Where IMAGE (NAME@sha256:DIGEST) is kept for every host that sees the clone, or None
+    outside one: once pulled, no other host asks the network for it."""
+    done = subprocess.run(
+        ["git", "-C", Path(__file__).parent, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True, check=False,
+    )  # fmt: skip
+    if done.returncode:
+        return None
+    return (
+        Path(os.fsdecode(done.stdout).rstrip("\n")) / "deepops-images" / (image.rpartition(":")[2] + ".tar")
+    )
+
+
+def load(image, archive):
+    """Whether ARCHIVE gave IMAGE: loaded, it goes by its digest, which the engine checks as it
+    loads; the name is put to that."""
+    if not archive or not archive.exists():
+        return False
+    os.utime(archive)
+    name, _, digest = image.partition("@")
+    return all(
+        call(*args, capture_output=True).returncode == 0
+        for args in (("load", "--input", archive), ("tag", digest, name), ("image", "inspect", image))
+    )
+
+
+def keep(image, archive):
+    """IMAGE in ARCHIVE, whole or not at all, and those nobody loaded for KEPT_DAYS gone."""
+    if not archive:
+        return
+    archive.parent.mkdir(mode=0o700, exist_ok=True)
+    part = archive.with_suffix(f".{uuid.uuid4().hex}")
+    try:
+        if call("save", "--output", part, image, capture_output=True).returncode == 0:
+            os.replace(part, archive)
+    finally:
+        part.unlink(missing_ok=True)
+    for other in archive.parent.iterdir():
+        if time.time() - other.stat().st_mtime > KEPT_DAYS * 86400:
+            other.unlink(missing_ok=True)
+
+
+@functools.cache
+def fetch(image):
+    """IMAGE on this host, pulled when it is not. docker run pulls too, inside the time its
+    caller gives the container to start: on a host's first run over a slow network each test
+    ran out of it, and said docker run was slow (2026-12-26)."""
+    if call("image", "inspect", image, capture_output=True).returncode == 0:
+        return
+    archive = kept(image)
+    if load(image, archive):
+        return
+    said = ""
+    with tempfile.TemporaryFile() as err:
+        pull = call("pull", "--quiet", image, stdout=subprocess.DEVNULL, stderr=err, run=subprocess.Popen)
+        until = time.monotonic() + PULL_SECONDS
+        while pull.poll() is None and time.monotonic() < until:
+            still_fetching()
+            time.sleep(1)
+        if pull.poll() is None:
+            pull.kill()
+            said = f"not in {PULL_SECONDS} s"
+        failed = pull.wait() != 0
+        err.seek(0)
+        if failed and not said:
+            said = err.read().decode(errors="replace").strip() or f"docker pull ended with {pull.returncode}"
+    if said:
+        raise NotHere(f"{image} is not on this host, and docker pull did not get it: {said}. "
+                      "A pull goes on from what came: docker pull it, or run the check again.")  # fmt: skip
+    keep(image, archive)
+
+
 def docker(*args, **kw):
-    """docker ARGS, as subprocess.run with KW."""
-    return call(*checked(args), **kw)
+    """docker ARGS, as subprocess.run with KW; the pinned image of a container to run is
+    there first (fetch)."""
+    args = checked(args)
+    if args[0] in ("run", "create"):
+        for image in filter(PINNED.search, args):
+            fetch(image)
+    return call(*args, **kw)

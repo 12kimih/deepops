@@ -154,6 +154,7 @@ def ct_slurm():
     out += pairs("REASON_HELP", vocab.REASON_HELP.items(), "What each family means.")
     for name in ("REASON_JOIN", "UNRUNNABLE", "UNRUNNABLE_KO", "IO_SHARE", "IO_OVER", "RULE_CANCEL_MARK"):
         out += const(name, "&str", text(getattr(vocab, name)), f"The Python's `vocab.{name}`.")
+    out += const("TWIN", "&str", text(slurm.TWIN), "The end of the name of a partition's twin for CPU jobs.")
     out += const("TIMEOUT", "u64", slurm.DEFAULT_TIMEOUT, "Seconds a Slurm client may take.")
     out += const(
         "ASK_SECONDS", "u64", slurm.ASK_SECONDS, "How often one program may ask Slurm the same question."

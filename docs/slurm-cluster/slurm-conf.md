@@ -161,6 +161,63 @@ or `DefMemPerNode` the site sets, for a partition, in `slurm_partition_conf` or 
 whole cluster in `slurm_conf`, takes its place: `slurm.conf(5)` makes the three mutually
 exclusive, and one layer setting two is refused.
 
+### CPU jobs on GPU nodes
+
+For each GPU partition of a submit policy that lets CPU-only jobs in (`gpu_nodes_shared`,
+with `gpu_jobs_use_defaults`), whether it sends them there or they name it, the role adds
+`<partition>.cpu` over the same nodes: `MaxCPUsPerNode` is the threads of the cores a node
+has left once every GPU is held (its cores less the system's and `DefCpuPerGPU` for each
+GPU, the least of its nodes), the rest the partition's own settings. A site names neither the
+partition nor the number: it follows `DefCpuPerGPU` and the nodes at each deploy. A deploy is
+refused where nothing is left for CPU jobs or the GPUs ask for more cores than a node has;
+where no CPU job is to run there, set `gpu_nodes_gpu_only`.
+
+A partition whose nodes set `RestrictedCoresPerGPU`, or that sets its own `MaxCPUsPerNode`,
+keeps that and gets no second one, and so does one that also holds nodes without GPUs. The
+second partition counts cores where `RestrictedCoresPerGPU` names them. Measured on Slurm
+26.11.1: with named cores a GPU job whose GPUs hang on two sockets may take the free cores of
+the first and leave some of its own idle, which no CPU job may have; and a node whose GPUs
+hang on one socket of fewer cores than they bring is set `INVAL`. With counted ones a CPU job
+may sit on a core near a GPU, whose job then gets one farther off.
+
+- Changing over (a first deploy, or `RestrictedCoresPerGPU` taken out): running jobs go on.
+  A CPU job already waiting stays in the partition itself and starts by the old rules; its
+  owner moves it with `scontrol update JobId=<id> Partition=<partition>`, unless it asks for
+  more than a node now leaves. In Slurm's own output and accounting CPU jobs are in
+  `<partition>.cpu` from then on.
+- Closing a partition by hand takes both names: `scontrol update PartitionName=<name> State=DOWN`.
+- Going back: Slurm ends every job of a partition that goes, waiting ones too, so the deploy
+  refuses it (`slurm_conf_accepted_changes`). First `scontrol update
+  PartitionName=<partition>.cpu State=DRAIN`, from when the policy sends new CPU jobs to the
+  partition itself; move the waiting ones as root (`scontrol update JobId=<id>
+  Partition=<partition>`) and let the running ones end.
+
+### Who waits for whom
+
+Slurm plans by whole nodes. A job that waits for a node holds back every later job there that
+would still run when it is planned to start, in another partition too and whatever the two
+need, so a GPU job may stand beside free GPUs behind a CPU job that waits for cores, and a CPU
+job beside free cores behind a GPU job. Two settings change that, both off, each with a price:
+
+| Setting | What it does | Its price |
+|---|---|---|
+| `slurm_gpu_jobs_first: true` | CPU jobs on GPU nodes stand one `PriorityTier` below the GPU jobs: none of them holds back a GPU job | they wait longer, behind every GPU job that waits |
+| `slurm_queue_reserve_after: <seconds>` | a job holds back others only once it has waited so long (`bf_min_age_reserve`); until then whatever fits starts | a large job is overtaken by small ones for that time |
+
+Measured on an emulated Slurm 26.11.1, four shapes of node, each with a random load a
+little over what it holds, 200 readings a run:
+
+| | Neither | GPU jobs first | Reserve after a quarter of a large job's wait | After its whole wait | After a day |
+|---|---|---|---|---|---|
+| Readings with a GPU job beside free GPUs, held back by a CPU job | 14-20 % | 0 | 8-13 % | 5-10 % | 0 |
+| Mean wait of jobs of half the GPUs or more | 1 | 0.7 | 1.1 | 1.0 | 1.0 |
+| Mean wait of smaller GPU jobs | 1 | 0.7 | 1.0 | 0.7 | 0.6 |
+| Mean wait of CPU jobs | 1 | 1.4 | 1.0 | 1.0 | 1.0 |
+| Longest wait of any large job | 1 | 0.7 | 0.9 | 1.0 | 1.7 (up to 3 on one shape) |
+
+The waits are shares of the first column, summed over the four; one run each, so a tenth or two
+either way says nothing.
+
 ### Partitions another tool changes
 
 A file the site keeps beside `slurm.conf`, which another of its tools edits (partitions

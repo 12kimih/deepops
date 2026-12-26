@@ -16,13 +16,26 @@
           - slurm_backup_test_timers.results | map(attribute='status.UnitFileState') | unique | list == ['enabled']
           - slurm_backup_test_timers.results | map(attribute='status.ActiveState') | unique | list == ['active']
 
-    # Oneshots: each start returns when the run has ended.
-    - name: Back up, then test the restore
-      ansible.builtin.systemd_service:
-        name: "slurm-backup@{{ item }}.service"
-        state: started
-      loop: [backup, restore-test]
-      changed_when: false
+    # Oneshots: each start returns when the run has ended. A failed start says only to
+    # look at the journal, which is gone with the instance: it is read into the failure.
+    - name: Back up and test the restore
+      block:
+        - name: Back up, then test the restore
+          ansible.builtin.systemd_service:
+            name: "slurm-backup@{{ item }}.service"
+            state: started
+          loop: [backup, restore-test]
+          changed_when: false
+      rescue:
+        - name: Read what the runs said
+          ansible.builtin.command:
+            argv: [journalctl, --no-pager, --output=cat, "--unit=slurm-backup@*"]
+          register: slurm_backup_test_journal
+          changed_when: false
+
+        - name: Fail with it
+          ansible.builtin.fail:
+            msg: "{{ slurm_backup_test_journal.stdout }}"
 
     - name: Find the daily set
       ansible.builtin.find:

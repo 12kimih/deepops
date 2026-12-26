@@ -21,7 +21,8 @@ the host is; it is taken away before the program starts. Its keys, all optional:
     processes   real processes, pid 2 and up in this order, each {"term": what it does at
                 SIGTERM: "die" (default), "ignore", "exit"; "end": what then becomes of its
                 proc/PID in the run's directory: "gone" (default), "stay", "zombie", or
-                {path: text}, written there while proc/PID stays}
+                {path: text}, written there while proc/PID stays; "uid"; "uids": [real, effective,
+                saved], where they differ}
     dead        [path]: a filesystem at each, as the program sees it, that takes every question
                 and answers none (tests/lib/dead_mount.py): who opens anything there waits in
                 the kernel for as long as the run lasts
@@ -538,7 +539,7 @@ class World:
                 if "uid" in one:
                     os.setgroups([])
                     os.setresgid(*[one.get("gid", one["uid"])] * 3)
-                    os.setresuid(*[one["uid"]] * 3)
+                    os.setresuid(*one.get("uids", [one["uid"]] * 3))
                 if self.spec.get("root"):
                     if one.get("term") == "ignore":
                         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -669,10 +670,13 @@ class World:
     def tell(self, path, texts):
         """Each reader gets a pipe of its own: while one waits for its text, the next pipe is
         put in the place, so nobody can open one that is read already. Where the place went in
-        between (its process ended), this reader is the last."""
+        between, or before the next one came (its process ended), there are no more readers."""
         following = os.path.join(self.place, "pipe-" + path.replace("/", "-"))
         for text in itertools.chain(texts, itertools.repeat(texts[-1])):
-            fd = os.open(path, os.O_WRONLY)  # once somebody reads
+            try:
+                fd = os.open(path, os.O_WRONLY)  # once somebody reads
+            except FileNotFoundError:
+                return
             os.mkfifo(following)
             try:
                 os.rename(following, path)

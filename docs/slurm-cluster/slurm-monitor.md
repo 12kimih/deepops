@@ -384,12 +384,17 @@ power (PSU, BMC sensors, and chassis intrusion as a warning, since it is a latch
 `prometheus_extra_rule_files`. Check rule state at http://\<slurm-metric ip\>:9090/alerts.
 The alert-rules test files in `tests/monitoring/` (one per evaluation interval) unit-test the rules with `promtool test rules`.
 
-Each timer that writes textfile metrics has a staleness alert on its last timestamp, and
-that alert also covers a job that never reported at all. The Slurm backups count from when
-each destination and the restore test were first configured, a time `slurm-backup` keeps.
-The other jobs have a `...NeverReported` companion, which fires when the job's systemd
-unit is installed on a host but its timestamp is missing for the same window. Without one
-of these, a job that never ran or failed every run would stay silent.
+Each program that writes textfile metrics is watched for two things: that its file is there,
+and that it is still written. An alert reading a file that is not there says nothing, and
+node_exporter serves the last file of a program that stopped for ever. A program has a
+`...NeverReported` alert (its systemd unit is on the host, its metrics are not) and one on the
+age of its last success, or a line in the table of
+`roles/prometheus/files/rules/textfiles.yml`, which `HostTextfileNeverReported` and
+`HostTextfileStale` read for every program without alerts of its own. The backups count from
+when each destination and the restore test were first configured, a time `slurm-backup` and
+`ldap-backup` keep. A role that gains a textfile fails
+`tests/monitoring/test_textfile_producers.py` until it is watched one of these ways, or is
+named there with why nothing must keep writing it.
 
 ### What an alert says
 
@@ -871,8 +876,23 @@ an amount where `slurm_usage_report_bill_currency` is set, a weighted share wher
 The mail's body is the HTML report (in Korean: per person and per group, CPU and GPU, the
 combined figure, each group's change since the period before); the same report and a
 workbook are attached and kept in `/var/lib/slurm-usage-report/bills/`, with the record of
-each period sent, which is never sent twice (`--force` sends it again). A period with no job
-in the database is refused, nothing sent, and the unit fails (`HostSystemdUnitFailed`).
+each period sent (`state.json`). A period with no job in the database is refused, nothing
+sent, and the unit fails (`HostSystemdUnitFailed`).
+
+No period is mailed twice by itself (`--force` sends it again). The record says that a
+bill is being sent before its mail goes, and that it was sent once the mail server took it. A
+run that ends in between (killed, a power cut, a full disk, a mail server that does not
+answer) leaves the period as being sent: whether the mail arrived is not known here, so every
+run from then on sends nothing for it and fails, and the unit's alert stays. Look in a
+recipient's mailbox, then end it with one of
+
+```bash
+sudo /usr/local/libexec/slurm-usage-report --bill --settle 20261110_20261209   # it arrived
+sudo /usr/local/libexec/slurm-usage-report --bill --force                      # it did not: send it
+```
+
+`--force` sends the last period that ended. A mail sent again has the Message-ID of the
+first where its figures are the same, so a mailbox can show the two as one.
 `sudo /usr/local/libexec/slurm-usage-report --bill --dry-run` writes the files without
 mailing. A bill a site made by hand is taken over with `slurm_usage_report_bill_replaces`:
 its units and script go once the bill's own timer runs.
@@ -904,6 +924,11 @@ that cannot run jobs, waiting jobs and each person's GPUs. The first run after m
 edits the last day's message once more into the day's summary (under the same title: peak and
 mean GPUs allocated, mean use, the jobs leaving their GPUs idle, the cancellations, the
 day's GPU-hours by person); its thread stays as it was.
+What a run keeps for the next (whom it told, since when each job is idle) is in
+`/var/lib/slurm-usage-report/`, a file for each kind of run. A file that is not there is a fresh
+start; one that cannot be read or is damaged is refused: that kind of run does nothing and fails,
+naming the file, until it is put back or moved away, since begun afresh it would tell everybody
+again and forget the cancels it has not told.
 Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the

@@ -37,6 +37,10 @@ ALLOWED = {
         "roles/scratch_space/templates/scratch-space-purge.service.j2",
         r"^StateDirectory=",
     ): "/var/lib/scratch-space",
+    (
+        "tests/monitoring/test_textfile_producers.py",
+        r'^    "scratch-space": "ScratchSpace\w+",$',
+    ): "the textfile (scratch-space.prom)",
 }
 
 

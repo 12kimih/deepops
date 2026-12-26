@@ -33,12 +33,14 @@ mod metrics;
 mod probe;
 mod state;
 
+use std::collections::HashSet;
 use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::files::{self, write_atomic};
+use ct_sys::kept::Reader;
 use ct_sys::{output, time};
 
 use crate::ended::unplanned;
@@ -97,7 +99,7 @@ fn stop(why: &str) -> Failure {
 
 /// The metrics from the kept state, as they are.
 fn publish(config: &Config, _: Run) -> Result<(), Failure> {
-    let kept = state::read(&config.state_file)?;
+    let kept = state::read(&config.state_file, Reader::Passing)?;
     write_atomic(
         &config.textfile,
         &metrics::text(&kept, config, time::now()),
@@ -113,16 +115,15 @@ fn run(config: &Config, mode: Run) -> Result<(), Failure> {
         Run::Dry => None,
     };
     let now = time::now();
-    let mut kept = state::read(&config.state_file)?;
+    let mut kept = state::read(&config.state_file, Reader::holding(mode == Run::Real))?;
     let nodes: Vec<Node> = Slurm::from_env()
         .load(Kind::Nodes)?
         .into_records()
         .map(|record| Node::of(&record))
         .collect();
     // A node gone from Slurm (renamed, removed) or from the targets is forgotten.
-    kept.retain(|name, _| {
-        config.targets.contains_key(name) && nodes.iter().any(|node| node.name == *name)
-    });
+    let there: HashSet<&str> = nodes.iter().map(|node| node.name.as_str()).collect();
+    kept.retain(|name, _| config.targets.contains_key(name) && there.contains(name.as_str()));
     let found = look::look(&nodes, &mut kept, config, now)?;
     act::act(found, &nodes, &mut kept, config, now, mode)?;
     if mode == Run::Real {

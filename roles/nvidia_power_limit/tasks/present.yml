@@ -59,6 +59,7 @@
     _gpus: "{{ ansible_facts.ansible_local.gpus.count | default(0) | int }}"
   when:
     - nvidia_power_limit_smi.rc != 0
+    - not deepops_without_gpu | bool
     - nvidia_power_limit_watts | int > 0 or (nvidia_power_limit_watts_by_model | length > 0 and _gpus | int > 0)
     - not ansible_check_mode
 
@@ -91,7 +92,7 @@
           so nvidia_power_limit_watts_by_model cannot decide its cap: set
           nvidia_power_limit_watts for the groups of the nodes that boot it.
         quiet: true
-      when: deepops_image_build | bool
+      when: deepops_image_build | bool and not deepops_without_gpu | bool
 
     - name: Refuse GPU models with different caps on one node
       ansible.builtin.assert:
@@ -102,10 +103,14 @@
           nvidia_power_limit_watts for it.
         quiet: true
 
+    # A host without a GPU has nothing to cap, whatever its groups say: with their wattage
+    # one that boots the image of GPU nodes, and so has nvidia-smi, was given the unit,
+    # which failed there.
     - name: Decide this node's cap
       ansible.builtin.set_fact:
         nvidia_power_limit_target: >-
-          {{ nvidia_power_limit_watts | string | trim if nvidia_power_limit_watts | string | trim | length > 0
+          {{ '' if deepops_without_gpu | bool
+             else nvidia_power_limit_watts | string | trim if nvidia_power_limit_watts | string | trim | length > 0
              else _nvidia_power_limit_caps | first | default('') }}
 
     # "index, current, default, min, max" per GPU. Every decision below is made per

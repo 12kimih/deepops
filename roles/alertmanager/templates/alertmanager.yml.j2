@@ -56,9 +56,12 @@ inhibit_rules:
   - source_matchers: ['alertname="HostDown"']
     target_matchers: ['severity=~"warning|critical"']
     equal: [host]
+  # An alert whose severity rises with what it says (a certificate's stages) is said at the
+  # higher one alone, for the minutes the lower still fires. Of one certificate, not of every
+  # one on the host: a critical one hid the others' warnings until each was critical itself.
   - source_matchers: ['severity="critical"']
     target_matchers: ['severity="warning"']
-    equal: [alertname, host]
+    equal: [alertname, host, service]
   # A full disk is also almost full, and an export on it also filling: one message.
   - source_matchers: ['alertname="HostDiskFull"']
     target_matchers: ['alertname=~"HostDiskAlmostFull|HostDiskFillingUp|NfsExportFilling"']

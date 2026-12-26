@@ -28,10 +28,10 @@ CONFIG: token_file, members {login: Slack ID or email}, email_domain, state_file
 coalesce_seconds, prefs_file (optional; {"muted": [login, ...]}), dry_run, notify_medium
 (cluster_tools.notices: none, a cluster that tells no one, sends nothing).
 Without a token it exits 0 and sends nothing: a notice is never worth a failed job. A
-token file that cannot be read is said in one line, with status 3.
+token file that cannot be read, and a notice that waited LOCK_WAIT for those before it, are
+said in one line, with status 3.
 """
 
-import fcntl
 import json
 import os
 import sys
@@ -40,12 +40,17 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import config, notices, slurm
-from .files import write_atomic
+from .exits import NoAnswer
+from .files import held, take_state, write_atomic
 from .slack import Error as SlackError
 from .slack import DmCounts, NotDelivered, Slack, escape, member
 from .render import span
 from .vocab import job_state_ko, rule_cancelled
 
+# How long a notice waits for the ones before it (each holds the state while it speaks with
+# Slack), in seconds. A burst of hundreds of jobs ending takes minutes at the rate Slack takes
+# them; while Slack hangs, every job that ends would add a waiting process on the controller.
+LOCK_WAIT = 600
 SHOWN = 15  # jobs in a message: the first in the DM, each next SHOWN in a reply
 USAGE = "usage: job-notice CONFIG.json -s SUBJECT RECIPIENT"
 
@@ -122,22 +127,28 @@ def replies(lines):
 
 @contextmanager
 def locked_state(path):
+    """The open messages in PATH, held by this notice alone and written at the end. NoAnswer
+    when another still holds them after LOCK_WAIT. Where they cannot be read the notice goes
+    as a message of its own and the file stays as it is (files.take_state)."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    with open(path + ".lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            state = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
-            state = {}
+    with held(path, "job-notice", wait=LOCK_WAIT) as holder:
+        if holder:
+            raise NoAnswer(f"notice not sent: {path} is still held after {LOCK_WAIT} s by {holder}")
+        state, writable = take_state(path, "job-notice", "the notice is a message of its own")
+
+        def save():
+            if writable:
+                write_atomic(path, json.dumps(state), mode=0o600)
+
         try:
             yield state
         except SlackError:
             # What Slack refused (the reply under a message it had just taken) is in the
             # state's lines: the next job's notice brings it, where a state not written
             # lost the job.
-            write_atomic(path, json.dumps(state), mode=0o600)
+            save()
             raise
-        write_atomic(path, json.dumps(state), mode=0o600)
+        save()
 
 
 def dm(slack, slack_id, text, **kw):
@@ -241,6 +252,9 @@ def main(argv=None, env=None, now=None):
                 deliver(slack, state, slack_id, login, line(env), now, cfg["coalesce_seconds"])
     except SlackError as e:
         print(f"job-notice: {e}", file=sys.stderr)  # slurmctld logs it; the job is unaffected
+    except NoAnswer as e:
+        print(f"job-notice: {e}", file=sys.stderr)
+        return e.status
     return 0
 
 

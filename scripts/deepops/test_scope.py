@@ -8,8 +8,8 @@
 
 FILE holds the change's paths, one a line (check.sh: against REV, the merge base with
 origin/main, staged and untracked files included). A unit test ("unit tests (...)") is
-reached by what it read the last time it ran traced on this host (the step cache's
-record, scripts/deepops/check_cache.py reach): when it never ran traced here, when what
+reached by what it read the last time it ran traced on any host (the step cache's
+record, scripts/deepops/check_cache.py reach): when it never ran traced, when what
 it read then is not what the tree holds now, or when it read a changed file, looked up
 a path the change adds or removes, or listed a directory the change adds a name to or
 takes one from. A test that scans the tree (every tracked file under roles/, say) read

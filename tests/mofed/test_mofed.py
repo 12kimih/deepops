@@ -2,12 +2,16 @@
 roles/nvidia-peer-memory knows DOCA-OFED by the package of its kernel modules: DOCA 3.6
 has no ofed_info any more, so asking only that left nvidia-peermem unloaded."""
 
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import condition, load, render, role_defaults  # noqa: E402
+import bounds  # noqa: E402
+from ansible_yaml import condition, load, render, role_defaults, role_vars  # noqa: E402
 
 
 def task(role, name):
@@ -31,6 +35,50 @@ class Install(unittest.TestCase):
         for stdout, rc in (("3.6.1-016000", 0), ("3.7.0-000001", 0), ("", 0), ("", 1)):
             with self.subTest(stdout=stdout, rc=rc):
                 self.assertEqual(self.state(stdout, rc), "present")
+
+
+class CutShort(unittest.TestCase):
+    """What a run that stopped after the install left is told from the host, not from what
+    this run changed: the initramfs built before it, and the old module still loaded."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def file(self, path, age, text=""):
+        path = self.root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        os.utime(path, (1e9 - age, 1e9 - age))
+
+    def run_script(self, name, **env):
+        script = role_vars("mofed")[name]
+        return subprocess.run(["sh", "-c", script, "sh", "6.1", str(self.root)], timeout=bounds.CHILD,
+                              env={**os.environ, **env}).returncode  # fmt: skip
+
+    def test_the_initramfs_is_built_until_it_is_newer_than_the_module(self):
+        for image, module in (("boot/initrd.img-6.1", "lib/modules/6.1/updates/dkms/mlx5_core.ko.zst"),
+                              ("boot/initramfs-6.1.img", "lib/modules/6.1/extra/mlx5_core.ko.xz")):  # fmt: skip
+            with self.subTest(image=image):
+                self.file(image, age=100)
+                self.assertEqual(self.run_script("_mofed_initramfs_current"), 0, "no module of DKMS's")
+                self.file(module, age=50)
+                self.assertNotEqual(self.run_script("_mofed_initramfs_current"), 0)
+                self.file(image, age=0)
+                self.assertEqual(self.run_script("_mofed_initramfs_current"), 0)
+                (self.root / image).unlink()
+                (self.root / module).unlink()
+        self.assertNotEqual(self.run_script("_mofed_initramfs_current"), 0, "none there")
+
+    def test_a_reboot_is_asked_for_while_another_module_is_loaded(self):
+        self.file("bin/modinfo", 0, "#!/bin/sh\necho AAAA\n")
+        (self.root / "bin/modinfo").chmod(0o755)
+        path = {"PATH": f"{self.root}/bin:{os.environ['PATH']}"}
+        self.assertEqual(self.run_script("_mofed_module_loaded_differs", **path), 1, "none loaded")
+        for loaded, differs in (("BBBB\n", 0), ("AAAA\n", 1)):
+            self.file("sys/module/mlx5_core/srcversion", 0, loaded)
+            self.assertEqual(self.run_script("_mofed_module_loaded_differs", **path), differs)
 
 
 class PeerMemory(unittest.TestCase):

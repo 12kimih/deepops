@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Which commits had the whole judgement (rust/tools/check.sh whole), and what a push may go by.
+"""Which programs are judged, each by itself: its Python, its Rust and its cases as they are now.
 
-    judged.py key [REVISION]      the content the judgement hangs on, as one word
-    judged.py of [REVISION]       the record of the commit itself, or 1 and why there is none
-    judged.py same [REVISION]     the record of any commit with the same content, or 1
-    judged.py breaks              refuses a program with fewer breaks than the last whole judgement
-                                  had: a merge that loses some loses tests, and says nothing
-    judged.py begin               the first line of a whole run: the commit it is about to judge
-    judged.py record FILE         records that commit, with what the run in FILE said; refused
-                                  where the tree is not that commit any more, or has changes, or
-                                  the run has a difference
+    judged.py open                the files of judge/cases whose mark no record has, a line each
+    judged.py begin [NAME...]     the first line of a run: the commit it is about to judge; refuses a
+                                  tree with changes, and one of them with fewer breaks than its cases
+                                  had before in this history
+    judged.py record DIRECTORY    records that commit: the marks of what differed nowhere. DIRECTORY
+                                  has the run: told (its output) and cases.json (judge.py --told)
+    judged.py ready [REVISION]    refuses a program whose Rust or cases differ from REVISION
+                                  (origin/main) and that is not judged as it is
+    judged.py programs            each program of judge/cases: judged, or what put it behind
+
+The mark of a file of cases stands for three things: every module of cluster_tools its programs can
+load, with their content; the crates its package stands on, with Cargo.lock and the toolchain; and the
+cases. A change of any of them puts it behind, and nothing else does: main's Python moves without
+asking the Rust, and what it moved runs in Python on every host until its port is judged. A program is
+judged when its own mark is in a record, and that of each module it can load that has cases and whose
+Rust it stands on: sq loads the energy ledger's Python and nothing of its Rust.
 
 A break that is right to go is said beside the others, in the program's file of judge/cases, as
-FEWER = (BEFORE, NOW, "why"); it holds for that one step.
+FEWER = (MOST, NOW, "why"): the most there ever were, and how many are left.
 
-One difference refuses the whole commit, not the program that differs alone: which others share
-the module at fault would be judged by hand, and sometimes wrongly (rust/PORTING.md).
-
-A record is a blob under refs/rust-judged/COMMIT of this repository, so it goes nowhere with
-a push and is gone with the clone. A binary for a host is built only from a commit with a
-record of its own (rust/tools/release_build.py). Python 3.9 or newer, standard library only.
+A record is a blob under refs/rust-judged/COMMIT of this repository, so it goes nowhere with a push and
+is gone with the clone. Run by the checkout's own Python (tomllib, PyYAML).
 """
 
 import ast
@@ -29,14 +32,19 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / "scripts/deepops")]
+import port_map  # noqa: E402
+import tool_modules  # noqa: E402
+
 REFS = "refs/rust-judged/"
-# The Rust, the Python it is judged against, and what the judge takes from the tests.
-CONTENT = ("rust", "roles/cluster_tools_lib", "plugins/module_utils", "plugins/filter", "tests/cluster-tools", "tests/lib")  # fmt: skip
-BEGIN = "judging the whole of "
-CASES = re.compile(r"^summary: (\d+) cases, (\d+) differ, (\d+) of them compared nothing$", re.M)
+BEGIN = "judging "
+# What every crate is built with.
+BUILD = ("rust/Cargo.toml", "rust/Cargo.lock", "rust/rust-toolchain.toml")
 FUNCTIONS = re.compile(r"^summary: (\d+) functions, (\d+) of (\d+) calls answered, (\d+) differ$", re.M)
 
 
@@ -45,81 +53,121 @@ def git(*words, given=None):
     return done.stdout.strip()
 
 
-def key(revision):
-    # The pages beside the Rust say what it is, and are no part of it.
-    files = [line for line in git("ls-tree", "-r", revision, "--", *CONTENT).splitlines()
-             if not re.search(r"\trust/[^/]+\.md$", line)]  # fmt: skip
-    return hashlib.sha256("\n".join(files).encode()).hexdigest()[:16]
+# --- what stands now
 
 
-def records():
-    """{commit: its record}."""
-    names = git("for-each-ref", "--format=%(refname)", REFS).split()
-    return {name[len(REFS) :]: json.loads(git("cat-file", "blob", name)) for name in names}
+def crates_in(modules, plan):
+    """The crates that the packages of MODULES are written in."""
+    packages = [entry for entry in plan["packages"].values() if set(entry["modules"]) & modules]
+    return {crate for entry in packages for crate in entry["crates"].split(", ")}
 
 
-def breaks(revision):
-    """{program: (how many breaks its cases have at REVISION, the step down it allows or None)}."""
-    names = git("ls-tree", "--name-only", revision, "rust/judge/cases/").splitlines()
+@cache
+def present():
+    """{file of cases: {"mark", "ids": {path of its Python: blob}, "rust": [paths], "modules": [names]}}
+    of the commit checked out here."""
+    plan, modules = tomllib.loads(port_map.MAP.read_text()), tool_modules.package(ROOT)
+    ids = {}
+    for tree, inside in (("HEAD", ""), ("HEAD:rust/crates", "rust/crates/")):
+        for line in git("ls-tree", *([] if inside else ["-r"]), tree).splitlines():
+            about, name = line.split("\t")
+            ids[inside + name] = about.split()[2]
+    loads_of = {name: tool_modules.loads(path.read_text(), modules) for name, path in modules.items()}
     out = {}
-    for name in sorted(name for name in names if re.search(r"/[a-z]\w*\.py$", name)):
-        said = {}
-        for node in ast.parse(git("cat-file", "blob", f"{revision}:{name}")).body:
-            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                said[node.targets[0].id] = node.value
-        fewer = ast.literal_eval(said["FEWER"])[:2] if "FEWER" in said else None
-        out[Path(name).stem] = (len(said["BREAKS"].elts), fewer)
+    for case, judges in port_map.judged_by(modules).items():
+        loads = sorted(port_map.reached({"__init__", *(judges & set(modules))}, loads_of))
+        python = sorted(str(modules[name].relative_to(ROOT)) for name in loads)
+        crates = port_map.reached(crates_in(judges, plan), port_map.stands_on()) | {"cluster-tools"}
+        rust = sorted([*(f"rust/crates/{name}" for name in crates), *BUILD, f"rust/judge/cases/{case}.py"])
+        said = json.dumps([(path, ids.get(path)) for path in (*python, *rust)])
+        out[case] = {
+            "mark": hashlib.sha256(said.encode()).hexdigest()[:16],
+            "ids": {path: ids.get(path) for path in python},
+            "rust": rust,
+            "modules": loads,
+            "own": sorted(f"rust/crates/{name}" for name in crates_in({case}, plan)),
+        }
     return out
 
 
-def last(revision):
-    """The record of the newest commit judged whole that REVISION comes from; the newest there is
-    where it comes from none (a branch that was rebased); None in a clone without any."""
-    found = records()
-    before = git("rev-list", revision).split()
-    return next((found[one] for one in before if one in found), None) or max(
-        found.values(), key=lambda record: record["when"], default=None
-    )
+# --- what was judged
 
 
-def lost(before, now):
-    """What is said of each program that has fewer breaks in NOW (breaks()) than in BEFORE
-    ({program: how many})."""
+def records():
+    """{commit: its record}, the oldest first."""
+    names = git("for-each-ref", "--format=%(refname)", REFS).split()
+    found = {name[len(REFS) :]: json.loads(git("cat-file", "blob", name)) for name in names}
+    return dict(sorted(found.items(), key=lambda one: one[1].get("when", "")))
+
+
+def verdicts():
+    """{file of cases: the commit it was judged at as it is now, or None}."""
+    marks = {}
+    for commit, record in records().items():
+        for case, mark in record.get("marks", {}).items():
+            marks[case, mark] = commit
+    return {case: marks.get((case, now["mark"])) for case, now in present().items()}
+
+
+def moved(case):
+    """What put CASE behind, in words."""
+    now = present()[case]
+    last = next((one for one in reversed(list(records().values())) if case in one.get("marks", {})), None)
+    if not last:
+        return "it was never judged"
+    changed = [path for path, blob in now["ids"].items() if last["files"].get(path) != blob]
+    if not changed:
+        return "its Rust or its cases changed since it was judged"
+    names = ", ".join(sorted(Path(path).stem for path in changed))
+    commit = git("log", "-1", "--format=%h (%s)", "HEAD", "--", *changed)
+    return f"its Python moved with {commit}: {names}"
+
+
+def programs():
+    """{file of cases: "" where it is judged with all it can load, else what put it behind}."""
+    known, all_now, out = verdicts(), present(), {}
+    for case, now in all_now.items():
+        needs = [
+            name for name in now["modules"] if name in known and set(all_now[name]["own"]) <= set(now["rust"])
+        ]
+        behind = [name for name in (case, *needs) if not known[name]]
+        if not behind:
+            out[case] = ""
+        elif behind[0] == case:
+            out[case] = moved(case)
+        else:
+            out[case] = f"{behind[0]}, which it uses: {moved(behind[0])}"
+    return out
+
+
+# --- a run
+
+
+def count(text):
+    """(how many breaks a file of cases has, FEWER's two numbers or None)."""
+    said = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            said[node.targets[0].id] = node.value
+    fewer = ast.literal_eval(said["FEWER"])[:2] if "FEWER" in said else None
+    return len(said["BREAKS"].elts), fewer
+
+
+def lost(names):
+    """What is said of each of NAMES whose cases have fewer breaks than any version of them before, on
+    every way that led here: what a merge leaves out is no change of a commit's, and nobody sees it."""
     found = []
-    for name, count in sorted(before.items()):
-        left, fewer = now.get(name, (0, None))
-        if left < count and fewer != (count, left):
-            found.append(f"{name}: {count} breaks before, {left} now")
+    for name in names:
+        path = f"rust/judge/cases/{name}.py"
+        ways = git("log", "--full-history", "-m", "--raw", "--no-abbrev", "--format=", "HEAD", "--", path)
+        blobs = {word for line in ways.splitlines() for word in line.split()[2:4] if set(word) != {"0"}}
+        most = max((count(git("cat-file", "blob", blob))[0] for blob in blobs), default=0)
+        now, fewer = count((ROOT / path).read_text())
+        if now < most and fewer != (most, now):
+            found.append(
+                f"{name}: it had {most} breaks, {now} are left; bring them back, or say why in FEWER"
+            )
     return found
-
-
-def compared(revision):
-    """(why the breaks are refused or [], what they were compared with)."""
-    record, now = last(revision), breaks(revision)
-    if not record:
-        return [], f"{sum(count for count, _ in now.values())} breaks; no whole judgement in this clone to compare them with"  # fmt: skip
-    # The records before this rule have no numbers, but their commits do.
-    before = record.get("breaks") or {name: one[0] for name, one in breaks(record["commit"]).items()}
-    said = f"{sum(count for count, _ in now.values())} breaks, {sum(before.values())} in the whole judgement of {record['commit'][:12]}"  # fmt: skip
-    return lost(before, now), said
-
-
-def read(text):
-    """What a whole run said, or ValueError with why it is no judgement."""
-    cases, functions = CASES.findall(text), FUNCTIONS.findall(text)
-    if len(cases) != 1 or not functions:
-        raise ValueError("the run did not come to its end")
-    (count, differ, empty), answered = (
-        map(int, cases[0]),
-        all(asked == told for _, told, asked, _ in functions),
-    )
-    if differ or empty or not count or not answered or any(int(wrong) for *_, wrong in functions):
-        raise ValueError("the run has differences")
-    return {
-        "cases": count,
-        "functions": int(functions[0][0]),
-        "calls": sum(int(told) for _, told, *_ in functions),
-    }
 
 
 def here():
@@ -129,51 +177,86 @@ def here():
     return git("rev-parse", "HEAD")
 
 
-def record(text):
-    commit = here()
-    if text.split("\n")[0] != BEGIN + commit:
+def begin(names):
+    gone = lost(names or sorted(present()))
+    if gone:
+        raise ValueError("; ".join(gone))
+    return f"{BEGIN}{here()}: {' '.join(names) or 'all'}"
+
+
+def record(directory):
+    """Keeps what the run in DIRECTORY proved: (the record, the files of cases that differ)."""
+    commit, told = here(), Path(directory, "told").read_text()
+    if not told.startswith(f"{BEGIN}{commit}: "):
         raise ValueError(f"the run did not judge {commit[:12]}, which the tree is now")
-    when = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    said = {"commit": commit, "content": key("HEAD"), "when": when, **read(text)}
-    said["breaks"] = {name: count for name, (count, _) in breaks("HEAD").items()}
+    functions = FUNCTIONS.findall(told)
+    if not functions or any(answered != asked or int(wrong) for _, answered, asked, wrong in functions):
+        raise ValueError("the functions all programs share were not judged equal")
+    cases = json.loads(Path(directory, "cases.json").read_text())
+    equal = sorted(name for name, (count, differ, _) in cases.items() if count and not differ)
+    if not equal:
+        raise ValueError("no program was judged equal")
+    before, now = records().get(commit, {}), present()
+    before = before if "marks" in before else {"marks": {}, "cases": {}}
+    said = {
+        "commit": commit,
+        "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "marks": {**before["marks"], **{name: now[name]["mark"] for name in equal}},
+        "cases": {**before["cases"], **{name: cases[name][0] for name in equal}},
+        "files": {path: blob for one in now.values() for path, blob in one["ids"].items()},
+        "functions": int(functions[0][0]),
+        "calls": sum(int(answered) for _, answered, *_ in functions),
+    }
     git("update-ref", REFS + commit, git("hash-object", "-w", "--stdin", given=json.dumps(said)))
-    return said
+    return said, sorted(set(cases) - set(equal))
+
+
+def ready(revision):
+    """Of the programs whose Rust or cases differ from REVISION, those not judged as they are. One
+    whose Python moved since runs in Python until it is ported, so it holds nobody up."""
+    base = git("merge-base", "HEAD", revision)
+    changed = git("diff", "--name-only", base, "HEAD", "--", "rust").splitlines()
+    known, out = verdicts(), []
+    for case, now in present().items():
+        touched = any(path == own or path.startswith(own + "/") for path in changed for own in now["rust"])
+        if touched and not known[case]:
+            why = moved(case)
+            if not why.startswith("its Python moved"):
+                out.append(f"{case}: {why}")
+    return out
 
 
 def main(argv):
     action, *rest = argv or [""]
-    counts = {"begin": (0,), "breaks": (0,), "record": (1,), "key": (0, 1), "of": (0, 1), "same": (0, 1)}
+    counts = {"open": (0,), "begin": range(1000), "record": (1,), "ready": (0, 1), "programs": (0,)}
     if len(rest) not in counts.get(action, ()):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    if action == "breaks":
-        found, said = compared("HEAD")
-        print(f"summary: {said}")
-        for line in found:
-            print(f"judged: {line}: bring them back, or say why in FEWER (rust/judge/cases)", file=sys.stderr)
-        return 1 if found else 0
-    if action in ("begin", "record"):
-        try:
-            print(BEGIN + here() if action == "begin" else json.dumps(record(Path(rest[0]).read_text())))
-        except ValueError as e:
-            print(f"judged: {e}", file=sys.stderr)
-            return 1
-        return 0
-    revision = rest[0] if rest else "HEAD"
-    if action == "key":
-        print(key(revision))
-        return 0
-    commit, content = git("rev-parse", f"{revision}^{{commit}}"), key(revision)
-    found = records()
-    if action == "of":
-        said = found.get(commit)
-    else:
-        said = next((record for record in found.values() if record["content"] == content), None)
-    if not said:
-        why = f"no whole judgement of {commit[:12]}: rust/tools/check.sh whole, in a batch job"
-        print(f"judged: {why}", file=sys.stderr)
+    try:
+        if action == "open":
+            for case, commit in sorted(verdicts().items()):
+                if not commit:
+                    print(case)
+        elif action == "begin":
+            print(begin(rest))
+        elif action == "programs":
+            for case, why in sorted(programs().items()):
+                print(f"{case}: {why or 'judged'}")
+        elif action == "record":
+            said, differ = record(rest[0])
+            print(f"summary: {len(said['marks'])} files of cases judged at {said['commit'][:12]}")
+            if differ:
+                raise ValueError(f"these differ and are not recorded: {' '.join(differ)}")
+        elif not any("marks" in one for one in records().values()):
+            print("summary: this clone has no record of a judgement, so none is asked for")
+        else:
+            found = ready(rest[0] if rest else "origin/main")
+            if found:
+                raise ValueError("\n  ".join(["not judged as they are (rust/tools/check.sh judge, in a batch job):", *found]))  # fmt: skip
+            print("summary: every program whose Rust or cases this changes is judged")
+    except ValueError as e:
+        print(f"judged: {e}", file=sys.stderr)
         return 1
-    print(json.dumps(said))
     return 0
 
 

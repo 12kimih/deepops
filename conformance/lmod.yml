@@ -131,8 +131,8 @@ upstreams:
         code: [roles/lmod/defaults/main.yml#lmod_module_paths, roles/lmod/tasks/register.yml#Look for the module path file, roles/easy-build/tasks/main.yml#Put EasyBuild's module tree on every node's module path while it is on, roles/nvidia_hpc_sdk/tasks/main.yml#Put the HPC SDK modulefiles tree on every node's module path while it is on]
         verdict: conforms
       - id: bashrc-ssh-claim
-        text: 'bash(1) of Ubuntu 24.04, INVOCATION: "If bash determines it is being run non-interactively in this fashion [by sshd], it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"; README.Debian: bash is "compiled with a special option (-DSYS_BASHRC) that makes bash read /etc/bash.bashrc". bash tells sshd by SSH_CLIENT (the binary holds the name; env -i SSH_CLIENT=... bash -xc true traces bash.bashrc, without it nothing).'
-        source: "observed: man bash and /usr/share/doc/bash/README.Debian.gz, bash 5.2.21-2ubuntu4, Ubuntu 24.04"
+        text: 'bash(1) of Ubuntu 24.04, INVOCATION: "If bash determines it is being run non-interactively in this fashion [by sshd], it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"; README.Debian: bash is "compiled with a special option (-DSYS_BASHRC) that makes bash read /etc/bash.bashrc". bash tells sshd by SSH_CLIENT (the binary holds the name; env -i SSH_CLIENT=... bash -xc true traces bash.bashrc, without it nothing). Ubuntu 26.04''s says and holds the same. The file ends early for a shell that is not interactive, spelled anew by each release ([ -z "$PS1" ] && return on 24.04, [ -z "${PS1-}" ] && return on 26.04), so the hook is its first lines and nothing here reads that return.'
+        source: "observed: man bash, /etc/bash.bashrc and /usr/share/doc/bash/README.Debian.gz, bash 5.2.21-2ubuntu4 (Ubuntu 24.04) and 5.3-2ubuntu1 (26.04, 2026-12-26)"
         code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc]
         verdict: conforms
     assumptions:

@@ -7,8 +7,10 @@ description: Deploy a Kubernetes GPU cluster with DeepOps (Kubespray + GPU Opera
 
 ## Preconditions
 
-- Ubuntu 22.04/24.04 or RHEL/Rocky 8/9 hosts you may fully manage (driver
-  installs may reboot them; no active users or workloads).
+- Ubuntu 24.04 hosts you may fully manage (driver installs may reboot them; no
+  active users or workloads). The roles of this deploy, the GPU Operator's among them,
+  are not yet ported to the other platforms (`docs/deepops/platforms.md`), and the play
+  stops there.
 - SSH access from the provisioning machine to every host as a sudo-capable
   user.
 - `submodules/kubespray` initialized: Kubernetes playbooks fail on missing
@@ -31,12 +33,14 @@ description: Deploy a Kubernetes GPU cluster with DeepOps (Kubespray + GPU Opera
 3. Preflight: must pass before deploying:
 
    ```bash
-   python3 scripts/validation/deepops_doctor.py --remote --json
+   uv run python scripts/validation/deepops_doctor.py --remote --json
    ```
 
-4. Deploy:
+4. Deploy, from Kubespray's own environment, which setup.sh made (from `.venv` the
+   playbook stops early):
 
    ```bash
+   source .venv-kubespray/bin/activate
    ansible-playbook -l k8s_cluster playbooks/k8s-cluster.yml
    ```
 

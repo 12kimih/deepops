@@ -32,6 +32,7 @@ use ct_text::number::parse_float;
 use ct_text::text::strip;
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, poll};
+use nix::unistd::close;
 use rustix::process::{PidfdFlags, PidfdGetfdFlags, getpid, pidfd_getfd, pidfd_open};
 
 use crate::ended::unplanned;
@@ -45,6 +46,8 @@ const LISTEN_FD: i32 = 3;
 /// before the program leaves, so one stopped client (Ctrl-Z) would else keep everybody of the
 /// host without an answer.
 const CLIENT: Duration = Duration::from_secs(5);
+/// How long a client waits that finds every descriptor in use.
+const CROWDED: Duration = Duration::from_millis(100);
 /// More of a request is not read: no kind is as long.
 const REQUEST: u64 = 64;
 
@@ -105,6 +108,9 @@ fn passed_socket() -> io::Result<UnixListener> {
     let listener = UnixListener::from(pidfd_getfd(own, LISTEN_FD, PidfdGetfdFlags::empty())?);
     // Asks what only a socket answers.
     listener.local_addr()?;
+    // The one taken over is closed in each program started here; the one passed would not be, and
+    // a scontrol that outlives this program would hold the socket.
+    close(LISTEN_FD)?;
     Ok(listener)
 }
 
@@ -113,9 +119,20 @@ fn passed_socket() -> io::Result<UnixListener> {
 fn serve(listener: &UnixListener, share: &Share, idle: f64) -> Result<(), Failure> {
     thread::scope(|answering| {
         while waits(listener, idle)? {
-            // One that left before it was taken up is no request.
-            let Ok((client, _)) = listener.accept() else {
-                continue;
+            let client = match listener.accept() {
+                Ok((client, _)) => client,
+                // One that left before it was taken up is no request. Where the process has no
+                // descriptor left the client stays in the queue and is seen again at once: a
+                // moment for those being answered to give theirs back.
+                Err(error) => {
+                    if matches!(
+                        error.raw_os_error().map(Errno::from_raw),
+                        Some(Errno::EMFILE | Errno::ENFILE)
+                    ) {
+                        thread::sleep(CROWDED);
+                    }
+                    continue;
+                }
             };
             let started =
                 thread::Builder::new().spawn_scoped(answering, move || answer(&client, share));
@@ -187,6 +204,8 @@ fn reply(mut client: &UnixStream, reply: &[u8]) -> io::Result<()> {
 /// The first line of what a client sends, or as much of it as counts. More is taken in with it
 /// and let go: a socket closed on bytes nobody read takes the answer back from the client.
 fn request(client: &UnixStream) -> io::Result<String> {
+    // BUG(port): the time is for each read, not for all: a client that sends a byte every few
+    // seconds is waited for five minutes, and at the end nobody of the host is answered meanwhile.
     client.set_read_timeout(Some(CLIENT))?;
     let mut line = Vec::new();
     BufReader::new(client)

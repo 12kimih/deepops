@@ -20,9 +20,8 @@ warewulf_server_tools: [cpio, openssh, initscripts-service]
 
 warewulf_conf_file: /etc/warewulf/warewulf.conf
 # The node host keys Warewulf serves (ssh.host_keys) and the key types it makes there
-# (warewulf.conf ssh: key types, its default; configure/ssh.go, config/ssh.go).
+# (warewulf_ssh_key_types; configure/ssh.go, config/ssh.go).
 warewulf_keys_dir: /etc/warewulf/keys
-warewulf_ssh_key_types: [ed25519, ecdsa, rsa]
 warewulf_nodes_file: /etc/warewulf/nodes.conf
 # Site overlays live here; one of a distribution overlay's name shadows it (Overlays,
 # Distribution Overlays).
@@ -168,6 +167,17 @@ _warewulf_package_caps: >-
   [ -n "$p" ] || exit 0;
   if [ "$1" = set ]; then rpm --setcaps $p; fi;
   ! rpm -V $p | grep '^........P'
+# The setuid and setgid bits rpm records and a file has lost: the kernel clears both when
+# a file's owner or group changes, root's change too (chown(2)), and syncuser changes them
+# (os.Chown, internal/pkg/image/syncuser.go), as does the move off the server's numbers. An
+# image whose sssd or screen group was renumbered had a krb5_child that could read no
+# keytab. Only what is otherwise as the package has it: a mode a role set stays. $1 is
+# check or set.
+_warewulf_package_modes: >-
+  rpm -qa --qf '[%{FILEMODES:octal} %{FILENAMES}\n]' | { rc=0; while read -r mode path; do
+  case $mode in 10[2467]*) mode=${mode#10};; *) continue;; esac;
+  [ -f "$path" ] && [ "$(stat -c %04a "$path")" = "0${mode#?}" ] || continue;
+  if [ "$1" = set ]; then chmod "$mode" "$path" || rc=1; else rc=1; fi; done; exit $rc; }
 # The packages of an image without their documentation, of which the repositories still
 # have the installed version (one they no longer have stays as it is). rpm keeps each
 # file's state: 2 is not installed, as tsflags=nodocs leaves a documentation file (flag d);
@@ -199,6 +209,10 @@ _warewulf_account_templates: "{{ _warewulf_account_templates_all | selectattr('w
 # The image's account files, and whether its nodes read the people from the directory
 # (image_close_set.yml leaves the people range to it there).
 _warewulf_image_account_files: [passwd, group, shadow, gshadow]
+# Each image's, by path: the overlays hold the names only the image has.
+_warewulf_images_account_files: >-
+  {{ _warewulf_sets.values() | map(attribute='image') | unique | product(_warewulf_image_account_files)
+     | map('join', '/rootfs/etc/') | map('regex_replace', '^', warewulf_chroot_dir ~ '/') | list }}
 # Another host's directory_service is in hostvars only where the site sets it (role
 # defaults are not): unset is no directory.
 _warewulf_image_reads_directory: "{{ (hostvars[_warewulf_image_host].directory_service | default('')) == 'ldap' }}"
@@ -225,11 +239,12 @@ _warewulf_rebuild_unit_files:
       [Unit]
       Description=Build the Warewulf overlays again: the server's accounts changed
       After=warewulfd.service
+      {{ deepops_path_service_unit }}
 
       [Service]
       Slice={{ deepops_services_slice }}
       Type=oneshot
-      ExecStart=/usr/bin/wwctl overlay build
+      ExecStart={{ (deepops_until_unchanged + _warewulf_account_files + ['--', '/usr/bin/wwctl', 'overlay', 'build']) | systemd_exec_line }}
       # Every node's overlays, a minute or so; one that hangs ends and runs again at the next change.
       TimeoutStartSec=15min
   - name: "{{ _warewulf_rebuild_unit }}.path"

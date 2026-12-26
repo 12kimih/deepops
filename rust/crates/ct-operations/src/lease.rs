@@ -28,7 +28,8 @@ use ct_cli::plain::{Arg, Given, Parser};
 use ct_state::TIMEOUT;
 use ct_sys::exits::{Failure, OK, UNKNOWN};
 use ct_sys::proc::Call;
-use ct_sys::{files, output, signals};
+use ct_sys::{files, output, signals, time};
+use ct_text::number;
 use nix::poll::poll;
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -40,6 +41,8 @@ const NAME: &str = "failover-lease";
 const DESCRIPTION: &str = "Which failover host runs the cluster's one-host services now (the primary): a lease in the database every failover host keeps a copy of (roles/galera), so the hosts agree through the database's own quorum and no other service.";
 /// Intervals a holder stops its services before its lease runs out: stopping them takes time.
 const MARGIN: i64 = 2;
+/// How often the metrics are written while nothing changes, in seconds.
+const PUBLISH_EVERY: f64 = 60.0;
 /// How long systemctl may take over the target.
 const SYSTEMCTL: Duration = Duration::from_secs(600);
 
@@ -173,6 +176,7 @@ fn run(config: Config) -> Result<(), Error> {
     let mut daemon = Daemon {
         lease: Lease::new(config),
         running: None,
+        seen: 0.0,
     };
     let ended = daemon.rounds(&stop);
     // Whatever ended the rounds, the services do not outlive them.
@@ -204,6 +208,9 @@ fn target(config: &Config, verb: Verb) -> Result<(), Error> {
         Verb::Stop => &["systemctl", "stop"],
     };
     let target = config.target.as_str();
+    // BUG(port): a start is given as long as a stop. One that systemd takes up later than the
+    // lease lasts starts the services beside those of the host that holds it by then, until the
+    // round after.
     Call::new(words.iter().copied().chain([target]), SYSTEMCTL)
         .inherit()
         .check()
@@ -215,12 +222,18 @@ struct Daemon {
     lease: Lease,
     /// Whether the target was last started (true) or stopped; None before either.
     running: Option<bool>,
+    /// When a host, this one or another, was last seen to hold the lease; 0 for never.
+    seen: f64,
 }
 
 impl Daemon {
     fn rounds(&mut self, stop: &Stop) -> Result<(), Error> {
+        let mut said = 0.0;
         while !stop.asked() {
             let holding = self.lease.step();
+            if self.lease.held {
+                self.seen = time::now();
+            }
             if self.running != Some(holding) {
                 // Whatever a start that fails has started is stopped at the end.
                 self.running = Some(holding || self.running == Some(true));
@@ -229,7 +242,11 @@ impl Daemon {
                     if holding { Verb::Start } else { Verb::Stop },
                 )?;
                 self.running = Some(holding);
-                self.publish(holding)?;
+                said = 0.0;
+            }
+            if time::now() - said >= PUBLISH_EVERY {
+                self.publish(holding);
+                said = time::now();
             }
             let interval = self.lease.config.interval;
             let Ok(interval) = u32::try_from(interval) else {
@@ -250,7 +267,7 @@ impl Daemon {
         let held = self.lease.holding();
         self.lease.forget();
         target(&self.lease.config, Verb::Stop)?;
-        self.publish(false)?;
+        self.publish(false);
         if held {
             // Not given up, it runs out by itself.
             drop(self.lease.give_up());
@@ -258,18 +275,27 @@ impl Daemon {
         Ok(())
     }
 
-    /// `deepops_failover_primary` 1 on the host that runs the one-host services, 0 on the others
-    /// (`node_exporter`'s textfile collector).
-    fn publish(&self, holding: bool) -> Result<(), Error> {
+    /// `deepops_failover_primary` 1 on the host that runs the one-host services, 0 on the others,
+    /// and when this host last saw one hold the lease, for `node_exporter`'s textfile collector:
+    /// the alerts on what those services do hold off on a host that is not the primary, so where
+    /// none is they are all quiet, and this says it. A file that cannot be written is said and
+    /// never ends the services.
+    fn publish(&self, holding: bool) {
         let Some(path) = &self.lease.config.textfile else {
-            return Ok(());
+            return;
         };
         let text = format!(
             "# HELP deepops_failover_primary Whether this host runs the cluster's one-host services.\n\
              # TYPE deepops_failover_primary gauge\n\
-             deepops_failover_primary {}\n",
-            i32::from(holding)
+             deepops_failover_primary {}\n\
+             # HELP deepops_failover_lease_last_success_timestamp_seconds When this host last saw a host hold the lease on the one-host services.\n\
+             # TYPE deepops_failover_lease_last_success_timestamp_seconds gauge\n\
+             deepops_failover_lease_last_success_timestamp_seconds {}\n",
+            i32::from(holding),
+            number::truncate(self.seen)
         );
-        Ok(files::write_textfile(path, &text, None)?)
+        if let Err(failure) = files::write_textfile(path, &text, None) {
+            output::say(&format!("{NAME}: {}: {}", path.display(), words(&failure)));
+        }
     }
 }

@@ -169,6 +169,8 @@ impl Private {
                     .to_owned(),
             ));
         }
+        // BUG(port): SIGTERM (a reboot, a stop of the unit) ends the program inside the switch, the
+        // settings on and the entries not moved; Ctrl-C alone is seen between two steps.
         let mut switch = Switch::Untouched;
         let done = self.switch(run, label, &leave, &mut switch);
         if switch == Switch::On {
@@ -209,7 +211,7 @@ impl Private {
             ));
         }
         let leave = run.take("move people's entries into their own directories", None)?;
-        let people = host::people();
+        let people = host::people().map_err(Failure::from)?;
         let moved = self.migrate(&people, &leave)?;
         let count = moved.moved.len();
         run.log(&format!(

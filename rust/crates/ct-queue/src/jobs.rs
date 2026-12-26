@@ -1,6 +1,5 @@
 //! The job list.
 
-use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use ct_slurm::jobs::array_task_ids;
@@ -108,40 +107,50 @@ pub(crate) struct List {
     pub(crate) tasks: bool,
 }
 
-/// The jobs with each record of an array's waiting tasks as one row a task. A list Slurm cut
+/// A line of the list: a job, or one waiting task of its array.
+#[derive(Debug, Clone, Copy)]
+struct Line<'a> {
+    job: &'a Job,
+    task: Option<i64>,
+}
+
+/// The jobs with each record of an array's waiting tasks as one line a task. A list Slurm cut
 /// short keeps its record: its tasks are not all named.
-fn tasks_apart(jobs: Vec<Cow<'_, Job>>) -> Vec<Cow<'_, Job>> {
+fn tasks_apart(lines: Vec<Line<'_>>) -> Vec<Line<'_>> {
     let mut out = Vec::new();
-    for job in jobs {
-        let ids = array_task_ids(&job.task_spec);
+    for line in lines {
+        let ids = array_task_ids(&line.job.task_spec);
         if ids.is_empty() {
-            out.push(job);
+            out.push(line);
             continue;
         }
-        out.extend(ids.into_iter().map(|id| Cow::Owned(job.task(id))));
+        out.extend(ids.into_iter().map(|id| Line {
+            task: Some(id),
+            ..line
+        }));
     }
     out
 }
 
-fn sorted<'a>(mut jobs: Vec<Cow<'a, Job>>, group: bool, sort: &[Sort]) -> Vec<Cow<'a, Job>> {
+fn sorted<'a>(mut lines: Vec<Line<'a>>, group: bool, sort: &[Sort]) -> Vec<Line<'a>> {
     // Grouped, they stay as the model has them.
     if sort.is_empty() && !group {
-        jobs.sort_by_key(|job| job.id);
+        lines.sort_by_key(|line| line.job.id);
     }
     // Each sort keeps the order of equals, so the first column has the last word.
     for by in sort.iter().rev() {
-        jobs.sort_by(|a, b| {
+        lines.sort_by(|a, b| {
             if by.largest_first {
-                by.key.compare(b, a)
+                by.key.compare(b.job, a.job)
             } else {
-                by.key.compare(a, b)
+                by.key.compare(a.job, b.job)
             }
         });
     }
     if group {
-        jobs.sort_by_key(|job| rank(&job.state));
+        lines.sort_by_key(|line| rank(&line.job.state));
     }
-    jobs
+    lines
 }
 
 /// How a job's state is drawn: its role, and its mark in each set of glyphs.
@@ -233,7 +242,7 @@ fn columns(start: bool) -> [Wide; 13] {
     ]
 }
 
-fn cells(theme: &Theme, job: &Job, list: &List) -> [String; 13] {
+fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String; 13] {
     let or_none = |text: &str| {
         if text.is_empty() {
             NONE.to_owned()
@@ -261,7 +270,7 @@ fn cells(theme: &Theme, job: &Job, list: &List) -> [String; 13] {
     };
     let (_, ascii, mark) = state_style(&job.state);
     [
-        job.label.clone(),
+        task.map_or_else(|| job.label.clone(), |id| job.task_label(id)),
         job.name.clone(),
         job.user.clone(),
         format!("{} {}", if theme.ascii { ascii } else { mark }, job.state),
@@ -277,8 +286,8 @@ fn cells(theme: &Theme, job: &Job, list: &List) -> [String; 13] {
     ]
 }
 
-/// A job and its cells.
-type Drawn<'a> = (Cow<'a, Job>, Vec<String>);
+/// A job and the cells of its line.
+type Drawn<'a> = (&'a Job, Vec<String>);
 
 /// The columns shown and their widths. A wider window only ever adds columns, and no column
 /// shown is taken away: room comes from the free-text ones, down to a comfortable width first.
@@ -335,15 +344,15 @@ fn fit(theme: &Theme, columns: &[Wide], rows: &[Drawn<'_>]) -> Vec<(usize, usize
 /// The job list. The sections below it summarise everyone's jobs, whatever it shows.
 pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
     let only_mine = list.only_mine && !model.filters.narrow();
-    let mut jobs: Vec<Cow<'_, Job>> = model
+    let mut lines: Vec<Line<'_>> = model
         .jobs
         .iter()
         .filter(|job| !only_mine || job.user == model.me)
-        .map(Cow::Borrowed)
+        .map(|job| Line { job, task: None })
         .collect();
     let mut sort = list.sort.clone();
     if list.start {
-        jobs.retain(|job| job.pending());
+        lines.retain(|line| line.job.pending());
         if sort.is_empty() {
             sort = vec![
                 Sort {
@@ -358,10 +367,10 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
         }
     }
     if list.tasks {
-        jobs = tasks_apart(jobs);
+        lines = tasks_apart(lines);
     }
-    let jobs = sorted(jobs, list.group, &sort);
-    if jobs.is_empty() {
+    let lines = sorted(lines, list.group, &sort);
+    if lines.is_empty() {
         let nobody = if only_mine {
             "none of yours"
         } else {
@@ -371,13 +380,13 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
     }
 
     let columns = columns(list.start);
-    let mut rows: Vec<Drawn<'_>> = Vec::with_capacity(jobs.len());
-    for job in jobs {
-        let cells = cells(theme, &job, list);
+    let mut rows: Vec<Drawn<'_>> = Vec::with_capacity(lines.len());
+    for line in lines {
+        let cells = cells(theme, &line, list);
         let cut = cells.iter().zip(&columns);
         let cells = cut.map(|(cell, column)| truncated(cell, column.most).into_owned());
         let cells = cells.collect();
-        rows.push((job, cells));
+        rows.push((line.job, cells));
     }
     let shown = fit(theme, &columns, &rows);
     let head = |&(c, cols): &(usize, usize)| {

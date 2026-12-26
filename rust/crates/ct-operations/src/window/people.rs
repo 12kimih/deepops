@@ -1,6 +1,7 @@
 //! What a window says in Slack: a line in the status channel, a call to the administrators, and a
 //! message to each person whose jobs it takes. A window never fails for it.
 
+use std::collections::HashSet;
 use std::fs;
 
 use ct_notify::cards;
@@ -19,6 +20,7 @@ use super::config::Config;
 use super::jobs::{affected, in_order};
 use super::moment::Moment;
 use super::run::Run;
+use super::state::Key;
 use super::stop::Stop;
 use super::text;
 
@@ -140,7 +142,7 @@ impl Run<'_> {
 
     /// The Slack members looked up so far have their place in the state, whether one is or not.
     fn know_members(&mut self) {
-        self.state.change("members", |_| ());
+        self.state.change(Key::Members, |_| ());
     }
 
     /// Tells a person, and records under the key that they were, only once Slack confirmed it: the
@@ -153,7 +155,7 @@ impl Run<'_> {
         blocks.extend(cards::title(about.title, "").ok());
         blocks.extend(rich::blocks(text));
         let config = self.config;
-        let sent = self.state.change("members", |known| {
+        let sent = self.state.change(Key::Members, |known| {
             let member = slack.member(login, &config.members, &config.email_domain, known)?;
             slack.dm(&Dm {
                 member: &member,
@@ -168,7 +170,7 @@ impl Run<'_> {
             Ok(_) => {
                 let now = Moment::now().0;
                 self.state
-                    .change("told", |told| told.insert(key, now.into()));
+                    .change(Key::Told, |told| told.insert(key, now.into()));
                 Ok(())
             }
             Err(error) => self.heard(&format!("{login}: "), error),
@@ -189,7 +191,7 @@ impl Run<'_> {
         owners.sort_unstable();
         for (login, jobs) in owners {
             let key = format!("{}|cancelled|{login}", self.config.start);
-            if self.state.get("told").find(&key).is_none() {
+            if self.state.get(Key::Told).find(&key).is_none() {
                 let text = text::cancelled(self.start, &in_order(jobs.iter().cloned()));
                 self.tell(login, &CANCELLED, &text, &key)?;
             }
@@ -201,7 +203,7 @@ impl Run<'_> {
     /// window that will run. One stated or confirmed late gets the one line that still fits.
     pub(super) fn remind(&mut self) -> Result<(), Failure> {
         let left = self.start.0 - Moment::now().0;
-        let reminded = self.state.get("reminded").items().to_vec();
+        let reminded = self.state.get(Key::Reminded).items().to_vec();
         let due = REMINDED.into_iter().map(Json::from);
         let due: Vec<Json> = due
             .filter(|before| before.as_float().is_some_and(|before| left <= before))
@@ -212,7 +214,7 @@ impl Run<'_> {
         }
         self.say(&text::ahead(&self.config.title, self.start, self.end()))?;
         for before in due {
-            self.state.push("reminded", before);
+            self.state.push(Key::Reminded, before);
         }
         self.save()
     }
@@ -226,33 +228,26 @@ impl Run<'_> {
         if !self.config.acts() || !self.makes_notices() || now >= self.start {
             return Ok(());
         }
-        let looked = self.state.get("looked").as_float().unwrap_or(0.0);
+        let looked = self.state.get(Key::Looked).as_float().unwrap_or(0.0);
         if now.0 - looked < LOOKED {
             return Ok(());
         }
         let Some(jobs) = self.jobs()? else {
             return Ok(());
         };
-        self.state.set("looked", now.0);
+        // Slurm may have taken its time: from here on the clock is asked again.
+        self.state.set(Key::Looked, Moment::now().0);
         self.know_members();
-        let point = if now.0 >= self.start.0 - self.config.told_again {
-            "day"
-        } else {
-            "set"
-        };
-        let mut messages: IndexMap<String, (String, &About, String)> = IndexMap::new();
+        let mut made: Vec<(String, &About, String)> = Vec::new();
         let mut add = |login: &str, about: &'static About, text: String| {
-            let (start, kind) = (&self.config.start, about.kind);
-            let key = format!("{start}|{point}|{kind}|{login}");
-            messages.insert(key, (login.to_owned(), about, text));
+            made.push((login.to_owned(), about, text));
         };
         // What a work tells of its own jobs says their cancel too: one fact, told once.
-        let mut spoken: Vec<(String, String)> = Vec::new();
+        let mut spoken: HashSet<String> = HashSet::new();
         for work in &self.config.works {
             for told in work.tells(self, &jobs) {
                 add(&told.user, &MOVE, told.text);
-                let jobs = told.jobs.into_iter();
-                spoken.extend(jobs.map(|id| (told.user.clone(), id)));
+                spoken.extend(told.jobs);
             }
         }
         let mut owners: Vec<_> = affected(&jobs, &self.need(), self.start)
@@ -260,13 +255,24 @@ impl Run<'_> {
             .collect();
         owners.sort_unstable();
         for (login, ids) in owners {
-            let of_work = |id: &String| spoken.iter().any(|(own, job)| own == login && job == id);
-            let left = in_order(ids.into_iter().filter(|id| !of_work(id)));
+            let left = in_order(ids.into_iter().filter(|id| !spoken.contains(id)));
             if !left.is_empty() {
                 let text = text::notice(self.start, self.stated_end(), &left);
                 add(login, &CANCEL, text);
             }
         }
+        let now = Moment::now();
+        let point = if now.0 >= self.start.0 - self.config.told_again {
+            "day"
+        } else {
+            "set"
+        };
+        let keyed = made.into_iter().map(|message| {
+            let (login, about, _) = &message;
+            let (start, kind) = (&self.config.start, about.kind);
+            (format!("{start}|{point}|{kind}|{login}"), message)
+        });
+        let messages: IndexMap<String, (String, &About, String)> = keyed.collect();
         // Each is an event with a date: told once at each point, and for good.
         let memory = Memory {
             clear: None,
@@ -274,7 +280,7 @@ impl Run<'_> {
         };
         let keys: Vec<&str> = messages.keys().map(String::as_str).collect();
         let time = Json::from(number::truncate(now.0));
-        let due = self.state.change("told", |told| {
+        let due = self.state.change(Key::Told, |told| {
             let due = due(&keys, told, &time, memory).into_iter();
             due.map(str::to_owned).collect::<Vec<String>>()
         });

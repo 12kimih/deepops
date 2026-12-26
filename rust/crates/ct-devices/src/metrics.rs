@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use ct_cli::run_main;
 use ct_prom::textfile::line;
 use ct_site::Site;
-use ct_slurm::jobs::{self, Judged, Select};
+use ct_slurm::jobs::{self, Cores, Defaults, Judged, Select};
 use ct_slurm::read::num;
 use ct_slurm::states::{JobState, NodeState, node_reason};
 use ct_slurm::{Kind, Reply, Slurm, gres, gres_conf};
@@ -23,6 +23,7 @@ use ct_sys::{files, output, time};
 use ct_text::Json;
 use ct_text::number::{float, float_repr, parse_int};
 use ct_text::text::{all_digits, lines, of_file, partition};
+use indexmap::IndexMap;
 
 use crate::gres_topology::SLURM_DIR;
 use crate::said::head;
@@ -103,8 +104,14 @@ fn measured(max_age: i64) -> Result<String, Failure> {
     // Without either people size their jobs themselves.
     if judged.gpu_jobs || judged.cpu_jobs {
         let partitions = slurm.run(&["scontrol", "--all", "show", "partition", "-o"])?;
-        let select = Select::of(Some(&slurm.load(Kind::Config)?));
-        file.off_default(&jobs, &nodes, &partitions, select, judged);
+        let config = slurm.load(Kind::Config)?;
+        let cores = Cores::of(&nodes, Select::of(Some(&config)));
+        let cluster = Defaults::of_cluster(Some(&config));
+        let defaults = jobs::partition_defaults(&partitions)
+            .into_iter()
+            .map(|(name, own)| (name, own.over(cluster)))
+            .collect();
+        file.off_default(&jobs, &cores, &defaults, judged);
     }
     Ok(file.0)
 }
@@ -365,13 +372,13 @@ impl Textfile {
     }
 
     /// What of each job is not its partitions' default. One submitted before the policy that sizes
-    /// them was written is of an earlier one, and is told so.
+    /// them was written is of an earlier one, and is told so. So is one that was requeued: it has a
+    /// new submit time and the size it was first submitted with.
     fn off_default(
         &mut self,
         jobs: &Reply,
-        nodes: &Reply,
-        partitions: &str,
-        select: Select,
+        cores: &Cores,
+        defaults: &IndexMap<String, Defaults>,
         judged: Judged,
     ) {
         const FAMILY: &str = "slurm_job_off_default";
@@ -380,15 +387,15 @@ impl Textfile {
             "The share of its default CPUs or memory a job has, where not all of it.",
         );
         let since = policy_since();
-        let defaults = jobs::partition_defaults(partitions);
         for job in jobs.records() {
             let submitted = float(num(job.get("submit_time")).unwrap_or(0));
-            let policy = if submitted < since {
+            let requeued = num(job.get("restart_cnt")).is_some_and(|times| times != 0);
+            let policy = if submitted < since || requeued {
                 "earlier"
             } else {
                 "current"
             };
-            let off = jobs::off_default(job, &defaults, nodes, select, judged);
+            let off = jobs::off_default(job, defaults, cores, judged);
             for (what, share) in [("cpu", off.cpu), ("memory", off.memory)] {
                 if let Some(share) = share {
                     let mut labels = job_labels(job);

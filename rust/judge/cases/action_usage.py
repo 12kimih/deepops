@@ -54,6 +54,7 @@ def cases():
         add(f"Prometheus of the site {args}", args, rules={"prometheus_url": ""}, site={**SITE, "prometheus_url": stub.url("person-actions-site", series=series(some))})  # fmt: skip
         add(f"nobody reads it {args}", args, series(some), unread=True)
     add("a slow Prometheus, brief", ("--brief",), answer={"series": series(some), "delay": 2})
+    add("three slow answers, brief", ("--brief",), answer={"series": series(some), "delay": 0.3})
     for seed in range(20):
         r = random.Random(seed)
         rules = ("gpu-idle", "disk", "tunnel", "io-heavy", "login-load", "x")
@@ -73,7 +74,7 @@ BREAKS = [
     ("action_usage", "if n > 0 and lasts.get(rule, 0) >= now - window", "if lasts.get(rule, 0) >= now - window"),
     ("action_usage", "if n > 0 and lasts.get(rule, 0) >= now - window", "if n > 0 and lasts.get(rule, 0) > now - window"),
     ("action_usage", "key=lambda g: (-g[2], g[0])", "key=lambda g: -g[2]"),
-    ("action_usage", "BRIEF_TIMEOUT = 1", "BRIEF_TIMEOUT = 9"),
+    ("action_usage", "BRIEF_LIMIT = 0.5", "BRIEF_LIMIT = 9"),
     ("action_usage", "days = window // 86400", "days = round(window / 86400)"),
     ("action_usage", "return rules.document(\"usage actions\"", "return rules.document(\"usage\""),
     ("action_usage", "        if link:\n", "        if True:\n"),

@@ -49,7 +49,11 @@ missing_tools() {
 }
 if [ "${1:-}" = "--missing-tools" ]; then missing_tools; exit 0; fi
 fast=false
-[ "${1:-}" = "--fast" ] && fast=true
+# DEEPOPS_CHECK_WHOLE (scripts/deepops/land.py): a commit's hook runs everything, so its pass
+# is the push's too. DEEPOPS_CHECK_TREE: the tree object a hook's copy holds (pre-commit.sh),
+# which its git status cannot say. DEEPOPS_CHECK_SUMMARY: a file told how the run went. All
+# three are this run's, never a check's that a test of it starts.
+if [ "${1:-}" = "--fast" ] && [ -z "${DEEPOPS_CHECK_WHOLE:-}" ]; then fast=true; fi
 config_only=false
 [ "${1:-}" = "--config" ] && config_only=true
 
@@ -67,6 +71,8 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
     DEEPOPS_CHECK_UV=1 exec uv run --locked -- scripts/check.sh "$@"
 fi
 python=python3
+checked_tree="${DEEPOPS_CHECK_TREE:-}" summary="${DEEPOPS_CHECK_SUMMARY:-}"
+unset DEEPOPS_CHECK_WHOLE DEEPOPS_CHECK_TREE DEEPOPS_CHECK_SUMMARY
 
 # No step needs the libraries a login's modules put first (Lmod's LD_LIBRARY_PATH): each
 # program a step starts looked for its own in every one of those directories, three of four
@@ -74,9 +80,68 @@ python=python3
 # a step is also the same from a shell with modules and one without.
 unset LD_LIBRARY_PATH
 
+# The steps find programs where every shell's do: in the environment uv made, beside the
+# tools this check names and uv, and in the system's own directories. What else a shell's
+# PATH names (a module's programs, a person's own) would make a step another one, that
+# neither the step cache nor the next shell knows: it is left out, and said. Kept in front:
+#   - a directory of stand-ins for the system's commands (scripts alone, each named as one
+#     of them): somebody put them there to watch or hold back what is run here, and what the
+#     steps run is that too. They are no input of a step (scripts/deepops/check_cache.py),
+#     for they run the command they stand for;
+#   - the directories DEEPOPS_CHECK_PATH names (separated by colons), which are an input.
+system_path=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin
+stands_in() {  # whether the directory $1 holds such stand-ins and nothing else
+    local file start
+    for file in "$1"/*; do
+        [ -f "${file}" ] && [ -x "${file}" ] && PATH="${system_path}" type -P "${file##*/}" >/dev/null || return 1
+        IFS= read -r -n 2 start <"${file}" 2>/dev/null || true
+        [ "${start}" = '#!' ] || return 1
+    done
+}
+steps_path="$(dirname -- "$(command -v "${python}")")"
+for tool in "${tools[@]}" uv; do
+    found="$(command -v "${tool%%:*}")" || continue
+    [[ ":${steps_path}:${system_path}:" == *":${found%/*}:"* ]] || steps_path+=":${found%/*}"
+done
+wrappers="" left_out=""
+IFS=: read -r -a shells_path <<<"${PATH}"
+for dir in "${shells_path[@]}"; do
+    [ -d "${dir}" ] || continue
+    [[ ":${steps_path}:${system_path}:${wrappers}:${left_out}:${DEEPOPS_CHECK_PATH:-}:" != *":${dir}:"* ]] || continue
+    if stands_in "${dir}"; then wrappers+="${wrappers:+:}${dir}"; else left_out+="${left_out:+:}${dir}"; fi
+done
+[ -z "${left_out}" ] || echo "Left out of the steps' PATH (DEEPOPS_CHECK_PATH=DIR:... keeps those it names): ${left_out//:/ }"
+export DEEPOPS_CHECK_WRAPPERS="${wrappers}"
+export PATH="${wrappers:+${wrappers}:}${DEEPOPS_CHECK_PATH:+${DEEPOPS_CHECK_PATH}:}${steps_path}:${system_path}"
+# Of a shell's variables they get those that name the account and its language, the check
+# and its tools, and no other: what a step is given is what its pass is kept under, so a
+# batch job's shell, a login's and a commit hook's give the same steps.
+while IFS= read -r name; do
+    case "${name}" in
+        # How many at once is the check's to say (below): a batch job's shell has its own.
+        UV_CONCURRENT_*|CARGO_BUILD_JOBS) export -n "${name?}" ;;
+        HOME|USER|LOGNAME|SHELL|PATH|LANG|LANGUAGE|LC_*|TZ|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_RUNTIME_DIR) ;;
+        DEEPOPS_*|CHECK_*|CI|GITHUB_*|RUNNER_*|JUDGE_*|SETTING_COST_SAY|PROMTOOL|KPS_CHART_DIR) ;;
+        UV_*|PIP_*|PYTHON*|PRE_COMMIT*|GO*|CGO_*|CARGO_*|RUSTUP_*|RUSTC_*|GIT_*) ;;
+        # What a container engine's command goes by: its daemon, its registries' logins, its
+        # storage (docker(1); containers-common(5), podman).
+        DOCKER_*|CONTAINER_*|CONTAINERS_*|REGISTRY_AUTH_FILE|STORAGE_DRIVER|STORAGE_OPTS) ;;
+        *_proxy|*_PROXY|SSL_CERT_*|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE) ;;
+        *) export -n "${name?}" ;;
+    esac
+done < <(compgen -e)
+while IFS= read -r name; do export -nf "${name?}"; done < <(declare -Fx | sed 's/^declare -[a-z]* //')
+# The environment uv made, by the one variable that names it; a cache home of the check's
+# own (scratch.sh local_caches moves the tools' own caches, by their variables).
+UV_PROJECT_ENVIRONMENT="$(dirname -- "$(dirname -- "$(command -v "${python}")")")"
+
 # The site config the checks read is named the same way however this was started: a commit
 # hook's tree has it as config/, scripts/push.sh names one, and a step's command and
 # environment are what its kept pass is found by (scripts/deepops/check_cache.py).
+# shellcheck source=scripts/deepops/scratch.sh
+. scripts/deepops/scratch.sh
+XDG_CACHE_HOME="$(scratch_root)/cache/XDG_CACHE_HOME"
+export UV_PROJECT_ENVIRONMENT XDG_CACHE_HOME
 if [ -z "${DEEPOPS_CONFIG_DIR:-}" ] && [ -d config ]; then
     DEEPOPS_CONFIG_DIR="$(readlink -f config)"
     export DEEPOPS_CONFIG_DIR
@@ -133,12 +198,9 @@ mapfile -d '' py_files < <(tracked '*.py' '*.pyi')
 step "yamllint" yamllint --no-warnings "${yaml_files[@]}"
 step "ruff" ruff check --force-exclude "${py_files[@]}"
 step "ruff format (run: uv run ruff format)" ruff format --check --force-exclude "${py_files[@]}"
-# The Rust port (rust/PORTING.md): its map against the package's imports, and the tables both
-# languages go by. These read text alone; the workspace's own checks need a Rust toolchain
-# and say so where there is none.
-step "the Rust port's map is what the Python imports" "${python}" rust/tools/port_map.py check
-step "the Rust tables are what the Python says" "${python}" rust/tools/shared_tables.py check
-step "Rust: format, lints, unit tests, dependencies" rust/tools/check.sh lint
+# The Rust port (rust/PORTING.md), only where rust/ differs from origin/main: a change of the
+# Python asks nothing of it, and what the change touches runs in Python until its port follows.
+step "Rust: map, tables, format, lints, unit tests, dependencies" rust/tools/check.sh lint
 config_step "no secrets or site data in tracked files" "${python}" scripts/deepops/sensitive_guard.py tree
 
 # Unit suites: the quick ones also run in --fast (the commit hook); a suite marks
@@ -203,9 +265,14 @@ fi
 # they took four minutes); the hook runs those its change reaches, as for tests/ (below).
 if ! "${config_only}"; then
     mapfile -d '' -t validation_tests < <(git ls-files -z -- 'scripts/validation/tests/test_*.py')
-    for test_file in "${validation_tests[@]}"; do
-        step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "$(basename "${test_file}")" -q
-    done
+    while IFS=$'\t' read -r test_file unit; do
+        module="$(basename "${test_file}" .py)"
+        if [ -n "${unit}" ]; then  # a slow one's methods, as for tests/
+            step "unit tests (${test_file%.py}.${unit})" "${isolated[@]}" bash -c "cd scripts/validation/tests && ${python} '${strict}' -q '${module}.${unit}'"
+        else
+            step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "${module}.py" -q
+        fi
+    done < <(printf '%s\n' "${validation_tests[@]}" | "${python}" scripts/deepops/check_times.py units "${times}")
 fi
 
 if ! "${fast}" && ! "${config_only}"; then
@@ -216,8 +283,8 @@ if ! "${fast}" && ! "${config_only}"; then
         exit 2
     fi
     step "slurm epilog tests" bash tests/slurm-epilog/run-tests.sh
-    # The release binary beside the Python, over every recorded and made-up case.
-    step "Rust: the programs judged equal to the Python's" rust/tools/check.sh judge
+    # The judging itself is a batch job's, before the push (rust/tools/check.sh judge).
+    step "Rust: what this changes is judged equal to the Python's" rust/tools/check.sh ready
     # Fake helm and kubectl; about eight minutes, so the full check only.
     step "runai role tests" bash tests/runai/run-tests.sh
     step "job_submit.lua tests (Lua 5.4, as slurmctld runs it)" \
@@ -240,11 +307,9 @@ fi
 # The push's check has two shares of the CPUs: a whole queue waits on it. Then it takes its share of
 # the CPUs among the slots held, again before each step: at most a few checks share
 # them, each with whole CPUs, rather than every check on one CPU's share or less.
-# shellcheck source=scripts/deepops/scratch.sh
-. scripts/deepops/scratch.sh
 # What a full pass would be recorded under, read before any step runs (a commit made
 # meanwhile is not what was checked).
-pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)"
+pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" "${checked_tree}" || true)"
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 # Never more than the host has cores: a step on each hardware thread runs little faster
 # in all, and whatever else the host does, niced against or not, shares its core with
@@ -267,7 +332,7 @@ jobs_now() {
     now=$((usable * check_slot_shares / (alive > 0 ? alive : 1)))
     echo $((now > 0 ? now : 1))
 }
-export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
+export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1 CARGO_BUILD_JOBS=1
 logs=""
 scratch_dir logs check
 # End every process started with MARK (VARIABLE=value) in its environment: TERM, after 5 s
@@ -291,7 +356,11 @@ stop_steps() {
     [ ! -d "${logs}/host-guard" ] || end_marked "DEEPOPS_HOST_GUARD=${logs}/host-guard"
 }
 watcher=""
-on_exit '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then scratch_drop "${logs}"; fi'
+# What passed is kept however the run ends: a failed or stopped one is run again.
+publish_passes() {
+    [ ! -e "${logs}/cache/state.json" ] || nice -n 10 "${python}" scripts/deepops/check_cache.py publish "${logs}/cache" || true
+}
+on_exit '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then publish_passes; scratch_drop "${logs}"; fi'
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
 # and they need no site secret: a throwaway vault password file for the one ansible.cfg
 # names, so the checks run where no site config is (scripts/deepops/unrecorded.py, the
@@ -317,6 +386,9 @@ export ANSIBLE_VAULT_PASSWORD_FILE="${logs}/vault-pass"
 # found": the runai role tests, 2026-11-24).
 mkdir -m 0700 "${logs}/facts"
 export ANSIBLE_CACHE_PLUGIN_CONNECTION="${logs}/facts"
+# What a task started in the background leaves (async), in ~/.ansible_async otherwise.
+mkdir -m 0700 "${logs}/async"
+export ANSIBLE_ASYNC_DIR="${logs}/async"
 # No step acts on this host, which may be a live controller: the host's docker, systemctl,
 # scontrol and the like are refused, the Docker socket is not named (tests/lib/host_guard.py).
 # A refused call is written to the step's .host file and fails it.
@@ -525,6 +597,12 @@ for i in "${!names[@]}"; do
     fi
 done
 
+if [ -n "${summary}" ]; then
+    # seconds, steps run, steps cached, failed ones, the longest step that ran, why they ran
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${SECONDS}" "$((${#names[@]} - cached))" "${cached}" "${#failed[@]}" \
+        "$(cat "${logs}"/*.time 2>/dev/null | sort -rn | head -1 | tr '\t' ' ')" \
+        "$(cat "${logs}/cache/why" 2>/dev/null || true)" >>"${summary}"
+fi
 if [ "${#failed[@]}" -gt 0 ]; then
     printf 'Failed: %s\n' "${failed[@]}" >&2
     [ ! -e "${logs}/stopped" ] || echo "Stopped at the first failure (CHECK_FAIL_FAST); the other steps did not run to their end." >&2
@@ -533,7 +611,7 @@ fi
 echo "All checks passed ($((SECONDS - started))s): $((${#names[@]} - cached)) ran, ${cached} cached."
 # A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
 # only such a commit into its queue, and checks again only what changed since.
-if ! "${fast}" && ! "${config_only}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)" ]; then
+if ! "${fast}" && ! "${config_only}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" "${checked_tree}" || true)" ]; then
     pass_file="$(check_pass_file "${pass_key}")"
     mkdir -p "$(dirname "${pass_file}")"
     date -Is >"${pass_file}"

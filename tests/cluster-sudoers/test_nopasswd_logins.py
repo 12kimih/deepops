@@ -33,6 +33,9 @@ class Passwordless(unittest.TestCase):
         self.assertNotEqual(code, 0, out)
         self.assertIn("mallory", out)
 
+    def test_it_is_checked_before_anything_changes(self):
+        self.assertEqual(load(TASKS)[0]["name"], "Check that only administrators go without a password")
+
     def test_its_file_is_read_after_the_netgroups(self):
         role_vars = load("roles/cluster_sudoers/vars/main.yml")
         defaults = load("roles/cluster_sudoers/defaults/main.yml")

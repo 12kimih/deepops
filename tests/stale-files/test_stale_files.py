@@ -489,6 +489,22 @@ class Evidence(unittest.TestCase):
         rule = {"type": "kernel_trees", "dirs": [str(self.tmp / "modules")]}
         self.assertEqual(mod.match_rule(rule), [str(Path(old).parent)])
 
+    def test_a_kernel_there_to_boot_keeps_its_modules(self):
+        # Built by hand and waiting for the reboot: it came up with no module to load.
+        self.put("modules/6.9.0-mine/modules.dep")
+        self.put("modules/6.8.0-own/vmlinuz")
+        gone = self.put("modules/6.7.0-gone/modules.dep")
+        self.put("boot/vmlinuz-6.9.0-mine")
+        rule = {"type": "kernel_trees", "dirs": [str(self.tmp / "modules")], "boot": str(self.tmp / "boot")}
+        self.assertEqual(mod.match_rule(rule), [str(Path(gone).parent)])
+
+    def test_a_library_path_on_a_filesystem_not_mounted_now_stays(self):
+        self.put("ld/apps.conf", f"{self.tmp}/apps/lib\n")
+        gone = self.put("ld/old.conf", f"{self.tmp}/old/lib\n")
+        fstab = self.put("fstab", f"# {self.tmp}/old\nserver:/apps {self.tmp}/apps nfs defaults 0 0\n")
+        rule = {"type": "ld_conf", "dirs": [str(self.tmp / "ld")], "fstab": fstab}
+        self.assertEqual(mod.match_rule(rule), [gone])
+
     def test_a_library_path_goes_once_every_directory_is_gone(self):
         lib = self.tmp / "cuda-12.4" / "lib64"
         lib.mkdir(parents=True)

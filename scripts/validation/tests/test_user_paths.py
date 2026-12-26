@@ -82,6 +82,22 @@ class Safety(unittest.TestCase):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             vup.parse_args(["--tiers", "everything"])
 
+    def test_a_run_that_would_check_nothing_is_a_usage_error(self):
+        # A misspelt step (or one of a tier not asked for) ran nothing and said ok.
+        for argv in (["--tiers", ","], ["--only", "tool_sqq"], ["--only", "gpu_job"]):
+            with self.subTest(argv), self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
+                vup.parse_args(argv)
+        self.assertEqual(vup.parse_args(["--only", "tool_sq"]).only, ["tool_sq"])
+
+    def test_a_tier_whose_every_step_was_skipped_is_no_pass(self):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        vup.record(ctx, vup.STEPS["tool_sq"], "pass", "ok", "", "")
+        vup.record(ctx, vup.STEPS["tool_qos"], "skip", "no qos here", "", "")
+        vup.record(ctx, vup.STEPS["gpu_job"], "skip", "no idle node", "", "")
+        self.assertTrue(vup.summary(ctx, ["local"])["ok"])
+        both = vup.summary(ctx, ["local", "job-gpu"])
+        self.assertEqual((both["ok"], both["failed"], both["unproven"]), (False, [], ["job-gpu"]))
+
     def test_the_temporary_directory_and_containers_go_even_on_an_interrupt(self):
         seen, cleaned = {}, []
 
@@ -590,6 +606,34 @@ class NodeChoice(unittest.TestCase):
         node, how = vup.choose_node(NODES, JOBS, None, None, "a100", 1, defaults=DEFAULTS)
         self.assertEqual(node, "node1")
         self.assertTrue(how.startswith("idle: 40 GPU-restricted CPUs"))
+
+    def test_where_no_core_is_restricted_a_gpu_job_counts_every_free_one(self):
+        """2026-12-26: only restricted cores were counted, so on nodes that keep none for their
+        GPUs the GPU tier found no node to run on, and skipped, on any cluster of such."""
+        plain = [{**n, "gpu_spec": ""} for n in NODES]
+        node, how = vup.choose_node(plain, JOBS, None, None, "a100", 1, defaults=DEFAULTS)
+        self.assertEqual(node, "node1")
+        self.assertIn("40", how)
+
+    def test_a_cpu_job_fits_what_its_partition_leaves_such_jobs(self):
+        """The limit of a partition's CPU jobs a node (slurm._one_pool), less what they hold."""
+        free = vup.node_free(self.node("node4"), JOBS)[0]
+        self.assertGreater(free, 6)
+        part = self.node("node4")["partitions"][0]
+        mine = {"job_id": 1, "job_state": ["RUNNING"], "nodes": "node4", "tres_alloc_str": "cpu=4,mem=1G",
+                "job_resources": {"nodes": {"allocation": [{"name": "node4", "cpus": {"count": 4}}]}}}  # fmt: skip
+        gpus = {**mine, "job_id": 2, "tres_alloc_str": "cpu=20,mem=1G,gres/gpu=2"}
+        replies = {
+            "nodes": {"nodes": [dict(n) for n in NODES]},
+            "jobs_detail": {"jobs": [mine, gpus]},
+            "partitions": {"partitions": [{"name": part, "maximums": {"cpu_jobs_per_node": 10}}, {"name": "x", "maximums": {}}]},
+        }  # fmt: skip
+        with mock.patch.object(vup.slurm, "load", side_effect=lambda kind: replies[kind]):
+            nodes, _ = vup.read_cluster(mock.Mock())
+        node4 = next(n for n in nodes if n["name"] == "node4")
+        self.assertEqual(node4["cpu_jobs_room"], 6)
+        self.assertEqual(vup.node_free(node4, [])[0], 6)
+        self.assertFalse([n["name"] for n in nodes if "cpu_jobs_room" in n and part not in n["partitions"]])
 
     def test_without_may_preempt_a_full_type_is_skipped(self):
         with self.assertRaisesRegex(vup.Skip, "no node with idle resources"):

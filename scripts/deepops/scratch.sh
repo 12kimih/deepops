@@ -296,12 +296,16 @@ check_slots_held() {
 # pass; scripts/push.sh lets into its queue only a commit whose tree passed, and skips
 # the queue's check when that very pair passed (nothing moved under it since).
 #
-#   check_pass_key <deepops dir> <config dir or "none">   the key, or nothing (status 1)
+#   check_pass_key <deepops dir> <config dir or "none"> [tree]   the key, or nothing (status
+#                                                          1); TREE: the tree object the
+#                                                          directory is a copy of (a hook's)
 #   check_pass_file <key>                                  where its record lives
 check_pass_key() {
-    local dir="$1" config="$2" tree ctree
-    [ -z "$(git -C "${dir}" status --porcelain 2>/dev/null)" ] || return 1
-    tree="$(git -C "${dir}" rev-parse 'HEAD^{tree}' 2>/dev/null)" || return 1
+    local dir="$1" config="$2" tree="${3:-}" ctree
+    if [ -z "${tree}" ]; then
+        [ -z "$(git -C "${dir}" status --porcelain 2>/dev/null)" ] || return 1
+        tree="$(git -C "${dir}" rev-parse 'HEAD^{tree}' 2>/dev/null)" || return 1
+    fi
     if [ "${config}" = none ] || [ ! -e "${config}" ]; then
         ctree=none
     else

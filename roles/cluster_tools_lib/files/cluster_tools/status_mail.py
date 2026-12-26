@@ -6,7 +6,8 @@ channel (roles/status_mail, docs/slurm-cluster/status-mail.md).
 
 Everything comes from Prometheus, so the mail says what the alerts and the dashboards
 say and no host is logged in to: the alerts firing now (warning and critical; the info
-ones are a person's own affairs and only counted), the shared filesystems' space, the
+ones and a person's own state, class user, are only counted: the alert channel leaves
+those out too, and the mail may go to people outside), the shared filesystems' space, the
 Slurm nodes and jobs, the machines that are no compute node, and the nodes with GPUs. Its
 verdict is the alerts' alone, so a threshold lives in one place (roles/prometheus). When
 Prometheus gives no answer the mail goes out all the same and says so: no mail at all
@@ -30,6 +31,7 @@ from . import mail, site
 from .config import ConfigError, require
 from .files import write_atomic
 from .prometheus import Error, Prometheus
+from .site import host_key
 
 CONFIG_KEYS = {"prometheus": str, "dir": str, "sender": str, "recipients": list, "smtp": dict,
                "slurm_nodes": list, "mounts": list}  # fmt: skip
@@ -87,14 +89,15 @@ def by(api, expr, *labels):
 
 
 def alerts(api):
-    """(level, rows, how many info alerts) of what fires now, the worst first, the alerts
-    of one name in one row with the first EXAMPLES of them."""
+    """(level, rows, how many are only counted) of what fires now, the worst first, the
+    alerts of one name in one row with the first EXAMPLES of them; the heartbeat (severity
+    none) is no alert."""
     found, info = defaultdict(list), 0
     for a in api.get("/api/v1/alerts")["data"]["alerts"]:
         severity = a["labels"].get("severity", "")
-        if a.get("state") != "firing":
+        if a.get("state") != "firing" or severity == "none":
             continue
-        if severity not in ("warning", "critical"):
+        if severity not in ("warning", "critical") or a["labels"].get("class") == "user":
             info += 1
             continue
         found[(severity != "critical", a["labels"]["alertname"])].append(
@@ -128,7 +131,7 @@ def storage(api, mounts):
         free = by(api, "node_filesystem_avail_bytes" + sel, "host", "mountpoint")
         files = by(api, f"1 - node_filesystem_files_free{sel} / node_filesystem_files{sel}", "host", "mountpoint")  # fmt: skip
         rows += [(f"{h}:{m}", total[h, m], free[h, m], files.get((h, m)))
-                 for h, m in sorted(total) if (h, m) in free and total[h, m] > 0]  # fmt: skip
+                 for h, m in sorted(total, key=lambda k: (host_key(k[0]), k[1])) if (h, m) in free and total[h, m] > 0]  # fmt: skip
     return [(name, size(t), size(t - a), size(a), percent(1 - a / t), NONE if f is None else percent(f))
             for name, t, a, f in rows]  # fmt: skip
 
@@ -152,7 +155,7 @@ def machines(api, nodes, now):
     used = by(api, "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes", "host")
     boot = by(api, "node_boot_time_seconds", "host")
     rows = []
-    for h in sorted(set(up) - set(nodes)):
+    for h in sorted(set(up) - set(nodes), key=host_key):
         rows.append((
             h, "응답" if up[h] else "응답 없음",
             f"{load[h]:.1f} / CPU {cpus[h]:.0f}개" if h in load and h in cpus else NONE,
@@ -172,7 +175,7 @@ def gpu_nodes(api):
     links = by(api, "count by (host) (node_infiniband_state_id == 4)", "host")
     watts = by(api, "max by (host) (host:wall_power_watts)", "host")
     rows = []
-    for h in sorted(set(expected) | set(seen)):
+    for h in sorted(set(expected) | set(seen), key=host_key):
         rows.append((
             h, f"{seen.get(h, 0):.0f} / {expected[h]:.0f}" if h in expected else f"{seen[h]:.0f}",
             f"{low[h]:.0f}~{high[h]:.0f}°C" if h in low else NONE,

@@ -2,7 +2,7 @@
 # Which programs of the package run in Rust on this host (cluster_tools_lib_rust_programs,
 # rust/SWITCH.md). The package's playbook and a site deploy include it last, when every role has
 # written its commands: a program's way back is tried through each of them before it stays over.
-# With an empty list nothing of it is on the host.
+# With an empty list nothing of this file is on the host.
 - name: Look for the command that says which side a program runs on
   ansible.builtin.stat:
     path: "{{ _cluster_tools_lib_side_command }}"

@@ -38,6 +38,7 @@ class Host:
         self.d = Path(tmp.name)
         (self.d / "proc").mkdir()
         (self.d / "cgroup").mkdir()
+        (self.d / "cluster.json").write_text('{"service_uids": []}')
 
     def process(self, pid, uid, comm, cgroup):
         d = self.d / "proc" / str(pid)
@@ -202,11 +203,12 @@ class Gpu(unittest.TestCase):
             signalled.append(pid)
             return True
 
-        with mock.patch.object(he.forbidden, "end", end), mock.patch("builtins.print"):
+        named = mock.patch.object(he, "name_of", lambda uid: f"u{uid}")
+        with named, mock.patch.object(he.forbidden, "end", end), mock.patch("builtins.print"):
             self.assertEqual(he.end_gpu_processes(cfg, found, 1000), ([], found), "no mode: told only")
             ended, left = he.end_gpu_processes(dict(cfg, gpu_outside_mode="enforce"), found, 1000)
         self.assertEqual(sorted(signalled), [100, 103], "an administrator's too")
-        self.assertEqual(sorted(e["user"] for e in ended), sorted([he.name_of(2001), he.name_of(2002)]))
+        self.assertEqual(sorted(e["user"] for e in ended), ["u2001", "u2002"])
         self.assertEqual([r["pid"] for r in left], [101, 104])
 
     def test_the_commands_of_a_run_share_one_budget(self):
@@ -895,6 +897,33 @@ class JobsOnly(unittest.TestCase):
         values = he.collect(h.cfg(), now=5)
         self.assertEqual(outside(values), {(ME, "cron-task"): 1})
 
+    def test_nothing_is_ended_while_the_site_facts_do_not_say_who_is_a_service(self):
+        """2026-12-26: with a broken cluster.json no account was a service, so a service in the
+        people's range was a person, whose processes the rules end."""
+        h = self.host()
+        h.process(11, UID, "tmux", "0::/system.slice/ssh.service")
+        hz = he.os.sysconf("SC_CLK_TCK")
+        (h.d / "proc/11/stat").write_text(f"11 (tmux) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {400 * hz} 0\n")
+        cfg, facts = dict(h.cfg(), outside_mode="enforce"), h.d / "cluster.json"
+        unread = prom.key("host_evidence_site_facts_unread")
+        for text in ("{", "{}", None):
+            he.accounts.site._read.cache_clear()
+            facts.unlink() if text is None else facts.write_text(text)
+            with (
+                self.subTest(text),
+                mock.patch.object(he.forbidden, "end") as end,
+                mock.patch.object(he.forbidden, "say") as say,
+            ):
+                values = he.collect(cfg, now=5000, uptime=1000)
+                end.assert_not_called()
+                self.assertEqual((values[unread], outside(values)), (1, {}))
+                self.assertIn("nobody is taken for a person", say.call_args_list[0].args[0])
+        he.accounts.site._read.cache_clear()
+        facts.write_text('{"service_uids": []}')
+        with mock.patch.object(he.forbidden, "end", return_value=True) as end, mock.patch("builtins.print"):
+            self.assertNotIn(unread, he.collect(cfg, now=5000, uptime=1000))
+        end.assert_called_once()
+
     def test_a_persons_process_in_no_job_is_ended_where_the_rule_enforces(self):
         """Using a computing node outside Slurm is forbidden, whatever
         the process. One that has run a minute is ended and said for an hour; one just
@@ -924,6 +953,47 @@ class JobsOnly(unittest.TestCase):
         ended = {(dict(labels)["user"], dict(labels)["process"]) for (name, labels) in values
                  if name == "rule_ended_timestamp_seconds" and dict(labels)["rule"] == "process-outside-job"}  # fmt: skip
         self.assertEqual(ended, {(ME, "tmux"), (ME, "conmon")})
+
+    def test_nobody_is_ended_while_the_directory_does_not_answer(self):
+        """2026-12-26: the exempt are known by name, and while sssd was out of reach an
+        exempt administrator was a number: the processes were ended. So it is where the name
+        came at the first look and not at the second, right before the signal."""
+        h = self.host(exempt=["admin1"])
+        hz = he.os.sysconf("SC_CLK_TCK")
+        for pid, uid in ((11, 2001), (12, 2004)):
+            h.process(pid, uid, "tmux", "0::/system.slice/ssh.service")
+            after = "S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0"
+            (h.d / f"proc/{pid}/stat").write_text(f"{pid} (tmux) {after} {400 * hz} 0\n")
+        cfg = dict(h.cfg(), outside_mode="enforce")
+        cfg["people_uids"] = [1000, 60000]
+        rule = h.d / "jobs-only.json"
+        rule.write_text(he.json.dumps({"uid_min": 1000, "uid_max": 60000, "exempt": ["admin1"]}))
+        logins, signalled, asked = {2001: "user1", 2004: "admin1"}, [], []
+
+        def end(pid, start, judge, proc_root, **_):
+            judge()
+            signalled.append(pid)
+            return True
+
+        def run(answers):
+            asked.clear()
+            signalled.clear()
+
+            def getpwuid(uid):
+                asked.append(uid)
+                if uid not in logins or not answers(uid):
+                    raise KeyError(uid)
+                return mock.Mock(pw_name=logins[uid])
+
+            with mock.patch.object(he.forbidden, "end", end), mock.patch("builtins.print"):
+                with mock.patch("pwd.getpwuid", getpwuid):
+                    values = he.collect(cfg, now=5000, uptime=1000)
+            return list(signalled), values.get(prom.key("rule_unnamed_accounts", rule="process-outside-job"))
+
+        self.assertEqual(run(lambda uid: True), ([11], None))
+        self.assertEqual(run(lambda uid: False), ([], 2))
+        self.assertEqual(run(lambda uid: uid == 2001), ([11], 1), "an answer for some only")
+        self.assertEqual(run(lambda uid: asked.count(uid) < 3), ([], None), "silent at the last look")
 
     def test_the_exempt_are_not_counted(self):
         h = self.host(exempt=[ME])

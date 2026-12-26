@@ -42,6 +42,9 @@ _nvidia_container_toolkit_repo:
     name: nvidia-container-toolkit
     uris: "{{ nvidia_container_toolkit_repo_base_url }}/stable/rpm/$basearch"
     signed: metadata
+    # The same hold: dnf sees the set there at that version alone, and none of it in the
+    # CUDA repository (roles/package_repos tasks/cuda.yml).
+    includepkgs: "{{ _nvidia_container_toolkit_versioned if nvidia_container_toolkit_version | length > 0 else [] }}"
 # The repository as roles/package_repos takes it (tasks_from: repo), this family's.
 nvidia_container_toolkit_package_repo: >-
   {{ {'key_url': nvidia_container_toolkit_repo_gpg_url, 'key_checksum': nvidia_container_toolkit_repo_gpg_checksum}
@@ -51,6 +54,11 @@ nvidia_container_toolkit_package_repo: >-
 _nvidia_container_toolkit_version_separator:
   Debian: "="
   RedHat: "-"
+# The set as the package manager takes it; an empty version is the latest.
+_nvidia_container_toolkit_versioned: >-
+  {{ nvidia_container_toolkit_packages
+     | map('regex_replace', '$', (_nvidia_container_toolkit_version_separator[ansible_facts.os_family] ~ nvidia_container_toolkit_version)
+                                 if nvidia_container_toolkit_version | length > 0 else '') | list }}
 
 # The environment file the refresh service reads (EnvironmentFile= of the package's
 # nvidia-cdi-refresh.service), a configuration file of nvidia-container-toolkit-base,
@@ -60,7 +68,7 @@ nvidia_container_toolkit_cdi_env: /etc/nvidia-container-toolkit/nvidia-cdi-refre
 
 # What the component installs, for its record (roles/component_record): its packages,
 # its repository's files (named by roles/package_repos), the CDI specification its
-# refresh units write, the apt hook that refreshes it and the feature flags' line in the
+# refresh units write, the package manager's hook that refreshes it and the feature flags' line in the
 # package's environment file (an edit, left with the file). Its daemon.json keys are roles/docker_daemon_json's record.
 _nvidia_container_toolkit_repo_items:
   Debian: [file:/etc/apt/sources.list.d/nvidia-container-toolkit.sources,
@@ -70,15 +78,29 @@ _nvidia_container_toolkit_repo_items:
   RedHat: [file:/etc/yum.repos.d/nvidia-container-toolkit.repo,
            file:/etc/pki/rpm-gpg/RPM-GPG-KEY-nvidia-container-toolkit,
            "file:{{ deepops_cache_dir }}/package-repos/nvidia-container-toolkit.key"]
-nvidia_container_toolkit_apt_hook: /etc/apt/apt.conf.d/90deepops-cdi-refresh
+# What refreshes the specification after a package change (tasks/cdi.yml): apt's hook, and
+# an action of dnf's plugin (PACKAGE:STATE:COMMAND, post-transaction-actions(8)).
+_nvidia_container_toolkit_package_hooks:
+  Debian:
+    path: /etc/apt/apt.conf.d/90deepops-cdi-refresh
+    content: |
+      // deepops (roles/nvidia_container_toolkit): the CDI specification names files of
+      // other packages; refresh it after every dpkg run.
+      DPkg::Post-Invoke { "if [ -d /run/systemd/system ]; then systemctl --no-block start nvidia-cdi-refresh.service || true; fi"; };
+  RedHat:
+    path: /etc/dnf/plugins/post-transaction-actions.d/deepops-cdi-refresh.action
+    content: |
+      # deepops (roles/nvidia_container_toolkit): the CDI specification names files of
+      # other packages; refresh it after every transaction.
+      *:any:systemctl --no-block start nvidia-cdi-refresh.service
+nvidia_container_toolkit_package_hook: "{{ _nvidia_container_toolkit_package_hooks[ansible_facts.os_family].path }}"
 nvidia_container_toolkit_cdi_dropin: /etc/systemd/system/nvidia-cdi-refresh.service.d/50-deepops-gpu.conf
 nvidia_container_toolkit_items: >-
   {{ nvidia_container_toolkit_packages | map('regex_replace', '^', 'package:') | list
      + _nvidia_container_toolkit_repo_items[ansible_facts.os_family] | default([])
      + ['file:' ~ nvidia_container_toolkit_cdi_spec]
      + (['file:' ~ nvidia_container_toolkit_cdi_dropin] if nvidia_container_toolkit_cdi | bool else [])
-     + (['file:' ~ nvidia_container_toolkit_apt_hook]
-        if nvidia_container_toolkit_cdi | bool and ansible_facts.os_family == 'Debian' else [])
+     + (['file:' ~ nvidia_container_toolkit_package_hook] if nvidia_container_toolkit_cdi | bool else [])
      + (['edit:' ~ nvidia_container_toolkit_cdi_env]
         if nvidia_container_toolkit_cdi | bool and nvidia_container_toolkit_cdi_feature_flags | length > 0 else []) }}
 # The runtime as `nvidia-ctk runtime configure --runtime=docker` writes it.

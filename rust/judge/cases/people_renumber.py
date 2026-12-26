@@ -98,6 +98,9 @@ APPLIED = {
     "processes end": (TREE[:6], {}, {}, {"processes": [
         {"uid": 1001}, {"uid": 1002, "term": "ignore"}, {"uid": 1003, "cwd": "/home"}, {"uid": 4242}, {"uid": 10500}, {}, {"uid": 1001, "gid": 0},
     ]}, (), ()),
+    "processes of two numbers end": (TREE[:6], {}, {}, {"processes": [  # as a setuid program's: one of theirs is enough
+        {"uid": 1001, "uids": [1001, 0, 0]}, {"uid": 1002, "uids": [0, 0, 1002]}, {"uid": 0, "uids": [0, 4242, 0]},
+    ]}, (), ()),
     "a session is spared": (TREE[:6], {}, {}, {"processes": [{"uid": 1001}, {"uid": 1001}, {"uid": 1002}]}, (), ("--spare", "3")),
     "spared, one that is not": (TREE[:4], {}, {}, {"processes": [{"uid": 1001}]}, (), ("--spare", "0")),
     "spared, one that never was": (TREE[:4], {}, {}, {"processes": [{"uid": 1001}]}, (), ("--spare=99999",)),
@@ -107,6 +110,8 @@ APPLIED = {
     "no local filesystem": (TREE[:4], {}, {}, {"mounts_of": "22 1 8:1 / / rw - nfs4 h:/x rw\n"}, (), ()),
     "an owner that cannot change": ([one("/srv/x"), one("/srv/y")], {"workers": 1}, {}, {}, ["at chown x 1 errno 5"], ()),
     "a directory nobody can list": ([one("/srv/dead/x"), one("/srv/dead", kind="dir"), one("/srv/y")], {"workers": 1}, {}, {}, ["at list dead 1 errno 5"], ()),
+    "another entry comes for one that moves": ([one("/srv/x"), one("/srv/y"), ["/other", "file", {"uid": 0, "text": "root"}]], {"workers": 1}, {}, {}, ["at open x 1 run mv -f /other /srv/x"], ()),
+    "one that moves comes for another": ([one("/srv/x"), one("/srv/y"), ["/other", "file", {"uid": 1002, "text": "bob"}]], {"workers": 1}, {}, {}, ["at open x 1 run mv -f /other /srv/x"], ()),
     "an entry nobody can look at": ([one("/srv/dead"), one("/srv/y")], {"workers": 1}, {}, {}, ["at stat dead 1 errno 107"], ()),
     "a rename of a directory that fails": ([*DIRS], {"uid_dirs": ["/var/lib/x/user-{uid}"]}, {}, {}, ["at rename user-1500 1 errno 5"], ()),
     "an account file that cannot be written": ([*TREE[:4]], {}, {}, {}, ["at rename subuid 1 errno 28"], ()),
@@ -235,7 +240,8 @@ BREAKS = [
     ("people_renumber", "            if caps is not None:\n                os.setxattr(path, CAPABILITY, caps)\n", ""),
     ("people_renumber", "(ACL_ACCESS, ACL_DEFAULT) if directory else (ACL_ACCESS,)", "(ACL_ACCESS,)"),
     ("people_renumber", "if st.st_dev != self.device:", "if False:"),
-    ("people_renumber", "if any(uids(int(u)) is not None for u in said.split()):", "if said and uids(int(said.split()[3])) is None:"),
+    ("people_renumber", "return any(uids(int(u)) is not None for u in said.split())", "return bool(said) and uids(int(said.split()[3])) is not None"),
+    ("people_renumber", "return self.fix_held(fd, os.fstat(fd))", "return self.fix_held(fd, st)"),
     ("people_renumber", "for sig in (signal.SIGTERM, signal.SIGKILL):", "for sig in (signal.SIGKILL,):"),
     ("people_renumber", "ancestors(spare or os.getpid()) | ancestors(os.getpid())", "ancestors(os.getpid())"),
     ("people_renumber", '    if earlier.get("state") == "walking":', '    if earlier.get("state") == "stopped":'),

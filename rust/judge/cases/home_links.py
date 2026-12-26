@@ -15,6 +15,7 @@ far:x:1004:2004::/net/far:/bin/bash
 """
 CONFIG = {"root": "/disk", "entries": [".cache", ".local"], "textfile": "/run/prom/home-links.prom"}
 TOLD = ["/run/prom", "dir", {}]
+WORK = ["/work", "dir", {}]
 
 
 def mine(path, kind="file", uid=1001, **more):
@@ -43,6 +44,8 @@ SCENES = {
     "two people, a service and one far away": ([
         HOME, *CACHE, mine("/home/bob", "dir", 1002), mine("/home/bob/.local/bin/x", uid=1002, mode=0o755), mine("/home/bob/.local/bin", "dir", 1002), mine("/home/bob/.local", "dir", 1002), mine("/home/svc", "dir", 22078), mine("/net/far", "dir", 1004),
     ], {}, {"site": {"service_uids": [22078]}}, ()),
+    "facts that do not say who is a service": ([HOME, *CACHE], {}, {"site": {}}, ()),
+    "facts that are no object": ([HOME, *CACHE], {}, {"site": []}, ()),
     "linked already": ([HOME, *PLACE, mine("/disk/alice/.local", "dir"), mine("/home/alice/.cache", "link", to="/disk/alice/.cache"), mine("/home/alice/.local", "link", to="/disk/alice/.local/")], {}, {}, ()),
     "linked by another way": ([HOME, *PLACE, ["/way", "link", {"to": "/disk/alice"}], mine("/home/alice/.cache", "link", to="../../way/.cache")], {"entries": [".cache"]}, {}, ()),
     "linked, its place gone": ([HOME, mine("/home/alice/.cache", "link", to="/disk/alice/.cache")], {}, {}, ()),
@@ -75,6 +78,18 @@ SCENES = {
         "processes": [{"uid": 1001, "cwd": "/home/alice/.cache/a"}, {"uid": 1002}, {"opens": ["/home/alice/.cache/b", "/home/alice/.localother/x"]}],
     }, ()),
     "used and removed": ([HOME, *CACHE], {}, {"processes": [{"uid": 1001, "opens": ["/home/alice/.cache/b"]}]}, ["at stat .cache 1 run rm /home/alice/.cache/b"]),
+    # A container: a process with mounts of its own, which names a file by where it is bound.
+    "a home bound into a container, used there": ([HOME, *CACHE, WORK, mine("/home/alice/.local/x"), mine("/home/alice/.local", "dir")], {}, {"processes": [{"uid": 1001, "private": {"/work": "/home/alice"}, "cwd": "/work/.cache/a"}]}, ()),
+    "an entry bound into a container": ([HOME, *CACHE, WORK], {}, {"processes": [{"private": {"/work": "/home/alice/.cache"}}]}, ()),
+    "a directory below an entry bound into a container": ([HOME, *CACHE, WORK], {}, {"processes": [{"private": {"/work": "/home/alice/.cache/a"}}]}, ()),
+    "a container with a directory of its own at the same path": ([HOME, *CACHE, mine("/srv/other/.cache/a", "dir"), mine("/srv/other/.cache", "dir"), mine("/srv/other", "dir")], {}, {"processes": [{"private": {"/home/alice": "/srv/other"}, "cwd": "/home/alice/.cache/a"}]}, ()),
+    "a container's place with a space, a tab and a backslash": ([HOME, *CACHE, ["/w \\ \t한글", "dir", {}]], {}, {"processes": [{"private": {"/w \\ \t한글": "/home/alice"}, "cwd": "/w \\ \t한글/.cache/a"}]}, ()),
+    "two mounts on one place, the home last": ([HOME, *CACHE, WORK, mine("/srv/other/.cache/a", "dir")], {}, {"processes": [{"private": {"/work": "/srv/other", "/work/": "/home/alice"}, "cwd": "/work/.cache/a"}]}, ()),
+    "two mounts on one place, the home first": ([HOME, *CACHE, WORK, mine("/srv/other/.cache/a", "dir")], {}, {"processes": [{"private": {"/work": "/home/alice", "/work/": "/srv/other"}, "cwd": "/work/.cache/a"}]}, ()),
+    "removed while a container is in it": ([HOME, *CACHE, WORK], {}, {"processes": [{"uid": 1001, "private": {"/work": "/home/alice"}, "cwd": "/work/.cache/a"}]}, ["at stat .cache 1 run rm -r /home/alice/.cache/a"]),
+    "whose own mounts cannot be read": ([HOME, *CACHE, WORK], {}, {"processes": [{"private": {"/work": "/home/alice"}, "cwd": "/work/.cache/a"}, {"cwd": "/home/alice/.cache/a"}]}, ["path /proc/self/ns /nowhere"]),
+    "another filesystem with the home's names, bound into a container": ([["/home", "mount", {}], HOME, *CACHE, WORK, ["/srv/m", "mount", {}], mine("/srv/m/alice/.cache/a", "dir")], {}, {"processes": [{"private": {"/work": "/srv/m"}, "cwd": "/work/alice/.cache/a"}]}, ()),
+    "removed under a process and made again": ([HOME, *CACHE], {}, {"processes": [{"uid": 1001, "cwd": "/home/alice/.cache"}]}, ["at list proc 1 run rm -r /home/alice/.cache; mkdir /home/alice/.cache; chown 1001:2001 /home/alice/.cache"]),
     "no room": ([["/disk", "mount", {"size": 1 << 20}], HOME, mine("/home/alice/.cache/x", text="x" * 1200000), mine("/home/alice/.cache", "dir"), *CACHE[:0]], {}, {}, ()),
     "room but for the reserve": ([["/disk", "mount", {"size": 1 << 20}], HOME, mine("/home/alice/.cache/x", text="x" * 600000), mine("/home/alice/.cache", "dir")], {"reserve": 0.5}, {}, ()),
     "room with that reserve": ([["/disk", "mount", {"size": 1 << 20}], HOME, mine("/home/alice/.cache/x", text="x" * 400000), mine("/home/alice/.cache", "dir")], {"reserve": 0.5}, {}, ()),
@@ -136,7 +151,10 @@ def cases():
         )
     for name, (tree, changes, more, lines) in SCENES.items():
         more = dict(more)
-        files = {"c.json": json.dumps({**CONFIG, **changes}), "site.json": json.dumps(more.pop("site", {}))}
+        files = {
+            "c.json": json.dumps({**CONFIG, **changes}),
+            "site.json": json.dumps(more.pop("site", {"service_uids": []})),
+        }
         mounts = {}
         if "setpriv" in more:
             script = world.STAND_IN.replace("${0##*/}", "setpriv") + more.pop("setpriv") + "\n"
@@ -164,6 +182,14 @@ def cases():
 
 
 BREAKS = [
+    ("home_links", "if own and space and space != own:", "if False:"),
+    ("home_links", "if own and space and space != own:", "if space != own:"),
+    ("home_links", "            paths |= {point for _, _, point in theirs}\n", ""),
+    ("home_links", "            paths = {name for path in paths for name in here(path, theirs, ours)}", "            paths |= {name for path in paths for name in here(path, theirs, ours)}"),
+    ("home_links", "max(reversed(held), key", "max(held, key"),
+    ("home_links", "return [(f[2], unescape_mount(f[3]), unescape_mount(f[4]))", "return [(f[2], f[3], f[4])"),
+    ("home_links", "if d == device and _below(inside, r) is not None]", "if _below(inside, r) is not None]"),
+    ("home_links", 'path.removesuffix(" (deleted)") for path in paths', "path for path in paths"),
     ("home_links", 'or n in (".", "..")', ""),
     ("home_links", "return bool(found) and not network_fstype(found[1])", "return bool(found)"),
     ("home_links", 'links = [os.path.join(base, "cwd"), os.path.join(base, "root")]', 'links = [os.path.join(base, "root")]'),
@@ -173,7 +199,7 @@ BREAKS = [
     ("home_links", "    if personal is False:", "    if personal is None:"),
     ("home_links", 'return ("linked", "") if _own_dir(dst, uid) else ("made", "the link\'s directory is made")', 'return ("linked", "")'),
     ("home_links", '    if not stat.S_ISDIR(os.lstat(src).st_mode):\n        return "conflict", "not a directory"\n    if os.path.lexists(dst) and not _own_dir(dst, uid):', '    if not stat.S_ISDIR(os.lstat(src).st_mode):\n        return "conflict", "not a directory"\n    if False:'),
-    ("home_links", "    os.chown(path, uid, gid, follow_symlinks=False)", "    pass"),
+    ("home_links", "made_directory(os.path.join(root, login), uid, gid)", "made_directory(os.path.join(root, login), 0, gid)"),
     ("home_links", '"--init-groups", "--reset-env",', '"--clear-groups", "--reset-env",'),
     ("home_links", '      cp -a -u -T -- "$dst" "$tmp"', '      cp -a -T -- "$dst" "$tmp"'),
     ("home_links", '    rm -rf -- "$tmp"\n', ""),

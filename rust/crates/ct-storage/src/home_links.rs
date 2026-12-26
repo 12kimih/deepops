@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use ct_cli::plain::{Arg, Parser};
 use ct_cli::run_main;
-use ct_site::Site;
 use ct_site::config::{Keys, Kind, require};
 use ct_site::people::People;
 use ct_sys::exits::{Failure, OK};
@@ -225,10 +224,10 @@ fn apply(config: &Config, people: &[User], acting: Acting) -> Result<Counts, Fai
 }
 
 /// The people of this host and its directory with a home here.
-fn people() -> Vec<User> {
-    let mut people = People::of_host(&Site::load()).all();
+fn people() -> Result<Vec<User>, Failure> {
+    let mut people = People::of_host()?.all();
     people.retain(|person| person.dir.is_dir());
-    people
+    Ok(people)
 }
 
 fn sorted_keys(counts: &Counts) -> String {
@@ -254,14 +253,14 @@ fn run(config: &Config) -> Result<(), Failure> {
                 "another run is moving entries: {holder}"
             )));
         }
-        Hold::Ours(_held) => apply(config, &people(), Acting::Run)?,
+        Hold::Ours(_held) => apply(config, &people()?, Acting::Run)?,
     };
     write_atomic(&config.textfile, &counts.metrics(), 0o644)?;
     output::write(&sorted_keys(&counts))
 }
 
 fn plan(config: &Config) -> Result<(), Failure> {
-    let counts = apply(config, &people(), Acting::Plan)?;
+    let counts = apply(config, &people()?, Acting::Plan)?;
     output::write(&sorted_keys(&counts))
 }
 

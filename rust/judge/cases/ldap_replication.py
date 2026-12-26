@@ -69,7 +69,7 @@ def cases():
     add("a peer that fails without a word", second="exit 49\n", third="kill -KILL $$\n")
     add("a failure in lines", second="printf ' one\\ntwo\\n ' >&2; exit 1\n")
     add("bytes of no text", mine="printf 'contextCSN: \\xff\\n'\n", second="printf 'contextCSN: \\xfe\\n'\n")
-    add("a silent peer", second="exec sleep 40\n")
+    add("a silent peer", second="exec sleep 40\n", env={"JUDGE_PACE": "10"})
     add("no client", fakes="")
     add("one peer", config={**CONFIG, "peers": ["s2.example"]})
     add("odd peers", config={**CONFIG, "peers": ['a"b\\c', "서버"]})

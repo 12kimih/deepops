@@ -8,7 +8,7 @@ use super::life::Rest;
 use super::metrics;
 use super::moment::Moment;
 use super::run::Run;
-use super::state::Phase;
+use super::state::{Key, Phase};
 use super::stop::Stop;
 use super::text;
 
@@ -55,7 +55,7 @@ impl Run<'_> {
             ]);
         }
         let (mut out, need) = (Vec::new(), self.need());
-        if !self.state.flag("prepared") && !self.config.rehearsal && !need.is_none() {
+        if !self.state.flag(Key::Prepared) && !self.config.rehearsal && !need.is_none() {
             let jobs = self.unstopped(&need)?;
             let jobs = jobs.unwrap_or_else(|| "no job".to_owned());
             out.push(format!("cancels: {jobs}"));

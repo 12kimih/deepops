@@ -34,6 +34,7 @@ pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, Er
 }
 
 /// A connection under TLS, its server known by a certificate the host trusts.
+#[derive(Debug)]
 pub struct Secure(StreamOwned<ClientConnection, TcpStream>);
 
 impl Secure {

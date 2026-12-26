@@ -29,11 +29,11 @@ handling.
 
 ```bash
 git submodule update --init --recursive
-./scripts/setup.sh                      # uv, the locked .venv, Galaxy collections, .venv-kubespray, config/
+./scripts/setup.sh                      # uv, the locked .venv, Galaxy collections, .venv-kubespray, config/ with its vault password
 $EDITOR config/inventory                # setup.sh started config/ from config.example
 ansible-playbook -k playbooks/bootstrap/bootstrap-ssh.yml   # only for hosts that still take a password
 ansible-playbook -K playbooks/utilities/ara-server.yml    # once: the run history's server, the shared deploy locks
-python3 scripts/validation/deepops_doctor.py --json   # verify before deploying
+uv run python scripts/validation/deepops_doctor.py --json   # verify before deploying
 ```
 
 Commands below are written as plain `ansible-playbook`; run them as
@@ -208,6 +208,10 @@ playbook some host is behind on, each by itself, so nothing is left to be rememb
 Commit messages follow one standard, checked on commit and push
 (`scripts/deepops/commit_message.py`): a `<type>(<scope>): <summary>` subject of at
 most 72 characters, a blank line, a body wrapped at 72, plain ASCII.
+
+One command from edits to main: `uv run scripts/deepops/land.py -m MESSAGE PATH...` commits
+with the hooks, checks (in a batch job where there are any), rebases and pushes through
+`scripts/push.sh`; `docs/deepops/testing.md`, Linting. By hand:
 
 Run before pushing: `scripts/check.sh` (every check CI runs; the pre-commit hook
 runs `scripts/check.sh --fast`). `scripts/push.sh` rebases onto origin/main, runs the

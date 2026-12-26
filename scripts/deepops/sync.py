@@ -19,7 +19,8 @@ A checkout whose origin cannot be read (no network, no right to it, no key) stop
 with git's own words and status 1, and neither moves: the two are read as one state.
 
 Each checkout moves only forward (git merge --ff-only) and only when its tracked files
-are unchanged; anything else is said and left as it is. When one moves, it says which
+are unchanged; anything else is said and left as it is. Its submodules (Kubespray) follow
+to the commits it records, but one holding commits of its own. When one moves, it says which
 hosts' expected component versions and sources changed and which playbooks deploy them,
 and writes the expected component state where the Prometheus host's node_exporter reads
 it (component_expected.py; roles/textfile_keep makes the directory on that host), so
@@ -61,6 +62,26 @@ def fetch(repo: Path) -> str:
     return done.stderr.strip() or f"git fetch exited {done.returncode}"
 
 
+def settle(repo: Path) -> str:
+    """REPO's checked-out submodules moved to the commits it records, in words that follow
+    its own ("" with none to move). git merge moves the record alone: the checkout then
+    read as changed by hand, and every later sync left the clone where it was."""
+    said = ""
+    for line in git(repo, "submodule", "status").stdout.splitlines():
+        if not line.startswith("+"):  # "-": never checked out here, " ": where it belongs
+            continue
+        path = line[1:].split()[1]
+        if git(repo / path, "rev-list", "-1", "HEAD", "--not", "--remotes", "--tags").stdout.strip():
+            said += f"; {path} holds commits no remote has, left alone"
+            continue
+        done = git(repo, "submodule", "update", "--quiet", "--", path, check=False)
+        if done.returncode:
+            said += f"; {path} not moved: {(done.stderr.strip() or 'git said nothing').splitlines()[-1]}"
+        else:
+            said += f"; {path} moved too (./scripts/setup.sh builds what is made from it)"
+    return said
+
+
 def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
     """Fast-forward REPO's checked-out branch to its fetched upstream: (what happened, in words,
     the commit it was at, the commit it is at now or would be at: equal when it stays)."""
@@ -69,18 +90,27 @@ def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
     branch = git(repo, "symbolic-ref", "--short", "-q", "HEAD", check=False).stdout.strip()
     if not branch:
         return f"{name}: detached HEAD, left alone", head, head
-    if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+    if git(repo, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all").stdout.strip():
         return f"{name}: tracked files changed here, left alone (commit or discard them first)", head, head
     upstream = f"origin/{branch}"
     new = git(repo, "rev-parse", upstream).stdout.strip()
     if head == new:
-        return f"{name}: up to date at {head[:8]}", head, head
+        return f"{name}: up to date at {head[:8]}{'' if dry_run else settle(repo)}", head, head
     if git(repo, "merge-base", "--is-ancestor", "HEAD", upstream, check=False).returncode != 0:
         return f"{name}: {branch} has commits {upstream} lacks, left alone", head, head
     if dry_run:
         return f"{name}: would move {head[:8]} -> {new[:8]}", head, new
     git(repo, "merge", "--ff-only", "--quiet", upstream)
-    return f"{name}: moved {head[:8]} -> {new[:8]}", head, new
+    return f"{name}: moved {head[:8]} -> {new[:8]}{settle(repo)}", head, new
+
+
+def uninstalled() -> list[str]:
+    """What of the collections and Galaxy roles this checkout pins is not installed as it
+    pins them, in lines: a move brings the pins alone (scripts/deepops/galaxy.py installs
+    them), and a playbook then runs the modules of the versions before."""
+    import galaxy
+
+    return [f"{p}: uv run scripts/deepops/galaxy.py" for p in galaxy.problems()]
 
 
 def expected_report(config: Path, revs: dict, dry_run: bool) -> list[str]:
@@ -100,6 +130,7 @@ def expected_report(config: Path, revs: dict, dry_run: bool) -> list[str]:
     playbooks = component_playbooks.playbooks()
     lines = component_expected.report(before, after, playbooks)
     if not dry_run:
+        lines += uninstalled()
         lines.append(write_expected(component_expected, config, after, playbooks))
     return lines
 

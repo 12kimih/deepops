@@ -1,0 +1,8 @@
+# What cargo goes by in this workspace, whoever runs it.
+
+# A version of a crate is taken once it has been out for so long: a stolen or broken release is
+# mostly found and withdrawn within days, and these programs run as root. One needed sooner, a
+# security fix, is asked for by name:
+#   CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update NAME --precise VERSION
+[registry]
+global-min-publish-age = "14 days"

@@ -21,10 +21,9 @@ use ct_sys::output;
 use ct_sys::proc::{Call, How};
 use ct_text::Json;
 use ct_text::json::{Style, dumps, object};
-use ct_text::number::parse_int;
 use ct_text::text::{lines, partition, repr, strip};
 
-use crate::ended::unplanned;
+use crate::ended::{integer, unplanned};
 use address::{Address, networks};
 
 const NAME: &str = "cluster-bans";
@@ -163,10 +162,7 @@ fn unban(text: &str) -> Result<Json, Failure> {
     let said = client(&["unban", &ip])?;
     let count = match strip(&said) {
         "" => 0,
-        count => parse_int(count).ok_or_else(|| {
-            let why = format!("invalid literal for int() with base 10: {}", repr(count));
-            unplanned(NAME, &why)
-        })?,
+        count => integer(count).map_err(|why| unplanned(NAME, &why))?,
     };
     Ok(object([("ip", ip.into()), ("unbanned", count.into())]))
 }

@@ -76,7 +76,7 @@ import time
 from . import config, host_audit, package_files, prom, proc
 from .cli import run_main
 from .exits import CannotRun
-from .files import write_atomic
+from .files import read_state, write_atomic
 
 PATH = "/etc/cluster-tools/host-drift.json"
 CONFIG_KEYS = {
@@ -278,18 +278,9 @@ def metrics(left, accepted, unused, full, now, limit, new=None, expired=()):
     return prom.render(values)
 
 
-def read_state(path):
-    try:
-        with open(path) as f:
-            state = json.load(f)
-        return state if isinstance(state, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def run(cfg, now=None):
     now = time.time() if now is None else now
-    before = read_state(cfg["state"])
+    before = read_state(cfg["state"], "host-drift", "everything found is new", holding=True) or {}
     found, full, raw, claims = collect(cfg, now, before)
     left, accepted, unused, expired = sift(
         found, cfg["allowed"], time.strftime("%Y-%m-%d", time.localtime(now))
@@ -304,7 +295,7 @@ def run(cfg, now=None):
 
 
 def show(cfg, out=sys.stdout):
-    state = read_state(cfg["state"])
+    state = read_state(cfg["state"], "host-drift", "nothing to show")
     if not state:
         raise CannotRun(f"{cfg['state']}: no run yet (systemctl start host-drift)")
     at = time.strftime("%Y-%m-%d %H:%M", time.localtime(state["at"]))

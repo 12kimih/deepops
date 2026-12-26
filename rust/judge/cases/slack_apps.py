@@ -87,6 +87,7 @@ def drifts(add):
         {"A1": changed(x="y"), "A2": MANIFEST},
     )
     add("no apps", {})
+    add("a directory of apps that is none", {}, files={"apps": "x"})
     add("not a manifest's file", {"bot": APP}, files={"apps/readme.txt": "x"})
 
 
@@ -202,4 +203,5 @@ BREAKS = [
     ("slack_apps", 'APP_ID.fullmatch(entry["id"])', 'APP_ID.match(entry["id"])'),
     ("slack_apps", 'if entry["id"] and not APP_ID', 'if not APP_ID'),
     ("slack_apps", 'render(metrics(results, now)), cfg["kept"])', "render(metrics(results, now)))"),
+    ("files", "    except FileNotFoundError:\n        return []", "    except OSError:\n        return []"),
 ]  # fmt: skip

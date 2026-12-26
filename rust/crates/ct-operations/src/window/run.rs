@@ -13,7 +13,7 @@ use super::config::Config;
 use super::jobs::Need;
 use super::metrics;
 use super::moment::Moment;
-use super::state::{Phase, State};
+use super::state::{Edge, Key, Phase, State};
 use super::stop::Stop;
 use super::works::Work;
 
@@ -33,14 +33,14 @@ pub(super) struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    pub(super) fn new(config: &'a Config) -> Self {
-        Run {
+    pub(super) fn new(config: &'a Config) -> Result<Self, Failure> {
+        Ok(Run {
             config,
-            state: State::load(config),
+            state: State::load(config)?,
             start: Moment::of(&config.start),
             slurm: Slurm::from_env(),
             slack: super::people::client(config),
-        }
+        })
     }
 
     pub(super) fn is_set(&self) -> bool {
@@ -96,9 +96,9 @@ impl<'a> Run<'a> {
     }
 
     pub(super) fn enter(&mut self, phase: Phase, why: &str) -> Result<(), Failure> {
-        self.state.set("phase", phase.word());
-        self.state.set("why", why);
-        self.state.set("at", Moment::now().0);
+        self.state.set(Key::Phase, phase.word());
+        self.state.set(Key::Why, why);
+        self.state.set(Key::At, Moment::now().0);
         self.save()?;
         metrics::write(self)
     }
@@ -113,7 +113,7 @@ impl<'a> Run<'a> {
     pub(super) fn step(&mut self, text: &str) -> Result<(), Failure> {
         self.log(text)?;
         let step = vec![Moment::now().minute(), text.to_owned()];
-        self.state.push("steps", step);
+        self.state.push(Key::Steps, step);
         self.save()
     }
 
@@ -126,18 +126,18 @@ impl<'a> Run<'a> {
     }
 
     /// One edge of a work that must be seen to end.
-    pub(super) fn mark(&mut self, work: &str, edge: &str) -> Result<(), Stop> {
+    pub(super) fn mark(&mut self, work: &str, edge: Edge) -> Result<(), Stop> {
         let now = Moment::now().0;
-        self.state.change("marks", |marks| {
+        self.state.change(Key::Marks, |marks| {
             let mut mark = marks
                 .get(work)
                 .and_then(Json::as_map)
                 .cloned()
                 .unwrap_or_default();
-            mark.insert(edge, now.into());
+            mark.insert(edge.word(), now.into());
             marks.insert(work, Json::Map(mark));
         });
-        Ok(self.step(&format!("{work}: {edge}"))?)
+        Ok(self.step(&format!("{work}: {}", edge.word()))?)
     }
 
     /// A work changes things from here on; until it ended it is not done, whatever the system
@@ -145,17 +145,17 @@ impl<'a> Run<'a> {
     pub(super) fn began(&mut self, work: &str) -> Result<(), Failure> {
         let now = Moment::now().0;
         self.state
-            .change("work", |begun| begun.insert(work, now.into()));
+            .change(Key::Work, |begun| begun.insert(work, now.into()));
         self.save()
     }
 
     pub(super) fn ended(&mut self, work: &str) -> Result<(), Failure> {
-        self.state.change("work", |begun| begun.remove(work));
+        self.state.change(Key::Work, |begun| begun.remove(work));
         self.save()
     }
 
     pub(super) fn has_begun(&self, work: &str) -> bool {
-        self.state.get("work").find(work).is_some()
+        self.state.get(Key::Work).find(work).is_some()
     }
 
     // The go-ahead.

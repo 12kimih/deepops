@@ -15,28 +15,30 @@
     - name: Read the installed packages
       ansible.builtin.package_facts:
 
-    - name: Refuse a removal that frees a protected pattern's package
+    # The library's removal takes the tool that depends on it. (A library a pattern protects
+    # that a removal only frees is kept instead, marked installed by name.)
+    - name: Refuse a removal that takes a package a pattern protects
       when: absent_test.tool in ansible_facts.packages
       block:
-        - name: Remove the tool, its libraries protected by a pattern
+        - name: Remove the library, the tool that needs it protected by a pattern
           ansible.builtin.include_role:
             name: host_baseline
             tasks_from: absent
           vars:
-            host_baseline_absent_packages: ["{{ absent_test.tool }}"]
+            host_baseline_absent_packages: ["{{ absent_test.needed }}"]
             host_baseline_protected_packages: ["{{ absent_test.pattern }}"]
 
         - name: Fail, the removal was not refused
           ansible.builtin.fail:
-            msg: the removal of {{ absent_test.tool }} was not refused
+            msg: the removal of {{ absent_test.needed }} was not refused
           register: absent_test_not_refused
       rescue:
-        - name: Check the refusal named the library
+        - name: Check the refusal named the tool
           ansible.builtin.assert:
             that:
               - absent_test_not_refused is not defined
               - ansible_failed_result.msg is search('would also remove')
-              - ansible_failed_result.msg is search(absent_test.needed)
+              - ansible_failed_result.msg is search(absent_test.tool)
             fail_msg: "{{ ansible_failed_result.msg | default(ansible_failed_result) }}"
 
     - name: Remove the tool, the library it shares with the host kept
@@ -46,3 +48,14 @@
       vars:
         host_baseline_absent_packages: ["{{ absent_test.tool }}"]
         host_baseline_protected_packages: ["{{ absent_test.needed }}"]
+
+    # What a server set the host keeps holds is kept as a protected pattern's is: the tool goes,
+    # its library stays (server sets are the Debian family's).
+    - name: Remove a tool whose library a kept server set holds
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: absent
+      vars:
+        host_baseline_absent_packages: ["{{ absent_test.set_tool }}"]
+        host_baseline_server_kept_packages: ["{{ absent_test.set_kept }}*"]
+      when: absent_test.set_tool is defined

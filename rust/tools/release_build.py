@@ -3,21 +3,24 @@
 
     release_build.py python            the name of the Python package's release at this commit
     release_build.py build OUT_DIR     builds the binary of this commit into OUT_DIR as
-                                       cluster-tools-COMMIT; prints {"path", "sha256", "commit",
-                                       "python", "programs"}
-    release_build.py deliver DIR       judges this commit whole if it was not, builds that binary
+                                       cluster-tools-COMMIT, with what is said of it beside it
+                                       (.json): {"path", "sha256", "commit", "python", "programs",
+                                       "behind", "files"}; prints that without the files
+    release_build.py deliver DIR       judges what is not judged as it is now, builds that binary
                                        and puts it where a deploy takes it from:
                                        DIR/RELEASE/cluster-tools and judged.json
     release_build.py pushed COMMIT     starts the job that does so for COMMIT, where the clone
                                        says where and how (below); scripts/push.sh
 
 `cluster-tools --version` then says the commit it was built from and the release of the Python it
-was judged against: the directory's name under /usr/local/lib/cluster-tools/releases on a host
-that runs the same Python, as the name is the content's (roles/cluster_tools_lib,
-files/release.py). A tree with changes is refused, since no commit names it, and so is a commit that
-had no whole judgement of its own (rust/tools/check.sh whole, whose record rust/tools/judged.py
-keeps). So nothing goes to a host from a commit in which any program differs. "programs" are the
-ones the binary has that have cases: a deploy gives a host the Rust of these alone.
+goes with: the directory's name under /usr/local/lib/cluster-tools/releases on a host that runs the
+same Python, as the name is the content's (roles/cluster_tools_lib, files/release.py). A tree with
+changes is refused, since no commit names it.
+
+"programs" are those of the binary that are judged with all they can load as they are at this commit
+(rust/tools/judged.py): a deploy gives a host the Rust of these alone. "behind" says of each other one
+what put it there, which the deploy repeats: a commit that moved its Python, mostly, whose port is not
+judged yet. It runs in Python until it is.
 
 `pushed` does nothing unless the clone says where and how, once:
     git config deepops.rustBuilds DIR
@@ -77,12 +80,9 @@ def said_by(*argv):
     return done.stdout.strip()
 
 
+# The Rust, the Python it goes with, and what the judge takes from the tests.
+CONTENT = ("rust", "roles/cluster_tools_lib", "plugins/module_utils", "plugins/filter", "tests/cluster-tools", "tests/lib")  # fmt: skip
 KEPT = 10  # builds in DIR: more releases than any host is behind
-
-
-def judged_whole():
-    """Whether this commit had a whole judgement of its own."""
-    return said_by("git", "rev-parse", "HEAD") in judged.records()
 
 
 def build(out_dir):
@@ -90,9 +90,9 @@ def build(out_dir):
         commit = judged.here()
     except ValueError as e:
         sys.exit(f"release_build: {e}")
-    if not judged_whole():
-        sys.exit("release_build: nothing is built for a host from a commit nobody judged whole")
-    python = python_release()
+    python, stand = python_release(), judged.programs()
+    if not any(not why for why in stand.values()):
+        sys.exit("release_build: no program is judged as it is at this commit: hosts run its Python")
     env = {**os.environ, "CLUSTER_TOOLS_COMMIT": commit, "CLUSTER_TOOLS_PYTHON": python}
     if not shutil.which("cargo"):
         own = Path(os.environ.get("DEEPOPS_RUST_TOOLCHAIN") or Path.home() / ".cache/rust-toolchain")
@@ -114,9 +114,25 @@ def build(out_dir):
         beside.chmod(0o755)
         beside.rename(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    cases = {case.stem for case in tracked("rust/judge/cases/*.py")}
-    programs = [name for name in said_by(str(path), "--list").split() if name in cases]
-    return {"path": str(path), "sha256": digest, "commit": commit, "python": python, "programs": programs}
+    has = said_by(str(path), "--list").split()
+    said = {
+        "path": str(path),
+        "sha256": digest,
+        "commit": commit,
+        "python": python,
+        "programs": [name for name in has if stand.get(name) == ""],
+        "behind": {name: stand.get(name, "it has no cases") for name in has if stand.get(name) != ""},
+    }
+    # The Python each was judged with, file by file as a release has them: the shadow holds a host to it.
+    now = judged.present()
+    said["files"] = {
+        name: {
+            Path(one).name: hashlib.sha256((ROOT / one).read_bytes()).hexdigest() for one in now[name]["ids"]
+        }
+        for name in said["programs"]
+    }
+    Path(f"{path}.json").write_text(json.dumps(said, sort_keys=True) + "\n")
+    return said
 
 
 def delivered(directory):
@@ -125,23 +141,28 @@ def delivered(directory):
     return {path.parent.name: json.loads(path.read_text()) for path in found}
 
 
+def content(revision):
+    """All that a delivery comes from, as one word."""
+    return hashlib.sha256(said_by("git", "ls-tree", "-r", revision, "--", *CONTENT).encode()).hexdigest()[:16]
+
+
 def deliver(directory):
-    """This commit's binary in DIRECTORY, unless one of the same content is there."""
-    python = python_release()
-    there = delivered(directory).get(python, {})
-    if there.get("content") == judged.key("HEAD"):
-        return there
-    beside = Path(directory, f".{python}.{os.getpid()}")
+    """This commit's binary in DIRECTORY, unless one of the same content and programs is there."""
+    python, now = python_release(), content("HEAD")
     with tempfile.TemporaryDirectory(prefix="cluster-tools-") as target:
         os.environ.setdefault("CARGO_TARGET_DIR", target)  # one for the judgement and the build
-        if not judged_whole():
-            whole = subprocess.run([str(ROOT / "rust/tools/check.sh"), "whole"], stdout=sys.stderr)
-            if whole.returncode or not judged_whole():
-                sys.exit("release_build: this commit has no whole judgement: hosts run its Python")
+        # What differs is not recorded, and so stays behind; the others go on.
+        subprocess.run([str(ROOT / "rust/tools/check.sh"), "judge"], stdout=sys.stderr)
+        there = delivered(directory).get(python, {})
+        good = [name for name, why in judged.programs().items() if not why]
+        if there.get("content") == now and not set(there["behind"]) & set(good):
+            return there
+        beside = Path(directory, f".{python}.{os.getpid()}")
         try:
-            said = build(beside)
-            Path(said.pop("path")).rename(beside / "cluster-tools")
-            said = {**judged.records()[said["commit"]], **said}
+            said = {**build(beside), "content": now}
+            made = said.pop("path")
+            Path(made).rename(beside / "cluster-tools")
+            Path(f"{made}.json").unlink()
             (beside / "judged.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
             place = Path(directory, python)
             if place.exists():
@@ -167,7 +188,7 @@ def pushed(commit):
     directory, job = configured("deepops.rustBuilds"), configured("deepops.rustBuildJob")
     if not directory or not job:
         return ""
-    if any(one["content"] == judged.key(commit) for one in delivered(directory).values()):
+    if any(one.get("content") == content(commit) for one in delivered(directory).values()):
         return ""  # neither the Python nor the Rust changed, nor what judges them
     clone = said_by("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
     # The environment itself, not this checkout's link to it: a push's checkout goes after it.
@@ -199,7 +220,8 @@ def main(argv):
     if argv == ["python"]:
         print(python_release())
     elif len(argv) == 2 and argv[0] in ("build", "deliver"):
-        print(json.dumps({"build": build, "deliver": deliver}[argv[0]](argv[1])))
+        said = {"build": build, "deliver": deliver}[argv[0]](argv[1])
+        print(json.dumps({key: value for key, value in said.items() if key != "files"}))
     elif len(argv) == 2 and argv[0] == "pushed":
         said = pushed(argv[1])
         if said:

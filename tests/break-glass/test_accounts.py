@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
@@ -37,6 +39,7 @@ PLAY = """
     - ansible.builtin.getent: {database: passwd, service: files}
     - ansible.builtin.include_tasks: %s
 """ % (ROOT / "roles" / "break_glass" / "tasks" / "accounts.yml")
+IN_FILES = yaml.safe_load((ROOT / "roles/break_glass/vars/main.yml").read_text())["_break_glass_in_files"]
 PEOPLE = {
     "daemon": {"uid": 4001, "name": "Here Already", "roles": ["admin", "break_glass"]},
     "lastresort": {"uid": 4002, "name": "Last Resort", "roles": ["admin", "break_glass"]},
@@ -45,7 +48,7 @@ PEOPLE = {
 
 
 class Accounts(unittest.TestCase):
-    def accounts(self, home_root="", door=0):
+    def accounts(self, home_root="", door=0, password=""):
         with tempfile.TemporaryDirectory() as tmp:
             role = Path(tmp, "roles", "local_accounts", "tasks")
             role.mkdir(parents=True)
@@ -53,7 +56,8 @@ class Accounts(unittest.TestCase):
             play, out = Path(tmp, "play.yml"), Path(tmp, "out")
             play.write_text(PLAY)
             extra = {"people": PEOPLE, "break_glass_users": ["daemon", "lastresort"], "out": str(out),
-                     "break_glass_home_root": home_root, "sshd_door_port": door}  # fmt: skip
+                     "break_glass_home_root": home_root, "sshd_door_port": door,
+                     "break_glass_password": password, "_break_glass_in_files": IN_FILES}  # fmt: skip
             run = subprocess.run(
                 [str(BIN / "ansible-playbook"), "-i", "localhost,", "-e", json.dumps(extra), str(play)],
                 env=unrecorded.env(ANSIBLE_CONFIG=str(ROOT / "ansible.cfg"), ANSIBLE_ROLES_PATH=f"{tmp}/roles"),
@@ -72,9 +76,16 @@ class Accounts(unittest.TestCase):
         self.assertEqual(sorted(made), ["daemon", "lastresort"])
         self.assertEqual(made["lastresort"], {
             "uid": 4002, "gid": 4002, "shell": "/bin/bash", "home": "/var/lib/break-glass/lastresort", "system": False,
-            "comment": "Last Resort",
+            "comment": "Last Resort", "create_home": True,
         })  # fmt: skip
         self.assertIn("lastresort", self.accounts(door=2200))
+
+    def test_the_recovery_password_is_set_on_the_rosters_account(self):
+        # The user module sets it, and would make an account that is not there: with a UID of
+        # its own choosing, in front of the directory's.
+        made = self.accounts(password="AbcdEfgh12345678")
+        self.assertEqual((made["lastresort"]["uid"], made["lastresort"]["home"]), (4002, "/home/lastresort"))
+        self.assertFalse(made["lastresort"]["create_home"], "on the shared home root, roles/people makes it")
 
     def test_elsewhere_the_account_is_the_directorys(self):
         self.assertEqual(sorted(self.accounts()), ["daemon"])

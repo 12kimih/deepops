@@ -298,7 +298,7 @@ impl Beside<'_> {
 }
 
 impl Model {
-    pub(super) fn build(replies: &Replies, asks: &Asks) -> Self {
+    pub(super) fn build(replies: &Replies<'_>, asks: &Asks<'_>) -> Self {
         let granted = Granted::of(replies.associations, asks.who);
         // With nothing read of them, a filter by them would hide every one.
         let show_all = asks.show_all || granted.anyone.is_empty();

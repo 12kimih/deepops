@@ -479,6 +479,7 @@ def calls_that_fail(add):
                         ("refused", World(faults=[Fault("auth.test", 0, error="invalid_auth")])), ("500", World(faults=[Fault("auth.test", 0, status=500)])),
                         ("a list", World(faults=[Fault("auth.test", 0, body=b"[1]")])), ("not JSON", World(faults=[Fault("auth.test", 0, body=b"")]))):  # fmt: skip
         add(f"scopes: {name}", [["granted_scopes"]], world=world)
+    add("scopes: no time left", [["granted_scopes"]], {"budget": 0})
 
 
 def posts(add):
@@ -892,6 +893,12 @@ def kept_messages(add):
     ]
     for page_size in (0, 1, 2):
         add(f"read in pages of {page_size or 200}", ask, world=World([*mine, newer, *others], page=page_size))
+    again = json.dumps({"ok": True, "channels": [], "response_metadata": {"next_cursor": "n1"}}).encode()
+    add(
+        "a next page that is the one before",
+        [["channels"], ["channel_id", "#a"]],
+        world=World(mine, [Fault("conversations.list", 0, body=again)]),
+    )
     add(
         "a page of a list lost",
         ask,
@@ -964,4 +971,6 @@ BREAKS = [
     ("slack", 'cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""', 'cursor = ""'),
     ("slack", "size + n > MAX_PAGE", "size + n >= MAX_PAGE"),
     ("slack", 'elif kind == "broadcast":', "elif False:"),
+    ("slack", "        if cursor in read:\n            raise Error(f\"Slack {method} failed: its next page is one read before\")\n", "        if cursor in read:\n            return\n"),
+    ("slack", 'timeout=self._within(self.timeout, "auth.test")', "timeout=self.timeout"),
 ]  # fmt: skip

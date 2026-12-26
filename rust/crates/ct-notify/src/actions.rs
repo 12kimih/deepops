@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 use ct_prom::textfile::{self, Series};
 use ct_sys::exits::Failure;
 use ct_sys::files;
+use ct_sys::kept::{self, Reader};
 use ct_text::json::{Map, Style, dumps, object};
-use ct_text::{Json, json, number};
+use ct_text::{Json, number};
 
 use crate::notices::CLEARED;
 
@@ -68,7 +69,7 @@ impl Ledger {
     /// Adds the actions of one notice to a login, (rule, key) each.
     pub fn add(&self, login: &str, events: &[(String, String)], now: f64) -> Result<(), Failure> {
         let _held = self.hold()?;
-        let mut people = self.load();
+        let mut people = self.load()?;
         let mine = people.entry(login.to_owned()).or_default();
         let at = Json::Int(number::truncate(now));
         for (rule, key) in events {
@@ -96,7 +97,7 @@ impl Ledger {
     /// window without a new action, and fill a textfile directory a boot emptied.
     pub fn publish(&self, now: f64) -> Result<(), Failure> {
         let _held = self.hold()?;
-        self.save(self.load(), now)
+        self.save(self.load()?, now)
     }
 
     /// The ledger to this process alone, in a directory open to nobody else: the lock is the first
@@ -106,18 +107,25 @@ impl Ledger {
         files::hold(&self.path, "actions", None)
     }
 
-    /// The people of the file; a missing or damaged one, or a damaged entry, starts empty.
-    fn load(&self) -> People {
-        // BUG(port): one that is there and cannot be read (an I/O error) starts empty too, and
-        // is then written over: everybody's actions are gone.
-        let text = fs::read_to_string(&self.path).unwrap_or_default();
-        let data = json::parse(&text).unwrap_or_default();
+    /// The people of the file; none of a missing one, of one that is damaged (set aside) and of a
+    /// damaged entry. One that cannot be read is a failure, and is not written.
+    fn load(&self) -> Result<People, Failure> {
+        const WHO: &str = "actions";
+        const THEN: &str = "starting afresh";
+        let Some(data) = kept::read(&self.path, WHO, THEN, Reader::Holding)? else {
+            return Ok(People::new());
+        };
         let whole = |action: &&Map| {
             let has = |key: &&str| action.contains_key(key);
             ["rule", "key", "t", "last"].iter().all(has)
         };
-        let people = data.get("people").as_map().into_iter().flatten();
-        people
+        let Some(Json::Map(people)) = data.get("people") else {
+            let why = "people is not an object";
+            kept::damaged(&self.path, WHO, why, THEN, Reader::Holding)?;
+            return Ok(People::new());
+        };
+        Ok(people
+            .iter()
             .filter_map(|(login, actions)| {
                 let Json::List(actions) = actions else {
                     return None;
@@ -125,7 +133,7 @@ impl Ledger {
                 let actions = actions.iter().filter_map(Json::as_map).filter(whole);
                 Some((login.to_owned(), actions.cloned().collect()))
             })
-            .collect()
+            .collect())
     }
 
     fn save(&self, mut people: People, now: f64) -> Result<(), Failure> {

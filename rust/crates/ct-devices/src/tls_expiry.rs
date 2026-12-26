@@ -18,6 +18,8 @@ use ct_sys::{files, output};
 use ct_text::number::float;
 use ct_text::text::repr;
 
+use der::Validity;
+
 use crate::declared::{declarations, is_metric_name, written};
 use crate::glob::{glob, has_magic};
 use crate::said::{of_file, unforeseen};
@@ -45,7 +47,7 @@ fn run(directory: &str, textfile: &Path, kept: Option<&Path>) -> Result<u8, Fail
     let mut problems = Vec::new();
     let mut unread = Vec::new();
     let mut values = Values::default();
-    for declaration in declarations(directory) {
+    for declaration in declarations(directory)? {
         let (path, service) = (&declaration.path, &declaration.name);
         let certificate = match declaration.entry {
             Ok(entry) => entry.get("cert").as_str().map(str::to_owned),
@@ -66,14 +68,19 @@ fn run(directory: &str, textfile: &Path, kept: Option<&Path>) -> Result<u8, Fail
             problems.push(format!("{path}: cert must be an absolute path"));
             continue;
         };
-        let expiry = expiry(&certificate);
-        values.put(&format!("{service}_tls_cert_readable"), &[], expiry.is_ok());
-        match expiry {
-            Ok(seconds) => values.put(
-                &format!("{service}_tls_cert_not_after_seconds"),
-                &[],
-                seconds,
-            ),
+        let validity = validity(&certificate);
+        values.put(
+            &format!("{service}_tls_cert_readable"),
+            &[],
+            validity.is_ok(),
+        );
+        match validity {
+            Ok(times) => {
+                for (which, seconds) in [("after", times.not_after), ("before", times.not_before)] {
+                    let name = format!("{service}_tls_cert_not_{which}_seconds");
+                    values.put(&name, &[], seconds);
+                }
+            }
             Err(why) => unread.push(format!("{service}: {certificate}: {why}")),
         }
     }
@@ -84,11 +91,12 @@ fn run(directory: &str, textfile: &Path, kept: Option<&Path>) -> Result<u8, Fail
     Ok(u8::from(!problems.is_empty()))
 }
 
-/// When the earliest certificate of the file in use runs out, or why that is not known.
-fn expiry(certificate: &str) -> Result<i64, String> {
+/// From when to when the certificate of the file in use holds that ends first, or why that is not
+/// known.
+fn validity(certificate: &str) -> Result<Validity, String> {
     let path = current(certificate)?;
     let bytes = fs::read(&path).map_err(|error| of_file(&path, &error))?;
-    der::earliest_not_after(&bytes).map_err(|error| error.to_string())
+    der::earliest(&bytes).map_err(|error| error.to_string())
 }
 
 /// The file a declaration names: itself, or of a pattern the newest that matches it.

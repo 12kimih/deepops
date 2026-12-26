@@ -1,10 +1,13 @@
 """scripts/docs/generate.py: blocks it cannot read fail, it reads what git tracks, and
 the site config's pages are filled from the site's settings and facts."""
 
+import contextlib
 import importlib.util
+import io
 import os
 import subprocess
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -103,16 +106,26 @@ class TrackedTests(unittest.TestCase):
                 check=True,
                 env=env,
             )
+            commit = "1" * 40  # a submodule: a commit of its own, in the index alone
+            subprocess.run(
+                ["git", "update-index", "--add", "--cacheinfo", f"160000,{commit},submodules/engine"],
+                cwd=root,
+                check=True,
+                env=env,
+            )
             listing = functools.partial(gen.tracked, root=root)
+            modules = functools.partial(gen.submodules, root=root)
             with (
                 mock.patch.object(gen, "ROOT", root),
                 mock.patch.object(gen, "tracked", listing),
+                mock.patch.object(gen, "submodules", modules),
                 mock.patch.dict(os.environ, env, clear=True),
             ):
                 self.assertEqual(
                     gen.gen_tree("scripts"), "```text\n├── scripts\n│   ├── deepops\n│   └── setup.sh\n```\n"
                 )
                 self.assertIn("│   └── all.yml", gen.gen_tree("config.example/group_vars"))
+                self.assertIn("│   └── engine", gen.gen_tree("submodules"))
 
 
 class InventoryTests(unittest.TestCase):
@@ -227,8 +240,8 @@ class SiteTests(unittest.TestCase):
     def test_partitions_with_their_nodes_and_gpus(self):
         """n2's GPUs have no type (gpu:4): they were dropped, the node shown with none."""
         table = gen.body("partitions", gen.Page("en", self.site))
-        self.assertIn("| `p` | `n1` (2), `n2` (4) | `gpu` 4, `t` 2 | 1-00:00:00 |", table)
-        self.assertIn("GPUs in all: `gpu` 4, `t` 2", table)
+        self.assertIn("| `p` | `n1` (2), `n2` (4) | `t` 2, `gpu` 4 | 1-00:00:00 |", table)
+        self.assertIn("GPUs in all: `t` 2, `gpu` 4", table)
 
     def test_partitions_group_the_nodes_with_as_many_gpus(self):
         def node(name, gres):
@@ -291,6 +304,17 @@ class SiteRevTests(unittest.TestCase):
                 self.assertEqual(gen.main(["--site", "--check"]), 1)
 
 
+class NoSiteTests(unittest.TestCase):
+    def test_its_pages_asked_for_without_a_config_is_an_error(self):
+        said = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"DEEPOPS_CONFIG_DIR": "/nonexistent/config"}),
+            contextlib.redirect_stderr(said),
+        ):
+            self.assertEqual(gen.main(["--site", "--check"]), 2)
+        self.assertIn("no site config", said.getvalue())
+
+
 class LanguageTests(unittest.TestCase):
     def test_a_page_speaks_the_language_of_its_own_words(self):
         block = "<!-- BEGIN GENERATED: partitions -->\n| 파티션 |\n<!-- END GENERATED: partitions -->\n"
@@ -300,6 +324,12 @@ class LanguageTests(unittest.TestCase):
 
 
 class FormatTests(unittest.TestCase):
+    def test_gpu_types_and_hosts_stand_in_the_order_every_table_has(self):
+        self.assertEqual(gen.gpu_kinds({"a100": 1, "": 3, "h100": 2}), "`h100` 2, `a100` 1, `gpu` 3")
+        config = types.SimpleNamespace(hosts={}, group_hosts={"nodes": ["n10", "n2"]})
+        page = gen.Page("en", types.SimpleNamespace(config=config))
+        self.assertEqual(gen.gen_group("nodes", page), "`n2`, `n10`\n")
+
     def test_spans_and_calendars_in_both_languages(self):
         for value, ko, en in (
             (1800, "30분", "30 minutes"),

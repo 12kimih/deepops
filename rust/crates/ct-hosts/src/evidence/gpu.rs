@@ -8,7 +8,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use ct_site::Site;
 use ct_site::enforcement::Mode;
 use ct_slurm::gres_conf;
 use ct_sys::{output, procfs};
@@ -142,7 +141,6 @@ pub(super) fn enforce(
     config: &Config,
     answers: &mut Answers,
     people: &People,
-    site: &Site,
     moment: Moment,
     report: &mut Report,
 ) -> (Vec<Labels>, Vec<Listed>) {
@@ -153,7 +151,7 @@ pub(super) fn enforce(
         listed.retain(|one| one.is_person);
         return (Vec::new(), listed);
     }
-    let (mut ended, found) = end_containers(config, found, site, moment.now);
+    let (mut ended, found) = end_containers(config, found, people, moment.now);
     let proc_root = Path::new(&config.proc_root);
     let barred = |pid| people.person(in_no_job(proc_root, pid)?.uid);
     let rule = (RULE, config.gpu_outside);
@@ -190,7 +188,7 @@ fn owned(rows: Vec<OnCard>, people: &People) -> Vec<Listed> {
 fn end_containers(
     config: &Config,
     found: Vec<OnCard>,
-    site: &Site,
+    people: &People,
     now: f64,
 ) -> (Vec<Labels>, Vec<OnCard>) {
     let mut held: IndexMap<String, Vec<OnCard>> = IndexMap::new();
@@ -211,7 +209,6 @@ fn end_containers(
         }
     };
     containers.retain(|container| held.contains_key(&container.id));
-    let people = People::new(config.people.unwrap_or((1, 0)), site, &config.subuid);
     let homes = docker::homes(&containers, people.as_people());
     let owners: Vec<(String, String)> = containers
         .iter()

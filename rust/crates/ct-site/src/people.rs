@@ -10,18 +10,73 @@ use ct_text::text::{all_digits, words};
 use ct_text::{Json, number};
 use nix::unistd::User;
 
-use crate::Site;
+use crate::config::{self, Error};
+use crate::facts;
 
 const LOGIN_DEFS: &str = "/etc/login.defs";
 /// Where homes are, with no local account to show it.
 const HOME_ROOT: &str = "/home";
+
+/// deepops' service accounts, whose numbers may lie where people's do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Services {
+    Listed(BTreeSet<i64>),
+    /// Which they are is not known: nobody is taken for a person, so nothing is ended, moved,
+    /// told or counted as a person's.
+    Unknown,
+}
+
+impl Services {
+    /// Those of the site facts of this host. A file that is missing, damaged or without them is no
+    /// answer, never "none".
+    pub fn of_host() -> Result<Self, Error> {
+        Services::read(&facts::path())
+    }
+
+    /// Those of the facts in another file.
+    pub fn read(path: &str) -> Result<Self, Error> {
+        let wrong = |what: &str| Error::Wrong {
+            path: path.to_owned(),
+            what: what.to_owned(),
+        };
+        let facts = config::read(path)?;
+        let listed = facts.get("service_uids").ok_or_else(|| {
+            wrong("service_uids is missing; rerun playbooks/slurm-cluster/cluster-tools.yml")
+        })?;
+        Services::of(listed).ok_or_else(|| wrong("service_uids is not a list of numbers"))
+    }
+
+    /// Those of a list of numbers; None for anything else.
+    pub fn of(listed: &Json) -> Option<Self> {
+        let Json::List(listed) = listed else {
+            return None;
+        };
+        let number = |uid: &Json| match uid {
+            Json::Int(n) => Some(*n).filter(|n| *n >= 0),
+            Json::Str(text) if all_digits(text) => number::parse_int(text),
+            _ => None,
+        };
+        listed
+            .iter()
+            .map(number)
+            .collect::<Option<_>>()
+            .map(Services::Listed)
+    }
+
+    fn has(&self, uid: i64) -> bool {
+        match self {
+            Services::Listed(uids) => uids.contains(&uid),
+            Services::Unknown => true,
+        }
+    }
+}
 
 /// The numbers a person's account may have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct People {
     first: i64,
     last: i64,
-    services: BTreeSet<i64>,
+    services: Services,
 }
 
 fn login_defs(text: &str, name: &str, default: i64) -> i64 {
@@ -32,34 +87,38 @@ fn login_defs(text: &str, name: &str, default: i64) -> i64 {
     text.lines().find_map(value).unwrap_or(default)
 }
 
+/// This host's login.defs. A host without the file has the defaults, as the system's own tools do.
+fn own_login_defs() -> String {
+    fs::read_to_string(LOGIN_DEFS).unwrap_or_default()
+}
+
+/// Whether a number is root's, a system account's or a service's of deepops on this host. The
+/// facts are asked only for a number where people's lie.
+pub fn is_service_here(uid: i64) -> Result<bool, Error> {
+    let first = login_defs(&own_login_defs(), "UID_MIN", 1000);
+    Ok(uid < first || Services::of_host()?.has(uid))
+}
+
 impl People {
     /// By this host's login.defs and the site facts' service accounts.
-    pub fn of_host(site: &Site) -> Self {
-        // A host without the file has the defaults, as the system's own tools do.
-        let text = fs::read_to_string(LOGIN_DEFS).unwrap_or_default();
-        People::new(&text, site)
+    pub fn of_host() -> Result<Self, Error> {
+        Ok(People::new(&own_login_defs(), Services::of_host()?))
     }
 
-    pub fn new(login_defs_text: &str, site: &Site) -> Self {
-        let listed = site.get("service_uids").items().iter();
-        let services = listed.filter_map(|uid| match uid {
-            Json::Int(n) => Some(*n),
-            Json::Str(text) if all_digits(text) => number::parse_int(text),
-            _ => None,
-        });
+    pub fn new(login_defs_text: &str, services: Services) -> Self {
         People {
             first: login_defs(login_defs_text, "UID_MIN", 1000),
             last: login_defs(login_defs_text, "UID_MAX", 60000),
-            services: services.collect(),
+            services,
         }
     }
 
     /// The people of a config that names their first and last number.
-    pub fn between(first: i64, last: i64, site: &Site) -> Self {
+    pub fn between(first: i64, last: i64, services: Services) -> Self {
         People {
             first,
             last,
-            ..People::new("", site)
+            services,
         }
     }
 
@@ -70,11 +129,11 @@ impl People {
 
     /// Whether the number is root's, a system account's or a service's of deepops.
     pub fn is_service(&self, uid: i64) -> bool {
-        uid < self.first || self.services.contains(&uid)
+        uid < self.first || self.services.has(uid)
     }
 
     pub fn is_person(&self, uid: i64) -> bool {
-        self.spans(uid) && !self.services.contains(&uid)
+        self.spans(uid) && !self.services.has(uid)
     }
 
     /// The account whose home directory a path is, asked for by the path's last part: nothing
@@ -136,4 +195,33 @@ fn normal(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn facts_that_do_not_say_are_no_answer() {
+        for (listed, known) in [
+            ("[]", true),
+            ("[472, \"22078\"]", true),
+            ("472", false),
+            ("[\"x\"]", false),
+            ("[3.5]", false),
+            ("[-1]", false),
+            ("null", false),
+        ] {
+            let listed = ct_text::json::parse(listed).unwrap();
+            assert_eq!(Services::of(&listed).is_some(), known, "{listed:?}");
+        }
+        let error = Services::read("/nonexistent/cluster.json").unwrap_err();
+        assert!(error.to_string().contains("cannot be read"), "{error}");
+    }
+
+    #[test]
+    fn nobody_is_a_person_while_the_services_are_not_known() {
+        let people = People::between(1000, 60000, Services::Unknown);
+        assert!(people.spans(2001) && people.is_service(2001) && !people.is_person(2001));
+    }
 }

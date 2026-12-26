@@ -437,6 +437,33 @@ class Files(unittest.TestCase):
                 self.assertEqual("2026-12-17 is not computed: Prometheus" in said.getvalue(), 17 in days)
                 self.assertTrue(Path(d, "energy-ledger.prom").exists(), today)
 
+    def test_a_month_without_its_report_fails_the_run(self):
+        """The month's report is tried on the 1st alone: with a day missing it was not
+        written, and the run ended well."""
+
+        class First(datetime.date):
+            @classmethod
+            def today(cls):
+                return cls(2027, 1, 1)
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            path.write_text(json.dumps(config(dir=d, textfile_dir=d, metrics_file=f"{d}/kept.prom")))
+            days = Path(d, "days")
+            days.mkdir()
+            empty = {"nodes": {}, "shared": {}, "jobs": [], "incomplete": [], "complete": True}
+            for began, status in ((5, 0), (1, 1)):  # begun within the month there is none to have
+                for n in range(began, 32):
+                    if n != 10:
+                        Path(days, f"2026-12-{n:02}.json").write_text(json.dumps(empty))
+                said = io.StringIO()
+                with (
+                    mock.patch.object(el, "make_day", lambda cfg, day: empty), mock.patch.object(el.datetime, "date", First),
+                    contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()),
+                ):  # fmt: skip
+                    self.assertEqual(el.main(["day", str(path)]), status, began)
+                self.assertIn("no report of 2026-12: the ledger has no 2026-12-", said.getvalue())
+
     def test_a_run_the_controller_does_not_know_is_said_and_still_charged(self):
         """A run whose end never reached accounting was charged each day without a word."""
         when, a_day = datetime.date(2001, 9, 9), 86400
@@ -508,6 +535,26 @@ class Files(unittest.TestCase):
             cfg["compute_nodes"] = ["c1", "c2"]  # a node the day did not know is no loss
             kept += range(start + 60, end + 1, 60)
             self.assertEqual(made()["nodes"]["c2"]["wall_missing_minutes"], 1440)
+
+    def test_a_day_that_is_damaged_is_not_computed_over_and_keeps_no_other_back(self):
+        """It counted as none: computed again, its labs and each person's were those of today."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(dir=d, compute_nodes=["c1"])
+            when, other = datetime.date(2001, 9, 9), datetime.date(2001, 9, 10)
+            path = Path(d, "days", f"{when}.json")
+            path.parent.mkdir()
+            path.write_text('{"labs_active": ["A"], "gro')
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said), mock.patch.object(el, "Prometheus", side_effect=RuntimeError("asked")):  # fmt: skip
+                self.assertEqual([el.lacks(cfg, when), el.lacks(cfg, other)], [True, True])
+                self.assertEqual(el.make_days(cfg, [when, other]), [when, other])
+            first, second = said.getvalue().splitlines()
+            self.assertIn(f"{when} is not computed: ", first)
+            self.assertIn(f"mv {path} {path}.bad", first)
+            self.assertEqual(second, f"energy-ledger: {other} is not computed: asked")
+            self.assertEqual([p.read_text() for p in path.parent.iterdir()], ['{"labs_active": ["A"], "gro'])
+            with self.assertRaises(OSError):  # nor is a month reported, or billed, without it
+                el.period_days(cfg, when, when)
 
     def test_what_was_asked_wrongly_is_said_in_a_line(self):
         """A config's mistake and a month that is none ended in a traceback, days the wrong

@@ -118,7 +118,9 @@
 
 # "If the system uses a DKMS package other than the one included with DOCA-Host, you may
 # need to regenerate the initramfs after installation and then reboot": the image built
-# before holds the distribution's mlx5 modules, which would load first.
+# before holds the distribution's mlx5 modules, which would load first. Built while one is
+# older than the module DKMS put on disk, whichever run installed it: a run cut short
+# after the install left the old image for good, the profile being there already.
 - name: Look for the tool that builds the initramfs
   ansible.builtin.stat:
     path: /usr/sbin/update-initramfs
@@ -129,7 +131,17 @@
     argv: >-
       {{ ['update-initramfs', '-u', '-k', deepops_kernel] if mofed_update_initramfs.stat.exists
          else ['dracut', '--force', '--kver', deepops_kernel] }}
-  when: mofed_install is changed
+    unless: [sh, -c, "{{ _mofed_initramfs_current }}", sh, "{{ deepops_kernel }}"]
+
+# The loaded module is not the one on disk (its srcversion): said by the kernel, so a run
+# after one cut short asks too, and none once the node has rebooted.
+- name: Compare the loaded mlx5 module with the one on disk
+  ansible.builtin.command:
+    argv: [sh, -c, "{{ _mofed_module_loaded_differs }}", sh, "{{ deepops_kernel }}"]
+  register: mofed_module_differs
+  changed_when: false
+  failed_when: mofed_module_differs.rc > 1
+  check_mode: false  # read-only
 
 - name: Ask for a reboot to load the OFED kernel modules
   ansible.builtin.include_role:
@@ -137,7 +149,7 @@
     tasks_from: reboot_request
   vars:
     maintenance_reason: "load the DOCA-OFED kernel modules"
-  when: mofed_install is changed
+  when: mofed_install is changed or mofed_module_differs.rc == 0
 
 # Installed, and from the pinned release (DOCA-Host versions read <release>-<build>).
 - name: Read the installed DOCA profile's version again

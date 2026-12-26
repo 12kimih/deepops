@@ -107,6 +107,18 @@
     mode: "0644"
   register: galera_cnf_written
 
+# By the files' times and the server's start, not by what this run changed: a run that
+# stopped after it wrote them left a server that never read them, and one with a renewed
+# certificate went on with the old one until it ended and its peers refused it.
+- name: Look for settings and certificates written since the server started
+  ansible.builtin.command:
+    argv: >-
+      {{ deepops_unit_unread + ['mariadb.service', galera_cnf]
+         + ['ca.crt', 'server.crt', 'server.key'] | map('regex_replace', '^', _galera_tls_dir ~ '/') | list }}
+  register: galera_unread
+  changed_when: false
+  check_mode: false  # read-only
+
 # The decision every host makes alike, from what each of them reported. With no host in a
 # running cluster: if they were one before, the last to leave an orderly stop starts it
 # again (after a crash every host waits for the others and takes up the last view itself,
@@ -178,7 +190,10 @@
   throttle: 1
   when:
     - inventory_hostname != galera_seed or galera_formed | bool
-    - not galera_in_cluster | bool or galera_cnf_written is changed or galera_cert_changed | bool
+    # What this run changes, for a preview: a run finds it in galera_unread too.
+    - >-
+      not galera_in_cluster | bool or galera_unread.stdout | length > 0
+      or galera_cnf_written is changed or galera_cert_changed | bool
 
 - name: Wait until the server is in step with the cluster
   ansible.builtin.command:

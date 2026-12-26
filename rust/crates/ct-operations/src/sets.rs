@@ -23,7 +23,7 @@ use std::path::Path;
 
 use ct_sys::digest::{self, Algorithm};
 use ct_sys::exits::Failure;
-use ct_sys::proc::Failed;
+use ct_sys::proc::{Failed, How};
 
 use crate::ended::words;
 
@@ -58,6 +58,14 @@ pub(crate) enum Error {
 impl Error {
     pub(crate) fn file(path: &Path, error: std::io::Error) -> Self {
         Error::File(Failure::file(path, error))
+    }
+
+    /// A dump that ended badly, by its name and its status: its own words are in the journal.
+    pub(crate) fn dump(what: &str, failed: Failed) -> Self {
+        match &failed.how {
+            How::Ended(raw) => Error::Said(format!("{what} failed ({})", raw.status)),
+            _ => failed.into(),
+        }
     }
 }
 

@@ -234,6 +234,45 @@ def cases():
         prepare=closed,
         host=host,
     )
+    server = {
+        "tree/n1/2026-12-24/syslog.log": (1, 1, 1, F), "tree/n1/2026-12-25/syslog.log": (2, 2, 2, F), "tree/n1/2026-12-26/syslog.log": (3, 3, 3, F),
+        "tree/n2/2026-12-25/syslog.log": (0.5, 0, 0, F), "tree/n2/2026-12-26/other.log": (0, 0, 0, F), "tree/n3/2026-12-26/other.log": (0, 0, 0, F), "tree/n4": (0, 0, 0, D),
+        "tree/n5/2026-12-26x/syslog.log": (0, 0, 0, F), "tree/n5/latest/syslog.log": (0, 0, 0, F), "tree/n5/2026-1-01/syslog.log": (0, 0, 0, F), "tree/n5/2026-11-02/syslog.log": (55, 0, 0, F),
+        "tree/n6/2026-12-26/syslog.log": (7, 0, 0, "../../n1/2026-12-24/syslog.log"), "tree/n7/2026-12-26/syslog.log": (9, 0, 0, D), "tree/a file": (0, 0, 0, F), "tree/노드 \"8\"/2026-12-26/syslog.log": (4, 4, 4, F),
+        "second/n1/2026-12-26/syslog.log": (6, 6, 6, F), "second/n9/٢٠٢٦-12-26/syslog.log": (8, 8, 8, F),
+    }  # fmt: skip
+    stood, its_host = aged(server)
+
+    def shut(top):
+        stood(top)
+        (top / "tree/n1").chmod(0)
+        (top / "tree/n2/2026-12-25").chmod(0)
+
+    def unread(top):
+        stood(top)
+        (top / "conf/deepops-rsyslog-server.conf").chmod(0)
+
+    rule = "conf/deepops-rsyslog-server.conf"
+    for name, text, made in (
+        ("the log server's tree", "e tree - - - mM:90d\n", stood),
+        ("the log server's two trees", "e tree - - - mM:90d\ne second - - - mM:30d\n", stood),
+        ("the log server's trees the other way", "e second - - - mM:90d\ne tree - - - mM:30d\n", stood),
+        ("the log server's tree without an age", "e tree - - - -\nd tree 0750 root adm\n", stood),
+        ("a log server's tree that is not there", "e nothing - - - mM:90d\n", stood),
+        ("a log server's tree by a pattern", "e t* - - - mM:90d\n", stood),
+        ("a log server's tree partly closed", "e tree - - - mM:90d\n", shut),
+        ("a log server's rule nobody may read", "e tree - - - mM:90d\n", unread),
+        ("a log server's rule of no age", "e tree - - - soon\n", stood),
+    ):
+        add(
+            name,
+            ("j.prom", "14", "conf/*.conf"),
+            files={rule: text, "conf/x.conf": "e second - - - mM:1d\n"},
+            prepare=made,
+            host=its_host,
+            uncaught="journal-retention" if "of no age" in name else "",
+        )
+    add("another file's rule on the same tree", ("j.prom", "14", "conf/*"), files={"conf/x.conf": "e tree - - - mM:90d\n"}, prepare=stood, host=its_host)  # fmt: skip
     many = {f"logs/{n:03}/{m}": (n + m, n, m, F) for n in range(20) for m in range(6)}
     made, changes = aged(many)
     add(
@@ -283,6 +322,11 @@ BREAKS = [
     ("journald", "int(days * 86400)", "int(days) * 86400"),
     ("journald", "if len(argv) == 3 else", "if len(argv) == 4 else"),
     ("journald", "{err or rc}", "{err}"),
+    ("journald", "if _DAY.fullmatch(n))[-2:]", "if _DAY.fullmatch(n))[-1:]"),
+    ("journald", "_DAY.fullmatch(n)", "_DAY.match(n)"),
+    ("journald", "out[client] = max(times)", "out[client] = times[-1]"),
+    ("journald", "os.path.basename(p) == LOG_SERVER_RULES", "p"),
+    ("journald", "= int(when)", "= int(when) + 1"),
     ("tmpfiles_age", 'keep_first = age.startswith("~")', "keep_first = False"),
     ("tmpfiles_age", "if st.st_dev != dev:", "if False:"),
     ("tmpfiles_age", 'DEFAULT_DIR = "ABM"', 'DEFAULT_DIR = "ABCM"'),

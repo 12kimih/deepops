@@ -92,6 +92,7 @@ def cases():
     add("a Slurm that fails in Korean", at(0), read="printf '제어기 응답 없음\\nx' >&2; exit 5;")
     add("a silent Slurm", at(0, 0.5), read="exec sleep 9;", env={"CLUSTER_TOOLS_TIMEOUT": "1"})
     add("no Slurm client", at(0), fakes="")
+    add("the socket is not Slurm's", at(0), read='[ ! -e /proc/self/fd/3 ] || echo "$*" >>holds;')
     add("bytes of no text", at(0), read="printf 'a\\xff\\r\\nb\\r';")
     add(
         "a large reply",

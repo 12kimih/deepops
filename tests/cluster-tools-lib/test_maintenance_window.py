@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,17 +26,23 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from cluster_tools import maintenance_window as mw  # noqa: E402
 from cluster_tools import enforcement, files, i18n, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
 from fake_slack import FakeDM, refuse_foreign_words  # noqa: E402
 from slurm_reply import value  # noqa: E402
+import site_facts  # noqa: E402
 
 START, END = "2026-12-09T02:00", "2026-12-09T10:00"
 ME = pwd.getpwuid(os.getuid()).pw_name
 UID = os.getuid()
 # The commands with which a window takes something: a job, a session, the cluster for longer.
 TAKING = ("scancel", "loginctl terminate-user", "scontrol update")
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class FakeSlack(FakeDM):
@@ -1505,8 +1512,9 @@ class Works(Base):
             with self.subTest(seconds=seconds, stuck=stuck):
                 self.w.told, self.w.stuck = [], {2001} if stuck else set()
                 self.w.sessions, self.w.dying = (
-                    [(2001, "alice"), (2003, "admin1")],
-                    {2001: seconds, 2003: 999},
+                    # 2004: no name, as the directory does not answer: it may be admin1's own
+                    [(2001, "alice"), (2003, "admin1"), (2004, "2004")],
+                    {2001: seconds, 2003: 999, 2004: 999},
                 )
                 run, _ = self.started([self.private()])
                 began = self.w.t
@@ -1522,7 +1530,7 @@ class Works(Base):
         """2026-12-10: loginctl silent or refused, or processes that outlived the kill,
         were only noted: the entries moved out from under the sessions still open, and
         the work was recorded done. Each takes the settings back and moves nothing."""
-        for how in ("loginctl silent", "terminate refused", "processes outlive the kill"):
+        for how in ("loginctl silent", "terminate refused", "processes outlive the kill", "no site facts"):
             with self.subTest(how=how):
                 Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
                 self.w.sessions = None if how == "loginctl silent" else [(2001, "alice"), (2003, "admin1")]
@@ -1531,7 +1539,15 @@ class Works(Base):
                     ({2001: 999}, {2001}) if how == "processes outlive the kill" else ({}, set())
                 )
                 run, chat = self.started([self.private()])
-                run.tick_now()
+                ended = sum("terminate-user" in c for c in self.words())
+                refusing = mock.patch.object(
+                    self.w, "service_uids", side_effect=mw.config.ConfigError("cluster.json: not JSON")
+                )
+                with refusing if how == "no site facts" else contextlib.nullcontext():
+                    run.tick_now()
+                if how == "no site facts":
+                    self.assertIn("cluster.json: not JSON: no login session was ended", run.state["notes"])
+                    self.assertEqual(sum("terminate-user" in c for c in self.words()), ended)
                 self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
                 self.assertFalse((self.w.dir / "namespace.conf").exists(), "the settings taken back")
                 self.assertEqual(run.state["phase"], "skipped")
@@ -1871,6 +1887,30 @@ class Config(Base):
         ):
             with self.subTest(bad=bad), self.assertRaises(mw.config.ConfigError):
                 self.config(bad.pop("works", [self.move()]), **bad)
+
+
+class EndGroup(unittest.TestCase):
+    def test_only_a_process_still_of_the_group_is_ended(self):
+        """Its number may be another's by the time of the signal: a child of the test's stands in."""
+        for stays in (True, False):
+            with self.subTest(stays=stays), tempfile.TemporaryDirectory() as group:
+                child = subprocess.Popen(["sleep", "60"])
+                self.addCleanup(child.wait)
+                self.addCleanup(child.kill)
+                host, reads = mw.Host(), []
+
+                def read(path, child=child, stays=stays, reads=reads):
+                    reads.append(path)
+                    return f"{child.pid}\n" if stays or len(reads) == 1 else ""
+
+                with mock.patch.object(host, "read", read):
+                    host.end_group(group, os.stat(group).st_ino)
+                try:
+                    self.assertEqual(
+                        (stays, child.wait(timeout=5 if stays else 0.3)), (True, -signal.SIGTERM)
+                    )
+                except subprocess.TimeoutExpired:
+                    self.assertFalse(stays)
 
 
 if __name__ == "__main__":

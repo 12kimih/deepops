@@ -153,6 +153,13 @@
       ExecStart=/usr/bin/nv-hostengine -n --service-account nvidia-dcgm -d {{ dcgm_hostengine_socket }}
   register: dcgm_socket
 
+- name: Look for a drop-in written since the host engine started
+  ansible.builtin.command:
+    argv: "{{ deepops_unit_unread + ['nvidia-dcgm.service', dcgm_socket_dropin] }}"
+  register: dcgm_unread
+  changed_when: false
+  check_mode: false  # read-only
+
 # DCGM 4 ships nvidia-dcgm.service with dcgm.service as its alias (3.x shipped both as
 # units). The package restarts nothing when it changes, and DCGM's release notes ask for
 # the host engine and its clients upgraded together: a changed package or listener
@@ -161,7 +168,9 @@
   systemd_unit:
     daemon_reload: true
     name: nvidia-dcgm.service
-    state: "{{ 'restarted' if dcgm_socket is changed or dcgm_package | default({}) is changed else 'started' }}"
+    state: >-
+      {{ 'restarted' if dcgm_socket is changed or dcgm_package | default({}) is changed
+         or dcgm_unread.stdout | length > 0 else 'started' }}
     enabled: true
   tags:
     - molecule-notest

@@ -272,3 +272,5 @@ BREAKS = [
     ("unix_http", "conn.request(method, url)", "conn.request(method, url + \"/\")"),
 ]
 # fmt: on
+# The one that is gone looked away from how the client of a unix socket ended: no answer can show that.
+FEWER = (23, 22, "a break that no answer can show is none (117a569ae)")

@@ -13,6 +13,17 @@ DeepOps Testing, CI/CD, and Validation
 
 ## Linting
 
+`scripts/deepops/land.py -m MESSAGE PATH...` takes edits to origin's main in one command:
+the commit with its hooks, the check, the rebase and the push. Its commit hook runs the
+whole check (`DEEPOPS_CHECK_WHOLE`) and records it for the tree committed, so the push finds
+it proved; after a rebase only the steps whose inputs it changed run. Where the host
+submits to Slurm and the checkout is on shared storage, both run in a batch job (`--here`:
+on this host), the push always here, through the queue below. It says of each stage what
+ran, what the step cache had and how long it took. What a site's jobs need besides is the
+clone's to say: `git config deepops.landJob "OPTIONS"` (for `sbatch`, which also reads its
+own `SBATCH_*` variables) and `git config deepops.landSetup FILE` (a shell file the job
+reads first, for a toolchain the nodes lack).
+
 `scripts/push.sh` pushes a checkout's commits to origin's main the safe way: it takes
 its place in a queue in the clone's shared git directory, and when it is first it holds
 the lock through its rebase onto origin/main, the full check and the push, so worktrees
@@ -46,16 +57,16 @@ What keeps the queue short:
 - `DEEPOPS_PUSH_URGENT=1` puts a push at the head of the queue, behind the one checking
   now; it carries no train and is checked alone, at the head, with no check before.
 - The commit hook's check (`--fast`) runs the unit tests the branch's change can reach
-  (`scripts/deepops/test_scope.py`), by what each read when it last ran traced on the
+  (`scripts/deepops/test_scope.py`), by what each read when it last ran traced on any
   host (the step cache's record, below): a test that read a changed file, looked up a
   path the change adds or removes, listed a directory (or read git's list of tracked
-  files) the change adds a name to or takes one from, or never ran traced here. A test
+  files) the change adds a name to or takes one from, or never ran traced. A test
   that scans the tree read every file it scanned, so it is reached by a change to any of
   them, and no test declares what it reads. Every quick test runs when the change
   touches what all tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`,
   `ansible.cfg`, ...) or with `CHECK_ALL_TESTS=1`. A test of a slow suite (a `.slow`
-  file in it) runs only when the change reaches what it read in a full check on the
-  host; never traced there, it is left to the full check. The full check at push runs
+  file in it) runs only when the change reaches what it read in a full check;
+  never traced, it is left to the full check. The full check at push runs
   them all. It lints the changed Ansible files one role at a time, each group cached by
   what it read.
 - CI runs the check as parallel jobs, `CHECK_SHARD=K/N` each (every step in exactly one).
@@ -160,14 +171,25 @@ content, `HEAD` too unless it was read only to find the repository (`git ls-file
 branch checked out is then no input, and a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
-(`.venv`, the collections, the interpreters, `/etc`) by size, modification time and
-inode, a directory by its names. A name looked up counts the host's addresses and routes,
-which `getaddrinfo` reads to order its answers. The command and its environment are part of the key, with
+(`.venv`, the collections, the interpreters, `/etc`) by mode, owner and content, a
+directory by its names; a file on shared storage, one file on every host, by size,
+modification time and inode. The kernel's release counts for every step, the host's name
+and addresses for one that starts a program to say them, and whether it has an address in
+a family for one that looks a name up. What only names a host (its name, addresses, board)
+counts until the step has passed on two hosts; from then on a pass of any host is good where
+nothing else differs. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
 the same tree, and a step that passed in one is cached in the others. For that each has the
 same links (`.venv`, `config/`, the collections), judged by where they lead, the
 environment and the site config count as one place under every name a step has for them,
-and `check.sh` always names the config (`DEEPOPS_CONFIG_DIR`).
+and `check.sh` always names the config (`DEEPOPS_CONFIG_DIR`). A step gets the variables that name
+the account, the language, the check and its tools, and one `PATH`: a batch job's shell, a
+login's and a hook's give the same steps. What of a shell's `PATH` is left out the check
+says at its start, and `DEEPOPS_CHECK_PATH` names directories to keep, which are then an
+input. A directory of stand-ins for the system's own commands (a guard on `rm`, say) stays
+first by itself and is no input: what the steps run is what it is there to watch. A test
+that builds a `PATH` of its own names the programs it means by their full path
+(`tests/lib/sandbox_path.py`).
 
 A pass is not kept when the step failed, reached the network or a service on the host it
 did not start itself, changed a file it had read, found an input changed while it ran,
@@ -176,26 +198,26 @@ midnight in the host's zone or in the zone the unit tests run in: a check that
 reads the date (a conformance requirement past its date) passes today and may fail
 tomorrow, and the trace does not show the clock. The linters (`TIMELESS`) read no date:
 their passes stay until their inputs change. A step's result line says why its pass
-was not kept (`not kept: ...`); with `CHECK_CACHE_WHY=1` the run also says, for each
-step with a pass it does not take, where the step's inputs changed. Today two kinds of
-step are never kept: the alert rule tests where no `promtool` of the pinned version is
-on the host (they run it in a container, through the Docker socket), and the validation
-tests that look a name up through the host's resolver.
+was not kept (`not kept: ...`); a run says in one line why its
+steps have no pass to take, by how many: another day, another `check.sh`, a variable that
+differs, an input by its name. `CHECK_CACHE_WHY=1` has it say that of each step. What asks
+this host's session list or its resolver is never kept.
 
 `CHECK_NO_CACHE=1` runs every step, untraced. CI sets it
 ([checks.yml](../../.github/workflows/checks.yml); any run with `CI` set is the same):
 CI runs every step on every push and is the backstop of the hosts that cache. The push's
 own check (`scripts/push.sh`) uses the cache like any other: it is keyed by contents, so
 a sound cache hit is as good as a run, and the tree a push checks after its rebase is
-cached step by step wherever its inputs are a tree that passed before. The cache is the
-account's, under the scratch root (`<scratch root>/check-cache`), private, shared by
-every clone and worktree on the host, bounded (`MAX_BYTES`; the least recently used
-passes go first) and swept of the passes of an earlier day.
+cached step by step wherever its inputs are a tree that passed before. The passes are kept
+in the clone's shared git directory (`deepops-check-cache`), so every worktree has them on
+every host that sees the clone: a check in one batch job finds what another proved,
+wherever it ran, and hosts that differ in what a step read have a pass each. Each run
+writes one file at its end, also when it failed or was stopped; many become one, without
+the passes of an earlier day and, past `MAX_BYTES`, the least recently used.
 
 What it cannot see, and so trusts: an environment variable it leaves out of the key
-(`VOLATILE_ENV`: the terminal's, the session's and the check's own switches; `PATH` is
-not needed, every program looked up along it is an input); a tracked file's
-modification time; and the tools' own caches (Python bytecode, Go's build cache), which
+(`VOLATILE_ENV`: the check's own switches); the host's name where a program asks the kernel
+for it as it starts (every shell does); a tracked file's modification time; and the tools' own caches (Python bytecode, Go's build cache), which
 are left out of the inputs because the tools key them by their sources. `strace` costs a
 traced step some CPU (a unit test of Ansible runs measured on a loaded host: 109
 CPU-seconds plain, 129 traced; reading its trace of 98 MB, 4 seconds more): the first run
@@ -370,6 +392,12 @@ image or installs a CUDA toolkit outgrows the 4g default and is killed: the tool
 gives each of the containers it runs at once an equal share of what that storage has
 free (its free space or the host's available memory, the lesser), never under 4g
 (`DEEPOPS_MOLECULE_MEMORY` chooses otherwise).
+
+On a Docker host with AppArmor, the host's profiles attach by a program's path, inside the
+containers too, whatever `security_opts` says. Ubuntu 24.04's `unix-chkpwd` denies a Rocky
+Linux 9 container's `unix_chkpwd` its `/etc/shadow`: `sudo` fails there before the role's
+first task ("PAM account management error"). Unload that profile for the runs, as CI does
+(`sudo apparmor_parser -R /etc/apparmor.d/unix-chkpwd`; a reboot loads it again).
 
 ### Defining Molecule tests for a role
 

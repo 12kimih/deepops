@@ -51,7 +51,7 @@ from collections import Counter, defaultdict
 
 from . import config, job_cgroup, proc, procfs
 from .cleanup import unescape_mount
-from .files import write_atomic, write_textfile
+from .files import read_state, write_atomic, write_textfile
 from .io_usage import listpids
 from .nfsd_usage import kernel_device
 from .prom import label_value as label
@@ -421,12 +421,10 @@ def save(cfg, tally):
 def run(cfg, once=None):
     """Run the program, writing the counts at every print, started again whenever a map
     nears its bound; ONCE: for that many seconds, printing the totals as JSON instead."""
-    try:
-        with open(cfg["state_file"]) as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        state = {}
-    tally = Tally(state if once is None else None)
+    state = None
+    if once is None:
+        state = read_state(cfg["state_file"], "fs-usage", "every count begins at 0", holding=True) or {}
+    tally = Tally(state)
     root = cfg.get("cgroup_root", "/sys/fs/cgroup")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     params = [str(level(root))] + [str(m) for m in magics(cfg["filesystems"])]

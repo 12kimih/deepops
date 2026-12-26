@@ -1,7 +1,8 @@
 /* A host of the case's own, for programs that act on files: preloaded beside clock.c where a
    case has HOST, whose settings $JUDGE_HOST names, one a line, its words apart by a tab:
 
-     path FROM TO            what is looked at, opened, started or removed at FROM, or below it, is at TO
+     path FROM TO            what is looked at, read as a link, opened, started or removed at FROM, or
+                             below it, is at TO
                              (/proc/self/mounts, /etc/login.defs, a command by its whole path)
      owner INODE UID         who owns an inode
      device INODE            the inode is on another filesystem; with MAJ:MIN after it, on
@@ -155,7 +156,7 @@ static int event(const char *act, const char *path) {
 static const char *of_fd(int fd, char *into) {
     char link[32];
     snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
-    ssize_t n = readlink(link, into, PATH_MAX - 1);
+    ssize_t n = syscall(SYS_readlinkat, AT_FDCWD, link, into, PATH_MAX - 1);
     into[n > 0 ? n : 0] = 0;
     return into;
 }
@@ -223,6 +224,12 @@ int statx(int fd, const char *restrict path, int flags, unsigned mask, struct st
     if (change) x->stx_ctime = (struct statx_timestamp){.tv_sec = atol(change->word[2])};
     if (use) x->stx_atime = (struct statx_timestamp){.tv_sec = atol(use->word[2])};
     return done;
+}
+
+ssize_t readlink(const char *restrict path, char *restrict text, size_t size) {
+    OWN(readlink);
+    char into[PATH_MAX];
+    return own(read_at(path, into), text, size);
 }
 
 static int opened(int fd, const char *path, int flags, mode_t mode) {

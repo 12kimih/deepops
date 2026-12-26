@@ -6,6 +6,7 @@
 
 use std::env;
 use std::io::{self, Read as _, Write as _};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -17,9 +18,11 @@ use ct_sys::{output, signals};
 use ct_text::json::{self, Records};
 use ct_text::text::{lines, repr, strip};
 use ct_text::{Json, number};
+use indexmap::IndexSet;
+use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
 
 pub use crate::tables::ASK_SECONDS;
-use crate::tables::{QUERIES, SHARE_ENV, SHARE_SOCKET, TIMEOUT};
+use crate::tables::{QUERIES, SHARE_ENV, SHARE_SOCKET, TIMEOUT, TWIN};
 
 /// A read of Slurm: its command, the key of its list and the fields the tools rely on.
 #[derive(Debug, Clone, Copy)]
@@ -135,6 +138,7 @@ const JOB_EXTRAS: &[&str] = &[
     "command",
     "current_working_directory",
     "gres_detail",
+    "restart_cnt",
     "standard_error",
     "standard_output",
 ];
@@ -273,7 +277,7 @@ impl Slurm {
         if self.share.is_empty() || !Path::new(&self.share).exists() {
             return Ok(None);
         }
-        let Ok(mut socket) = UnixStream::connect(&self.share) else {
+        let Ok(mut socket) = at_once(Path::new(&self.share)) else {
             return Ok(None);
         };
         // The share reads Slurm within a bound of its own before it answers.
@@ -318,6 +322,17 @@ impl Slurm {
     }
 }
 
+/// A connection to a unix socket, never waited for: a share that takes no more callers, its queue
+/// full, would else hold each new one for ever, since no timeout of a socket bounds the way in.
+fn at_once(path: &Path) -> io::Result<UnixStream> {
+    let flags = SockFlag::SOCK_CLOEXEC | SockFlag::SOCK_NONBLOCK;
+    let socket = socket(AddressFamily::Unix, SockType::Stream, flags, None)?;
+    connect(socket.as_raw_fd(), &UnixAddr::new(path)?)?;
+    let stream = UnixStream::from(socket);
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
 /// The bound of a client's call: a value that is no positive number of seconds is named and
 /// ignored, so a typing error never stops every command.
 fn timeout_setting() -> u64 {
@@ -340,8 +355,91 @@ fn timeout_setting() -> u64 {
     *SETTING
 }
 
-/// Slurm's text, parsed, made printable and checked; of one cluster's records where the read
-/// means one: `cluster`, or the one the reply comes from.
+/// The partition people know of a partition or of its twin; of several, each once.
+///
+/// A GPU partition CPU-only jobs may use too has a twin over the same nodes for those jobs alone,
+/// whose `MaxCPUsPerNode` is what the GPUs' jobs leave. Slurm needs the two; people know one.
+pub fn own_partition(names: &str) -> String {
+    let own = names.split(',').map(own_name);
+    own.collect::<IndexSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn own_name(name: &str) -> &str {
+    name.strip_suffix(TWIN).unwrap_or(name)
+}
+
+/// Puts each twin's records under its partition's name: a job's partitions and a node's. Of the
+/// partitions the twin itself is left out, its limit kept in its partition's maximums as
+/// `cpu_jobs_per_node`.
+fn one_pool(kind: Kind, records: &mut Vec<Json>) {
+    match kind {
+        Kind::Partitions => {
+            let named = |name: &str| {
+                let mut places = records.iter();
+                places.rposition(|partition| partition.get("name").text() == name)
+            };
+            let twins: Vec<(usize, usize)> = records
+                .iter()
+                .enumerate()
+                .filter_map(|(place, twin)| {
+                    let own = twin.get("name").text().strip_suffix(TWIN)?;
+                    Some((place, named(own)?))
+                })
+                .collect();
+            for &(place, own) in &twins {
+                let limit = records
+                    .get(place)
+                    .map(|twin| num(twin.dig(&["maximums", "cpus_per_node"])));
+                let maximums = records.get_mut(own).and_then(|own| match own {
+                    Json::Map(own) => own.get_mut("maximums"),
+                    _ => None,
+                });
+                if let (Some(limit), Some(maximums)) = (limit, maximums) {
+                    if !matches!(maximums, Json::Map(_)) {
+                        *maximums = json::object([]);
+                    }
+                    if let Json::Map(maximums) = maximums {
+                        maximums.insert("cpu_jobs_per_node", limit.into());
+                    }
+                }
+            }
+            let mut place = 0..;
+            records.retain(|_| {
+                let place = place.next();
+                !twins.iter().any(|&(twin, _)| Some(twin) == place)
+            });
+        }
+        Kind::Nodes => {
+            for node in records {
+                let partitions = node.get("partitions").items().iter();
+                let own: IndexSet<String> = partitions
+                    .map(|partition| own_partition(partition.text()))
+                    .collect();
+                let own = own.into_iter().map(Json::from).collect();
+                put(node, "partitions", Json::List(own));
+            }
+        }
+        Kind::Jobs | Kind::JobsDetail | Kind::Accounting | Kind::Usage => {
+            for job in records {
+                let own = own_partition(job.get("partition").text());
+                put(job, "partition", own.into());
+            }
+        }
+        Kind::Reservations | Kind::Qos | Kind::Config | Kind::Associations | Kind::Clusters => {}
+    }
+}
+
+fn put(record: &mut Json, key: &str, value: Json) {
+    if let Json::Map(record) = record {
+        record.insert(key, value);
+    }
+}
+
+/// Slurm's text, parsed, made printable and checked, each partition's twin under its name; of one
+/// cluster's records where the read means one: `cluster`, or the one the reply comes from.
 pub fn parse(kind: Kind, text: &str, cluster: &str) -> Result<Reply, Error> {
     let query = kind.query();
     let schema = |what: String| Error::Schema(format!("{}: {what}", kind.program()));
@@ -384,6 +482,11 @@ pub fn parse(kind: Kind, text: &str, cluster: &str) -> Result<Reply, Error> {
         {
             records.retain(|record| record.get("cluster").text() == here);
         }
+    }
+    if let Json::Map(map) = &mut reply.data
+        && let Some(Json::List(records)) = map.get_mut(query.list)
+    {
+        one_pool(kind, records);
     }
     Ok(reply)
 }
@@ -460,4 +563,74 @@ pub fn num(value: &Json) -> Option<i64> {
 pub fn seconds(value: &Json) -> f64 {
     let part = |key| value.get(key).as_float().unwrap_or(0.0);
     part("seconds") + part("microseconds") / 1e6
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::mpsc;
+    use std::thread;
+
+    use nix::sys::socket::{Backlog, bind, listen};
+
+    use super::*;
+
+    #[test]
+    fn a_twin_stands_under_its_partitions_name() {
+        assert_eq!(own_partition("a,a.cpu,b.cpu,a.cpux"), "a,b,a.cpux");
+        assert_eq!(own_partition(""), "");
+    }
+
+    #[test]
+    fn a_share_whose_queue_is_full_is_passed_over() {
+        let place = env::temp_dir().join(format!("ct-slurm-share-{}", std::process::id()));
+        drop(fs::remove_file(&place));
+        let server = socket(
+            AddressFamily::Unix,
+            SockType::Stream,
+            SockFlag::SOCK_CLOEXEC,
+            None,
+        )
+        .unwrap();
+        bind(server.as_raw_fd(), &UnixAddr::new(&place).unwrap()).unwrap();
+        listen(&server, Backlog::new(0).unwrap()).unwrap();
+        let mut waiting = Vec::new();
+        while let Ok(caller) = at_once(&place) {
+            waiting.push(caller);
+        }
+        let slurm = Slurm {
+            timeout: Duration::from_secs(1),
+            share: place.to_string_lossy().into_owned(),
+        };
+        let (told, answer) = mpsc::channel();
+        thread::spawn(move || told.send(slurm.shared(Kind::Nodes)));
+        let answer = answer.recv_timeout(Duration::from_secs(10));
+        fs::remove_file(&place).unwrap();
+        assert_eq!(answer, Ok(Ok(None)), "{} callers wait", waiting.len());
+    }
+
+    #[test]
+    fn every_kind_has_its_read() {
+        // A match, so that a new kind is named here too.
+        let after = |kind| match kind {
+            Kind::Nodes => Some(Kind::Partitions),
+            Kind::Partitions => Some(Kind::Jobs),
+            Kind::Jobs => Some(Kind::JobsDetail),
+            Kind::JobsDetail => Some(Kind::Reservations),
+            Kind::Reservations => Some(Kind::Qos),
+            Kind::Qos => Some(Kind::Config),
+            Kind::Config => Some(Kind::Associations),
+            Kind::Associations => Some(Kind::Accounting),
+            Kind::Accounting => Some(Kind::Usage),
+            Kind::Usage => Some(Kind::Clusters),
+            Kind::Clusters => None,
+        };
+        let kinds: Vec<Kind> =
+            std::iter::successors(Some(Kind::Nodes), |&kind| after(kind)).collect();
+        for kind in &kinds {
+            assert_eq!(kind.query().kind, kind.name());
+            assert!(!kind.program().is_empty() && !kind.query().list.is_empty());
+        }
+        assert_eq!(kinds.len(), QUERIES.len());
+    }
 }

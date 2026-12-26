@@ -2,3 +2,6 @@ root
 {% for user in slurm_allow_ssh_user %}
 {{ user }}
 {% endfor %}
+{% for account in cluster_bot_access_logins %}
+{{ account }}
+{% endfor %}

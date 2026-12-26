@@ -29,7 +29,7 @@ def module(name):
 
 side, release = module("side"), module("release")
 FORGETS = side.forgets
-CLI = "def line_output():\n    pass\n"
+CLI = "def line_output():\n    pass\n\n\ndef no_core():\n    pass\n"
 PROGRAM = "import sys\ndef main():\n    print('python', *sys.argv[1:])\n    return {status}\n"
 BINARY = """#!/bin/sh
 case "$1" in
@@ -141,7 +141,8 @@ class Switch(Made):
         self.binary("r1")
         self.assertEqual(self.run_it(MEASURES, "x"), "python first x", "a binary alone switches nothing")
         self.assertEqual(
-            self.deploy(MEASURES)["changed"], [f"{MEASURES}: rust", f"{MEASURES}.service: OnFailure"]
+            self.deploy(MEASURES)["changed"],
+            [f"{MEASURES}: rust", f"{side.TIMER}: names the units", f"{MEASURES}.service: OnFailure"],
         )
         self.assertEqual(self.run_it(MEASURES, "x", "y z"), f"rust {MEASURES} first x y z")
         self.assertEqual(self.run_it(ACTS, "x"), "python first x", "no other")
@@ -151,7 +152,10 @@ class Switch(Made):
         self.assertEqual(self.tell("status")[1], f"{MEASURES}: python  held back by person: it counted wrong")
         self.assertEqual(self.tell("again", MEASURES), (0, f"{MEASURES}: rust from its next start on"))
         self.assertEqual(self.run_it(MEASURES, "x"), f"rust {MEASURES} first x")
-        self.assertEqual(self.deploy()["changed"], [f"{MEASURES}: python", f"{MEASURES}.service: OnFailure"])
+        self.assertEqual(
+            self.deploy()["changed"],
+            [f"{MEASURES}: python", f"{side.TIMER}: names the units", f"{MEASURES}.service: OnFailure"],
+        )
         self.assertEqual(self.run_it(MEASURES, "x"), "python first x")
         self.assertEqual(self.files(), [])
         self.assertEqual(
@@ -170,6 +174,7 @@ class Switch(Made):
         self.assertEqual(status, 3)
         self.assertEqual(self.tell("apply", "--check", self.host.config)[0], 0, "nothing would")
         self.assertEqual(said["changed"], [f"{MEASURES}: python", f"{ACTS}: held back", f"{ACTS}: rust",
+                                           f"{side.TIMER}: names the units",
                                            f"{MEASURES}.service: OnFailure", f"{ACTS}.service: OnFailure"])  # fmt: skip
         self.assertEqual(
             {path: path.read_bytes() for path in sorted(self.top.rglob("*")) if path.is_file()}, before
@@ -261,9 +266,31 @@ class Switch(Made):
         done = subprocess.run([self.bin / MEASURES], capture_output=True, text=True, errors="replace", env=shadow.ENV["python"])  # fmt: skip
         self.assertEqual(done.stdout, "python first\n", "a program that is live in Rust")
 
+    def test_the_timer_names_each_unit_it_looks_at(self):
+        """systemd forgets when a unit ran that nothing loaded names (molecule/side holds that)."""
+        self.binary("r1")
+        dropin = self.units / f"{side.TIMER}.d" / side.DROPIN
+
+        def named():
+            lines = dropin.read_text().splitlines()
+            return [line.removeprefix(side.NAMES) for line in lines if line.startswith(side.NAMES)]
+
+        self.deploy(MEASURES)
+        self.assertEqual(named(), [f"{MEASURES}.service"])
+        self.asked()
+        self.assertIn(f"{side.TIMER}: names the units", self.deploy(MEASURES, ACTS)["changed"], "one more")
+        self.assertEqual(named(), [f"{MEASURES}.service", f"{ACTS}.service"])
+        self.assertIn("daemon-reload daemon-reload", self.asked())
+        (self.units / f"{ACTS}.service").rename(self.units / f"{ACTS}@.service")
+        self.deploy(MEASURES, ACTS)
+        self.assertEqual(named(), [f"{MEASURES}.service"], "a template has no run of its own")
+        self.deploy()
+        self.assertFalse(dropin.parent.exists(), "an emptied list takes it away")
+
     def test_the_role_looks_for_the_drop_ins_by_their_name(self):
         text = (ROOT / "roles/cluster_tools_lib/vars/main.yml").read_text()
         self.assertIn(f"_cluster_tools_lib_side_dropin: {side.DROPIN}  #", text)
+        self.assertRegex(text, rf"_cluster_tools_lib_side_units: .*{side.TIMER}")
 
     def test_a_node_image_takes_its_list(self):
         """In an image's chroot systemctl answers nothing; the files are all there is."""
@@ -276,9 +303,10 @@ class Switch(Made):
             (self.run_it(MEASURES), self.run_it(ACTS)), (f"rust {MEASURES} first", "python first")
         )
         self.assertEqual(
-            [Path(path).parent.name for path in said["files"]], [f"{MEASURES}.service.d", f"{ACTS}.service.d"]
+            [Path(path).parent.name for path in said["files"]],
+            [f"{side.TIMER}.d", f"{MEASURES}.service.d", f"{ACTS}.service.d"],
         )
-        self.assertIn("OnFailure=cluster-tools-side@%n.service", Path(said["files"][0]).read_text())
+        self.assertIn("OnFailure=cluster-tools-side@%n.service", Path(said["files"][1]).read_text())
 
 
 class Held(Made):

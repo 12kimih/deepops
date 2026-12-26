@@ -70,7 +70,7 @@ class Checks(unittest.TestCase):
         return bg.check(
             "user", passwd=passwd, shadow=shadow, group=group, sudoers=sudoers, nsswitch=nsswitch, mountinfo=mountinfo,
             network=bg.network_types(NETWORK), sshd=sshd,
-            pamdir=str(self.root / "etc/pam.d"), motd_dir=str(self.root / "etc/update-motd.d"),
+            pamdir=str(self.root / "etc/pam.d"), motd_dir=str(self.root / "etc/update-motd.d"), root=str(self.root),
         )  # fmt: skip
 
     def failing(self, **kw):
@@ -162,6 +162,28 @@ class Checks(unittest.TestCase):
         got = self.check()["motd"]
         self.assertFalse(got["ok"])
         self.assertIn("/sw/motd/99-news on nfs4", got["detail"])
+
+    def test_a_home_or_keys_behind_a_link_are_where_it_leads(self):
+        # /home a link to a share: its own place is the root filesystem, the home is not.
+        (self.root / "var/lib").mkdir(parents=True)
+        os.symlink("../../sw/people", self.root / "var/lib/break-glass")
+        got = self.check()
+        self.assertEqual(sorted(n for n, c in got.items() if not c["ok"]), ["home", "keys"])
+        self.assertIn("/var/lib/break-glass/user -> /sw/people/user on nfs4", got["home"]["detail"])
+
+    def test_a_link_that_stays_on_the_host_is_no_fault(self):
+        (self.root / "var/lib").mkdir(parents=True)
+        os.symlink("/srv/break-glass", self.root / "var/lib/break-glass")
+        self.assertEqual(self.failing(), [])
+        os.symlink("break-glass", self.root / "var/lib/loop")
+        os.symlink("loop", self.root / "var/lib/round")
+        (self.root / "var/lib/break-glass").unlink()
+        os.symlink("round", self.root / "var/lib/break-glass")  # a loop of links ends too
+        self.check()
+
+    def test_an_sshd_that_refuses_its_configuration_proves_nothing(self):
+        # No settings read as no password login and no keys: every check of them passed.
+        self.assertIn("sshd", self.failing(sshd=""))
 
     def test_a_home_on_any_fuse_type_or_the_one_lists_types_fails(self):
         for kind in ("fuse.gcsfuse", "fuseblk", "gpfs", "autofs"):

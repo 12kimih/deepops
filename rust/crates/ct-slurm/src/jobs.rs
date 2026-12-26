@@ -1,5 +1,7 @@
 //! Jobs: their names, the tasks a record stands for, and the CPUs they hold or will hold.
 
+use std::collections::HashMap;
+
 use ct_text::number::parse_int;
 use ct_text::text::all_digits;
 use ct_text::{Json, number};
@@ -7,7 +9,7 @@ use indexmap::IndexMap;
 
 use crate::gres::node_gpus;
 use crate::hosts::{expand_ranges, hostnames};
-use crate::read::{Reply, num};
+use crate::read::{Kind, Reply, num};
 use crate::states::{JobState, UNRUNNABLE};
 use crate::tables::QUERIES;
 use crate::tres::Tres;
@@ -150,9 +152,8 @@ impl Select {
         let value = config.map_or(&Json::Null, |config| {
             config.data.get(list).get("SelectTypeParameters")
         });
-        let one = [value.clone()];
         let flags = if value.as_str().is_some_and(|text| !text.is_empty()) {
-            one.as_slice()
+            std::slice::from_ref(value)
         } else {
             value.items()
         };
@@ -258,16 +259,58 @@ pub fn job_ends(jobs: &[Json]) -> IndexMap<String, Option<i64>> {
     out
 }
 
-/// A partition's defaults for what a job does not ask, 0 for one it has not.
+/// The defaults for what a job does not ask, None for one that is not set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Defaults {
-    pub cpu_per_gpu: i64,
-    pub mem_per_cpu: i64,
-    pub mem_per_gpu: i64,
+    pub cpu_per_gpu: Option<i64>,
+    pub mem_per_cpu: Option<i64>,
+    pub mem_per_gpu: Option<i64>,
+    pub mem_per_node: Option<i64>,
 }
 
-/// The defaults of each partition from `scontrol show partition -o`: Slurm 26.05's JSON leaves
-/// `JobDefaults` empty.
+impl Defaults {
+    /// What slurm.conf sets for every partition, which `scontrol show partition` does not show
+    /// (`JobDefaults=(null)`).
+    pub fn of_cluster(config: Option<&Reply>) -> Self {
+        let conf = config.map_or(&Json::Null, |config| {
+            config.data.get(Kind::Config.query().list)
+        });
+        let set = |value: &Json| num(value).filter(|&n| n != 0);
+        let of_kind = |kind: &str| {
+            let of = |item: &&Json| {
+                item.get("type")
+                    .items()
+                    .iter()
+                    .any(|one| one.text() == kind)
+            };
+            let last = conf.get("JobDefaults").items().iter().rev().find(of);
+            set(last?.get("value"))
+        };
+        Defaults {
+            cpu_per_gpu: of_kind("DefCpuPerGPU"),
+            mem_per_cpu: set(conf.get("DefMemPerCPU")),
+            mem_per_gpu: of_kind("DefMemPerGPU"),
+            mem_per_node: None,
+        }
+    }
+
+    /// What Slurm gives a job in a partition that sets these: its own over the cluster's. A memory of
+    /// its own, per CPU, GPU or node, stands for every one of the cluster's.
+    #[must_use]
+    pub fn over(self, cluster: Defaults) -> Self {
+        let memory = [self.mem_per_cpu, self.mem_per_gpu, self.mem_per_node];
+        let of_cluster = |each: Option<i64>| each.filter(|_| memory.iter().all(Option::is_none));
+        Defaults {
+            cpu_per_gpu: self.cpu_per_gpu.or(cluster.cpu_per_gpu),
+            mem_per_cpu: self.mem_per_cpu.or(of_cluster(cluster.mem_per_cpu)),
+            mem_per_gpu: self.mem_per_gpu.or(of_cluster(cluster.mem_per_gpu)),
+            mem_per_node: self.mem_per_node,
+        }
+    }
+}
+
+/// The defaults each partition sets itself, from `scontrol show partition -o`: Slurm 26.05's JSON
+/// leaves `JobDefaults` empty.
 pub fn partition_defaults(text: &str) -> IndexMap<String, Defaults> {
     let mut out = IndexMap::new();
     for line in ct_text::text::lines(text) {
@@ -292,12 +335,13 @@ pub fn partition_defaults(text: &str) -> IndexMap<String, Defaults> {
                 let starts = before.is_none_or(|c| !c.is_alphanumeric() && c != '_');
                 digits.get(..end).filter(|_| starts).and_then(parse_int)
             };
-            line.match_indices(key).filter_map(word).last().unwrap_or(0)
+            line.match_indices(key).filter_map(word).last()
         };
         let defaults = Defaults {
             cpu_per_gpu: figure("DefCpuPerGPU"),
             mem_per_cpu: figure("DefMemPerCPU"),
             mem_per_gpu: figure("DefMemPerGPU"),
+            mem_per_node: figure("DefMemPerNode"),
         };
         out.insert(name, defaults);
     }
@@ -321,17 +365,43 @@ pub struct Judged {
     pub cpu_jobs: bool,
 }
 
+/// The CPUs --cpus-per-gpu counts as one on each partition: the threads of a core where it counts
+/// cores (its node with the most), else 1.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cores(HashMap<String, i64>);
+
+impl Cores {
+    pub fn of(nodes: &Reply, select: Select) -> Self {
+        let mut most: HashMap<String, i64> = HashMap::new();
+        for node in nodes.records().iter().filter(|_| select.task_per_core) {
+            let threads = node.get("threads").as_int().filter(|&n| n != 0);
+            let threads = threads.unwrap_or(1);
+            for partition in node.get("partitions").items() {
+                most.entry(partition.text().to_owned())
+                    .and_modify(|most| *most = threads.max(*most))
+                    .or_insert(threads);
+            }
+        }
+        Cores(most)
+    }
+
+    fn on(&self, partition: &str) -> i64 {
+        self.0.get(partition).copied().unwrap_or(1)
+    }
+}
+
 /// What of a job is not its partition's default. Read from Slurm alone, never from what the
 /// submit policy was told: only a judge apart from both sees them differ.
 ///
 /// A GPU job's CPUs and memory follow from its GPUs by the partition it runs in, that one alone;
 /// one that waits has none yet. A CPU job's memory follows from its CPUs from its submission on,
-/// so a waiting one is judged by any partition it is offered to.
+/// so a waiting one is judged by any partition it is offered to. A job of two GPU types is root's
+/// alone, a diagnosis of a node of two models, which takes the node whole and is sized by no
+/// default. `defaults` are each partition's over the cluster's ([`Defaults::over`]).
 pub fn off_default(
     job: &Json,
     defaults: &IndexMap<String, Defaults>,
-    nodes: &Reply,
-    select: Select,
+    cores: &Cores,
     judged: Judged,
 ) -> Off {
     let state = JobState::of(job.get("job_state"));
@@ -352,16 +422,15 @@ pub fn off_default(
         crate::sizes::memory_mib(tres.get("mem")),
         tres.count("gres/gpu"),
     );
-    if cpus == 0 || memory == 0 {
+    let typed = tres.keys().filter(|key| key.starts_with("gres/gpu:"));
+    if cpus == 0 || memory == 0 || typed.count() > 1 {
         return Off::default();
     }
     let named = ct_text::text::listed(job.get("partition").text());
     if gpus == 0 {
         let of = |part: &&str| {
-            defaults
-                .get(*part)
-                .filter(|d| d.mem_per_cpu != 0)
-                .map(|d| cpus * d.mem_per_cpu)
+            let each = defaults.get(*part)?.mem_per_cpu;
+            each.filter(|&each| each != 0).map(|each| cpus * each)
         };
         let wants: Vec<i64> = named.iter().filter_map(of).collect();
         return Off {
@@ -377,44 +446,25 @@ pub fn off_default(
         [part] if holds => Some(*part),
         _ => None,
     };
-    let default = runs_in.and_then(|part| Some((part, defaults.get(part)?)));
-    let Some((part, default)) = default.filter(|(_, d)| judged.gpu_jobs && d.cpu_per_gpu != 0)
-    else {
+    let default = runs_in.and_then(|part| {
+        let default = defaults.get(part)?;
+        let each = default
+            .cpu_per_gpu
+            .filter(|&each| judged.gpu_jobs && each != 0)?;
+        Some((part, default, each))
+    });
+    let Some((part, default, cpu_per_gpu)) = default else {
         return Off::default();
     };
-    let of_part = |node: &&Json| {
-        node.get("partitions")
-            .items()
-            .iter()
-            .any(|p| p.text() == part)
-    };
-    let threads = |node: &Json| {
-        node.get("threads")
-            .as_int()
-            .filter(|&n| n != 0)
-            .unwrap_or(1)
-    };
-    let core = if select.task_per_core {
-        nodes
-            .records()
-            .iter()
-            .filter(of_part)
-            .map(threads)
-            .max()
-            .unwrap_or(1)
-    } else {
-        1
-    };
-    let want = default.cpu_per_gpu * core * gpus;
+    let core = cores.on(part);
+    let want = cpu_per_gpu * core * gpus;
     // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
     // rest, in whole cores each.
     let tasks = num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1);
     let spare = if core > 1 { tasks * core } else { 1 };
-    let per_gpu = if default.mem_per_gpu != 0 {
-        default.mem_per_gpu
-    } else {
-        default.cpu_per_gpu * core * default.mem_per_cpu
-    };
+    let of_cpus = || cpu_per_gpu * core * default.mem_per_cpu.unwrap_or(0);
+    let per_gpu = default.mem_per_gpu.filter(|&each| each != 0);
+    let per_gpu = per_gpu.unwrap_or_else(of_cpus);
     let right = want - spare < cpus && cpus <= want;
     let memory_wants = (per_gpu != 0).then_some(per_gpu * gpus);
     Off {
@@ -431,4 +481,30 @@ fn share(got: i64, wants: &[i64]) -> Option<f64> {
         .min_by_key(|&&want| ((got - want).abs(), want))?;
     let (got, near) = (number::float(got), number::float(near));
     ((got - near).abs() > near * 0.01).then(|| number::round_to(got / near, 3))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_partitions_own_memory_stands_for_all_of_the_clusters() {
+        let cluster = Defaults {
+            cpu_per_gpu: Some(12),
+            mem_per_cpu: Some(1000),
+            mem_per_gpu: Some(9000),
+            mem_per_node: None,
+        };
+        assert_eq!(Defaults::default().over(cluster), cluster);
+        for said in ["DefMemPerNode=5000", "DefMemPerCPU=0"] {
+            let of = partition_defaults(&format!("PartitionName=a {said}"));
+            let own = of.get("a").copied().unwrap_or_default();
+            let expected = Defaults {
+                cpu_per_gpu: Some(12),
+                ..own
+            };
+            assert_ne!(own, Defaults::default(), "{said}");
+            assert_eq!(own.over(cluster), expected, "{said}");
+        }
+    }
 }

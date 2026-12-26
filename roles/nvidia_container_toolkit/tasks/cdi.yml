@@ -34,20 +34,25 @@
 # The units refresh on driver changes only, but the specification names files of other
 # packages too: a desktop purge removed the EGL Wayland ICD it mounts, and every
 # container given --device nvidia.com/gpu=all (dcgm-exporter) failed to start. apt
-# refreshes it after every dpkg run, without waiting (a refresh never holds apt up).
-- name: Refresh the CDI specification after every package change (Debian family)
+# refreshes it after every dpkg run and dnf after every transaction (its
+# post-transaction-actions plugin), without waiting (a refresh never holds either up).
+- name: Install dnf's post-transaction actions (RHEL family)
+  repo_package:
+    use: dnf
+    name: python3-dnf-plugin-post-transaction-actions
+    state: present
+  when:
+    - nvidia_container_toolkit_cdi | bool
+    - ansible_facts.os_family == "RedHat"
+
+- name: Refresh the CDI specification after every package change
   ansible.builtin.copy:
-    content: |
-      // deepops (roles/nvidia_container_toolkit): the CDI specification names files of
-      // other packages; refresh it after every dpkg run.
-      DPkg::Post-Invoke { "if [ -d /run/systemd/system ]; then systemctl --no-block start nvidia-cdi-refresh.service || true; fi"; };
-    dest: "{{ nvidia_container_toolkit_apt_hook }}"
+    content: "{{ _nvidia_container_toolkit_package_hooks[ansible_facts.os_family].content }}"
+    dest: "{{ nvidia_container_toolkit_package_hook }}"
     owner: root
     group: root
     mode: "0644"
-  when:
-    - nvidia_container_toolkit_cdi | bool
-    - ansible_facts.os_family == "Debian"
+  when: nvidia_container_toolkit_cdi | bool
 
 # "To customize the behavior of the nvidia-cdi-refresh service, add environment variables
 # to /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env" (cdi-support.html), the

@@ -222,6 +222,23 @@ fn count_cpu_only(nodes: &mut [Node], jobs: &[Job]) {
     }
 }
 
+/// Takes what a partition leaves its jobs without GPUs on a node (its twin's `MaxCPUsPerNode`) for
+/// their room there.
+fn limit_cpu_only(nodes: &mut [Node], partitions: &Reply) {
+    for partition in partitions.records() {
+        let Some(limit) = partition.dig(&["maximums", "cpu_jobs_per_node"]).as_int() else {
+            continue;
+        };
+        let name = partition.get("name").text();
+        for node in nodes
+            .iter_mut()
+            .filter(|node| node.partitions.iter().any(|own| own == name))
+        {
+            node.cpu_room = node.cpu_room.min(limit);
+        }
+    }
+}
+
 /// Each person's jobs and what they hold, those who hold most first.
 fn read_users(chosen: &[Job]) -> Vec<User> {
     let mut users: IndexMap<&str, User> = IndexMap::new();
@@ -394,13 +411,14 @@ impl Model {
                 *most = (*most).max(node.threads);
             }
         }
-        let select = Select::of(snapshot.config.as_ref());
+        let select = Select::of(snapshot.config.as_deref());
         let read = |record: &Json| read_job(record, &gres, view.now, &threads, select);
         let gpus_used = quota::gpu_used(&snapshot.jobs);
         // The largest reply by far: each record goes as soon as it is read.
         let records = snapshot.jobs.into_records();
         let jobs: Vec<Job> = records.map(|record| read(&record)).collect();
         count_cpu_only(&mut nodes, &jobs);
+        limit_cpu_only(&mut nodes, &snapshot.partitions);
 
         let holding = || jobs.iter().filter(|job| job.holds);
         let mine: BTreeSet<String> = holding()
@@ -436,7 +454,7 @@ impl Model {
         let mut chosen = jobs;
         chosen.retain(|job| view.filters.takes_job(job));
         let mut users = read_users(&chosen);
-        let classes = quota::classes(snapshot.qos.as_ref());
+        let classes = quota::classes(snapshot.qos.as_deref());
         let mut teams = Vec::new();
         if let Some(associations) = &snapshot.associations {
             let accounts = quota::teams_of_people(associations, &classes, &view.order.accounts);

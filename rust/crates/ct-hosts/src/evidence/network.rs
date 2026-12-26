@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::thread;
 use std::time::Duration;
 
 use ct_sys::procfs;
@@ -85,15 +86,25 @@ const PORT: u16 = 53;
 
 /// Each nameserver of resolv.conf: whether it answers. The libc asks them in order and waits
 /// five seconds for a silent one before the next, so every name still resolves and nothing
-/// fails.
+/// fails. They are asked at once: the silent ones cost a run [`WAIT`] times [`TRIES`] together,
+/// not each.
 pub(super) fn dns_servers(config: &Config, report: &mut Report) {
     let text = procfs::read(Path::new(&config.resolv_conf)).unwrap_or_default();
     let servers: IndexMap<&str, ()> = NAMESERVER
         .captures_iter(&text)
         .filter_map(|found| found.get(1).map(|server| (server.as_str(), ())))
         .collect();
-    for (server, ()) in servers {
-        let up = address(server).is_some_and(answers);
+    let is_up = |server: &str| address(server).is_some_and(answers);
+    let up: Vec<bool> = thread::scope(|scope| {
+        let asked: Vec<_> = servers
+            .keys()
+            .map(|server| scope.spawn(move || is_up(server)))
+            .collect();
+        // A thread that panicked ended the program: there is nothing else to join.
+        let up = asked.into_iter().map(|one| one.join().unwrap_or(false));
+        up.collect()
+    });
+    for (server, up) in servers.into_keys().zip(up) {
         report.put(
             "host_evidence_dns_server_up",
             &[("server", server)],

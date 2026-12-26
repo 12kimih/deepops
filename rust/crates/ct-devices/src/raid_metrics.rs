@@ -9,18 +9,18 @@ mod checks;
 mod drives;
 pub(crate) mod rows;
 
-use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_site::config::{Keys, Kind, require};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
+use ct_sys::kept::{self, Reader};
 use ct_sys::{files, output, time};
-use ct_text::json::{self, Map, Style};
-use ct_text::{Json, number, text};
+use ct_text::json::{self, Style};
+use ct_text::{Json, number};
 
+use crate::io_usage::make_parent;
 use crate::said::field;
 use crate::storcli::{Storcli, at, drive_properties};
 use crate::values::Values;
@@ -99,16 +99,16 @@ fn run(path: &str) -> Result<u8, Failure> {
     let mut last_runs = config
         .state
         .as_deref()
-        .map(|state| load_state(Path::new(state)))
+        .map(|state| {
+            let then = "every check counts from now";
+            kept::read(Path::new(state), NAME, then, Reader::Holding)
+        })
         .transpose()?
-        .map(LastRuns);
+        .map(|seen| LastRuns(seen.unwrap_or_default()));
     let values = collect(&config, last_runs.as_mut())?;
     if let (Some(state), Some(LastRuns(seen))) = (&config.state, last_runs) {
         let state = Path::new(state);
-        let whole = std::path::absolute(state).map_err(|error| Failure::file(state, error))?;
-        if let Some(directory) = whole.parent() {
-            fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
-        }
+        make_parent(state)?;
         let style = Style {
             indent: Some(1),
             sort_keys: true,
@@ -118,22 +118,6 @@ fn run(path: &str) -> Result<u8, Failure> {
     }
     files::write_atomic(Path::new(&config.textfile), &values.text(), 0o644)?;
     Ok(OK)
-}
-
-/// The completions an earlier run saw; none where the file is not there or is damaged.
-fn load_state(path: &Path) -> Result<Map, Failure> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Map::new()),
-        Err(error) => return Err(Failure::file(path, error)),
-    };
-    let found = text::of_file(bytes)
-        .ok()
-        .and_then(|text| json::parse(&text).ok());
-    Ok(match found {
-        Some(Json::Map(map)) => map,
-        _ => Map::new(),
-    })
 }
 
 /// The series of every controller storcli answers for.
@@ -165,6 +149,10 @@ fn collect(config: &Config, mut last_runs: Option<&mut LastRuns>) -> Result<Valu
             for part in storcli.optional(&[&at(id, below), "show", "all"])? {
                 details.add(part.data.as_ref());
             }
+        }
+        // With no error count of any drive the alert on them is blind.
+        if data.get("PD LIST").truthy() && details.is_empty() {
+            unread(&mut values, id, "/eall/sall show all");
         }
         drives::physical_drives(&mut values, id, data, &details);
         cache_protection(&mut values, storcli, id)?;

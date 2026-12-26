@@ -15,6 +15,8 @@ pub(super) struct Lease {
     pub(super) config: Config,
     /// This host runs the services until then; None while it may not.
     until: Option<Instant>,
+    /// Whether the database named a holder, this host or another, in the last round.
+    pub(super) held: bool,
 }
 
 impl Lease {
@@ -22,6 +24,7 @@ impl Lease {
         Lease {
             config,
             until: None,
+            held: false,
         }
     }
 
@@ -38,9 +41,13 @@ impl Lease {
             .filter(|left| !left.is_zero())
             .map_or(TIMEOUT, |left| left.max(SOON).min(TIMEOUT));
         let statement = sql::step(&self.config);
+        self.held = false;
+        // BUG(port): why the database gave no answer is said to nobody, so the journal of a host
+        // whose services stopped with the lease does not say why.
         if let Ok(rows) = self.config.sql(&statement, patience)
             && let Ok(held) = sql::read(&rows)
         {
+            self.held = !held.holder.is_empty() && held.left > 0;
             let ours = held.holder == self.config.host;
             self.until = if ours {
                 self.end(asked, held.left)

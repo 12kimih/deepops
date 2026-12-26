@@ -15,6 +15,11 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import sandbox_path  # noqa: E402
+import site_facts  # noqa: E402
+
 LIB = ROOT / "roles/cluster_tools_lib"
 SHARED = [p.replace("{{ role_path }}/../../", "") for p in
           yaml.safe_load((LIB / "vars/main.yml").read_text())["_cluster_tools_lib_shared_modules"]]  # fmt: skip
@@ -40,6 +45,10 @@ def as_self(uid, gid, action, src, dst):
     subprocess.run(
         ["/bin/sh", "-c", hl.SCRIPT, "home-links", src, dst, action], check=True, capture_output=True
     )
+
+
+def setUpModule():
+    site_facts.given(service_uids=[])
 
 
 class HomeLinks(unittest.TestCase):
@@ -131,6 +140,44 @@ class HomeLinks(unittest.TestCase):
         self.assertEqual(hl.users("/home/alice/.local", holds), [7])
         self.assertEqual(hl.users("/home/alice/.loc", holds), [])
 
+    def container(self, *binds):
+        """A /proc of this host (a home on its own disk) and of process 9, a container's:
+        BINDS are its own mounts, (directory of the home's disk, where it is bound)."""
+        proc = self.tmp / "proc"
+        for pid, space, table in (
+            ("self", 1, [("/", "/"), ("/", "/home")]),
+            ("9", 2, [("/", "/"), *binds]),
+        ):
+            (proc / pid / "ns").mkdir(parents=True)
+            (proc / pid / "ns/mnt").symlink_to(f"mnt:[{space}]")
+            device = {"/": "0:77" if pid == "9" else "259:2"}
+            (proc / pid / "mountinfo").write_text("".join(
+                f"{n} 1 {device.get(point, '259:3')} {root} {point} rw - ext4 /dev/x rw\n"
+                for n, (root, point) in enumerate(table)))  # fmt: skip
+        (proc / "9/fd").mkdir()
+        return proc
+
+    def test_a_containers_use_is_seen_by_the_names_it_has_here(self):
+        # A home bound to another place: its open file is /work/... to the container and to
+        # /proc, so the directory was moved under it and what it wrote after that removed.
+        proc = self.container(("/alice", "/work"))
+        (proc / "9/cwd").symlink_to("/work")
+        self.assertEqual(hl.users("/home/alice/.cache", hl.open_paths(str(proc))), [])
+        (proc / "9/fd/3").symlink_to("/work/.cache/hub/model.incomplete")
+        holds = hl.open_paths(str(proc))
+        self.assertEqual(hl.users("/home/alice/.cache", holds), [9])
+        self.assertEqual(hl.users("/home/alice/.local", holds), [])
+
+    def test_a_directory_bound_into_a_container_is_in_use(self):
+        proc = self.container(("/alice/.cache", "/root/.cache"))
+        (proc / "9/cwd").symlink_to("/")
+        self.assertEqual(hl.users("/home/alice/.cache", hl.open_paths(str(proc))), [9])
+
+    def test_a_containers_own_file_of_the_same_name_is_not_the_homes(self):
+        proc = self.container()
+        (proc / "9/fd/3").symlink_to("/home/alice/.cache/x")
+        self.assertEqual(hl.users("/home/alice/.cache", hl.open_paths(str(proc))), [])
+
     def test_what_a_person_must_judge_is_left(self):
         (self.tmp / "elsewhere").mkdir()
         (self.home / ".local").symlink_to(self.tmp / "elsewhere")
@@ -185,7 +232,7 @@ class HomeLinks(unittest.TestCase):
         shims = self.tmp / "shims"
         shims.mkdir()
         for tool in ("cp", "mv", "rm", "ln"):
-            real = shutil.which(tool)
+            real = sandbox_path.system(tool)
             half = f'for last; do :; done; {real} -f -- "$last/a" "$last/only-there"' if tool == "rm" else ":"
             (shims / tool).write_text(f"""#!/bin/sh
 n=$(($(cat "$COUNT") + 1))

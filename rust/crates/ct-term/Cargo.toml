@@ -13,5 +13,8 @@ ct-text.workspace = true
 nix.workspace = true
 rustix.workspace = true
 
+[dev-dependencies]
+rustix = { workspace = true, features = ["pty"] }
+
 [lints]
 workspace = true

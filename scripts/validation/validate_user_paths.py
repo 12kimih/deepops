@@ -43,7 +43,8 @@ user's scratch directory (the site's scratch root), removed at the end; local st
 under $TMPDIR or /tmp. Jobs are cancelled on a timeout or an interrupt, containers and
 images removed. It refuses to run as root.
 
-Exit codes: 0 every step that ran passed, 1 a step failed, 2 usage or environment error.
+Exit codes: 0 every step that ran passed, 1 a step failed or a tier asked for proved
+nothing (all its steps were skipped: "unproven"), 2 usage or environment error.
 """
 
 import argparse
@@ -2762,22 +2763,27 @@ def cores_held(jobs, name, per_socket):
 def node_free(node, jobs, gpu_type=""):
     """(CPUs, memory MiB, GPUs of GPU_TYPE) free on NODE for a job of that kind, or None
     when Slurm's replies do not show it. A job without GPUs gets only cores neither
-    specialized nor restricted to GPU jobs; a GPU job is counted on the restricted
-    ones alone (which of them pair with which GPU is gres.conf's, not in the reply).
+    specialized nor restricted to GPU jobs, and no more than its partition leaves such jobs
+    on a node (cpu_jobs_room, read_cluster); a GPU job is counted on the restricted ones
+    alone where a node has any (which of them pair with which GPU is gres.conf's, not in
+    the reply), else on every usable one.
     Memory: what neither the jobs nor MemSpecLimit (specialized_memory) take."""
     layout = node_cores(node)
     held = cores_held(jobs, node["name"], int(node.get("cores") or 0)) if layout else None
     if layout is None or held is None:
         return None
     usable, restricted, threads = layout
-    cores = (restricted if gpu_type else usable - restricted) - held
+    cores = ((restricted or usable) if gpu_type else usable - restricted) - held
+    cpus = len(cores) * threads
+    if not gpu_type and node.get("cpu_jobs_room") is not None:
+        cpus = max(0, min(cpus, node["cpu_jobs_room"]))
     mem = (
         (slurm.num(node["real_memory"]) or 0)
         - (slurm.num(node.get("specialized_memory")) or 0)
         - (slurm.num(node["alloc_memory"]) or 0)
     )
     gpus = slurm.node_gpus(node["gres"]).get(gpu_type, 0) - gpus_used(node, gpu_type) if gpu_type else 0
-    return len(cores) * threads, mem, gpus
+    return cpus, mem, gpus
 
 
 def node_cpus(node, cpus, whole_cores):
@@ -2905,12 +2911,26 @@ def placement(ctx):
 
 
 def read_cluster(ctx):
-    """One read of the nodes and the jobs on them (the cluster tools' Slurm module)."""
+    """One read of the nodes and the jobs on them (the cluster tools' Slurm module), each
+    node with what its partitions still let jobs without GPUs hold there (cpu_jobs_room),
+    where one limits them."""
     try:
         nodes, ctx.jobs = slurm.load("nodes")["nodes"], slurm.load("jobs_detail")["jobs"]
-        return nodes, ctx.jobs
+        limits = {
+            p["name"]: p["maximums"].get("cpu_jobs_per_node") for p in slurm.load("partitions")["partitions"]
+        }
     except slurm.Error as e:
         raise Skip(f"Slurm did not answer: {e}") from None
+    for n in nodes:
+        most = [limits[p] for p in n.get("partitions") or () if limits.get(p) is not None]
+        if most:
+            held = sum(
+                slurm.job_node_cpus(j).get(n["name"], 0)
+                for j in running_on(ctx.jobs, n["name"])
+                if not slurm.tres_str(j["tres_alloc_str"]).get("gres/gpu")
+            )
+            n["cpu_jobs_room"] = min(most) - held
+    return nodes, ctx.jobs
 
 
 def gpu_type_of(ctx, nodes):
@@ -3064,15 +3084,18 @@ def _job_gpu(ctx, ran):
 def summary(ctx, tiers):
     checks = list(ctx.results.values())
     failed = [c["name"] for c in checks if c["status"] == "fail"]
+    # A tier whose every step was skipped says nothing of the user's path: no pass.
+    unproven = [t for t in tiers if not any(c["tier"] == t and c["status"] != "skip" for c in checks)]
     return {
         "schema_version": 1,
-        "ok": not failed,
+        "ok": not failed and not unproven,
         "host": socket.gethostname(),
         "user": user(),
         "at": int(time.time()),
         "tiers": tiers,
         "counts": {s: sum(c["status"] == s for c in checks) for s in ("pass", "fail", "skip")},
         "failed": failed,
+        "unproven": unproven,
         "checks": checks,
     }
 
@@ -3194,6 +3217,11 @@ def parse_args(argv):
     unknown = [t for t in args.tiers if t not in TIERS]
     if unknown:
         p.error("unknown tier: " + ", ".join(unknown))
+    if not args.tiers:
+        p.error("--tiers names no tier")
+    strays = [n for n in args.only if n not in STEPS or STEPS[n].tier not in args.tiers]
+    if strays:
+        p.error("no such step in the tiers " + ", ".join(args.tiers) + " (--list): " + ", ".join(strays))
     args.image = args.image or role_default("deploy_defaults", "validation_small_container")
     args.cpus_command = args.cpus_command or role_default(
         "user_environment_defaults", "user_environment_cpus_command"
@@ -3261,6 +3289,7 @@ def main(argv=None):
         shutil.rmtree(tmp, ignore_errors=True)
     if args.only:
         ctx.results = {k: v for k, v in ctx.results.items() if k in args.only}
+        args.tiers = [t for t in args.tiers if any(STEPS[n].tier == t for n in args.only)]
     result = summary(ctx, args.tiers)
     if args.record or args.textfile:
         write_record(ctx, result)
@@ -3270,6 +3299,8 @@ def main(argv=None):
         for c in result["checks"]:
             print(f"{c['status']:4} {c['tier']:8} {c['name']}: {c['reason']}")
         print(f"ok={result['ok']} " + " ".join(f"{k}={v}" for k, v in result["counts"].items()))
+        if result["unproven"]:
+            print("every step was skipped, so nothing is proved: " + ", ".join(result["unproven"]))
     return 0 if result["ok"] else 1
 
 

@@ -467,5 +467,45 @@ class NearestDefault(unittest.TestCase):
             self.assertEqual(slurm._off("memory", 3000, wants), {"memory": 1.5})
 
 
+class DefaultsOfTheCluster(unittest.TestCase):
+    """2026-12-26: a default slurm.conf sets for every partition is in no partition's own line
+    (Slurm 26.05.6 and 26.11.1: JobDefaults=(null) DefMemPerNode=UNLIMITED), so where a site
+    set them so, no job's size was judged at all."""
+
+    CONFIG = {
+        "slurm_conf": {
+            "SelectTypeParameters": ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"],
+            "DefMemPerCPU": value(1000),
+            "JobDefaults": [{"type": ["DefCpuPerGPU"], "value": 12}],
+        }
+    }
+    LINES = (
+        "PartitionName=gpu Nodes=n1 JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED\n"
+        "PartitionName=own Nodes=n1 JobDefaults=DefCpuPerGPU=4,DefMemPerGPU=9000 MaxMemPerNode=UNLIMITED\n"
+        "PartitionName=node Nodes=n1 JobDefaults=(null) DefMemPerNode=5000 MaxMemPerNode=UNLIMITED\n"
+    )
+    NODES = {"nodes": [{"name": "n1", "threads": 2, "partitions": ["gpu", "own", "node"]}]}
+
+    def judged(self, partition, tres, config=None):
+        job = {"job_state": ["RUNNING"], "partition": partition, "tres_alloc_str": tres, "tasks": value(1)}
+        return slurm.off_default(job, slurm.partition_defaults(self.LINES), self.NODES, config or self.CONFIG)
+
+    def test_they_judge_where_a_partition_sets_none(self):
+        self.assertEqual(self.judged("gpu", "cpu=48,mem=48000M,gres/gpu=2"), {})
+        self.assertEqual(self.judged("gpu", "cpu=24,mem=24000M,gres/gpu=2"), {"cpu": 0.5, "memory": 0.5})
+        self.assertEqual(self.judged("gpu", "cpu=4,mem=2000M"), {"memory": 0.5})
+        self.assertEqual(self.judged("gpu", "cpu=4,mem=2000M", {"slurm_conf": {}}), {})
+
+    def test_a_partitions_own_stand_for_them(self):
+        self.assertEqual(self.judged("own", "cpu=16,mem=18000M,gres/gpu=2"), {})
+        self.assertEqual(self.judged("own", "cpu=4,mem=9000M"), {}, "per GPU: none for a CPU job")
+        self.assertEqual(self.judged("node", "cpu=4,mem=5000M"), {}, "per node: nothing to say per CPU")
+
+    def test_a_diagnosis_of_a_node_of_two_models_is_no_job_sized_wrong(self):
+        """Root's alone, over every GPU of the node: whole, whatever the GPUs would bring."""
+        self.assertEqual(self.judged("gpu", "cpu=176,mem=900000M,gres/gpu=8,gres/gpu:a=4,gres/gpu:b=4"), {})
+        self.assertNotEqual(self.judged("gpu", "cpu=176,mem=900000M,gres/gpu=8,gres/gpu:a=8"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

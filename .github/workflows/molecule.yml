@@ -44,6 +44,10 @@ jobs:
           key: molecule-galaxy-${{ hashFiles(format('{0}/roles/requirements.yml', github.repository)) }}
       - name: install the galaxy collections and roles
         run: cd "${{ github.repository }}" && uv run --locked scripts/deepops/galaxy.py
+      # This Ubuntu's profiles attach by path, inside the containers too: unix-chkpwd's keeps a
+      # Rocky Linux 9 container's sudo from reading its /etc/shadow (docs/deepops/testing.md).
+      - name: unload the AppArmor profile that reaches into the containers
+        run: sudo apparmor_parser -R /etc/apparmor.d/unix-chkpwd
       # The scenario over .config/molecule/config.yml: the platform and the repository's
       # Ansible paths.
       - name: run molecule test

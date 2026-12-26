@@ -193,6 +193,46 @@ class Forward(unittest.TestCase):
         self.assertIn("moved", self.forward(self.clone, dry_run=False)[0])
         self.assertIn("up to date", self.forward(self.clone, dry_run=False)[0])
 
+    def test_a_submodule_follows_to_the_commit_recorded(self):
+        """A bump of Kubespray moved the record alone: the clone then read as changed by
+        hand, and no later sync moved it."""
+        files = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "protocol.file.allow",
+            "GIT_CONFIG_VALUE_0": "always",
+        }
+        with mock.patch.dict(os.environ, files):
+            lib = Path(self.tmp.name) / "lib"
+            subprocess.run(["git", "init", "-q", "-b", "main", str(lib)], check=True)
+            commit(lib, "a")
+            git(self.seed, "submodule", "--quiet", "add", str(lib), "lib")
+            commit(self.seed, "the submodule")
+            git(self.seed, "push", "-q", "origin", "main")
+            self.assertNotIn("lib", self.forward(self.clone, dry_run=False)[0], "never checked out here")
+            git(self.clone, "submodule", "--quiet", "update", "--init")
+
+            def bump(message):
+                commit(lib, message)
+                git(self.seed / "lib", "pull", "-q", "origin", "main")
+                git(self.seed, "add", "lib")
+                commit(self.seed, message)
+                git(self.seed, "push", "-q", "origin", "main")
+                return git(lib, "rev-parse", "HEAD")
+
+            new = bump("b")
+            self.assertIn("lib moved too", self.forward(self.clone, dry_run=False)[0])
+            self.assertEqual(git(self.clone / "lib", "rev-parse", "HEAD"), new)
+            self.assertRegex(self.forward(self.clone, dry_run=False)[0], "up to date at [0-9a-f]{8}$")
+            bump("c")  # one left behind by an earlier sync catches up at the next
+            git(self.clone, "pull", "-q", "--no-recurse-submodules")
+            self.assertIn("up to date", said := self.forward(self.clone, dry_run=False)[0])
+            self.assertIn("lib moved too", said)
+            commit(self.clone / "lib", "mine")
+            mine = git(self.clone / "lib", "rev-parse", "HEAD")
+            bump("d")
+            self.assertIn("commits no remote has", self.forward(self.clone, dry_run=False)[0])
+            self.assertEqual(git(self.clone / "lib", "rev-parse", "HEAD"), mine)
+
     def test_changed_files_are_left_alone(self):
         Path(self.clone, "f").write_text("x")
         git(self.clone, "add", "f")
@@ -203,6 +243,17 @@ class Forward(unittest.TestCase):
         commit(self.clone, "mine")
         self.advance()
         self.assertIn("has commits", self.forward(self.clone, dry_run=False)[0])
+
+
+class Uninstalled(unittest.TestCase):
+    def test_a_collection_pinned_anew_is_said_with_what_installs_it(self):
+        sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+        import galaxy
+
+        with mock.patch.object(galaxy, "problems", lambda: ["collection a.b: want 2, have 1"]):
+            self.assertEqual(
+                sync.uninstalled(), ["collection a.b: want 2, have 1: uv run scripts/deepops/galaxy.py"]
+            )
 
 
 class WritesTheExpectedState(unittest.TestCase):

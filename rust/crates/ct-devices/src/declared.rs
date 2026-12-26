@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 
+use ct_sys::exits::Failure;
+use ct_sys::kept;
 use ct_text::text::of_file as text_of;
 use ct_text::{Json, json};
 
@@ -18,17 +20,12 @@ pub(crate) struct Declaration {
     pub(crate) entry: Result<Json, String>,
 }
 
-/// The declarations of a directory by their names; none where it cannot be read.
-pub(crate) fn declarations(directory: &str) -> Vec<Declaration> {
+/// The declarations of a directory by their names; none where there is no directory.
+pub(crate) fn declarations(directory: &str) -> Result<Vec<Declaration>, Failure> {
     let place = written(directory);
-    let entries = fs::read_dir(directory).into_iter().flatten();
-    let mut names: Vec<String> = entries
-        .map_while(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.strip_suffix(".json").is_some())
-        .collect();
-    names.sort();
+    let names = kept::listed(Path::new(directory), ".json")?;
     let each = names.into_iter().map(|name| {
+        let name = name.to_string_lossy().into_owned();
         let path = match place.as_str() {
             "." => name.clone(),
             "/" => format!("/{name}"),
@@ -43,7 +40,7 @@ pub(crate) fn declarations(directory: &str) -> Vec<Declaration> {
             path,
         }
     });
-    each.collect()
+    Ok(each.collect())
 }
 
 /// A path without its empty and "." parts, as a message names it.

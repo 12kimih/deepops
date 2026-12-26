@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import judge  # noqa: E402
+import world  # noqa: E402
 
 
 class Host(unittest.TestCase):
@@ -242,6 +243,13 @@ with open("y") as f: say([f.read(), open("seen").read().split()])
         found = judge.judge(runner, case, runner.top / "case", argv, argv)
         self.assertEqual([what for what, _ in found], ["host", "host"])
         self.assertTrue(all("'euid\\t0'" in how for _, how in found), found)
+
+
+class Pipes(unittest.TestCase):
+    def test_a_file_gone_before_its_next_reader_ends_the_telling(self):
+        host = world.World.__new__(world.World)
+        host.place = "/none"
+        self.assertIsNone(host.tell("/none/proc/2/stat", ["one"]))
 
 
 if __name__ == "__main__":

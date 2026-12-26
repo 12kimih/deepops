@@ -50,6 +50,12 @@ upstreams:
         verdict: open
         finding: storage N8 unverified claim
         until: 2027-01-05
+    assumptions:
+      - id: no-fstab
+        kind: config-path
+        text: A host without /etc/fstab has no mount configured there and none of it is an error (systemd-fstab-generator returns 0 on ENOENT). Rocky Linux's container images have no such file, Ubuntu's have; an installed host has one. The backup asks the file whether a destination is on a mount of its own, and takes a missing one the same way.
+        source: "observed: https://github.com/systemd/systemd/blob/v252/src/fstab-generator/fstab-generator.c#L650-L657 (v257 the same), and the four images of roles/platforms, 2026-12-26"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/slurm_backup.py#def mounted"]
     commands:
       - {command: "srun -N1 sh -c 'id; touch $HOME/.nfs-probe && stat -c \"%U %G\" $HOME/.nfs-probe && rm $HOME/.nfs-probe; flock -n $HOME/.lk true && echo lock-ok'", needs: [mount-options, nofail]}
       - {command: "df -h /home /scratch", needs: [mount-options, nofail]}

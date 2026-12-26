@@ -67,6 +67,7 @@ options:
         Then, when this call or the play before it (I(wrote)) wrote the record, I(readers)
         run, so what a deploy recorded shows in Prometheus at once.
     type: str
+    required: true
     choices: [begin, present, absent, claim, play]
   named:
     description: For C(play), {role: [package, ...]} as this run's installs named them.
@@ -77,7 +78,6 @@ options:
     type: list
     elements: str
     default: []
-    required: true
   sources:
     description:
       - For C(play), {component: digest} of the components the play applied. In a node
@@ -266,6 +266,10 @@ def load(path):
             data = json.load(f)
     except FileNotFoundError:
         data = {}
+    except ValueError as e:  # cut short, or edited by hand
+        raise ValueError(f"{path} is not JSON ({e}): mend it, or restore it from a backup") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} is not a component record: a mapping is expected")
     data.setdefault("components", {})
     data.setdefault("items", {})
     if (

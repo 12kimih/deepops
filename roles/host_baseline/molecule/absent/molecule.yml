@@ -8,8 +8,9 @@ provisioner:
     group_vars:
       all:
         absent_test_packages:
-          Debian: {tool: apache2-utils, needed: libapr1t64, freed: libaprutil1t64, pattern: "libapr*"}
-          RedHat: {tool: httpd-tools, needed: apr, freed: apr-util, pattern: "apr*"}
+          Debian: {tool: apache2-utils, needed: libapr1t64, freed: libaprutil1t64, pattern: "apache2-u*",
+                   set_tool: jq, set_kept: libonig5}
+          RedHat: {tool: httpd-tools, needed: apr, freed: apr-util, pattern: "httpd-t*"}
         absent_test: "{{ absent_test_packages[ansible_facts.os_family] }}"
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

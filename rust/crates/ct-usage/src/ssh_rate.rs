@@ -26,8 +26,7 @@ use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_prom::textfile::{Series, render};
-use ct_site::Site;
-use ct_site::people::People;
+use ct_site::people::is_service_here;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::time::{self, OtherDay};
 use ct_sys::{accounts, files, output};
@@ -46,11 +45,17 @@ const USAGE: &str = "usage: ssh-rate CONFIG account|session|metrics, ssh-rate CO
 
 /// Whether a login is never counted: root's, a system or service account's, an exempt one's, or
 /// that of no account, which sshd refuses on its own.
-fn is_exempt(login: &str, config: &Config) -> bool {
-    config.exempt.iter().any(|own| own == login)
-        || accounts::by_name(login).is_none_or(|account| {
-            People::of_host(&Site::load()).is_service(account.uid.as_raw().into())
-        })
+///
+/// Where the site facts do not say who is a service this is an error, and the login is let in,
+/// uncounted: the gate refuses for one status alone.
+fn is_exempt(login: &str, config: &Config) -> Result<bool, Failure> {
+    if config.exempt.iter().any(|own| own == login) {
+        return Ok(true);
+    }
+    let Some(account) = accounts::by_name(login) else {
+        return Ok(true);
+    };
+    Ok(is_service_here(account.uid.as_raw().into())?)
 }
 
 /// The times that lie within the window that ends now.
@@ -75,7 +80,7 @@ fn decide(record: &Record, config: &Config, now: f64) -> (Login, Record) {
     let mut after = Record {
         sessions: recent(&record.sessions, now, config.window()),
         refused: recent(&record.refused, now, config.window()),
-        ..record.clone()
+        ..*record
     };
     if now < after.blocked_until {
         after.refused.push(now);
@@ -150,7 +155,7 @@ fn message(record: &Record, config: &Config, now: f64) -> String {
 }
 
 fn account(config: &Config, login: &str, now: f64) -> Result<u8, Failure> {
-    if config.mode != Mode::Refuse || is_exempt(login, config) {
+    if config.mode != Mode::Refuse || is_exempt(login, config)? {
         return Ok(OK);
     }
     let mut held = Held::open(config, login)?;
@@ -166,7 +171,7 @@ fn account(config: &Config, login: &str, now: f64) -> Result<u8, Failure> {
 }
 
 fn session(config: &Config, login: &str, now: f64) -> Result<u8, Failure> {
-    if is_exempt(login, config) {
+    if is_exempt(login, config)? {
         return Ok(OK);
     }
     let mut held = Held::open(config, login)?;

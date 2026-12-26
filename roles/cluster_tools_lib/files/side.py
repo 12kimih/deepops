@@ -52,7 +52,15 @@ HELD, FAILED = ".held", ".failed"
 PERSON, BY_CONFIG, FAILURE = "person", "config", "failure"  # who holds a program back
 WAITS, RUST, BOTH = "waits", "rust", "both"  # whose fault a failure is
 DROPIN = "90-cluster-tools-side.conf"
-DROPIN_TEXT = "# Managed by roles/cluster_tools_lib (cluster-tools-side apply)\n[Unit]\nOnFailure=cluster-tools-side@%n.service\n"
+DROPIN_TOP = "# Managed by roles/cluster_tools_lib (cluster-tools-side apply)\n[Unit]\n"
+DROPIN_TEXT = DROPIN_TOP + "OnFailure=cluster-tools-side@%n.service\n"
+# systemd forgets a service that no loaded unit names once its run ended well, and with it when that
+# run was, which `settle` judges by. The timer that looks at the runs is loaded wherever a program is
+# on the Rust, so it names them, by the dependency that does least: it starts nothing and orders
+# nothing (Before= would close a circle with a service of the early boot; JoinsNamespaceOf= would tie
+# the services to one another). Only `systemctl reload` of this timer, which nothing calls, passes on.
+TIMER = "cluster-tools-side.timer"
+NAMES = "PropagatesReloadTo="
 START_LIMIT = 1800  # seconds for one more run of a unit; its own TimeoutStartSec comes first
 UP = 300  # seconds a program that runs all the time has to stay up to count as working
 FORGETFUL = ("tmpfs", "ramfs", "rootfs")  # a root filesystem that is made anew at each boot
@@ -63,6 +71,12 @@ REPEATABLE = frozenset(
     "bmc_reachability host_drift io_fairness io_usage journald log_search login_reserve metrics neighbour_metrics "
     "pin_watch power_policy raid_metrics raid_policy service_budget tls_expiry".split()
 )
+
+
+def series(metric, value, /, **labels):
+    """A line of node_exporter's text format."""
+    said = ",".join(f'{key}="{one}"' for key, one in sorted(labels.items()))
+    return f"{metric}{{{said}}} {value}\n"
 
 
 class Wrong(Exception):
@@ -258,26 +272,32 @@ class Host:
                     raise Wrong(f"{unit} did not restart (journalctl -u {unit})")
 
     def handlers(self, wanted, check):
-        """OnFailure= for the units of the programs WANTED, and for no other: (the files that are
-        there now, the units it was changed for)."""
-        mine = {unit for unit, program in self.units().items() if program in wanted}
-        have = set()
+        """OnFailure= for the units of the programs WANTED, and the timer's names for them, and for no
+        other: (the files that are there now, the units it was changed for)."""
+        mine = sorted(unit for unit, program in self.units().items() if program in wanted)
+        due = dict.fromkeys(mine, DROPIN_TEXT)
+        named = [unit for unit in mine if "@." not in unit]  # a template has no run of its own
+        if named:
+            due[TIMER] = DROPIN_TOP + "".join(f"{NAMES}{unit}\n" for unit in named)
+        have = {}
         for name in os.listdir(self.unit_dir) if os.path.isdir(self.unit_dir) else []:
-            if os.path.exists(os.path.join(self.unit_dir, name, DROPIN)):
-                have.add(name[: -len(".d")])
-        if not check:
-            for unit in mine - have:
-                os.makedirs(os.path.join(self.unit_dir, f"{unit}.d"), mode=0o755, exist_ok=True)
-                self.put(os.path.join(self.unit_dir, f"{unit}.d", DROPIN), DROPIN_TEXT)
-            for unit in have - mine:
-                os.unlink(os.path.join(self.unit_dir, f"{unit}.d", DROPIN))
+            path = os.path.join(self.unit_dir, name, DROPIN)
+            if name.endswith(".d") and os.path.exists(path):
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    have[name[: -len(".d")]] = f.read()
+        changed = sorted(unit for unit in {*due, *have} if due.get(unit) != have.get(unit))
+        for unit in changed if not check else []:
+            directory = os.path.join(self.unit_dir, f"{unit}.d")
+            if unit in due:
+                os.makedirs(directory, mode=0o755, exist_ok=True)
+                self.put(os.path.join(directory, DROPIN), due[unit])
+            else:
+                os.unlink(os.path.join(directory, DROPIN))
                 with contextlib.suppress(OSError):  # another's drop-in is in it
-                    os.rmdir(os.path.join(self.unit_dir, f"{unit}.d"))
-            if mine != have:
-                self.told([self.systemctl, "daemon-reload"])  # an image has none, and reads them at boot
-        return [os.path.join(self.unit_dir, f"{unit}.d", DROPIN) for unit in sorted(mine)], sorted(
-            mine ^ have
-        )
+                    os.rmdir(directory)
+        if changed and not check:
+            self.told([self.systemctl, "daemon-reload"])  # an image has none, and reads them at boot
+        return [os.path.join(self.unit_dir, f"{unit}.d", DROPIN) for unit in sorted(due)], changed
 
     def apply(self, check=None):
         """This host as the config says: which programs are on the Rust, and which the config
@@ -332,7 +352,7 @@ class Host:
                     if not check:
                         self.turn(program, launchers)
             files, units = self.handlers(here, check)
-            changed += [f"{unit}: OnFailure" for unit in units]
+            changed += [f"{unit}: {'names the units' if unit == TIMER else 'OnFailure'}" for unit in units]
         if not check:
             self.renew({program for program, side in sides.items() if side != self.side(program, launchers)})
         return {"changed": changed, "files": files, "waits": sorted(here - judged - set(held)),
@@ -429,39 +449,48 @@ class Host:
         self.settle()
         wanted, held, failed = self.wanted(), self.said(HELD), self.said(FAILED)
         launchers, units, lines = self.launchers(), self.units(), []
-
-        def series(metric, value, /, **labels):
-            said = ",".join(f'{key}="{one}"' for key, one in sorted(labels.items()))
-            lines.append(f"{metric}{{{said}}} {value}\n")
-
         for program in sorted((wanted | set(held)) & set(launchers)):
             side = self.side(program, launchers)
             if program in wanted:
-                series("cluster_tools_rust", int(side == "rust"), program=program)
+                lines.append(series("cluster_tools_rust", int(side == "rust"), program=program))
             if program in held:
                 by = held[program].get("by", PERSON)
                 kept = "no" if by == PERSON and forgets() else "yes"
-                series("cluster_tools_rust_held", 1, program=program, by=by, kept=kept)
+                lines.append(series("cluster_tools_rust_held", 1, program=program, by=by, kept=kept))
             if program in failed:
                 said = failed[program]
-                series(
-                    "cluster_tools_rust_failed",
-                    1,
-                    program=program,
-                    name=said.get("unit", ""),
-                    verdict=said.get("verdict", ""),
+                lines.append(
+                    series(
+                        "cluster_tools_rust_failed",
+                        1,
+                        program=program,
+                        name=said.get("unit", ""),
+                        verdict=said.get("verdict", ""),
+                    )
                 )
             for unit, before in sorted(self.read(program).get("python_seconds", {}).items()):
-                series(
-                    "cluster_tools_run_seconds", round(before, 3), program=program, name=unit, side="python"
+                lines.append(
+                    series(
+                        "cluster_tools_run_seconds",
+                        round(before, 3),
+                        program=program,
+                        name=unit,
+                        side="python",
+                    )
                 )
             for unit in sorted(
                 u for u, own in units.items() if own == program and side == "rust" and "@." not in u
             ):
                 took = self.ran(self.shown(unit))[1]
                 if took is not None:
-                    series(
-                        "cluster_tools_run_seconds", round(took, 3), program=program, name=unit, side="rust"
+                    lines.append(
+                        series(
+                            "cluster_tools_run_seconds",
+                            round(took, 3),
+                            program=program,
+                            name=unit,
+                            side="rust",
+                        )
                     )
         return "".join(sorted(lines))
 

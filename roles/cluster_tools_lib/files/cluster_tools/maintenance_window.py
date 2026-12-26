@@ -98,6 +98,7 @@ from . import (
     notices,
     private_dirs,
     proc,
+    procfs,
     rich,
     slurm,
 )
@@ -109,7 +110,7 @@ from .i18n import tr
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import DmLog, Slack, member
-from .accounts import is_person, service_uids, uid_min
+from .accounts import is_person, service_uids, uid_min, unnamed
 
 # The window the host really has (roles/maintenance_window): a rehearsal shares nothing with it.
 LIVE = "/etc/cluster-tools/maintenance-window.json"
@@ -480,10 +481,11 @@ class Host:
                 return
             for base, _, _ in os.walk(group):
                 for pid in self.read(f"{base}/cgroup.procs").split():
-                    try:
-                        os.kill(int(pid), signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+                    procfs.signal_held(
+                        int(pid),
+                        signal.SIGTERM,
+                        lambda pid=pid, base=base: pid in self.read(f"{base}/cgroup.procs").split(),
+                    )
         except OSError:  # gone; what still stands is seen by populated()
             pass
 
@@ -970,12 +972,22 @@ class Run:
     # state
 
     def load(self):
+        """The window's state, a new one where there is none. One that is damaged ends the run,
+        as one that cannot be read does: whether the logins are closed, what a work has begun
+        and whether the administrators gave their go-ahead stand in it alone."""
+        path = self.cfg["state_file"]
         try:
-            state = json.loads(self.host.read(self.cfg["state_file"]))
-        except (OSError, ValueError):
+            state = json.loads(self.host.read(path))
+        except FileNotFoundError:
             state = {}
+        except ValueError as e:
+            state, why = None, f"not JSON ({e})"
+        else:
+            why = "not a JSON object"
         if not isinstance(state, dict):
-            state = {}
+            raise CannotRun(
+                f"{path}: {why}: nothing done; put it right, or move it away to begin the window anew"
+            )
         if state.get("window") != self.cfg["start"]:
             state = {"window": self.cfg["start"], "phase": "idle", "told": state.get("told", {}),
                      "work": state.get("work", {})}  # fmt: skip
@@ -1351,7 +1363,7 @@ class Run:
         for 4 h): once their processes are gone, that failure is cleared, and said.
 
         Whether every session it was to end ended: False when loginctl did not list who
-        is logged in, an end was refused, or processes outlived the kill (each noted)."""
+        is logged in, the site facts do not say who is a service, an end was refused, or processes outlived the kill (each noted)."""
         if self.rehearsal:
             return True
         users = self.host.logged_in()
@@ -1359,7 +1371,12 @@ class Run:
             self.note("loginctl did not list who is logged in: no login session was ended")
             return False
         ended, failed, groups = [], [], {}
-        for uid, login in self.to_end(users, keep):
+        try:
+            ending = self.to_end(users, keep)
+        except config.ConfigError as e:  # who is a service is not known (cluster_tools.accounts)
+            self.note(f"{e}: no login session was ended")
+            return False
+        for uid, login in ending:
             groups[login] = self.host.session_groups(uid)
             self.take(f"end the login sessions of {login}", by="loginctl")
             rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
@@ -1393,13 +1410,18 @@ class Run:
 
     def to_end(self, users, keep):
         """[(uid, login)] of USERS (loginctl's) whose sessions end_sessions ends: not the
-        logins KEEP, the system's accounts, deepops' services (cluster_tools.accounts), or
-        whoever carries this run."""
+        logins KEEP, the system's accounts, deepops' services (cluster_tools.accounts), one
+        without a name (accounts.unnamed: it may be one of KEEP), or whoever carries this
+        run."""
         mine, first, services = self.host.own_user(), self.host.first_uid(), self.host.service_uids()
         return [
             (uid, login)
             for uid, login in users
-            if uid >= first and uid not in services and login not in keep and uid != mine
+            if uid >= first
+            and uid not in services
+            and login not in keep
+            and not unnamed(login)
+            and uid != mine
         ]
 
     def clear_managers(self, users, logins):
@@ -1505,7 +1527,11 @@ class Run:
             if users is None:
                 seen.append("loginctl did not list who is logged in")
             else:
-                logins = sorted(login for _, login in self.to_end(users, keep))
+                try:
+                    logins = sorted(login for _, login in self.to_end(users, keep))
+                except config.ConfigError as e:
+                    logins = []
+                    seen.append(f"{e}: no login session would end")
                 if logins:
                     seen.append(f"the login sessions of {', '.join(logins)} would end")
         try:

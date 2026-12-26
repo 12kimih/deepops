@@ -162,6 +162,7 @@ def cases():
     swap = "/usr/bin/rm -rf {dir}/raid/podman/2001; /usr/bin/ln -s {dir}/raid/podman/2002 {dir}/raid/podman/2001"
     add("a link put in a store's place", host=[f"at\tlist\t2001\t3\trun\t{swap}"], cfg=config(unused_days=0))
     add("another's directory put in a store's place", host=["at\tlist\t2001\t3\trun\t/usr/bin/rm -rf {dir}/raid/podman/2001; /usr/bin/mv {dir}/raid/podman/2002 {dir}/raid/podman/2001"], cfg=config(unused_days=0))
+    add("another's directory put in the place of the store of one who left", host=["at\trename\tstore\t1\trun\t/usr/bin/rm -rf {dir}/raid/podman/2009; /usr/bin/mv {dir}/raid/podman/2001 {dir}/raid/podman/2009"], cfg=config(unused_days=0))
     add("a store that goes by itself", host=["at\tlist\t2001\t3\trun\t/usr/bin/rm -rf {dir}/raid/podman/2001"], cfg=config(unused_days=0))
     for seed in range(40):
         r = random.Random(seed)
@@ -174,6 +175,7 @@ def cases():
 
 
 BREAKS = [
+    ("container_gc", "if seen.st_uid != uid or not rename_seen(path, os.path.join(trash, \"store\"), seen):", "if os.rename(path, os.path.join(trash, \"store\")):"),
     ("container_gc", "if uid < uid_min or not", "if not"),
     ("container_gc", "or st.st_uid != uid:", "or False:"),
     ("container_gc", "> unused:", ">= 0:"),

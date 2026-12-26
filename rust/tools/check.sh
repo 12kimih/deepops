@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The Rust workspace's own checks, as scripts/check.sh runs them.
 #   rust/tools/check.sh lint     format, lints, unit tests, dependencies and their licences
-#   rust/tools/check.sh judge    the release binary beside the Python: the cases of the programs
-#                                whose Python, Rust or cases differ from origin/main (all, where
-#                                what they are built on does), the shared functions, and the
-#                                Python tests that call a command; says what it left out
-#   rust/tools/check.sh whole    the same for every program, and records the commit it judged
-#                                (rust/tools/judged.py): a batch job, sbatch -c 16; 48 cases
-#                                at once, or $JUDGE_JOBS
+#   rust/tools/check.sh judge [PROGRAM...]   the release binary beside the Python: the cases of these
+#                                programs, or of each that is not judged as it is now, the shared
+#                                functions, and the Python tests that call a command; records what
+#                                differed nowhere (rust/tools/judged.py): a batch job, sbatch -c 16
+#   rust/tools/check.sh whole    the same for every program
+#   rust/tools/check.sh ready    whether each program is judged whose Rust or cases differ from
+#                                origin/main: some seconds
 # Where the host has no Rust toolchain a check says so and passes: the Python is what runs,
 # and CI has one. The toolchain is cargo on PATH, else the one DEEPOPS_RUST_TOOLCHAIN names (a
 # directory with rustup/ and cargo/ in it), by default ~/.cache/rust-toolchain.
@@ -15,6 +15,14 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root="$(cd .. && pwd)"
+# Whoever changes no Rust waits for none of this: main's rust/ was held to it when it came.
+if [ "${1:-}" = lint ] || [ "${1:-}" = ready ]; then
+    main="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+    if [ -n "${main}" ] && git diff --quiet "${main}" -- . && [ -z "$(git ls-files --others --exclude-standard -- .)" ]; then
+        echo "summary: nothing under rust/ differs from origin/main"
+        exit 0
+    fi
+fi
 own="${DEEPOPS_RUST_TOOLCHAIN:-${HOME}/.cache/rust-toolchain}"
 if ! command -v cargo >/dev/null && [ -x "${own}/cargo/bin/cargo" ]; then
     export RUSTUP_HOME="${own}/rustup" CARGO_HOME="${own}/cargo" PATH="${own}/cargo/bin:${PATH}"
@@ -24,13 +32,17 @@ if ! command -v cargo >/dev/null; then
     exit 0
 fi
 # On the scratch root's own disk, never beside the sources, which may be on shared storage:
-# a build writes thousands of files. The runs of one account take turns in it.
+# a build writes thousands of files. The runs of one account take turns in it, to their end: cargo's
+# own lock is held while it builds alone, and two checkouts give their crates the same file names, so
+# the tests of one could run, or miss, what the other had just built.
 if [ -z "${CARGO_TARGET_DIR:-}" ]; then
     # shellcheck source=scripts/deepops/scratch.sh
     . "${root}/scripts/deepops/scratch.sh"
     private_dir "$(scratch_root)"
     CARGO_TARGET_DIR="$(scratch_root)/rust-target"
     export CARGO_TARGET_DIR
+    exec 9>"${CARGO_TARGET_DIR}.lock"
+    flock 9
 fi
 export CARGO_TERM_COLOR=never CARGO_BUILD_WARNINGS=deny
 # One CPU's worth in scripts/check.sh, as every step of it is told in the same variable.
@@ -38,6 +50,9 @@ export CARGO_TERM_COLOR=never CARGO_BUILD_WARNINGS=deny
 
 case "${1:-}" in
 lint)
+    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
+    python3 tools/port_map.py check
+    python3 tools/shared_tables.py check
     cargo fmt --check
     cargo clippy --workspace --all-targets --locked --quiet
     cargo test --workspace --locked --quiet
@@ -49,41 +64,28 @@ lint)
     fi
     ;;
 judge | whole)
+    # The tools and the tests run by the checkout's own Python, as in scripts/check.sh.
+    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
     if [ -z "${JUDGE_PYTHON:-}" ] && ! /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 9))' 2>/dev/null; then
         # uv has every version of Python; the reference is one it may fetch.
         JUDGE_PYTHON="$(uv python find 3.9 2>/dev/null || { uv python install --quiet 3.9 && uv python find 3.9; })"
         export JUDGE_PYTHON
     fi
     python="${JUDGE_PYTHON:-/usr/bin/python3}"
-    # The tools and the tests run by the checkout's own Python, as in scripts/check.sh.
-    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
-    python3 tools/judged.py breaks
-    names=()
-    told="$(mktemp)"
-    trap 'rm -f "${told}"' EXIT
-    if [ "$1" = whole ]; then
-        export JUDGE_JOBS="${JUDGE_JOBS:-48}"
-        python3 tools/judged.py begin | tee "${told}"
-    else
-        # What a push changes, against what is on main already.
-        since="$(git merge-base HEAD "${DEEPOPS_JUDGE_SINCE:-origin/main}")"
-        touched="$(python3 tools/port_map.py affected "${since}")"
-        if [ -z "${touched}" ]; then
-            echo "summary: no program judged: neither its Python, its Rust nor its cases changed since ${since:0:12}"
+    names=("${@:2}")
+    if [ "$1" = judge ] && [ "${#names[@]}" = 0 ]; then
+        open="$(python3 tools/judged.py open)"
+        if [ -z "${open}" ]; then
+            echo "summary: every program is judged as it is"
             exit 0
         fi
-        if [ "${touched}" = all ]; then
-            if said="$(python3 tools/judged.py same 2>/dev/null)"; then
-                echo "summary: every program, by the whole judgement of the same content: ${said}"
-                exit 0
-            fi
-            echo "summary: every program judged: what all are built on or judged with changed"
-        else
-            mapfile -t names <<<"${touched}"
-            left="$(find judge/cases -name '[a-z]*.py' -printf '%f\n' | sed 's/\.py$//' | grep -vxF "${touched}" | sort | tr '\n' ' ' || true)"
-            echo "summary: judged ${names[*]}; left out, for nothing of theirs changed: ${left:-none}"
-        fi
+        mapfile -t names <<<"${open}"
     fi
+    # Most cases wait more than they compute.
+    export JUDGE_JOBS="${JUDGE_JOBS:-$((3 * $(nproc)))}"
+    run="$(mktemp -d)"
+    trap 'rm -rf "${run}"' EXIT
+    python3 tools/judged.py begin "${names[@]}" | tee "${run}/told"
     cargo build --release --locked --quiet
     export CLUSTER_TOOLS_BINARY="${CARGO_TARGET_DIR}/release/cluster-tools"
     {
@@ -92,18 +94,24 @@ judge | whole)
         "${python}" judge/test_judge.py
         python3 judge/test_judged.py
         "${python}" judge/test_shadow.py
-        "${python}" judge/judge.py run "${names[@]}"
+        # What differs is left out of the record below; the rest stands.
+        "${python}" judge/judge.py run "${names[@]}" --told "${run}/cases.json" || [ -s "${run}/cases.json" ]
         for seed in 1 2 3; do "${python}" judge/judge.py probe --seed "${seed}"; done
-        # Every program the binary has whose Python tests call it from outside.
+        # The Python tests that call a program from outside, for those the binary has.
         for program in $("${CLUSTER_TOOLS_BINARY}" --list); do
-            [ ! -e "${root}/tests/cluster-tools/test_${program}.py" ] ||
+            if [ -e "${root}/tests/cluster-tools/test_${program}.py" ] && [[ "${#names[@]}" = 0 || " ${names[*]} " = *" ${program} "* ]]; then
                 (cd "${root}/tests/cluster-tools" && python3 ../lib/strict_unittest.py -q "test_${program}")
+            fi
         done
-    } 2>&1 | tee -a "${told}"
-    [ "$1" != whole ] || python3 tools/judged.py record "${told}"
+    } 2>&1 | tee -a "${run}/told"
+    python3 tools/judged.py record "${run}"
+    ;;
+ready)
+    [ ! -d "${root}/.venv/bin" ] || export PATH="${root}/.venv/bin:${PATH}"
+    python3 tools/judged.py ready
     ;;
 *)
-    sed -n '2,10s/^# \{0,1\}//p' tools/check.sh >&2
+    sed -n '2,11s/^# \{0,1\}//p' tools/check.sh >&2
     exit 2
     ;;
 esac

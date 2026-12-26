@@ -16,7 +16,7 @@ import socket
 import threading
 
 import world
-from judge import Case
+from judge import Case, unreadable
 from slack_stub import Fault, World
 
 HOUR, DAY = 3600, 86400
@@ -166,7 +166,7 @@ class Cases:
         made.update(files or {})
         host = ["?passwd\t{dir}/passwd", "?path\t/etc/login.defs\t{dir}/login.defs", "?path\t/proc/self/cgroup\t{dir}/no.cgroup", f"?path\t{GROUP}\t{{dir}}/cgroup", *hosts]  # fmt: skip
         kw = {"fakes": "operations", "masks": MASKS, "host": host, "server": slack, **kw}
-        kw["env"] = {"JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "CLUSTER_TOOLS_SITE": "{dir}/no-site.json", **slack.env, **kw.get("env", {})}  # fmt: skip
+        kw["env"] = {"JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", **slack.env, **kw.get("env", {})}  # fmt: skip
         self.out.append(Case(name, "maintenance_window", args, files={k: v for k, v in made.items() if v is not None}, **kw))  # fmt: skip
 
     def rounds(self, name, steps, cfg=None, **kw):
@@ -309,6 +309,9 @@ def slow(c):
             for nth in range(1, calls + 1):
                 late = {word: [""] * (nth - 1) + [f"takes {LONG}"]}
                 c.rounds(f"{name}: {word}, call {nth}, takes the whole window", [GO, (0, {"opts": late}), (LONG + 60, None), (LONG + 120, None)], config(*own), live=c.world(job(1, cwd="{dir}/data/set"), job(2, "user2", cwd="{dir}/data")), files={"other/b": "b"})  # fmt: skip
+    # Slurm answers a look begun before the last day within it: told once, as of that day.
+    waits = {"jobs": ["takes 1200"]}
+    c.rounds("told: jobs that are read over the last day's begin", [GO, (-DAY - 600, {"opts": waits}), (-DAY + 700, None), (-DAY + 2300, None), (-DAY + 2500, None)], live=c.world(job(1), job(2, "user2")))  # fmt: skip
     later = config(HAND, end="2026-12-30T19:00")
     c.rounds("a later end confirmed once the one before is past", [GO, (0, None), (HOUR, later), (LONG + 60, None, "confirm"), (LONG + 90, None)])  # fmt: skip
     told = {"phase": "running", "confirmed": given(config(HAND)), "told": {f"{START}|cancelled|user1": AT}}
@@ -376,6 +379,8 @@ def states(c):
         state = json.dumps(state) if isinstance(state, dict) else state
         for command, now in (("tick", BEFORE), ("tick", AT + 60), ("works", AT + 60), ("confirm", BEFORE), ("needs", BEFORE), ("call-off", AT + 60), ("extend 5", AT + 60)):  # fmt: skip
             c.add(f"a state {name}, {now - AT} s: {command}", ("config.json", *command.split()), state=state, live=c.world(job(1), job(2, "user2")), now=now)  # fmt: skip
+    for command, now in (("tick", AT + 60), ("works", AT + 60), ("confirm", BEFORE), ("needs", BEFORE), ("call-off", AT + 60), ("check", BEFORE)):  # fmt: skip
+        c.add(f"a state that cannot be read: {command}", ("config.json", *command.split()), files={"state/state.json": unreadable}, live=c.world(job(1)), now=now)  # fmt: skip
     c.add("a state directory nobody may write in", state=good, files={"state/state.json.lock": lambda p: p.mkdir()})  # fmt: skip
     c.add("metrics that cannot be written", state=good, files={"prom.d/x": None, "prom.d": "x"})  # fmt: skip
 
@@ -452,6 +457,7 @@ sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.
         "nobody to prove it with": ([], {}, {"login_users": ["admin1"]}), "no login at all": ([], {}, {"login_users": []}), "no stack": ([["/etc/pam.d/common-session", "file", {"text": "# pam_namespace.so\n"}]], {}, {}), "a manager that failed": ([["/failed", "file", {"text": "failed\n"}]], {}, {}), "settings there already": ([["/etc/security/namespace.d/own.conf", "file", {"text": private()["conf_text"]}]], {}, {}),
         "other settings there": ([["/etc/security/namespace.d/own.conf", "file", {"text": "# else\n"}]], {}, {}), "an entry in the way": ([["/tmp-inst/alice", "dir", {"uid": 1001}], ["/tmp-inst/alice/of-alice", "file", {"text": "mine", "uid": 1001}]], {}, {}), "no parent": ([["/tmp-inst", "gone", {}]], {}, {}), "a parent others read": ([["/tmp-inst", "dir", {"mode": 0o755}]], {}, {}),
         "nested": ([["/tmp/enroot", "dir", {}], ["/tmp/enroot/user-1001", "dir", {"uid": 1001}]], {}, {"works": [private(nested=["/tmp/enroot"])]}), "a move before it that fails": ([], {}, {"works": [move(source="/etc/passwd", home_root="/home"), private()]}),
+        "no site facts": ([], {}, {}), "broken site facts": ([], {}, {}),
     }  # fmt: skip
     for name, (more, spec, over) in beside.items():
         gone = {path for path, *_ in more}
@@ -463,9 +469,9 @@ sed -i "/^$uid /d" /users; [ -e "/stuck-$uid" ] || for g in /sys/fs/cgroup/user.
         processes = [{"uid": uid, "term": term} for uid, term in ((1001, "ignore" if "late" in name else "die"), (1002, "die"), (1002, "ignore"), (1900, "die"), (1002, "die"))]  # fmt: skip
         spec = {"ids": "range", "root": True, "etc": {"passwd": passwd}, "programs": programs, "processes": processes, "tree": [*whole, ["/var/prom", "dir", {}], ["/var/state/state.json", "file", {"text": json.dumps(state)}]], **spec}  # fmt: skip
         for command, at in (("tick", 0), ("tick", LONG - 100), ("check", 0), ("works", 60)):
-            files = world.files(spec, **{"c.json": json.dumps(cfg), "now": str(AT + at), "site.json": '{"service_uids": [1500]}'})  # fmt: skip
+            files = world.files(spec, **{"c.json": json.dumps(cfg), "now": str(AT + at), "site.json": "{" if name == "broken site facts" else '{"service_uids": [1500]}'})  # fmt: skip
             c.out.append(Case(f"private dirs, {name}, {at} s: {command}", "maintenance_window", ("{dir}/c.json", command), files=files, fakes="", through=world.THROUGH, masks=MASKS, host=["?chown\treal"],
-                              env={"CLUSTER_TOOLS_SITE": "{dir}/site.json", "JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "PATH": "/usr/sbin:/usr/bin"}))  # fmt: skip
+                              env={"CLUSTER_TOOLS_SITE": "{dir}/none.json" if name == "no site facts" else "{dir}/site.json", "JUDGE_NOW": "{dir}/now", "SUDO_USER": "admin1", "PATH": "/usr/sbin:/usr/bin"}))  # fmt: skip
 
 
 def made_up(c):
@@ -549,6 +555,7 @@ BREAKS = [
     ("maintenance_window", "if self.state[\"phase\"] in FINAL:\n            return {\"jobs\": [], \"sessions\": None}", "if False:\n            return {\"jobs\": [], \"sessions\": None}"),
     # What people hear.
     ("maintenance_window", "NOTIFY_EVERY = 1800", "NOTIFY_EVERY = 1801"),
+    ("maintenance_window", "        point = \"day\" if self.host.now() >=", "        point = \"day\" if self.state[\"looked\"] - 1200 >="),
     ("maintenance_window", "REMIND_BEFORE = (24 * 3600, 3600)", "REMIND_BEFORE = (24 * 3600, 3500)"),
     ("maintenance_window", "if (user, j) not in spoken", "if True"),
     ("maintenance_window", "            if told_key in told:\n                continue\n", ""),
@@ -557,7 +564,7 @@ BREAKS = [
     ("maintenance_window", "            if activated and not through:", "            if False:"),
     ("maintenance_window", "            if wrong:\n", "            if False:\n"),
     ("maintenance_window", "            if not run.end_sessions(self.work[\"excluded\"]):", "            if not (run.end_sessions(self.work[\"excluded\"]) or True):"),
-    ("maintenance_window", "if uid >= first and uid not in services and login not in keep and uid != mine", "if uid >= first and login not in keep and uid != mine"),
+    ("maintenance_window", "            and uid not in services\n", ""),
     ("maintenance_window", "                        self.host.end_group(group, inode, force=True)\n", "                        pass\n"),
     ("maintenance_window", "        cleared = [login for login in logins if self.host.manager_failed(uids[login])]", "        cleared = []"),
     # A rehearsal, and the proof of logins.
@@ -565,4 +572,5 @@ BREAKS = [
     ("maintenance_window", "        if not under(place, [tree]):", "        if False:"),
     ("maintenance_window", "wildcard = {\"0.0.0.0\": \"127.0.0.1\", \"::\": \"::1\"}", "wildcard = {}"),
     ("maintenance_window", "startswith(b\"SSH-\")", "startswith(b\"\")"),
+    ("maintenance_window", "        except FileNotFoundError:\n            state = {}\n        except ValueError as e:", "        except OSError:\n            state = {}\n        except ValueError as e:"),
 ]  # fmt: skip

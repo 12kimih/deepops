@@ -15,10 +15,10 @@
 #            compute node's SSH login started one outside its job while pam_systemd
 #            was back on (2026-12-03, a user's own daemon among them).
 #
-# Users not in node_user_policy_linger_users have their linger disabled, and only root
-# may enable it (polkit), so an admin uses sudo. On every host: a login node's lingering
-# manager keeps a person's services running after they log out, outside every limit of
-# their session.
+# People not in node_user_policy_linger_users have their linger disabled (a service
+# account's stays, as its user manager does below), and only root may enable it
+# (polkit), so an admin uses sudo. On every host: a login node's lingering manager keeps
+# a person's services running after they log out, outside every limit of their session.
 node_user_policy_manage_linger: true
 # Who may linger: on a jobs-only host the deployers (node_user_policy_jobs_only_keepers),
 # elsewhere the administrators.

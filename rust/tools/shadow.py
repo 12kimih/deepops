@@ -27,6 +27,7 @@ library only.
 import argparse
 import base64
 import difflib
+import hashlib
 import json
 import math
 import os
@@ -882,14 +883,35 @@ def versions(binary, library):
     }
 
 
-def comparable(sides):
-    """Why the two SIDES (versions()) are no comparison, or "": a difference between two versions
-    of the Python would be read as one of the port."""
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def judged_files(binary):
+    """{program: {file of the package it can load: its content's digest}} as each was judged, from what
+    rust/tools/release_build.py writes beside the binary; None where nothing of this binary is there."""
+    try:
+        said = json.loads(Path(f"{binary}.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return said["files"] if said.get("sha256") == digest(binary) else None
+
+
+def comparable(sides, module="", files=None, library=""):
+    """Why the two SIDES (versions()) are no comparison of the program MODULE, or "": a difference
+    between two versions of the Python would be read as one of the port. FILES: judged_files(), by which
+    the live Python has to be the judged one in the files that MODULE can load, whatever else moved;
+    without them the whole release has to be."""
     if "unknown" in sides.values():
         return "a side does not say what it is"
-    if sides["python"] != sides["judged against"]:
-        return "the binary was judged against another Python than the live one"
-    return ""
+    if files is None:
+        same = sides["python"] == sides["judged against"]
+        return "" if same else "the binary was judged against another Python than the live one"
+    if module not in files:
+        return "it is not judged with the Python and the Rust of this binary's commit"
+    here = Path(library, "cluster_tools")
+    other = [name for name, said in files[module].items() if not (here / name).is_file() or digest(here / name) != said]  # fmt: skip
+    return f"its Python here is not the judged one: {', '.join(sorted(other))}" if other else ""
 
 
 def run(args):
@@ -902,7 +924,7 @@ def run(args):
     if somebody(ACCOUNT):
         refuse(f"the account number {ACCOUNT} is somebody's here")
     binary = Path(args.binary).resolve()
-    has, units = programs_of(binary), live_units()
+    has, units, files = programs_of(binary), live_units(), judged_files(binary)
     os.umask(0o077)
     private = Path(tempfile.mkdtemp(prefix="shadow-", dir=PLACE))
     worst = 0
@@ -924,8 +946,9 @@ def run(args):
                     tell(module, Shown(launched(command)[2])(str(e)))
                     continue
                 sides = versions(binary, shadow.library)
-                if comparable(sides):
-                    tell(module, comparable(sides), versions=sides)
+                why = comparable(sides, module, files, shadow.library)
+                if why:
+                    tell(module, why, versions=sides)
                     worst = 1
                     continue
                 said = {**compared(shadow, private, args.rounds), "versions": sides}
@@ -955,13 +978,11 @@ def programs_of(binary):
 
 
 def plan(args):
-    has = programs_of(args.binary)
-    units = live_units()
-    libraries = {launched(command)[2] for found in units.values() for _, command, _ in found}
-    for library in sorted(libraries):
+    has, units, files = programs_of(args.binary), live_units(), judged_files(args.binary)
+    libraries = {module: launched(found[0][1])[2] for module, found in units.items() if found}
+    for library in sorted(set(libraries.values())):
         sides = versions(args.binary, library)
-        print(", ".join(f"{side}: {name}" for side, name in sides.items()), end=".")
-        print(f" No comparison: {comparable(sides)}." if comparable(sides) else "")
+        print(", ".join(f"{side}: {name}" for side, name in sides.items()) + ".")
     for module in has:
         if module in INSTEAD:
             print(f"{module}: not run. {INSTEAD[module]}")
@@ -970,7 +991,12 @@ def plan(args):
         else:
             here = ", ".join(unit for unit, *_ in units.get(module, ())) or "no unit of this host"
             never = f" Not settled: {WAYS[module].never}." if WAYS[module].never else ""
-            print(f"{module}: {here}. Settles {WAYS[module].settles}.{never}")
+            library = libraries.get(module)
+            why = comparable(versions(args.binary, library), module, files, library) if library else ""
+            print(
+                f"{module}: {here}. Settles {WAYS[module].settles}.{never}"
+                + (f" No comparison: {why}." if why else "")
+            )
     return 0
 
 

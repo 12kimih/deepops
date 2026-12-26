@@ -1,7 +1,6 @@
 ---
-# chrony's unit does not start in a container (Ubuntu's has ConditionVirtualization=
-# !container), whose clock is its host's: the service is left stopped, and chronyd itself
-# reads the configuration in verify.
+# A container's clock is its host's: the service is left stopped, by a changed configuration
+# too, and chronyd itself reads the configuration in verify.
 provisioner:
   inventory:
     group_vars:

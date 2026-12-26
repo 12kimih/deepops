@@ -5,13 +5,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ct_sys::exits::Failure;
+use ct_sys::kept::{self, Reader};
 use ct_sys::{files, time};
 use ct_text::Json;
-use ct_text::json::{self, Map, Style, dumps, object};
+use ct_text::json::{Style, dumps, object};
 use ct_text::number::truncate;
 
 use super::config::Allowance;
-use super::{Collected, Items, Kind, Sifted};
+use super::{Collected, Items, Kind, NAME, Sifted};
 use crate::audit::shown;
 
 /// When each item was first seen, in seconds since 1970; 0 for one of the standing list.
@@ -26,15 +27,6 @@ pub(super) struct State {
     /// By kind; None where the run kept no times.
     pub(super) first: Option<BTreeMap<String, Times>>,
     pub(super) claims: Vec<String>,
-}
-
-/// The object in the file; none where it does not read.
-fn read(path: &str) -> Map {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    match json::parse(&text) {
-        Ok(Json::Map(state)) => state,
-        _ => Map::new(),
-    }
 }
 
 fn texts(value: &Json) -> Vec<String> {
@@ -62,15 +54,17 @@ fn first(state: &Json) -> Option<BTreeMap<String, Times>> {
 }
 
 impl State {
-    pub(super) fn load(path: &str) -> Self {
-        let state = Json::Map(read(path));
+    pub(super) fn load(path: &str) -> Result<Self, Failure> {
+        let then = "everything found is new";
+        let state = kept::read(Path::new(path), NAME, then, Reader::Holding)?;
+        let state = Json::Map(state.unwrap_or_default());
         let slow = state.get("slow").find("changed_conffiles").map(texts);
-        State {
+        Ok(State {
             full: state.get("full").as_float(),
             slow: slow.map(|paths| paths.into_iter().map(PathBuf::from).collect()),
             first: first(&state),
             claims: texts(state.get("claims")),
-        }
+        })
     }
 }
 
@@ -126,7 +120,8 @@ pub(super) fn save(
 
 /// The last run's whole list, by kind.
 pub(super) fn show(path: &str) -> Result<String, Failure> {
-    let state = read(path);
+    let state = kept::read(Path::new(path), NAME, "nothing to show", Reader::Passing)?;
+    let state = state.unwrap_or_default();
     if state.is_empty() {
         let said = format!("{path}: no run yet (systemctl start host-drift)");
         return Err(Failure::CannotRun(said));

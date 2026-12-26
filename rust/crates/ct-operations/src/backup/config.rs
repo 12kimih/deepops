@@ -7,7 +7,7 @@ use ct_text::Json;
 
 use super::PRODUCER;
 use crate::sets::destination::{problems, tidy};
-use crate::sets::run::{Plan, Refused};
+use crate::sets::run::{Plan, Refused, unset};
 
 const KEYS: [(&str, Kind); 10] = [
     ("database", Kind::Text),
@@ -47,14 +47,15 @@ impl Config {
                 retired: &[],
             },
         )?);
-        let mut found = unset(&config);
-        let whole = |key: &str| config.get(key).as_int();
-        if !whole("weekly_day").is_some_and(|day| (1..=7).contains(&day)) {
-            found.push("weekly_day must be 1 (Monday) to 7 (Sunday)".to_owned());
-        }
-        if whole("step_timeout").is_none_or(|time| time <= 0) {
-            found.push("step_timeout must be positive".to_owned());
-        }
+        let needed = [
+            "state_dir",
+            "metrics_file",
+            "textfile_dir",
+            "textfile",
+            "work_dir",
+        ];
+        let mut found = unset(&config, &needed);
+        found.extend(Plan::problems(&config));
         let dirs = config.get("dirs").items();
         if !dirs.iter().all(|dir| dir.text().starts_with('/')) {
             found.push("dirs must be absolute paths".to_owned());
@@ -80,21 +81,6 @@ impl Config {
                 .to_owned(),
         })
     }
-}
-
-fn unset(config: &Json) -> Vec<String> {
-    let needed = [
-        "state_dir",
-        "metrics_file",
-        "textfile_dir",
-        "textfile",
-        "work_dir",
-    ];
-    needed
-        .into_iter()
-        .filter(|key| config.get(key).text().is_empty())
-        .map(|key| format!("{key} is not set"))
-        .collect()
 }
 
 /// Whether the last part of each path is no other's.

@@ -108,6 +108,9 @@ class Galera(unittest.TestCase):
         self.assertEqual(str(step(["11.4", "10.11", "11.4"])), "11.4", "a run stopped half way goes on")
         self.assertEqual(str(step(["11.8"] * 3)), "12.3")
         self.assertEqual(step(["12.3"] * 3), "")
+        self.assertEqual(str(step(["10.5"] * 3)), "10.6", "Rocky Linux 9's own, no long-term series")
+        self.assertEqual(str(step(["10.11", "10.5", "10.6"])), "10.6", "the oldest by version, not by text")
+        self.assertEqual(step(["", ""]), "", "no server yet")
         self.assertEqual(step(["10.11"] * 3, branch=""), "", "the distribution's stays")
 
     def test_the_newest_series_is_the_one_the_role_installs(self):

@@ -8,14 +8,16 @@
 //! 0 and counts the job's whole total again.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::Path;
 
+use ct_slurm::cgroup::most;
+use ct_sys::exits::Failure;
+use ct_sys::kept::{self, Reader};
 use ct_text::Json;
-use ct_text::json::{self, Map, object};
-use ct_text::text::of_file;
+use ct_text::json::Map;
 use indexmap::IndexMap;
 
+use super::NAME;
 use super::processes::{FIGURES, Figures, Group, Process, pid_of};
 
 /// The names of the figures in the state file, in their order.
@@ -108,14 +110,13 @@ impl Past {
 
 impl Kept {
     /// What the last run left; nothing where the file is not there or is damaged.
-    pub(super) fn load(path: &Path) -> Self {
-        let text = fs::read(path).ok().and_then(|bytes| of_file(bytes).ok());
-        let state = text
-            .and_then(|text| json::parse(&text).ok())
-            .unwrap_or(object([]));
-        let records = state.as_map().into_iter().flatten();
-        let each = records.map(|(name, record)| (name.to_owned(), Past::of(record)));
-        Kept(each.collect())
+    pub(super) fn load(path: &Path) -> Result<Self, Failure> {
+        let state = kept::read(path, NAME, "every count begins at 0", Reader::Holding)?;
+        let state = state.unwrap_or_default();
+        let each = state
+            .iter()
+            .map(|(name, record)| (name.to_owned(), Past::of(record)));
+        Ok(Kept(each.collect()))
     }
 
     pub(super) fn json(&self) -> Json {
@@ -128,18 +129,10 @@ impl Kept {
     }
 }
 
-/// The id Slurm gives most of a job's processes, the first of as many.
+/// The id Slurm gives most of a job's processes.
 fn job_id(processes: &[Process], pids: &HashMap<String, String>) -> Option<String> {
-    let mut counts: IndexMap<&str, usize> = IndexMap::new();
-    for id in processes
-        .iter()
-        .filter_map(|process| pids.get(pid_of(&process.key)))
-    {
-        *counts.entry(id).or_default() += 1;
-    }
-    let most = *counts.values().max()?;
-    let first = counts.into_iter().find(|&(_, count)| count == most);
-    first.map(|(id, _)| id.to_owned())
+    let each = processes.iter();
+    most(each.filter_map(|process| pids.get(pid_of(&process.key)))).cloned()
 }
 
 fn added(one: Figures, other: Figures) -> Figures {
@@ -159,8 +152,9 @@ pub(super) fn carry(
 ) -> (IndexMap<String, Counted>, Kept) {
     let mut counted = IndexMap::new();
     let mut next: IndexMap<String, Past> = IndexMap::new();
+    let nothing = Past::default();
     for (name, group) in live {
-        let past = kept.0.get(&name).cloned().unwrap_or_default();
+        let past = kept.0.get(&name).unwrap_or(&nothing);
         let keys: HashSet<&str> = group.processes.iter().map(|p| p.key.as_str()).collect();
         let numbers: HashSet<&str> = keys.iter().map(|key| pid_of(key)).collect();
         let took = past.processes.iter().filter(|process| {
@@ -175,7 +169,7 @@ pub(super) fn carry(
         }
         let id = (!group.is_login).then(|| {
             let told = pids.and_then(|pids| job_id(&group.processes, pids));
-            told.or(past.job_id).unwrap_or_default()
+            told.or_else(|| past.job_id.clone()).unwrap_or_default()
         });
         let seen = Counted {
             figures,

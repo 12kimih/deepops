@@ -1,6 +1,7 @@
 //! The model of one snapshot: jobs, users, why jobs wait, the GPUs and the resource pools.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use ct_prom::live::{Figures, Gpus};
 use ct_site::Site;
@@ -27,9 +28,9 @@ pub(crate) struct Snapshot {
     pub(crate) nodes: Reply,
     pub(crate) partitions: Reply,
     pub(crate) jobs: Reply,
-    pub(crate) qos: Option<Reply>,
-    pub(crate) associations: Option<Reply>,
-    pub(crate) config: Option<Reply>,
+    pub(crate) qos: Option<Rc<Reply>>,
+    pub(crate) associations: Option<Rc<Reply>>,
+    pub(crate) config: Option<Rc<Reply>>,
 }
 
 /// The monitoring stack's figures of the GPUs, or why there are none.
@@ -70,7 +71,8 @@ pub(crate) struct Node {
     pub(crate) cpu_total: i64,
     pub(crate) cpu_used: i64,
     threads: i64,
-    /// The CPUs a job without GPUs may take: all but the cores kept for GPU jobs.
+    /// The CPUs a job without GPUs may take: all but the cores kept for GPU jobs, and no more than
+    /// a partition of the node leaves such jobs.
     cpu_room: i64,
     /// What such jobs hold of them.
     cpu_only_used: i64,
@@ -159,17 +161,10 @@ pub(crate) struct Job {
 }
 
 impl Job {
-    /// The record as one of its tasks alone.
-    pub(crate) fn task(&self, id: i64) -> Self {
-        let array = self
-            .array
-            .map(|array| array.to_string())
-            .unwrap_or_default();
-        Job {
-            label: format!("{array}_{id}"),
-            tasks: 1,
-            ..self.clone()
-        }
+    /// The label of one of its tasks alone.
+    pub(crate) fn task_label(&self, id: i64) -> String {
+        let array = self.array.map(|array| array.to_string());
+        format!("{}_{id}", array.unwrap_or_default())
     }
 
     pub(crate) fn pending(&self) -> bool {

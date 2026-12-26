@@ -3,31 +3,37 @@
 # is being committed, in a throwaway worktree, so the checks read neither a peer's
 # unstaged edits nor untracked files in a shared clone, and change nothing there.
 #
-#   export_tree <repository> <tree-ish> <directory>
+#   export_tree <repository> <tree-ish> <directory> [<config>]
 #   drop_tree   <repository> <directory>
 #
 # The worktree's index holds <tree-ish> (HEAD stays the repository's), so `git diff
 # --cached` there is what is being committed. What the checks read but no commit holds
-# is linked from <repository>: the Kubespray checkout and the Galaxy content, which
+# is linked from <repository>: the submodules' checkouts and the Galaxy content, which
 # only their installers change, and the Python environment, as a worktree has it
 # (scripts/deepops/worktree.py): a step that finds .venv there finds it here, and its pass
 # there is one here (scripts/deepops/check_cache.py). The site config, when it is a checkout of its own, is
 # its committed HEAD in a throwaway worktree of its own beside the tree: linked, the
 # checks read its working files, which a peer edits in a shared clone, so one commit's
 # check judged pages and settings no commit held, and passed once the peer was done.
-# scripts/push.sh reads committed config too. Each worktree is a run's of this host
-# (scratch.sh, scratch_worktree_reason).
+# scripts/push.sh reads committed config too, in a tree of its own it names (<config>).
+# Each worktree is a run's of this host (scratch.sh, scratch_worktree_reason).
 # shellcheck source=scripts/deepops/scratch.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/scratch.sh"
 export_tree() {
-    local repo="$1" tree="$2" dir="$3" path
+    local repo="$1" tree="$2" dir="$3" config="${4:-}" path
     # A killed run's copy is swept with its directory (scratch.sh); its entry goes here.
     scratch_prune_worktrees "${repo}"
     git -C "${repo}" worktree add --quiet --lock --reason "$(scratch_worktree_reason)" --detach --no-checkout "${dir}" HEAD
     git -C "${dir}" read-tree "${tree}"
     git -C "${dir}" checkout-index --all --force
-    for path in submodules/kubespray roles/galaxy collections .venv config; do
-        if [ -e "${repo}/${path}" ]; then
+    local -a submodules=()
+    if [ -f "${dir}/.gitmodules" ]; then
+        mapfile -t submodules < <(git -C "${dir}" config -f .gitmodules --get-regexp '\.path$' | cut -d' ' -f2-)
+    fi
+    for path in "${submodules[@]}" roles/galaxy collections .venv config; do
+        if [ "${path}" = config ] && [ -n "${config}" ]; then
+            ln -s "${config}" "${dir}/config"
+        elif [ -e "${repo}/${path}" ]; then
             rmdir "${dir}/${path}" 2>/dev/null || true  # an empty submodule directory
             if [ -e "${dir}/${path}" ]; then
                 continue

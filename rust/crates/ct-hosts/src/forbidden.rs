@@ -49,6 +49,7 @@ impl<'a> Stat<'a> {
     pub(crate) const PARENT: usize = 1;
     pub(crate) const SESSION: usize = 3;
     pub(crate) const TERMINAL: usize = 4;
+    const FLAGS: usize = 6;
     /// The CPU time of the process and of the children it has reaped: four fields.
     pub(crate) const CPU: usize = 11;
     const START: usize = 19;
@@ -76,6 +77,12 @@ impl<'a> Stat<'a> {
 
     pub(crate) fn state(&self) -> &'a str {
         self.field(Self::STATE).unwrap_or_default()
+    }
+
+    /// Whether it is a thread of the kernel's own: it has no program and no arguments.
+    pub(crate) fn is_kernel(&self) -> bool {
+        const PF_KTHREAD: i64 = 0x0020_0000; // include/linux/sched.h
+        self.number(Self::FLAGS) & PF_KTHREAD != 0
     }
 
     /// When the process started, in ticks since the boot: with its number, which process it is.
@@ -289,6 +296,19 @@ mod tests {
         );
         assert!(Stat::new("7 (a) S 1").is_none());
         assert!(Stat::new(") (").is_none());
+    }
+
+    #[test]
+    fn a_kernel_thread_is_known_by_its_flags() {
+        let stat = |flags| format!("7 (x) S 2 0 0 0 -1 {flags} {}100 0", "0 ".repeat(12));
+        for (flags, is) in [
+            ("69238880", true),
+            ("2129984", true),
+            ("4194560", false),
+            ("0", false),
+        ] {
+            assert_eq!(Stat::new(&stat(flags)).unwrap().is_kernel(), is, "{flags}");
+        }
     }
 
     #[test]

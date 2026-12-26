@@ -549,14 +549,19 @@ class FingerprintTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
             env = environment(bin_, state)
-            for args in ([], ["--publish"], ["--publish"]):
+            # A node publishes the component record alone at the boot of its image, which
+            # keeps no measurement: its fingerprint is all that says which build it runs.
+            for args in (["--components"], [], ["--publish"], ["--publish"]):
                 subprocess.run(
                     ["sh", str(SCRIPT), *args, str(textfile)], env=env, check=True, capture_output=True
                 )
-            lines = [x for x in (textfile / "os-updates.prom").read_text().splitlines()
-                     if "os_updates_packages_digest_info" in x]  # fmt: skip
-            self.assertEqual(len(lines), 3, lines)
-            self.assertRegex(lines[2], r'^os_updates_packages_digest_info\{digest="[0-9a-f]{16}"\} 1$')
+                lines = [x for f in textfile.glob("*.prom") for x in f.read_text().splitlines()
+                         if "os_updates_packages_digest_info" in x]  # fmt: skip
+                with self.subTest(args=args):
+                    self.assertEqual(len(lines), 3, lines)
+                    self.assertRegex(
+                        lines[2], r'^os_updates_packages_digest_info\{digest="[0-9a-f]{16}"\} 1$'
+                    )
 
 
 if __name__ == "__main__":

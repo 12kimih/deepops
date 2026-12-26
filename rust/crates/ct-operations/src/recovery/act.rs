@@ -125,7 +125,7 @@ fn cycle(
         ))?;
         return Ok(Status::BmcError);
     }
-    record.total += 1;
+    record.total = record.total.saturating_add(1);
     log(&format!(
         "{name}: power-cycled through its BMC (not responding {minutes} min, cycle {} of {} within the window)",
         record.recent(now, config.window).len(),

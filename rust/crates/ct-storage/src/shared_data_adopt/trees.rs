@@ -72,11 +72,12 @@ fn apart(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
-/// The directories below an open one, each opened once and as itself.
+/// The directories below an open one, each opened as itself. Open are the one asked for last and
+/// those above it, however many there are: the paths come sorted, so few are opened twice.
 struct Tree {
-    // BUG(port): every directory stays open to the end: a tree of more directories than a process
-    // may have files open (1024 where nothing says otherwise) is never adopted.
-    open: BTreeMap<String, Directory>,
+    top: Directory,
+    /// Each with its path, the one below after the one above.
+    open: Vec<(String, Directory)>,
     /// Whose a missing directory is made; None where none is made.
     make: Option<Writer>,
 }
@@ -84,33 +85,49 @@ struct Tree {
 impl Tree {
     fn new(top: Directory, make: Option<Writer>) -> Self {
         Tree {
-            open: BTreeMap::from([(String::new(), top)]),
+            top,
+            open: Vec::new(),
             make,
         }
     }
 
+    /// The directory of a path, open until another is asked for.
     fn directory(&mut self, path: &str) -> io::Result<&Directory> {
-        let mut upwards = vec![];
-        let mut at = path;
-        while !self.open.contains_key(at) {
-            upwards.push(at);
-            at = apart(at).0;
+        let above = |open: &str| {
+            let rest = path.strip_prefix(open);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        while self.open.last().is_some_and(|(open, _)| !above(open)) {
+            self.open.pop();
         }
-        for path in upwards.into_iter().rev() {
-            let (up, name) = apart(path);
-            let name = names::os(name);
-            let missing = || io::Error::from(Errno::ENOENT);
-            let above = self.open.get(up).ok_or_else(missing)?;
-            if let Some(writer) = self.make
-                && above.make(&name, 0o755)?
-            {
-                let made = above.below(&name)?;
-                made.give(writer.uid, Some(writer.gid), DIRECTORY_MODE)?;
-            }
-            let below = above.below(&name)?;
-            self.open.insert(path.to_owned(), below);
+        let mut at = self.open.last().map_or(0, |(open, _)| open.len());
+        while at < path.len() {
+            let from = if at == 0 { 0 } else { at + 1 };
+            let rest = path.get(from..).unwrap_or_default();
+            let name = rest.split_once('/').map_or(rest, |(name, _)| name);
+            at = from + name.len();
+            let below = self.below(self.open.last().map_or(&self.top, |(_, open)| open), name)?;
+            self.open
+                .push((path.get(..at).unwrap_or_default().to_owned(), below));
         }
-        self.open.get(path).ok_or_else(|| Errno::ENOENT.into())
+        Ok(self.open.last().map_or(&self.top, |(_, open)| open))
+    }
+
+    /// Opens a directory of an open one, made where missing if this tree makes them.
+    fn below(&self, above: &Directory, name: &str) -> io::Result<Directory> {
+        let name = names::os(name);
+        let Some(writer) = self.make else {
+            return above.below(&name);
+        };
+        if let Some(made) = above.make_for(&name, writer.uid, Some(writer.gid), DIRECTORY_MODE)? {
+            return Ok(made);
+        }
+        let below = above.below(&name)?;
+        if below.own()?.owner() != writer.uid {
+            // Made by a run cut short right there.
+            below.give(writer.uid, Some(writer.gid), DIRECTORY_MODE)?;
+        }
+        Ok(below)
     }
 
     /// Looks at a path, never through a link.
@@ -278,9 +295,8 @@ fn take(
     file.hand_over(writer.uid, writer.gid, FILE_MODE)
         .map_err(|error| Failure::File { path: None, error })?;
     let place = request.place.join(names::path(path));
-    from.link(name, &place)
-        .map_err(|error| Failure::file(&place, error))?;
-    from.give_link(name, uid, file.look.gid).map_err(failed)
+    from.link_for(name, &place, uid, file.look.gid)
+        .map_err(|error| Failure::file(&place, error))
 }
 
 /// What [`take`] does after its rename, for a file that a run cut short brought: made the
@@ -315,13 +331,10 @@ fn finish(
         Err(error) if there(&error) => return Ok(()),
         Err(error) => return Err(failed(error)),
     };
-    match from.link(name, &place) {
-        Ok(()) => from
-            .give_link(name, owner.uid.as_raw(), owner.gid.as_raw())
-            .map_err(failed),
+    match from.link_for(name, &place, owner.uid.as_raw(), owner.gid.as_raw()) {
         // The link, or what its owner did there since.
         Err(error) if there(&error) => Ok(()),
-        Err(error) => Err(Failure::file(&place, error)),
+        linked => linked.map_err(|error| Failure::file(&place, error)),
     }
 }
 
@@ -365,6 +378,8 @@ pub(crate) fn adopt(request: &Request<'_>, manifest: &Manifest) -> Result<Adopte
     let failed = |error| Failure::file(partial, error);
     let above = staged.tree.directory("").map_err(failed)?;
     above.rename(partial, above, place).map_err(failed)?;
+    // Before the ledger, which is synced, says so; the renames before it go with it.
+    above.sync().map_err(failed)?;
     Ok(Adopted {
         files: i64::try_from(manifest.files.len()).unwrap_or(i64::MAX),
         bytes: manifest.bytes(),

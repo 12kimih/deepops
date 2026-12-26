@@ -8,7 +8,7 @@ import random
 import socket
 import threading
 
-from judge import NOW, Case
+from judge import NOW, Case, unreadable
 
 HOUR = 3600
 SECRET = "p w'\"$x"
@@ -75,9 +75,10 @@ RUN = ("run", "config.json")
 # Runs the program again and again: before each run the clock and the replies of that round.
 ROUNDS = 'for round in rounds/*; do . "$round"; echo "== ${round##*/}"; "$@"; echo "status $?"; done'
 # Makes the program's own command known to a reply, which starts it a second time in the middle
-# of the first, and waits until that one has ended too.
+# of the first, and waits until that one has ended too. It holds no output of the reply's, or the
+# first would wait for the reply as long as the second waits for the first.
 AGAIN = 'export AGAIN="$(printf "%q " "$@")"; "$@"; s=$?; while [ ! -e second-ended ]; do sleep 0.05; done; exit $s'
-SECOND = 'if [ ! -e again ]; then : >again; (/usr/bin/setsid bash -c "$AGAIN >second 2>&1; : >second-ended" &); sleep 0.5; fi\n'
+SECOND = 'if [ ! -e again ]; then : >again; (/usr/bin/setsid bash -c "$AGAIN >second 2>&1; : >second-ended" </dev/null >/dev/null 2>&1 &); sleep 0.5; fi\n'
 
 
 def shut_with(state=None):
@@ -189,7 +190,7 @@ def cases():
         add(f"port {number}", [gone(address="127.0.0.1")], dead, cfg=config(ssh_port=number))
     add("no ping here", [gone(address="127.0.0.1")], dead, fakes="slurm", env={"FIXTURES": "{dir}"})
     add("no ping and no BMC's client here", [gone()], dead, fakes="slurm", env={"FIXTURES": "{dir}"})
-    add("a ping that hangs", [gone()], dead, ping="exec sleep 20\n")
+    add("a ping that hangs", [gone()], dead, ping="exec sleep 20\n", env={"JUDGE_PACE": "10"})
     for name, status in {
         "off": OFF, "ON": "echo 'CHASSIS POWER IS ON'\n", "on after a warning": "echo 'a warning'; " + ON, "on, then more": ON + "echo done\n", "nothing": "", "only blanks": "echo '  '\n",
         "an error": "echo 'Error: Unable to establish IPMI v2 / RMCP+ session' >&2; exit 1\n", "on with an error": ON + "exit 1\n", "an error in both": "echo out; echo err >&2; exit 1\n",
@@ -197,8 +198,8 @@ def cases():
         "bytes": "printf '\\xff on\\n'\n",
     }.items():  # fmt: skip
         add(f"the BMC says {name}", [gone()], dead, status=status)
-    add("a silent BMC", [gone()], dead, status="exec sleep 45\n")
-    add("a BMC silent at the cycle", [gone()], dead, cycle="exec sleep 45\n")
+    add("a silent BMC", [gone()], dead, status="exec sleep 45\n", env={"JUDGE_PACE": "10"})
+    add("a BMC silent at the cycle", [gone()], dead, cycle="exec sleep 45\n", env={"JUDGE_PACE": "10"})
     add(
         "Slurm refuses the state",
         [gone()],
@@ -265,6 +266,14 @@ def cases():
     }.items():  # fmt: skip
         files = {"state/state.json": state} if isinstance(state, bytes) else None
         add(f"a state {name}", [gone()], None if files else state, files=files)
+    for args in (RUN, (*RUN, "--dry-run"), ("publish", "config.json")):
+        add(
+            f"a state that cannot be read, {args}",
+            [gone()],
+            args=args,
+            files={"state/state.json": unreadable},
+        )
+        add(f"a damaged state, {args}", [gone()], '{"nodes": ', args=args)
     add("a state since NaN", [gone()], '{"nodes": {"n1": {"since": NaN}}}', uncaught="node-recovery")
     add(
         "a state since for ever",
@@ -434,4 +443,5 @@ BREAKS = [
     ("node_recovery", 'node.get("address") or name', "name"),
     ("node_recovery", "return code == 0, (out or err).strip()", "return code == 0, (err or out).strip()"),
     ("node_recovery", 'if acting and not (node.get("reason") or "").startswith(CAPPED):', "if acting:"),
+    ("node_recovery", "holding=not dry_run", "holding=True"),
 ]  # fmt: skip

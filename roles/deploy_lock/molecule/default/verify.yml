@@ -31,3 +31,16 @@
           - deploy_lock_dir.stat.pw_name == 'root'
           - deploy_lock_dir.stat.gr_name == admin_group
           - deploy_lock_dir.stat.mode == '3770'
+
+    - name: Read the directory of the unfinished runs
+      ansible.builtin.stat:
+        path: /var/lib/deepops/deploy-runs
+      register: deploy_lock_runs
+
+    - name: It is the same group's, each member taking away another's note
+      ansible.builtin.assert:
+        that:
+          - deploy_lock_runs.stat.isdir
+          - deploy_lock_runs.stat.pw_name == 'root'
+          - deploy_lock_runs.stat.gr_name == admin_group
+          - deploy_lock_runs.stat.mode == '2770'
