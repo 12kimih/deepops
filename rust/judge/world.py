@@ -4,8 +4,10 @@
     Case(..., through=world.THROUGH, files=world.files({...}))
 
 The program runs in user, mount, pid, time and network namespaces made for it. It is root
-there and nothing outside: it sees, signals and reads only what the case gives it, and all of
-it ends with the run, also when the judge is killed. SPEC, in the run's directory, says what
+there and nothing outside: it signals only processes of the run, it can write nowhere but in the
+run's directory and what the case mounts from it (every other mount is read-only: a judged
+program that removes at a fixed path would remove ours), and all of it ends with the run, also
+when the judge is killed. SPEC, in the run's directory, says what
 the host is; it is taken away before the program starts. Its keys, all optional:
 
     ids         "one" (default): root alone, everything of the run its; "range": root and the
@@ -38,6 +40,7 @@ the case fails. Python 3.9 or newer, standard library only.
 
 import ctypes
 import fcntl
+import itertools
 import json
 import os
 import pwd
@@ -55,10 +58,11 @@ THROUGH = (sys.executable, "-I", "-B", os.path.abspath(__file__), "{dir}/world.j
 PROC = "proc"
 NEWNS, NEWUSER, NEWPID, NEWNET, NEWTIME = 0x20000, 0x10000000, 0x20000000, 0x40000000, 0x80
 BIND, REC, PRIVATE = 0x1000, 0x4000, 0x40000
+MOUNT_SETATTR, HERE, RECURSIVE, READ_ONLY = 442, -100, 0x8000, 1  # mount_setattr(2)
 DEATH_SIGNAL = 1  # PR_SET_PDEATHSIG
 GET_FLAGS, SET_FLAGS, UP = 0x8913, 0x8914, 1  # of an interface
-CLOSED_BY_READER, INOTIFY_CLOEXEC = 0x10, 0o2000000
-SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+# What the host's own programs are started with: nothing of the case's.
+SYSTEM = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 STAND_IN = """#!/bin/bash
 printf '%s\\0' "${0##*/}" "$@" >>"$JUDGE_CALLS"
 printf '\\n' >>"$JUDGE_CALLS"
@@ -81,6 +85,13 @@ def called(result):
 
 def mount(source, target, flags):
     called(libc.mount(os.fsencode(source), os.fsencode(target), None, ctypes.c_ulong(flags), None))
+
+
+def read_only(path, on):
+    """Makes the mount of PATH read-only with every one below it, or that one writable."""
+    attributes = struct.pack("QQQQ", READ_ONLY if on else 0, 0 if on else READ_ONLY, 0, 0)
+    called(libc.syscall(MOUNT_SETATTR, HERE, os.fsencode(path), RECURSIVE if on else 0, attributes,
+                        len(attributes)))  # fmt: skip
 
 
 def put(path, text):
@@ -110,14 +121,13 @@ def map_range():
     if not helper:
         os.close(ready[1])
         os.read(ready[0], 1)
-        os.environ["PATH"] = SYSTEM_PATH  # the case's own has none of these
         for program, (ask, own) in ids.items():
             first, count = (
-                subprocess.run(ask, capture_output=True, text=True, errors="replace", check=True)
+                subprocess.run(ask, capture_output=True, text=True, errors="replace", check=True, env=SYSTEM)
                 .stdout.split("\n")[0]
                 .split()[-2:]
             )
-            subprocess.run([program, str(me), "0", str(own), "1", "1", first, count], check=True)
+            subprocess.run([program, str(me), "0", str(own), "1", "1", first, count], check=True, env=SYSTEM)
         os._exit(0)
     os.close(ready[0])
     called(libc.unshare(NEWUSER))
@@ -224,11 +234,16 @@ class World:
             flags = struct.unpack("16sH14x", fcntl.ioctl(s, GET_FLAGS, asked))[1]
             fcntl.ioctl(s, SET_FLAGS, struct.pack("16sH14x", b"lo", flags | UP))
         for address in self.spec.get("addresses", ()):
-            subprocess.run(["ip", "addr", "add", address, "dev", "lo"], check=True, env={"PATH": SYSTEM_PATH})
+            subprocess.run(["ip", "addr", "add", address, "dev", "lo"], check=True, env=SYSTEM)
 
     def mount(self):
-        """The case's directories over the host's, /proc last: until then it is needed."""
+        """The host's mounts read-only but for the run's own place, then the case's
+        directories over them, /proc last: until then it is needed."""
         mount("none", "/", REC | PRIVATE)
+        mount(self.place, self.place, BIND)
+        read_only("/", True)
+        read_only(self.place, False)
+        os.chdir(self.top)  # the same directory by its new mount
         mounts = dict(self.spec.get("mounts", {}))
         ours = mounts.pop("/proc", None)
         for target, source in mounts.items():
@@ -355,15 +370,15 @@ class World:
             time.sleep(max(0.0, began + every - time.monotonic()))
 
     def tell(self, path, texts):
-        watch = called(libc.inotify_init1(INOTIFY_CLOEXEC))
-        called(libc.inotify_add_watch(watch, os.fsencode(path), CLOSED_BY_READER))
-        number = 0
-        while True:
+        """Each reader gets a pipe of its own: while one waits for its text, the next pipe is
+        put in the place, so nobody can open one that is read already."""
+        following = os.path.join(self.place, "pipe-" + path.replace("/", "-"))
+        for text in itertools.chain(texts, itertools.repeat(texts[-1])):
             fd = os.open(path, os.O_WRONLY)  # once somebody reads
-            os.write(fd, texts[min(number, len(texts) - 1)].encode())
+            os.mkfifo(following)
+            os.rename(following, path)
+            os.write(fd, text.encode())
             os.close(fd)
-            number += 1
-            os.read(watch, 4096)  # and has read it to the end: the next text is for the next
 
     def answer(self, listening, answers, log):
         kept = []
