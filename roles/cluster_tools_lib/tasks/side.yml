@@ -1,0 +1,134 @@
+---
+# Which programs of the package run in Rust on this host (cluster_tools_lib_rust_programs,
+# rust/SWITCH.md). The package's playbook and a site deploy include it last, when every role has
+# written its commands: a program's way back is tried through each of them before it stays over.
+# With an empty list nothing of it is on the host.
+- name: Look for the command that says which side a program runs on
+  ansible.builtin.stat:
+    path: "{{ _cluster_tools_lib_side_command }}"
+    get_checksum: false
+  register: cluster_tools_lib_side_there
+  tags: [always]  # the record below reads it
+
+- name: Say which sides would change
+  when: ansible_check_mode and cluster_tools_lib_side_there.stat.exists
+  block:
+    - name: Ask what the config would change
+      ansible.builtin.command:
+        argv: ["{{ _cluster_tools_lib_side_command }}", apply, --check, /dev/stdin]
+        stdin: "{{ {'programs': cluster_tools_lib_rust_programs, 'held': cluster_tools_lib_rust_held} | to_json }}"
+      register: cluster_tools_lib_side_preview
+      changed_when: cluster_tools_lib_side_preview.rc == 3
+      failed_when: cluster_tools_lib_side_preview.rc not in [0, 3]
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Show what the config would change
+      ansible.builtin.debug:
+        msg: "{{ (cluster_tools_lib_side_preview.stdout | from_json).changed }}"
+      when: cluster_tools_lib_side_preview is changed
+
+- name: Put the programs on the side the config names
+  when: cluster_tools_lib_rust_programs | length > 0
+  block:
+    - name: Install the command that says which side a program runs on
+      ansible.builtin.copy:
+        src: side.py
+        dest: "{{ _cluster_tools_lib_side_command }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the programs that run in Rust
+      ansible.builtin.copy:
+        content: "{{ {'programs': cluster_tools_lib_rust_programs, 'held': cluster_tools_lib_rust_held} | to_nice_json }}\n"
+        dest: "{{ _cluster_tools_lib_side_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the units that watch the programs in Rust
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ _cluster_tools_lib_side_units }}"
+      register: cluster_tools_lib_side_unit_files
+
+    - name: Apply the sides
+      change_command:
+        argv: ["{{ _cluster_tools_lib_side_command }}", apply]
+        unless: ["{{ _cluster_tools_lib_side_command }}", apply, --check, "{{ _cluster_tools_lib_side_config }}"]
+
+    - name: Read which programs are not on the Rust, and why
+      ansible.builtin.command:
+        argv: ["{{ _cluster_tools_lib_side_command }}", status]
+      register: cluster_tools_lib_side_status
+      changed_when: false
+      check_mode: false  # read-only
+      when: cluster_tools_lib_side_there.stat.exists or not ansible_check_mode  # a preview of a new host has none
+
+    - name: Say which programs are not on the Rust, and why
+      ansible.builtin.debug:
+        msg: "{{ cluster_tools_lib_side_status.stdout_lines | reject('match', '[a-z_]+. rust$') | list }}"
+      when: cluster_tools_lib_side_status.stdout_lines | default([]) | reject('match', '[a-z_]+. rust$') | list | length > 0
+
+    - name: Enable the timer that watches the programs in Rust
+      systemd_unit:
+        name: cluster-tools-side.timer
+        enabled: true
+        state: "{{ 'restarted' if cluster_tools_lib_side_unit_files is changed else 'started' }}"
+        daemon_reload: true
+
+- name: Take every program back to the Python
+  when: cluster_tools_lib_rust_programs | length == 0 and cluster_tools_lib_side_there.stat.exists
+  block:
+    - name: Empty the list of the programs that run in Rust
+      ansible.builtin.copy:
+        content: "{}\n"
+        dest: "{{ _cluster_tools_lib_side_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Take each program back
+      change_command:
+        argv: ["{{ _cluster_tools_lib_side_command }}", apply]
+        unless: ["{{ _cluster_tools_lib_side_command }}", apply, --check, "{{ _cluster_tools_lib_side_config }}"]
+
+    - name: Stop the timer that watches the programs in Rust
+      systemd_unit:
+        name: cluster-tools-side.timer
+        enabled: false
+        state: stopped
+
+    - name: Remove what watched the programs in Rust
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ [_cluster_tools_lib_side_dir, _cluster_tools_lib_side_command, _cluster_tools_lib_side_config,
+            _cluster_tools_lib_side_textfile]
+           + _cluster_tools_lib_side_units | map('regex_replace', '^', '/etc/systemd/system/') | list }}
+
+- name: Find the units that tell of a failure in Rust
+  find_present:
+    paths: /etc/systemd/system
+    patterns: "{{ _cluster_tools_lib_side_dropin }}"
+    recurse: true
+  register: cluster_tools_lib_side_dropins
+  tags: [always]
+
+# A claim of its own beside the library's.
+- name: Record which files say and watch the sides
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: cluster_tools_lib_side
+    component_record_items: "{{ cluster_tools_lib_side_items if cluster_tools_lib_rust_programs | length > 0 else [] }}"
+  when: cluster_tools_lib_rust_programs | length > 0 or cluster_tools_lib_side_there.stat.exists
+  tags: [always]

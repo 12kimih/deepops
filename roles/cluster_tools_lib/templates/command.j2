@@ -9,11 +9,12 @@ import sys
 # The command's own first arguments (cluster_tools_lib_command.args), before its caller's.
 sys.argv[1:1] = {{ cluster_tools_lib_command.args | to_json }}
 {% endif %}
-# Which side runs: the Rust where a file has this program's name, nobody holds it back and the
-# live release has a binary; else the Python below (files/side.py, rust/SWITCH.md). A person may
-# choose for themselves by CLUSTER_TOOLS_SIDE (rust, python); "say" only names the side.
+# Which side runs: the Rust where a file has this program's name, nobody holds it back and it was
+# judged against the live release, which then has it; else the Python below (files/side.py,
+# rust/SWITCH.md). A person may choose for themselves by CLUSTER_TOOLS_SIDE (rust, python); "say"
+# only names the side.
 own, chosen = "{{ cluster_tools_lib_config_dir }}/rust/{{ cluster_tools_lib_command.module | split('.') | last }}", os.environ.get("CLUSTER_TOOLS_SIDE")
-binary = "{{ cluster_tools_lib_dir }}/cluster_tools/../cluster-tools"
+binary = "{{ cluster_tools_lib_dir }}/cluster_tools/../rust/{{ cluster_tools_lib_command.module | split('.') | last }}"
 switched = chosen == "rust" or (os.path.exists(own) and not os.path.lexists(own + ".held") and chosen != "python")
 if switched and not os.access(binary, os.X_OK):
     switched = False
@@ -24,7 +25,7 @@ if switched:
     try:
         os.execv(binary, [binary, os.path.basename(own), *sys.argv[1:]])
     except OSError as e:  # no program of this host's: the Python is there
-        print(f"cluster-tools: {binary}: {e.strerror}; the Python runs", file=sys.stderr)
+        print(f"{binary}: {e.strerror}; the Python runs", file=sys.stderr)
 
 sys.path.insert(0, "{{ cluster_tools_lib_dir }}")
 from cluster_tools.cli import line_output  # noqa: E402

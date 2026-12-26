@@ -10,9 +10,11 @@ and switched to on each host (roles/cluster_tools_lib, tasks/release.yml).
                                              was in the release, follows LIVE from now on
     release.py preflight RELEASE_DIR UNIT_DIR...   start each importing program's code and
                                              config from RELEASE_DIR; exit 1 names those that fail
-    release.py rust RELEASE_DIR BINARY       RELEASE_DIR/cluster-tools, the Rust of its programs;
-                                             refused where BINARY was judged against another
-                                             release (rust/SWITCH.md)
+    release.py rust RELEASE_DIR PROGRAM...   RELEASE_DIR/rust/PROGRAM, for these programs alone:
+                                             the binary put there as cluster-tools.given, refused
+                                             where it was judged against another release
+                                             (rust/SWITCH.md)
+    release.py given RELEASE_DIR PROGRAM...  exit 0 where `rust` would change nothing
     release.py switch LIVE RELEASE_DIR KEEP  LIVE -> RELEASE_DIR/cluster_tools, atomically
     release.py consumers UNIT_DIR...         the services that import the package
     release.py stale LIVE < SHOW             of those, the active ones on an older package
@@ -64,7 +66,7 @@ import time
 
 PACKAGE = "cluster_tools"
 PROGRAMS = ("cluster_bot",)
-RUST = "cluster-tools"  # the one binary, beside the package
+RUST, GIVEN = "cluster-tools", "cluster-tools.given"  # the one binary, beside the package
 CONSUMER = "X-Imports-Cluster-Tools=yes"
 AT_FDCWD = -100
 RENAME_EXCHANGE = 2
@@ -125,22 +127,39 @@ def unpack(archive_path, release_dir):
     return 0
 
 
-def add_rust(release_dir, binary):
-    """BINARY beside the package of RELEASE_DIR, whose name is the package's content: it says
-    itself which release it was judged against, and starts on this host or is refused. The one
-    switch of LIVE then moves both sides, and a release without a binary runs the Python."""
-    proc = proc_of(os.path.join(release_dir, PACKAGE))
-    rc, out, err = proc.outcome([binary, "--version"], timeout=60)
-    said = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
-    release = os.path.basename(os.path.normpath(release_dir))
-    if rc != 0 or said.get("python") != release:
-        raise SystemExit(f"release.py: {binary} was judged against release {said.get('python', 'unknown')}, "
-                         f"not {release}{': ' + err if err else ''}")  # fmt: skip
-    path = os.path.join(release_dir, RUST)
-    shutil.copyfile(binary, f"{path}.new")
-    os.chmod(f"{path}.new", 0o755)
-    os.rename(f"{path}.new", path)  # one that runs keeps the file it was started from
+def add_rust(release_dir, programs):
+    """PROGRAMS of RELEASE_DIR in Rust: rust/PROGRAM, a link to the binary that a deploy put
+    there as GIVEN. The binary says itself which release it was judged against, and starts on
+    this host, or is refused: a release's name is the package's content, so the one switch of
+    LIVE moves both sides, and a program without its link runs the Python."""
+    given, path, links = (os.path.join(release_dir, name) for name in (GIVEN, RUST, "rust"))
+    if programs:
+        rc, out, err = proc_of(os.path.join(release_dir, PACKAGE)).outcome([given, "--version"], timeout=60)
+        said = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+        release = os.path.basename(os.path.normpath(release_dir))
+        if rc != 0 or said.get("python") != release:
+            raise SystemExit(f"release.py: {given} was judged against release {said.get('python', 'unknown')}, "
+                             f"not {release}{': ' + err if err else ''}")  # fmt: skip
+        if not (os.path.exists(path) and os.path.samefile(given, path)):
+            if os.path.lexists(f"{path}.new"):
+                os.unlink(f"{path}.new")
+            os.link(given, f"{path}.new")
+            os.rename(f"{path}.new", path)  # one that runs keeps the file it was started from
+    os.makedirs(links, mode=0o755, exist_ok=True)
+    have = set(os.listdir(links))
+    for name in have - set(programs):
+        os.unlink(os.path.join(links, name))
+    for name in set(programs) - have:
+        os.symlink(os.path.join(os.pardir, RUST), os.path.join(links, name))
     return 0
+
+
+def has_rust(release_dir, programs):
+    """Whether RELEASE_DIR has PROGRAMS in Rust, those alone, by the binary a deploy put there."""
+    given, path, links = (os.path.join(release_dir, name) for name in (GIVEN, RUST, "rust"))
+    have = set(os.listdir(links)) if os.path.isdir(links) else set()
+    same = os.path.exists(path) and os.path.exists(given) and os.path.samefile(given, path)
+    return have == set(programs) and (same or not programs)
 
 
 def exchange(a, b):
@@ -323,8 +342,10 @@ def main(argv):
         return build(argv[1], argv[2:])
     if len(argv) == 3 and argv[0] == "unpack":
         return unpack(argv[1], argv[2])
-    if len(argv) == 3 and argv[0] == "rust":
-        return add_rust(argv[1], argv[2])
+    if len(argv) >= 2 and argv[0] == "rust":
+        return add_rust(argv[1], argv[2:])
+    if len(argv) >= 2 and argv[0] == "given":
+        return 0 if has_rust(argv[1], argv[2:]) else 1
     if len(argv) == 4 and argv[0] == "switch":
         return switch(argv[1], argv[2], argv[3])
     if len(argv) == 3 and argv[0] == "adopt":

@@ -1,0 +1,6 @@
+---
+# A program of the package taken to the Rust and back on a host with systemd (tasks/side.yml,
+# files/side.py): the OnFailure= of its unit, the timer's file and a deploy over a person's hold.
+# The binary is a stand-in that fails: what is tried is the way, not a port.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

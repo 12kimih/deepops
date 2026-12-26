@@ -160,6 +160,56 @@ Evidence: Units, Host up for.
 
 Why: The usage report's runs (roles/slurm_usage_report) enforce rules whoever is told: the hourly one cancels jobs leaving their GPUs idle, the I/O one the jobs holding a slow disk. One every few minutes (io, fs, ssh, alerts) fails and passes too quickly for its unit's failed state to last until HostSystemdUnitFailed reads it, so each run says its own last success (cluster_tools.usage_report succeeded), written only when nothing failed: a dozen runs in a row of the frequent ones, three of the hourly one.
 
+### ClusterToolsRustFailed
+
+{name} failed in Rust on {host}, and {program} went back to the Python there (severity `warning`)
+
+Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u {name}` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `cluster-tools-side again {program}` on the host.
+
+Evidence: Verdict, Also failed.
+
+Why: The programs that run in Rust (roles/cluster_tools_lib tasks/side.yml, rust/SWITCH.md): each went over with the Python beside it, and one that fails goes back by itself.
+
+### ClusterToolsInputFault
+
+{name} on {host} fails in Rust and in Python alike (severity `warning`)
+
+Neither side of {program} is to blame: the fault is in what both were given (its config, its state, a command or a server it asks). `journalctl -u {name}` on {host} says what. It ends with the first run that comes through.
+
+Evidence: Unit, Fails so on, Host up for.
+
+### ClusterToolsHeldBack
+
+{program} is held back on the Python on {host} (severity `info`, after `1d`)
+
+`cluster-tools-side status` on {host} says who held it and why. It stays so over deploys and reboots: `cluster-tools-side again {program}` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held.
+
+Evidence: Held back on.
+
+### ClusterToolsHoldForgotten
+
+{host} forgets at its next boot that {program} is held back on the Python (severity `warning`, after `1h`)
+
+The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `cluster-tools-side again {program}`.
+
+Evidence: Held back on, Host up for.
+
+### ClusterToolsRustNotJudged
+
+{program} runs in Python on {host}: no Rust was judged against the live release (severity `info`, class `backlog`, after `1d`)
+
+The Python changed and its Rust was not judged with it, or the judge found a difference. `rust/tools/release_build.py judged` in the deploy checkout says which; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary.
+
+Evidence: Runs in Python on.
+
+### ClusterToolsRustSlow
+
+{name} on {host} takes more than twice as long in Rust as it did in Python (severity `info`, after `1h`)
+
+Its work may have grown since: run both beside each other (`rust/tools/shadow.py run {program}`, rust/SHADOW.md) before blaming the Rust.
+
+Evidence: Last run.
+
 ## container-storage.yml
 
 ### ContainerStorageCleanupStale

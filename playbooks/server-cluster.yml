@@ -679,3 +679,8 @@
         tasks_from: programs
       vars:
         cluster_tools_lib_site_end: true
+
+    - name: Put each program of the package on its side, the Python or the Rust
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: side

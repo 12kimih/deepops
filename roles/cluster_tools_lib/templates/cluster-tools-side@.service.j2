@@ -1,0 +1,14 @@
+{{ ansible_managed | comment }}
+# Started by OnFailure= of each unit whose program is on the Rust (cluster-tools-side apply writes
+# the drop-ins): the program goes back to the Python (rust/SWITCH.md).
+[Unit]
+Description=Take the program of %i back to the Python, as it failed in Rust
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+# It may start the unit once more and waits for that run (START_LIMIT in side.py).
+TimeoutStartSec=35min
+# An administrator who stops it takes nothing back: the program is on the Python by then.
+SuccessExitStatus=SIGTERM
+ExecStart={{ _cluster_tools_lib_side_command }} failed %i

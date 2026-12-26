@@ -70,5 +70,25 @@ _cluster_tools_lib_release_dir: >-
   {{ (_cluster_tools_lib_releases ~ '/' ~ cluster_tools_lib_release.hash)
      if cluster_tools_lib_release is defined else cluster_tools_lib_dir }}
 _cluster_tools_lib_build_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/deepops/cluster-tools"
+# What rust/tools/release_build.py says of the binary judged against the release this run
+# publishes: {} where there is none yet.
+_cluster_tools_lib_rust_build: "{{ cluster_tools_lib_rust_builds }}/{{ cluster_tools_lib_release.hash }}"
+_cluster_tools_lib_rust_judged: >-
+  {{ (lookup('ansible.builtin.file', _cluster_tools_lib_rust_build ~ '/judged.json') | from_json)
+     if (_cluster_tools_lib_rust_build ~ '/judged.json') is file else {} }}
+# Which side each program runs on (files/side.py, tasks/side.yml): the command, its config, its
+# units and what it shows node_exporter.
+_cluster_tools_lib_side_command: /usr/local/sbin/cluster-tools-side
+_cluster_tools_lib_side_config: "{{ cluster_tools_lib_config_dir }}/rust.json"
+_cluster_tools_lib_side_dir: "{{ cluster_tools_lib_config_dir }}/rust"
+_cluster_tools_lib_side_textfile: "{{ node_exporter_prom_dir }}/cluster-tools-side.prom"
+_cluster_tools_lib_side_units: [cluster-tools-side.service, cluster-tools-side.timer, cluster-tools-side@.service]
+_cluster_tools_lib_side_dropin: 90-cluster-tools-side.conf  # DROPIN of files/side.py
+# What tasks/side.yml writes, with the drop-ins its command made for the units of the programs.
+cluster_tools_lib_side_items: >-
+  {{ ['dir:' ~ _cluster_tools_lib_side_dir, 'file:' ~ _cluster_tools_lib_side_command,
+      'file:' ~ _cluster_tools_lib_side_config, 'file:' ~ _cluster_tools_lib_side_textfile]
+     + _cluster_tools_lib_side_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + cluster_tools_lib_side_dropins.files | map(attribute='path') | map('regex_replace', '^', 'file:') | list }}
 # What the role writes (component_record claim): the library, every release in it.
 cluster_tools_lib_items: ["dir:{{ cluster_tools_lib_dir }}"]
