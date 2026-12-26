@@ -114,6 +114,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -205,6 +206,7 @@ TRACE_CALLS = ",".join(
         "getdents",
         "getdents64",
         "fchdir",
+        "socket",
         "clone",
         "clone3",
         "fork",
@@ -324,7 +326,10 @@ class Trace:
         self.listed = set()  # directories read with getdents
         self.pids = set()
         self.ports = set()
-        self.reached = []  # (family, address, port, ok, errno) of each connect
+        # (family, address, port, ok, errno, the program's arguments) of each connect.
+        self.reached = []
+        self.datagram = set()  # its sockets that send single messages (UDP), by inode
+        self.handles = {}  # (pid, descriptor) -> the directory opened to name others by it
         self.routed = set()  # the address families whose routes it asked for (_socket)
         self.problems = []
         self.argv = {}  # pid -> the arguments of the program it runs
@@ -388,8 +393,8 @@ def parse(lines):
             # The same call again, on the same paths: it says nothing new (what a path
             # was first, and whether it was read before written, are both settled).
             continue
-        if text.startswith(("+++", "---")):
-            continue
+        if text.startswith(("+++", "---")) or text.endswith("<detached ...>"):
+            continue  # a signal, an end; a process the step left behind, which outlived it
         t.pids.add(pid)
         open_paren = text.find("(")
         result_at = text.rfind(" = ")
@@ -409,6 +414,7 @@ def parse(lines):
             and name != "execve"
             and '/index"' not in args
             and '/HEAD"' not in args
+            and "O_PATH" not in args
             and (args.startswith(('"/', "AT_FDCWD<")) or (args[:1].isdigit() and "<" in args[:12]))
         ):
             seen.add(text)
@@ -457,8 +463,12 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
                 t.listed.add(path)
                 t.look(path, True)
         return
+    if name == "socket":
+        if ok and "SOCK_DGRAM" in args and ret_path:
+            t.datagram.add(ret_path)
+        return
     if name in ("connect", "bind", "getsockname"):
-        _socket(t, name, args, ok, errno)
+        _socket(t, pid, name, args, ok, errno)
         return
     # Each path named, with the directory it is relative to: (directory, string).
     named = []
@@ -528,6 +538,8 @@ def _call(t, pid, name, args, ok, ret, ret_path, errno, cwd, parent, waiting):
             t.readers.setdefault(paths[0], set()).add((tuple(t.argv.get(pid) or ()), t.cwd.get(pid)))
         if not write:
             t.look(paths[0], ok or errno not in ("ENOENT", "ENOTDIR"), read=True)
+            if ok and ret_path and "O_PATH" in args:
+                t.handles[pid, ret] = clean(ret_path)
             if ok and ret_path and ret_path != paths[0]:
                 t.look(clean(ret_path), True, read=True)  # where the links led
             return
@@ -587,7 +599,10 @@ def told(argv):
     return TELLS.get(name, [])
 
 
-def _socket(t, name, args, ok, errno):
+HANDLE = re.compile(r"^/proc/self/fd/(\d+)(?=/)")
+
+
+def _socket(t, pid, name, args, ok, errno):
     m = SOCKADDR.search(args)
     if not m:
         return
@@ -596,17 +611,24 @@ def _socket(t, name, args, ok, errno):
         if port and ok:
             t.ports.add(int(port))
         return
+    argv = tuple(t.argv.get(pid) or ())
     if family == "AF_UNIX":
-        t.reached.append(("unix", (abstract or "") + unescape(path or ""), None, ok, errno))
-    elif family in ("AF_INET", "AF_INET6") and port == "0" and (ok or errno in NO_ROUTE):
-        # getaddrinfo(3) orders a name's addresses by the source address the kernel would
-        # use for each: it connects a datagram socket to port 0, which sends nothing and
-        # reads the host's addresses and routes.
-        t.routed.add(family)
+        path = unescape(path or "")
+        # A socket named through its directory's descriptor, the name being too long.
+        path = HANDLE.sub(lambda h: t.handles.get((pid, h[1]), h[0]), path)
+        t.reached.append(("unix", (abstract or "") + path, None, ok, errno, argv))
     elif family in ("AF_INET", "AF_INET6"):
-        t.reached.append(("inet", v4 or v6 or "", int(port) if port else None, ok, errno))
+        fd = FD.match(args)
+        datagram = bool(fd) and fd.group(2) in t.datagram
+        if (port == "0" or datagram and (v4 or v6) in ("0.0.0.0", "::")) and (ok or errno in NO_ROUTE):
+            # getaddrinfo(3) orders a name's addresses by the source address the kernel would
+            # use for each: it connects a datagram socket to it, which sends nothing and
+            # reads the host's addresses and routes.
+            t.routed.add(family)
+        else:
+            t.reached.append(("udp" if datagram else "tcp", v4 or v6 or "", int(port or 0), ok, errno, argv))
     elif family not in ("AF_NETLINK", "AF_UNSPEC"):
-        t.reached.append((family, "", None, ok, errno))
+        t.reached.append((family, "", None, ok, errno, argv))
 
 
 # -- what each input is now --------------------------------------------------------------
@@ -640,10 +662,12 @@ class Places:
 
     def __init__(
         self, tree, logs, configs, cache_dirs, gitdirs, index, gitlinks, untracked, index_raw="", at=0,
-        commits=None, index_copy=None, listings=None,
+        commits=None, index_copy=None, known=None,
     ):  # fmt: skip
         self.tree = tree
-        self.listings = listings or {}  # "label:rest" -> the names it had as the run began
+        # The file that says what the passes' inputs outside the tree held as the run began.
+        self.known = known
+        self._known = None
         self.index_copy = index_copy  # the tree's index file as the run began, copied
         self.index_raw = index_raw  # git ls-files -s of the tree, hashed: what record compares
         self.at = at  # when the tree's state was taken (ns)
@@ -767,13 +791,21 @@ class Places:
             "tree": self.tree, "logs": self.logs, "configs": self.configs, "cache_dirs": self.cache_dirs,
             "gitdirs": self.gitdirs, "index": self.index, "gitlinks": sorted(self.gitlinks),
             "untracked": sorted(self.untracked), "index_raw": self.index_raw, "at": self.at,
-            "commits": self.commits, "index_copy": self.index_copy, "listings": self.listings,
+            "commits": self.commits, "index_copy": self.index_copy, "known": self.known,
         }  # fmt: skip
 
     @classmethod
     def from_json(cls, d):
         return cls(d["tree"], d["logs"], d["configs"], d["cache_dirs"], [tuple(x) for x in d["gitdirs"]],
-                   d["index"], d["gitlinks"], d["untracked"], d.get("index_raw", ""), d.get("at", 0), d.get("commits"), d.get("index_copy"), d.get("listings"))  # fmt: skip
+                   d["index"], d["gitlinks"], d["untracked"], d.get("index_raw", ""), d.get("at", 0), d.get("commits"), d.get("index_copy"), d.get("known"))  # fmt: skip
+
+    def before(self, label, rest, kind):
+        """What an input outside the tree held as the run began, or None when no pass named it."""
+        if self._known is None:
+            self._known = {}
+            if self.known and os.path.exists(self.known):
+                self._known = {tuple(k): v for k, v in _load(Path(self.known).read_bytes())}
+        return self._known.get((label, rest, kind))
 
     # Where a path is.
     def place(self, path):
@@ -820,6 +852,8 @@ class Places:
                     return None  # the submodules', judged by their commits
                 return (label, rest)
         for label, top in self.configs.items():
+            if path == os.path.join(top, ".git"):
+                return None  # a worktree's pointer to its git directory
             if _under(path, top):
                 return (label, path[len(top) + 1 :])
         # The tree's config/, a link to one of them, by the same names as that one.
@@ -880,6 +914,10 @@ class Places:
                 return "d"  # the environment itself: what is read in it counts
             full = os.path.join(self.venv, rest) if self.venv else rest
             return _content(full, kind) if kind == "l" else _meta(full)
+        if label == "N":
+            return _port(*rest.split(" "))
+        if label == "S":
+            return _service(*json.loads(rest))
         if label == "P":
             if rest == "/proc" and kind == "l":
                 return "n:"  # the processes of the moment
@@ -917,6 +955,9 @@ class Places:
                         return f"L:{to}|" + (_content(to, kind) if kind == "l" else _meta(to))
                 return _content(full, kind) if kind == "l" else _meta(full)
             return "-"
+        if kind == "t":  # a directory with all in it, which a container was given
+            inside = [(k, v) for k, v in sorted(self.index.items()) if _under(k, rel)]
+            return "t:" + _sha(json.dumps(inside).encode())
         if rel in self.index:
             return "b:" + self.index[rel]
         if kind == "l":  # a directory of the tree: its names, tracked and untracked
@@ -1022,6 +1063,12 @@ VOLATILE_MOUNTS = re.compile(
 )
 
 
+# Of a mount's options, what the kernel or systemd worked out at the boot.
+COUNTED = re.compile(rb"\b(nr_inodes|size|pipe_ino|fd|pgrp)=\w+,?")
+# Of the directory a mount shows (mountinfo), a part named by a number: a batch job's own.
+NUMBERED = re.compile(rb"(/\.?)\d+(?=/|$)")
+
+
 def _numbered_mounts():
     """The mounted directories named by a number (VOLATILE_MOUNTS): another job's or another
     person's, which a step meets as it looks at each mount."""
@@ -1094,8 +1141,14 @@ def _read(path):
             if len(fields) < 2:
                 continue
             point = fields[4] if info and len(fields) > 4 else fields[1]
-            if not VOLATILE_MOUNTS.match(point + b"/"):
-                kept.append(b" ".join(fields[2:] if info else fields))  # mountinfo: less the mount ids
+            if VOLATILE_MOUNTS.match(point + b"/"):
+                continue
+            if info:  # less the mount's and its parent's ids, and an unnamed device's number
+                fields = [
+                    NUMBERED.sub(rb"\1<n>", f)
+                    for f in (fields[2] if fields[2][:2] != b"0:" else b"0:", *fields[3:])
+                ]
+            kept.append(COUNTED.sub(b"", b" ".join(fields)))
         data = b"\n".join(kept)
     elif path in PROC_STEADY:
         data = b"\n".join(line for line in data.split(b"\n") if PROC_STEADY[path].match(line))
@@ -1235,6 +1288,91 @@ def _changed_at(path):
 # -- inputs from a trace -------------------------------------------------------------------
 
 
+def _port(family, address, port):
+    """Whether something answers at a port of the loopback: "closed" or "open"."""
+    kind = socket.SOCK_STREAM if family == "tcp" else socket.SOCK_DGRAM
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, kind) as s:
+            s.settimeout(0.2)
+            s.connect((address, int(port)))
+            if family == "udp":  # an empty message, and whether the kernel says nobody took it
+                s.send(b"")
+                s.recv(1)
+    except ConnectionRefusedError:
+        return "closed"
+    except OSError:
+        pass
+    return "open"
+
+
+# Commands that ask a service of the host, by what they ask: a pass is judged by asking
+# again. A unit by what a step may tell it by, not its counters and times; the container
+# engine by its version, for an image named by its digest is the same on any.
+UNIT_ASKS = {"show", "is-active", "is-enabled", "is-failed"}
+UNIT_FLAGS = {"--quiet", "-q", "--property", "--value", "--no-pager"}
+UNIT_SAYS = "LoadState,ActiveState,SubState,UnitFileState,Type,FragmentPath"
+# What a step asks of containers of its own (tests/lib/containers.py lets it ask no other).
+OWN_CONTAINERS = {
+    "version",
+    "info",
+    "ps",
+    "network",
+    "exec",
+    "logs",
+    "port",
+    "stop",
+    "kill",
+    "rm",
+    "container",
+}
+PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
+MOUNTED = re.compile(r"(?:^|,)(?:src|source)=([^,]*)")
+
+
+def service_questions(argv, places):
+    """What the program started with ARGV asked of a service of this host, as inputs, or None
+    when it is not known what its answer hangs on."""
+    name = os.path.basename(argv[0]) if argv else ""
+    words = [a for a in argv[1:] if not a.startswith("-")]
+    if not words or argv[-1] == "...":  # the trace cut it short
+        return None
+    if name == "systemctl":
+        flags = {a.partition("=")[0] for a in argv[1:] if a.startswith("-")}
+        if len(words) < 2 or words[0] not in UNIT_ASKS or not flags <= UNIT_FLAGS:
+            return None
+        return [("S", json.dumps(["unit", unit]), "s") for unit in words[1:]]
+    if name != "docker":
+        return None
+    questions = [("S", json.dumps(["docker", argv[0]]), "s")]
+    if words[0] in OWN_CONTAINERS:
+        return questions
+    if words[0] not in ("run", "create") or not any(PINNED.search(a) for a in argv):
+        return None
+    if any(a in ("-v", "--volume", "--env-file") or a.startswith(("--volume=", "--env-file=")) for a in argv):
+        return None
+    # What a container reads of a directory it was given nobody sees: all in it counts.
+    for source in (m[1] for a in argv for m in [MOUNTED.search(a)] if m):
+        place = places.place(source)
+        if place is not None and place[0] != "T":
+            return None
+        if place is not None:  # else the step's own scratch
+            questions.append((*place, "t"))
+    return questions
+
+
+def _service(what, about):
+    """The answer now to a question of service_questions."""
+    ask = {
+        "unit": ["systemctl", "show", f"--property={UNIT_SAYS}", about],
+        "docker": [about, "version", "--format", "{{.Server.Version}}"],
+    }[what]
+    try:
+        done = subprocess.run(ask, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+    return "a:" + _sha(done.stdout) if done.returncode == 0 else "?"
+
+
 def _absent(state):
     """Whether STATE is nothing there (or a link to nothing)."""
     return state == "-" or state.endswith("|-")
@@ -1247,7 +1385,8 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
     the index's entries now, against the plan's (git rewrites the index to refresh it)."""
     problems = list(trace.problems)
     places._pids = frozenset(trace.pids)
-    for family, address, port, ok, errno in trace.reached:
+    asked = set()  # what services of the host were asked, as inputs
+    for family, address, port, ok, errno, argv in trace.reached:
         if family == "unix":
             if address.startswith("/") and (
                 _under(clean(address), places.logs) or NAME_SERVICES.match(address)
@@ -1256,11 +1395,19 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             if address.startswith("/") and not ok and errno in ("ENOENT", "ENOTDIR"):
                 trace.look(clean(address), False)  # a socket that is not there: a path that is not
                 continue
-            problems.append(f"it reached the socket {address}")
-        elif family == "inet":
+            questions = service_questions(argv, places)
+            if questions is None:
+                problems.append(f"it reached the socket {address}")
+            else:
+                asked.update(questions)
+        elif family in ("tcp", "udp"):
             loopback = address.startswith("127.") or address in ("::1", "::ffff:127.0.0.1")
             if loopback and port in trace.ports:
                 continue  # a server of its own
+            question = ("N", f"{family} {address} {port}", "s")
+            if loopback and places.state(*question) == "closed":
+                asked.add(question)  # nobody there: it was refused
+                continue
             problems.append(f"it reached {address} port {port}" + ("" if loopback else " (the network)"))
         else:
             problems.append(f"it reached a {family} socket")
@@ -1274,7 +1421,9 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             head = head.rpartition("/")[0]
         return False
 
-    found = {("P", ROUTES[f], "r"): places.state("P", ROUTES[f], "r") for f in trace.routed}
+    asked.update(("P", ROUTES[f], "r") for f in trace.routed)
+    found = {question: places.state(*question) for question in asked}
+    problems += [f"no answer again to: {rest}" for (_, rest, _), state in found.items() if state == "?"]
     for path, first in trace.first.items():
         p = places.place(path)
         if p is None or own(path):
@@ -1318,9 +1467,9 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
             full = rest if label == "O" else os.path.join(places.venv, rest)
             if state == "d" or _absent(state) or (_changed_at(full) or 0) < started_ns:
                 continue
-            # A directory whose names are those of the run's beginning: a file in it was
-            # written anew beside the old one and renamed onto it.
-            if kind != "l" or places.listings.get(f"{label}:{rest}") != state:
+            # As it was when the run began: a file written anew with what it held, or a
+            # directory with such a file, renamed onto the old one.
+            if places.before(label, rest, kind) != state:
                 problems.append(f"{rest} changed while it ran")
         elif label == "T" and planned_ns and kind == "s" and state not in ("-", "d"):
             try:
@@ -1798,11 +1947,8 @@ def plan(state_dir, pairs, tree=".", now=None, why=None):
                 used.append(ident)
             (notes_dir / str(i)).write_text("".join(line + "\n" for line in entry["notes"]))
             break
-    # The directories outside the tree a step may list, as they are now (inputs).
-    places.listings = {
-        f"{label}:{rest}": names for (label, rest, kind), names in places.memo.items()
-        if kind == "l" and label in ("O", "V")
-    }  # fmt: skip
+    places.known = str(state_dir / "known")
+    _write(Path(places.known), _dump([[k, v] for k, v in places.memo.items() if k[0] in ("O", "V")]))
     digests().save()
     (state_dir / "state.json").write_bytes(
         _dump({"places": places.to_json(), "keys": keys, "days": today, "names": [n for n, _ in pairs],

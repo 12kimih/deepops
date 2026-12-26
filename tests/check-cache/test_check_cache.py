@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -105,7 +106,7 @@ class Parse(unittest.TestCase):
         )
         self.assertEqual(t.ports, {8080})
         self.assertEqual(t.reached[0][:2], ("unix", "/run/x.sock"))
-        self.assertEqual(t.reached[1][:3], ("inet", "2001:db8::1", 443))
+        self.assertEqual(t.reached[1][:3], ("tcp", "2001:db8::1", 443))
 
     def test_escapes_and_padding(self):
         t = parsed('10 stat("/w/a\\"b\\303\\251", 0x7f)    = 0\n')
@@ -117,6 +118,88 @@ def git(cwd, *args):
 
 
 TRACER = cc.tracer()
+
+
+class Services(unittest.TestCase):
+    """What a step asked of the host's own services: asked again when its pass is judged."""
+
+    def places(self, tmp):
+        git(tmp, "init", "-q")
+        for rel in ("a/one", "a/two", "b"):
+            (Path(tmp) / rel).parent.mkdir(exist_ok=True)
+            if not (Path(tmp) / rel).exists():
+                (Path(tmp) / rel).write_text("x")
+        git(tmp, "add", "-A")
+        return cc.Places.of(tmp, f"{tmp}/logs")
+
+    def test_a_unit_by_what_a_step_tells_it_by_and_a_container_by_its_images_digest(self):
+        pinned = "registry.example/x:1@sha256:" + "a" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            places = self.places(tmp)
+
+            def asked(*argv):
+                found = cc.service_questions(argv, places)
+                return (
+                    found if found is None else [(k, r if k == "T" else json.loads(r)) for k, r, _ in found]
+                )
+
+            engine = ("S", ["docker", "docker"])
+            for argv, questions in (
+                (["systemctl", "show", "a.service"], [("S", ["unit", "a.service"])]),
+                (["systemctl", "is-active", "--quiet", "a", "b"], [("S", ["unit", "a"]), ("S", ["unit", "b"])]),
+                (["systemctl", "restart", "a.service"], None),
+                (["systemctl", "show"], None),
+                (["systemctl", "show", "-H", "other", "a"], None),
+                (["docker", "run", "--rm", pinned, "x"], [engine]),
+                (["docker", "run", "--rm", "registry.example/x:1", "x"], None),
+                (["docker", "run", "--mount", f"type=bind,src={tmp}/a,dst=/a", pinned], [engine, ("T", "a")]),
+                (["docker", "run", "--mount", f"type=bind,src={tmp}/logs/x,dst=/a", pinned], [engine]),
+                (["docker", "run", "--mount", "type=bind,src=/etc,dst=/a", pinned], None),
+                (["docker", "run", "--env-file", "/etc/x", pinned], None),
+                (["docker", "stop", "mine"], [engine]),
+                (["docker", "images"], None),
+                (["docker", "run", pinned, "..."], None),
+                (["python3", "x.py"], None),
+            ):  # fmt: skip
+                self.assertEqual(asked(*argv), questions, argv)
+
+    def test_all_in_a_directory_a_container_was_given_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self.places(tmp).state("T", "a", "t")
+            (Path(tmp) / "b").write_text("another")
+            self.assertEqual(self.places(tmp).state("T", "a", "t"), first)
+            (Path(tmp) / "a" / "two").write_text("another")
+            self.assertNotEqual(self.places(tmp).state("T", "a", "t"), first)
+
+    def test_a_port_nobody_listens_at_is_closed_until_somebody_does(self):
+        for kind, name in ((socket.SOCK_STREAM, "tcp"), (socket.SOCK_DGRAM, "udp")):
+            with socket.socket(socket.AF_INET, kind) as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+                if name == "tcp":
+                    s.listen()
+                self.assertEqual(cc._port(name, "127.0.0.1", port), "open")
+            self.assertEqual(cc._port(name, "127.0.0.1", port), "closed")
+
+    def test_a_socket_named_through_its_directorys_descriptor(self):
+        trace = parsed(
+            '10 openat(AT_FDCWD</w>, "/tmp/a", O_RDONLY|O_PATH|O_DIRECTORY) = 5</tmp/a>\n'
+            '10 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/proc/self/fd/5/s"}, 110) = 0\n'
+        )
+        self.assertEqual(trace.reached[0][1], "/tmp/a/s")
+
+    def test_a_datagram_socket_connected_to_no_host_reads_the_routes_alone(self):
+        trace = parsed(
+            "10 socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, IPPROTO_IP) = 4<socket:[1]>\n"
+            '10 connect(4<socket:[1]>, {sa_family=AF_INET, sin_port=htons(22), sin_addr=inet_addr("0.0.0.0")}, 16) = 0\n'
+            '10 connect(4<socket:[1]>, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("192.0.2.1")}, 16) = 0\n'
+        )
+        self.assertEqual(
+            (trace.routed, [r[:3] for r in trace.reached]), ({"AF_INET"}, [("udp", "192.0.2.1", 53)])
+        )
+
+    def test_a_process_that_outlives_the_step_says_nothing_more(self):
+        self.assertEqual(parsed("10 ???( <detached ...>\n").problems, [])
 
 
 @unittest.skipUnless(TRACER, "no strace here that can trace (or this already runs under one)")
@@ -455,10 +538,13 @@ class Steps(unittest.TestCase):
             self.assertEqual(self.plan("cat a.txt")[0], "plain")
 
     def test_what_a_step_cannot_keep(self):
-        loopback = ("python3 -c \"import socket; s = socket.socket(); s.settimeout(1); "
-                    "s.connect_ex(('127.0.0.1', 9)); s.close()\"")  # fmt: skip
+        others = socket.create_server(("127.0.0.1", 0))  # a service of the host's, not of the step's
+        self.addCleanup(others.close)
+        ask = ("python3 -c \"import socket; s = socket.socket(); s.settimeout(1); "
+               "s.connect_ex(('127.0.0.1', {})); s.close()\"")  # fmt: skip
+        port = others.getsockname()[1]
         for command, says in (
-            (loopback, "reached 127.0.0.1 port 9"),
+            (ask.format(port), f"reached 127.0.0.1 port {port}"),
             ("cat a.txt > /dev/null; echo x >> a.txt", "changed the tracked file a.txt"),
             (f"cat {self.outside} > /dev/null; echo x >> {self.outside}", "after reading it"),
         ):
@@ -467,6 +553,12 @@ class Steps(unittest.TestCase):
             self.assertTrue(any(says in p for p in problems), (command, problems))
             self.assertEqual(self.plan(command)[0], "trace")
             git(self.tree, "checkout", "--", "a.txt")
+
+        # Nobody there: the step was refused, and is again until somebody is.
+        others.close()
+        self.assertKept(ask.format(port))
+        with unittest.mock.patch.object(cc, "_port", lambda *_: "open"):
+            self.assertEqual(self.plan(ask.format(port))[0], "trace")
 
     def test_a_server_of_its_own_and_its_own_files_are_kept(self):
         server = (
@@ -590,8 +682,26 @@ class States(unittest.TestCase):
                 for point in ("/run/user/1000", "/var/spool/jobs/4711"):
                     table.write_text(base + f"tmpfs {point} tmpfs rw 0 0\n")
                     self.assertEqual(cc._read(str(table)), first)
+                devices = "devtmpfs /dev devtmpfs rw,size=4096k,nr_inodes={},mode=755 0 0\n"
+                table.write_text(base + devices.format(65962199))
+                second = cc._read(str(table))
+                table.write_text(base + devices.format(65962201))
+                self.assertEqual(cc._read(str(table)), second, "what each host's kernel counted")
                 table.write_text(base + "server:/export /home nfs4 rw 0 0\n")
                 self.assertNotEqual(cc._read(str(table)), first)
+
+    def test_a_jobs_own_tmp_is_one_in_every_job(self):
+        line = "1066 1029 0:{} /var/spool/jobs/{}/.{}/_tmp /tmp rw,nosuid - tmpfs tmpfs rw\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            table, held = Path(tmp) / "mountinfo", []
+            with unittest.mock.patch.object(cc, "MOUNT_TABLES", re.compile(re.escape(str(table)))):
+                for device, job in ((34, 4711), (51, 4712)):
+                    table.write_text(line.format(device, job, job))
+                    held.append(cc._read(str(table)))
+                table.write_text(line.format(34, 4711, 4711).replace("/tmp ", "/var/tmp "))
+                held.append(cc._read(str(table)))
+        self.assertEqual(held[0], held[1])
+        self.assertNotEqual(held[0], held[2])
 
     def test_a_link_into_proc_is_judged_by_what_it_shows(self):
         with tempfile.TemporaryDirectory() as tmp:

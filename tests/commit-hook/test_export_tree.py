@@ -71,6 +71,29 @@ class Tree(unittest.TestCase):
         sh('drop_tree "$1" "$2"', str(self.repo), str(tree))
         self.assertTrue((self.repo / ".venv").is_dir())
 
+    def test_every_submodule_is_the_repositorys_checkout(self):
+        """One left an empty directory: thirty steps look at each, and no pass of a commit
+        was good for the check of its push."""
+        (self.repo / ".gitmodules").write_text(
+            "".join(f'[submodule "{n}"]\n\tpath = submodules/{n}\n\turl = ./x\n' for n in ("one", "two"))
+        )
+        subprocess.run([*GIT, "-C", str(self.repo), "add", ".gitmodules"], check=True)
+        for name in ("one", "two"):
+            (self.repo / "submodules" / name).mkdir(parents=True)
+            (self.repo / "submodules" / name / "f").write_text(name)
+            link = f"160000,{'1' * 40},submodules/{name}"
+            subprocess.run(
+                [*GIT, "-C", str(self.repo), "update-index", "--add", "--cacheinfo", link], check=True
+            )
+        subprocess.run([*GIT, "-C", str(self.repo), "commit", "-qm", "two"], check=True)
+        tree = self.base / "modules" / "tree"
+        tree.parent.mkdir()
+        sh('export_tree "$1" HEAD "$2"', str(self.repo), str(tree))
+        for name in ("one", "two"):
+            self.assertEqual((tree / "submodules" / name / "f").read_text(), name)
+        sh('drop_tree "$1" "$2"', str(self.repo), str(tree))
+        self.assertTrue((self.repo / "submodules" / "two" / "f").exists())
+
     def test_a_killed_runs_tree_goes_and_no_other_hosts_or_persons(self):
         """The trees are locked with this host's name, so a prune on another host, which
         cannot see this host's /tmp, keeps them; the next run here drops the entry of a
