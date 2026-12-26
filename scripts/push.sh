@@ -41,6 +41,7 @@ remote=origin
 # replayed them one by one, and stopped on conflicts the merges had already resolved,
 # though origin's main was an ancestor of the branch (2026-12-12).
 branch=main
+said_by=push.sh pages=pushed  # scripts/deepops/config-tree.sh
 # Its check takes the check slot kept for pushes (scratch.sh check_slot_take): a push
 # never waits behind commit hooks.
 # It stops at its first failure (CHECK_FAIL_FAST): a failed push costs the queue that
@@ -57,11 +58,6 @@ fi
 
 lock="$(git rev-parse --git-common-dir)/deepops-push.lock"
 queue="$(git rev-parse --git-common-dir)/deepops-push.queue"
-# Fetches of several checkouts of one clone at once race for its refs: one at a time.
-fetch() {
-    (flock 8; git -C "$1" fetch -q "${remote}" "${branch}") 8>>"$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/deepops-fetch.lock"
-}
-
 # The site config the check reads: never the checkout itself, which a deploy may be
 # running from (scripts/deepops/sync.py moves the shared ones only between runs). Its
 # origin's main goes into a throwaway worktree with the checkout's own unpushed commits
@@ -94,21 +90,10 @@ if [[ -n "${config}" && ! -e "${config}" ]]; then
     echo "push.sh: DEEPOPS_CONFIG_DIR ${config} does not exist" >&2
     exit 2
 fi
-python="${DEEPOPS_PYTHON:-.venv/bin/python}"
-[[ -x "${python}" ]] || python=python3
-config_pages=""
-config_tree=""
-config_base=""
-config_scratch=""
 # shellcheck source=scripts/deepops/export-tree.sh
 . scripts/deepops/export-tree.sh  # and scratch.sh
-drop_config_tree() {
-    if [[ -n "${config_tree}" ]]; then
-        scratch_worktree_remove "${config}" "${config_tree}"
-        scratch_drop "${config_scratch}"
-        config_tree=""
-    fi
-}
+# shellcheck source=scripts/deepops/config-tree.sh
+. scripts/deepops/config-tree.sh  # fetch, make_config_tree, drop_config_tree
 ticket=""
 solo=""
 self="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -168,52 +153,6 @@ leave() {
 # A stop (INT, TERM) waits for the check running in the foreground, which a stop of the
 # process group ends too, before its tree goes from under it.
 on_exit leave
-make_config_tree() {
-    drop_config_tree
-    config_pages=""
-    if [[ -z "${config}" ]]; then
-        config_tree_dir=none
-        return 0
-    fi
-    if ! git -C "${config}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        config_tree_dir="${config}"
-        return 0
-    fi
-    fetch "${config}"
-    config_base="$(git -C "${config}" rev-parse "${remote}/${branch}")"
-    scratch_dir config_scratch push
-    config_tree="${config_scratch}/config"
-    # A killed run's tree is swept with its directory (scratch.sh); its entry goes here.
-    scratch_prune_worktrees "${config}"
-    git -C "${config}" worktree add -q --lock --reason "$(scratch_worktree_reason)" --detach "${config_tree}" HEAD
-    if ! git -C "${config_tree}" rebase -q --rebase-merges "${config_base}" >/dev/null 2>&1; then
-        git -C "${config_tree}" rebase --abort >/dev/null 2>&1 || true
-        echo "push.sh: the config checkout's unpushed commits do not rebase onto ${remote}/${branch}; rebase them there first" >&2
-        return 1
-    fi
-    config_tree_dir="${config_tree}"
-    regenerate_pages
-}
-
-# The site's pages regenerated from this deepops, committed in the throwaway tree when
-# they changed: config_pages is then that commit, pushed after deepops. The checkout's
-# own unpushed commits go with it, so they must already sit on the config's origin
-# (pushed as they are, the checkout stays level with its origin).
-regenerate_pages() {
-    [[ -f scripts/docs/generate.py ]] || return 0
-    DEEPOPS_CONFIG_DIR="${config_tree}" "${python}" scripts/docs/generate.py --site >/dev/null
-    [[ -n "$(git -C "${config_tree}" status --porcelain)" ]] || return 0
-    if ! git -C "${config}" merge-base --is-ancestor "${config_base}" HEAD; then
-        echo "push.sh: this change regenerates the site config's pages, and the config checkout has unpushed commits behind ${remote}/${branch}; rebase or push them first" >&2
-        return 1
-    fi
-    git -C "${config_tree}" add -A
-    DEEPOPS_REV="$(git rev-parse HEAD)" git -C "${config_tree}" commit -q \
-        -m "docs: regenerate the pages from deepops $(git rev-parse --short=12 HEAD)"
-    config_pages="$(git -C "${config_tree}" rev-parse HEAD)"
-    echo "push.sh: the site config's pages change with this push: $(git -C "${config_tree}" diff --name-only HEAD~1 | tr '\n' ' ')" >&2
-}
-
 config_origin() {  # the config's origin main now ("" for a config that is no checkout)
     if [[ -n "${config}" ]] && git -C "${config}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         fetch "${config}"
