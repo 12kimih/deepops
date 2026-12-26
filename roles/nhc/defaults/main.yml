@@ -48,14 +48,18 @@ nhc_check_mounts: "{{ nfs_mounts | default([]) | map(attribute='mountpoint') | l
 # go with containers, so the file changed on every run.
 nhc_check_interfaces: []
 
-# Drain a node whose InfiniBand port is no longer up at the rate it had: each port that was
-# ACTIVE (LinkUp) when the deploy read the node (roles/facts infiniband.fact) gets NHC's
-# check_hw_ib with its rate, as NHC's own DGX A100 example does for each port
+# Drain a node whose InfiniBand port is no longer up at the rate it had: each port a deploy
+# once found ACTIVE (LinkUp) on the node (roles/facts infiniband.fact) gets NHC's
+# check_hw_ib with the best rate it had, as NHC's own DGX A100 example does for each port
 # (templates/nhc.conf.example-dgxa100). A port down, or trained at a lower rate after a
 # reboot or a cable fault, otherwise leaves the node in service at a fraction of its
-# bandwidth: NCCL, UCX and Storage Scale leave such a port out without a word. A port not
-# up when the facts were read is not checked; a deploy after a port is repaired adds it.
+# bandwidth: NCCL, UCX and Storage Scale leave such a port out without a word. One that is
+# down at a deploy stays expected, and the deploy warns of it; a port never found up is
+# named, not checked.
 nhc_check_infiniband: true
+# The ports of a node, as "mlx5_3:1", that need not be up any more: one unplugged for good,
+# or an adapter taken out or exchanged for one the kernel names otherwise.
+nhc_infiniband_unused: []
 
 # Local directories whose filesystem drains the node when nearly full (less than
 # nhc_min_free of its space or inodes left): a job filling its /tmp (slurm_job_private_dirs)
@@ -82,7 +86,8 @@ nhc_gpu_drain_xids: [46, 62, 64, 79, 95, 110, 119, 120, 140, 143, 155, 156, 158,
 # Drain a node that went down without a shutdown this many times within this many hours
 # (check_unclean_boots): one that crashes, or that its watchdog resets, over and over
 # takes new jobs each time it is back. Three, so that the mains failing twice in a day
-# drains no node; boots: 0 turns the check off.
+# drains no node; boots: 0 turns the check off. By the node's journal (cluster_tools.boots):
+# not on nodes whose root filesystem is in memory, which keep none (a node image).
 nhc_unclean_boots: {boots: 3, hours: 24}
 # Drain a GPU node whose row remapping is pending (needs a GPU reset) or has failed
 # (out of spare rows, NVIDIA's RMA criterion).

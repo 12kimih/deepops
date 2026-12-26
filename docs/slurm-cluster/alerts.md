@@ -920,6 +920,16 @@ Evidence: Servers of the host (1 answers).
 
 Why: A name server of /etc/resolv.conf that answers nothing: every name still resolves, through the next one, after the libc's five seconds for this one, so nothing fails and every lookup is slow.
 
+### HostRebootsOften
+
+{host} booted {value} times within a day (severity `warning`, after `5m`)
+
+Its journal is in memory, so nothing on {host} says whether it shut down before. If nobody rebooted it, it crashes over and over and takes new jobs each time: `scontrol update nodename={host} state=drain reason=<why>`, then `ipmitool sel elist` there and what log search has of it before each boot.
+
+Evidence: Last boot.
+
+Why: A host whose journal is in memory (host_evidence_boots_judged 0) forgets each boot, so neither its health check (roles/nhc check_unclean_boots) nor HostBootedAfterCrash tells a crash from a reboot: its boots are counted here, whatever began them.
+
 ### HostBootedAfterCrash
 
 {host} went down without shutting down and booted at {value} (severity `warning`, after `5m`)
@@ -928,7 +938,7 @@ Power lost, a crash or a reset. `journalctl -b -1 -e` on {host} ends where it st
 
 Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
 
-Why: A host that went down without shutting down (its login records have no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
+Why: A host that went down without shutting down (its journal has no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
 
 ### HostServiceRestarted
 

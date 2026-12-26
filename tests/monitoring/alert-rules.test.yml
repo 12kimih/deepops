@@ -3986,6 +3986,37 @@ tests:
         alertname: HostBootedAfterCrash
         exp_alerts: []
 
+  # Three boots in a day of a host that cannot say whether it shut down; the like of one that
+  # can is its own check's, and two are a repair.
+  - name: a host whose journal is in memory boots again and again
+    interval: 5m
+    input_series:
+      - series: 'node_boot_time_seconds{host="n1", instance="n1:9100"}'
+        values: '0x10 3300x10 6600x10 9900x20'
+      - series: 'host_evidence_boots_judged{host="n1", instance="n1:9100"}'
+        values: '0x60'
+      - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
+        values: '0x10 3300x10 6600x10 9900x20'
+      - series: 'host_evidence_boots_judged{host="n2", instance="n2:9100"}'
+        values: '1x60'
+      - series: 'node_boot_time_seconds{host="n3", instance="n3:9100"}'
+        values: '0x10 3300x10 6600x40'
+      - series: 'host_evidence_boots_judged{host="n3", instance="n3:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 160m
+        alertname: HostRebootsOften
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: HostRebootsOften
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Last boot: 1970-01-01 02:45:00 +0000 UTC."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 booted 3 times within a day"
+              description: "Its journal is in memory, so nothing on n1 says whether it shut down before. If nobody rebooted it, it crashes over and over and takes new jobs each time: `scontrol update nodename=n1 state=drain reason=<why>`, then `ipmitool sel elist` there and what log search has of it before each boot."
+
   - name: services that ended by themselves and run again are one alert a host
     interval: 1m
     input_series:

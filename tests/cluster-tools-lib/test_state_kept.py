@@ -73,6 +73,7 @@ def locked(path):
 KEEPERS = {
     "actions add": lambda p: ledger(p).add("kim", [("gpu-idle", 1)], 1e9),
     "actions publish": lambda p: ledger(p).publish(1e9),
+    "boots": lambda p: tool("boots").write_down(p),
     "bot document": locked,
     "bot projects": projects,
     "bot scopes": scopes,

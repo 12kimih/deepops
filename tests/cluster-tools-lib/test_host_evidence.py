@@ -19,6 +19,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+import test_boots  # noqa: E402
 from cluster_tools import host_evidence as he  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
@@ -97,7 +98,7 @@ class Host:
                 "systemctl": systemctl or self.command("systemctl", "exit 0\n"),
                 "resolv_conf": str(self.d / "resolv.conf"),  # none: no server is asked
                 "run": str(self.d / "run"), "nft": self.command("nft", "echo asked >&2; exit 1\n"),
-                "wtmp": str(self.d / "wtmp"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid"),
+                "journal": str(self.d / "journal"), "machine_id": str(self.d / "machine-id"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid"),
                 "site_info": str(self.d / "cluster.json")}  # fmt: skip
 
 
@@ -424,6 +425,7 @@ class Units(unittest.TestCase):
                 list(values),
                 [
                     prom.key("host_evidence_jobs_only"),
+                    prom.key("host_evidence_boots_judged"),
                     *(
                         prom.key("host_evidence_part_last_success_timestamp_seconds", part=p)
                         for p in ("systemctl", "systemctl list-dependencies")
@@ -465,13 +467,6 @@ esac
 """
 
 
-def record(kind, user=b""):
-    """One wtmp record (struct utmp): its type and its user."""
-    return (kind.to_bytes(2, sys.byteorder) + bytes(42) + user).ljust(he.UTMP, b"\0")
-
-
-BOOT, DOWN, LOGIN_RECORD = record(2, b"reboot"), record(1, b"shutdown"), record(7, b"alice")
-RUNLEVEL = record(1, b"runlevel")
 # `ipmitool sel elist` of a node whose mains went and came back, the day's own after an
 # entry of a planned reboot (two 0xfe) and a lost one, as read (2026-12-07).
 SEL = """ 19c | 11/23/26 | 01:35:14 KST | Unknown #0xfe |  | Asserted
@@ -485,20 +480,23 @@ SEL = """ 19c | 11/23/26 | 01:35:14 KST | Unknown #0xfe |  | Asserted
 
 class Boot(unittest.TestCase):
     def test_a_boot_is_unclean_when_no_shutdown_came_before_it(self):
-        """A node lost power, HostDown resolved at its boot and nothing kept it."""
-        cases = {
-            "power lost": (BOOT + LOGIN_RECORD + BOOT + RUNLEVEL + LOGIN_RECORD, b"", True),
-            "shut down": (BOOT + LOGIN_RECORD + DOWN + BOOT + RUNLEVEL, b"", False),
-            "shut down once, then lost": (BOOT + DOWN + BOOT + BOOT, b"", True),
-            "the records rotated between": (BOOT + RUNLEVEL, BOOT + DOWN, False),
-            "no earlier boot": (BOOT + LOGIN_RECORD, b"", None),
-        }
-        for name, (now, before, want) in cases.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as d:
-                Path(d, "wtmp").write_bytes(now)
-                Path(d, "wtmp.1").write_bytes(before)
-                self.assertIs(he.boot_unclean(f"{d}/wtmp"), want)
-        self.assertIsNone(he.boot_unclean("/nonexistent/wtmp"))
+        """A node lost power, HostDown resolved at its boot and nothing kept it. Read as NHC's
+        check reads it (cluster_tools.boots); its journal in memory, that is said."""
+        judged, unclean = prom.key("host_evidence_boots_judged"), prom.key("host_evidence_boot_unclean")
+        for ends, on_disk, want in (
+            ([(5, False), (1, False)], True, (1, 1)),
+            ([(5, True), (1, False)], True, (1, 0)),
+            ([(9, True), (5, False), (1, False)], True, (1, 1)),
+            ([(1, False)], True, (1, None)),
+            ([(5, False), (1, False)], False, (0, None)),
+        ):
+            with self.subTest(ends=ends, on_disk=on_disk):
+                host = test_boots.Host(self, *ends, on_disk=on_disk)
+                cfg = {"journalctl": host.command, "journal": str(host.kept), "machine_id": str(host.machine),
+                       "ipmi_device": "/nonexistent"}  # fmt: skip
+                facts = he.boot_facts(cfg, 60)
+                self.assertEqual((facts[judged], facts.get(unclean)), want)
+                self.assertNotIn(unclean, he.boot_facts(cfg, 90000), "the first day's alone")
 
     def test_every_program_answers_in_one_locale(self):
         """2026-12-21: a host whose locale is Korean had its BMC's dates in Korean in an alert."""
@@ -511,11 +509,12 @@ class Boot(unittest.TestCase):
 
     def test_the_bmcs_log_is_read_once_after_an_unclean_boot(self):
         h = Host(self)
-        (h.d / "wtmp").write_bytes(BOOT + BOOT)
+        host = test_boots.Host(self, (5, False), (1, False))
         (h.d / "ipmi0").write_text("")
         asked = h.d / "asked"
         tool = h.command("ipmitool", f"echo \"$*\" >> {asked}\ncat <<'EOF'\n{SEL}EOF\n")
-        cfg = {**h.cfg(), "wtmp": str(h.d / "wtmp"), "ipmitool": tool, "ipmi_device": str(h.d / "ipmi0")}
+        journal = {"journalctl": host.command, "journal": str(host.kept), "machine_id": str(host.machine)}
+        cfg = {**h.cfg(), **journal, "ipmitool": tool, "ipmi_device": str(h.d / "ipmi0")}
 
         def events(uptime):
             values = he.collect(cfg, now=5, uptime=uptime)
