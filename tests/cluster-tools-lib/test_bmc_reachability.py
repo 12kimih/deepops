@@ -115,8 +115,9 @@ class Config(unittest.TestCase):
         self.assertEqual(cfg["targets"], {"node-a": "192.0.2.11"})
 
     def test_not_an_address(self):
-        with self.assertRaisesRegex(config.ConfigError, "node-a"):
-            br.load_config(self.write({"targets": {"node-a": "bmc-a"}}))
+        for address in ("bmc-a", "", True, 5, None, ["192.0.2.11"]):
+            with self.subTest(address=address), self.assertRaisesRegex(config.ConfigError, "node-a"):
+                br.load_config(self.write({"targets": {"node-a": address}}))
 
     def test_no_attempts(self):
         with self.assertRaisesRegex(config.ConfigError, "attempts"):
