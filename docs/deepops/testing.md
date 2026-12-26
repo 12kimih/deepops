@@ -218,7 +218,11 @@ this host's session list or its resolver is never kept.
 
 `CHECK_NO_CACHE=1` runs every step, untraced. CI sets it
 ([checks.yml](../../.github/workflows/checks.yml); any run with `CI` set is the same):
-CI runs every step on every push and is the backstop of the hosts that cache. The push's
+CI runs every step on every push, on runners of its own that start empty, and so is the
+safeguard of the cache: a pass wrongly taken here is a failed run there, of the same commit,
+the same hour. That is why no host of a site runs the whole check uncached by a timer. Look
+at CI's result for what a push left red; a step that fails there and is `cached` here is a
+fault of the cache, to be mended in it. The push's
 own check (`scripts/push.sh`) uses the cache like any other: it is keyed by contents, so
 a sound cache hit is as good as a run, and the tree a push checks after its rebase is
 cached step by step wherever its inputs are a tree that passed before. The passes are kept
