@@ -21,7 +21,7 @@ from cluster_tools.render import span  # the cluster's library (PYTHONPATH, role
 from cluster_tools.slack import FOLD_TEXT  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
 # {report: its last Korean title} and {cards.TITLES' key: its Korean name}.
-STATUS = {report: names[0] for report, names in earlier_titles.STATUS.items()}
+STATUS = {report: names[0] for report, names in earlier_titles.KOREAN.items()}
 TITLES = {
     "top_users": "상위 사용자",  # cards.TOP_TITLE
     "past_users": "경고 수준 초과 사용자",

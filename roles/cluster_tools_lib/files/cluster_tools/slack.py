@@ -1578,18 +1578,6 @@ def pin_newest(slack, channel, kinds, oldest, titles=None, log=None):
             log(f"{kind}: its pin was not moved: {e}")
 
 
-def pin_only(slack, channel, ts, family, oldest):
-    """TS pinned in CHANNEL (an ID) as the one standing of FAMILY (a key's first word:
-    "gpu-day", "disk-day"): every other of the bot's messages of that family pinned since
-    OLDEST (a Unix time) is unpinned, so the channel's pins show today's."""
-    pin_message(slack, channel, ts)
-    ids = own(slack)
-    for m in history(slack, channel, oldest):
-        key = key_of(m) or ""
-        if m["ts"] != ts and m.get("pinned_to") and is_own(m, ids) and key.split(" ", 1)[0] == family:
-            unpin_message(slack, channel, m["ts"])
-
-
 def recorded(message):
     """The key of a record MESSAGE is (append()), else None."""
     meta = message.get("metadata") or {}

@@ -291,20 +291,17 @@ def people_table(mounts, tops, top=None):
     return cards.grid(("user", "total", *map(cards.Name, mounts)), body) if body else ""
 
 
-def shared_note(each):
-    """Why the users of a mount add up to more than is used on it, where they do (EACH:
-    servers' rows): files made by copying share their blocks (XFS reflinks, which cp makes
-    by default), and the quota counts them whole for each. "" where none does."""
-    places = [
-        f"{name}:{d['mount']}"
-        for name, mine, tops in each
-        for d in mine
-        if sum(used for _, used in tops.get(d["mount"], ())) > d["used"] > 0
-    ]
+def shared_note(mine, tops):
+    """Why the users of a mount of one server (servers' rows MINE and TOPS) add up to more
+    than is used on it, where they do: files made by copying share their blocks (XFS
+    reflinks, which cp makes by default), and the quota counts them whole for each. "" where
+    none does."""
+    places = [d["mount"] for d in mine if sum(used for _, used in tops.get(d["mount"], ())) > d["used"] > 0]
     if not places:
         return ""
     return (
-        f"{', '.join(places)}: copies of a file share its space there, but each counts in full for its owner."
+        f"On {', '.join(places)} people hold more than is used: copies of a file share its space "
+        "there, and each counts in full for its owner."
     )
 
 
@@ -349,9 +346,8 @@ def disk_message(now, sources, disks, people=None, failures=()):
             continue
         mounts = [d["mount"] for d in mine]
         first, everyone = people_table(mounts, tops, cards.top()), people_table(mounts, tops)
-        blocks += cards.part(name, mounts_table(mine), cards.sub(cards.TOP_TITLE, first) if first else "")
+        top = cards.sub(cards.TOP_TITLE, first) if first else ""
+        blocks += cards.part(name, mounts_table(mine), top, shared_note(mine, tops))
         if everyone:
             thread.append((f"{name} {stamp}", cards.part(cards.titled("per_user", name), everyone)))
-    notes = [f"{cards.TITLES['per_user']} in the thread." if thread else stamp, shared_note(each)]
-    blocks.append(cards.note("\n".join(n for n in notes if n)))
     return (text, blocks), thread

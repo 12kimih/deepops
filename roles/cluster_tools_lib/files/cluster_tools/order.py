@@ -11,6 +11,8 @@ ascends: what stands first in one list stands first in every other, whatever pri
                        or first by its GPU there
     waiting(...)       a job that waits: its pool, then the one Slurm starts first; in one list
                        with those on nodes it comes after its pool's
+    site_qos(), site_pools()   what the site has of them: a list of the past shows a QoS or
+                       a partition gone since as vocab.PAST
     record(job)        either, of a job as Slurm's JSON gives it
 
 A name the site does not list comes after those it does. No program sorts one of these kinds
@@ -50,6 +52,16 @@ def _listed(key):
     from . import rules
 
     return _rules(rules.config_path()).get(key)
+
+
+def site_qos():
+    """The QoS the site has, in their order; () where it names none."""
+    return tuple(_listed("qos_order") or ())
+
+
+def site_pools():
+    """The partitions the site has, in their order; () where the site facts name none."""
+    return tuple(site.info().get("pools") or ())
 
 
 def pool(name):

@@ -51,5 +51,6 @@
   "bill": _slurm_usage_report_bill,
   "sources": cluster_status_sources,
   "disk_mounts": cluster_status_disk_mounts,
-  "posts_with": slurm_usage_report_posts_with
+  "posts_with": slurm_usage_report_posts_with,
+  "reports": slurm_usage_report_runs | selectattr("posts", "defined") | map(attribute="run") | list
 } | to_nice_json }}

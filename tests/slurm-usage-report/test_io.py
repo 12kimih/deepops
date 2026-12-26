@@ -591,7 +591,8 @@ class IoCancel(unittest.TestCase):
             posted, calls, saved = self.run_io(self.held(0, now=()), d, NOW + day, io_cancel_jobs="report")
             lists = [t for c, t in posted if c == "#admins"]
             self.assertEqual(len(lists), 1)
-            self.assertIn("would have cancelled (nothing was)", lists[0])
+            self.assertIn("Notice: Heavy I/O on ", lists[0])
+            self.assertIn(", nothing cancelled", lists[0])
             self.assertIn("alice: job 101", lists[0])
             posted, _, saved = self.run_io(self.held(0, now=()), d, NOW + day + 300, io_cancel_jobs="report")
             self.assertEqual(([t for c, t in posted if c == "#admins"], saved["would"]), ([], {}))

@@ -88,7 +88,8 @@ class Hours(unittest.TestCase):
         # The accounting answers for the site's own clusters (collect's default), not for
         # a share of another.
         self.assertEqual([s[3] for s in seen], [len, len, None])
-        self.assertEqual(report.missing_note(missing), "No answer: s2.")
+        self.assertIn("Missing figures\n- s2: no answer", rich.read(report.missing_part(missing)))
+        self.assertEqual(report.missing_part([]), [])
 
 
 class Now(unittest.TestCase):
@@ -262,8 +263,8 @@ class EveryMount(unittest.TestCase):
         """One person's use was shown above the whole disk's (XFS reflinks, 2026-12-26)."""
         disk = {"source": "node1", "mount": "/data", "kind": "SSD", "size": 100.0, "used": 60.0}
         for held, said in ((90.0, True), (50.0, False)):
-            note = site_usage.shared_note([("node1", [disk], {"/data": [("kim", held)]})])
-            self.assertEqual(note.startswith("node1:/data: copies of a file"), said)
+            note = site_usage.shared_note([disk], {"/data": [("kim", held)]})
+            self.assertEqual(note.startswith("On /data people hold more than is used: copies"), said)
 
     def test_the_one_filling_a_small_disk_is_named_beside_the_largest_of_all(self):
         tops = {"/big": [(f"u{i}", 1000.0 - i) for i in range(20)], "/": [("small", 9.0), ("u1", 1.0)]}
@@ -414,10 +415,13 @@ class Periods(unittest.TestCase):
         self.assertEqual([p[2] for p in posted], [None, "1.0", "1.0"], "the card, then a page a source")
         self.assertEqual([p[1].split(":")[0] for p in posted[1:]], ["s1", "s2"])
         kept = []
-        with mock.patch.object(report, "keep", lambda *a, **k: kept.append((a[2], k))):
+        pinned = mock.Mock()
+        with mock.patch.multiple(report, keep=lambda *a, **k: kept.append((a[2], k)) or {"channel": "C1"},
+                                 pin_newest=pinned):  # fmt: skip
             args = mock.Mock(to=None, dry_run=False)
             report.post_period(None, cfg, args, "gpu-week d", card, rows, ["s2: down"])
         self.assertEqual(kept, [("gpu-week d", {"about": {"lacks": ["s2"]}})], "drawn again with s2 later")
+        pinned.assert_called_once()
 
 
 class Day(unittest.TestCase):
@@ -440,7 +444,7 @@ class Day(unittest.TestCase):
             missing.append("s1: down")
             return rows
 
-        with mock.patch.multiple(report, keep=keep, pin_only=mock.Mock(), site_hours=hours), \
+        with mock.patch.multiple(report, keep=keep, pin_newest=mock.Mock(), site_hours=hours), \
                 mock.patch.object(site_usage, "gpus_now", lambda sources, missing, idle: figures):  # fmt: skip
             report.record_site_day(None, cfg, state, 1_800_000_000)
             report.record_site_day(None, cfg, state, 1_800_000_000 + 600)

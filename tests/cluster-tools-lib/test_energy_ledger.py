@@ -437,6 +437,12 @@ class Files(unittest.TestCase):
                 self.assertEqual("2026-12-17 is not computed: Prometheus" in said.getvalue(), 17 in days)
                 self.assertTrue(Path(d, "energy-ledger.prom").exists(), today)
 
+    def test_a_partition_gone_since_is_not_named(self):
+        with mock.patch.object(el.order, "site_pools", return_value=("cpu", "gpu")):
+            self.assertEqual([el.pools_now(x) for x in ("cpu+old", "gpu", "old")], ["cpu", "gpu", "earlier"])
+        with mock.patch.object(el.order, "site_pools", return_value=()):
+            self.assertEqual(el.pools_now("old"), "old", "site facts that name no partition")
+
     def test_a_month_without_its_report_fails_the_run(self):
         """The month's report is tried on the 1st alone: with a day missing it was not
         written, and the run ended well."""

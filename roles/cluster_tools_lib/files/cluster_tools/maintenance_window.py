@@ -110,7 +110,7 @@ from .files import held, write_atomic, write_textfile
 from .i18n import tr
 from .prom import key, render
 from .slack import Error as SlackError
-from .slack import DmLog, Slack, member
+from .slack import DmLog, Slack, member, mentioning
 from .accounts import is_person, service_uids, uid_min, unnamed
 
 # The window the host really has (roles/maintenance_window): a rehearsal shares nothing with it.
@@ -976,9 +976,12 @@ class Run:
         except Unreadable as e:
             # The run ends here, at every look, and a window under way stands still with it.
             self.call(
-                f"Maintenance window {cfg['start'] or '(none set)'}: {e}. Until then nothing is stopped, "
-                "carried or opened: a window under way stays closed until its reservation ends, and one "
-                "to come does not start."
+                "critical",
+                "Maintenance cannot read its own record",
+                effect="Nothing is stopped, done or opened until it can: one under way keeps the cluster "
+                "closed until its reservation ends, and one to come does not start.",
+                now=f"{e}.",
+                todo="Put the file right. Moved away, the maintenance begins anew at the next look.",
             )
             raise
 
@@ -1208,17 +1211,20 @@ class Run:
             except (SlackError, OSError) as e:
                 self.host.log(f"slack: {e}")
 
-    def call(self, text):
-        """What the administrators must act on, mentioning their group, each thing once."""
-        self.host.log(f"calls the administrators: {text}")
+    def call(self, severity, what, effect="", now="", todo=""):
+        """What the administrators must know or do, in the form of an alert (cards.call),
+        mentioning their group, each thing once."""
+        planned = f"Planned for {dates.minute(self.start)}" if self.start else ""
+        text, blocks = cards.call(severity, what, planned, effect, now, todo)
+        said = " ".join(rich.read(blocks).split())
+        self.host.log(f"calls the administrators: {said}")
         if self.slack() and self.cfg.get("admin_channel"):
-            body = f"{self.admin_mention()} {text}".lstrip()
             try:
                 self.slack().post(
                     self.cfg["admin_channel"],
-                    body,
+                    *mentioning(self.admin_mention(), text, blocks),
                     cls="action",
-                    key=f"maintenance:{hashlib.sha256(text.encode()).hexdigest()[:16]}",
+                    key=f"maintenance:{hashlib.sha256(said.encode()).hexdigest()[:16]}",
                 )
             except (SlackError, OSError) as e:
                 self.host.log(f"slack: {e}")
@@ -1607,14 +1613,13 @@ class Run:
         self.say(line_end(self.cfg["title"], self.host.now()))
         if undone or self.state["notes"]:
             reasons = "; ".join(f"{label}: {why}" for label, why in skipped)
+            now = [f"Not done: {', '.join(undone)}{f' ({reasons})' if reasons else ''}."] if undone else []
             self.call(
-                f"Maintenance window {self.cfg['start']}: ended, the cluster is open."
-                + (
-                    f" Not done: {', '.join(undone)}{' (' + reasons + ')' if reasons else ''}."
-                    if undone
-                    else ""
-                )
-                + (f" Notes: {'; '.join(self.state['notes'])}." if self.state["notes"] else "")
+                "warning" if undone else "info",
+                "Maintenance over, but not all work was done" if undone else "Maintenance over",
+                effect="The cluster is open.",
+                now=" ".join([*now, *(f"{n}." for n in self.state["notes"])]),
+                todo="Do the rest in another maintenance and tell people." if undone else "Nothing.",
             )
         self.phase("skipped" if undone else "done", "; ".join(f"{a}: {b}" for a, b in skipped))
 
@@ -1627,9 +1632,11 @@ class Run:
         if not ends and self.extend(self.host.now() + self.cfg["hold_hours"] * 3600):
             self.say(line_held(self.cfg["title"]))
         self.call(
-            f"Maintenance window {self.cfg['start']} is HELD: {why}. "
-            + (f"Its reservation is not extended: {ends}. " if ends else "")
-            + f"After seeing to it, run `{self.command()} works` to finish and open."
+            "critical",
+            "Maintenance stopped, cluster closed",
+            effect="Nobody can run jobs until it is finished.",
+            now=f"{why}." + (f" Its reservation is not extended: {ends}." if ends else ""),
+            todo=f"Fix the cause, then run `{self.command()} works`, which finishes it and opens the cluster.",
         )
         self.phase("held", why)
 
@@ -1669,8 +1676,11 @@ class Run:
             return CANNOT_RUN
         except Unanswered as e:
             self.call(
-                f"Maintenance window {self.cfg['start']} is over, but {e}: the cluster is not said open "
-                "until it does, and every look asks again."
+                "warning",
+                "Maintenance over, but the cluster may still be closed",
+                effect="People are told that it is open only once Slurm says so.",
+                now=f"{e}.",
+                todo="Nothing at once: every look asks Slurm again. If it lasts, `systemctl status slurmctld`.",
             )
             self.save()
             return CANNOT_RUN
@@ -1690,14 +1700,20 @@ class Run:
             self.open()
         except Hold as e:
             self.call(
-                f"Maintenance window {self.cfg['start']} was never confirmed and is called off, but {e}."
+                "warning",
+                "Maintenance not confirmed, cluster still closed",
+                effect="Nobody can run jobs, though nothing is being done.",
+                now=f"{e}.",
+                todo="Nothing at once: every look tries again to open it. If it lasts, `systemctl status slurmctld`.",
             )
             return CANNOT_RUN
         self.say(line_called_off(self.cfg["title"]))
         self.call(
-            f"Maintenance window {self.cfg['start']} was never confirmed (`{self.command()} confirm`) "
-            "and is called off: nothing was stopped or done, and the cluster is open. Set a new "
-            "window in the schedule and tell people."
+            "warning",
+            "Maintenance called off, as nobody confirmed it",
+            effect="The cluster is open. Nothing was stopped or done.",
+            todo="If it is still needed, set a new one in the schedule, tell people, and confirm it before "
+            f"its start with `{self.command()} confirm`.",
         )
         self.phase("unconfirmed", "never confirmed")
         return OK
@@ -1724,8 +1740,11 @@ class Run:
         )
         self.step(f"called off by {who}")
         self.call(
-            f"Maintenance window {self.cfg['start']} was called off by {who}: the cluster is open. {self.stands()}"
-            + (f" Notes: {'; '.join(self.state['notes'])}." if self.state["notes"] else "")
+            "info",
+            f"Maintenance called off by {who}",
+            effect="The cluster is open.",
+            now=" ".join([self.stands(), *(f"{n}." for n in self.state["notes"])]),
+            todo="If it is still needed, set a new one in the schedule and tell people.",
         )
         self.phase("skipped" if begun else "unconfirmed", f"called off by {who}")
 
@@ -1747,10 +1766,13 @@ class Run:
         nodes. The administrators are told once for each such window."""
         if self.state.get("lost") != self.window_id():
             self.call(
-                f"Maintenance window {self.cfg['start']} is under way and not confirmed as it is set now: "
-                "nothing more is stopped, ended, carried or extended, and the cluster stays closed until "
-                f"{self.state['end']}, then opens. {self.stands()} `{self.command()} confirm` goes on with "
-                f"it as it is now, `{self.command()} call-off` opens the cluster."
+                "critical",
+                "Maintenance changed while it runs, cluster closed",
+                effect="Nothing more is done, and nobody can run jobs until "
+                f"{dates.minute(self.end())}, when the cluster opens.",
+                now=self.stands(),
+                todo=f"`{self.command()} confirm` goes on with it as it is set now. "
+                f"`{self.command()} call-off` opens the cluster.",
             )
             self.state["lost"] = self.window_id()
             self.save()
@@ -1775,11 +1797,13 @@ class Run:
         if not self.cfg["armed"] or hand:
             if self.state["phase"] != "waiting":
                 self.call(
-                    f"Maintenance window {self.cfg['start']} is open, every job stopped, and "
-                    + (f"its works are the administrators': {'; '.join(hand)}. Once done, "
-                       if hand else "its works are not armed: ")
-                    + f"run `{self.command()} works`."
-                )  # fmt: skip
+                    "info",
+                    "Maintenance started, waiting for its work",
+                    effect="Every job was stopped, and nobody can run one until it is finished.",
+                    now=f"Work: {'; '.join(hand)}." if hand else "Its work does not run by itself.",
+                    todo=f"{'Do the work, then run' if hand else 'Run'} `{self.command()} works`, which "
+                    f"{'finishes' if hand else 'does the work, finishes'} and opens the cluster.",
+                )
                 self.phase("waiting")
             return OK
         return self.works_now()

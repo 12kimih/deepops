@@ -506,7 +506,7 @@ this bot all use. Each deploy writes its manifest,
 
 | Shape | The app of a cluster that | Scopes it adds |
 |---|---|---|
-| `posts` | runs no cluster bot: alerts and status reports | `chat:write` (post, edit, delete its own), `pins:write` (the open alerts, the day's reports), `channels:history`, `groups:history` (its own messages and threads again), `channels:read`, `groups:read` (a channel's ID by its name, its topic and canvas), `users:read` (`bots.info`: which messages are its own) |
+| `posts` | runs no cluster bot: alerts and status reports | `chat:write` (post, edit, delete its own), `pins:write` (the open alerts, the newest daily, weekly and monthly report), `channels:history`, `groups:history` (its own messages and threads again), `channels:read`, `groups:read` (a channel's ID by its name, its topic and canvas), `users:read` (`bots.info`: which messages are its own) |
 | `channels` | runs this bot and tells nobody (`cluster_bot_people` false, `cluster_notify_medium: none`) | `channels:write.topic`, `groups:write.topic` (purpose and topic), `canvases:write`, `bookmarks:read`, `bookmarks:write` |
 | `dms` | runs this bot and tells people by DM, without people's side | `im:write` (open a DM), `users:read.email` (a member by email) |
 | `people` | runs all of it | `commands`, `chat:write.public`, `usergroups:read`, and the command, the shortcut, the Home tab, events, interactivity and Socket Mode |

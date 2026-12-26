@@ -69,7 +69,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import order, slurm
+from . import order, slurm, vocab
 from .cli import run_main
 from .config import ConfigError, require
 from .files import matching, read_state, write_atomic, write_textfile
@@ -466,6 +466,13 @@ def labs_active(members, day):
     )
 
 
+def pools_now(label):
+    """LABEL (partition_labels') as a report of today says it: without the partitions the
+    site no longer has, vocab.PAST where it has none of them."""
+    have = order.site_pools()
+    return "+".join(p for p in label.split("+") if not have or p in have) or vocab.PAST
+
+
 def partition_labels(partitions, leave_out=()):
     """{node: its partitions' names joined with +} of scontrol's PARTITIONS, those named in
     LEAVE_OUT (the administrators' own) left out where a node has another."""
@@ -512,7 +519,7 @@ def report(days, cfg, exclude=()):
     for day, led in sorted(days.items()):
         today = 0.0
         for node, o in led["nodes"].items():
-            named = o["partition"] or node
+            named = pools_now(o["partition"]) if o["partition"] else node
             pool["idle"][named] = pool["idle"].get(named, 0.0) + o["idle_allocated_kwh"]
             today += o["idle_allocated_kwh"]
             measured_pool += o["idle_measured_kwh"]
@@ -607,7 +614,7 @@ def _pct(value, total):
 def render_text(model):
     """The report as plain text: the section the usage bill can carry."""
     out = [
-        f"Energy ledger {model['from']} to {model['to']}: {model['measured_total_kwh']:.1f} kWh measured",
+        f"Energy use {model['from']} ~ {model['to']}: {model['measured_total_kwh']:.1f} kWh measured",
         f"Common pool {model['pool']['total_kwh']:.1f} kWh, split {model['pool_split']}"
         + {
             "equal": " among the labs with an active member, by days active",

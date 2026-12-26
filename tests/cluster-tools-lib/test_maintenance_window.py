@@ -693,7 +693,9 @@ class TheRun(Base):
             mw.line_called_off("`/home` maintenance"), [t for c, _, t in chat.posts if c == "#status"]
         )
         admin = [t for c, _, t in chat.posts if c == "#admin"]
-        self.assertTrue(admin and "never confirmed" in admin[-1] and "confirm`" in admin[-1], admin)
+        self.assertTrue(
+            admin and "nobody confirmed it" in admin[-1] and admin[-1].endswith(" confirm."), admin
+        )
         self.assertEqual(run.outstanding(), {"jobs": [], "sessions": None}, "no deploy reserves it again")
         self.assertIn(
             'maintenance_window_confirmed{window="maintenance"} 0', Path(run.cfg["textfile"]).read_text()
@@ -763,10 +765,10 @@ class TheRun(Base):
                 told = [t for c, _, t in chat.posts if c == "#admin"]
                 self.assertEqual(len(told), 1, "once")
                 for part in (
-                    f"stays closed until {END}, then opens",
+                    "nobody can run jobs until 2026-12-09 10:00, when the cluster opens",
                     "Its start ran",
                     "Not done: ",
-                    "call-off`",
+                    "call-off opens the cluster",
                 ):
                     self.assertIn(part, told[0])
         self.assertFalse([c for c in self.words()[calls:] if c.startswith((*TAKING, "scontrol delete"))])
@@ -1793,7 +1795,7 @@ class Taking(Base):
                 ((channel, _, text),) = chat.posts
                 self.assertEqual(channel, "#admin")
                 self.assertIn(str(path), text)
-                self.assertIn("nothing is stopped, carried or opened", text)
+                self.assertIn("Nothing is stopped, done or opened until it can", text)
                 self.assertEqual((self.w.calls, self.w.reserved), ([], True))
 
     def test_a_rehearsal_that_is_held_says_so(self):

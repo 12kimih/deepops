@@ -161,7 +161,7 @@ class Hourly(unittest.TestCase):
                 mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                 mock.patch.object(report, "site_info", lambda: {}), \
                 mock.patch.object(report, "keep", refused), mock.patch.object(report, "append", refused), \
-                mock.patch.object(report, "pin_only", refused), mock.patch.object(report, "Slack", NoSlack), \
+                mock.patch.object(report, "pin_newest", refused), mock.patch.object(report, "Slack", NoSlack), \
                 mock.patch.object(urllib.request, "urlopen", no_network), \
                 mock.patch.object(report, "run", slurm_answer), \
                 mock.patch.object(report.time, "time", lambda: now), \
@@ -283,7 +283,7 @@ class StatusChannel(unittest.TestCase):
         fakes = {"collect_slurm": lambda now: dict(data), "collect_gpus": lambda *_: {},
                  "idle_for": lambda jobs, prom, window, *_: {j["id"]: window for j in jobs},
                  "analyze": lambda jobs, *_: jobs, "site_info": dict, "keep": keep,
-                 "append": lambda *_: None, "pin_only": lambda *_: None, "client": lambda *_: client,
+                 "append": lambda *_: None, "pin_newest": lambda *_: None, "client": lambda *_: client,
                  "run": slurm_answer, "day_hours": lambda *_, **__: None, **patches}  # fmt: skip
         with contextlib.ExitStack() as stack:
             for name, fake in fakes.items():

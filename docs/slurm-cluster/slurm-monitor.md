@@ -696,7 +696,7 @@ The token needs `chat:write` (Alertmanager posts and edits; the service keeps th
 notice), `channels:history` and `groups:history` (the channel's notices and threads, public
 or private), `users:read` (`bots.info`: which notices are the token's own) and, for a
 channel given by `#name`, `channels:read` and `groups:read`; the status reports add
-`pins:write`, for the day's pinned message (the shape `posts` of `cluster_bot.commands`). The
+`pins:write`, for the newest of each report (the shape `posts` of `cluster_bot.commands`). The
 cluster bot's manifest holds them all, whether or not the bot serves people
 ([cluster-bot.md](cluster-bot.md#turning-it-on)). For a cluster that runs no cluster bot, the
 manifest of exactly those, with no slash command, events or Socket
@@ -967,10 +967,10 @@ in each and read by no one): where a person stands is the bot's Home tab and `us
 whose rows name each rule by a link to its page in the user docs (`rules.lines`; a DM's
 header takes plain text only, so the link is there). `cluster-bot restyle` takes the
 line from the earlier messages. Each
-day has one message ("GPU usage": every status message is titled `<resource> usage`,
-a week's `Weekly <resource> usage`, by `cluster_tools.cards.status_title`; the status and
-administrators' channels are in English, `cluster_tools.slack.LANGUAGE`; kept by
-`cluster_tools.slack.keep`, pinned while its day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
+day has one message ("Daily GPU usage 2026-12-26"; every status message's title says its
+period and its resource, `cluster_tools.cards.status_title`: `Daily storage usage`, `Weekly GPU
+usage`, `Monthly GPU usage`; the status and administrators' channels are in English,
+`cluster_tools.slack.LANGUAGE`; kept by `cluster_tools.slack.keep`), edited every
 hour with the state now: GPUs allocated, average utilisation, the day's GPU-hours so far
 by person, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
 running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
@@ -987,17 +987,30 @@ What a run keeps for the next (whom it told, since when each job is idle) is in
 start; one that cannot be read or is damaged is refused: that kind of run does nothing and fails,
 naming the file, until it is put back or moved away, since begun afresh it would tell everybody
 again and forget the cancels it has not told.
+The channel's pins are the newest of each report, one of each and nothing older, the day's
+GPU report on top, then the day's storage report, the week's and the month's
+(`cards.PINNED_REPORTS`). Every report, after it is posted, sets all of them right from what
+the channel holds (`cluster_tools.slack.pin_newest`): a new report takes the pin of the one
+before it, a pin that failed or was taken off is set at the next run, within the hour, and a
+report this cluster does not run has none. A report is known by its key in Slack's metadata,
+and only a pin the bot set is taken off. Slack lists the latest pin first, so the week's
+report stands on top from the morning it is posted until the next day's begins.
+A message ends with its last part: it has no small print. What it lacks (a server or a host
+that did not answer, hours without a record) is a part of its own, "Missing figures", and
+the Grafana page is the line "Dashboard", as in an alert's message.
 Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
-week's 7 x 24 hours; where GPUs are used outside jobs, also each minute a person used one
+week's seven whole days, Monday to Sunday when it runs on a Monday; where GPUs are used outside jobs, also each minute a person used one
 outside Slurm, as the QoS `unmanaged` (`cluster_tools.vocab`), with the jobs' totals and the hours outside Slurm
 said apart), one part, "Top users" (`usage_report.hours_part`: the first
 `cards.top()` people, a row for each GPU type and a column for each QoS, both in the one order every list has
 them in, [below](#the-order-of-every-list)), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
-too. Every status message's top list has the one title "Top users"
+too. A QoS the site no longer has is shown as `earlier`, with the hours its jobs held
+(`usage_report.of_site`), and a cluster without a QoS shows no QoS column.
+Every status message's top list has the one title "Top users"
 (`cards.TOP_TITLE`): the list names people, and the message's own title says what is
 measured. Every section's and list's title follows one rule:
 "[qualifier] [subject]", naming what the list holds (Top users, Users over the
@@ -1011,6 +1024,7 @@ built anywhere else fails `tests/cluster-tools-lib/test_cards.py`. Every
 date, time and period a message shows takes one form, ISO's date and the 24-hour clock
 (`cluster_tools.dates`: "2026-12-07", "2026-12-07 14:00", a period "2026-11-30 14:00 ~
 2026-12-07 14:00"; a moment shows its clock alone, "14:00", only on the message's own day,
+whole days are "2026-12-21 ~ 2026-12-27";
 so a cancel at 01:00 told at 23:00 says "2026-12-08 01:00"; a maintenance notice adds the
 weekday);
 `tests/cluster-tools-lib/test_dates.py` fails on a date formatted anywhere else but
@@ -1132,8 +1146,8 @@ named in the message and stops no other. The status channel then shows only thes
 messages; restyle leaves their lists as the report drew them, and `--at` draws no earlier
 day again.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Storage
-usage"), one message a day kept as `disk-day <date>` (a second run that day draws it
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("Daily
+storage usage"), one message a day kept as `disk-day <date>` (a second run that day draws it
 again in place),
 each day's its own message and kept (the tidy never deletes one), today's pinned in
 place of the day before's, from
@@ -1160,7 +1174,7 @@ A host whose usage was not reported in the last hour is named, since its figures
 older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
 draws that day's report again as of that local time from what Prometheus held then (its
 retention bounds how far back), posted as that day's message when it is missing: no DM,
-no pin, nothing recorded (`sudo /usr/local/libexec/slurm-usage-report --disk --at
+the pin left on today's, nothing recorded (`sudo /usr/local/libexec/slurm-usage-report --disk --at
 '2026-01-31 09:00'`; `--to` previews it).
 
 The role needs the cluster's Slack app bot token (`slack_bot_token` in

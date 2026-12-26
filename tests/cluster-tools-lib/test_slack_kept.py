@@ -270,21 +270,6 @@ class PinNewest(unittest.TestCase):
         self.assertEqual(self.said, ["gpu-month: its pin was not moved: Slack pins.add failed: ratelimited"])
 
 
-class PinOnly(unittest.TestCase):
-    def test_todays_report_pinned_the_earlier_ones_of_its_family_not(self):
-        """The status channel's pins show today's GPU and disk reports."""
-        ch = FakeChannel()
-        old = ch.add("disk", metadata=slack.marked("disk-day 2026-11-29"))
-        gpu = ch.add("gpu", metadata=slack.marked("gpu-day 2026-11-29"))
-        foreign = ch.add("disk", bot=("B9", "A9"), metadata=slack.marked("disk-day 2026-11-28"))
-        ch.pins |= {old, gpu, foreign}
-        new = ch.add("disk", metadata=slack.marked("disk-day 2026-11-30"))
-        slack.pin_only(ch, "CADMIN", new, "disk-day", 0)
-        self.assertEqual(ch.pins, {new, gpu, foreign}, "only the bot's earlier disk report unpinned")
-        slack.pin_only(ch, "CADMIN", new, "disk-day", 0)
-        self.assertEqual(ch.pins, {new, gpu, foreign}, "again: nothing changes")
-
-
 class Pages(unittest.TestCase):
     def test_nothing_is_cut_and_each_page_fits(self):
         blocks = rich.blocks("\n".join("y" * 100 for _ in range(1000)))

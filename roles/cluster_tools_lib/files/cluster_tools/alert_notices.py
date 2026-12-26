@@ -102,11 +102,11 @@ RECEIVER = "slack"
 # Alertmanager needs to say again what fires, and than a group_interval.
 LOOKBACK = 30 * 86400
 SETTLE = 900
-# The word each severity is said as, after its mark, and the title of a notice that still
-# says its alert is open (roles/alertmanager files/slack.tmpl slack.title).
-WORDS = {"critical": "Critical", "warning": "Warning", "info": "Notice"}
+# The title of a notice that still says its alert is open (roles/alertmanager
+# files/slack.tmpl slack.title).
 OPEN_TITLE = re.compile(
-    "^(?:%s): (?=\\S)" % "|".join(f"(?P<{s}>{re.escape(emoji.ALERT[s])} {word})" for s, word in WORDS.items())
+    "^(?:%s): (?=\\S)"
+    % "|".join(f"(?P<{s}>{re.escape(emoji.ALERT[s])} {word})" for s, word in cards.SEVERITY.items())
 )
 # What Slack adds to an attachment it holds, which a post may not carry.
 ASSIGNED = ("id",)
@@ -188,7 +188,7 @@ def _row(group):
     alerts = group["alerts"]
     labels = [a.get("labels") or {} for a in alerts]
     said = {x.get("severity") for x in labels}
-    severity = next((s for s in WORDS if s in said), "warning")
+    severity = next((s for s in cards.SEVERITY if s in said), "warning")
     hosts = sorted({next((x[k] for k in WHERE if x.get(k)), "") for x in labels} - {""}, key=order.host)
     named = ", ".join(escape(h) for h in hosts[:OPEN_HOSTS])
     if len(hosts) > OPEN_HOSTS:
@@ -197,7 +197,7 @@ def _row(group):
     name = escape(next(filter(None, titles), None) or (group.get("labels") or {}).get("alertname") or "?")
     since = dates.minute(min(alert_acknowledged.unix(a["startsAt"]) for a in alerts))
     return (
-        list(WORDS).index(severity),
+        list(cards.SEVERITY).index(severity),
         name,
         [order.host(h) for h in hosts],
         f"{emoji.ALERT[severity]} **{name}**"

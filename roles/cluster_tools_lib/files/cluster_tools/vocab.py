@@ -25,6 +25,9 @@ def _flags(state):
 # One word in the QoS names' own form (high, medium, low), never translated: used by hand,
 # not managed by Slurm.
 OUTSIDE_SLURM = "unmanaged"
+# What a list of the past calls a QoS or a partition the site no longer has: its figures stay,
+# a name nobody can use does not (cluster_tools.order site_qos, site_pools).
+PAST = "earlier"
 
 # --- The order GPU types and QoS are shown in ---------------------------------------
 # One order in every table, whoever's row it is: what reads down a column stays put, and

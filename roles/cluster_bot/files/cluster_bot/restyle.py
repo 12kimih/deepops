@@ -65,6 +65,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
 from cluster_tools import (
     alert_notices,
     disk_report,
+    earlier_titles,
     io_report,
     rules,
     usage_report,
@@ -132,7 +133,7 @@ def _status_titles():
     bold, and never inside today's (an earlier title may begin today's)."""
     out = []
     for report in cards.STATUS_MESSAGES:
-        now, *earlier = cards.status_titles(report)[1:]
+        now, *earlier = earlier_titles.KOREAN[report]
         for old in earlier:
             rest = now[len(old) :] if now.startswith(old) else ""
             out.append(
@@ -811,6 +812,7 @@ _DAY_HEAD = re.compile(rf".*{DAY_TITLE}  (\d{{4}}-\d\d-\d\d)(?: (\d\d:\d\d))?")
 _WEEK_HEAD = re.compile(
     rf".*{usage_report.WEEK_TITLE}  (?:\d{{4}}-)?\d\d-\d\d(?: \d\d:\d\d)? ~ ((?:\d{{4}}-)?\d\d-\d\d)(?: (\d\d:\d\d))?"
 )
+_WHOLE_DAYS = re.compile(r"(\d{4}-\d\d-\d\d) ~ (\d{4}-\d\d-\d\d)$")
 # The lists of GPU-hours before 2026-12-03 (a day's figures summed from its thread, no
 # idle share), each drawn again as today's. The list of 2026-12-03 ("GPU 시간 상위") has
 # today's figures: the words rename it.
@@ -828,6 +830,11 @@ def _window(header, ts):
     week = _WEEK_HEAD.fullmatch(header)
     if not week:
         return None
+    days = _WHOLE_DAYS.search(header)
+    if days:
+        first, last = (datetime.strptime(d, "%Y-%m-%d") for d in days.groups())
+        if (last - first).days == usage_report.WEEK_DAYS - 1:  # whole days, since 2026-12-26
+            return first.timestamp(), (last + timedelta(days=1)).timestamp()
     if ts:  # posted when its week ended, to the second
         end = float(ts)
     elif len(week[1]) > len("01-01"):  # its header's end, its year said (cluster_tools.dates)
@@ -905,14 +912,26 @@ def _said(note):
 
 def _with_parts(m, rows):
     """M with its hours parts (cards.TOP_TITLE, usage_report.KINDS_TITLE, an earlier list)
-    drawn again from ROWS after its facts, as today's code draws them."""
+    drawn again from ROWS after its facts, as today's code draws them, and no word that they
+    are missing."""
     out = []
     for block in m["blocks"]:
-        if _part_name(block) in (cards.TOP_TITLE, usage_report.KINDS_TITLE, *EARLIER_HOURS):
+        if _part_name(block) in (
+            cards.TOP_TITLE,
+            usage_report.KINDS_TITLE,
+            usage_report.TYPES_TITLE,
+            *EARLIER_HOURS,
+        ):
             if out and out[-1].get("type") == "divider":
                 out.pop()
             continue
-        if block.get("type") == "context" and _said(block) == usage_report.OUTSIDE_NOTE:
+        if _part_name(block) == cards.TITLES["missing"]:
+            lines = rich.markdown(block).split("\n")[1:]
+            left = [line.removeprefix("- ") for line in lines if line != f"- {usage_report.NO_HOURS}"]
+            if len(left) != len(lines):
+                out = [*(out[:-1] if out and out[-1].get("type") == "divider" else out), *cards.missing(left)]
+                continue
+        if block.get("type") == "context" and _said(block) == earlier_titles.OUTSIDE_NOTE:
             continue
         out.append(block)
     at = next((i for i, b in enumerate(out) if b.get("type") == "section" and b.get("fields")), None)
@@ -1267,6 +1286,161 @@ def _first_line(m):
     return {**m, "text": usage_report.first_line(when, [(f["name"], f["value"]) for f in facts])}
 
 
+# The small print of the status channel's messages until 2026-12-26, a line each, in the
+# English every earlier one has by now: what goes for good, and what today's message says in
+# a part of its own (_no_small_print).
+_GONE_PRINT = re.compile(
+    r"Idle: an allocated GPU .+|Usage by user(?: and cleanup candidates)? in the thread\."
+    r"|Project: a directory whose people share one limit\.|" + re.escape(earlier_titles.OUTSIDE_NOTE)
+)
+_RUN_PRINT = re.compile(
+    r"(?:Updated hourly\. (?:Hourly records|Each server) in the thread\.|From (?P<hours>\d+) hourly records?\.)"
+    r"(?: No answer: (?P<silent>.+)\.)?(?: <(?P<url>[^|>]+)\|Grafana>)?"
+)
+_SILENT_PRINT = re.compile(r"No answer: (.+)\.")
+_STALE_PRINT = re.compile(r"No recent report: (.+)")
+_LIMITS_PRINT = re.compile(r"Limits start (.+?) \((.+)\)")
+_OTHERS_PRINT = re.compile(rf"{re.escape(OTHERS_TITLE)}: root, services, ended accounts\. Total (\S+)")
+_FOLDERS_PRINT = re.compile(r"Folders unused for over (\d+) days, the largest and longest unused first\.")
+_WEEKS_PRINT = re.compile(r"Thresholds: (\S+) idle GPU-hours and (\S+) of the hours held, each week\.")
+_WEEKS = re.compile(r"\d+ weeks? running")
+
+
+def _in_last(blocks, change):
+    """BLOCKS with CHANGE(its Markdown) as the last of them, a table's part."""
+    if not blocks or blocks[-1].get("type") != "rich_text":
+        return blocks
+    return [*blocks[:-1], *rich.blocks(change(rich.markdown(blocks[-1])))]
+
+
+def _with_total(total):
+    """A change of a part's table of accounts: TOTAL as its last row (disk_report.render)."""
+
+    def change(md):
+        label, body = _TABLE.fullmatch(md).groups()
+        rows = [(*_CELLS.split(line.strip()), "")[:3] for line in body.split("\n")[1:]]
+        return f"{label}\n{cards.grid(('account', 'used', 'day'), [*rows, ('Total', total, '')])}"
+
+    return change
+
+
+def _no_small_print(m):
+    """A status message without the small print it ended on: an explanation goes, what the
+    message lacks and a limit to come are parts of their own, a table's own note is in the
+    table or above it, the Grafana link is the Dashboard line (cluster_tools.cards missing,
+    dashboard)."""
+    out, lacks, ahead, url, found = [], [], [], "", False
+    for block in m["blocks"]:
+        if block.get("type") != "context":
+            out.append(block)
+            continue
+        left, lines = [], _said(block).split("\n")
+        for line in lines:
+            run, others = _RUN_PRINT.fullmatch(line), _OTHERS_PRINT.fullmatch(line)
+            silent, stale = _SILENT_PRINT.fullmatch(line), _STALE_PRINT.fullmatch(line)
+            limits, folders = _LIMITS_PRINT.fullmatch(line), _FOLDERS_PRINT.fullmatch(line)
+            weeks = _WEEKS_PRINT.fullmatch(line)
+            if run:
+                url = run["url"] or url
+                short = usage_report.DAY_HOURS - int(run["hours"] or usage_report.DAY_HOURS)
+                if short > 0:
+                    lacks.append(f"{cards.counted(short, 'hour', 'hours')} of the day without a record")
+                lacks += [f"{name}: no answer" for name in (run["silent"] or "").split(", ") if name]
+            elif line == "No records.":
+                lacks.append("The whole day: no hourly record")
+            elif silent:
+                lacks += [f"{name}: no answer" for name in silent[1].split(", ")]
+            elif stale:
+                lacks += [
+                    re.sub(r"(\S+) \(last (.+)\)", r"\1: last figures \2", x) for x in stale[1].split(", ")
+                ]
+            elif limits:
+                ahead.append(f"- {limits[2]} from {limits[1]}")
+            elif others:
+                out = _in_last(out, _with_total(others[1]))
+            elif folders:
+                said = f"Folders nobody has used for over {folders[1]} days"
+                out = _in_last(out, lambda md, said=said: md.replace("**\n", f"**\n{said}\n\n", 1))
+            elif weeks:
+                since = f", each with over {weeks[1]} idle GPU-hours and {weeks[2]} of the hours held"
+                out = [
+                    rich.blocks(rich.markdown(b) + since)[0]
+                    if b.get("type") == "rich_text" and _WEEKS.fullmatch(rich.markdown(b))
+                    else b
+                    for b in out
+                ]
+            elif not _GONE_PRINT.fullmatch(line):
+                left.append(line)
+        found = found or left != lines
+        if left == lines:
+            out.append(block)
+        elif left:
+            out.append({**block, "elements": [{**block["elements"][0], "text": "\n".join(left)}]})
+    if not found:
+        return m
+    if ahead:
+        out += cards.part(cards.TITLES["limits_ahead"], "\n".join(ahead))
+    return {**m, "blocks": [*out, *cards.missing(lacks), *cards.dashboard(url)]}
+
+
+# The words of the administrators' notice of repeated idle GPU use until 2026-12-26.
+_REPEATERS = (
+    (r"(?m)^\*\*What to do\*\*$", "**To do**"),
+    (r"(?<=` \()(?!1 )(\d+) GPU(?=\))", r"\1 GPUs"),
+    (r"- Message them with these numbers and ask what the jobs wait on\.",
+     "- Send them these numbers and ask what the jobs wait for."),
+    (r"- Check their jobs \(`sq`, the Grafana job panels\) for GPUs held while the work runs on CPU or "
+     r"waits for input; suggest splitting CPU and GPU stages \(--dependency\) or fewer GPUs\.",
+     "- See with `sq` and the dashboard whether the GPUs are held while the work runs on the CPU or waits "
+     "for input. Suggest a job of its own for each stage (`--dependency`), or fewer GPUs."),
+    (r"- If it goes on, agree a limit with them \(their QoS\) or cancel the jobs that hold GPUs idle\.",
+     "- If it goes on, agree on a limit with them or cancel the jobs that leave GPUs idle."),
+)  # fmt: skip
+
+
+def _repeaters(m):
+    """The notice of repeated idle GPU use in today's words (usage_report.render_repeaters)."""
+    head = next((b["text"]["text"] for b in m["blocks"] if b.get("type") == "header"), "")
+    if head != usage_report.REPEATERS_TITLE:
+        return m
+    blocks = []
+    for b in m["blocks"]:
+        md = said = rich.markdown(b) if b.get("type") == "rich_text" else ""
+        for old, new in _REPEATERS:
+            md = re.sub(old, lambda f, new=new: f.expand(new) if "\\1" in new else new, md)
+        blocks += rich.blocks(md) if md != said else [b]
+    return {**m, "blocks": blocks}
+
+
+_UNDATED = re.compile(
+    rf"^((?:\*\*)?(?::[a-z_]+: )?)({'|'.join(map(re.escape, earlier_titles.UNDATED.values()))})(?= )"
+)
+_OUTSIDE = r"(?! outside Slurm)"
+_OUTSIDE_FACT = re.compile(rf"^(\*Unmanaged GPU(?: hours|s)\*\n[\d,.]+h?)(?![\d,.h]){_OUTSIDE}")
+_OUTSIDE_SAID = re.compile(
+    rf"(Unmanaged GPU(?: hours|s) [\d,.]*\d\h?)(?=[ ,]|$){_OUTSIDE}".replace(r"\h", "h")
+)
+
+
+def _dated_status(m):
+    """A status message's title with its period's word (cards.DAILY), and its figures outside
+    Slurm saying so."""
+
+    def titled(text):
+        text = _UNDATED.sub(lambda t: f"{t[1]}{cards.DAILY} {t[2]}", text or "")
+        return _OUTSIDE_SAID.sub(r"\1 outside Slurm", text)
+
+    blocks = []
+    for b in m["blocks"]:
+        if b.get("type") == "header":
+            b = {**b, "text": {**b["text"], "text": titled(b["text"]["text"])}}
+        elif b.get("fields"):
+            fields = [{**f, "text": _OUTSIDE_FACT.sub(r"\1 outside Slurm", f["text"])} for f in b["fields"]]
+            b = {**b, "fields": fields}
+        blocks.append(b)
+    return {**m, "text": titled(m["text"]), "blocks": blocks}
+
+
 # What a later look changed, oldest first: (name, since, apply(message) -> message), a
 # message {"text", "blocks", "attachments", "metadata"} (the metadata only read).
 RULES = (
@@ -1287,6 +1461,9 @@ RULES = (
     Rule("no step line", "2026-12-04", _step_dropped),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
     Rule("the status channel in English", "2026-12-24", _in_english, contextual=True),
+    Rule("the period in the title", "2026-12-26", _dated_status),
+    Rule("no small print", "2026-12-26", _no_small_print),
+    Rule("the words of repeated idle use", "2026-12-26", _repeaters),
     Rule("the first line from the card's facts", "2026-12-24", _first_line),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),

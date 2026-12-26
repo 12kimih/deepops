@@ -54,9 +54,14 @@ ALL_IDLE = [(r"any allocated GPU at ([^\n\"]*?) \(faulty GPUs aside\)", r"every 
 
 
 LACKING = {
+    # The week was the 7 x 24 hours before its run until 2026-12-26, whole days since: an
+    # earlier one's figures are of the time its header says.
     "weekly*-2026-11-28-c520866b.json": (
         "the period without its minutes (render_week wrote them from 2026-11-29)",
-        [(r"(\d\d-\d\d) \d\d:\d\d", r"\1")], True),
+        [(r"1970-01-01 ~ 1970-01-07", "1970-01-01 ~ 1970-01-08")], True),
+    **{f"weekly*-{day}-*.json": ("the period to the minute",
+                                 [(r"1970-01-01 ~ 1970-01-07", "1970-01-01 14:00 ~ 1970-01-08 14:00")], True)
+       for day in ("2026-11-29", "2026-11-30", "2026-12-*")},
     "details-*.json": (
         "the hour's line: the state's page had none, the line was a page of its own (hour-line); "
         "its fallback named the page; the rule on idle GPUs of its time", ALL_IDLE, False),
@@ -170,11 +175,11 @@ class Rules(unittest.TestCase):
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks, ctx=in_status())
         self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided",
                                    "no step line", "parts dropped",
-                                   "the status channel in English"])  # fmt: skip
+                                   "the status channel in English", "no small print"])  # fmt: skip
         self.assertEqual(m["blocks"][1]["type"], "rich_text", "the first filesystem right under the title")
         shown = rich.read(m["blocks"])
         for now in ("user1: 21.6T (over the limit 10T)", "user2: 9.86T (over the warning level 9T, limit 10T)",
-                    f"+1.82T in a day\n\n{cards.TITLES['past_users']}", "Limits start 2026-12-09 (master:/home, gpu8:/scratch)\n"):  # fmt: skip
+                    f"+1.82T in a day\n\n{cards.TITLES['past_users']}", f"{cards.TITLES['limits_ahead']}\n- master:/home, gpu8:/scratch from 2026-12-09"):  # fmt: skip
             self.assertIn(now, shown)
         # A public record names no one's next step; the DM keeps it.
         self.assertNotIn("내 현황", shown)
@@ -195,7 +200,7 @@ class Rules(unittest.TestCase):
         old = {"text": "디스크 사용량 2026-11-30: m1:/home 90%, m1:/ 10%", "blocks": blocks}
         m, names = restyle.restyled(old, in_status(shared=("m1:/home",)))
         self.assertIn("shared places by their path", names)
-        self.assertEqual(m["text"], "Storage usage 2026-11-30: /home 90%, m1:/ 10%")
+        self.assertEqual(m["text"], "Daily storage usage 2026-11-30: /home 90%, m1:/ 10%")
         shown = rich.read(m["blocks"])
         self.assertIn("\n/home\n", shown)
         self.assertIn("\nm1:/\n", shown)
@@ -214,10 +219,10 @@ class Rules(unittest.TestCase):
         )
         self.assertEqual(
             m["text"],
-            "GPU usage 2026-11-29: Peak GPUs allocated 59/59, Average GPUs allocated 59, Average GPU utilization 80%",
+            "Daily GPU usage 2026-11-29: Peak GPUs allocated 59/59, Average GPUs allocated 59, Average GPU utilization 80%",
         )
-        self.assertIn("GPU usage  2026-11-29", rich.read(m["blocks"]))
-        self.assertIn("From 24 hourly records.", rich.read(m["blocks"]))
+        self.assertIn("Daily GPU usage  2026-11-29", rich.read(m["blocks"]))
+        self.assertEqual([b["type"] for b in m["blocks"]], ["header"], "a whole day lacks nothing")
 
     def test_an_earlier_table_header_is_drawn_again_aligned(self):
         """ "주인" and "안 쓴 기간" as nouns; the table is drawn again so
@@ -611,7 +616,14 @@ class Rules(unittest.TestCase):
         _, week = usage_report.render_week(rows, 5, now=1796000000)
         week_old = [b for b in week if restyle._part_name(b) != cards.TOP_TITLE]
         restyle.restyled({"text": "x", "blocks": week_old, "ts": "1796000000.000100"}, ctx)
-        self.assertEqual(asked[-1], (1796000000.0001 - 7 * 86400, 1796000000.0001), "the week to its post")
+        self.assertEqual(asked[-1], usage_report.last_week(1796000000), "the days its title says")
+        to_the_minute = [
+            cards.status("weekly", usage_report.dates.period(1796000000 - 7 * 86400, 1796000000)),
+            *week_old[1:],
+        ]
+        restyle.restyled({"text": "x", "blocks": to_the_minute, "ts": "1796000000.000100"}, ctx)
+        self.assertEqual(asked[-1], (1796000000.0001 - 7 * 86400, 1796000000.0001),
+                         "until 2026-12-26 the 7 x 24 hours to its post")  # fmt: skip
         no_prometheus = restyle.restyled({"text": "x", "blocks": earlier}, in_status())[0]
         self.assertIn(
             "GPU 할당 시간 상위", rich.read(no_prometheus["blocks"]), "no Prometheus: the list stays"
@@ -683,12 +695,12 @@ class Rules(unittest.TestCase):
              f"GPUs allocated 4/12 (33%), Average GPU utilization 50%, {usage_report.IDLE_TITLE} 2"),
             ([("GPUs allocated", "4/12 (33%)", ""), (usage_report.OUTSIDE_GPUS, "3", ""),
               ("Average GPU utilization", "50%", "")],
-             f"GPUs allocated 4/12 (33%), {usage_report.OUTSIDE_GPUS} 3, Average GPU utilization 50%"),
+             f"GPUs allocated 4/12 (33%), {usage_report.OUTSIDE_GPUS} 3 outside Slurm, Average GPU utilization 50%"),
         ):  # fmt: skip
             blocks = [cards.status("usage", "2026-12-24 15:00"), cards.facts(facts)]
             old = {"text": "GPU usage 2026-12-24 15:00: 4/12 GPUs allocated (33%)", "blocks": blocks}
             m, _ = restyle.restyled(old, in_status())
-            self.assertEqual(m["text"], f"GPU usage 2026-12-24 15:00: {line}")
+            self.assertEqual(m["text"], f"Daily GPU usage 2026-12-24 15:00: {line}")
             self.assertEqual(restyle.restyled(m, in_status())[1], [], "once")
 
     def test_a_list_drawn_again_matches_slacks_stored_copy(self):
@@ -821,8 +833,8 @@ class StatusTitles(unittest.TestCase):
 
     def test_each_title_is_a_resource_and_the_status_word(self):
         self.assertEqual({r: cards.status_title(r) for r in cards.STATUS_MESSAGES},
-                         {"usage": "GPU usage", "weekly": "Weekly GPU usage", "monthly": "Monthly GPU usage",
-                          "disk": "Storage usage"})  # fmt: skip
+                         {"usage": "Daily GPU usage", "weekly": "Weekly GPU usage", "monthly": "Monthly GPU usage",
+                          "disk": "Daily storage usage"})  # fmt: skip
         for report in cards.STATUS_MESSAGES:
             self.assertTrue(cards.status_title(report).endswith(f" {cards.STATUS}"), report)
         self.assertLessEqual(set(cards.earlier_titles.STATUS), set(cards.STATUS_MESSAGES))
@@ -875,9 +887,9 @@ class StatusTitles(unittest.TestCase):
         2026-11-27), the fallback and a thread page; never inside today's, and a word
         that only starts alike (an amount) stays."""
         for old, new, report in (("주간 GPU 사용", "Weekly GPU usage", "weekly"),
-                                 ("디스크 사용량", "Storage usage", "disk"),
-                                 ("디스크 사용 현황", "Storage usage", "disk"),
-                                 ("일간 GPU 사용", "GPU usage", "usage")):  # fmt: skip
+                                 ("디스크 사용량", "Daily storage usage", "disk"),
+                                 ("디스크 사용 현황", "Daily storage usage", "disk"),
+                                 ("일간 GPU 사용", "Daily GPU usage", "usage")):  # fmt: skip
             for head in (f"{emoji.REPORT} {old}  01-01", f"\U0001f4ca {old}  01-01", f"{old} 01-01"):
                 msg = {"text": f"{old} 01-01: x", "blocks": [rich.header(head), *rich.blocks("본문")]}
                 m, applied = restyle.restyled(msg, in_status())
@@ -913,13 +925,13 @@ class StatusTitles(unittest.TestCase):
         ctx = in_status(hours=lambda start, end: asked.append((start, end)) or rows)
         _, week = usage_report.render_week(rows, 5, now=1796000000)
         self.assertEqual([b["type"] for b in week],
-                         ["header", "section", "divider", "rich_text", "divider", "rich_text", "context"])  # fmt: skip
+                         ["header", "section", "divider", "rich_text", "divider", "rich_text"])  # fmt: skip
         old_week = [old_title("주간 GPU 사용", week[0]["text"]["text"].split("  ", 1)[1]), week[1], week[-1]]
         m, applied = restyle.restyled(
             {"text": "주간 GPU 사용 x", "blocks": old_week, "ts": "1796000000.0"}, ctx
         )
         self.assertIn("GPU-hours from Prometheus", applied)
-        self.assertEqual(asked[-1], (1796000000.0 - 7 * 86400, 1796000000.0))
+        self.assertEqual(asked[-1], usage_report.last_week(1796000000))
         self.assertEqual(m["blocks"], week)
         table = slack.table(("사용자", "사용량"), [("bob", "2T")])
         page = {
@@ -1004,7 +1016,7 @@ class EnglishWithoutFigures(unittest.TestCase):
         said = self.english(
             [{"type": "section", "fields": [{"type": "mrkdwn", "text": "*Slurm 잡 밖 GPU 시간*\n422시간 (6%)"}]}],
             "GPU 사용 현황 2026-12-20: GPU 할당 601시간, GPU 유휴 57시간 (9%), Slurm 잡 밖 GPU 시간 422시간 (6%)")  # fmt: skip
-        self.assertIn(f"{usage_report.OUTSIDE_HOURS} 422h (6% idle)", said)
+        self.assertIn(f"{usage_report.OUTSIDE_HOURS} 422h outside Slurm (6% idle)", said)
         said = self.english(
             rich.blocks("- user1: GPU 71시간 (유휴 16%)\n  - t1 outside\\_slurm: 71시간 (유휴 16%)")
         )

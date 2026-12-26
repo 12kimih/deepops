@@ -6,7 +6,7 @@ channel (roles/status_mail, docs/slurm-cluster/status-mail.md).
 
 Everything comes from Prometheus, so the mail says what the alerts and the dashboards
 say and no host is logged in to: the alerts firing now (warning and critical; the info
-ones and a person's own state, class user, are only counted: the alert channel leaves
+ones and a person's own state, class user, are left out: the alert channel leaves
 those out too, and the mail may go to people outside), the shared filesystems' space, the
 Slurm nodes and jobs, the machines that are no compute node, and the nodes with GPUs. Its
 verdict is the alerts' alone, so a threshold lives in one place (roles/prometheus). When
@@ -19,15 +19,14 @@ filesystems shown beside the shared ones). Python 3.9 or newer, standard library
 """
 
 import argparse
-import datetime
 import html
 import os
-import socket
 import sys
 import time
 from collections import defaultdict
 
-from . import mail, order, site
+from . import dates, mail, order, site
+from .alert_acknowledged import unix
 from .config import ConfigError, require
 from .files import write_atomic
 from .prometheus import Error, Prometheus
@@ -88,25 +87,25 @@ def by(api, expr, *labels):
 
 
 def alerts(api):
-    """(level, rows, how many are only counted) of what fires now, the worst first, the
-    alerts of one name in one row with the first EXAMPLES of them; the heartbeat (severity
+    """(level, rows) of what fires now, the worst first, each since when, the alerts of one name in one row with the first EXAMPLES of them; the heartbeat (severity
     none) is no alert."""
-    found, info = defaultdict(list), 0
+    found = defaultdict(list)
     for a in api.get("/api/v1/alerts")["data"]["alerts"]:
         severity = a["labels"].get("severity", "")
         if a.get("state") != "firing" or severity == "none":
             continue
         if severity not in ("warning", "critical") or a["labels"].get("class") == "user":
-            info += 1
             continue
         name, notes = a["labels"]["alertname"], a.get("annotations", {})
-        found[(severity != "critical", notes.get("title") or name)].append(notes.get("summary") or name)
+        found[(severity != "critical", notes.get("title") or name)].append(
+            f"{dates.rounded(notes.get('summary') or name)} ({dates.minute(unix(a['activeAt']))}부터)"
+        )
     rows = []
     for (mild, name), said in sorted(found.items()):
         said = sorted(set(said))
         more = [f"외 {len(said) - EXAMPLES}건"] if len(said) > EXAMPLES else []
         rows.append(("warning" if mild else "critical", name, "\n".join(said[:EXAMPLES] + more)))
-    return rows[0][0] if rows else "ok", rows, info
+    return rows[0][0] if rows else "ok", rows
 
 
 def storage(api, mounts):
@@ -187,7 +186,7 @@ def gpu_nodes(api):
 def collect(cfg, api, now):
     """The mail's model: {level, alerts, info, sections: [(title, heads, rows)], broken}.
     A part Prometheus cannot answer for is named in broken; the others stand."""
-    model = {"level": "ok", "alerts": [], "info": 0, "sections": [], "broken": []}
+    model = {"level": "ok", "alerts": [], "sections": [], "broken": []}
 
     def part(title, read):
         try:
@@ -198,7 +197,7 @@ def collect(cfg, api, now):
 
     found = part("경보", lambda: alerts(api))
     if found:
-        model["level"], model["alerts"], model["info"] = found
+        model["level"], model["alerts"] = found
     space = part("스토리지", lambda: storage(api, cfg["mounts"]))
     state = part("Slurm", lambda: slurm(api))
     hosts = part("관리 서버와 로그인 노드", lambda: machines(api, cfg["slurm_nodes"], now))
@@ -242,7 +241,7 @@ def render_text(model, title, when):
     return "\n".join(out) + "\n"
 
 
-def render_html(model, title, when, host):
+def render_html(model, title, when):
     e = html.escape
 
     def badge(level):
@@ -262,11 +261,9 @@ def render_html(model, title, when, host):
     out = [f"<html><head><meta charset='utf-8'><style>{STYLE}</style></head><body><div class='c'>",
            f"<h1>{e(title)} 일일 상태 {badge(model['level'])}</h1><p class='m'>생성 시각: {e(when)}</p>",
            "<h2>종합 판정</h2>", table(("판정", "항목", "내용"), lines)]  # fmt: skip
-    if model["info"]:
-        out.append(f"<p class='m'>참고 수준의 알림 {model['info']}건은 표시하지 않음</p>")
     for name, heads, rows in model["sections"]:
         out.append(f"<h2>{e(name)}</h2>" + table(heads, [[e(str(c)) for c in row] for row in rows or []]))
-    out.append(f"<p class='m'>deepops status-mail on {e(host)}</p></div></body></html>")
+    out.append("</div></body></html>")
     return "".join(out)
 
 
@@ -274,8 +271,8 @@ def run(cfg, dry_run=False, api=None, now=None, sender=mail.send, log=print):
     now = time.time() if now is None else now
     model = collect(cfg, api or Prometheus(cfg["prometheus"]), now)
     title, org = names()
-    when = datetime.datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M")
-    page = render_html(model, title, when, socket.gethostname().split(".")[0])
+    when = dates.minute(now)
+    page = render_html(model, title, when)
     path = os.path.join(cfg["dir"], "latest.html")
     write_atomic(path, page, mode=0o600)
     if dry_run:

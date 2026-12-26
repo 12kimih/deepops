@@ -31,6 +31,8 @@ part(), sub() and facts() refuse a label that breaks it (check_label).
                                   (COLUMNS, the one table of their headers), figures right
     note(text)                 -> small print: an explanation, never a list or a step
     notice(rule_id, text)      -> (text, blocks) of a DM about a rule, titled with the rule's name
+    call(severity, what, ...)  -> (text, blocks) of what a program tells the administrators, in
+                                  the form of an alert's message
 
 Every text goes through cluster_tools.rich; a state is one of cluster_tools.rules.STATES
 and shows its mark from cluster_tools.emoji, the one place every emoji is chosen, as the
@@ -75,22 +77,32 @@ TITLES = {
     "running_jobs": "Running GPU jobs by user",
     # GPU-hours by the GPU's type and the job's QoS (usage_report.kinds_part).
     "by_kind": "GPU hours by type and QoS",
+    # The same on a cluster without a QoS of its own.
+    "by_type": "GPU hours by type",
     # The alert channel's pinned list (alert_notices.open_card).
     "open_alerts": "Open alerts",
+    # What a status message lacks (missing()).
+    "missing": "Missing figures",
+    # Disk limits announced for a later day (disk_report).
+    "limits_ahead": "Upcoming limits",
 }
 # A status message's title (one form for all of them): its period's word, what it is the
 # status of, then STATUS ("Weekly GPU usage").
 STATUS = "usage"
+DAILY = "Daily"
 WEEKLY = "Weekly"
 MONTHLY = "Monthly"
 # Each status message by the report that posts it (the status channel's reports, as the
-# docs' site.json names them): (what it is the status of, its period's word or "").
+# docs' site.json names them): (what it is the status of, its period's word).
 STATUS_MESSAGES = {
-    "usage": ("GPU", ""),
+    "usage": ("GPU", DAILY),
     "weekly": ("GPU", WEEKLY),
     "monthly": ("GPU", MONTHLY),
-    "disk": ("Storage", ""),
+    "disk": ("storage", DAILY),
 }
+# The reports whose newest message stands pinned in the status channel, one of each, as the
+# pins are to stand, the top one first (cluster_tools.slack.pin_newest).
+PINNED_REPORTS = ("usage", "disk", "weekly", "monthly")
 # The administrators' day logs (cluster_tools.slack.DailyLog: one message a day, each entry
 # in its thread), by the key their day's message is marked with (one
 # form, a name, never a count): its name, then what one entry is and what more are. The
@@ -325,6 +337,36 @@ def top():
     status_top), else TOP."""
     n = site.info().get("status_top")
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else TOP
+
+
+# The word each severity of an alert is said as, after its mark (emoji.ALERT): an alert's
+# message (roles/alertmanager files/slack.tmpl, which states them too), the list of open ones
+# and call().
+SEVERITY = {"critical": "Critical", "warning": "Warning", "info": "Notice"}
+
+
+def call(severity, what, when="", effect="", now="", todo=""):
+    """(text, blocks) of what a program tells the administrators itself, read from the top as
+    an alert's message is (roles/alertmanager files/slack.tmpl): the state and WHAT is wrong,
+    in plain words, as the title; WHEN; its EFFECT on people; the facts NOW; what TO DO, the
+    one part that names a command. Each but WHAT is Markdown, left out where empty."""
+    title = f"{emoji.ALERT[severity]} {SEVERITY[severity]}: {what}"
+    said = [when, *(f"**{lead}:** {said}" for lead, said in
+                     (("Effect", effect), ("Now", now), ("To do", todo)) if said)]  # fmt: skip
+    body = "\n".join(line for line in said if line)
+    return "\n".join(filter(None, (title, rich.plain(body)))), [rich.header(title), *rich.blocks(body)]
+
+
+def missing(lines):
+    """The part of a status message naming what it lacks, LINES (Markdown) a bullet each, []
+    for none: figures left out are said where the figures are, never in small print."""
+    return part(TITLES["missing"], "\n".join(f"- {line}" for line in lines)) if lines else []
+
+
+def dashboard(url):
+    """The last line of a status message: the page with the same figures, [] without one. The
+    word is the one an alert's message links its page by."""
+    return [note(f"<{url}|Dashboard>")] if url else []
 
 
 def note(text):

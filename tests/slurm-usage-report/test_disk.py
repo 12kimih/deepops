@@ -234,8 +234,8 @@ class RenderTests(unittest.TestCase):
         )
         self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
         self.assertNotIn("<@", str(card), "a record never mentions")
-        self.assertIn("nfs (last", body, "a host not reported lately is named")
-        self.assertNotIn("login (last", body)
+        self.assertIn("nfs: last figures ", body, "a host not reported lately is named")
+        self.assertNotIn("login: last figures", body)
         details = text_of(thread[0][1])
         self.assertIn("Usage by user: login:/\n", details)
         self.assertIn("carol", details, "every person, none cut")
@@ -275,7 +275,9 @@ class RenderTests(unittest.TestCase):
             self.assertIn(f"\n{name}", "\n" + shown.replace(":bar_chart: ", ""))
             self.assertNotIn(f"circle: {name}", shown)
         self.assertEqual(
-            sum(b == cards.DIVIDER for b in card), len(data["disks"]), "a divider before each filesystem"
+            sum(b == cards.DIVIDER for b in card),
+            len(data["disks"]) + 1,
+            "a divider before each filesystem and before what is missing",
         )
         self.assertIn("+10G in a day\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
         self.assertIn("carol    2G\n```\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
@@ -339,7 +341,7 @@ class RenderTests(unittest.TestCase):
         _, thread = disk_report.render(data, stale_days=60)
         details = text_of(thread[0][1])
         self.assertIn(f"{disk_report.CLEANUP_TITLE}: nfs:/home", details)
-        self.assertIn("Folders unused for over 60 days, the largest and longest unused first.", details)
+        self.assertIn("Folders nobody has used for over 60 days", details)
         self.assertIn("/home/alice/old  alice  300G    120d", details)
 
     def test_people_ranked_everyone_else_in_a_table_of_their_own(self):
@@ -351,7 +353,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("Usage by user: login:/\n", details, "no count in a title")
         people, others = details.split(f"{disk_report.OTHERS_TITLE}: login:/")
         self.assertNotIn("root", people, "root is not ranked with the people")
-        self.assertIn("System and other accounts: root, services, ended accounts. Total 176G", others)
+        self.assertIn("Total    176G", others)
         self.assertIn("root     160G", others)
         self.assertIn("mysql     16G", others)
         _, thread = disk_report.render(data)
@@ -396,7 +398,7 @@ class RenderTests(unittest.TestCase):
         # DM and `usage storage` take it from the one reading, starts_at.
         moment = f"{datetime.fromtimestamp(day):%Y-%m-%d %H:%M}"
         self.assertEqual(text.count(start), 1, "the moment once, in the note")
-        self.assertIn(f"Limits start {moment} (login:/)", text)
+        self.assertIn(f"{cards.TITLES['limits_ahead']}\n- login:/ from {moment}", text)
         self.assertNotIn("at the limit", text, "nothing is refused yet")
         self.assertEqual(disk_report.starts_at(bob[3]), moment)
         self.assertFalse(disk_report.told_of(alice, disk_report.row_key(alice)))
@@ -408,7 +410,7 @@ class RenderTests(unittest.TestCase):
         ]
         at_ten = disk_report.collect(prom, NOW)
         (_, card), _ = disk_report.render(at_ten)
-        self.assertIn("Limits start 2026-12-09 10:00 (login:/)", text_of(card))
+        self.assertIn("- login:/ from 2026-12-09 10:00", text_of(card))
         self.assertEqual(disk_report.starts_text(disk_report.over_warn(at_ten)[0][3]), "2026-12-09 10:00부터")
         midnight = datetime.fromtimestamp(day).replace(hour=0, minute=0, second=0).timestamp()
         self.assertEqual(disk_report.starts_at({"from": midnight}), start, "a day's first minute: the day")
@@ -481,7 +483,7 @@ class RunTests(unittest.TestCase):
                 mock.patch.object(report, "Prometheus", lambda url: prom),
                 mock.patch.object(report, "Slack", Slack),
                 mock.patch.object(report, "keep", keep),
-                mock.patch.object(report, "pin_only", lambda *a: self.pinned.append(a[1:])),
+                mock.patch.object(report, "pin_newest", lambda *a: self.pinned.append(a[1:])),
                 mock.patch.object(report.time, "time", lambda: now),
             ):
                 try:
@@ -548,11 +550,23 @@ class RunTests(unittest.TestCase):
         [(key, legacy)] = self.marks
         self.assertEqual(key, f"disk-day {day}")
         # Under today's title or an earlier one (cards.status_titles).
-        for title in ("Storage usage", "스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"):
+        for title in (
+            "Daily storage usage",
+            "Storage usage",
+            "스토리지 사용 현황",
+            "디스크 사용 현황",
+            "디스크 사용량",
+        ):
             self.assertTrue(legacy({"text": f"{title} {day}: login:/ 75%"}), title)
             self.assertFalse(legacy({"text": f"{title} 2026-01-01: login:/ 75%"}), title)
         self.assertFalse(legacy({"text": f"GPU usage {day}: x"}), "another report's")
-        self.assertEqual(self.pinned, [("CSTATUS", "ts", "disk-day", NOW - report.PIN_LOOKBACK)])
+        [(channel, kinds, oldest, titles)] = self.pinned
+        self.assertEqual((channel, oldest), ("CSTATUS", NOW - report.PIN_LOOKBACK))
+        # One of each report, the day's on top; the config names none that is off.
+        self.assertEqual(
+            list(kinds.items()), [(k, True) for k in ("gpu-day", "disk-day", "gpu-week", "gpu-month")]
+        )
+        self.assertEqual(titles["gpu-week"], cards.status_titles("weekly"))
         self.run_disk(site(), ("to", "UME"))
         self.assertEqual(self.pinned, [], "a preview pins nothing")
 
@@ -762,14 +776,14 @@ class RunTests(unittest.TestCase):
     def test_an_earlier_days_report_drawn_again_as_its_own_message(self):
         """Each day's report is a message of its own, kept; one deleted
         (the tidy of 2026-11-30 took three) is drawn again from what Prometheus held at
-        its time, as that day's message: told to no one, recorded nowhere, not pinned."""
+        its time, as that day's message: told to no one, recorded nowhere; the pins
+        go by the day in a key (cluster_tools.slack.pin_newest), so today's keeps its own."""
         prom = site()
         posted, error, saved = self.run_disk(prom, ("at", NOW), now=NOW + 3 * disk_report.DAY)
         day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
         self.assertEqual([key for key, _ in self.marks], [f"disk-day {day}"])
         self.assertIn(day, posted[0][1])
         self.assertEqual({p[0] for p in posted}, {"#status"}, "no DM")
-        self.assertEqual(self.pinned, [], "the pin stays on today's")
         self.assertIsNone(saved, "nothing recorded")
         self.assertIsNone(error)
         self.assertFalse(
