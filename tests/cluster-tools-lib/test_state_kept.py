@@ -76,7 +76,7 @@ KEEPERS = {
     "bot document": locked,
     "bot projects": projects,
     "bot scopes": scopes,
-    "energy ledger": lambda p: tool("energy_ledger").read_day({"dir": p}, DAY, holding=True),
+    "energy ledger": lambda p: tool("energy_ledger").read_day({"dir": p}, DAY),
     "fs usage": lambda p: tool("fs_usage").run({"state_file": p}),
     "host drift": lambda p: tool("host_drift").run({"state": p}),
     "io usage": lambda p: tool("io_usage").run({"state_file": p}),
@@ -90,7 +90,7 @@ KEEPERS = {
 }
 
 # Those that refuse a damaged one too: begun afresh, people are told or billed by it again.
-REFUSE = {"usage report", "usage report's others"}
+REFUSE = {"energy ledger", "usage report", "usage report's others"}
 
 
 class Kept(unittest.TestCase):

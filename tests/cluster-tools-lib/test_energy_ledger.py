@@ -536,6 +536,26 @@ class Files(unittest.TestCase):
             kept += range(start + 60, end + 1, 60)
             self.assertEqual(made()["nodes"]["c2"]["wall_missing_minutes"], 1440)
 
+    def test_a_day_that_is_damaged_is_not_computed_over_and_keeps_no_other_back(self):
+        """It counted as none: computed again, its labs and each person's were those of today."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(dir=d, compute_nodes=["c1"])
+            when, other = datetime.date(2001, 9, 9), datetime.date(2001, 9, 10)
+            path = Path(d, "days", f"{when}.json")
+            path.parent.mkdir()
+            path.write_text('{"labs_active": ["A"], "gro')
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said), mock.patch.object(el, "Prometheus", side_effect=RuntimeError("asked")):  # fmt: skip
+                self.assertEqual([el.lacks(cfg, when), el.lacks(cfg, other)], [True, True])
+                self.assertEqual(el.make_days(cfg, [when, other]), [when, other])
+            first, second = said.getvalue().splitlines()
+            self.assertIn(f"{when} is not computed: ", first)
+            self.assertIn(f"mv {path} {path}.bad", first)
+            self.assertEqual(second, f"energy-ledger: {other} is not computed: asked")
+            self.assertEqual([p.read_text() for p in path.parent.iterdir()], ['{"labs_active": ["A"], "gro'])
+            with self.assertRaises(OSError):  # nor is a month reported, or billed, without it
+                el.period_days(cfg, when, when)
+
     def test_what_was_asked_wrongly_is_said_in_a_line(self):
         """A config's mistake and a month that is none ended in a traceback, days the wrong
         way round in nothing at all."""

@@ -665,9 +665,10 @@ def day_path(cfg, day):
     return Path(cfg["dir"]) / "days" / f"{day.isoformat()}.json"
 
 
-def read_day(cfg, day, holding=False):
-    """DAY's ledger, or None where it has none (files.read_state)."""
-    return read_state(str(day_path(cfg, day)), "energy-ledger", f"{day} has no ledger", holding)
+def read_day(cfg, day):
+    """DAY's ledger, or None where it has none. One that is there and cannot be read or is
+    damaged raises (files.read_state): computed over, it would lose whose labs were charged."""
+    return read_state(str(day_path(cfg, day)), "energy-ledger", refuse=True)
 
 
 def lacks(cfg, day):
@@ -688,7 +689,7 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     now = int(now or time.time())
     if end > now:
         raise ValueError(f"{day} has not ended")
-    before = read_day(cfg, day, holding=True)
+    before = read_day(cfg, day)
     api = api or Prometheus(cfg["prometheus"])
     runs = read_runs(start, end, run)
     # After accounting: a run that ended in between is still in the controller's list.
