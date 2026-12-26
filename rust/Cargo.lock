@@ -320,6 +320,7 @@ dependencies = [
  "ct-sys",
  "ct-text",
  "indexmap",
+ "nix",
  "thiserror",
 ]
 
