@@ -50,6 +50,22 @@ class Require(unittest.TestCase):
                 with self.subTest(cfg=cfg), self.assertRaisesRegex(config.ConfigError, word):
                     config.require(self.write(d, cfg), keys, optional)
 
+    def test_a_key_of_several_kinds_is_told_by_all_of_them(self):
+        """A list that may be null was called a number."""
+        kinds = {
+            (list, type(None)): "list or null",
+            (int, float): "number",
+            (int, float, type(None)): "number or null",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, {"a": "x"})
+            for kind, said in kinds.items():
+                with self.subTest(kind=kind):
+                    with self.assertRaisesRegex(config.ConfigError, f": a is missing or not a {said}$"):
+                        config.require(path, {"a": kind})
+                    with self.assertRaisesRegex(config.ConfigError, f": a is not a {said}$"):
+                        config.require(path, {}, {"a": kind})
+
     def test_unreadable_and_not_an_object(self):
         with tempfile.TemporaryDirectory() as d:
             for text, word in (("[1]", "not a JSON object"), ("{", "not JSON")):
