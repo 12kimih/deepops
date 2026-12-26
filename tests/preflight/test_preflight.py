@@ -51,6 +51,8 @@ class Refusals(unittest.TestCase):
             ({"outside_users": ["alice"]}, "not in node_user_policy_jobs_only_users"),
             ({"outside_users": []}, "node_user_policy_jobs_only_users is empty"),
             ({"shared_dirs_users": ["alice"]}, "not in login_private_dirs_admins"),
+            ({"networks_for": ["egress_policy"]}, "cluster_networks is empty, and egress_policy would"),
+            ({"macs": ["n1: cluster_mac '' is not a MAC"]}, "needs every host's cluster_mac, or false to bind none: n1:"),
             ({"look": {"reserve_too_much": True}}, "cluster_tools_system_reserve keeps 4 CPUs"),
             ({"ports": {"prometheus": [9090]}, "look": {"ports": {"9090": [holder("nginx.service")]}}},
              "port 9090, which prometheus serves, is held by held (pid 7, nginx.service)"),

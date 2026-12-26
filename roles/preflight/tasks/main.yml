@@ -39,7 +39,9 @@
            shared_dirs_users=login_private_dirs_admins if deepops_components.login_private_dirs == 'present' else none,
            reserve=deepops_components.cluster_tools == 'present',
            ports=_preflight_ports,
-           masked=host_baseline_masks | default([]))
+           masked=host_baseline_masks | default([]),
+           networks_for=_preflight_networks_for,
+           macs=_preflight_macs)
          + (preflight_roles.names | map('platform_refusal_of', deepops_platforms, ansible_facts) | list) }}
 
 - name: Refuse a deploy that would stop later

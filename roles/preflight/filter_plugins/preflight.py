@@ -29,10 +29,13 @@ def refusals(
     reserve,
     ports,
     masked,
+    networks_for=(),
+    macs=(),
 ):  # one argument a question
     """LOOK is the module host_look's; SSH_USERS, OUTSIDE_USERS and SHARED_DIRS_USERS are None
     where the host has no such list; PORTS {component: [port, ...]} are those it gets for the
-    first time."""
+    first time; NETWORKS_FOR the components that need cluster_networks where it is empty, and
+    MACS what plugins/filter/networks.py finds wrong with the declared cluster_mac."""
     out = [
         f"{name} is not set in config/group_vars, or still the placeholder "
         f"(encrypted: ansible-vault encrypt_string --name {name})"
@@ -69,6 +72,16 @@ def refusals(
             f"cluster_tools_system_reserve keeps {look['kept_cpus']} CPUs and {look['reserve_memory']} "
             f"bytes of memory for the system, more than half of the host's {look['cpus']} CPUs or "
             f"{look['memory']} bytes: set it for this host"
+        )
+    if networks_for:
+        out.append(
+            f"cluster_networks is empty, and {' and '.join(networks_for)} would take the cluster's own "
+            "traffic for a stranger's: list the cluster's networks as CIDRs"
+        )
+    if macs:
+        out.append(
+            "ingress_policy_mac_binding needs every host's cluster_mac, or false to bind none: "
+            + "; ".join(macs)
         )
     for component, wanted in sorted(ports.items()):
         for port in sorted({int(p) for p in wanted} - {0}):

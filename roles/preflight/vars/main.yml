@@ -27,3 +27,14 @@ _preflight_ssh_listed: >-
   {{ inventory_hostname in groups['slurm-node'] | default([]) and 'slurm' not in deepops_deploy_holds
      and slurm_enable_pam_slurm_adopt | bool and slurm_restrict_node_access | bool }}
 _preflight_connects: "{{ ansible_user | default(lookup('ansible.builtin.env', 'USER'), true) }}"
+# The components here that refuse to run without the cluster's networks, where none is set.
+_preflight_networks_for: >-
+  {{ ['egress_policy', 'ingress_policy'] | select('in', deepops_components | dict2items
+     | selectattr('value', 'equalto', 'present') | map(attribute='key')) | list
+     if cluster_networks | length == 0 else [] }}
+# What is wrong with the MACs declared, before any host's own is read (roles/ingress_policy
+# tasks/mac_check.yml compares those).
+_preflight_macs: >-
+  {{ hostvars | cluster_mac_problems(cluster_hosts, cluster_networks, {})
+     if deepops_components.ingress_policy == 'present' and ingress_policy_mac_binding | bool
+     and cluster_networks | length > 0 else [] }}

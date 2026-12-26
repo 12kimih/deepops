@@ -7,6 +7,7 @@ dependencies:
   - role: node_access_defaults  # slurm_allow_ssh_user, node_user_policy_jobs_only, login_private_dirs_admins
   - role: system_accounts  # system_account_uids (never a person's)
   - role: service_ports_defaults  # service_ports
+  # network_defaults, through service_ports_defaults: cluster_networks, cluster_hosts, ingress_policy_mac_binding
 
 galaxy_info:
   namespace: deepops
