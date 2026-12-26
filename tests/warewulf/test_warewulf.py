@@ -327,6 +327,19 @@ class ImageChroot(unittest.TestCase):
                 self.assertIn(line, (ROOT / "roles/warewulf/tasks" / name).read_text())
         self.assertTrue(self.CHROOT.stat().st_mode & 0o111, "the connection plugin executes it")
 
+    def test_the_servers_dnf_cache_leaves_before_the_exit_script_cleans(self):
+        role = yaml.safe_load((ROOT / "roles/warewulf/vars/main.yml").read_text())
+        self.assertIn(
+            "'src': _warewulf_image_dnf_cache, 'dest': '/var/cache/dnf'", role["_warewulf_image_mounts"]
+        )
+        close = [
+            t["name"] for t in yaml.safe_load((ROOT / "roles/warewulf/tasks/image_close_set.yml").read_text())
+        ]
+        self.assertLess(
+            close.index("Take the server's dnf cache out of the image"),
+            close.index("Run the image's exit script"),
+        )
+
     def test_nothing_in_it_holds_a_capability_over_the_servers_kernel(self):
         # root of a user namespace of its own, the right to chroot without being root
         done = subprocess.run(
