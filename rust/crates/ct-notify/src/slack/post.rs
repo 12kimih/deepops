@@ -10,6 +10,7 @@ use super::Slack;
 use super::client::TRIES;
 use super::error::Error;
 use super::mention::mentions;
+use super::message::Message;
 use super::message::mark;
 use crate::random::random;
 use crate::rich::Content;
@@ -115,7 +116,7 @@ impl Slack {
         let mut content = Content::new(post.text, given(post.blocks));
         content.attachments = post.attachments.to_vec();
         let mentioned = mentions(&content);
-        if mentioned.person {
+        if mentioned.person() {
             return Err(refused(&format!(
                 " to {channel}: a person is told by DM, never mentioned in a channel"
             )));
@@ -125,7 +126,7 @@ impl Slack {
                 " to {channel}: an announcement goes to the announce channel"
             )));
         }
-        if mentioned.group && !matches!(post.class, Some(Class::Action(_) | Class::Notice)) {
+        if mentioned.group() && !matches!(post.class, Some(Class::Action(_) | Class::Notice)) {
             return Err(refused(&format!(
                 " to {channel}: only an administrators' action or an announcement mentions a group"
             )));
@@ -205,7 +206,7 @@ impl Slack {
     }
 
     /// A channel's role, "other" for one of none.
-    fn role(&mut self, channel: &str) -> String {
+    pub(super) fn role(&mut self, channel: &str) -> String {
         let named = self.places.iter().find(|(name, _)| name == channel);
         if let Some((_, role)) = named {
             return role.clone();
@@ -327,6 +328,35 @@ impl Slack {
         let mut found = found.iter();
         let found = found.find(|m| m.payload().get(SENT_KEY).as_str() == Some(own));
         Ok(found.map(|message| message.ts().to_owned()))
+    }
+
+    /// Edits only the look of a message, given as Slack holds it: whom it mentions may stay, and one
+    /// it did not mention is refused.
+    pub fn update_look(
+        &mut self,
+        channel: &str,
+        old: &Message,
+        text: &str,
+        blocks: &[Json],
+        metadata: Option<&Json>,
+        attachments: Option<&[Json]>,
+    ) -> Result<Json, Error> {
+        let mut now = Content::new(text, given(blocks));
+        now.attachments = attachments.unwrap_or_default().to_vec();
+        let before = Content {
+            text: old.text().to_owned(),
+            blocks: old.blocks().to_vec(),
+            attachments: old.attachments().to_vec(),
+        };
+        let (now, before) = (mentions(&now), mentions(&before));
+        let new = now.beside(&before).join(", ");
+        if new.is_empty() {
+            return self.update(channel, old.ts(), text, blocks, metadata, attachments);
+        }
+        let ts = old.ts();
+        Err(Error::refused(format!(
+            "Slack chat.update to {channel}: {ts} did not mention {new}"
+        )))
     }
 
     /// Edits a message; its mark and its attachments are left as they are where None.

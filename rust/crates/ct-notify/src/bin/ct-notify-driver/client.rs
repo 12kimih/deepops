@@ -33,6 +33,7 @@ pub(crate) fn client(options: &Json) -> Slack {
     setup.places = places
         .map(|(name, role)| (name.to_owned(), said(role)))
         .collect();
+    setup.admins = said(options.get("admins"));
     if let Some(timeout) = seconds("timeout") {
         setup.timeout = timeout;
     }
@@ -119,6 +120,14 @@ pub(crate) fn sends(
             .record(call.text(0), call.text(1), call.text(2), call.items(3))
             .map(sent),
         "dm_channel" => slack.dm_channel(call.text(0)).map(Json::from),
+        "update_look" => slack.update_look(
+            call.text(0),
+            &Message(call.at(1).clone()),
+            call.text(2),
+            call.items(3),
+            metadata(4).as_ref(),
+            listed(call.at(5)),
+        ),
         "update" => slack.update(
             call.text(0),
             call.text(1),

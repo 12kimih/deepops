@@ -1,20 +1,20 @@
 //! Who a message notifies: found in it, put into it, left out of it.
 
+use std::collections::BTreeSet;
+
 use ct_text::Json;
 use ct_text::chars::is_word;
 use ct_text::json::{Map, object};
 use ct_text::text::strip;
 
+use super::wire::as_said;
 use crate::rich::inline::{identifier, is_code};
 use crate::rich::{self, ATTACHMENT_TEXT, Content, MRKDWN, kind};
 
-/// Whom a message mentions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Mentions {
-    pub person: bool,
-    /// A group, or everyone.
-    pub group: bool,
-}
+/// Whom a message mentions, each as Slack writes it between `<` and `>`: `@U...`,
+/// `!subteam^S...`, `!here`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Mentions(BTreeSet<String>);
 
 /// Whom a message mentions: by an element, or written out in a text Slack reads. A value shown
 /// literally mentions no one, whatever it spells.
@@ -27,6 +27,31 @@ pub fn mentions(content: &Content) -> Mentions {
 }
 
 impl Mentions {
+    /// Those of a text alone.
+    pub(super) fn of(text: &str) -> Self {
+        let mut found = Mentions::default();
+        found.in_text(text);
+        found
+    }
+
+    pub fn person(&self) -> bool {
+        self.0.iter().any(|one| one.starts_with('@'))
+    }
+
+    /// Whether a group is among them, or everyone.
+    pub fn group(&self) -> bool {
+        self.0.iter().any(|one| one.starts_with('!'))
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Those that others do not have.
+    pub(super) fn beside<'a>(&'a self, others: &'a Mentions) -> Vec<&'a str> {
+        self.0.difference(&others.0).map(String::as_str).collect()
+    }
+
     fn walk(&mut self, node: &Json) {
         let map = match node {
             Json::List(items) => return items.iter().for_each(|item| self.walk(item)),
@@ -34,8 +59,16 @@ impl Mentions {
             _ => return,
         };
         let typed = map.get("type").filter(|kind| **kind != Json::Null);
-        self.person |= kind(node) == "user";
-        self.group |= matches!(kind(node), "usergroup" | "broadcast");
+        let named = |lead: &str, key: &str| {
+            let name = node.find(key).map(as_said).unwrap_or_default();
+            Some(format!("{lead}{name}"))
+        };
+        self.0.extend(match kind(node) {
+            "user" => named("@", "user_id"),
+            "usergroup" => named("!subteam^", "usergroup_id"),
+            "broadcast" => named("!", "range"),
+            _ => None,
+        });
         for (key, value) in map {
             // Slack reads mrkdwn, and the texts of an object without a type (an attachment, its
             // fields). A rich text element shows its text as it is.
@@ -53,20 +86,31 @@ impl Mentions {
     fn in_text(&mut self, text: &str) {
         for (at, _) in text.match_indices('<') {
             let rest = text.get(at + 1..).unwrap_or_default();
-            if let Some(id) = rest.strip_prefix('@') {
-                let mut id = id.bytes();
-                self.person |=
-                    matches!(id.next(), Some(b'U' | b'W')) && id.next().is_some_and(is_code_byte);
-            } else if let Some(name) = rest.strip_prefix('!') {
-                let whole = |word: &&str| {
-                    name.strip_prefix(*word)
-                        .is_some_and(|tail| !tail.starts_with(is_word))
-                };
-                self.group |= name.starts_with("subteam^")
-                    || ["here", "channel", "everyone"].iter().any(whole);
-            }
+            self.0.extend(written(rest).map(str::to_owned));
         }
     }
+}
+
+/// The mention a text starts with, its `<` before it.
+fn written(text: &str) -> Option<&str> {
+    const GROUP: &str = "!subteam^";
+    let code = |from: usize| {
+        let bytes = text.bytes().skip(from);
+        from + bytes.take_while(|&b| is_code_byte(b)).count()
+    };
+    let end = if text.starts_with("@U") || text.starts_with("@W") {
+        Some(code(2)).filter(|&end| end > 2)
+    } else if text.starts_with(GROUP) {
+        Some(code(GROUP.len()))
+    } else {
+        let words = ["!here", "!channel", "!everyone"].iter();
+        let whole = |word: &&&str| {
+            text.strip_prefix(**word)
+                .is_some_and(|tail| !tail.starts_with(is_word))
+        };
+        words.clone().find(whole).map(|word| word.len())
+    };
+    text.get(..end?)
 }
 
 fn is_code_byte(b: u8) -> bool {

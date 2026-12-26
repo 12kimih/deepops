@@ -199,6 +199,7 @@ BREAKS = [
     ("slack_apps", "if strict and problems", "if problems"),
     ("slack_apps", "if path.stem != pending:", "if True:"),
     ("slack_apps", 'file=sys.stderr if result["problem"] else sys.stdout', "file=sys.stdout"),
+    ("slack_apps", 'APP_ID.fullmatch(entry["id"])', 'APP_ID.match(entry["id"])'),
     ("slack_apps", 'if entry["id"] and not APP_ID', 'if not APP_ID'),
     ("slack_apps", 'render(metrics(results, now)), cfg["kept"])', "render(metrics(results, now)))"),
 ]  # fmt: skip

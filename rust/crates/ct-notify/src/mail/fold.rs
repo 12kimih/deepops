@@ -5,6 +5,8 @@ use ct_text::text::repr;
 
 use crate::base64::{base64, unbased};
 
+/// What a name in an address stands in quotes for.
+const SPECIAL: &str = "()<>@,:;.\\\"[]";
 const WIDTH: usize = 78;
 /// What an encoded word has around its text: `=?utf-8?b?` and `?=`.
 const CHROME: usize = 12;
@@ -88,7 +90,6 @@ impl Lines {
     }
 
     fn piece(&mut self, piece: Piece<'_>) {
-        const SPECIAL: &str = "()<>@,:;.\\\"[]";
         let (text, encode) = match piece {
             Piece::Blank(text) => (text, false),
             Piece::Word(text) => (text, !goes_as_it_is(text)),
@@ -323,14 +324,31 @@ impl<'t> Address<'t> {
         })
     }
 
-    fn put(&self, lines: &mut Lines, lead: &'t str) {
+    /// The address as Python writes one it has read: its name in quotes where that needs them.
+    fn written(&self) -> String {
+        let name = if self.is_quoted {
+            self.name.clone()
+        } else {
+            self.name.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        if name.is_empty() {
+            self.mailbox.to_owned()
+        } else if name.contains(|c| SPECIAL.contains(c)) {
+            let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("\"{quoted}\" <{}>", self.mailbox)
+        } else {
+            format!("{name} <{}>", self.mailbox)
+        }
+    }
+
+    fn put(&self, lines: &mut Lines) {
         if self.whole.is_ascii() {
-            lines.piece(Piece::Whole(&format!("{lead}{}", self.whole)));
+            self.put_plain(lines);
             return;
         }
         // Whole on a line where it fits one, else its words where they fall.
         let mut alone = Lines::new("");
-        self.words(&mut alone, lead);
+        self.words(&mut alone);
         if let [line] = alone.lines.as_slice() {
             if length(line) > lines.room() {
                 let blank = lines.steal();
@@ -338,14 +356,29 @@ impl<'t> Address<'t> {
             }
             lines.last().push_str(line);
         } else {
-            self.words(lines, lead);
+            self.words(lines);
         }
     }
 
-    fn words(&self, lines: &mut Lines, lead: &str) {
-        if !lead.is_empty() {
-            lines.piece(Piece::Blank(lead));
+    /// An address that needs no encoded word: whole, else its name and what is in `<` and `>`, else
+    /// each word of the name, at the end of a line where one has no room for the next.
+    fn put_plain(&self, lines: &mut Lines) {
+        if lines.place(self.whole) {
+            return;
         }
+        let address = self.rest.trim_start_matches(is_blank);
+        let name = self.whole.strip_suffix(address).unwrap_or_default();
+        if self.is_quoted {
+            lines.piece(Piece::Whole(name));
+        } else if !lines.place(name) {
+            for word in name.split_inclusive(is_blank) {
+                lines.piece(Piece::Whole(word));
+            }
+        }
+        lines.piece(Piece::Whole(address));
+    }
+
+    fn words(&self, lines: &mut Lines) {
         for (blank, piece) in cut(&self.name) {
             lines.piece(match (blank, self.is_quoted) {
                 (true, _) => Piece::Blank(piece),
@@ -362,43 +395,46 @@ impl<'t> Address<'t> {
     }
 }
 
-/// A header of addresses.
+/// A header of addresses, each of several folded alone on a line of its own.
 pub(super) fn addresses(name: &str, addresses: &[Address<'_>]) -> String {
-    let whole: Vec<&str> = addresses.iter().map(|address| address.whole).collect();
-    let whole = whole.join(", ");
-    if whole.is_empty() {
+    match addresses {
+        [] => format!("{name}:"),
+        [one] => address(name, one),
+        several => {
+            let each = several.iter().map(|one| {
+                let written = one.written();
+                let folded = Address::read(&written).map(|one| address(name, &one));
+                let folded = folded.unwrap_or_else(|_| format!("{name}:{written}"));
+                folded
+                    .get(name.len() + 1..)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            });
+            format!("{name}: {}", each.collect::<Vec<_>>().join(",\n "))
+        }
+    }
+}
+
+fn address(name: &str, one: &Address<'_>) -> String {
+    if one.whole.is_empty() {
         return format!("{name}:");
     }
     let mut lines = Lines::new(&format!("{name}: "));
-    if whole.is_ascii() && lines.place(&whole) {
+    if one.whole.is_ascii() && lines.place(one.whole) {
         return lines.done();
     }
-    let each = |lines: &mut Lines| {
-        for (i, address) in addresses.iter().enumerate() {
-            if i > 0 {
-                // BUG(port): beside a name that is not ASCII, a comma that finds its line full becomes
-                // an encoded word, which parts no addresses: the header names one recipient less.
-                // The envelope has them all.
-                lines.piece(if whole.is_ascii() {
-                    Piece::Whole(",")
-                } else {
-                    Piece::Word(",")
-                });
-            }
-            address.put(lines, if i > 0 { " " } else { "" });
-        }
-    };
     let mut alone = Lines::new("");
-    each(&mut alone);
+    one.put(&mut alone);
     match alone.lines.as_slice() {
-        [line] if !whole.is_ascii() => {
+        [line] if !one.whole.is_ascii() => {
             if length(line) > lines.room() {
                 let blank = lines.steal();
                 lines.lines.push(blank);
             }
             lines.last().push_str(line);
         }
-        _ => each(&mut lines),
+        _ => one.put(&mut lines),
     }
     lines.done()
 }

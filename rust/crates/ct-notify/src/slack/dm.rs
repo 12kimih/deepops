@@ -125,7 +125,7 @@ impl Slack {
             )));
         }
         self.count_dm(kind, Outcome::Recorded);
-        output::write(&format!("notice {kind} {login} recorded\n"))?;
+        journal(&format!("notice {kind} {login} recorded"));
         Ok(Sent::default())
     }
 
@@ -152,7 +152,7 @@ impl Slack {
             });
         }
         self.count_dm(kind, Outcome::Sent);
-        output::write(&format!("dm {kind} {login} {} {}\n", sent.channel, sent.ts))?;
+        journal(&format!("dm {kind} {login} {} {}", sent.channel, sent.ts));
         if dm.log == Log::Kept && self.log.is_some() {
             self.log_sent(dm, content, &sent)?;
         }
@@ -232,4 +232,11 @@ impl Slack {
         cache.insert(login, answer);
         Ok(found)
     }
+}
+
+/// A line in the journal of what was sent. Where it cannot be written (its reader is gone, the
+/// disk is full) nothing is said to have failed: the message went, and a caller told otherwise
+/// would send it again.
+fn journal(line: &str) {
+    drop(output::write(&format!("{line}\n")));
 }

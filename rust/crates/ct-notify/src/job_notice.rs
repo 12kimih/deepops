@@ -24,7 +24,7 @@ use ct_sys::{files, output, time};
 use ct_term::measure::span;
 use ct_text::i18n::Language;
 use ct_text::json::{Map, Style, dumps, object};
-use ct_text::text::{rstrip, strip};
+use ct_text::text::{of_file, rstrip, strip};
 use ct_text::{Json, json, number};
 
 use crate::notices::Medium;
@@ -94,10 +94,9 @@ impl Config {
     fn is_muted(&self, login: &str) -> bool {
         // A preferences file that is not there, or damaged, mutes nobody.
         let text = fs::read_to_string(&self.preferences).unwrap_or_default();
-        match json::parse(&text).unwrap_or_default().get("muted") {
-            Json::Str(text) => text.contains(login),
-            muted => muted.items().iter().any(|one| one.as_str() == Some(login)),
-        }
+        let preferences = json::parse(&text).unwrap_or_default();
+        let muted = preferences.get("muted").items();
+        muted.iter().any(|one| one.as_str() == Some(login))
     }
 }
 
@@ -375,9 +374,6 @@ fn tell(config: &Config, slack: &mut Slack, login: &str, job: &Job) -> Result<()
         };
         deliver(slack, &mut state, &to, line(job), now, config.window)
     });
-    // BUG(port): a journal that cannot be written after the message went (standard output is
-    // closed, or its disk full) ends it here: the message is forgotten, and the next job opens
-    // a second one.
     if !matches!(told, Err(Error::Host(_))) {
         let text = dumps(&Json::Map(state), Style::default());
         files::write_atomic(path, &text, 0o600)?;
@@ -393,9 +389,15 @@ fn run(words: &[String]) -> Result<u8, Failure> {
         return Err(usage());
     }
     let config = Config::load(path)?;
+    if !config.medium.makes(false) {
+        return Ok(OK);
+    }
     let token = match config.token_file.as_str() {
         "" => String::new(),
-        file => fs::read_to_string(file).map_err(|error| Failure::file(file, error))?,
+        file => {
+            let bytes = fs::read(file).map_err(|error| Failure::file(file, error))?;
+            of_file(bytes).map_err(|why| Failure::NoAnswer(format!("{file}: {why}")))?
+        }
     };
     let token = strip(&token);
     let words = |word: OsString| word.to_string_lossy().into_owned();
@@ -409,8 +411,7 @@ fn run(words: &[String]) -> Result<u8, Failure> {
         "" => recipient_login(recipient, &config.domain),
         user => user,
     };
-    let silent = !config.medium.makes(false) || token.is_empty() || login.is_empty();
-    if silent || config.is_muted(login) || told_by_a_rule(&job) {
+    if token.is_empty() || login.is_empty() || config.is_muted(login) || told_by_a_rule(&job) {
         return Ok(OK);
     }
     let counts = Some(&config.counts).filter(|path| !path.is_empty());

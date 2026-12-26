@@ -6,6 +6,7 @@ what tests/cluster-tools-lib/test_slack.py, test_slack_kept.py and test_slack_po
 the failures those cannot make: an answer cut short, a connection reset, a page of a list lost."""
 
 import itertools
+import json
 import random
 
 from cases.rich import WRITTEN, lines, stored_block, texts
@@ -210,7 +211,20 @@ def pure(add):
 
 # Every way of the Web API's that this package or a tool to come may use, and where it goes.
 METHODS = ("chat.postMessage", "chat.update", "chat.delete", "chat.getPermalink", "chat.postEphemeral", "chat.scheduleMessage", "chat.meMessage", "chat.", "chat.unfurl", "conversations.open",
-           "conversations.openx", "conversations.history", "views.open", "views.publish", "views.push", "viewsx", "auth.test", "pins.add", "users.lookupByEmail", "reactions.add", "")  # fmt: skip
+           "conversations.openx", "conversations.history", "views.open", "views.publish", "views.push", "viewsx", "auth.test", "pins.add", "users.lookupByEmail", "reactions.add", "", "conversations.invite", "conversations.list", "conversations.info", "files.completeUploadExternal",
+           "files.info", "reminders.add", "bookmarks.add", "canvases.edit", "canvases.create", "canvases.access.set", "usergroups.list", "apps.manifest.update", "apps.connectManager", "a.methodOfNextYear")  # fmt: skip
+USER = {
+    "type": "rich_text",
+    "elements": [{"type": "rich_text_section", "elements": [{"type": "user", "user_id": "U1"}]}],
+}
+# What a message in a channel holds: whether it mentions a person, or may.
+HOLDS = (
+    {"text": "<@U1> x"}, {"text": "<@W1|kim>"}, {"text": "`<@U1>`"}, {"text": "&lt;@U1&gt;"}, {"text": "<@u1> <@> <U1>"}, {"text": "<!here> <!subteam^S1>"}, {"text": "x", "blocks": json.dumps([USER])},
+    {"blocks": json.dumps(USER)}, {"blocks": "null"}, {"blocks": '"<@U1>"'}, {"blocks": "[cut"}, {"blocks": ""}, {"blocks": json.dumps([{"type": "section", "text": {"type": "mrkdwn", "text": "<@U1>"}}])},
+    {"blocks": json.dumps([{"type": "section", "text": {"type": "plain_text", "text": "<@U1>"}}])}, {"attachments": json.dumps([{"text": "<@U1>"}])}, {"attachments": json.dumps([{"fields": [{"value": "<@U1>"}]}])},
+    {"attachments": "{"}, {"link_names": "true"}, {"parse": "none"}, {"markdown_text": "x"}, {"thread_ts": "1", "ts": "1", "metadata": "{}", "unfurl_links": "false", "unfurl_media": "false"}, {"user_ids": '["U1"]'},
+    {"user_ids": ""}, {"channel_ids": '["C1"]'},
+)  # fmt: skip
 PLACES = (
     "C1",
     "#admin",
@@ -244,6 +258,11 @@ def tells_nobody(add):
         [
             ["reaches_person", m, {} if p is None else {"channel": p}]
             for m, p in itertools.product(METHODS, PLACES)
+        ]
+        + [
+            ["reaches_person", m, {"channel": "C1", **held}]
+            for m in ("chat.postMessage", "chat.update", "canvases.access.set", "pins.add")
+            for held in HOLDS
         ],
         client=False,
     )
@@ -263,6 +282,14 @@ def tells_nobody(add):
         ["call", "conversations.open", {"users": "U1"}],
         ["call", "views.open", {"trigger_id": "1"}],
         ["call", "views.publish", {"user_id": "U1"}],
+        ["call", "conversations.invite", {"channel": "C1", "users": "U1"}],
+        ["call", "files.completeUploadExternal", {"channel_id": "C1", "files": "[]"}],
+        ["call", "reminders.add", {"text": "x", "user": "U1"}],
+        ["call", "canvases.access.set", {"canvas_id": "F1", "access_level": "read", "user_ids": '["U1"]'}],
+        ["call", "a.methodOfNextYear", {"channel": "C1"}],
+        ["call", "chat.postMessage", {"channel": "C1", "text": "<@U1> x"}],
+        ["call", "chat.update", {"channel": "C1", "ts": ts(600), "text": "x", "blocks": json.dumps([USER])}],
+        ["call", "chat.postMessage", {"channel": "C1", "text": "@kim", "link_names": "true"}],
         ["dm_channel", "U1"],
     ]
     calls += [["update", p, ts(600), "x", None, None, None] for p in private] + [
@@ -320,6 +347,47 @@ def tells_nobody(add):
     add("tells and keeps the record", three, {**TELLS, **log})
     add("a dry run of the record", three, {**log, "dry_run": True})
     add("a dry run of messages", three, {**log, **TELLS, "dry_run": True})
+
+
+def of_groups(add):
+    """Where nobody is told, one group is called, the administrators', and in their channel alone;
+    an edit of a message's look mentions nobody the message did not."""
+    admins = "<!subteam^S1>"
+    texts = (f"{admins} x", "<!subteam^S1|@admins> x", f"{admins} <!subteam^S2> x", "<!subteam^S2> x", f"{admins} <!here>", "<!here> x", "<@U1> x", "<!channel>", "<!everyone> x", f"{admins} <@U1>", "<!subteam^>", "<!hereby> <!date^1^x|y>", "x")  # fmt: skip
+    channels = ("admin", "news", "status")
+    calls = [
+        ["call", m, {"channel": c, "text": t, "ts": ts(600)}]
+        for m in ("chat.postMessage", "chat.update")
+        for c in ("#admin", "CADMIN", "#news", "CNEWS", "CX", "D1", "#nope")
+        for t in texts
+    ]
+    calls += [post(text=t, cls="action", key=f"k{i}", channel=c) for c in ("#admin", "#news") for i, t in enumerate(texts)]  # fmt: skip
+    calls += [post(text=t, cls="notice", channel="#news") for t in texts]
+    places = {"#admin": "admin", "#news": "announce"}
+    for name, options in (
+        ("their group", {"admins": admins}),
+        ("their group, by the channel's ID", {"admins": admins, "places": {"CADMIN": "admin"}}),
+        ("no group", {}),
+        ("everyone in its place", {"admins": "<!here>"}),
+        ("a person in its place", {"admins": "<@U1>"}),
+        ("a bare ID", {"admins": "S1"}),
+        ("a place that is not seen", {"admins": admins, "places": {"#gone": "admin", "CX": "admin"}}),
+        ("a client that tells", {"admins": admins, "tells": True}),
+    ):
+        add(f"groups: {name}", calls, {"places": places, **options}, World([message("p")], channels=channels))
+    olds = [
+        {"ts": ts(600), "text": t, "blocks": b, **more}
+        for t, b, more in (
+            ("<!here> <@U1> x", [], {}),
+            ("x", [USER], {}),
+            ("x", None, {"attachments": [{"text": "<!subteam^S1> x"}]}),
+            ("x", [], {}),
+        )
+    ]
+    news = [(t, None, None) for t in (*texts, "<@U1> x", "<@W2> <@U1> <!here>")] + [("x", [USER], None), ("x", None, [{"text": "<!here>"}]), ("x", None, [{"text": "<!subteam^S1> y"}])]  # fmt: skip
+    looks = [["update_look", "CADMIN", old, t, b, None, a] for old in olds for t, b, a in news]
+    for name, options in (("tells", TELLS), ("tells nobody", {"admins": admins, "places": places})):
+        add(f"looks: {name}", looks, options, World([message("p")], channels=channels))
 
 
 def calls_that_fail(add):
@@ -852,19 +920,28 @@ def kept_messages(add):
 
 def cases():
     found = Cases()
-    for group in (pure, tells_nobody, calls_that_fail, posts, people, kept_messages):
+    for group in (pure, tells_nobody, of_groups, calls_that_fail, posts, people, kept_messages):
         group(found.add)
     return found.found
 
 
 BREAKS = [
-    ("slack", "if not self.tells and reaches_person(method, params):", "if not self.tells and method == \"conversations.open\":"),
+    ("slack", "if self.tells or not reaches_person(method, params):", "if self.tells or method != \"conversations.open\":"),
     ("slack", "tells=False, ledger=None,", "tells=True, ledger=None,"),
-    ("slack", 'return method == "conversations.open" or method.startswith(("chat.", "views."))', 'return method == "conversations.open"'),
-    ("slack", 'PRIVATE = re.compile(r"[DUW][A-Z0-9]+|@.+")', 'PRIVATE = re.compile(r"[UW][A-Z0-9]+|@.+")'),
+    ("slack", "return method not in REACHES_NOBODY", 'return method == "conversations.open" or method.startswith(("chat.", "views."))'),
+    ("slack", 'CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")', 'CHANNEL = re.compile(r"#.+|[CGD][A-Z0-9]+")'),
+    ("slack", "or not POST_PARAMS.issuperset(params)", ""),
+    ("slack", 'return not mentioned({"text": params.get("text") or "", **said}) <= spared', "return False"),
+    ("slack", 'or self._role(params.get("channel") or "") != "admin"', ""),
+    ("slack", "or reaches_person(method, params, called)", ""),
+    ("slack", 'if self.admins.startswith("<!subteam^") else', "if self.admins else"),
+    ("slack", "- mentioned(old)", "- set()"),
+    ("slack", "            if new:\n", "            if False:\n"),
+    ("slack", 'return bool(params.get("user_ids"))', "return False"),
+    ("slack", "time.sleep(self._within(seconds, method))", "time.sleep(min(self.timeout, self._within(seconds, method)))"),
     ("slack", "if not slack.tells and not MEMBER.fullmatch(target):", "if False:"),
     ("slack", "TRANSIENT_WAIT = 2", "TRANSIENT_WAIT = 3"),
-    ("slack", "TRANSIENT_WAIT * 2 ** (tries - 1), self._left(method)", "TRANSIENT_WAIT * tries, self._left(method)"),
+    ("slack", "TRANSIENT_WAIT * 2 ** (tries - 1), method", "TRANSIENT_WAIT * tries, method"),
     ("slack", "RETRY_MAX = 60", "RETRY_MAX = 59"),
     ("slack", "limited = True", "pass"),
     ("slack", '"unfurl_links": "false"', '"unfurl_links": "true"'),
@@ -886,5 +963,5 @@ BREAKS = [
     ("slack", 'and hit["checked"] > time.time() - MEMBER_TTL', 'and hit["checked"] >= time.time() - MEMBER_TTL'),
     ("slack", 'cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""', 'cursor = ""'),
     ("slack", "size + n > MAX_PAGE", "size + n >= MAX_PAGE"),
-    ("slack", 'found["group"] |= kind in ("usergroup", "broadcast")', 'found["group"] |= kind == "usergroup"'),
+    ("slack", 'elif kind == "broadcast":', "elif False:"),
 ]  # fmt: skip
