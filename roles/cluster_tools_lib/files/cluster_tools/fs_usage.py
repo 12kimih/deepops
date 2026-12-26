@@ -452,7 +452,7 @@ def run(cfg, once=None):
                             full = True
                             break
                     else:
-                        print(f"fs-usage: bpftrace exited {child.wait()}", file=sys.stderr)
+                        print(f"fs-usage: bpftrace {proc.ending(child)}", file=sys.stderr)
                         return 1
             except proc.TimeoutExpired as e:
                 print(f"fs-usage: bpftrace printed nothing for {e.timeout} s: stopped", file=sys.stderr)
