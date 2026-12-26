@@ -9,16 +9,11 @@
       run_once: true
   tags:
     - container-registry
-  post_tasks:
-    - name: Record what this play deployed
-      ansible.builtin.include_role:
-        name: component_record
-        tasks_from: sources
-      vars:
-        component_record_sources_also: [k8s-internal-container-registry]
 
+# A node that cannot name the registry stops the run before the registry is recorded.
 - hosts: kube_node
   become: true
+  any_errors_fatal: true
   roles:
     - role: deploy_defaults  # container_registry_hostname
   tasks:
@@ -33,3 +28,15 @@
             }} {{ container_registry_hostname }}"
   tags:
     - container-registry
+
+- hosts: kube_control_plane
+  become: true
+  tags:
+    - container-registry
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [k8s-internal-container-registry]

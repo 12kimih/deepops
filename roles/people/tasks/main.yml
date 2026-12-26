@@ -134,8 +134,9 @@
     - people
 
 # Every active person's account ends on the day people_login_ends gives (a last day plus
-# the grace period), or never: set where it differs, so a new last day, a cancelled one
-# and a return from left are one step. Someone back from left (the lock's day 1) gets
+# the grace period), or never, and has ended where the roster keeps them to other hosts
+# (vars/main.yml): set where it differs, so a new last day, a cancelled one, a change of
+# their hosts and a return from left are one step. Someone back from left (the lock's day 1) gets
 # the password's hash back where the lock put a "!" before it; the shell comes back
 # with the account update at the top (local_accounts).
 - name: Set when each active person's login ends
@@ -143,10 +144,10 @@
     _rows: "{{ people_expiry.stdout_lines | map('split') | list }}"
     _day: "{{ dict(_rows | map('first') | zip(_rows | map(attribute=1))) }}"
     _locked: "{{ dict(_rows | map('first') | zip(_rows | map('last'))) }}"
-    _want: "{{ people_login_ends[item] | string if people_login_ends[item] != '' else '-' }}"
+    _want: "{{ _people_ends_here[item] | string if _people_ends_here[item] != '' else '-' }}"
   ansible.builtin.user:
     name: "{{ item }}"
-    expires: "{{ people_login_ends[item] * 86400 if people_login_ends[item] != '' else -1 }}"
+    expires: "{{ _people_ends_here[item] * 86400 if _people_ends_here[item] != '' else -1 }}"
     password_lock: "{{ false if (_day[item] == '1' and _locked[item] == '1') else omit }}"
   loop: "{{ people | people_active | list | select('in', ansible_facts.getent_passwd) | list }}"
   when: _want != _day[item] | default('-')

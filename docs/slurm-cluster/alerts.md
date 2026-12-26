@@ -1530,9 +1530,9 @@ Evidence: Not responding since, Slurm state.
 
 ### NodeRecoveryUnasked
 
-node-recovery cannot tell whether {node} is alive: its ping could not ask, so it is left alone (severity `warning`, after `5m`)
+node-recovery cannot tell whether {node} is alive: it could not be asked, so it is left alone (severity `warning`, after `5m`)
 
-`journalctl -u node-recovery` on {host} has ping's words: no ping there, no route to the node, or an address nobody knows (NodeAddr). Until that is right the node is not cycled, dead or not: look at it through its BMC.
+`journalctl -u node-recovery` on {host} says on which way and why: no ping there, no route to the node, an address nobody knows (NodeAddr) or a network that filters. Until that is right the node is not cycled, dead or not: look at it through its BMC.
 
 Evidence: Not responding since, Slurm state.
 

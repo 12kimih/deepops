@@ -492,6 +492,16 @@ class EachCheck(unittest.TestCase):
             checks.layout, "docs/guide/index.md", "\n---\n\n## 다음\n", "a heading parts a section"
         )
 
+    def test_a_build_without_a_page_is_refused(self):
+        """2026-12-26: "0 pages checked, 0 broken links" passed, and its exports were published."""
+        with sitekit.site() as root:
+            (root / "site").mkdir()
+            said = io.StringIO()
+            with redirect_stderr(said), redirect_stdout(io.StringIO()):
+                self.assertEqual(docs_site.build(root), 1)
+            self.assertIn("holds no page", said.getvalue())
+            self.assertEqual(list((root / "site").iterdir()), [], "nothing is exported")
+
     def test_a_section_without_its_index(self):
         with sitekit.site() as root:
             toml = root / "zensical.toml"

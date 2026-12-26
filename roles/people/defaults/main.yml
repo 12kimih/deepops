@@ -15,6 +15,10 @@
 # and the UID is not reused. Passwords are not managed: a new account starts locked
 # until an administrator sets one (`passwd <user>`).
 #
+# Someone the roster keeps to some hosts (their `hosts`) has their account on the others
+# too, so the UID names them there, but expired: no login. NIS serves one file of accounts
+# to every host and cannot say it: authentication.yml refuses such a roster with it.
+#
 # A UID or an own group's GID that differs from the roster fails the run instead of
 # being changed: usermod -u or groupmod -g would leave every file the account owns on
 # shared storage with a stale owner.

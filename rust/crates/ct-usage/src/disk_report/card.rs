@@ -122,7 +122,7 @@ impl Drawn<'_> {
             let by_level = one.2.kind.cmp(&other.2.kind);
             by_level
                 .then_with(|| other.1.used.total_cmp(&one.1.used))
-                .then_with(|| one.0.cmp(other.0))
+                .then_with(|| one.0.order(self.site).cmp(&other.0.order(self.site)))
         });
         let line = |(holder, entry, past): &(&super::Holder, &Entry, super::Past)| {
             // A project's space alone has levels.

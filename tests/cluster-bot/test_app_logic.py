@@ -110,8 +110,12 @@ class LogicTests(unittest.TestCase):
             ),
         }
         client = Client()
-        reminders.remind(sources, client, SLACK_OF, {}, 0)
+        unread = reminders.remind(sources, client, SLACK_OF, {}, 0)
         self.assertEqual(len(client.sent), 1)
+        # 2026-12-26: only printed, so the round that could read nothing recorded a success.
+        self.assertEqual(unread, ["notice reminders: the server is away"])
+        events = {"held": reminders.Events(broken, message)}
+        self.assertEqual(reminders.tell_done(events, client, SLACK_OF, {}, 0), ["held: the server is away"])
 
     def test_leave_reminders_count_to_the_end_of_the_last_day_and_say_both_dates(self):
         dates = {"ends": "2027-02-28", "login_expires": "2027-03-30"}

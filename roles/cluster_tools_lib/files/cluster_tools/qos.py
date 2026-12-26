@@ -8,7 +8,7 @@ itself, so a script reads the same figures a person sees.
 import json
 import sys
 
-from . import config, rules, slurm, vocab
+from . import config, pools, rules, slurm, vocab
 from .cli import Command, Opt, me, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, duration, width
 from .site import order_key
@@ -363,6 +363,8 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     types = sorted({t for q in qos_list for t in gpu_limits(q)}, key=vocab.gpu_order)
 
     allowed, assigned, max_time = _partition_qos(parts_data, show_all)
+    shown = pools.partitions(parts_data, nodes_data)
+    assigned = {name: sorted(on, key=shown.index) for name, on in assigned.items()}
     threads = partition_threads(nodes_data)
     restricted = "*" not in allowed or len(allowed) > 1
     partition_qos = {}
@@ -385,7 +387,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         lims = gpu_limits(q)
         gpu = {t: {"used": used.get((name, t), 0) if usage else None, "limit": lims.get(t)} for t in types}
         wall = slurm.num(_dig(limits, "max", "wall_clock", "per", "job"))
-        parts = sorted(set(allowed.get(name, [])) | set(allowed.get("*", [])), key=list(max_time).index)
+        parts = sorted(set(allowed.get(name, [])) | set(allowed.get("*", [])), key=shown.index)
         # The longest --time a job on it may ask: its MaxWall, or its partitions' MaxTime
         # where that is shorter, unless the QoS holds over it (PartitionTimeLimit).
         over = "PARTITION_TIME_LIMIT" in [str(f).upper() for f in q.get("flags") or []]

@@ -55,26 +55,23 @@ class MoveHomeDirs(unittest.TestCase):
 
     def test_a_home_on_a_network_filesystem_is_refused(self):
         refuse = named("Refuse homes on a network filesystem")
-        values = {
-            "move_home_dirs_new_root": "/local",
-            "user_list": {"stdout_lines": ["alice:/home/alice", "bob:/home/bob"]},
-            "move_home_dirs_fstypes": {"stdout_lines": ["xfs", "xfs", "gpfs"]},
-        }
-        variables = {**values, **refuse["vars"]}
-        self.assertEqual(render("{{ _shared }}", variables), ["/home/bob is on gpfs"])
-        self.assertFalse(condition(refuse["assert"]["that"], variables))
-        local = {
-            **values,
-            "move_home_dirs_fstypes": {"stdout_lines": ["xfs", "ext4", "xfs"]},
-            **refuse["vars"],
-        }
-        self.assertTrue(condition(refuse["assert"]["that"], local))
-        nfs_root = {
-            **values,
-            "move_home_dirs_fstypes": {"stdout_lines": ["nfs4", "xfs", "xfs"]},
-            **refuse["vars"],
-        }
-        self.assertFalse(condition(refuse["assert"]["that"], nfs_root))
+
+        def places(**fstypes):
+            paths = {"/local": "xfs", "/home/alice": "ext4", "/home/bob": "xfs", **fstypes}
+            return {
+                "move_home_dirs_places": {
+                    "paths": {p: {"fstype": t, "network": t in ("gpfs", "nfs4")} for p, t in paths.items()}
+                },
+                **refuse["vars"],
+            }
+
+        shared = places(**{"/home/bob": "gpfs"})
+        self.assertEqual(render("{{ _shared }}", shared), ["/home/bob is on gpfs"])
+        self.assertFalse(condition(refuse["assert"]["that"], shared))
+        self.assertTrue(condition(refuse["assert"]["that"], places()))
+        self.assertFalse(
+            condition(refuse["assert"]["that"], places(**{"/local": "nfs4"})), "the new root too"
+        )
 
     def test_the_refusal_comes_before_any_move_and_the_move_runs_once(self):
         names = [t.get("name") for t in block()["block"]]

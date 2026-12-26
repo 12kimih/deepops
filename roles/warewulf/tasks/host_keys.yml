@@ -1,0 +1,76 @@
+---
+# The nodes' SSH host keys (/etc/warewulf/keys) as the images' own OpenSSH wants them, which
+# is not the same on every release. A host-based client signs with ssh-keysign, which reads
+# the private keys:
+#   Rocky Linux 9   ssh-keysign is setgid ssh_keys, sshd-keygen makes the keys
+#                   root:ssh_keys 0640, and sshd takes a key a group reads only of that
+#                   group (openssh.spec, sshd-keygen, openssh-6.6p1-keyperm.patch)
+#   Rocky Linux 10  ssh-keysign is setuid root, the keys are root:root 0600, no package
+#                   makes the group, and sshd ignores a key any group reads: with none
+#                   left it does not start (openssh.spec, sshd-keygen; Fedora's change
+#                   SSHKeySignSuidBit)
+# The images need not be of the server's release (warewulf_node_platform), so the image is
+# asked, never the server: the group of its ssh-keysign is the keys'. An image without the
+# program (Rocky Linux 10 packs it apart, openssh-keysign) has root's.
+#
+# The distribution's ssh.host_keys overlay gives the keys root:root 0600 everywhere, and
+# overlay files reach the nodes with the owner, group and mode they have here (Overlays,
+# Permissions). A site overlay of the name shadows the distribution's whole (Overlays,
+# Distribution Overlays): it holds each key type Warewulf makes (warewulf_ssh_key_types),
+# each template the distribution's. After the images are imported (image.yml) or closed
+# (image_close.yml), which may renumber the group.
+- name: Read the group of each image's ssh-keysign
+  ansible.builtin.command:
+    argv: [sh, -c, 'cd "$1" && if [ -e "$2" ]; then stat -c %g "$2"; else echo 0; fi', sh, "{{ _rootfs }}", usr/libexec/openssh/ssh-keysign]
+  vars:
+    _rootfs: "{{ warewulf_chroot_dir }}/{{ item }}/rootfs"
+  loop: "{{ _warewulf_sets.values() | map(attribute='image') | unique | list }}"
+  register: warewulf_image_keysign
+  changed_when: false
+  failed_when: warewulf_image_keysign.rc != 0 and not ansible_check_mode  # a preview imported nothing
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the group on this server
+  ansible.builtin.getent:
+    database: group
+    key: "{{ _warewulf_host_keys_group }}"
+    fail_key: false
+
+# The nodes' /etc/group is the server's, then the names only the image has
+# (warewulf_accounts_from_server), and there is one overlay for all of them.
+- name: Require one number of the host keys' group on every node
+  ansible.builtin.assert:
+    that: _warewulf_host_keys_gids | union([_server] if _server and _warewulf_host_keys_gids != ['0'] else []) | length <= 1
+    fail_msg: >-
+      ssh-keysign's group differs:
+      {% for image in warewulf_image_keysign.results %}{{ image.item }}: {{ image.stdout }}, {% endfor -%}
+      {{ _warewulf_host_keys_group }} on this server: {{ _server or 'none' }}. A node whose
+      host keys are another group's has an sshd that refuses them. Where the server has no
+      such group, make it with one image's number (groupadd --system --gid), then run
+      playbooks/provisioning/warewulf-image.yml, which gives every image the server's.
+    quiet: true
+  vars:
+    _server: "{{ (ansible_facts.getent_group[_warewulf_host_keys_group] or ['', ''])[1] }}"
+
+- name: Make the host key overlay's directory
+  ansible.builtin.file:
+    path: "{{ warewulf_host_keys_overlay }}/rootfs/etc/ssh"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# By number: the group need not exist here.
+- name: Give the nodes host keys their sshd and ssh-keysign read
+  ansible.builtin.copy:
+    content: "{{ '{{' }}Include \"keys/ssh_host_{{ item.0 }}_key{{ item.1 }}\"{{ '}}' }}\n"
+    dest: "{{ warewulf_host_keys_overlay }}/rootfs/etc/ssh/ssh_host_{{ item.0 }}_key{{ item.1 }}.ww"
+    owner: root
+    group: "{{ '0' if item.1 else _gid }}"
+    mode: "{{ '0644' if item.1 else '0600' if _gid == '0' else '0640' }}"
+  vars:
+    _gid: "{{ _warewulf_host_keys_gids | first }}"
+  when: _warewulf_host_keys_gids | length > 0
+  loop: "{{ warewulf_ssh_key_types | product(['', '.pub']) | list }}"
+  loop_control:
+    label: "ssh_host_{{ item.0 }}_key{{ item.1 }}"

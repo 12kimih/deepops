@@ -150,7 +150,7 @@ class Checkouts(unittest.TestCase):
                     mock.patch.object(sync, "fetch", lambda repo: ""), \
                     mock.patch.object(sync, "forward", lambda repo, dry: moved.append(repo) or ("said", "a", "b")), \
                     mock.patch.object(sync, "expected_report", lambda config, revs, dry: asked.append(revs) or []), \
-                    mock.patch.object(sync.deploy_lock, "hold_checkouts", lambda holder, repos: ([], [])), \
+                    mock.patch.object(sync.deploy_lock, "hold_checkouts", lambda holder, repos, **k: ([], [])), \
                     mock.patch.object(sync.deploy_lock, "share_held", lambda held: None):  # fmt: skip
                 self.assertEqual(sync.main(["sync.py", "--config-only"]), 0)
             self.assertEqual(moved, [config])

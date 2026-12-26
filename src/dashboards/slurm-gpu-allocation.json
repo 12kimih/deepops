@@ -43,7 +43,7 @@
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
-        "sort": 3,
+        "sort": 7,
         "options": [],
         "current": {
           "selected": true,
@@ -70,7 +70,7 @@
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
-        "sort": 3,
+        "sort": 7,
         "options": [],
         "current": {
           "selected": true,
@@ -949,7 +949,7 @@
       },
       "targets": [
         {
-          "expr": "(sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))",
+          "expr": "(((sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) * on (gpu_type) group_left (place) (max by (gpu_type, place) (deepops_gpu_type_order) > bool 0)) or (((sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) unless on (gpu_type) max by (gpu_type, place) (deepops_gpu_type_order))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -967,7 +967,7 @@
           "options": {
             "sort": [
               {
-                "field": "gpu_type"
+                "field": "place"
               }
             ]
           }

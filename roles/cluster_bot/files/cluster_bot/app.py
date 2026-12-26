@@ -797,8 +797,10 @@ def main(argv=None):
 
     def remind_round():
         with state.locked(cfg["reminders"], {}) as sent:
-            reminders.remind(sources, dms, slack_of, sent, time.time())
-            reminders.tell_done(events, dms, slack_of, sent.setdefault("done", {}), time.time())
+            unread = reminders.remind(sources, dms, slack_of, sent, time.time())
+            unread += reminders.tell_done(events, dms, slack_of, sent.setdefault("done", {}), time.time())
+        if unread:  # after what was sent is recorded: no success of this round (every)
+            raise RuntimeError("; ".join(unread))
 
     every(REMIND_EVERY, "reminders", remind_round, done, start)
 

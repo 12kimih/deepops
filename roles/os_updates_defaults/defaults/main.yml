@@ -71,7 +71,7 @@ deepops_component_record_readers:
   - name: os-updates-metrics.components.service
     textfile: os-updates-components.prom
     playbook: playbooks/generic/os-updates.yml
-    "on": "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool }}"
+    "on": "{{ os_updates_metrics_here }}"
 
 # The Rocky Linux minor release a host is held to ("9.7"), or "" to leave its
 # repositories as the distribution ships them, following the newest. Rocky updates only
@@ -97,3 +97,5 @@ os_updates_rocky_vault_url: "https://dl.rockylinux.org/vault/rocky/{{ os_updates
 # for the fingerprint of a system's packages (--digest ROOT): roles/warewulf, of each
 # image, to tell a node that runs an earlier build of it.
 os_updates_metrics_command: /usr/local/sbin/os-updates-metrics
+# Whether roles/os_updates keeps that command and its units on this host.
+os_updates_metrics_here: "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool }}"

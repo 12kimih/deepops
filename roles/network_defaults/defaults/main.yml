@@ -10,8 +10,8 @@
 # cluster_trusted_sources below, which defaults to these.
 cluster_networks: []
 
-# This host's address inside cluster_networks, from its gathered facts ("" when it has
-# none). Set it in the inventory for a host whose address the facts cannot decide; its
+# This host's address inside the first of cluster_networks that holds one, from its
+# gathered facts ("" when it has none). Set it in the inventory for a host whose address the facts cannot decide; its
 # peers read it there too (plugins/filter/networks.py, cluster_addresses).
 cluster_address: "{{ (hostvars | cluster_addresses([inventory_hostname], cluster_networks))[inventory_hostname] }}"
 
@@ -82,6 +82,11 @@ sshd_door_port: 0
 # refuses it otherwise.
 sshd_door_methods: [publickey]
 sshd_door_keys_only: "{{ sshd_door_methods == ['publickey'] }}"
+# The door as break-glass-check is told of it (roles/break_glass, and who asks before
+# another way in is taken away): that port is then their way in, whatever the main one takes.
+sshd_door_check_args: >-
+  {{ ['--door-port', sshd_door_port | int | string, '--door-methods', sshd_door_methods | join(' ')]
+     if sshd_door_port | int > 0 else [] }}
 # The last-resort accounts' keys on every host, a root-owned file per account (roles/sshd
 # writes them, roles/break_glass names the key a session came in with).
 sshd_door_keys_dir: /etc/ssh/door_keys

@@ -7,8 +7,9 @@
                                   had before in this history
     judged.py record DIRECTORY    records that commit: the marks of what differed nowhere. DIRECTORY
                                   has the run: told (its output) and cases.json (judge.py --told)
-    judged.py ready [REVISION]    refuses a program whose Rust or cases differ from REVISION
-                                  (origin/main) and that is not judged as it is
+    judged.py ready [REVISION]    says which programs are behind by what differs from REVISION
+                                  (origin/main), and warns of one the site runs in Rust: the next
+                                  deploy puts it back on the Python. It refuses nothing
     judged.py programs            each program of judge/cases: judged, or what put it behind
 
 The mark of a file of cases stands for three things: every module of cluster_tools its programs can
@@ -28,6 +29,7 @@ is gone with the clone. Run by the checkout's own Python (tomllib, PyYAML).
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -211,19 +213,35 @@ def record(directory):
     return said, sorted(set(cases) - set(equal))
 
 
+def switched_on():
+    """The programs the site's configuration names to run in Rust (cluster_tools_lib_rust_programs),
+    by its text: a file of it may hold secrets, which need a password to load."""
+    site, found = Path(os.environ.get("DEEPOPS_CONFIG_DIR") or ROOT / "config"), set()
+    for path in sorted([*site.glob("group_vars/**/*.y*ml"), *site.glob("host_vars/**/*.y*ml")]):
+        text = path.read_text(errors="replace")
+        for listed in re.findall(r"^cluster_tools_lib_rust_programs:[ ]*(\[[^\]]*\]|(?:\s*(?:-[^\n]*|#[^\n]*))*)", text, re.M):  # fmt: skip
+            found |= set(re.findall(r"[a-z_][a-z0-9_]*", re.sub(r"#[^\n]*", "", listed)))
+    return found
+
+
 def ready(revision):
-    """Of the programs whose Rust or cases differ from REVISION, those not judged as they are. One
-    whose Python moved since runs in Python until it is ported, so it holds nobody up."""
+    """(the programs that what differs from REVISION puts behind, those behind that the site runs in
+    Rust), each {program: why}. Nobody is refused for one: it runs in Python until it is judged."""
     base = git("merge-base", "HEAD", revision)
-    changed = git("diff", "--name-only", base, "HEAD", "--", "rust").splitlines()
-    known, out = verdicts(), []
-    for case, now in present().items():
-        touched = any(path == own or path.startswith(own + "/") for path in changed for own in now["rust"])
-        if touched and not known[case]:
-            why = moved(case)
-            if not why.startswith("its Python moved"):
-                out.append(f"{case}: {why}")
-    return out
+    changed = git("diff", "--name-only", base, "HEAD").splitlines()
+    touched = [
+        case
+        for case, now in present().items()
+        if any(path in now["ids"] or path == own or path.startswith(own + "/") for path in changed for own in now["rust"])
+    ]  # fmt: skip
+    live = switched_on()
+    if not touched and not live:
+        return {}, {}
+    behind = {case: why for case, why in programs().items() if why}
+    return (
+        {case: behind[case] for case in touched if case in behind},
+        {case: why for case, why in behind.items() if case in live},
+    )
 
 
 def main(argv):
@@ -250,10 +268,13 @@ def main(argv):
         elif not any("marks" in one for one in records().values()):
             print("summary: this clone has no record of a judgement, so none is asked for")
         else:
-            found = ready(rest[0] if rest else "origin/main")
-            if found:
-                raise ValueError("\n  ".join(["not judged as they are (rust/tools/check.sh judge, in a batch job):", *found]))  # fmt: skip
-            print("summary: every program whose Rust or cases this changes is judged")
+            behind, live = ready(rest[0] if rest else "origin/main")
+            for case, why in live.items():
+                print(f"warning: {case} IS SWITCHED ON AND BEHIND: the next deploy puts it back on the Python until it is judged; {why}")  # fmt: skip
+            if behind:
+                print(f"summary: {len(behind)} programs run in Python until they are judged (rust/tools/check.sh judge): {' '.join(behind)}")  # fmt: skip
+            else:
+                print("summary: nothing this changes puts a program behind")
     except ValueError as e:
         print(f"judged: {e}", file=sys.stderr)
         return 1

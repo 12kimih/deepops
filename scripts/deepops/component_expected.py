@@ -433,26 +433,31 @@ def deployed(tree, config, owner_map, playbooks, registry):
 class State:
     """Each host's expected versions and sources, for one deepops tree and config, the
     playbook of each component on each host (an expression resolved there), the
-    components the site holds back (deepops_deploy_holds, {name: reason}; a part of one
-    that is not held is no hold: component_playbooks.parts()), the state
-    the deploy gives each component on each host (desired()), but those that hang on the
-    host's hardware, whose components are in if_hardware ({host: [component]}: no state is
-    known, and a host never deployed gets each tried), what the config promises
-    (promised()), the playbooks to run before the others (component_playbooks.movers) and
-    those no inventory host is in (idle())."""
+    components the site holds back on each host (deepops_deploy_holds, {host: {name:
+    reason}}; a part of one that is not held is no hold: component_playbooks.parts()), the
+    state the deploy gives each component on each host (desired()), what the config promises
+    (promised()), the playbooks to run before the others (component_playbooks.movers),
+    those no inventory host is in (idle()) and the components not ported to each platform
+    yet (unported(), {platform: [component]})."""
 
     def __init__(self, versions, sources, playbooks=None, holds=None, states=None, promises=None,
-                 first=(), nowhere=()):  # fmt: skip
+                 first=(), nowhere=(), unported=None):  # fmt: skip
         self.promises = promises or {}
         self.versions, self.sources = versions, sources
         self.playbooks, self.holds = playbooks or {}, holds or {}
-        self.states = {
-            h: {c: s for c, s in row.items() if s != IF_HARDWARE} for h, row in (states or {}).items()
-        }
-        self.if_hardware = {
-            h: sorted(c for c, s in row.items() if s == IF_HARDWARE) for h, row in (states or {}).items()
-        }
-        self.first, self.nowhere = first, nowhere
+        self.states = states or {}
+        self.first, self.nowhere, self.unported = first, nowhere, unported or {}
+
+
+def unported(tree, names):
+    """{platform: the components of NAMES whose role is pending there} (deepops_platforms)."""
+    import platforms
+
+    roles = component_source.recorded(tree)
+    table = (component_source._load(tree.text(platforms.FILE)) or {}).get("deepops_platforms") or {}
+    return {
+        key: sorted(c for c in names if platforms.pending(table, key, [roles.get(c, c)])) for key in table
+    }
 
 
 _RUNTIME_GROUPS = {}
@@ -538,8 +543,9 @@ def cover(reach, own=None):
 
 
 def host_playbooks(config, owner_map, playbooks, hosts=None, shared=None):
-    """({host: {component: playbook}}, holds): each playbook expression resolved for each
-    host as its settings give it (left out where it cannot be), and the site's holds. A
+    """({host: {component: playbook}}, {host: its holds}): each playbook expression resolved
+    for each host as its settings give it (left out where it cannot be), and what the site
+    holds back there: two clusters of one inventory hold back each its own. A
     shared role ({name: [(playbook, host patterns)]}: the playbooks that pull it in whole)
     takes as few of them as reach every host any of them does (cover()), its own first."""
     out, holds, values_of = {}, {}, {}
@@ -552,8 +558,8 @@ def host_playbooks(config, owner_map, playbooks, hosts=None, shared=None):
                 row[component] = str(got)
         out[host] = row
         held = values.get("deepops_deploy_holds")
-        if isinstance(held, dict):
-            holds.update({str(k): str(v) for k, v in held.items()})
+        if isinstance(held, dict) and held:
+            holds[host] = {str(k): str(v) for k, v in held.items()}
     for name, candidates in (shared or {}).items():
         reach = {
             p: {h for h, values in values_of.items() if any(h in targets(config, t, values) for t in patterns)}
@@ -595,6 +601,7 @@ def state(config_dir, rev=None, config_rev=None):
         promised(tree, config, owner_map, config_dir),
         component_playbooks.movers(tree.root),
         idle(config, owner_map, named, closure.parsed),
+        unported(tree, {c for row in states.values() for c in row}),
     )
 
 
@@ -649,7 +656,7 @@ def textfile(current, playbooks):
                 labels["playbook"] = playbook
             lines.append(f"deepops_component_expected_source_info{{{_labels(**labels)}}} 1")
     lines += [
-        "# HELP deepops_component_expected_state_info The state a deploy gives a component on a host: present, absent, kept or unmanaged (value always 1).",
+        "# HELP deepops_component_expected_state_info The state a deploy gives a component on a host: present, absent, kept, unmanaged or if-hardware (value always 1).",
         "# TYPE deepops_component_expected_state_info gauge",
     ]
     for host, row in sorted(current.states.items()):
@@ -658,11 +665,22 @@ def textfile(current, playbooks):
                 f"deepops_component_expected_state_info{{{_labels(for_host=host, component=component, state=wanted)}}} 1"
             )
     lines += [
-        "# HELP deepops_component_held_info A component or role the site holds back from a deploy (deepops_deploy_holds), with why (value always 1).",
+        "# HELP deepops_component_held_info A component or role the site holds back from a deploy on a host (deepops_deploy_holds), with why (value always 1).",
         "# TYPE deepops_component_held_info gauge",
     ]
-    for name, reason in sorted(current.holds.items()):
-        lines.append(f"deepops_component_held_info{{{_labels(component=name, reason=reason)}}} 1")
+    for host, row in sorted(current.holds.items()):
+        for name, reason in sorted(row.items()):
+            lines.append(
+                f"deepops_component_held_info{{{_labels(for_host=host, component=name, reason=reason)}}} 1"
+            )
+    lines += [
+        "# HELP deepops_component_unported_info A component whose role is not ported to a platform yet (deepops_platforms pending; value always 1).",
+        "# TYPE deepops_component_unported_info gauge",
+    ]
+    for platform, names in sorted(current.unported.items()):
+        lines += [
+            f"deepops_component_unported_info{{{_labels(platform=platform, component=c)}}} 1" for c in names
+        ]
     for name, rows in sorted(current.promises.items()):
         lines += [f"# HELP {name} {PROMISED[name][0]}", f"# TYPE {name} gauge"]
         lines += [f"{name}{{{_labels(**labels)}}} {number}" for labels, number in rows]
@@ -733,7 +751,7 @@ def describe(found, sources, playbooks, per_host=None, holds=None, first=(), now
     """Lines saying which hosts' expected versions and sources moved, and which
     playbooks bring them level. FOUND: changes(); SOURCES: moved(); PER_HOST: each
     host's own playbook of a component ({host: {component: playbook}}); HOLDS: the
-    components the site holds back ({name: reason}), named apart and never to run; FIRST:
+    components the site holds back ({host: {name: reason}}), named apart and never to run; FIRST:
     the playbooks others need run before them, in order; NOWHERE: those with no host here."""
     import component_playbooks
 
@@ -766,19 +784,20 @@ def describe(found, sources, playbooks, per_host=None, holds=None, first=(), now
         found = per_host.get(host, {}).get(component) or playbooks.get(component)
         return found if found and "{{" not in found else None
 
-    runs = {playbook(h, c) for h, c in wanted if c not in holds and playbook(h, c)} - set(nowhere)
+    held = {(h, c) for h, c in wanted if c in holds.get(h, {})}
+    runs = {playbook(h, c) for h, c in wanted - held if playbook(h, c)} - set(nowhere)
     runs = [p for p in first if p in runs] + sorted(runs - set(first))
     if runs:
         lines.append("  run, to deploy them:")
         lines += [f"    uv run ansible-playbook -K {p}" for p in runs]
         lines.append("  or, with everything else that is behind: uv run scripts/deepops/deploy.py")
-    held = sorted(c for c in needed if c in holds)
     if held:
         lines.append("  held back by the site (deepops_deploy_holds), not to run now:")
-        lines += [f"    {component_playbooks.held(c, holds[c], holds)}" for c in held]
-    rest = sorted(
-        c for c in needed if c not in holds and not any(playbook(h, x) for h, x in wanted if x == c)
-    )
+        lines += [
+            f"    {line}"
+            for line in component_playbooks.held_lines(holds, per_host or holds, {c for _, c in held})
+        ]
+    rest = sorted({c for _, c in wanted - held if not any(playbook(h, x) for h, x in wanted if x == c)})
     if rest:
         lines.append(f"  and the playbooks that apply: {', '.join(rest)}")
     return lines

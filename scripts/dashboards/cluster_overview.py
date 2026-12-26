@@ -9,7 +9,7 @@ adds up the Slurm clusters one Prometheus watches (standalone servers each run t
 import sys
 from pathlib import Path
 
-from grafana import bars, dashboard, host_links, query, row, stat, table, timeseries
+from grafana import bars, dashboard, host_links, host_order, query, row, stat, table, timeseries
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins/module_utils"))
 import fstypes  # noqa: E402  (the one list of shared filesystem types)
@@ -17,6 +17,24 @@ import fstypes  # noqa: E402  (the one list of shared filesystem types)
 PATH = "src/dashboards/cluster-overview.json"
 
 FIRING = 'ALERTS{alertstate="firing", severity=~"critical|warning"}'
+ALERT = "severity, alertname, host"
+
+
+def open_alerts():
+    """The alerts that fire: the critical first, within a severity by host in the site's order
+    (those of no host last), then the longest open first. A table sorts by one field alone,
+    so all three make the value sort() goes by: its digits from the left the severity, the
+    host's place (three) and when it began (ten)."""
+    critical, warning = (
+        f'max by ({ALERT}) (ALERTS{{alertstate="firing", severity="{s}"}})' for s in ("critical", "warning")
+    )
+    ranked = f"({critical} * 0 or {warning} * 1e13)"
+    place = f"max by (host) ({host_order('host')}) * 1e10"
+    placed = f"({ranked} + on (host) group_left () {place} or {ranked} + 999e10)"
+    began = f"min by ({ALERT}) (ALERTS_FOR_STATE)"
+    return f"sort({placed} + on ({ALERT}) {began} or {placed})"
+
+
 UTIL = "max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO)"
 TEMP = "max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)"
 # Each filesystem where its disk is, once: no mount of another host's, none in memory.
@@ -75,14 +93,13 @@ def build():
         ),
         table(
             "Open alerts",
-            f"max by (severity, alertname, host) ({FIRING})",
+            open_alerts(),
             ["severity", "alertname", "host"],
             w=12,
             h=9,
-            sort="severity",
             colors={"severity": {"critical": "red", "warning": "orange"}},
             links={"host": host_links("${__value.raw}")},
-            description="Critical first.",
+            description="Critical first, then by host, the longest open first.",
         ),
         bars(
             "Fullest filesystem by host",

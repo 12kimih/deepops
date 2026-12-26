@@ -30,20 +30,26 @@
 # hardware/BIOS"), and Ubuntu's blacklist keeps every watchdog driver from loading so. A BMC
 # has one of its own, which ipmi_watchdog drives: a unit of ours loads it by name at each
 # boot, since systemd-modules-load refuses a blacklisted module and modprobe by name does
-# not (modprobe.d(5): a blacklist is of the aliases). Never in an image or a container:
-# the devices there are the build server's or the host's.
+# not (modprobe.d(5): a blacklist is of the aliases). Never in a container: the devices
+# there are the host's. A node image has it always, since what its nodes have is not known
+# where it is built: the unit's own conditions ask each node at its boot (made on the
+# running node alone, it was gone with the next one).
 - name: Find a watchdog where the host has one
   when:
     - crash_restart_watchdog != 'off'
-    - not deepops_containerized | bool
-    - not deepops_image_build | bool
+    - not deepops_containerized | bool or deepops_image_build | bool
   tags: [crash_restart]
+  vars:
+    _wanted: >-
+      {{ deepops_image_build | bool
+         or (not crash_restart_devices.results[0].stat.exists and crash_restart_devices.results[1].stat.exists) }}
   block:
     - name: Look for a watchdog and a BMC
       ansible.builtin.stat:
         path: "{{ item }}"
       loop: [/dev/watchdog0, /dev/ipmi0]
       register: crash_restart_devices
+      when: not deepops_image_build | bool
 
     - name: Install the unit that loads the BMC's watchdog where there is no other
       ansible.builtin.template:
@@ -52,9 +58,7 @@
         owner: root
         group: root
         mode: "0644"
-      when:
-        - not crash_restart_devices.results[0].stat.exists
-        - crash_restart_devices.results[1].stat.exists
+      when: _wanted | bool
 
     - name: Load it now and at every boot
       systemd_unit:
@@ -62,9 +66,7 @@
         enabled: true
         state: started
         daemon_reload: true
-      when:
-        - not crash_restart_devices.results[0].stat.exists
-        - crash_restart_devices.results[1].stat.exists
+      when: _wanted | bool
 
 - name: Create the system manager's drop-in directory
   ansible.builtin.file:

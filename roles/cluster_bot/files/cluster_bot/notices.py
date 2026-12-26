@@ -414,6 +414,8 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, d
     notices.json with no notice changes nothing: an empty export is a broken one, never
     "delete every post"."""
     document = fetch()
+    if not isinstance(document, dict) or not isinstance(document.get("notices"), list):
+        raise ValueError('notices.json: no "notices" list')  # not the bot's to read as "no notice yet"
     notes = notices_of(document, mention)
     if not notes:
         log("notices.json lists no notice: nothing changed")

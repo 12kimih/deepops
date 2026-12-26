@@ -828,16 +828,21 @@ controller, every minute. A node is cycled only when every check holds, the chea
 (`cluster_tools.node_recovery`):
 
 1. Slurm has had it `NOT_RESPONDING` (sinfo's `*`) for `node_recovery_after_minutes` (as long
-   as a boot may take, `os_updates_reboot_boot_seconds`).
+   as a boot may take, `os_updates_reboot_boot_seconds`), counted anew from the last
+   registration of its slurmd.
 2. No plan or person holds it: no maintenance reservation, no reboot Slurm issued or was
    asked for, no power saving state, and no reason but Slurm's own (set by SlurmUser) or
    the tool's. A node a person or a health check drained or downed is never touched.
 3. Its last cycle was `node_recovery_cooldown_minutes` (30, or longer where a boot is) ago
    or more.
-4. It answers neither a ping nor a TCP connection to its SSH port: a node that answers is
-   never cycled (slurmd down there is a person's, `SlurmNodeOutOfService`), nor is one the
-   ping could not ask (no route, a name nobody knows).
-5. Its BMC says the chassis power is on (`ipmitool chassis power status`).
+4. It is silent on every way it is asked: a ping, and a TCP connection to its SSH port,
+   slurmd's and node_exporter's. Whatever the node itself sends back is a sign of life, a
+   refused or reset connection too, and such a node is never cycled (slurmd down there is a
+   person's, `SlurmNodeOutOfService`). Nor is one that could not be asked on some way (no
+   route, a name nobody knows, a network that filters).
+5. Its BMC says the chassis power is on (`ipmitool chassis power status`). That says
+   nothing of the operating system, so every run for five minutes must have found the node
+   silent and its power on.
 6. It was cycled fewer than `node_recovery_max_cycles` (3) times within
    `node_recovery_window_hours` (24); else it is left DOWN with the reason
    `node-recovery: left for a person: ...` until a person resumes it.

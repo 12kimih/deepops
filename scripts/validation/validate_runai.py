@@ -463,9 +463,11 @@ def check_scheduler(kube, result, args):
         result["failures"].append("could not list deployments in %s: %s" % (args.kai_namespace, err))
         return
     names, bad = summarize_deployments(doc)
-    missing = missing_deployments(names, scheduler_name=args.scheduler_name)
+    # One scaled to zero runs nothing: "0 of 0 available" is no scheduler that is ready.
+    running = [d["metadata"]["name"] for d in doc["items"] if d.get("spec", {}).get("replicas", 1)]
+    missing = missing_deployments(running, scheduler_name=args.scheduler_name)
     if missing:
-        result["failures"].append("scheduler deployments missing: %s" % ", ".join(missing))
+        result["failures"].append("scheduler deployments missing or scaled to zero: %s" % ", ".join(missing))
     if bad:
         result["failures"].append("scheduler deployments not available: %s" % ", ".join(bad))
     crd, _ = kube.get_json(["get", "crd", "queues.scheduling.run.ai"])

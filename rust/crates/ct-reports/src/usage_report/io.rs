@@ -281,7 +281,7 @@ impl Reports<'_> {
         let mut unmeasured = Vec::new();
         for person in &holding {
             let targets = if cancels {
-                Targets::of(person, share, &gone, &BTreeSet::new())
+                Targets::of(person, share, &gone, &BTreeSet::new(), self.site)
             } else {
                 Targets::default()
             };

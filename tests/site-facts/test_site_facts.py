@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,6 +198,24 @@ class Slurm(unittest.TestCase):
             self.assertEqual(sf.slurm_values(config)["clusters"], 1, "no names: one cluster")
         self.assertIn("clusters", sf.PUBLIC["slurm"])
 
+    def test_what_the_facts_cannot_read_is_refused_never_said_as_off(self):
+        """2026-12-26: an accounting file the site names and does not have read as a site
+        without QoS or limits, and a switch that does not render as a component that is off."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/moved.yml"\n')
+            with self.assertRaisesRegex(SystemExit, "moved.yml, which is no file"):
+                sf.accounting_spec(config)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            registry = {
+                "grafana": {"rules": [{"group": "slurm-cluster", "switch": "{{ only_the_host_knows }}"}]}
+            }
+            with (
+                mock.patch.object(sf, "_yaml", return_value={"deepops_component_registry": registry}),
+                self.assertRaisesRegex(SystemExit, "does not render"),
+            ):
+                sf.components_on(config, {})
+
     def test_killwait_as_slurm_reads_it_and_a_qos_grace_of_its_own(self):
         """2026-12-09: "KillWait = 120" or a trailing comment lost the times, and a
         preempted QoS's own grace_time went unsaid."""
@@ -235,7 +254,8 @@ class Slurm(unittest.TestCase):
     def test_each_partition_people_see_and_whether_it_may_be_preempted(self):
         """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
-        too, unless its PreemptMode is OFF; a hidden partition is never listed."""
+        too, unless its PreemptMode is OFF; a hidden partition is never listed. They stand
+        in the commands' order: one that spans another's nodes and more comes last."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
             (config / "files/slurm").mkdir(parents=True)
@@ -250,7 +270,7 @@ class Slurm(unittest.TestCase):
                 "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
             )
             got = {p["name"]: p for p in sf.partitions(config)}
-            self.assertEqual(list(got), ["top", "low", "calm", "cpu"])
+            self.assertEqual(list(got), ["top", "calm", "cpu", "low"])
             self.assertEqual(
                 {n: (p["preemptible"], p["tier"], p["nodes"], p["gpus"]) for n, p in got.items()},
                 {

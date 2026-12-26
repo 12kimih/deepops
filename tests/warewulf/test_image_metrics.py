@@ -55,12 +55,17 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source)
 
-    def run_once(self, opened=()):
+    def run_once(self, opened=(), command=None):
         listed = {("node", "list", "--json"): NODES, ("profile", "list", "--json"): PROFILES}
         with mock.patch.object(M, "wwctl", lambda *a: listed[a]), \
                 mock.patch.object(M, "mounted_under", lambda root: any(f"/{i}/" in root for i in opened)):  # fmt: skip
             return M.main(
-                [str(self.textfile), str(self.digest), str(self.dir / "chroots"), "/etc/facts/record"]
+                [
+                    str(self.textfile),
+                    str(self.digest) if command is None else command,
+                    str(self.dir / "chroots"),
+                    "/etc/facts/record",
+                ]
             )
 
     def test_what_each_image_was_deployed_from_for_each_node_that_boots_it(self):
@@ -89,6 +94,18 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
         self.assertNotIn('node="node02"', text, "a node with no image boots none")
         self.assertEqual(sorted(M.kept(str(self.textfile))), ["logins", "nodes"])
         self.assertEqual(os.stat(self.textfile).st_mode & 0o777, 0o644)
+
+    def test_without_the_command_each_node_its_image_alone(self):
+        """2026-12-26: os_updates_metrics off, and every deploy of the server failed here."""
+        self.assertEqual(self.run_once(command=""), 0)
+        series = [line for line in self.textfile.read_text().splitlines() if not line.startswith("#")]
+        self.assertEqual(
+            series,
+            [
+                'warewulf_node_image_info{node="login01",image="logins"} 1',
+                'warewulf_node_image_info{node="node01",image="nodes"} 1',
+            ],
+        )
 
     def test_an_image_open_for_a_build_keeps_its_fingerprint(self):
         self.run_once()

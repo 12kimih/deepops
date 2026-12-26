@@ -37,6 +37,7 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 
 use ct_cli::run_main;
+use ct_site::Site;
 use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::files::{self, write_atomic};
@@ -124,7 +125,8 @@ fn run(config: &Config, mode: Run) -> Result<(), Failure> {
     // A node gone from Slurm (renamed, removed) or from the targets is forgotten.
     let there: HashSet<&str> = nodes.iter().map(|node| node.name.as_str()).collect();
     kept.retain(|name, _| config.targets.contains_key(name) && there.contains(name.as_str()));
-    let found = look::look(&nodes, &mut kept, config, now)?;
+    let site = Site::load();
+    let found = look::look(&nodes, &mut kept, config, now, &site)?;
     act::act(found, &nodes, &mut kept, config, now, mode)?;
     if mode == Run::Real {
         state::keep(&mut kept, config, now)?;

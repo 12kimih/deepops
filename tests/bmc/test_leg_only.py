@@ -45,7 +45,8 @@ class LegOnly(unittest.TestCase):
             {
                 "Create the BMC's missing secrets": ["Create the BMC's missing secret files"],
                 "Configure the hosts' legs on the BMC network": [
-                    "Configure this host's leg on the BMC network"
+                    "Configure this host's leg on the BMC network",
+                    "Record what this play deployed",  # records nothing under --tags
                 ],
             },
         )

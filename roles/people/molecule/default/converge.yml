@@ -2,5 +2,12 @@
 - name: Converge
   hosts: all
   become: true
+  pre_tasks:
+    # The host fay is kept to: one of the inventory, no host of this run.
+    - name: Name the site's other host
+      ansible.builtin.add_host:
+        name: elsewhere
+        groups: [other-hosts]
+      changed_when: false
   roles:
     - role: people

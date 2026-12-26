@@ -166,15 +166,17 @@ maas_auth_header() {
     echo "OAuth oauth_version=\"1.0\", oauth_signature_method=\"PLAINTEXT\", oauth_consumer_key=\"${consumer_key}\", oauth_token=\"${token_key}\", oauth_signature=\"&${token_secret}\", oauth_nonce=\"${nonce}\", oauth_timestamp=\"${timestamp}\""
 }
 
+# A call MAAS refuses fails, with curl's word for it: unseen, tags that were never set were
+# said to be applied.
 maas_get() {
     local endpoint="$1"
-    curl -s -H "Authorization: $(maas_auth_header)" "${MAAS_API_URL}${endpoint}"
+    curl -sSf -H "Authorization: $(maas_auth_header)" "${MAAS_API_URL}${endpoint}"
 }
 
 maas_post() {
     local endpoint="$1"
     shift
-    curl -s -H "Authorization: $(maas_auth_header)" -X POST "${MAAS_API_URL}${endpoint}" "$@"
+    curl -sSf -H "Authorization: $(maas_auth_header)" -X POST "${MAAS_API_URL}${endpoint}" "$@"
 }
 
 get_system_id() {
@@ -294,28 +296,43 @@ wait_for_ssh() {
 
 # --- Tag Management -----------------------------------------------------------
 
+tag_exists() {
+    maas_get "/tags/" | python3 -c "
+import json, sys
+sys.exit(0 if any(t['name'] == sys.argv[1] for t in json.load(sys.stdin)) else 3)
+" "$1"
+}
+
 ensure_tag_exists() {
-    local tag="$1"
-    # Create tag (ignore error if it already exists)
-    maas_post "/tags/" -d "name=${tag}" -d "comment=DeepOps test tag" >/dev/null 2>&1 || true
+    local tag="$1" there=0
+    tag_exists "$tag" || there=$?
+    case "$there" in
+        0) ;;
+        3) maas_post "/tags/" -d "name=${tag}" -d "comment=DeepOps test tag" >/dev/null ;;
+        *) echo "ERROR: MAAS's tags could not be read" >&2; exit 1 ;;
+    esac
 }
 
 add_tag_to_machine() {
     local tag="$1"
     local system_id="$2"
     ensure_tag_exists "$tag"
-    maas_post "/tags/${tag}/?op=update_nodes" -d "add=${system_id}" >/dev/null 2>&1
+    maas_post "/tags/${tag}/?op=update_nodes" -d "add=${system_id}" >/dev/null
 }
 
 remove_tag_from_machine() {
     local tag="$1"
     local system_id="$2"
-    maas_post "/tags/${tag}/?op=update_nodes" -d "remove=${system_id}" >/dev/null 2>&1 || true
+    maas_post "/tags/${tag}/?op=update_nodes" -d "remove=${system_id}" >/dev/null
 }
 
 clear_test_tags() {
     echo "  Clearing existing test tags..."
     for tag in "${KNOWN_TEST_TAGS[@]}"; do
+        local there=0
+        tag_exists "$tag" || there=$?
+        [[ "$there" == 3 ]] && continue
+        [[ "$there" == 0 ]] || { echo "ERROR: MAAS's tags could not be read" >&2; exit 1; }
         for i in "${!HOSTNAMES[@]}"; do
             remove_tag_from_machine "$tag" "${SIDS[$i]}"
         done
@@ -421,7 +438,7 @@ do_release() {
             echo "  ${hostname} already ready"
         else
             echo "  ${hostname} status=${status}, attempting release..."
-            maas_post "/machines/${sid}/" -d "op=release" >/dev/null 2>&1 || true
+            maas_post "/machines/${sid}/" -d "op=release" >/dev/null || true
         fi
     done
 
@@ -464,7 +481,7 @@ do_deploy() {
             echo "  ${hostname} already ready, skipping release"
         else
             echo "  ${hostname} status=${status}, attempting release..."
-            maas_post "/machines/${sid}/" -d "op=release" >/dev/null 2>&1 || true
+            maas_post "/machines/${sid}/" -d "op=release" >/dev/null || true
         fi
     done
 

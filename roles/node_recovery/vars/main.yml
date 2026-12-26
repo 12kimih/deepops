@@ -15,6 +15,7 @@ node_recovery_settings:
   window_seconds: "{{ (node_recovery_window_hours | float * 3600) | int }}"
   max_nodes: "{{ node_recovery_max_nodes | int }}"
   ssh_port: "{{ node_recovery_ssh_port | int }}"
+  exporter_port: "{{ node_exporter_port | int }}"
   cipher_suite: "{{ bmc_cipher_suite | int }}"
   slurm_user: "{{ slurm_username }}"
   targets: "{{ _node_recovery_targets }}"

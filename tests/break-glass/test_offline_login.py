@@ -19,6 +19,8 @@ import in_tree  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / "roles/break_glass/files/break-glass-check"
+UTILS = ROOT / "plugins/module_utils"  # where its path_placement is, installed beside it on a host
+sys.path.insert(0, str(UTILS))
 loader = importlib.machinery.SourceFileLoader("break_glass_check", str(CHECK))
 spec = importlib.util.spec_from_loader("break_glass_check", loader)
 bg = importlib.util.module_from_spec(spec)
@@ -38,7 +40,7 @@ SHADOW = "user:$y$j9T$abc$def:20000:0:99999:7:::\n"
 GROUP = "sudo:x:27:alice,user\nuser:x:1000:\n"
 SUDOERS = "root\tALL=(ALL:ALL) ALL\n%admin ALL=(ALL) ALL\n%sudo\tALL=(ALL:ALL) ALL\n"
 NSSWITCH = "passwd: files sss\ngroup: files sss\nshadow: files sss\nhosts: files dns\n"
-SSHD = "passwordauthentication yes\nkbdinteractiveauthentication no\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n"
+SSHD = "pubkeyauthentication yes\nauthenticationmethods any\npasswordauthentication yes\nkbdinteractiveauthentication no\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n"
 PAM = {
     "sshd": "@include common-auth\naccount required pam_nologin.so\n@include common-account\n@include common-session\n",
     "sudo": "session required pam_limits.so\n@include common-auth\n@include common-account\n",
@@ -101,12 +103,6 @@ class Checks(unittest.TestCase):
         )
         self.assertIn("sudo", self.failing(sudoers="root ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) /bin/ls\n"))
         self.assertIsNone(self.check(sudoers=None)["sudo"]["ok"])
-        keys_only = SSHD.replace("passwordauthentication yes", "passwordauthentication no")
-        self.assertEqual(
-            self.failing(shadow="user:!:20000::::::\n", sshd=keys_only),
-            ["sudo"],
-            "sudo asks it, sshd does not",
-        )
         self.write("etc/pam.d/sudo", "auth required pam_sss.so\n")
         self.assertIn("sudo", self.failing())
 
@@ -181,6 +177,33 @@ class Checks(unittest.TestCase):
         os.symlink("round", self.root / "var/lib/break-glass")  # a loop of links ends too
         self.check()
 
+    def test_an_account_sshd_lets_in_by_nothing_it_has_is_not_proven(self):
+        # Keys only, and no key: it was proven, and root's own keys went on that proof.
+        keys_only = SSHD.replace("passwordauthentication yes", "passwordauthentication no")
+        self.assertEqual(self.failing(sshd=keys_only), ["way_in"])
+        self.assertIn(
+            "sshd takes pubkey; the account has no key", self.check(sshd=keys_only)["way_in"]["detail"]
+        )
+        self.write("var/lib/break-glass/user/.ssh/authorized_keys", "# none yet\n")
+        self.assertEqual(self.failing(sshd=keys_only), ["way_in"])
+        self.write("var/lib/break-glass/user/.ssh/authorized_keys", "ssh-ed25519 AAAA admin@laptop\n")
+        self.assertEqual(self.failing(sshd=keys_only), [])
+        self.assertEqual(
+            self.failing(shadow="user:!:20000:0:99999:7:::\n", sshd=keys_only),
+            ["sudo"],
+            "sudo asks the password, sshd does not",
+        )
+        both = keys_only.replace("methods any", "methods publickey,password")
+        self.assertEqual(self.failing(sshd=both), ["way_in"], "each of a list is asked for")
+
+    def test_a_list_of_sshds_that_leaves_the_account_out(self):
+        for line, passes in (("allowusers alice", False), ("allowusers alice us*", True), ("denyusers user", False),
+                             ("denyusers *", False), ("denyusers *,!user", True), ("allowgroups wheel", False),
+                             ("allowgroups wheel sudo", True), ("denygroups sudo", False), ("allowusers user@10.0.0.1", False)):  # fmt: skip
+            with self.subTest(line=line):
+                got = self.check(sshd=SSHD + line.replace(",", " ") + "\n")["way_in"]
+                self.assertEqual(got["ok"], passes, got["detail"])
+
     def test_an_sshd_that_refuses_its_configuration_proves_nothing(self):
         # No settings read as no password login and no keys: every check of them passed.
         self.assertIn("sshd", self.failing(sshd=""))
@@ -192,12 +215,6 @@ class Checks(unittest.TestCase):
             self.assertFalse(got["ok"], kind)
             self.assertIn(f"on {kind}", got["detail"])
 
-    def test_a_path_is_placed_by_its_mountpoint_alone(self):
-        table = bg.mounts(MOUNTINFO)
-        self.assertEqual(bg.fstype("/home2/x", table), "ext4")
-        self.assertEqual(bg.fstype("/home/a/b", table), "nfs4")
-        self.assertEqual(bg.fstype("/home", table), "nfs4")
-
     def test_the_command_reports_json_and_its_exit(self):
         for name, text in (
             ("etc/passwd", PASSWD_NFS),
@@ -207,7 +224,8 @@ class Checks(unittest.TestCase):
             self.write(name, text)
         sshd = self.write("sshd-T", SSHD)
         done = subprocess.run([sys.executable, str(CHECK), "--network-fstypes", NETWORK, "--root", str(self.root), "--sshd-config", str(sshd), "user"],
-                              capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+                              capture_output=True, text=True, timeout=bounds.CHILD,
+                              env={**os.environ, "PYTHONPATH": str(UTILS)})  # fmt: skip
         self.assertEqual(done.returncode, 1, done.stderr)
         out = json.loads(done.stdout)
         self.assertFalse(out["ok"])

@@ -29,9 +29,11 @@ order to place an exclusive lock, the file must be opened for writing")."""
 import datetime
 import fcntl
 import hashlib
+import math
 import os
 import pwd
 import re
+import signal
 import stat
 import time
 
@@ -136,12 +138,45 @@ def acquire(path, holder, shared=False):
             text = held.read().strip()
         return None, text or "; ".join(holders(path)) or "a run that did not say who it is"
     if not shared:
-        try:
-            os.ftruncate(fd, 0)
-            os.pwrite(fd, holder.encode(), 0)
-        except OSError:
-            pass  # opened read only: held, unnamed
+        _sign(fd, holder)
     return fd, None
+
+
+def _sign(fd, holder):
+    """HOLDER as the text of the exclusive lock FD."""
+    try:
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, holder.encode(), 0)
+    except OSError:
+        pass  # opened read only: held, unnamed
+
+
+def _block(path, holder, seconds):
+    """PATH's lock exclusive, waited for in the kernel, which wakes this process the moment
+    the last holder lets go; None once SECONDS have passed. For the main thread: SIGALRM
+    ends the wait."""
+
+    def late(*_):
+        raise TimeoutError
+
+    fd = _open(path)
+    before = signal.signal(signal.SIGALRM, late)
+    try:
+        try:
+            signal.setitimer(signal.ITIMER_REAL, max(seconds, 0.001))
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except TimeoutError:
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
+    finally:
+        signal.signal(signal.SIGALRM, before)
+    _sign(fd, holder)
+    return fd
 
 
 def await_lock(path, holder, wait=0, say=print, every=5):
@@ -159,9 +194,20 @@ def await_lock(path, holder, wait=0, say=print, every=5):
 
 
 def holders(path, locks="/proc/locks"):
-    """Who holds PATH's lock, from the kernel's table of locks (proc(5) /proc/locks: the
-    pid that took it, then the device as hex major:minor and the inode): account and
-    command line, or the pid alone where /proc does not show its process."""
+    """Who holds PATH's lock: account and command line, or the pid alone where /proc does
+    not show its process."""
+    return [_process(pid) for pid, waits in _table(path, locks) if not waits]
+
+
+def waiting(path, locks="/proc/locks"):
+    """Whether a process waits for PATH's lock (_block)."""
+    return any(waits for _, waits in _table(path, locks))
+
+
+def _table(path, locks):
+    """[(pid, whether it waits for the lock rather than holding it)] of PATH's lock, from the
+    kernel's table of locks (proc(5) /proc/locks: the pid that took it, then the device as
+    hex major:minor and the inode; "->" marks a waiter)."""
     try:
         st = os.stat(path)
         with open(locks) as f:
@@ -171,15 +217,17 @@ def holders(path, locks="/proc/locks"):
     found = []
     for line in lines:
         fields = line.split()
-        if len(fields) < 6 or "->" in fields or fields[1] != "FLOCK":
-            continue  # a waiter, or not an flock
+        if waits := "->" in fields:
+            fields.remove("->")
+        if len(fields) < 6 or fields[1] != "FLOCK":
+            continue
         try:
             major, minor, inode = fields[5].split(":")
             key = (int(major, 16), int(minor, 16), int(inode))
         except ValueError:
             continue
         if key == (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino):
-            found.append(_process(fields[4]))
+            found.append((fields[4], waits))
     return found
 
 
@@ -197,15 +245,18 @@ def _process(pid):
     return f"{account}, pid {pid}: {command}" if command else f"{account}, pid {pid}"
 
 
-def _checkouts(checkouts, base, shared_base, take):
-    """TAKE on each of CHECKOUTS' locks, the account's and, where the shared directory is
-    usable, the shared one: the open locks, or (all released) why some could not be."""
+def _checkout_paths(checkouts, base, shared_base):
+    """CHECKOUTS' locks, the account's and, where the shared directory is usable, the shared."""
     paths = sorted({checkout_path(c, base or LOCKS) for c in checkouts})
     shared, _ = shared_dir(shared_base)
-    if shared:
-        paths += sorted({checkout_path(c, shared) for c in checkouts})
+    return paths + (sorted({checkout_path(c, shared) for c in checkouts}) if shared else [])
+
+
+def _checkouts(checkouts, base, shared_base, take):
+    """TAKE on each of CHECKOUTS' locks: the open locks, or (all released) why some could
+    not be."""
     held, busy = [], []
-    for path in paths:
+    for path in _checkout_paths(checkouts, base, shared_base):
         fd, by = take(path)
         if fd is None:
             busy.append(by)
@@ -261,12 +312,42 @@ def share_held(fds):
         fcntl.flock(fd, fcntl.LOCK_SH)
 
 
-def hold_checkouts(holder, checkouts=(), base=None, shared_base=None):
+def hold_checkouts(holder, checkouts=(), base=None, shared_base=None, wait=0, say=None):
     """The checkouts locks held exclusive (nothing reads them), or who reads them: the
-    runs of every account holding them shared."""
+    runs of every account holding them shared. WAIT seconds are waited for them, who is
+    waited for told through SAY. The wait is the kernel's (_block), so it ends as the last
+    run lets go, between two playbooks of a deploy too (give_way); and it holds none of the
+    locks meanwhile: one of two held, no run could start until the other came."""
+    until, mine, told = time.monotonic() + wait, {}, None
+    while True:
+        busy_at = []
 
-    def take(path):
-        fd, _ = acquire(path, holder)
-        return (fd, None) if fd is not None else (None, "; ".join(holders(path)) or "a run")
+        def take(path):
+            fd = mine.pop(path, None)
+            if fd is None:
+                fd, _ = acquire(path, holder)
+            if fd is None:
+                busy_at.append(path)
+                return None, "; ".join(holders(path)) or "a run"
+            return fd, None
 
-    return _checkouts(checkouts, base, shared_base, take)
+        held, busy = _checkouts(checkouts, base, shared_base, take)
+        left = until - time.monotonic()
+        if not busy or left <= 0:
+            return held, busy
+        who = "; ".join(dict.fromkeys(busy))
+        if say and who != told:
+            say(f"waiting up to {math.ceil(left)} s for a run to let the checkouts go ({who})")
+            told = who
+        fd = _block(busy_at[0], holder, left)
+        if fd is not None:
+            mine = {busy_at[0]: fd}
+
+
+def give_way(checkouts=(), base=None, shared_base=None, most=5):
+    """Let a sync that waits for CHECKOUTS (hold_checkouts) have its turn: called with none of
+    their locks held, by a deploy between two playbooks, which would take them again before
+    the kernel had woken the sync. MOST seconds: it may wait for another run as well."""
+    paths, until = _checkout_paths(checkouts, base, shared_base), time.monotonic() + most
+    while any(map(waiting, paths)) and time.monotonic() < until:
+        time.sleep(0.05)

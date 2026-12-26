@@ -110,6 +110,9 @@ def cancels(add):
     two = [("n1", "7", 0.3), ("n2", "7", 0.1), ("n1", "8", 0.1)]
     procs = [("n5", "70:1", 70, "rsync", 0.5, True), ("n5", "71:1", 71, "`<!here>`_x_", 0.3, False), ("n6", "72:9", 72, "cp", 1.0, True)]  # fmt: skip
     cancel("one job", person([("n1", "7", 0.4)]))
+    cancel(
+        "a job on nodes whose numbers grow", person([(n, "7", 0.1) for n in ("n10", "n2", "n1", "x", "n9")])
+    )
     cancel("two jobs", person(two))
     cancel("two jobs alike", person([("n1", "9", 0.2), ("n1", "10", 0.2)]))
     cancel("a job and a login alike", person([("n1", "7", 0.2)], logins=[("1n", 0.2)]))
@@ -152,6 +155,7 @@ def made_up(report, add, seed, r):
 
 
 BREAKS = [
+    ("io_report", 'sorted(got["hosts"], key=host_key)', 'sorted(got["hosts"])'),
     ("io_report", "MATERIAL = 0.2", "MATERIAL = 0.25"),
     ("io_report", "if left < share or source[by]", "if left <= share or source[by]"),
     ("io_report", "source[by] < MATERIAL * share", "source[by] <= MATERIAL * share"),

@@ -1,13 +1,18 @@
 """cluster_tools.node_recovery: which node is power-cycled, which is left alone and why,
 the cap and the hold, and what is written. Slurm, the probes and the BMC are stand-ins."""
 
+import errno
 import json
 import os
 import sys
+import socket
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -49,7 +54,16 @@ def probe(alive=False, power=True):
 
 def kept_since(*names, since=NOW - 3600, **extra):
     return {
-        n: {"since": since, "cycles": [], "total": 0, "last": 0, "unpowered": 0, "status": "", **extra}
+        n: {
+            "since": since,
+            "silent": since,
+            "cycles": [],
+            "total": 0,
+            "last": 0,
+            "unpowered": 0,
+            "status": "",
+            **extra,
+        }
         for n in names
     }
 
@@ -61,7 +75,64 @@ class Looking(unittest.TestCase):
         self.assertEqual(found, {})
         self.assertEqual(kept["n1"]["since"], NOW)
         found = nr.look([gone("n1")], kept, CFG, NOW + 600, probe(), QUIET)
-        self.assertEqual(found, {"n1": "due"})
+        self.assertEqual(found, {"n1": "silent"})
+
+    def test_a_node_is_due_only_when_every_run_for_five_minutes_found_it_silent(self):
+        """One run that heard nothing cycled a node that lost a packet or was slow for a moment."""
+        kept, minutes = kept_since("n1", silent=None), []
+        for minute, alive in enumerate((False, False, True, *[False] * 6)):
+            found = nr.look([gone("n1")], kept, CFG, NOW + 60 * minute, probe(alive=alive), QUIET)
+            minutes.append(found["n1"])
+        self.assertEqual(minutes, ["silent", "silent", "answers", *["silent"] * 5, "due"])
+        for alive, power in ((None, None), (False, None), (False, False)):
+            with self.subTest(alive=alive, power=power):
+                kept = kept_since("n1")
+                nr.look([gone("n1")], kept, CFG, NOW, probe(alive, power), QUIET)
+                self.assertIsNone(kept["n1"]["silent"])
+
+    def test_a_registration_of_slurmd_starts_the_count_anew(self):
+        """Slurm keeps a node NOT_RESPONDING that registered a moment ago and fell silent again."""
+        for key in ("boot_time", "slurmd_start_time"):
+            at = {"set": True, "infinite": False, "number": NOW - 100}
+            p, kept = probe(), kept_since("n1")
+            with self.subTest(key=key):
+                self.assertEqual(nr.look([{**gone("n1"), key: at}], kept, CFG, NOW, p, QUIET), {})
+                self.assertEqual((kept["n1"]["since"], p.calls), (NOW - 100, []))
+        for at in ({"set": False, "number": 0}, {"set": True, "number": NOW + 9}, {"set": True, "number": 5}):
+            with self.subTest(at=at):
+                n = {**gone("n1"), "boot_time": at}
+                self.assertEqual(nr.look([n], kept_since("n1"), CFG, NOW, probe(), QUIET), {"n1": "due"})
+
+    def test_silent_nodes_are_asked_at_once(self):
+        """Asked in turn, some seventeen nodes that are gone with their BMCs outlasted the unit's
+        ten minutes: the run was killed, and nothing was published of a cluster that was down."""
+        names = [f"n{i}" for i in range(nr.WORKERS)]
+        cfg = {**CFG, "targets": {n: dict(BMC) for n in names}}
+        together = threading.Barrier(nr.WORKERS)
+
+        def p(name, n):
+            together.wait(timeout=10)  # fails unless all of them are asked meanwhile
+            return False, None, "no answer"
+
+        found = nr.look([gone(n) for n in names], kept_since(*names), cfg, NOW, p, QUIET)
+        self.assertEqual(found, dict.fromkeys(names, "bmc_error"))
+
+    def test_a_run_ends_within_its_units_time(self):
+        cfg = {**CFG, "targets": {f"n{i}": dict(BMC) for i in range(2)}}
+        times = iter((0, nr.ASK_SECONDS - 1, nr.ASK_SECONDS))
+        p, said = probe(), []
+        with mock.patch.object(nr, "WORKERS", 1):
+            found = nr.look([gone("n0"), gone("n1")], kept_since("n0", "n1"), cfg, NOW, p, said.append,
+                            clock=lambda: next(times))  # fmt: skip
+        self.assertEqual((found, p.calls), ({"n0": "due", "n1": "unasked"}, ["n0"]))
+        self.assertIn("too many nodes", said[0])
+        unit = (ROOT / "roles/node_recovery/templates/node-recovery.service.j2").read_text()
+        self.assertIn("TimeoutStartSec=10min", unit)
+        last = nr.PING_SECONDS + 3 + 3 * nr.TCP_SECONDS + nr.BMC_SECONDS
+        # And those it cycles: setting each DOWN and asking its BMC.
+        defaults = yaml.safe_load((ROOT / "roles/node_recovery/defaults/main.yml").read_text())
+        cycles = defaults["node_recovery_max_nodes"] * (nr.slurm.TIMEOUT + nr.BMC_SECONDS)
+        self.assertLess(nr.slurm.TIMEOUT + nr.ASK_SECONDS + last + cycles, 600)
 
     def test_a_node_that_responds_again_is_forgotten(self):
         kept = kept_since("n1")
@@ -77,9 +148,8 @@ class Looking(unittest.TestCase):
         kept = kept_since("n1", since=NOW - 7200)
         for power, status in ((None, "bmc_error"), (False, "off")):
             self.assertEqual(nr.look([gone("n1")], kept, CFG, NOW, probe(power=power), QUIET), {"n1": status})
-        soon, later = NOW + 1799, NOW + 1800
-        self.assertEqual(nr.look([gone("n1")], kept, CFG, soon, probe(), QUIET), {"n1": "cooldown"})
-        self.assertEqual(nr.look([gone("n1")], kept, CFG, later, probe(), QUIET), {"n1": "due"})
+        for later, status in ((1400, "cooldown"), (1799, "cooldown"), (1800, "due")):
+            self.assertEqual(nr.look([gone("n1")], kept, CFG, NOW + later, probe(), QUIET), {"n1": status})
 
     def test_a_plan_or_a_person_holds_the_node_without_asking_it(self):
         nodes = [gone("n1", "MAINTENANCE"), gone("n2", "REBOOT_ISSUED"), gone("n3", "POWERED_DOWN"),
@@ -128,6 +198,8 @@ class Looking(unittest.TestCase):
 
     def test_the_cap_counts_the_cycles_within_the_window(self):
         cycles = [NOW - 80000, NOW - 40000, NOW - 2000]
+        fresh = kept_since("n1", last=NOW - 2000, cycles=cycles, silent=None)
+        self.assertEqual(nr.look([gone("n1")], fresh, CFG, NOW, probe(), QUIET), {"n1": "silent"})
         kept = kept_since("n1", last=NOW - 2000, cycles=cycles)
         self.assertEqual(nr.look([gone("n1")], kept, CFG, NOW, probe(), QUIET), {"n1": "capped"})
         kept = kept_since("n1", last=NOW - 2000, cycles=[NOW - 90000, *cycles[1:]])
@@ -260,34 +332,102 @@ class Probes(unittest.TestCase):
         self.assertNotIn("IPMITOOL_PASSWORD", seen["env"])
         self.assertEqual(seen["argv"][-4:], ["-E", "chassis", "power", "status"])
 
-    def test_a_ping_or_the_ssh_port_answering_is_an_answer(self):
-        def refuse(*a, **k):
-            raise OSError("refused")
+    def pinged(self, code, out="", err=""):
+        return nr.pinged("n1", run=lambda *a, **k: (code, out, err))
 
-        self.assertEqual(nr.answers("n1", 22, run=lambda *a, **k: (0, "", "")), (True, ""))
-        self.assertEqual(nr.answers("n1", 22, run=lambda *a, **k: (1, "", ""), connect=refuse), (False, ""))
+    def test_what_comes_back_to_a_ping(self):
+        begin = "PING n1 (192.0.2.7) 56(84) bytes of data."
+        self.assertEqual(self.pinged(0), (True, ""))
+        self.assertEqual(self.pinged(1, begin), (False, ""))
+        nobody = f"{begin}\nFrom 192.0.2.1 icmp_seq=1 Destination Host Unreachable"
+        self.assertEqual(self.pinged(1, nobody), (False, nr.NOWHERE))
+        for words in ("Destination Host Prohibited", "Destination Host Unreachable", "Packet filtered"):
+            with self.subTest("the node's own firewall", words=words):
+                self.assertEqual(self.pinged(1, f"{begin}\nFrom 192.0.2.7 icmp_seq=1 {words}"), (True, ""))
+        for words in ("Packet filtered", "Destination Net Unreachable", "Time to live exceeded"):
+            with self.subTest("the network", words=words):
+                got = self.pinged(1, f"{begin}\nFrom 192.0.2.1 icmp_seq=1 {words}")
+                self.assertEqual(got, (None, f"ping: 192.0.2.1: {words}"))
+        six = "PING n1(n1 (2001:db8::7)) 56 data bytes\nFrom 2001:db8::7 icmp_seq=1 Destination unreachable: Port unreachable"
+        self.assertEqual(self.pinged(1, six), (True, ""))
 
     def test_a_ping_that_could_not_ask_is_no_silence(self):
-        """No ping here, no route, a name nobody knows: with its SSH port closed to this host a
-        live node looked dead, and was cycled."""
-
-        def refuse(*a, **k):
-            raise OSError("refused")
-
-        def no_name(*a, **k):
-            raise UnicodeError("label empty or too long")
-
+        """No ping here, no route, a name nobody knows, a firewall here: with its SSH port closed
+        to this host a live node looked dead, and was cycled."""
         for code, said in ((127, "command not found: ping"), (126, "ping: Permission denied"),
-                           (2, "ping: n1: Name or service not known"), (124, "timeout after 5s"), (2, "")):  # fmt: skip
-            for connect in (refuse, no_name):
-                with self.subTest(code=code, connect=connect.__name__):
-                    got = nr.answers("n1", 22, run=lambda *a, code=code, said=said, **k: (code, "", said),
-                                     connect=connect)  # fmt: skip
-                    self.assertEqual(got, (None, said or f"ping ended with {code}"))
-        connected = mock.MagicMock()
-        self.assertEqual(
-            nr.answers("n1", 22, run=lambda *a, **k: (127, "", "x"), connect=connected), (True, "")
-        )
+                           (2, "ping: n1: Name or service not known"), (124, "timeout after 5s"), (2, ""),
+                           (1, "ping: sendmsg: Operation not permitted")):  # fmt: skip
+            with self.subTest(code=code, said=said):
+                self.assertEqual(self.pinged(code, err=said), (None, said or f"ping ended with {code}"))
+
+    def knocked(self, failure, address="192.0.2.7"):
+        def connect(place, timeout):
+            raise failure
+
+        return nr.knocked(address, 22, connect=connect)
+
+    def test_a_connection_refused_is_a_sign_of_life(self):
+        """A node whose sshd was down, or refused more connections, and that let no ping through
+        was dead for node_recovery, and was power-cycled with its jobs."""
+        with socket.create_server(("127.0.0.1", 0)) as taking:
+            port = taking.getsockname()[1]
+            self.assertEqual(nr.knocked("127.0.0.1", port), (True, ""))
+        self.assertEqual(nr.knocked("127.0.0.1", port), (True, ""), "nobody listens there any more")
+        self.assertEqual(self.knocked(OSError(errno.ECONNRESET, "reset")), (True, ""))
+
+    def test_only_what_gets_no_answer_is_silent(self):
+        self.assertEqual(self.knocked(socket.timeout("timed out")), (False, ""))
+        self.assertEqual(self.knocked(OSError(errno.ETIMEDOUT, "x")), (False, ""))
+        self.assertEqual(self.knocked(OSError(errno.EHOSTUNREACH, "x")), (False, nr.NOWHERE))
+        for code in (errno.ENETUNREACH, errno.EPERM, errno.EMFILE):
+            with self.subTest(code=code):
+                self.assertEqual(self.knocked(OSError(code, "no")), (None, f"port 22: [Errno {code}] no"))
+        for name in ("", "a" * 64, "no-such-host.invalid"):
+            with self.subTest(name=name), mock.patch.object(
+                nr.socket, "getaddrinfo", side_effect=socket.gaierror(-2, "unknown") if name else UnicodeError("no")
+            ):  # fmt: skip
+                self.assertIsNone(self.knocked(None, name)[0])
+
+    def test_each_address_of_a_name_is_tried(self):
+        both = [(0, 0, 0, "", (place, 22)) for place in ("192.0.2.7", "2001:db8::7")]
+        for alive in ("192.0.2.7", "2001:db8::7"):
+
+            def connect(place, timeout, alive=alive):
+                raise (
+                    ConnectionRefusedError(errno.ECONNREFUSED, "x") if place[0] == alive else socket.timeout()
+                )
+
+            with self.subTest(alive=alive), mock.patch.object(nr.socket, "getaddrinfo", return_value=both):
+                self.assertEqual(nr.knocked("n1", 22, connect=connect), (True, ""))
+
+    def test_one_sign_of_life_is_enough_and_silence_takes_every_way(self):
+        def answers(ping, *ports):
+            said = iter(ports)
+            return nr.answers("n1", range(len(ports)), ping=lambda a: ping, knock=lambda a, p: next(said))
+
+        silent, alive, unasked = (False, ""), (True, ""), (None, "no route")
+        nobody = (False, nr.NOWHERE)
+        self.assertEqual(answers(silent, silent, silent, silent), silent)
+        self.assertEqual(answers(nobody, nobody, silent), silent)
+        for ways in ((alive, silent), (silent, silent, alive), (unasked, alive), (silent, unasked, alive)):
+            with self.subTest(ways=ways):
+                self.assertEqual(answers(*ways), alive)
+        self.assertEqual(answers(unasked, silent), unasked)
+        self.assertEqual(answers(silent, silent, unasked), unasked)
+        # A firewall's no arrives as the same error as an address nobody has.
+        self.assertEqual(answers(silent, nobody)[0], None)
+
+    def test_a_node_is_asked_on_its_ssh_slurmds_and_exporters_port(self):
+        asked = []
+
+        def answers(address, ports):
+            asked.append((address, ports))
+            return True, ""
+
+        with mock.patch.object(nr, "answers", answers):
+            nr.probe_with({**CFG, "exporter_port": 9100})("n1", {"address": "a1", "port": 6818})
+            nr.probe_with(CFG)("n1", {})
+        self.assertEqual(asked, [("a1", [22, 6818, 9100]), ("n1", [22])])
 
     def test_a_node_that_could_not_be_asked_is_left_alone_and_its_bmc_too(self):
         with (

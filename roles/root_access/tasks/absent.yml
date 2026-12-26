@@ -3,6 +3,8 @@
   ansible.builtin.include_role:
     name: people_defaults
     tasks_from: last_resort
+  vars:
+    last_resort_door: "{{ sshd_door_check_args }}"
 
 - name: Remove root's authorized keys
   ansible.builtin.file:

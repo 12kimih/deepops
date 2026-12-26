@@ -82,6 +82,7 @@ sizes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sizes)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
+from cluster_tools import pools  # noqa: E402
 from cluster_tools.slurm import TWIN, expand_ranges, hostnames  # noqa: E402
 
 try:
@@ -694,6 +695,29 @@ def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus
             "max_time": _value(record.get("MaxTime", "")),
         })  # fmt: skip
     return out
+
+
+def slurm_gpu_types(hostvars, nodes, order):
+    """The GPU types of NODES (names, in the order every list has the hosts), as HOSTVARS'
+    settings name them, in ORDER (slurm_pool_order, cluster_tools.pools)."""
+    if order not in pools.ORDERS:
+        raise Error(f"slurm_pool_order must be {' or '.join(pools.ORDERS)}, not {order!r}")
+    types = {n["name"]: pools.typed(n["gres"]) for n in slurm_cluster(hostvars, nodes, [])["nodes"]}
+    return pools.gpu_types(types, order, list(nodes).index)
+
+
+def slurm_partitions_shown(hostvars, nodes, partitions, order):
+    """PARTITIONS (slurm_partitions) in ORDER (slurm_pool_order, cluster_tools.pools), NODES
+    (names, in the order every list has the hosts) and HOSTVARS giving each one's GPUs."""
+    if order not in pools.ORDERS:
+        raise Error(f"slurm_pool_order must be {' or '.join(pools.ORDERS)}, not {order!r}")
+    nodes = list(nodes)
+    types = {n["name"]: pools.typed(n["gres"]) for n in slurm_cluster(hostvars, nodes, [])["nodes"]}
+    on = {}
+    for i, partition in enumerate(partitions or []):
+        listed = next((v for k, v in partition.items() if str(k).lower() == "nodes"), None)
+        on[i] = [n for n in _partition_members({"Nodes": listed}, nodes) if n in types]
+    return [partitions[i] for i in pools.ordered(on, types, order, nodes.index)]
 
 
 def _logical_lines(text):
@@ -1367,6 +1391,8 @@ class FilterModule:
             "slurm_node_reserve": slurm_node_reserve,
             "slurm_cluster": slurm_cluster,
             "slurm_clusters": slurm_clusters,
+            "slurm_gpu_types": slurm_gpu_types,
+            "slurm_partitions_shown": slurm_partitions_shown,
             "slurm_conf_diff": slurm_conf_diff,
             "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,

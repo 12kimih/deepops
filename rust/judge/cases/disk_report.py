@@ -141,6 +141,8 @@ def cases():
         *project("n1:/data", "가", 3 * T, owners=("ann",), parts=parts[:3], hard=T), *project("n1:/data", "warned", 9 * T, owners=("ann",), warn=T, hard=10 * T),
     ]  # fmt: skip
     report("projects", projects, mounted)
+    alike = [row for n in ("n10", "n2", "n1", "x") for row in project(f"{n}:/data", "lab", 3 * T, owners=("bob", "ann"), warn=T, hard=2 * T)]  # fmt: skip
+    report("projects alike on hosts whose numbers grow", alike)
     report("projects of bob", projects, person(home, "ann", 1), user="bob")
     report("projects of nobody", projects, user="zoe")
     folders = [
@@ -221,6 +223,9 @@ def made_up(report, seed, r):
 
 
 BREAKS = [
+    ("disk_report", '-r[3]["used"], place_key(r[:3])))', '-r[3]["used"], r[:3]))'),
+    ("disk_report", '-r[1]["used"], place_key(r[0]))', '-r[1]["used"], r[0])'),
+    ("disk_report", '-r[3]["used"], place_key(r[:3]), r[5]))', '-r[3]["used"], r[:3], r[5]))'),
     ("disk_report", 'if data["now"] - t > STALE', 'if data["now"] - t >= 0'),
     ("disk_report", "mine = [r for r in everyone if not people or r[0] in people]", "mine = everyone"),
     ("disk_report", "line += f\", {change(used, disk['size'] - disk['avail_before'])} in a day\"", "pass"),

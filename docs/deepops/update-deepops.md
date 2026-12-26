@@ -56,13 +56,14 @@ DeepOps has no release tags: `main` is the version to run, and every commit on i
 uv run scripts/deepops/sync.py
 ```
 
-It fast-forwards both, with the submodules a clone has checked out, and refuses while a deploy runs. It then says what the move changed: each host's components that are behind now, the playbooks that deploy them, and any Ansible collection to install anew (`uv run scripts/deepops/galaxy.py`). Nothing on a host has changed yet: see what a deploy would do, then run it, a first host before the rest:
+It fast-forwards both, with the submodules a clone has checked out, and refuses while a deploy runs (`--wait` moves them between two of its playbooks, and the deploy goes on with what that brought). It then says what the move changed: each host's components that are behind now, the playbooks that deploy them, and any Ansible collection to install anew (`uv run scripts/deepops/galaxy.py`). Nothing on a host has changed yet: see what a deploy would do, then run it, a first host before the rest:
 
 ```bash
 uv run scripts/deepops/deploy.py --list        # what is behind, and where
 uv run scripts/deepops/deploy.py --check       # what deploying it would change
 uv run scripts/deepops/deploy.py -l <host>     # a first host
 uv run scripts/deepops/deploy.py               # every host
+uv run scripts/deepops/deploy.py --stop        # end the running one after the playbook it is in
 ```
 
 It asks the cluster's Prometheus what is behind ([component state](component-state.md#the-component-record)), so it serves Slurm clusters and standalone servers; a Kubernetes cluster is updated as below.

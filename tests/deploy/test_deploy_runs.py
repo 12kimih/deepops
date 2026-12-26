@@ -39,7 +39,7 @@ class Deploys(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.playbooks = {h: {"cluster_bot": BOT} for h in ("n1", "n2")}
-        self.holds, self.cluster, self.ran = {}, "a-cluster", []
+        self.holds, self.unported, self.cluster, self.ran = {}, {}, "a-cluster", []
 
     def go(self, *argv, found=(), codes=None, images=(), build=0):
         """(exit code, what was run, what was said) of one deploy.py ARGV: FOUND is behind;
@@ -57,11 +57,13 @@ class Deploys(unittest.TestCase):
             self.ran.append("images")
             return build
 
-        state = types.SimpleNamespace(playbooks=self.playbooks, holds=self.holds)
-        asked = types.SimpleNamespace(cluster=self.cluster, state=state)
+        state = types.SimpleNamespace(playbooks=self.playbooks, holds=self.holds, sources={})
+        asked = types.SimpleNamespace(
+            cluster=self.cluster, state=state, hosts=list(self.playbooks), unported=self.unported
+        )
         said = io.TextIOWrapper(io.BytesIO(), write_through=True)
         with (
-            mock.patch.object(deploy, "monitoring", lambda: [list(found), [], [], list(images), asked]),
+            mock.patch.object(deploy, "monitoring", lambda: [list(found), [], list(images), asked]),
             mock.patch.object(deploy, "become_password", lambda prompt: ""),
             mock.patch.object(deploy, "unsynced", list),
             mock.patch.object(deploy, "limited", lambda text: deploy.names(text)),
@@ -85,7 +87,7 @@ class Deploys(unittest.TestCase):
         code, ran, said = self.go()
         self.assertEqual((code, ran), (0, []))
         self.assertIn("nothing is behind", said)
-        self.assertEqual([p for p in self.own.rglob("*") if p.is_file()], [], "no note is left")
+        self.assertEqual(list(self.own.rglob("*.json")), [], "no note is left")
 
     def test_an_interrupted_or_killed_run_is_run_again(self):
         with self.assertRaises(KeyboardInterrupt):
@@ -121,6 +123,19 @@ class Deploys(unittest.TestCase):
         self.assertEqual(self.go()[:2], (0, [(BOT, ["n2"])]))
         self.assertEqual(self.go()[1], [])
 
+    def test_the_plan_a_running_deploy_asks_for_says_all_it_needs(self):
+        """What planned_again() reads: a run of the newer checkout's program, in a file."""
+        self.go(found=[behind("n1")], codes={BOT: 2})
+        out = self.own / "plan.json"
+        code, ran, _ = self.go("--plan-to", str(out), "--only", "cluster-bot", found=[behind("n2")])
+        made = json.loads(out.read_text())
+        self.assertEqual((code, ran, made["only"], made["limit"]), (0, [], ["cluster-bot"], []))
+        self.assertEqual(
+            made["behind"],
+            [{"host": h, "component": "cluster_bot", "playbook": BOT, "source": ""} for h in ("n2", "n1")],
+        )
+        self.assertIn(deploy.sync.git(ROOT, "rev-parse", "HEAD").stdout.strip(), made["at"].values())
+
     def test_looking_and_previewing_change_no_note(self):
         self.go("--check", found=[behind("n1")], codes={BOT: 2})
         self.assertEqual(self.go()[1], [], "a preview that failed left nothing half done")
@@ -140,10 +155,18 @@ class Deploys(unittest.TestCase):
 
     def test_what_the_site_holds_back_is_said_and_not_run(self):
         self.go(found=[behind("n1")], codes={BOT: 2})
-        self.holds = {"cluster_bot": "later"}
+        self.holds = {"n1": {"cluster_bot": "later"}}
         code, ran, said = self.go()
         self.assertEqual((code, ran), (0, []))
         self.assertIn("held back by the site (cluster_bot)", said)
+        self.assertIn("held back by the site: cluster_bot: later on n1\n", said)
+
+    def test_a_platform_its_role_is_not_ported_to_is_said_and_left_out(self):
+        self.go(found=[behind("n1"), behind("n2")], codes={BOT: 2})
+        self.unported = {"cluster_bot": ["n2"], "fs_usage": ["n2"]}
+        code, ran, said = self.go(found=[behind("n1")])
+        self.assertEqual((code, ran), (0, [(BOT, ["n1"])]))
+        self.assertIn("left out on n2: cluster_bot, fs_usage (docs/deepops/platforms.md)", said)
 
     def test_another_cluster_deployed_from_here_is_not_asked(self):
         self.go(found=[behind("n1")], codes={BOT: 2})

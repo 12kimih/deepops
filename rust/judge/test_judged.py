@@ -2,6 +2,8 @@
 """What a judgement stands for, and what puts a program behind it (rust/tools/judged.py), in a small
 repository made here: three programs, two crates, a module two of them load."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -130,23 +132,51 @@ class Judged(unittest.TestCase):
             self.commit({name: "1"})
             self.assertEqual(self.behind(), ["alone", "asked", "asks"], name)
 
-    def test_a_push_is_held_to_the_rust_it_changes_and_not_to_the_python_of_others(self):
+    def test_a_push_is_told_what_it_leaves_to_the_python_and_never_refused(self):
         self.judge(alone=0, asks=0, asked=0)
-        self.assertEqual(judged.ready(self.first), [])
+        self.assertEqual(judged.ready(self.first), ({}, {}))
         self.commit({f"{PYTHON}/alone.py": ""})
-        self.assertEqual(judged.ready(self.first), [])
+        self.assertEqual(list(judged.ready(self.first)[0]), ["alone", "far"])
         self.commit({"rust/judge/cases/asks.py": FILES["rust/judge/cases/asks.py"] + "\n"})
         self.assertEqual(
-            judged.ready(self.first), ["asks: its Rust or its cases changed since it was judged"]
+            judged.ready(self.first)[0]["asks"], "its Rust or its cases changed since it was judged"
         )
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(judged.main(["ready", self.first]), 0)
+        self.assertIn("3 programs run in Python until they are judged", said.getvalue())
         self.judge(asks=0)
-        self.assertEqual(judged.ready(self.first), [])
-        self.commit({"rust/crates/ct-one/src.rs": "1"})
-        self.assertEqual(
-            [one.split(":")[0] for one in judged.ready(self.first)],
-            ["asked", "asks"],
-            "alone waits for its port",
-        )
+        self.assertNotIn("asks", judged.ready(self.first)[0])
+
+    def test_one_the_site_runs_in_rust_is_warned_of(self):
+        self.judge(alone=0, asks=0, asked=0)
+        site = self.top / "site"
+        (site / "group_vars/all").mkdir(parents=True)
+        for text, live in (
+            ("cluster_tools_lib_rust_programs: [alone, asks]\nother: [asked]\n", {"alone", "asks"}),
+            ("a: 1\ncluster_tools_lib_rust_programs:\n  - alone  # asked\n  # far\n  - asks\nb:\n  - asked\n", {"alone", "asks"}),
+            ("cluster_tools_lib_rust_programs: []\nb: [asked]\n", set()),
+            ("cluster_tools_lib_rust_programs:\nb:\n  - asked\n", set()),
+        ):  # fmt: skip
+            (site / "group_vars/all/x.yml").write_text(text)
+            with self.subTest(text), mock.patch.dict(os.environ, DEEPOPS_CONFIG_DIR=str(site)):
+                self.assertEqual(judged.switched_on(), live)
+        (site / "group_vars/all/x.yml").write_text("cluster_tools_lib_rust_programs: [alone, asks]\n")
+        self.commit({f"{PYTHON}/alone.py": ""})
+        said = io.StringIO()
+        with mock.patch.dict(os.environ, DEEPOPS_CONFIG_DIR=str(site)), contextlib.redirect_stdout(said):
+            self.assertEqual(judged.main(["ready", self.first]), 0)
+        warned = [line for line in said.getvalue().splitlines() if line.startswith("warning: ")]
+        self.assertEqual([line.split()[1] for line in warned], ["alone"])
+
+    def test_a_module_the_map_does_not_name_refuses_nobody(self):
+        self.commit({f"{PYTHON}/fresh.py": "", f"{PYTHON}/asks.py": "from . import fresh\n"})
+        plan, files = port_map.tomllib.loads(MAP), {name: self.top / f"{PYTHON}/{name}.py" for name in ("alone", "asked", "asks", "cli", "far", "fresh", "shared")}  # fmt: skip
+        wrong, found = port_map.problems(plan, files)
+        self.assertEqual(wrong, [])
+        self.assertIn("fresh: in no package of rust/port.toml, so not ported", "\n".join(found))
+        plan["packages"]["two"]["modules"].append("alone")
+        self.assertEqual(port_map.problems(plan, files)[0], ["alone is in one and in two"])
 
     def test_a_run_that_proves_nothing_is_not_recorded(self):
         for told in ("", TOLD.replace("0 differ", "1 differ"), TOLD.replace("9 of 9", "8 of 9")):

@@ -223,6 +223,9 @@ class Round(Base):
         self.run_round()
         self.assertEqual(self.slack.did("chat.delete"), [])
         self.assertEqual(self.slack.posts(), ["later", "today"])
+        del self.doc["notices"]  # not one with none: what the bot fetched is no notices.json
+        with self.assertRaisesRegex(ValueError, "no .notices. list"):
+            self.run_round()
 
 
 class Reconcile(Base):

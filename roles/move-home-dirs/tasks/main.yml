@@ -35,28 +35,22 @@
       check_mode: false  # read-only; --check needs the result
       register: user_list
 
-    # Each home's filesystem and the new root's, from the mount table (findmnt: a dead
-    # server cannot hang it). A home on a network or shared filesystem is the same tree
+    # Each home's filesystem and the new root's (path_filesystem: a dead server cannot
+    # hang it). A home on a network or shared filesystem is the same tree
     # on every host that mounts it: every host would move it at once, in parallel, and
     # each kill its owner's processes. Such homes are their server's to move, never this
     # role's; the new root must be local too.
     - name: Read the filesystems of the homes and of the new root
-      ansible.builtin.command:
-        argv: "{{ ['sh', '-c', _script, 'sh', move_home_dirs_new_root] + user_list.stdout_lines | map('split', ':') | map('last') | list }}"
-      vars:
-        # The nearest existing directory of each (the new root may not exist yet).
-        _script: 'for p; do while [ ! -e "$p" ]; do p=$(dirname "$p"); done; findmnt --noheadings --output FSTYPE --target "$p"; done'
-      register: move_home_dirs_fstypes
-      changed_when: false
-      check_mode: false  # read-only
+      path_filesystem:
+        paths: "{{ [move_home_dirs_new_root] + user_list.stdout_lines | map('split', ':') | map('last') | list }}"
+      register: move_home_dirs_places
 
     - name: Refuse homes on a network filesystem
       vars:
-        _paths: "{{ [move_home_dirs_new_root] + user_list.stdout_lines | map('split', ':') | map('last') | list }}"
         _shared: >-
           {%- set out = [] -%}
-          {%- for path, fstype in _paths | zip(move_home_dirs_fstypes.stdout_lines) if fstype | network_fstype -%}
-          {%- set _ = out.append(path ~ ' is on ' ~ fstype | trim) -%}
+          {%- for path, at in move_home_dirs_places.paths.items() if at.network -%}
+          {%- set _ = out.append(path ~ ' is on ' ~ at.fstype) -%}
           {%- endfor -%}
           {{ out }}
       ansible.builtin.assert:

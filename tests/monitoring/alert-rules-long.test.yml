@@ -860,7 +860,7 @@ tests:
         values: '1x80'
       - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="slurm", source="2222", playbook="playbooks/slurm-cluster/slurm.yml"}'
         values: '1x80'
-      - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
+      - series: 'deepops_component_held_info{host="m", instance="m:9100", for_host="n1", component="slurm", reason="the template window"}'
         values: '1x80'
       # its part that is not held, by the playbook that brings it alone
       - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="slurm_jobs", source="5555"}'
@@ -932,7 +932,7 @@ tests:
       # held back by the site (deepops_deploy_holds): quiet
       - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="slurm", state="present"}'
         values: '1x80'
-      - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
+      - series: 'deepops_component_held_info{host="m", instance="m:9100", for_host="n1", component="slurm", reason="the template window"}'
         values: '1x80'
       - series: 'up{host="n1", instance="n1:9100"}'
         values: '1x80'

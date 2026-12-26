@@ -20,9 +20,9 @@ Python, and with them every module they import.
 ## What is ported, and in what order
 
 [`port.toml`](port.toml) puts every module of the `cluster_tools` package in one package of work, and
-`tools/port_map.py check` (a part of `tools/check.sh lint`) holds it to the imports as they are: a new
-module without a package and a package that stands on one of its own wave fail, for whoever changes the
-Rust next; the Python's own commits wait for none of it.
+`tools/port_map.py check` (a part of `tools/check.sh lint`) says where the imports have left it: a new
+module without a package, and a package that stands on one of its own wave. It refuses nobody for them: a
+module the map does not name is not ported, and what imports it runs in Python until it is judged.
 
 The packages of one wave share no file and no crate, so each has one agent:
 
@@ -253,9 +253,9 @@ that has cases of its own. So:
   `tools/judged.py programs` says of each what put it behind.
 - A change of a shared crate, of `Cargo.lock` or of the toolchain puts every program behind, one of a
   package's crate that package and those that stand on it.
-- `tools/check.sh ready`, a step of the full check, refuses a push that changes a program's Rust or
-  cases and has no judgement of it. It looks up marks and takes seconds; the judging is done before,
-  in a job.
+- `tools/check.sh ready`, a step of the full check, says which programs a push puts behind, and warns of
+  one the site runs in Rust, which the next deploy puts back on the Python. It refuses nothing: Python is
+  what such a program runs in, and the job a push starts judges what is open.
 - `tools/release_build.py` builds the binary of a commit and names the programs that are judged in it: a
   deploy gives a host the Rust of these alone ([SWITCH.md](SWITCH.md)).
 

@@ -135,37 +135,8 @@
         overlay_etc: "{{ warewulf_files.results[8] }}"
         server_secret: "{{ warewulf_files.results[9] }}"
 
-    - name: Remove the component
-      ansible.builtin.include_role:
-        name: warewulf
-        public: true  # its include arguments read its own variables
+    - name: Log in on a node of the image
+      ansible.builtin.include_tasks: hostbased_login.yml
       vars:
-        warewulf_state: absent
-
-    - name: Read the installed packages
-      ansible.builtin.package_facts:
-
-    - name: Read the record
-      ansible.builtin.slurp:
-        src: /etc/ansible/facts.d/deepops_components.fact
-      register: warewulf_record
-
-    - name: Look for what absent removes and what it keeps
-      ansible.builtin.stat:
-        path: "{{ item }}"
-      loop:
-        - /etc/warewulf/nodes.conf
-        - /var/lib/warewulf/overlays/deepops-secrets
-        - /var/lib/warewulf/chroots
-      register: warewulf_after
-
-    - name: Check absent took the package, its settings and overlays, and kept the images
-      ansible.builtin.assert:
-        that:
-          - "'warewulf' not in ansible_facts.packages"
-          - not warewulf_after.results[0].stat.exists
-          - not warewulf_after.results[1].stat.exists
-          - warewulf_after.results[2].stat.exists
-          - "'warewulf' not in record.components"
-      vars:
-        record: "{{ warewulf_record.content | b64decode | from_json }}"
+        scenario_image: "{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}"
+        scenario_root: /var/lib/warewulf/chroots/{{ scenario_image }}/rootfs

@@ -30,6 +30,53 @@ class RequiredSecret(unittest.TestCase):
         for value in ("x9!kQ2-long", "deepops-2026-random"):
             self.assertFalse(secrets.is_placeholder(value), value)
 
+    def test_the_unset_ones_are_named(self):
+        values = {"b_pass": "", "a_pass": "deepops", "c_pass": "x9!kQ2-long"}
+        self.assertEqual(secrets.unset_secrets(values), ["a_pass", "b_pass"])
+
+    def test_the_first_play_asks_for_every_password_a_role_requires(self):
+        """A bare deploy ran for an hour before the controller's role refused its database
+        password (2026-12-26)."""
+        import re
+
+        sys.path.insert(0, str(ROOT / "tests" / "lib"))
+        from repo_scan import tracked
+
+        used = set()
+        for path in tracked("roles/**/*.yml", "roles/**/*.j2"):
+            used |= set(re.findall(r"required_secret\('(\w+)'\)", path.read_text()))
+        self.assertGreaterEqual(used, {"slurm_db_password", "grafana_cfg_pass"})
+        play = (ROOT / "playbooks/slurm-cluster/site-secrets.yml").read_text()
+        self.assertEqual({name for name in used if f"['{name}']" not in play}, set())
+
+    def test_a_deploy_without_them_stops_before_any_host_changes(self):
+        import subprocess
+        import tempfile
+
+        sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+        import unrecorded
+
+        with tempfile.TemporaryDirectory() as config:
+            inventory = Path(config) / "inventory"
+            inventory.write_text(
+                "[slurm-master]\nc1\n[slurm-metric]\nc1\n[slurm-node]\nn1\n"
+                "[slurm-cluster:children]\nslurm-master\nslurm-node\n"
+            )
+            done = subprocess.run(
+                ["ansible-playbook", "-c", "local", "-i", str(inventory),
+                 str(ROOT / "playbooks/slurm-cluster/site-secrets.yml")],
+                cwd=ROOT, env=unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default"), capture_output=True,
+                text=True, errors="replace", timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+            self.assertNotEqual(done.returncode, 0, done.stdout)
+            self.assertIn(
+                "grafana_cfg_pass, slurm_db_password: not set in config/group_vars",
+                " ".join(done.stdout.split()),
+            )
+            self.assertEqual(
+                sorted(p.name for p in Path(config).iterdir()), ["inventory"], "nothing was made"
+            )
+
     def test_role_defaults_and_example_are_placeholders(self):
         # The shipped values must be refused, or a site that forgets to set them deploys them.
         # config.example shows them set or commented: either way a site copying it gets that.

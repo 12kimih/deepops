@@ -7,7 +7,7 @@ What brings a host back after each way it can stop, and what does it:
 | The power came back after a cut | The BMC's power restore policy (`bmc_power_restore_policy`, [BMC](bmc.md)), then every service by its unit |
 | The kernel panicked | The kernel itself, `crash_restart_panic_seconds` later (10); where kdump is on, after the crash dump |
 | The system froze: nothing runs, nothing answers | The hardware watchdog, once the system manager was not heard for `crash_restart_watchdog` (5 minutes) |
-| A Slurm node answers neither Slurm, a ping nor SSH | The controller, through the node's BMC ([`node_recovery`](../slurm-cluster/README.md)) |
+| A Slurm node answers Slurm on no way it is asked, nor a ping, nor any connection | The controller, through the node's BMC ([`node_recovery`](../slurm-cluster/README.md)) |
 | A service failed | systemd, by the unit's own `Restart=` |
 
 `roles/crash_restart` (`playbooks/generic/crash-restart.yml`, part of every deploy) sets the
@@ -19,9 +19,10 @@ A hardware watchdog is a timer that resets the machine when it runs out. systemd
 to it at least twice per `crash_restart_watchdog`, so it runs out only when the system
 manager itself no longer runs: a load, a slow disk or a full memory does not stop it for
 minutes. The role uses the chipset's watchdog where the host has one (`/dev/watchdog0`), else
-the BMC's (`crash-restart-watchdog.service` loads its driver); a host with neither is named by the deploy. In a node image the
-setting is written and that unit is not, as the image does not know which of its
-nodes needs it: a deploy to the running node installs it.
+the BMC's (`crash-restart-watchdog.service` loads its driver); a host with neither is named
+by the deploy. A node image has the setting and that unit, whatever its nodes have: at each
+boot the unit loads the driver where there is a BMC (`/dev/ipmi0`, which `roles/bmc` or the
+IPMI exporter has the kernel make) and no chipset watchdog.
 
 ```bash
 systemctl show -p RuntimeWatchdogUSec -p WatchdogLastPingTimestamp   # how long it waits (0 is off), and the last write

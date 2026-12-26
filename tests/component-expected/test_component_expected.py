@@ -241,7 +241,9 @@ class Desired(unittest.TestCase):
         self.assertEqual(hardware, {"dcgm_exporter", "ipmi_exporter", "rdma_core"})
         for host, row in states.items():
             self.assertLessEqual(set(registry) - hardware, set(row), host)
-            self.assertLessEqual(set(row.values()), {"present", "absent", "kept", "unmanaged"}, host)
+            self.assertLessEqual(
+                set(row.values()), {"present", "absent", "kept", "unmanaged", "if-hardware"}, host
+            )
 
     def test_a_component_no_switch_decides_is_present_where_its_kinds_deploy_runs_it(self):
         """2026-12-13: the boot target, the locale and the rest outside the registry had no
@@ -319,7 +321,7 @@ class Textfile(unittest.TestCase):
 
     def test_each_hosts_state_and_the_sites_holds(self):
         current = component_expected.State(
-            {}, {}, holds={"slurm": 'the "template" window'},
+            {}, {}, holds={"n1": {"slurm": 'the "template" window'}}, unported={"os-1": ["b"], "os-2": []},
             states={"n1": {"a": "present", "b": "absent"}, "n2": {"a": "kept"}},
         )  # fmt: skip
         lines = [
@@ -331,7 +333,8 @@ class Textfile(unittest.TestCase):
                 'deepops_component_expected_state_info{for_host="n1",component="a",state="present"} 1',
                 'deepops_component_expected_state_info{for_host="n1",component="b",state="absent"} 1',
                 'deepops_component_expected_state_info{for_host="n2",component="a",state="kept"} 1',
-                'deepops_component_held_info{component="slurm",reason="the \\"template\\" window"} 1',
+                'deepops_component_held_info{for_host="n1",component="slurm",reason="the \\"template\\" window"} 1',
+                'deepops_component_unported_info{platform="os-1",component="b"} 1',
             ],
         )
 
@@ -368,11 +371,29 @@ class Changes(unittest.TestCase):
         moved = {"n1": ["people", "slurm"]}
         lines = component_expected.describe(
             {}, moved, {"people": "{{ x }}", "slurm": "playbooks/s.yml"},
-            per_host={"n1": {"people": "playbooks/a.yml"}}, holds={"slurm": "the template window"},
+            per_host={"n1": {"people": "playbooks/a.yml"}}, holds={"n1": {"slurm": "the template window"}},
         )  # fmt: skip
         self.assertIn("    uv run ansible-playbook -K playbooks/a.yml", lines)
         self.assertNotIn("    uv run ansible-playbook -K playbooks/s.yml", lines)
         self.assertIn("    slurm: the template window (not held, deployed as ever: slurm_jobs)", lines)
+
+    def test_a_hold_is_the_hosts_that_give_it_alone(self):
+        """Two clusters of one inventory: one held Slurm back, and the other's was never
+        behind."""
+        slurm = "playbooks/slurm-cluster/slurm.yml"
+        config = config_dir(self)
+        (config / "host_vars").mkdir()
+        (config / "host_vars/node1.yml").write_text("deepops_deploy_holds: {slurm: window}\n")
+        state = component_expected.state(config)
+        self.assertEqual(state.holds, {"node1": {"slurm": "window"}})
+        lines = component_expected.describe({}, {h: ["slurm"] for h in ("node1", "node2")}, {},
+                                            per_host=state.playbooks, holds=state.holds)  # fmt: skip
+        self.assertIn(f"    uv run ansible-playbook -K {slurm}", lines)
+        self.assertIn("    slurm: window (not held, deployed as ever: slurm_jobs) on node1", lines)
+        lines = component_expected.describe(
+            {}, {"node1": ["slurm"]}, {}, per_host=state.playbooks, holds=state.holds
+        )
+        self.assertNotIn(f"    uv run ansible-playbook -K {slurm}", lines)
 
     def test_a_shared_role_takes_the_fewest_of_its_playbooks_that_reach_its_hosts(self):
         """The package's own playbook runs on slurm-cluster; journald.yml, which pulls it in
@@ -420,7 +441,7 @@ class Changes(unittest.TestCase):
         holds = component_expected.state(
             config_dir(self, all={"deepops_deploy_holds": {"slurm": "window"}})
         ).holds
-        self.assertEqual(holds, {"slurm": "window"})
+        self.assertEqual(set(map(str, holds.values())), {"{'slurm': 'window'}"})
 
     def test_a_held_slurm_is_brought_its_job_scripts_by_their_own_playbook(self):
         """Without a hold slurm.yml brings both; under one, slurm-jobs.yml what is not held."""

@@ -243,6 +243,9 @@ def stat(
 
 # The labels that name a host: what is listed by one is in the site's order, not by name.
 HOST_LABELS = ("host", "node", "hostname")
+# What is listed by one of these goes by its place in the site's order (place_order): the
+# hosts, and the GPU types (slurm_pool_order).
+PLACED = (*HOST_LABELS, "gpu_type")
 # A legend that is one host and no more.
 HOST_LINE = re.compile(r"\{\{\s*(" + "|".join(HOST_LABELS) + r")\s*\}\}")
 
@@ -253,10 +256,17 @@ def host_order(label):
     return f'max by ({label}, place) (label_replace(deepops_host_order, "{label}", "$1", "for_host", "(.+)"))'
 
 
+def place_order(label):
+    """The places of LABEL's values, one of PLACED."""
+    if label == "gpu_type":
+        return "max by (gpu_type, place) (deepops_gpu_type_order)"
+    return host_order(label)
+
+
 def by_place(expr, label):
     """EXPR with each host's place as the label place, for a table to sort by; a host the
     order does not name has none, and comes first."""
-    order = host_order(label)
+    order = place_order(label)
     return f"(({expr}) * on ({label}) group_left (place) ({order} > bool 0)) or (({expr}) unless on ({label}) {order})"
 
 
@@ -268,7 +278,7 @@ def in_place(expr, label):
 
 def _sorted_by(field):
     """The transformations that sort a table by FIELD: a host's by its place (by_place)."""
-    fields = ["place"] if field in HOST_LABELS else [field]
+    fields = ["place"] if field in PLACED else [field]
     return [{"id": "sortBy", "options": {"sort": [{"field": f}]}} for f in fields]
 
 
@@ -282,7 +292,7 @@ def host_variable(name, expr, label, *, label_text=None):
 def bars(title, expr, by, *, unit="percentunit", w=12, h=8, description="", max=1, decimals=0, no_value=None):
     """One vertical bar per value of label `by`, sorted by it, hosts in the site's order (an
     instant table query)."""
-    if by in HOST_LABELS:
+    if by in PLACED:
         expr = by_place(expr, by)
     defaults = {
         "unit": unit,
@@ -375,7 +385,7 @@ def table(
         },
         {"id": "filterFieldsByName", "options": {"include": {"names": columns}}},
     ]
-    if sort in HOST_LABELS:  # by a field the table does not show, so before it goes
+    if sort in PLACED:  # by a field the table does not show, so before it goes
         expr = by_place(expr, sort)
         transformations = [*_sorted_by(sort), *transformations]
     elif sort:
@@ -470,6 +480,11 @@ def query_variable(name, expr, regex, *, label=None, hide=False):
     }
 
 
+# Grafana's sort of a variable's values that reads their numbers as numbers and the rest as
+# text (VariableSort naturalAsc): node2 before node10, a job's ID as a number.
+NATURAL = 7
+
+
 def label_variable(name, metric, label, *, label_text=None):
     """A multi-select variable of LABEL's values on METRIC over the time range, All by
     default; queries match it with label=~"$name"."""
@@ -485,7 +500,7 @@ def label_variable(name, metric, label, *, label_text=None):
         "includeAll": True,
         "allValue": ".*",
         "multi": True,
-        "sort": 3,
+        "sort": NATURAL,
         "options": [],
         "current": {"selected": True, "text": ["All"], "value": ["$__all"]},
     }
