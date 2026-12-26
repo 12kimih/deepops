@@ -15,6 +15,7 @@ use std::process::ExitCode;
 use ct_cli::plain::{Arg, Parser};
 use ct_cli::run_main;
 use ct_slurm::gres_conf::{self, Line, node_lines};
+use ct_slurm::placing::SLURM_DIR;
 use ct_sys::exits::{AT_RISK, CANNOT_RUN, Failure, OK};
 use ct_sys::output;
 use ct_text::json::{Style, dumps};
@@ -25,7 +26,6 @@ use crate::cpu_list::shortest;
 use crate::said::{integer, of_file};
 
 const NAME: &str = "gres-topology";
-pub(crate) const SLURM_DIR: &str = "/etc/slurm";
 const CPUS: &str = "/sys/devices/system/cpu";
 const DEVICES: &str = "/sys/bus/pci/devices";
 const GPUS: &str = "/proc/driver/nvidia/gpus";

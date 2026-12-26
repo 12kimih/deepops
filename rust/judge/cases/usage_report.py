@@ -7,6 +7,7 @@ did not go; and on report nothing is cancelled whatever else is set."""
 
 import itertools
 import json
+import os
 import sys
 
 import stub
@@ -51,10 +52,10 @@ class Cases:
         self.found = []
 
     def add(self, name, args=(), config=None, series=None, slurm=None, state=None, files=None, site=None, now=NOW,
-            env=None, abrupt="", sites=None, broken=None, on=None, stopped=None, **slack):  # fmt: skip
+            env=None, abrupt="", sites=None, broken=None, on=None, stopped=None, changed=None, **slack):  # fmt: skip
         """CONFIG over CONFIG (None: without the key); SLURM {jobs, nodes, events, ...}; STATE {name:
         what a run of before left}; STOPPED (file, n): the run is killed as it writes that state for the
-        n-th time; ON the made-up host (hosts.Host) it runs on, with its processes."""
+        n-th time; CHANGED: how many seconds ago slurm.conf was written, None for a host without one; ON the made-up host (hosts.Host) it runs on, with its processes."""
         here = Cluster(series, sites, broken, channels=("status", "admin", "log"), users=USERS, **slack)
         given = {
             **CONFIG,
@@ -76,7 +77,11 @@ class Cases:
             **(files or {}),
         }
         made = {k: v for k, v in made.items() if v is not None}
-        more = {}
+        # The host the judge runs on has a slurm.conf of its own.
+        more = {"host": ["?path\t/etc/slurm\t{dir}/etc-slurm"]}
+        if changed is not None:
+            made["etc-slurm/slurm.conf"] = ""
+            more["prepare"] = lambda top: os.utime(top / "etc-slurm/slurm.conf", (now - changed + 0.5,) * 2)
         if on is not None:
             on.spec["beside"] = True
             more = on.case(env=env or {})
@@ -86,7 +91,7 @@ class Cases:
             abrupt = "the run is killed between two people"
             # What it was writing has a name of chance.
             left_ = f"/usr/bin/rm {{dir}}/state/.{stopped[0]}-*; kill -KILL $PPID"
-            more = {"host": [f"at\trename\t{stopped[0]}\t{stopped[1]}\trun\t{left_}"]}
+            more["host"] = [*more["host"], f"at\trename\t{stopped[0]}\t{stopped[1]}\trun\t{left_}"]
         self.found.append(Case(name, "usage_report", ("--config", "{dir}/config.json", *args), fakes="cluster", server=here, files=made, abrupt=abrupt, masks=MASKS, **more,
                                env={**here.env, "CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json", **(env or {})}))  # fmt: skip
 
@@ -97,7 +102,8 @@ def a_disk_there(directory):
 
 
 def on_a_disk(directory):
-    return [f"?device\t{(directory / 'run/disk').stat().st_ino}\t8:16"]
+    disk = (directory / "run/disk").stat().st_ino
+    return ["?path\t/etc/slurm\t{dir}/etc-slurm", f"?device\t{disk}\t8:16"]
 
 
 def left(*jobs):
@@ -723,6 +729,77 @@ def killed(run, rule, **more):
     run("cancels begun, a list", {"jobs": [job]}, [1])
 
 
+def left_behind(fired, on, bad, hog):
+    """A job that could run until the cluster changed: moved, or told of."""
+    whole = json.loads(usage_bill.slurm()["slurm/scontrol.partitions"])["partitions"][0]
+    maximums = {**whole["maximums"], "cpu_jobs_per_node": idle.value(None)} if "cpu_jobs_per_node" in whole["maximums"] else dict(whole["maximums"])  # fmt: skip
+
+    def partition(name, allowed="", most=None):
+        limit = {} if most is None else {"cpu_jobs_per_node": idle.value(most)}
+        return {**whole, "name": name, "qos": {**whole["qos"], "allowed": allowed}, "maximums": {**maximums, **limit},
+                "nodes": {**whole["nodes"], "total": 2}}  # fmt: skip
+
+    parts = [partition("cpu"), partition("gpu", "ALL", 12), partition("big", "low,normal"), partition("other", "high"), partition("guests")]  # fmt: skip
+    policy = {"cpu_partitions": "cpu,gpu,other,guests", "gpu_partitions": {"a10": ["gpu", "big"]},
+              "partition_access": {"guests": {"lee": ""}}, "named_partitions": []}  # fmt: skip
+    cpu = {**bad, "qos": "normal", "partition": "gpu", "tres_req_str": "cpu=20,mem=80G,node=1,billing=20", "restart_cnt": idle.value(0)}  # fmt: skip
+    over = {**cpu, "state_reason": "PartitionCpuLimit", "priority": idle.value(10)}
+    alert = [person_alerts.alert("unrunnable-job", job_id="88")]
+
+    def run(name, job, asked=None, changed=5 * H, site=None, events=(), **more):
+        state = {**on, **({"asked": {"88": {"t": NOW - 600, "user": "ann", "host": "n1", **asked}}} if asked is not None else {})}  # fmt: skip
+        slurm = {"jobs": [job, hog], "partitions": more.pop("partitions", parts), "events": list(events)}
+        site = {"submit_policy": policy} if site is None else site
+        fired(f"left behind: {name}", alert, state={"alerts": state}, slurm=slurm, changed=changed, site=site, **more)  # fmt: skip
+
+    jobs = {
+        "a CPU job": cpu,
+        "one its twin would hold": {**cpu, "tres_req_str": "cpu=12,mem=80G,node=1"},
+        "a GPU job": {**cpu, "tres_req_str": "cpu=1,mem=4G,node=1,billing=1,gres/gpu=2,gres/gpu:a10=2"},
+        "one requeued since": {**cpu, "submit_time": idle.value(NOW), "restart_cnt": idle.value(1)},
+        "one submitted since": {**cpu, "submit_time": idle.value(NOW - H)},
+        "one of a partition named alone": {**cpu, "partition": "guests"},
+        "over a limit that fell": over,
+        "over a limit that fell, as 26.05 says it": {**over, "state_reason": "PartitionConfig"},
+        "within the limit after all": {**over, "tres_req_str": "cpu=12,mem=80G,node=1"},
+        "over a limit, submitted since": {**over, "submit_time": idle.value(NOW - H)},
+    }
+    for name, job in jobs.items():
+        run(name, job)
+        run(f"{name}, where no slurm.conf is read", job, changed=None)
+    run("no submit policy", cpu, site={})
+    run("the partitions are not told", cpu, events=[{"on": "partitions", "at": 1, "fail": "timed out"}])
+    run(
+        "over a limit, the partitions are not told",
+        over,
+        events=[{"on": "partitions", "at": 1, "fail": "no"}],
+    )
+    for name, asked in {
+        "two to go": {"left": True, "to": ["cpu", "gpu"]}, "one to go": {"left": True, "to": ["gpu.cpu,cpu"]}, "none to go": {"left": True, "to": []},
+        "not left behind": {}, "asked a while ago": {"left": True, "to": ["cpu"], "t": NOW - 7201},
+    }.items():  # fmt: skip
+        for reason, job in {
+            "judged": cpu,
+            "over a limit": over,
+            "runs": {**cpu, "job_state": ["RUNNING"]},
+        }.items():
+            run(f"{name}, {reason}", job, asked)
+    two = {"left": True, "to": ["cpu", "gpu"]}
+    for at in (0, 1):
+        run(f"refused {'everywhere' if not at else 'once'}", cpu, two, events=[{"on": "update", "at": at, "fail": "Requested node configuration is not available"}])  # fmt: skip
+        run(f"over a limit, refused {'everywhere' if not at else 'once'}", over, events=[{"on": "update", "at": at, "fail": "no"}])  # fmt: skip
+    gone = {"left": True, "to": []}
+    run("within its limit again right before the scancel", over, gone, events=[{"on": "jobs", "at": 2, "set": {"88": {"tres_req_str": "cpu=2"}}}])  # fmt: skip
+    # A cancel of it whose run was killed is told as that run judged it.
+    marked = {**cpu, "job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel unrunnable-job"}
+    for told in ({"told": True}, {"told": False}, {}):
+        begun = {**on, "begun": begun_by("unrunnable-job", "88", key="unrunnable-job n1 ann 88", **told)}
+        for found in ([], alert):
+            fired(f"left behind: a cancel begun {told}, its alert {bool(found)}", found, state={"alerts": begun}, slurm={"jobs": [marked, hog], "partitions": parts}, changed=5 * H)  # fmt: skip
+    fired("left behind: stopped as it is told", alert, state={"alerts": {**on, "asked": {"88": {"t": NOW - 600, "user": "ann", "host": "n1", **gone}}}},
+          slurm={"jobs": [cpu, hog], "partitions": parts}, changed=5 * H, stopped=("alerts.json", 4))  # fmt: skip
+
+
 def alerts(add):
     """The jobs that go for what an alert says of them, and the messages of a run."""
     never = {
@@ -815,6 +892,7 @@ def alerts(add):
             both,
             state={"alerts": {**on, "asked": {"88": {"t": NOW - ago, "user": "ann", "host": "n1"}}}},
         )
+    left_behind(fired, on, {**bad, "submit_time": idle.value(NOW - 6 * H)}, hog)
     # What Slurm says of the job it was asked to judge anew.
     for name, new in {
         "waits again": {"state_reason": "Priority", "priority": idle.value(9)}, "waits at a priority": {"priority": idle.value(1)}, "is held by its owner": {"state_reason": "JobHeldUser"}, "is held by an administrator": {"state_reason": "JobHeldAdmin"},
@@ -1743,17 +1821,28 @@ BREAKS = [
     (U, 'or job in begun:', ':'),
     (U, '        late = left_over(begun, now, failures)\n        for job', '        for job'),
     (U, '            del begun[job]\n        save()\n', '            del begun[job]\n'),
-    (U, 'r.get("key") or job, r["rule"] not in person_alerts.QUIET', 'job, r["rule"] not in person_alerts.QUIET'),
-    (U, 'r.get("key") or job, r["rule"] not in person_alerts.QUIET', 'r.get("key") or job, True'),
+    (U, 'r["said"], r.get("key") or job,', 'r["said"], job,'),
+    (U, 'r.get("told", r["rule"] not in person_alerts.QUIET)', 'r["rule"] not in person_alerts.QUIET'),
+    (U, 'r.get("told", r["rule"] not in person_alerts.QUIET)', 'r.get("told", True)'),
+    (U, '"told": person_alerts.told(done)', '"told": True'),
+    (U, 'policy_since() or now', 'policy_since()'),
+    (U, '"to": slurm.elsewhere(record, partitions, policy)', '"to": []'),
+    (U, '        except slurm.Error as e:\n            journal(f"job {job} of {a[\'user\']} was refused in {to}: {e}")\n            continue\n', '        except slurm.Error as e:\n            journal(f"job {job} of {a[\'user\']} was refused in {to}: {e}")\n            return False\n'),
+    (U, 'asked[job] = {**a, "t": int(now)}', 'asked[job] = a'),
+    (U, 'if slurm.job_unrunnable(record):  # Slurm', 'if True:  # Slurm'),
+    (U, '            failures.append(f"reading the partitions: {e}")\n', '            pass\n'),
+    (U, '{person_alerts.LEFT: "yes"} if a.get("left") else {}', '{}'),
     (U, 'ASKED_FOR, ASKED_UNTIL = 600, 7200', 'ASKED_FOR, ASKED_UNTIL = 601, 7200'),
     (U, 'ASKED_FOR, ASKED_UNTIL = 600, 7200', 'ASKED_FOR, ASKED_UNTIL = 600, 7201'),
     (U, 'ASKED_FOR, ASKED_UNTIL = 600, 7200', 'ASKED_FOR, ASKED_UNTIL = 600, 7199'),
-    (U, '{"same": slurm.job_unrunnable, "waiting": True}', '{"waiting": True}'),
+    (U, '{"same": functools.partial(slurm.job_unrunnable, partitions=partitions), "waiting": True}', '{"waiting": True}'),
     (U, 'back += "CANCELLED" not in record["job_state"]', 'back += 1'),
     (U, 'if record is None or now - a["t"] > ASKED_UNTIL:', 'if record is None:'),
-    (U, '        if not slurm.job_unrunnable(record):\n', '        if False:\n'),
-    (U, 'if record and record.get("user_name") == item["user"] and slurm.job_unrunnable(record):', 'if record and slurm.job_unrunnable(record):'),
-    (U, 'if record and record.get("user_name") == item["user"] and slurm.job_unrunnable(record):', 'if record and record.get("user_name") == item["user"]:'),
+    (U, '        if not slurm.job_unrunnable(record, partitions):\n', '        if False:\n'),
+    (U, '        if not slurm.job_unrunnable(record, partitions):\n', '        if not slurm.job_unrunnable(record):\n'),
+    (U, 'functools.partial(slurm.job_unrunnable, partitions=partitions)', 'slurm.job_unrunnable'),
+    (U, '                    and record.get("user_name") == item["user"]\n', ''),
+    (U, '                    and slurm.job_unrunnable(record, partitions)\n', ''),
     (U, '                    slurm.judge_again(record, run)\n', ''),
     (U, 'or not os.path.exists(cfg["rejudged_textfile"])', 'or True'),
     (U, 'STARTED = 3600', 'STARTED = 3601'),

@@ -7,7 +7,6 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -21,11 +20,10 @@ use ct_slurm::{Kind, Reply, Slurm, gres, gres_conf, placing};
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::{files, output, time};
 use ct_text::Json;
-use ct_text::number::{float, float_repr, parse_int};
+use ct_text::number::{float_repr, parse_int};
 use ct_text::text::{all_digits, lines, of_file, partition};
 use indexmap::IndexMap;
 
-use crate::gres_topology::SLURM_DIR;
 use crate::said::head;
 
 const NAME: &str = "metrics";
@@ -161,7 +159,7 @@ fn is_fault(reason: &str) -> bool {
 
 /// The gres.conf Slurm reads here, "" without one.
 fn read_gres_conf() -> Result<String, Failure> {
-    let path = gres_conf::path(Path::new(SLURM_DIR));
+    let path = gres_conf::path(Path::new(placing::SLURM_DIR));
     match fs::read(&path) {
         // Of one that is no UTF-8 the order is not known.
         Ok(bytes) => Ok(of_file(bytes).unwrap_or_default()),
@@ -204,18 +202,6 @@ fn settings<'l>(line: &'l str, name: &'l str) -> impl Iterator<Item = &'l str> {
         let within = before.is_some_and(|c| c.is_alphanumeric() || c == '_');
         (!within).then_some(rest)
     })
-}
-
-/// When the sizes jobs get last changed: the later of slurm.conf's and the submit policy's
-/// writing, 0 without either. A job from before has what held then, right or wrong, until it ends.
-fn policy_since() -> f64 {
-    let written = |name: &str| {
-        // One that is not there says nothing of when.
-        let entry = fs::metadata(Path::new(SLURM_DIR).join(name)).ok()?;
-        Some(float(entry.mtime()) + float(entry.mtime_nsec()) * 1e-9)
-    };
-    let times = ["slurm.conf", "job_submit.lua"].into_iter();
-    times.filter_map(written).fold(0.0, f64::max)
 }
 
 /// The metrics as they are written, family by family.
@@ -400,7 +386,7 @@ impl Textfile {
             FAMILY,
             "The share of its default CPUs or memory a job has, where not all of it.",
         );
-        let since = policy_since();
+        let since = placing::policy_since().unwrap_or(0.0);
         for job in jobs.records() {
             let policy = if placing::of_before(job, since) {
                 "earlier"

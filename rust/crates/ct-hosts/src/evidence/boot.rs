@@ -1,12 +1,11 @@
 //! How the host came to this boot: by a shutdown or without one, and what the BMC saw.
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use ct_prom::textfile;
-use ct_sys::{procfs, time};
+use ct_sys::{output, procfs, time};
 use ct_text::text::{strip, words};
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
@@ -16,8 +15,9 @@ use super::Report;
 use super::answers::Answers;
 use super::config::Config;
 use crate::ask::is_there;
-use crate::fixed;
+use crate::boots::Journal;
 use crate::host::filled;
+use crate::{fixed, os_words};
 
 /// The first day after a boot, in which how it came is told.
 const DAY: f64 = 86400.0;
@@ -30,37 +30,15 @@ const EVENT: &str = "host_evidence_sel_event_info";
 static SUPPLY: LazyLock<Regex> =
     LazyLock::new(|| fixed(r"Power Supply (.+?), Presence detected\b.*, Asserted\n?$"));
 
-/// struct utmp of utmp(5) on x86-64: `ut_type` and `ut_user` are read.
-const RECORD: usize = 384;
-const USER: std::ops::Range<usize> = 44..76;
-const RUN_LEVEL: [u8; 2] = 1_i16.to_ne_bytes();
-const BOOT_TIME: [u8; 2] = 2_i16.to_ne_bytes();
-
-/// Whether the host went down without a shutdown before its last boot, by the login records and
-/// the ones rotated before them: systemd writes a shutdown record on the way down. None where
-/// they hold no earlier boot.
-fn is_unclean(wtmp: &str) -> Option<bool> {
-    let mut booted = false;
-    for path in [wtmp.to_owned(), format!("{wtmp}.1")] {
-        // Records that are not there go back no further.
-        let records = fs::read(path).unwrap_or_default();
-        for record in records.as_chunks::<RECORD>().0.iter().rev() {
-            let user = record.get(USER).unwrap_or_default();
-            let end = user.iter().rposition(|&b| b != 0).map_or(0, |at| at + 1);
-            if record.starts_with(&BOOT_TIME) {
-                if booted {
-                    return Some(true);
-                }
-                booted = true;
-            } else if booted
-                && record.starts_with(&RUN_LEVEL)
-                && user.get(..end) == Some(b"shutdown".as_slice())
-            {
-                return Some(false);
-            }
-        }
-    }
-    None
+/// Whether the host went down without a shutdown before its last boot; None where its journal
+/// cannot tell, which is said, or has no earlier boot.
+fn is_unclean(journal: Journal<'_>) -> Option<bool> {
+    let boots = journal.read().inspect_err(|failure| {
+        output::say(&format!("host-evidence: {}", os_words(failure)));
+    });
+    let boots = boots.ok()?;
+    let (_, before) = boots.split_last()?;
+    before.last()?.clean.map(|clean| !clean)
 }
 
 /// A field of a date or a clock: one or two digits, at most `most`.
@@ -138,10 +116,17 @@ fn events(log: &str) -> Vec<String> {
 /// How the host came to this boot, in the first day after it; in the first hour after an unclean
 /// one, what the BMC's log says, read once: the BMC is slow, and nothing changes.
 pub(super) fn report(config: &Config, answers: &mut Answers, uptime: f64, report: &mut Report) {
-    if uptime >= DAY {
+    let journal = Journal {
+        command: &config.journalctl,
+        kept: &config.journal,
+        machine: &config.machine_id,
+    };
+    let judged = journal.is_on_disk();
+    report.put("host_evidence_boots_judged", &[], u8::from(judged));
+    if !judged || uptime >= DAY {
         return;
     }
-    let Some(unclean) = is_unclean(&config.wtmp) else {
+    let Some(unclean) = is_unclean(journal) else {
         return;
     };
     report.put("host_evidence_boot_unclean", &[], u8::from(unclean));

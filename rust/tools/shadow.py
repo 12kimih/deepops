@@ -74,7 +74,8 @@ SYSTEMCTL = (r"systemctl list-units --state=failed --all --plain --no-legend", r
              r"systemctl --no-pager list-units --all --plain --no-legend --state=active --type=[\w,]+", rf"systemctl show --property=MainPID --value {NAME}")  # fmt: skip
 READS = {
     "host_evidence": (*SYSTEMCTL, r"loginctl list-sessions --no-legend --no-pager", r"loginctl show-session --no-pager( -p \w+)+( \w+)+",
-                      r"nvidia-smi --query-(compute-apps|gpu)=[\w.,]+ --format=[\w,]+", r"ipmitool sel elist last \d+", r"nft list tables"),
+                      r"nvidia-smi --query-(compute-apps|gpu)=[\w.,]+ --format=[\w,]+", r"ipmitool sel elist last \d+", r"nft list tables",
+                      r"journalctl --quiet --no-pager --output=json --list-boots", r"journalctl --quiet --no-pager --output=json --output-fields=_BOOT_ID _PID=1 UNIT=shutdown\.target MESSAGE_ID=[0-9a-f]{32}"),
     "egress_metrics": (rf"nft -j list table inet {NAME}", r"ip -j addr"),
     "neighbour_metrics": (r"ip -j -s neigh show", r"ip -j addr( show)?"),
     "host_drift": (r"rpm -qal", r"rpm -Va --configfiles", rf"rpm -Vf {PATHS}", rf"rpm -qa --queryformat {FORMAT}", rf"dpkg-query -W -f {FORMAT}", r"dpkg --verify",
@@ -134,6 +135,7 @@ INSTEAD = {
     "bmc_reachability": "it only asks the network, which the box refuses: both by hand, one after the other",
     "login_reserve": "`login-reserve --dry-run` prints the figures it would set: compare that output of both by hand",
     "service_budget": "it only sets a slice: its judged cases, and `systemctl show` of the slice after the first live run",
+    "boots": "it writes down the boot it runs in: by hand on one host, `boots unclean` of both, which must print one number",
     "units_kept": "`snapshot` writes one file and `verify` waits for units: run both `snapshot`s to a file of one's own and compare",
     "fs_usage": "it loads a program into the kernel (bpftrace) for a minute: the two one after the other on a quiet host, by an administrator",
     "nfsd_usage": "as fs_usage",

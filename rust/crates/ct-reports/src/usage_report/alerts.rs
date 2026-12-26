@@ -19,6 +19,7 @@ use ct_site::enforcement::Mode;
 use ct_site::rules::by_id;
 use ct_slurm::acting::{self, On};
 use ct_slurm::placing;
+use ct_slurm::read::Kind;
 use ct_slurm::states::JobState;
 use ct_sys::exits::Failure;
 use ct_sys::time;
@@ -41,11 +42,6 @@ use crate::words;
 const ASKED_FOR: f64 = 600.0;
 const ASKED_UNTIL: f64 = 7200.0;
 const REJUDGED: &str = "slurm_usage_report_jobs_rejudged_total";
-
-/// Whether Slurm itself judged a job never to run: its partitions' limits are not asked here.
-fn unrunnable(job: &Json) -> bool {
-    placing::unrunnable(job, &[])
-}
 
 /// What the runs keep between them.
 struct State {
@@ -147,6 +143,7 @@ impl Reports<'_> {
             label: job,
             said: item.message(),
             key: Some(item.key()),
+            is_told: Some(item.is_told()),
             is_process: false,
         };
         state.begun.insert(job, begun.record(now));
@@ -173,11 +170,13 @@ impl Reports<'_> {
     }
 
     /// What became of the jobs Slurm was asked to judge anew: those it found never to run again are
-    /// cancelled now, their items given. One back in its queue is told nobody and counted: many at
-    /// once mean a `slurm.conf` that was wrong for a while.
+    /// cancelled now, their items given. One that a change of the cluster left behind is first
+    /// offered to each of the partitions it was given in turn, and judged there. One back in its
+    /// queue is told nobody and counted: many at once mean a `slurm.conf` that was wrong for a while.
     fn judged_again(
         &self,
         state: &mut State,
+        partitions: &[Json],
         now: f64,
         failures: &mut Vec<String>,
     ) -> Result<Vec<Item>, Failure> {
@@ -188,7 +187,7 @@ impl Reports<'_> {
             .collect();
         asked.sort_by(|a, b| a.0.cmp(&b.0));
         let (mut out, mut back) = (Vec::new(), 0);
-        for (job, record) in asked {
+        for (job, mut record) in asked {
             let waited = now - record.get("t").as_float().unwrap_or(0.0);
             if waited < ASKED_FOR {
                 continue;
@@ -207,17 +206,26 @@ impl Reports<'_> {
             let Some(now_is) = acting::named(&job, &found).filter(|_| waited <= ASKED_UNTIL) else {
                 continue;
             };
-            if !unrunnable(now_is) {
+            if !placing::unrunnable(now_is, partitions) {
                 let ended = JobState::of(now_is.get("job_state")).has("CANCELLED");
                 back += i64::from(!ended);
                 continue;
             }
+            if self.offered(&job, &mut record, now_is) {
+                if let Json::Map(record) = &mut record {
+                    record.insert("t", truncate(now).into());
+                }
+                state.asked.insert(job, record);
+                continue;
+            }
             let of = |key: &str| record.get(key).text().to_owned();
             let user = of("user");
-            let item = Item::unrunnable(&user, &of("host"), &job);
+            let left = record.get("left").truthy();
+            let item = Item::unrunnable(&user, &of("host"), &job, left);
+            let same = |record: &Json| placing::unrunnable(record, partitions);
             let target = Target {
                 on: On::Waiting,
-                same: Some(&unrunnable),
+                same: Some(&same),
                 ..Target::of(&job, &user)
             };
             // Right before the scancel it is read again: Slurm's reason still the same.
@@ -237,38 +245,85 @@ impl Reports<'_> {
         Ok(out)
     }
 
-    /// Asks Slurm to judge anew the job of an item it judged never to run; false where that could
-    /// not be asked.
+    /// Whether a job was offered to the next of the partitions left in its record, which that is
+    /// taken out of. One that Slurm refuses it for is passed over.
+    fn offered(&self, job: &str, asked: &mut Json, record: &Json) -> bool {
+        let user = asked.get("user").text().to_owned();
+        let Json::Map(asked) = asked else {
+            return false;
+        };
+        while let Some(Json::List(to)) = asked.get_mut("to")
+            && !to.is_empty()
+        {
+            let to = to.remove(0).text().to_owned();
+            match acting::offer(self.slurm, record, &to) {
+                Ok(_) => {
+                    journal(&format!(
+                        "offered job {job} of {user} to {to}: a change of the cluster left it behind"
+                    ));
+                    return true;
+                }
+                Err(why) => journal(&format!("job {job} of {user} was refused in {to}: {why}")),
+            }
+        }
+        false
+    }
+
+    /// Where else a job that can never run may be offered; None for one submitted since what places
+    /// jobs last changed. Nobody knows when that was where no slurm.conf is read.
+    fn left_behind(&self, record: &Json, partitions: &[Json], now: f64) -> Option<Vec<String>> {
+        let since = placing::policy_since().unwrap_or(now);
+        let policy = self.site.get("submit_policy");
+        placing::of_before(record, since).then(|| placing::elsewhere(record, partitions, policy))
+    }
+
+    /// Asks Slurm to judge anew the job of an item that can never run, or offers it elsewhere at
+    /// once where Slurm goes on trying it; false where that could not be asked.
     fn ask_again(
         &self,
         item: &Item,
         state: &mut State,
+        partitions: &[Json],
         now: f64,
         failures: &mut Vec<String>,
     ) -> bool {
         let (job, user) = (item.job_id(), item.user.as_str());
         let asked = acting::records(self.slurm, job).and_then(|found| {
-            let own = |job: &&Json| job.get("user_name").text() == user && unrunnable(job);
-            match acting::named(job, &found).filter(own) {
-                Some(found) => acting::judge_again(self.slurm, found).map(|_| true),
-                None => Ok(false),
+            let own = |job: &&Json| {
+                job.get("user_name").text() == user && placing::unrunnable(job, partitions)
+            };
+            let Some(found) = acting::named(job, &found).filter(own) else {
+                return Ok(None);
+            };
+            let mut asked = Map::from_iter([
+                ("t", Json::from(truncate(now))),
+                ("user", user.into()),
+                ("host", item.host.as_str().into()),
+            ]);
+            if let Some(to) = self.left_behind(found, partitions, now) {
+                asked.insert("left", true.into());
+                asked.insert("to", to.into());
             }
-        });
-        match asked {
-            Ok(true) => {
-                let record = object([
-                    ("t", truncate(now).into()),
-                    ("user", user.into()),
-                    ("host", item.host.as_str().into()),
-                ]);
-                state.asked.insert(job, record);
+            let mut asked = Json::Map(asked);
+            // Slurm's own judgement it may take back; what it goes on trying it did not judge.
+            if placing::unrunnable(found, &[]) {
+                acting::judge_again(self.slurm, found)?;
                 let rule = item.kind.id();
                 journal(&format!(
                     "asked Slurm to judge job {job} of {user} anew ({rule})"
                 ));
+            } else {
+                self.offered(job, &mut asked, found);
+            }
+            Ok(Some(asked))
+        });
+        match asked {
+            Ok(asked) => {
+                if let Some(asked) = asked {
+                    state.asked.insert(job, asked);
+                }
                 true
             }
-            Ok(false) => true,
             Err(why) => {
                 failures.push(format!("asking Slurm to judge {job} anew: {why}"));
                 false
@@ -306,12 +361,22 @@ impl Reports<'_> {
             |item: &Item| job_of(item).is_some() && self.mode_of(item.kind) == Mode::Enforce;
         let any = !state.asked.is_empty() || items.iter().any(is_ours);
         let why = if any { self.held_back(now) } else { None };
+        let is_unrunnable = |item: &Item| item.kind == Alert::UnrunnableJob && is_ours(item);
+        let judges = !state.asked.is_empty() || items.iter().any(is_unrunnable);
+        let mut partitions = None;
+        if why.is_none() && judges {
+            match self.slurm.load(Kind::Partitions) {
+                Ok(reply) => partitions = Some(reply),
+                Err(why) => failures.push(format!("reading the partitions: {why}")),
+            }
+        }
+        let partitions = partitions.as_ref().map_or(&[][..], |reply| reply.records());
         let mut out = match &why {
             Some(why) => {
                 journal(&format!("no job is cancelled for an alert now: {why}"));
                 Vec::new()
             }
-            None => self.judged_again(state, now, failures)?,
+            None => self.judged_again(state, partitions, now, failures)?,
         };
         for item in items {
             let job = item.job_id().to_owned();
@@ -330,7 +395,7 @@ impl Reports<'_> {
                 }
                 out.push(item);
             } else if item.kind == Alert::UnrunnableJob {
-                if !self.ask_again(&item, state, now, failures) {
+                if !self.ask_again(&item, state, partitions, now, failures) {
                     out.push(item);
                 }
             } else {
@@ -431,7 +496,10 @@ impl Reports<'_> {
                 of: None,
                 job: Some(job.clone()),
             };
-            Some((text("user"), kind != Alert::UnrunnableJob, part))
+            // As its own run judged it; a record from before that was kept says nothing of it.
+            let is_told = record.find("told").map(Json::truthy);
+            let is_told = is_told.unwrap_or(kind != Alert::UnrunnableJob);
+            Some((text("user"), is_told, part))
         }));
         if !sends {
             parts.clear();
