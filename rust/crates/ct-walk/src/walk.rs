@@ -79,7 +79,8 @@ pub fn names(directory: Dir) -> impl Iterator<Item = OsString> {
 }
 
 /// Looks at every regular file, symbolic link and directory under a directory on one device,
-/// never following a link nor entering another filesystem, the paths of `skip` left out. `look`
+/// never following a link nor entering another filesystem, the paths of `skip` left out, and the
+/// shares mounted there too, unasked ([`Table::below`]). `look`
 /// is given each with its lstat, and may stop the walk; `budget` counts the entries looked at
 /// down to 0, which stops it too.
 ///
@@ -92,7 +93,9 @@ pub fn walk(
     budget: &mut u64,
     mut look: impl FnMut(&Path, &Metadata) -> ControlFlow<()>,
 ) {
-    let skip: HashSet<&Path> = skip.iter().map(PathBuf::as_path).collect();
+    let shares = Table::read().map(|table| table.below(top));
+    let shares = shares.unwrap_or_default();
+    let skip: HashSet<&Path> = skip.iter().chain(&shares).map(PathBuf::as_path).collect();
     let mut left = vec![top.to_owned()];
     // The top may be reached by a link; what is found below it was a directory when looked at,
     // and a link its owner has put there since is not followed.
@@ -130,6 +133,13 @@ pub fn walk(
             }
         }
     }
+}
+
+/// The bytes a file takes on its disk. A filesystem of somebody's own making may say any number
+/// of blocks.
+pub fn on_disk(entry: &Metadata) -> u64 {
+    // What st_blocks counts in, whatever the filesystem's own blocks are.
+    entry.blocks().saturating_mul(512)
 }
 
 /// Whether a filesystem records what a clock reads, and how or why not.

@@ -17,7 +17,6 @@ mod fetch;
 mod snapshots;
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -94,7 +93,9 @@ fn show(config: &Config) -> Result<u8, Failure> {
 /// the metrics; 1 when a repository failed.
 fn sync(config: &Config) -> Result<u8, Failure> {
     let root = config.root.as_path();
-    if !root.parent().is_none_or(Path::is_dir) {
+    if let Some(above) = root.parent()
+        && !shares::is_dir(above)?
+    {
         return Err(Failure::CannotRun(format!(
             "{}: its parent directory is missing (is the shared storage mounted?)",
             config.written_root

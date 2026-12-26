@@ -238,14 +238,21 @@ fn sorted_keys(counts: &Counts) -> String {
     dumps(&counts.to_json(), style) + "\n"
 }
 
-fn run(config: &Config) -> Result<(), Failure> {
+/// The place of the entries is this host's own: asked before anything is looked at below it, which
+/// would wait for a share whose file server is gone.
+fn require_root(config: &Config) -> Result<(), Failure> {
     let root = &config.root;
-    if !table()?.at(root).is_own() || !root.is_dir() {
-        return Err(Failure::CannotRun(format!(
-            "{}: not a directory on a local filesystem",
-            root.display()
-        )));
+    if table()?.at(root).is_own() && root.is_dir() {
+        return Ok(());
     }
+    Err(Failure::CannotRun(format!(
+        "{}: not a directory on a local filesystem",
+        root.display()
+    )))
+}
+
+fn run(config: &Config) -> Result<(), Failure> {
+    require_root(config)?;
     let counts = match hold(Path::new(LOCK), "home-links run", Duration::ZERO)? {
         Hold::Theirs(holder) => {
             return Err(Failure::CannotRun(format!(
@@ -258,7 +265,9 @@ fn run(config: &Config) -> Result<(), Failure> {
     output::write(&sorted_keys(&counts))
 }
 
+/// What a run would do, refused where a run is.
 fn plan(config: &Config) -> Result<(), Failure> {
+    require_root(config)?;
     let counts = apply(config, &people()?, Acting::Plan)?;
     output::write(&sorted_keys(&counts))
 }

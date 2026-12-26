@@ -302,8 +302,12 @@ def _mount_at(directory, links, mounted, path):
     found["place"] = re.sub(
         r"/\.(?=/|$)", "", found["place"]
     )  # no other place, and a path of the Rust has none
-    named = [found[key].replace(top, "@").replace(directory, "%") for key in ("place", "mount")]
-    return [*named, found["network"]]
+    base = os.path.basename(directory)  # a way that leads above it names it again
+    place, mount, *below = (
+        each.replace(top, "@").replace(directory, "%").replace(base, "own")
+        for each in (found["place"], found["mount"], *shares.below(path.replace("@", top), table))
+    )
+    return [place, mount, found["network"], sorted(below)]
 
 
 def _rename(directory, other, missing):

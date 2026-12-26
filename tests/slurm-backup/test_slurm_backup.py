@@ -369,6 +369,24 @@ class Backup(Controller):
         self.assertEqual(self.run_on("2026-11-21", 6), 0)
         self.assertEqual(self.archived(), {"slurmctld": tarfile.SYMTYPE, "slurmctld/job_state": b"jobs"})
 
+    def test_a_link_on_a_share_is_followed_there_too(self):
+        """The mount table says where a path enters a share, not where a link there leads: the
+        state directory of a link on it was archived empty, and the backup counted as whole."""
+        share, table = self.base / "share", sb.shares.table()
+        (share / "state-1").mkdir(parents=True)
+        (share / "state-1/job_state").write_text("shared")
+        (share / "current").symlink_to("state-1")
+        served = [(str(share), "nfs4"), *table]
+        with mock.patch.object(sb.shares, "table", lambda text=None: served):
+            self.assertTrue(sb.shares.at(share / "current")["network"])
+            for state in (share / "current", self.base / "spool"):
+                if state.name == "spool":
+                    state.symlink_to(share / "current")
+                with self.subTest(state.name), tarfile.open(self.base / "x.tar", "w") as tar:
+                    sb.add_tree(tar, state)
+                with tarfile.open(self.base / "x.tar") as tar:
+                    self.assertIn(f"{state.name}/job_state", tar.getnames())
+
     def left(self):
         return [n for n in os.listdir(self.base / "state") if n.startswith(sb.WORKSPACES)]
 

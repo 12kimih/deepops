@@ -368,11 +368,13 @@ def cases():
     for name in ("share/current", "share/state-1", "spool"):
         add(f"a state directory on a share: {name}", cfg=config(state_dir=f"{{dir}}/{name}"), files=share, paths=served)  # fmt: skip
         add(f"a state directory on a share that says no: {name}", cfg=config(state_dir=f"{{dir}}/{name}"), files={**share, "replies/stat": "exit 1\n"}, paths=served)  # fmt: skip
+    for name, answer in {"answers": ":", "says no": "exit 1"}.items():
+        add(f"a key on a share that {name}", cfg=config(munge_key="{dir}/share/state-1/job_state"), files={**share, "replies/stat": f"{answer}\n"}, paths=served)  # fmt: skip
     add("directories on a share", cfg=config(dirs=["{dir}/share/current", "{dir}/share/none"]), files=share, paths=served)  # fmt: skip
 
     # A file server that is gone: whoever looks at anything below /share waits for as long as the run
     # lasts.
-    gone = {"root": True, "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
+    gone = {"root": True, "cwd": "{dir}", "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
     asks = {"replies/stat": 'exec /usr/bin/stat "$@"\n'}
     other = {"path": "{dir}/secondary"}
     for name, (action, cfg, fstab) in {

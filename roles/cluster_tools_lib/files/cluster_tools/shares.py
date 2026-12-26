@@ -46,6 +46,34 @@ def own(path, text=None):
     return found["mount"] != "" and not found["network"]
 
 
+def below(top, text=None):
+    """The shares mounted under TOP, for a walk to leave out unasked."""
+    return path_placement.below(os.fspath(top), table(text), NETWORK)
+
+
+class Look(path_placement.Look):
+    """path_placement.Look on this host, for a look at many paths: is_dir, is_file, exists and
+    silent, a share asked once. NoAnswer where one is silent."""
+
+    def __init__(self, seconds=None, text=None):
+        super().__init__(NETWORK, SECONDS if seconds is None else seconds, text)
+
+    def mode(self, path):
+        try:
+            return super().mode(path)
+        except path_placement.Silent as e:
+            raise NoAnswer(str(e)) from None
+
+
+def exists(path):
+    """os.path.exists of PATH, or NoAnswer: the link's target is asked for, not the link."""
+    return Look().exists(path)
+
+
+def is_dir(path):
+    return Look().is_dir(path)
+
+
 def answers(path, seconds=SECONDS):
     found = at(path)
     return not found["network"] or not path_placement.silent([found["mount"]], seconds)

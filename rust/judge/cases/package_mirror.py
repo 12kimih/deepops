@@ -130,11 +130,16 @@ def cases():
         "modes and times",
         files={"upstream/epel/repodata/shut": lambda p: (p.write_text("x"), p.chmod(0o640))},
     )
-    gone = {"root": True, "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
+    gone = {"root": True, "cwd": "{dir}", "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
     asks = {"replies/stat": 'exec /usr/bin/stat "$@"\n'}
     for root in ("/share/repos", "/way/repos", "/share"):
         for action in ("sync", "show"):
             add(f"the storage's server is gone: {action}, {root}", action, config(root=root), world.files(gone, **asks), through=world.THROUGH, env={"JUDGE_PACE": "10"})  # fmt: skip
+    # The directory above the root is on a share of its own.
+    table = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 0:9 / {dir}/shared rw - nfs srv:/a rw\n3 2 0:10 / {dir}/shared/repos rw - nfs srv:/b rw\n"
+    for name, answers in {"both answer": ":", "the one above is silent": '[[ "$*" == */repos ]]', "its own is silent": '[[ "$*" != */repos ]]'}.items():  # fmt: skip
+        for action in ("sync", "show"):
+            add(f"two shares, {name}: {action}", action, files={"mountinfo": table, "replies/stat": f'[ "$1" = -f ] || exec /usr/bin/stat "$@"\n{answers}\n', "shared/repos/x": ""}, host=["?path\t/proc/self/mountinfo\t{dir}/mountinfo"])  # fmt: skip
     add("the storage is not there", cfg=config(root="{dir}/none/repos"))
     add("the storage is a file", files={"shared/x": None, "shared": "x"})
     add("a root with a slash at its end", cfg=config(root="{dir}/shared/repos/"))
@@ -201,6 +206,7 @@ def many_days(add, seed):
 
 BREAKS = [
     ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
+    ("package_mirror", "if not shares.is_dir(", "if not os.path.isdir("),
     ("package_mirror", "        shares.require(cfg[\"root\"])\n", ""),
     ("package_mirror", "if code != 0:\n                        break", "if code != 0:\n                        continue"),
     ("package_mirror", '"--import", *repo["gpgkey"].split()', '"--import", repo["gpgkey"]'),

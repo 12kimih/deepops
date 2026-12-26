@@ -207,6 +207,7 @@ from datetime import datetime, timezone
 from . import (accounts, boots, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
                login_leftovers, login_load, path_placement, proc, prom, unit_guard)  # fmt: skip
 from .accounts import name_of
+from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import listed, write_textfile
@@ -1026,7 +1027,7 @@ def mount_of(proc_root, device):
     for fields, after in path_placement.rows(read(os.path.join(proc_root, "self", "mountinfo")) or ""):
         source = after[1:2]
         if fields[2] == number or source and os.path.basename(source[0]) == device:
-            return fields[4]
+            return unescape_mount(fields[4])
     return ""
 
 
