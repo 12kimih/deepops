@@ -14,6 +14,7 @@ import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("reconcile", ROOT / "roles/grafana/files/grafana_reconcile.py")
@@ -195,6 +196,13 @@ class ReconcileTests(unittest.TestCase):
         renamed = dict(self.folders, nodes="Hosts")
         self.assertEqual(self.run_once(renamed), ["rename folder 'Nodes' to 'Hosts' (nodes)"])
         self.assertEqual(self.g.folders, {"nodes": "Hosts"})
+
+    def test_dashboards_that_cannot_be_read_are_not_none(self):
+        """os.walk leaves out such a directory in silence: its folder was one to remove."""
+        denied = PermissionError(13, "Permission denied", self.tmp.name)
+        with mock.patch("os.scandir", side_effect=denied), self.assertRaises(PermissionError):
+            reconcile.shipped(self.tmp.name, self.folders)
+        self.assertEqual(reconcile.shipped(self.tmp.name, {"absent": "Absent"}), {})
 
     def test_removes_a_managed_folder_nothing_fills(self):
         self.g.folders["storage"] = "Storage"
