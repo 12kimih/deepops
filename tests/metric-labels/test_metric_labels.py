@@ -39,6 +39,7 @@ PLAIN = {
     "app": "a Slack app's file name its role declares (cluster_bot, grafana_sign_in)",
     "channel_role": "a Slack channel's role in the configuration",
     "class": "a fixed class word",
+    "client_host": "an inventory host that is an NFS client, or its address",
     "clock": "whether a clock is trusted",
     "component": "a component name from the component map",
     "digest": "a fingerprint of a system's installed packages, hex (os-updates-metrics --digest)",
@@ -63,6 +64,7 @@ PLAIN = {
     "gpu_type": "a GPU type of the Slurm configuration",
     "held": "whether a quota is held",
     "id": "an Alertmanager silence id",
+    "image": "a node image's name in Warewulf",
     "io": "a RAID I/O policy word",
     "job_id": "a Slurm job id",
     "kind": "a fixed kind word",
@@ -196,6 +198,7 @@ REVIEWED = {
     (CT + "io_usage.py", "mountpoint"): "a measured mount of the configuration",
     (CT + "ldap_backup.py", "destination"): "a backup destination directory of the configuration",
     (CT + "ldap_replication.py", "peer"): "a directory server's name, of the configuration",
+    (CT + "nfsd_usage.py", "mountpoint"): "a measured mount of the configuration",
     (CT + "slurm_backup.py", "destination"): "a backup destination directory of the configuration",
     (
         CT + "tmpfiles_age.py",
@@ -215,6 +218,7 @@ REVIEWED = {
         "with {login}: the directory itself, no path in it, and the login is a label beside it"
     ),
     ("roles/prometheus/tasks/present.yml", "mountpoint"): "an NFS mount point of the configuration",
+    ("roles/warewulf/files/warewulf-image-metrics", "source"): "a component's source digest",
     ("scripts/deepops/component_expected.py", "playbook"): "a playbook of this repository",
     ("scripts/deepops/component_expected.py", "reason"): "a fixed reason word",
     ("scripts/deepops/component_expected.py", "source"): "a component's source digest",
@@ -251,6 +255,8 @@ BY_HAND = {
     },
     # What a producer ended (forbidden.ended_series), as its producer names it.
     (CT + "forbidden.py", "labels"): {"user", "process", "device", "kind"},
+    # The two of slurm_job_submit_policy's tables of GPU counts a node.
+    ("roles/prometheus/tasks/present.yml", "{{- label }}"): {"partition", "qos"},
     # PROMISED's labels, each a setting of the site config.
     ("scripts/deepops/component_expected.py", "{k: render(v, values) for k, v in labels.items()}"): {
         "window"
@@ -392,12 +398,20 @@ class Scanner(unittest.TestCase):
                 "mountpoint",
                 "kind",
             },
+            # the metric's name filled in too (nfsd_usage, warewulf-image-metrics)
+            'def f(metric, h, v):\n    return f\'# TYPE {metric} gauge\\n{metric}{{client_host="{h}",user="u"}} {v}\'\n': {
+                "client_host",
+                "user",
+            },
         }
         for text, expected in cases.items():
             with self.subTest(expected=sorted(expected)):
                 self.assertEqual(labels.labels_of("w.py", text), (expected, set()))
         jinja = '# TYPE x gauge\n{% for r in rs %}\nx{path="{{ r.path }}",mountpoint="{{ r.m | trim }}"} 1\n{% endfor %}\n'
         self.assertEqual(labels.labels_of("t.yml", jinja), ({"path", "mountpoint"}, set()))
+        # a label whose own name the template fills in is not read, and said
+        filled = '# TYPE x gauge\nx{ {{- label }}="{{ name }}"} 1\n'
+        self.assertEqual(labels.labels_of("t.yml", filled), (set(), {"{{- label }}"}))
 
     def test_a_reader_is_not_a_writer(self):
         """disk_report's own series(prom, query, labels) reads Prometheus: no labels."""

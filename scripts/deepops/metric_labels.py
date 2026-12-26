@@ -10,8 +10,9 @@ series). Label names are read without running anything. In Python: the keywords 
 prom's key() and the labels argument of its series() (a dict display, dict(), a name
 bound to one in the function or module, a local function returning one), a
 `(labels, value)` row, a `("name", tuple(sorted(labels.items())))` key, and a local
-wrapper's keywords when it takes **labels. Everywhere: `name{label="..."}` literals.
-A labels argument it cannot read is returned as (file, its source text), never
+wrapper's keywords when it takes **labels. Everywhere: `name{label="..."}` literals, the
+name a filled-in one too (f'{NAME}{{label="..."}}'). A labels argument it cannot read, or a
+label whose name a template fills in, is returned as (file, its source text), never
 dropped: tests/metric-labels lists by hand what each one carries.
 """
 
@@ -43,9 +44,12 @@ PROM_IMPORT = re.compile(
     r"^\s*(from\s+\S*\bprom\s+import\s|from\s+\S+\s+import\s+(?:\([^)]*|.*)\bprom\b|import\s+\S*\bprom\b)",
     re.M,
 )
-# name{label="v",...}: a metric name, a brace (doubled in a Python f-string), then label=
-# and a value in double quotes (backslash-escaped in some sources).
-SERIES = re.compile(r"\b[a-zA-Z_:][a-zA-Z0-9_:]*\{\{?(?=\s*[a-zA-Z_]\w*=\\{0,3}\")")
+# name{label="v",...}: a metric name (or the end of one filled in), a brace (doubled in a
+# Python f-string), then label= and a value in double quotes (backslash-escaped in some
+# sources).
+SERIES = re.compile(r"(?:\b[a-zA-Z_:][a-zA-Z0-9_:]*|(?<=\}))\{\{?(?=\s*[a-zA-Z_]\w*=\\{0,3}\")")
+# name{ {{- label }}="v"}: the label's own name filled in by a template.
+FILLED_LABEL = re.compile(r"\b[a-zA-Z_:][a-zA-Z0-9_:]*\{\s*(\{\{-?\s*\w+\s*-?\}\})=\\{0,3}\"")
 PAIR = re.compile(r"\s*([a-zA-Z_]\w*)=\\{0,3}\"(?:[^\"\\]|\\.)*?\\{0,3}\"\s*,?")
 # A module's own series()/key() that passes **labels on (to another writer's).
 WRAPPER = re.compile(r"^def (series|key)\(.*\*\*\w+\)", re.M)
@@ -227,7 +231,7 @@ def labels_of(name, text):
     """(label names, unresolved labels arguments) of the writer NAME with TEXT."""
     found = literal_labels(text)
     if not is_python(name, text):
-        return found, set()
+        return found, set(FILLED_LABEL.findall(text))
     tree = ast.parse(text)
     visitor = _Python(tree)
     visitor.visit(tree)
