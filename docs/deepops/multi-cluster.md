@@ -139,10 +139,12 @@ is alive, and the first live host in the failover order holds the lease; one tha
 takes it back from those after it. A host that cannot write to the database (it lost the
 quorum, or its server stopped) cannot renew the lease, and stops the target before the lease
 runs out; only then does the next host take it. It starts the services once the host before
-has written that they ended there, or a minute after the lease ran out when that host says
-nothing: it has killed by then what did not end by itself. So they never run on two hosts,
-and after a host lost its power they start on the next within about 90 seconds
-(`failover_lease_ttl` and that minute).
+has written that they ended there. When that host says nothing, the next one waits after the
+lease ran out for as long as the slowest of them may take to stop (its unit's
+`TimeoutStopSec`, systemd's 90 seconds where it names none) and half a minute: by then what
+did not end by itself was killed. So they never run on two hosts, and after a host lost its
+power they start on the next within about two and a half minutes. A service that must be
+taken over sooner says so with a shorter `TimeoutStopSec`.
 `/usr/local/libexec/failover-lease status /etc/deepops/failover-lease.json` says who holds it. With one host the target
 simply runs there.
 
