@@ -15,6 +15,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import sandbox_path  # noqa: E402
+
 LIB = ROOT / "roles/cluster_tools_lib"
 SHARED = [p.replace("{{ role_path }}/../../", "") for p in
           yaml.safe_load((LIB / "vars/main.yml").read_text())["_cluster_tools_lib_shared_modules"]]  # fmt: skip
@@ -185,7 +188,7 @@ class HomeLinks(unittest.TestCase):
         shims = self.tmp / "shims"
         shims.mkdir()
         for tool in ("cp", "mv", "rm", "ln"):
-            real = shutil.which(tool)
+            real = sandbox_path.system(tool)
             half = f'for last; do :; done; {real} -f -- "$last/a" "$last/only-there"' if tool == "rm" else ":"
             (shims / tool).write_text(f"""#!/bin/sh
 n=$(($(cat "$COUNT") + 1))

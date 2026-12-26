@@ -48,6 +48,7 @@ class Tree(unittest.TestCase):
         git(self.tree, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base")
         self.base = git(self.tree, "rev-parse", "HEAD").strip()
         env = {**os.environ, "DEEPOPS_SCRATCH_ROOT": str(self.tmp / "scratch")}
+        env.pop("DEEPOPS_CHECK_CACHE", None)
         patch = unittest.mock.patch.dict(os.environ, env, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
@@ -56,8 +57,16 @@ class Tree(unittest.TestCase):
         """NAME read READS ([(path, kind)], kind s: opened or looked up, l: listed) of
         the tree as it is now."""
         places = check_cache.Places.of(str(self.tree), str(self.tmp))
-        items = [("T", rel, kind, places.state("T", rel, kind)) for rel, kind in reads]
-        check_cache._write_reads(check_cache.cache_dir(), name, items)
+        self.keep(name, [("T", rel, kind, places.state("T", rel, kind)) for rel, kind in reads])
+
+    def keep(self, name, items, names=""):
+        """The record of a step NAME that read ITEMS while the index held NAMES."""
+        chunks, texts, states = check_cache.packed(items)
+        made = time.time()
+        entry = {"key": name, "name": name, "days": "", "chunks": chunks, "notes": [], "names": names,
+                 "made": made, "kept": False}  # fmt: skip
+        store = check_cache.Store(check_cache.store_dir(self.tree)).load()
+        store.add({f"{name}-{made}": entry}, texts, states, {})
 
     def change(self, rel, text="changed\n"):
         (self.tree / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +111,7 @@ class Scope(Tree):
         places = check_cache.Places.of(str(self.tree), str(self.tmp))
         items = [("GT", "index", "n", "i:x"), ("T", "roles/a/files/ledger.py", "s",
                  places.state("T", "roles/a/files/ledger.py", "s"))]  # fmt: skip
-        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items)
+        self.keep(SCANNER, items)
         self.assertEqual(self.scope(self.change("roles/b/files/new.py"), names=(SCANNER,)), {SCANNER: "run"})
         git(self.tree, "rm", "-q", "--cached", "roles/b/files/new.py")
         os.unlink(self.tree / "roles/b/files/new.py")
@@ -114,13 +123,13 @@ class Scope(Tree):
         places = check_cache.Places.of(str(self.tree), str(self.tmp))
         kind = 'q["", ["roles/a"]]'
         items = [("GT", "index", kind, places.state("GT", "index", kind))]
-        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items)
+        self.keep(SCANNER, items)
         self.assertEqual(self.scope(self.change("roles/b/files/new.py"), names=(SCANNER,)), {SCANNER: "skip"})
         self.assertEqual(self.scope(self.change("roles/a/files/new.py"), names=(SCANNER,)), {SCANNER: "run"})
         # Traced on the very tree of the change: the listing is another than the base's.
         places = check_cache.Places.of(str(self.tree), str(self.tmp))
         items = [("GT", "index", kind, places.state("GT", "index", kind))]
-        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items)
+        self.keep(SCANNER, items)
         self.assertEqual(self.scope("roles/a/files/new.py", names=(SCANNER,)), {SCANNER: "run"})
 
     def test_git_is_asked_for_a_listing_only_once_a_name_came_or_went(self):
@@ -128,7 +137,7 @@ class Scope(Tree):
         kind = 'q["", ["roles/a"]]'
         items = [("GT", "index", kind, places.state("GT", "index", kind))]
         names = places.state("GT", "index", "n")
-        check_cache._write_reads(check_cache.cache_dir(), SCANNER, items, names)
+        self.keep(SCANNER, items, names)
         asked = check_cache.Places.listed
         with unittest.mock.patch.object(
             check_cache.Places, "listed", autospec=True, side_effect=asked
@@ -218,6 +227,7 @@ class Traced(Tree):
         # Kept or not (the host's files it loaded may change while it runs), what it read
         # is recorded; the case is about that record.
         check_cache.record(state, 0, trace, f"{began:.6f}")
+        check_cache.publish(state)
         names = (SCANNER,)
         self.assertEqual(self.scope(self.change("docs/page.md"), names=names), {SCANNER: "skip"})
         self.assertEqual(self.scope(self.change("roles/a/files/ledger.py"), names=names), {SCANNER: "run"})

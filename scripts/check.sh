@@ -74,9 +74,65 @@ python=python3
 # a step is also the same from a shell with modules and one without.
 unset LD_LIBRARY_PATH
 
+# The steps find programs where every shell's do: in the environment uv made, beside the
+# tools this check names and uv, and in the system's own directories. What else a shell's
+# PATH names (a module's programs, a person's own) would make a step another one, that
+# neither the step cache nor the next shell knows: it is left out, and said. Kept in front:
+#   - a directory of stand-ins for the system's commands (scripts alone, each named as one
+#     of them): somebody put them there to watch or hold back what is run here, and what the
+#     steps run is that too. They are no input of a step (scripts/deepops/check_cache.py),
+#     for they run the command they stand for;
+#   - the directories DEEPOPS_CHECK_PATH names (separated by colons), which are an input.
+system_path=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin
+stands_in() {  # whether the directory $1 holds such stand-ins and nothing else
+    local file start
+    for file in "$1"/*; do
+        [ -f "${file}" ] && [ -x "${file}" ] && PATH="${system_path}" type -P "${file##*/}" >/dev/null || return 1
+        IFS= read -r -n 2 start <"${file}" 2>/dev/null || true
+        [ "${start}" = '#!' ] || return 1
+    done
+}
+steps_path="$(dirname -- "$(command -v "${python}")")"
+for tool in "${tools[@]}" uv; do
+    found="$(command -v "${tool%%:*}")" || continue
+    [[ ":${steps_path}:${system_path}:" == *":${found%/*}:"* ]] || steps_path+=":${found%/*}"
+done
+wrappers="" left_out=""
+IFS=: read -r -a shells_path <<<"${PATH}"
+for dir in "${shells_path[@]}"; do
+    [ -d "${dir}" ] || continue
+    [[ ":${steps_path}:${system_path}:${wrappers}:${left_out}:${DEEPOPS_CHECK_PATH:-}:" != *":${dir}:"* ]] || continue
+    if stands_in "${dir}"; then wrappers+="${wrappers:+:}${dir}"; else left_out+="${left_out:+:}${dir}"; fi
+done
+[ -z "${left_out}" ] || echo "Left out of the steps' PATH (DEEPOPS_CHECK_PATH=DIR:... keeps those it names): ${left_out//:/ }"
+export DEEPOPS_CHECK_WRAPPERS="${wrappers}"
+export PATH="${wrappers:+${wrappers}:}${DEEPOPS_CHECK_PATH:+${DEEPOPS_CHECK_PATH}:}${steps_path}:${system_path}"
+# Of a shell's variables they get those that name the account and its language, the check
+# and its tools, and no other: what a step is given is what its pass is kept under, so a
+# batch job's shell, a login's and a commit hook's give the same steps.
+while IFS= read -r name; do
+    case "${name}" in
+        # How many at once is the check's to say (below): a batch job's shell has its own.
+        UV_CONCURRENT_*|CARGO_BUILD_JOBS) export -n "${name?}" ;;
+        HOME|USER|LOGNAME|SHELL|PATH|LANG|LANGUAGE|LC_*|TZ|TMPDIR|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_RUNTIME_DIR) ;;
+        DEEPOPS_*|CHECK_*|CI|GITHUB_*|RUNNER_*|JUDGE_*|SETTING_COST_SAY|PROMTOOL|KPS_CHART_DIR) ;;
+        UV_*|PIP_*|PYTHON*|PRE_COMMIT*|GO*|CGO_*|CARGO_*|RUSTUP_*|RUSTC_*|GIT_*|DOCKER_HOST|CONTAINER_HOST) ;;
+        *_proxy|*_PROXY|SSL_CERT_*|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE) ;;
+        *) export -n "${name?}" ;;
+    esac
+done < <(compgen -e)
+while IFS= read -r name; do export -nf "${name?}"; done < <(declare -Fx | sed 's/^declare -[a-z]* //')
+# The environment uv made, by the one variable that names it; a cache home of the check's
+# own (scratch.sh local_caches moves the tools' own caches, by their variables).
+UV_PROJECT_ENVIRONMENT="$(dirname -- "$(dirname -- "$(command -v "${python}")")")"
+
 # The site config the checks read is named the same way however this was started: a commit
 # hook's tree has it as config/, scripts/push.sh names one, and a step's command and
 # environment are what its kept pass is found by (scripts/deepops/check_cache.py).
+# shellcheck source=scripts/deepops/scratch.sh
+. scripts/deepops/scratch.sh
+XDG_CACHE_HOME="$(scratch_root)/cache/XDG_CACHE_HOME"
+export UV_PROJECT_ENVIRONMENT XDG_CACHE_HOME
 if [ -z "${DEEPOPS_CONFIG_DIR:-}" ] && [ -d config ]; then
     DEEPOPS_CONFIG_DIR="$(readlink -f config)"
     export DEEPOPS_CONFIG_DIR
@@ -232,8 +288,6 @@ fi
 # The push's check has two shares of the CPUs: a whole queue waits on it. Then it takes its share of
 # the CPUs among the slots held, again before each step: at most a few checks share
 # them, each with whole CPUs, rather than every check on one CPU's share or less.
-# shellcheck source=scripts/deepops/scratch.sh
-. scripts/deepops/scratch.sh
 # What a full pass would be recorded under, read before any step runs (a commit made
 # meanwhile is not what was checked).
 pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)"
@@ -259,7 +313,7 @@ jobs_now() {
     now=$((usable * check_slot_shares / (alive > 0 ? alive : 1)))
     echo $((now > 0 ? now : 1))
 }
-export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
+export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1 CARGO_BUILD_JOBS=1
 logs=""
 scratch_dir logs check
 # End every process started with MARK (VARIABLE=value) in its environment: TERM, after 5 s
@@ -283,7 +337,11 @@ stop_steps() {
     [ ! -d "${logs}/host-guard" ] || end_marked "DEEPOPS_HOST_GUARD=${logs}/host-guard"
 }
 watcher=""
-on_exit '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then scratch_drop "${logs}"; fi'
+# What passed is kept however the run ends: a failed or stopped one is run again.
+publish_passes() {
+    [ ! -e "${logs}/cache/state.json" ] || nice -n 10 "${python}" scripts/deepops/check_cache.py publish "${logs}/cache" || true
+}
+on_exit '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then publish_passes; scratch_drop "${logs}"; fi'
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
 # and they need no site secret: a throwaway vault password file for the one ansible.cfg
 # names, so the checks run where no site config is (scripts/deepops/unrecorded.py, the
@@ -309,6 +367,9 @@ export ANSIBLE_VAULT_PASSWORD_FILE="${logs}/vault-pass"
 # found": the runai role tests, 2026-11-24).
 mkdir -m 0700 "${logs}/facts"
 export ANSIBLE_CACHE_PLUGIN_CONNECTION="${logs}/facts"
+# What a task started in the background leaves (async), in ~/.ansible_async otherwise.
+mkdir -m 0700 "${logs}/async"
+export ANSIBLE_ASYNC_DIR="${logs}/async"
 # No step acts on this host, which may be a live controller: the host's docker, systemctl,
 # scontrol and the like are refused, the Docker socket is not named (tests/lib/host_guard.py).
 # A refused call is written to the step's .host file and fails it.

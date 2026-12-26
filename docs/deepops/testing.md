@@ -46,16 +46,16 @@ What keeps the queue short:
 - `DEEPOPS_PUSH_URGENT=1` puts a push at the head of the queue, behind the one checking
   now; it carries no train and is checked alone, at the head, with no check before.
 - The commit hook's check (`--fast`) runs the unit tests the branch's change can reach
-  (`scripts/deepops/test_scope.py`), by what each read when it last ran traced on the
+  (`scripts/deepops/test_scope.py`), by what each read when it last ran traced on any
   host (the step cache's record, below): a test that read a changed file, looked up a
   path the change adds or removes, listed a directory (or read git's list of tracked
-  files) the change adds a name to or takes one from, or never ran traced here. A test
+  files) the change adds a name to or takes one from, or never ran traced. A test
   that scans the tree read every file it scanned, so it is reached by a change to any of
   them, and no test declares what it reads. Every quick test runs when the change
   touches what all tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`,
   `ansible.cfg`, ...) or with `CHECK_ALL_TESTS=1`. A test of a slow suite (a `.slow`
-  file in it) runs only when the change reaches what it read in a full check on the
-  host; never traced there, it is left to the full check. The full check at push runs
+  file in it) runs only when the change reaches what it read in a full check;
+  never traced, it is left to the full check. The full check at push runs
   them all. It lints the changed Ansible files one role at a time, each group cached by
   what it read.
 - CI runs the check as parallel jobs, `CHECK_SHARD=K/N` each (every step in exactly one).
@@ -160,14 +160,23 @@ content, `HEAD` too unless it was read only to find the repository (`git ls-file
 branch checked out is then no input, and a hook's tree, a push's and a checkout are one), a submodule by its commit, `/proc` and `/sys` by content (the mount table without
 the mounts containers and login sessions bring; the counters, the free memory and the
 other processes, which no two runs see alike, not at all), the scratch root's other runs not at all, and anything else
-(`.venv`, the collections, the interpreters, `/etc`) by size, modification time and
-inode, a directory by its names. A name looked up counts the host's addresses and routes,
-which `getaddrinfo` reads to order its answers. The command and its environment are part of the key, with
+(`.venv`, the collections, the interpreters, `/etc`) by mode, owner and content, a
+directory by its names; a file on shared storage, one file on every host, by size,
+modification time and inode. The kernel's release counts for every step, the host's name
+and addresses for one that starts a program to say them, and whether it has an address in
+a family for one that looks a name up. The command and its environment are part of the key, with
 the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
 the same tree, and a step that passed in one is cached in the others. For that each has the
 same links (`.venv`, `config/`, the collections), judged by where they lead, the
 environment and the site config count as one place under every name a step has for them,
-and `check.sh` always names the config (`DEEPOPS_CONFIG_DIR`).
+and `check.sh` always names the config (`DEEPOPS_CONFIG_DIR`). A step gets the variables that name
+the account, the language, the check and its tools, and one `PATH`: a batch job's shell, a
+login's and a hook's give the same steps. What of a shell's `PATH` is left out the check
+says at its start, and `DEEPOPS_CHECK_PATH` names directories to keep, which are then an
+input. A directory of stand-ins for the system's own commands (a guard on `rm`, say) stays
+first by itself and is no input: what the steps run is what it is there to watch. A test
+that builds a `PATH` of its own names the programs it means by their full path
+(`tests/lib/sandbox_path.py`).
 
 A pass is not kept when the step failed, reached the network or a service on the host it
 did not start itself, changed a file it had read, found an input changed while it ran,
@@ -187,15 +196,16 @@ tests that look a name up through the host's resolver.
 CI runs every step on every push and is the backstop of the hosts that cache. The push's
 own check (`scripts/push.sh`) uses the cache like any other: it is keyed by contents, so
 a sound cache hit is as good as a run, and the tree a push checks after its rebase is
-cached step by step wherever its inputs are a tree that passed before. The cache is the
-account's, under the scratch root (`<scratch root>/check-cache`), private, shared by
-every clone and worktree on the host, bounded (`MAX_BYTES`; the least recently used
-passes go first) and swept of the passes of an earlier day.
+cached step by step wherever its inputs are a tree that passed before. The passes are kept
+in the clone's shared git directory (`deepops-check-cache`), so every worktree has them on
+every host that sees the clone: a check in one batch job finds what another proved,
+wherever it ran, and hosts that differ in what a step read have a pass each. Each run
+writes one file at its end, also when it failed or was stopped; many become one, without
+the passes of an earlier day and, past `MAX_BYTES`, the least recently used.
 
 What it cannot see, and so trusts: an environment variable it leaves out of the key
-(`VOLATILE_ENV`: the terminal's, the session's and the check's own switches; `PATH` is
-not needed, every program looked up along it is an input); a tracked file's
-modification time; and the tools' own caches (Python bytecode, Go's build cache), which
+(`VOLATILE_ENV`: the check's own switches); the host's name where a program asks the kernel
+for it as it starts (every shell does); a tracked file's modification time; and the tools' own caches (Python bytecode, Go's build cache), which
 are left out of the inputs because the tools key them by their sources. `strace` costs a
 traced step some CPU (a unit test of Ansible runs measured on a loaded host: 109
 CPU-seconds plain, 129 traced; reading its trace of 98 MB, 4 seconds more): the first run

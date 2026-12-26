@@ -24,6 +24,7 @@ import tool_modules  # noqa: E402
 import unrecorded  # noqa: E402
 import yaml_load  # noqa: E402
 import repo_files  # noqa: E402
+import sandbox_path  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 BIN = Path(sys.executable).parent
@@ -282,7 +283,7 @@ class Programs(unittest.TestCase):
                 )
             os.mkdir(f"{tmp}/bin")
             for name in ("sh", "env"):
-                os.symlink(shutil.which(name), f"{tmp}/bin/{name}")
+                os.symlink(sandbox_path.system(name), f"{tmp}/bin/{name}")
             if there:
                 Path(tmp, "bin", program).write_text("#!/bin/sh\n")
                 os.chmod(f"{tmp}/bin/{program}", 0o755)
