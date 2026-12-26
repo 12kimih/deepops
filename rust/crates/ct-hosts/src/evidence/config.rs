@@ -5,6 +5,7 @@ use ct_site::enforcement::{Allowed, Mode};
 use ct_sys::exits::Failure;
 use ct_text::Json;
 
+use crate::boots;
 use crate::docker::Docker;
 use crate::settings::Settings;
 use crate::{leftovers, load};
@@ -20,7 +21,9 @@ const KEYS: Keys<'_> = Keys {
     optional: &[
         ("jobs_only", Kind::Text),
         ("subuid", Kind::Text),
-        ("wtmp", Kind::Text),
+        ("journalctl", Kind::Text),
+        ("journal", Kind::Text),
+        ("machine_id", Kind::Text),
         ("ipmitool", Kind::Text),
         ("ipmi_device", Kind::Text),
         ("run", Kind::Text),
@@ -36,8 +39,8 @@ const KEYS: Keys<'_> = Keys {
         ("gres", Kind::Map),
     ],
     // The administrators no rule ended anything of: no person is exempt since 2026-12-14 but
-    // from the jobs-only rule, its own list.
-    retired: &["exempt_uids"],
+    // from the jobs-only rule, its own list. How a host came to its boot is in its journal.
+    retired: &["exempt_uids", "wtmp"],
 };
 
 /// The gres.conf Slurm reads here: its directory and the node's name.
@@ -56,7 +59,10 @@ pub(super) struct Config {
     pub(super) systemctl: String,
     pub(super) jobs_only: String,
     pub(super) subuid: String,
-    pub(super) wtmp: String,
+    pub(super) journalctl: String,
+    /// Where the journal is kept, and whose it is there.
+    pub(super) journal: String,
+    pub(super) machine_id: String,
     pub(super) ipmitool: String,
     pub(super) ipmi_device: String,
     /// Where the units of nftables tables leave their notes.
@@ -163,7 +169,9 @@ impl Config {
             systemctl: needed("systemctl"),
             jobs_only: or("jobs_only", "/etc/deepops/jobs-only.json"),
             subuid: or("subuid", "/etc/subuid"),
-            wtmp: or("wtmp", "/var/log/wtmp"),
+            journalctl: or("journalctl", "journalctl"),
+            journal: or("journal", boots::JOURNAL),
+            machine_id: or("machine_id", boots::MACHINE_ID),
             ipmitool: or("ipmitool", "ipmitool"),
             ipmi_device: or("ipmi_device", "/dev/ipmi0"),
             run: or("run", "/run"),

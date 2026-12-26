@@ -81,6 +81,7 @@ measures.
 | container_gc | a timer | container stores, the roster's left ids | removals | high |
 | host_evidence | a timer, each minute on every host | /proc, cgroups, NVIDIA devices, Docker's socket, systemd | textfile, ends processes and containers | high |
 | egress_metrics, neighbour_metrics | timers | /proc, nft, ip | textfile, ends tunnel programs | high |
+| boots | the node health check, before each job | the journal, its own record of the boots | its record, stdout | middle: a node that it counts crashes on is drained |
 | host_drift, units_kept, package_copies, tls_expiry, pin_watch, bmc_reachability, journald, user_path_check | timers | packages, units, certificates, BMCs | textfile | low |
 | io_usage, fs_usage, nfsd_usage | a timer, two daemons over bpftrace | cgroups, bpftrace's output | textfile | low |
 | io_fairness, login_reserve, service_budget, power_policy, raid_policy | the deploy, timers | cgroups, systemd, storcli | cgroup and device settings | middle |
@@ -327,6 +328,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | host_drift, egress_metrics: a pattern of the config with lookaround or a backreference | Python's re takes it | a config error naming it, status 2 | the regex crate has neither; no shipped pattern uses one |
 | the programs of hosts: a config list or number of the wrong shape | a traceback, or the entry never matches | a config error naming the key, status 2 | a rule must not hold for nobody in silence |
 | egress_metrics, neighbour_metrics: nft or ip fails or answers no JSON | a traceback, status 1 | one line, status 3 | as the first row |
+| boots, host_evidence: a reply of journalctl that is JSON of another shape (a list for an entry, a time that is a word) | refused with the words of Python's TypeError | refused in words of its own, with the same status | as the first row |
 | host_drift: a path that is no UTF-8 in its state | `\udcXX` | `\xNN` | how the byte is carried: the first run after the change shows such a path as new |
 | host_drift: an apt history .gz cut short | a traceback | what else there is, is read | as the first row |
 | container_conf: nobody reads the output | a traceback | ends silently with the same status | as the first row |
