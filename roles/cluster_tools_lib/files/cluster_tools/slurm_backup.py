@@ -325,8 +325,12 @@ def mounted(path, timeout, fstab=FSTAB, mountinfo=None):
     on the local disk and count as a backup. Asked for each destination, never in the
     unit (RequiresMountsFor=): one file server that was off cancelled the run whole, the
     other destination's copy with it. The mount table is read, no stat: a hung NFS mount
-    would hold the program itself."""
-    point = mount_point(path, Path(fstab).read_text())
+    would hold the program itself. A host without an fstab (a container; systemd takes a
+    missing one as empty too) has no mount to wait for: every backup there failed."""
+    table = ""
+    with contextlib.suppress(FileNotFoundError):
+        table = Path(fstab).read_text()
+    point = mount_point(path, table)
     if point is None or (mount_of(point, mountinfo) or [None])[0] == point:
         return
     unit = proc.run(["systemd-escape", "--path", "--suffix=mount", point], timeout=timeout,
