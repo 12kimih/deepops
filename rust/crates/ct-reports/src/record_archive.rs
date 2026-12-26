@@ -25,6 +25,7 @@ use ct_sys::exits::{AT_RISK, Failure, OK};
 use ct_sys::{files, output, signals, time};
 use ct_text::Json;
 use ct_text::json::parse;
+use ct_text::number::{ceil, float};
 use ct_text::text::repr;
 use nix::errno::Errno;
 
@@ -36,7 +37,7 @@ const KEYS: Keys<'static> = Keys {
     optional: &[],
     retired: &[],
 };
-const DAY: i64 = 86400;
+const DAY: f64 = 86400.0;
 /// What one run at a time holds.
 const LOCK: &str = "/run/record-archive";
 /// How many of the items that could not be kept are named.
@@ -249,12 +250,12 @@ fn archive(root: &Path, record: &Record, now: f64) -> Result<(), Failure> {
         let (name, path) = (&record.name, path.display());
         return Err(none(format!("{name}: {path} is no directory")));
     }
-    let before = now - ct_text::number::float(record.min_age_days * DAY);
+    let before = now - float(record.min_age_days) * DAY;
     let place = root.join(&record.name);
     let mut kept = Kept::default();
     match record.of {
         Of::Blocks => {
-            let whole = ct_text::number::ceil(before);
+            let whole = ceil(before);
             for block in due_blocks(path, whole, &mut kept)? {
                 signals::check()?;
                 let copy = place.join(&block.target);
