@@ -21,10 +21,12 @@ twice still shows.
 import atexit
 import copy
 import dataclasses
+import fcntl
 import itertools
 import json
 import os
 import re
+import resource
 import socket
 import ssl
 import subprocess
@@ -37,13 +39,14 @@ from fake_slack import TOMBSTONE, stored, stored_attachments
 
 HERE = Path(__file__).resolve().parent
 NOW = 1798240000
+ABOVE = 1024  # select()'s FD_SETSIZE
 BOT, APP, USER = "B1", "A1", "UBOT"
 MARK = re.compile(rb"(?<=sent%22%3A\+%22)[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}(?=%22)")
 SECURE = "https://slack.com/alertmanager"
 REASONS = {200: "OK", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
            429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway",
            503: "Service Unavailable"}  # fmt: skip
-_tls = None
+_made = {}
 
 
 @dataclasses.dataclass
@@ -67,34 +70,67 @@ class Refused(Exception):
     pass
 
 
-def tls():
-    """(the context of slack.com, the CA's file), made once."""
-    global _tls
-    if _tls is None:
+def tls(kind="signed"):
+    """(the context of slack.com and localhost, the file of the CA that signed for them), made
+    once: "signed", or "old", whose time is over. A certificate that is its own issuer is no
+    case: OpenSSL takes one the host trusts, rustls does not (rust/PORTING.md, Known differences)."""
+    if not _made:
         holder = tempfile.TemporaryDirectory(prefix="judge-tls-")
         atexit.register(holder.cleanup)
-        top = Path(holder.name)
+        _made["holder"], top = holder, Path(holder.name)
         subprocess.run(
             ["cc", "-shared", "-fPIC", "-o", "clock.so", str(HERE / "clock.c"), "-ldl"], cwd=top, check=True
         )
-        # Made a day before the time the programs see, whatever today is.
-        env = {**os.environ, "LD_PRELOAD": str(top / "clock.so"), "JUDGE_NOW": str(NOW - 86400)}
         key = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes")
         (top / "names").write_text(
             "subjectAltName=DNS:slack.com,DNS:localhost\nbasicConstraints=critical,CA:FALSE\n"
         )
-        for command in (
-            ("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", "-days", "9999", "-subj", "/CN=judge",
-             "-addext", "keyUsage=critical,keyCertSign"),
-            ("req", "-new", *key, "-keyout", "slack.key", "-out", "slack.csr", "-subj", "/CN=slack.com"),
-            ("x509", "-req", "-in", "slack.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", "2", "-days", "9999",
-             "-extfile", "names", "-out", "slack.pem"),
-        ):  # fmt: skip
+
+        # Each is made some days before the time the programs see, whatever today is.
+        def openssl(*command, ago):
+            env = {**os.environ, "LD_PRELOAD": str(top / "clock.so"), "JUDGE_NOW": str(NOW - ago * 86400)}
             subprocess.run(["openssl", *command], cwd=top, env=env, check=True, capture_output=True)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(top / "slack.pem", top / "slack.key")
-        _tls = context, str(top / "ca.pem"), holder
-    return _tls[:2]
+
+        openssl("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", "-days", "9999", "-subj", "/CN=judge",
+                "-addext", "keyUsage=critical,keyCertSign", ago=90)  # fmt: skip
+        for name, days, ago in (("signed", "9999", 1), ("old", "30", 60)):
+            openssl(
+                "req",
+                "-new",
+                *key,
+                "-keyout",
+                f"{name}.key",
+                "-out",
+                "asked.csr",
+                "-subj",
+                "/CN=slack.com",
+                ago=ago,
+            )
+            openssl("x509", "-req", "-in", "asked.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", "2",
+                    "-days", days, "-extfile", "names", "-out", f"{name}.pem", ago=ago)  # fmt: skip
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(top / f"{name}.pem", top / f"{name}.key")
+            _made[name] = context, str(top / "ca.pem")
+    return _made[kind]
+
+
+def listening():
+    """A socket that listens at a port of loopback, its number above those select() takes: there
+    is one for each of hundreds of cases, and the judge waits for its programs with select()."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < ABOVE * 4:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (min(ABOVE * 4, hard), hard))
+    with socket.create_server(("127.0.0.1", 0)) as own:
+        return socket.socket(fileno=fcntl.fcntl(own.fileno(), fcntl.F_DUPFD_CLOEXEC, ABOVE))
+
+
+def settled(port):
+    """Waits until the server at PORT is done with whoever came before: it takes one connection
+    at a time, in order, and a program may be gone before the server has read its last words."""
+    with socket.create_connection(("127.0.0.1", port), timeout=60) as last:
+        last.shutdown(socket.SHUT_WR)
+        while last.recv(65536):
+            pass
 
 
 def ca():
@@ -119,16 +155,17 @@ class World:
 
     def __init__(self, messages=(), faults=(), channels=("admin", "status", "alerts"), users=None, page=0, pins=(),
                  scopes="chat:write,pins:write", manifests=None, managed=(), silences=(), groups=(), alerts=(),
-                 auth="", silent=False, later=()):  # fmt: skip
+                 auth="", silent=False, later=(), certificate="signed"):  # fmt: skip
         self.given = {"messages": list(messages), "pins": set(pins), "manifests": dict(manifests or {}),
                       "managed": set(managed), "silences": list(silences)}  # fmt: skip
         self.faults, self.channels, self.users, self.page = list(faults), channels, users or {}, page
         self.scopes, self.groups, self.alerts, self.auth = scopes, groups, alerts, auth
         self.later = later  # [(seconds from the start, a message's ts, what is new of it then)]
         self.silent = silent  # nothing at all may be asked, whoever asks
-        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener = listening()
         self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
-        self.env = {"https_proxy": self.url, "SSL_CERT_FILE": tls()[1]}
+        self.tls, trusted = tls(certificate)
+        self.env = {"https_proxy": self.url, "SSL_CERT_FILE": trusted}
         self.serving, self.runs = False, itertools.count(1)
 
     def begin(self, directory):
@@ -140,6 +177,7 @@ class World:
             threading.Thread(target=self.serve, daemon=True).start()
 
     def asked(self):
+        settled(self.listener.getsockname()[1])
         if self.silent and self.log:
             # Equal to no other run, so that two programs which both ask still differ.
             return [f"run {next(self.runs)}: a request left where none may".encode(), *self.log]
@@ -167,7 +205,7 @@ class World:
                 connection.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 return
             connection.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-            connection = tls()[0].wrap_socket(connection, server_side=True)
+            connection = self.tls.wrap_socket(connection, server_side=True)
             method, target, headers, body = self.request(connection)
             host = "https://slack.com"
         try:
