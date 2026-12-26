@@ -124,7 +124,8 @@ COMMAND = Command(
         Opt("-d", "--detail", negate=True, default=False, brief=True, section="Sections",
             help="full node states and reasons, and who is behind each pending reason"),
         Opt("--group", negate=True, default=True, section="Sections",
-            help="pending jobs above running ones (--no-group: job ID order)"),
+            help="pending jobs above running ones, each by pool, then by node and GPU or by "
+            "priority (--no-group: job ID order)"),
         Opt("--start", brief=True, section="Sections",
             help="only the pending jobs, with when Slurm expects each to start (empty: not worked out yet), "
             "the first to start first"),
@@ -406,6 +407,24 @@ def _ordered(families, members, by_name, order):
         return min((vocab.gpu_order(t) for t in types), default=vocab.gpu_order(""))
 
     return {name: families[name] for name in sorted(families, key=key)}
+
+
+def _placed(jobs, families):
+    """JOBS as the resource table under the list goes: by pool (FAMILIES, in their order),
+    in it those that hold nodes by the first of these and the first of their GPUs there,
+    those that wait by priority. A job of no pool shown comes last, one offered to
+    several pools stands at the first; those alike go by their IDs."""
+    rank = {p: i for i, parts in enumerate(families.values()) for p in parts}
+
+    def key(job):
+        pool = min((rank.get(p, len(rank)) for p in job["partitions"]), default=len(rank))
+        if not job["hosts"]:
+            return (pool, 1, -job["priority"], job["id"])
+        first = min(job["hosts"], key=host_key)
+        gpu = min((slot[1] for slot in job["gpu_slots"] if slot[0] == first), default=float("inf"))
+        return (pool, 0, host_key(first), gpu, job["id"])
+
+    return sorted(jobs, key=key)
 
 
 def _pool_name(names):
@@ -754,7 +773,7 @@ def build(
 
     return {
         "cluster": cluster, "gres": key, "has_gres": has_gres, "gpus": gpus,
-        "gres_pinned": bool(gres), "jobs": [_public(j) for j in chosen],
+        "gres_pinned": bool(gres), "jobs": [_public(j) for j in _placed(chosen, families)],
         "users": user_rows, "user_nodes": user_nodes, "gpu_types": gpu_types,
         "qos_read": bool(classes), "teams": team_quotas, "quota_columns": quota_columns,
         "why": [{"family": k[0], "code": k[1], "partition": k[2], "user": k[3], **v} for k, v in why.items()],
@@ -852,10 +871,9 @@ def _tasks_apart(jobs):
 
 def _sorted(jobs, group, sort):
     """JOBS as the list has them: pending above running where GROUP, then by SORT
-    (_sort_keys), or by priority (by job ID without GROUP)."""
-    if not sort:
-        by = (lambda j: (-j["priority"], j["id"])) if group else (lambda j: j["id"])
-        jobs = sorted(jobs, key=by)
+    (_sort_keys), or as the model has them (_placed; by job ID without GROUP)."""
+    if not sort and not group:
+        jobs = sorted(jobs, key=lambda j: j["id"])
     for name, largest in reversed(sort or []):  # stable: the first column has the last word
         jobs = sorted(jobs, key=SORT[name], reverse=largest)
     return sorted(jobs, key=lambda j: vocab.job_rank(j["state"])) if group else jobs
