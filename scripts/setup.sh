@@ -122,8 +122,18 @@ if grep -i deepops README.md >/dev/null 2>&1 ; then
             cp -Rp "${ROOT_DIR}/config.example/${part}" "${CONFIG_DIR}/"
         done
         echo "Created ${CONFIG_DIR} from config.example (inventory, group_vars, host_vars)"
+        # Ansible starts nothing without the password file ansible.cfg names. A config made
+        # here holds nothing vaulted yet, so any password does, and the config's own git
+        # never takes it (docs/deepops/managing-cluster-config.md).
+        printf '%s\n' .vault-pass '*.vault-pass' 'vault-password*' > "${CONFIG_DIR}/.gitignore"
+        (umask 077 && head -c 32 /dev/urandom | base64 > "${CONFIG_DIR}/.vault-pass")
+        echo "Created ${CONFIG_DIR}/.vault-pass, which its secrets will be vaulted with: keep a copy in a password manager"
     else
         echo "Configuration directory '${CONFIG_DIR}' exists, not overwriting"
+        # Never made here: its secrets are vaulted with a password someone holds.
+        if [ ! -e "${CONFIG_DIR}/.vault-pass" ] ; then
+            echo "WARNING: ${CONFIG_DIR}/.vault-pass is missing, and Ansible does not start without it: put the password this configuration's secrets are vaulted with there (chmod 600)" >&2
+        fi
     fi
 fi
 

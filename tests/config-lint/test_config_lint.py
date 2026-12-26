@@ -404,6 +404,39 @@ class Copies(Configs):
                 ).stdout.strip()  # fmt: skip
                 self.assertEqual(out, said)
 
+    def test_setup_makes_the_password_file_ansible_needs_only_for_a_config_it_makes(self):
+        """ansible.cfg names config/.vault-pass and Ansible starts nothing without it: the
+        README's first command failed on every new machine. The config's own git ignores it
+        (one `git add -A` as the documents say committed it); a config that came from
+        somewhere is vaulted with a password of its own, so it is only told."""
+        setup = (ROOT / "scripts/setup.sh").read_text()
+        block = re.search(r"^if grep -i deepops README\.md.*?^fi$", setup, re.M | re.S).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+
+            def run():
+                return subprocess.run(
+                    ["bash", "-euc", block], cwd=ROOT, capture_output=True, text=True, check=True,
+                    env={**os.environ, "CONFIG_DIR": str(config), "ROOT_DIR": str(ROOT)}, timeout=bounds.CHILD,
+                )  # fmt: skip
+
+            run()
+            password = config / ".vault-pass"
+            self.assertGreaterEqual(len(password.read_text().strip()), 40)
+            self.assertEqual(password.stat().st_mode & 0o777, 0o600)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            subprocess.run(["git", "init", "-q", str(config)], check=True, env=env)
+            subprocess.run(["git", "add", "-A"], cwd=config, check=True, env=env)
+            listed = [path.name for path in cl.tracked(root=config)]
+            self.assertIn("inventory", listed)
+            self.assertNotIn(".vault-pass", listed)
+            before = password.read_text()
+            self.assertNotIn("WARNING", run().stderr)
+            self.assertEqual(password.read_text(), before)
+            password.unlink()
+            self.assertIn(".vault-pass is missing", run().stderr)
+            self.assertFalse(password.exists())
+
     def test_a_tool_reads_the_site_file_else_config_example(self):
         with tempfile.TemporaryDirectory() as site:
             (Path(site) / "helm").mkdir()

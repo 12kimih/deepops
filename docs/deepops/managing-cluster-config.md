@@ -13,7 +13,9 @@ How it works (already in the repo):
   `vault_password_file = ./config/.vault-pass`; Ansible does not start without that file
   (the tests and checks give it a throwaway one, `scripts/deepops/unrecorded.py`).
 - `scripts/setup.sh` starts `config/` from config.example's inventory, `group_vars/` and
-  `host_vars/`, only if `config/` is absent.
+  `host_vars/`, only if `config/` is absent, with a random vault password
+  (`config/.vault-pass`) and a `.gitignore` that keeps it out of the config's own
+  repository. Of a `config/` that is there without that password it only says so.
 
 > **Golden rule:** edit real values only under `config/`. Keep `config.example/`
 > generic (placeholders + commented examples). Anything you put in `config.example/`
@@ -36,7 +38,7 @@ scripts/setup.sh    # starts config/ from config.example: inventory, group_vars,
 ```bash
 cd <deepops>/config
 git init -b main
-printf '.vault-pass\n*.vault-pass\nvault-password*\n' > .gitignore   # never commit the vault password
+cat .gitignore      # setup.sh's: .vault-pass, *.vault-pass, vault-password*; write it where it is missing
 git add -A && git commit -m "feat: the cluster's configuration"
 gh repo create <cluster>-config --private --source=. --remote=origin --push
 ```
@@ -60,10 +62,13 @@ Slurm's parameter list: [Slurm's config files from settings](../slurm-cluster/sl
 
 ### 4. Secrets via ansible-vault (encrypted values, grep-able names)
 
+The password is `config/.vault-pass`. `setup.sh` made one with the configuration: copy it
+into a password manager. On another machine, or for a password of your own before
+anything is vaulted, write it by hand:
+
 ```bash
 cd <deepops>
-( umask 077; head -c 32 /dev/urandom | base64 > config/.vault-pass )   # or your chosen password
-chmod 600 config/.vault-pass
+( umask 077; cat > config/.vault-pass )   # paste it, then Ctrl-D
 ```
 
 `ansible.cfg` already reads it from there:
