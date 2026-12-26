@@ -93,8 +93,11 @@ is not linted again. [`scripts/deepops/ansible_lint.py`](../../scripts/deepops/a
 is `ansible-lint` without its own syntax check of each playbook an import names (each is a
 part that checks it) and without the three starts of Ansible with which each part asked for
 its settings, its release and its plugins. The few tools it runs from
-outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
-missing ones (`scripts/check.sh --missing-tools`). CI runs it in
+outside `.venv` (Lua 5.4, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
+missing ones (`scripts/check.sh --missing-tools`). Go is no host's: the checks run the release
+[`scripts/deepops/go_tool.py`](../../scripts/deepops/go_tool.py) pins by version and digest,
+fetched once and kept beside the clone's git objects, so a compute node needs nothing
+prepared. CI runs the check in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
 `scripts/check.sh --fast` on each commit. The hook
 ([`scripts/deepops/pre-commit.sh`](../../scripts/deepops/pre-commit.sh)) runs the

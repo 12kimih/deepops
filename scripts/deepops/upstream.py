@@ -201,11 +201,17 @@ def newest(kind, args):
     raise ValueError(f"unknown upstream kind {kind!r}")
 
 
-def annotated_pins(root=ROOT):
-    """[(variable, value, kind, args, file:line)] for every `# upstream:` line in the
-    roles' defaults and vars, with the pin on the line below it."""
+# Where the roles' pins are; and those of what this repository's own checks run, which no
+# host is given (so no conformance record).
+ROLES = ("roles/*/defaults/main.yml", "roles/*/vars/*.yml", "roles/*/vars/*.yaml")
+TOOLS = ("scripts/deepops/go_tool.py",)
+
+
+def annotated_pins(root=ROOT, where=ROLES):
+    """[(variable, value, kind, args, file:line)] for every `# upstream:` line in the files
+    WHERE names, with the pin on the line below it."""
     found = []
-    for path in tracked("roles/*/defaults/main.yml", "roles/*/vars/*.yml", "roles/*/vars/*.yaml", root=root):
+    for path in tracked(*where, root=root):
         rel = path.relative_to(root).as_posix()
         lines = path.read_text().splitlines()
         for number, line in enumerate(lines, 1):
@@ -213,7 +219,7 @@ def annotated_pins(root=ROOT):
             if not m or m.group(1) == "registry":
                 continue  # a registry line narrows the image pin below it: the image pass reads it
             pin = re.match(
-                r"^([a-z_][a-z0-9_]*):\s*\"?([^\"#]*?)\"?\s*(#.*)?$",
+                r"^([a-zA-Z_][a-zA-Z0-9_]*)(?::| =)\s*\"?([^\"#]*?)\"?\s*(#.*)?$",
                 lines[number] if number < len(lines) else "",
             )
             if not pin:
@@ -280,7 +286,7 @@ def within_major(shape, tag):
 
 def report():
     rows = []
-    for name, value, kind, args, where in annotated_pins() + python_pins():
+    for name, value, kind, args, where in annotated_pins() + annotated_pins(where=TOOLS) + python_pins():
         row = {"pin": name, "current": value, "where": where, "source": f"{kind} {args}".strip()}
         if kind in ("manual", "hold"):
             row["status"] = "held" if kind == "hold" else "manual"
