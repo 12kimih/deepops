@@ -222,7 +222,7 @@ def restore_test(cfg):
             )
             if not problems:
                 problems = restore(cfg, fetched, scratch, timeout)
-        except (*sets.FAILURES, gzip.BadGzipFile, EOFError) as exc:
+        except sets.FAILURES as exc:
             problems.append(str(exc))
         now = int(dt.datetime.now().timestamp())
         values = {
