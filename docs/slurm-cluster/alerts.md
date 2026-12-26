@@ -1720,6 +1720,16 @@ Evidence: Last success, Units, Host up for.
 
 Why: The energy ledger computes the day before each night; a day missed is computed by the next run (energy_ledger_catch_up_days), so two days without one is a fault.
 
+### EnergyLedgerUnknownRuns
+
+Accounting holds runs as running that the Slurm controller on {host} does not know (severity `warning`)
+
+Compare `sacct -X -a --state=RUNNING` with `squeue -t RUNNING`. If slurmdbd is only behind (`sdiag`, DBD Agent queue size), their ends come. Else `sacctmgr show runawayjobs` lists them and offers to end them; then compute the days again (`energy-ledger day --from --to`): each is charged like any run.
+
+Evidence: Runs, Held since they began.
+
+Why: A run without an end in accounting whose job the controller has no record of: a controller that lost its state, or a run whose end slurmdbd never got. Its person is charged for it each day until somebody ends it there.
+
 ### PowerSupplyFault
 
 Power supply {name} on {host} reports a fault (severity `critical`, after `2m`)

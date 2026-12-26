@@ -174,11 +174,25 @@ def run_record(job, now):
         "account": job.get("account") or "",
         "partition": job.get("partition") or "",
         "reservation": ((job.get("reservation") or {}).get("name") or ""),
+        "open": (t.get("end") or 0) in UNSET_TIMES,
         "nodes": slurm.hostnames(job.get("nodes") or ""),
         "cpus": _tres(job, "cpu"),
         "gpus": _tres(job, "gres", "gpu"),
         "job": job,
     }
+
+
+def unknown_runs(runs, known, start, end, compute):
+    """[{job_id, start, seconds}] of the RUNS accounting holds as running on COMPUTE's nodes
+    whose jobs the controller does not know (KNOWN, the ids it has), with their time within
+    [START, END). Each is charged to its person day after day and takes its share of the
+    energy of who really ran there; but slurmdbd may only be behind with its end, so
+    nothing is left out: the report and a metric say it."""
+    return [
+        {"job_id": r["job_id"], "start": r["start"], "seconds": min(r["end"], end) - max(r["start"], start)}
+        for r in runs
+        if r["open"] and r["job"]["job_id"] not in known and set(r["nodes"]) & set(compute)
+    ]
 
 
 def minutes_of(result, start, count, by, value=float):
@@ -477,6 +491,7 @@ def report(days, cfg, exclude=()):
     rated_for = 0.0  # what charged() took from the ratings
     measured_pool, total_measured = 0.0, 0.0
     pool_days = []  # (that day's pool in kWh, the labs active that day)
+    unknown = {"runs": {}, "kwh": 0.0}  # unknown_runs(): their seconds by run, what they are charged
 
     def lab(name):
         return labs.setdefault(name, {"direct": 0.0, "common": 0.0, "measured": 0.0, "rated": 0.0, "days": 0})
@@ -495,7 +510,12 @@ def report(days, cfg, exclude=()):
             today += o["wall_kwh"]
             measured_pool += o["wall_kwh"]
             total_measured += o["wall_kwh"]
+        theirs = {(u["job_id"], u["start"]): u["seconds"] for u in led.get("unknown_runs", [])}
+        for run_, seconds in theirs.items():
+            unknown["runs"][run_] = unknown["runs"].get(run_, 0) + seconds
         for job in led["jobs"]:
+            if theirs and (job["job_id"], job["start"]) in theirs:
+                unknown["kwh"] += charged(job)
             if job["maintenance"] or job["user"] in exclude:
                 pool["maintenance"] += job["allocated_kwh"]
                 today += job["allocated_kwh"]
@@ -546,6 +566,8 @@ def report(days, cfg, exclude=()):
         "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": pool["idle"],
                  "shared_hosts_kwh": pool["shared"], "maintenance_kwh": pool["maintenance"]},
         "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
+        "unknown_runs": {"count": len(unknown["runs"]), "hours": sum(unknown["runs"].values()) / 3600,
+                         "kwh": unknown["kwh"], "job_ids": sorted({j for j, _ in unknown["runs"]})},
         "incomplete_days": {d.isoformat(): led["incomplete"] for d, led in sorted(days.items()) if not led["complete"]},
     }  # fmt: skip
 
@@ -586,6 +608,13 @@ def render_text(model):
             "",
             f"Charged by the ratings, where nodes were not measured: {model['charged_by_rating_kwh']:.1f} kWh",
         ]
+    unknown = model["unknown_runs"]
+    if unknown["count"]:
+        out += [
+            "",
+            f"Runs accounting holds as running that the controller does not know: {unknown['count']}, "
+            f"{unknown['hours']:.1f} h, {unknown['kwh']:.1f} kWh charged ({', '.join(unknown['job_ids'])})",
+        ]
     if model["bill_figure"]:
         out += ["", f"The bill would use the {model['bill_figure']} figure."]
     if model["incomplete_days"]:
@@ -619,6 +648,8 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
         raise ValueError(f"{day} has not ended")
     api = api or Prometheus(cfg["prometheus"])
     runs = read_runs(start, end, run)
+    # After accounting: a run that ended in between is still in the controller's list.
+    known = {j["job_id"] for j in slurm.parse("jobs", run(*slurm.QUERIES["jobs"][0]))["jobs"]}
     found = maintenance or accounting.maintenance(
         slurm.sacct_time(start), slurm.sacct_time(end),
         admin_groups=set(cfg["maintenance"]["admin_groups"]), reservations=set(cfg["maintenance"]["reservations"]),
@@ -639,6 +670,7 @@ def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
     led["day"] = day.isoformat()
     led["labs_active"] = (before or {}).get("labs_active") or labs_active(cfg["members"], day)
     led["groups"] = {**{n: m["group"] for n, m in cfg["members"].items()}, **(before or {}).get("groups", {})}
+    led["unknown_runs"] = unknown_runs(runs, known, start, end, cfg["compute_nodes"])
     led["computed"] = now
     path = day_path(cfg, day)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -703,12 +735,15 @@ def publish(cfg, today=None):
         d += datetime.timedelta(days=1)
     values = {}
     newest = max((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
-    computed = (
-        (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}).get("computed") if newest else None
-    )
+    last = (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}) if newest else {}
+    computed = last.get("computed")
     if computed:
         # When the newest day was computed: a deploy's publish does not make it fresh.
         values[key("energy_ledger_last_success_timestamp_seconds")] = computed
+    if "unknown_runs" in last:
+        held = [last["end"] - u["start"] for u in last["unknown_runs"]]  # since each began
+        values[key("energy_ledger_unknown_runs")] = len(held)
+        values[key("energy_ledger_unknown_run_hours")] = round(sum(held) / 3600, 1)
     if days:
         model = report(days, cfg)
         values[key("energy_ledger_month_incomplete_days")] = len(model["incomplete_days"])

@@ -28,6 +28,22 @@ groups:
           # dashboard: none()
           # evidence: stale('energy-ledger', 'energy_ledger_last_success_timestamp_seconds')
           evidence: "Last success: {{ with printf `time() - energy_ledger_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(energy-ledger)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # A run without an end in accounting whose job the controller has no record of: a
+      # controller that lost its state, or a run whose end slurmdbd never got. Its person
+      # is charged for it each day until somebody ends it there.
+      - alert: EnergyLedgerUnknownRuns
+        expr: energy_ledger_unknown_runs > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Accounting holds runs as running that the Slurm controller on {{ $labels.host }} does not know"
+          description: >-
+            Compare `sacct -X -a --state=RUNNING` with `squeue -t RUNNING`. If slurmdbd is only
+            behind (`sdiag`, DBD Agent queue size), their ends come. Else
+            `sacctmgr show runawayjobs` lists them and offers to end them; then compute the
+            days again (`energy-ledger day --from --to`): each is charged like any run.
+          # dashboard: none()
+          # evidence: fact('Runs: {value:count}'); rows('Held since they began', 'energy_ledger_unknown_run_hours{host=%q}', '{value} h', by='host')
+          evidence: "Runs: {{ printf \"%.0f\" $value }}. Held since they began: {{ with printf `energy_ledger_unknown_run_hours{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} h{{ end }}{{ else }}no data{{ end }}."
       # ipmi_*_state: 0 nominal, 1 warning, 2 critical.
       - alert: PowerSupplyFault
         expr: ipmi_sensor_state{type="Power Supply"} > 0

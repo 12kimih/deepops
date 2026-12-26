@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import accounting  # noqa: E402
 from cluster_tools import energy_ledger as el  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
-from slurm_reply import partition, partitions_reply  # noqa: E402
+from slurm_reply import partition, partitions_reply, record, reply  # noqa: E402
 
 T0 = 1_000_000_020 // 60 * 60  # a minute's edge
 GPU_NODE = {"gpu_watts": 700.0, "cpu_watts": 3.0, "gpus": 2, "cpus": 100}
@@ -374,7 +374,7 @@ class Files(unittest.TestCase):
                                                  "partition": "p", "nodes": "c1", "reservation": {"name": ""}, "qos": "normal",
                                                  "time": {"start": start, "end": start + 3600},
                                                  "tres": {"allocated": [{"type": "cpu", "name": "", "count": 100}]}}]})  # fmt: skip
-                return partitions_reply(partition("p", "c1"))
+                return reply([]) if "jobs" in argv else partitions_reply(partition("p", "c1"))
 
             found = accounting.Maintenance()
             first = el.make_day(cfg, when, Api(), slurm_run, found, now=end + 10)
@@ -425,6 +425,47 @@ class Files(unittest.TestCase):
                 self.assertEqual("2026-12-17 is not computed: Prometheus" in said.getvalue(), 17 in days)
                 self.assertTrue(Path(d, "energy-ledger.prom").exists(), today)
 
+    def test_a_run_the_controller_does_not_know_is_said_and_still_charged(self):
+        """A run whose end never reached accounting was charged each day without a word."""
+        when, a_day = datetime.date(2001, 9, 9), 86400
+        start, end = el.day_bounds(when)
+
+        def sacct(job_id, user, since, until, nodes="c1"):
+            return {"cluster": "c", "job_id": job_id, "user": user, "account": "x", "partition": "p", "nodes": nodes,
+                    "reservation": {"name": ""}, "qos": "normal", "time": {"start": since, "end": until},
+                    "tres": {"allocated": [{"type": "cpu", "name": "", "count": 50}]}}  # fmt: skip
+
+        class Api:
+            def get(self, path, **params):
+                values = (
+                    [[t, "400"] for t in range(start + 60, end + 1, 60)] if params["query"] == el.WALL else []
+                )
+                result = [{"metric": {"host": "c1"}, "values": values}] if values else []
+                return {"status": "success", "data": {"result": result}}
+
+        def slurm_run(*argv):
+            if argv[0] == "sacct":
+                return json.dumps({"jobs": [sacct(1, "a1", start - a_day, 0), sacct(2, "b1", start + a_day // 2, 0),
+                                            sacct(3, "b1", start, start + 60), sacct(4, "b1", start, 0, "elsewhere")]})  # fmt: skip
+            return reply([record(2, "RUNNING")]) if "jobs" in argv else partitions_reply(partition("p", "c1"))
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(dir=d, compute_nodes=["c1"], members={"a1": {"group": "A"}, "b1": {"group": "B"}},
+                         textfile_dir=d, metrics_file=f"{d}/kept.prom")  # fmt: skip
+            led = el.make_day(cfg, when, Api(), slurm_run, accounting.Maintenance(), now=end + 10)
+            self.assertEqual(led["unknown_runs"], [{"job_id": "1", "start": start - a_day, "seconds": a_day}])
+            model = el.report({when: led}, cfg)
+            self.assertEqual({k: model["unknown_runs"][k] for k in ("count", "hours", "job_ids")},
+                             {"count": 1, "hours": 24.0, "job_ids": ["1"]})  # fmt: skip
+            charged = {r["lab"]: r["direct_kwh"] for r in model["labs"]}["A"]
+            self.assertEqual(model["unknown_runs"]["kwh"], charged)
+            self.assertGreater(charged, 0)
+            self.assertIn("does not know: 1, 24.0 h, ", el.render_text(model))
+            el.publish(cfg, when + datetime.timedelta(days=1))
+            text = Path(d, "energy-ledger.prom").read_text()
+            self.assertIn("energy_ledger_unknown_runs{} 1\n", text)
+            self.assertIn("energy_ledger_unknown_run_hours{} 48", text)
+
     def test_a_day_prometheus_no_longer_holds_is_not_written_over(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = config(dir=d, compute_nodes=["c1"])
@@ -439,9 +480,9 @@ class Files(unittest.TestCase):
                     return {"status": "success", "data": {"result": result}}
 
             def slurm_run(*argv):
-                return (
-                    json.dumps({"jobs": []}) if argv[0] == "sacct" else partitions_reply(partition("p", "c1"))
-                )
+                if argv[0] == "sacct":
+                    return json.dumps({"jobs": []})
+                return reply([]) if "jobs" in argv else partitions_reply(partition("p", "c1"))
 
             def made():
                 return el.make_day(cfg, when, Api(), slurm_run, accounting.Maintenance(), now=end + 10)
