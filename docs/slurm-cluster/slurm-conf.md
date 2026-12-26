@@ -185,6 +185,22 @@ may sit on a core near a GPU, whose job then gets one farther off.
   owner moves it with `scontrol update JobId=<id> Partition=<partition>`, unless it asks for
   more than a node now leaves. In Slurm's own output and accounting CPU jobs are in
   `<partition>.cpu` from then on.
+- From `RestrictedCoresPerGPU` to this, in one deploy: take the key out of the nodes'
+  settings (`slurm_node_conf`, `slurm_node_policy`); nothing else changes in the site's
+  config, and the limit is the number CPU jobs had on a node before. The deploy writes the
+  submit policy, which keeps to the partitions slurmctld has, then restarts slurmctld on
+  the new `slurm.conf`; `slurm_conf_risky` holds nothing of it back. Right after, move the
+  CPU jobs that wait, as root for each such partition, or each starts by no limit at all
+  and may take the cores of a free GPU until it ends (33 CPUs held of 28, measured):
+
+  ```bash
+  P=<partition>
+  squeue -h -t PD -p $P -O JobArrayID:30,tres-alloc:200 | awk '$2 !~ /gpu/ {print $1}' |
+    xargs -r -I@ scontrol update JobId=@ Partition=$P.cpu
+  ```
+
+  Partitions may change over one by one. Until the last has, a CPU job sent to several
+  goes to the second partition of those that have one.
 - Closing a partition by hand takes both names: `scontrol update PartitionName=<name> State=DOWN`.
 - Going back: Slurm ends every job of a partition that goes, waiting ones too, so the deploy
   refuses it (`slurm_conf_accepted_changes`). First `scontrol update
