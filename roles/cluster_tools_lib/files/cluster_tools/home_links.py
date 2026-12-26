@@ -44,7 +44,7 @@ import stat
 import sys
 import time
 
-from . import accounts, config, proc, procfs, shares
+from . import accounts, config, path_placement, proc, procfs, shares
 from .cleanup import Disk, mount_of, unescape_mount, walk
 from .cli import run_main
 from .exits import CannotRun
@@ -139,8 +139,7 @@ def local(path, mounts=None):
 def mount_table(text):
     """[(device, root, mount point)] of a mountinfo TEXT: ROOT is the directory of the
     filesystem that is mounted there."""
-    fields = [line.split() for line in text.splitlines()]
-    return [(f[2], unescape_mount(f[3]), unescape_mount(f[4])) for f in fields if len(f) > 4]
+    return [(f[2], unescape_mount(f[3]), unescape_mount(f[4])) for f, _ in path_placement.rows(text)]
 
 
 def _below(path, top):

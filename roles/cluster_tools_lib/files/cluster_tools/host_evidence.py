@@ -205,7 +205,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from . import (accounts, boots, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
-               login_leftovers, login_load, proc, prom, unit_guard)  # fmt: skip
+               login_leftovers, login_load, path_placement, proc, prom, unit_guard)  # fmt: skip
 from .accounts import name_of
 from .cli import run_main
 from .exits import CANNOT_RUN
@@ -1023,10 +1023,9 @@ def mount_of(proc_root, device):
         fields = line.split()
         if len(fields) == 4 and fields[3] == device and fields[0].isdigit():
             number = f"{fields[0]}:{fields[1]}"
-    for line in lines(read(os.path.join(proc_root, "self", "mountinfo"))):
-        before, _, after = line.partition(" - ")
-        fields, source = before.split(), after.split()[1:2]
-        if len(fields) > 4 and (fields[2] == number or source and os.path.basename(source[0]) == device):
+    for fields, after in path_placement.rows(read(os.path.join(proc_root, "self", "mountinfo")) or ""):
+        source = after[1:2]
+        if fields[2] == number or source and os.path.basename(source[0]) == device:
             return fields[4]
     return ""
 

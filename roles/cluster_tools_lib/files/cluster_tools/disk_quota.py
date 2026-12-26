@@ -283,8 +283,8 @@ def mounts(text):
     """{mount point: (device, fstype, [options])} from /proc/self/mounts; the last of
     several mounts on one point is the one in use."""
     out = {}
-    for line in text.splitlines():
-        fields = line.split()
+    for line in text.split("\n"):  # cut as the kernel writes it (path_placement.rows)
+        fields = line.split(" ")
         if len(fields) >= 4:
             out[_unescape(fields[1])] = (_unescape(fields[0]), fields[2], fields[3].split(","))
     return out
@@ -522,7 +522,8 @@ class Host:
     """The commands and files the tool reads and changes: replaced in the tests."""
 
     def read(self, path):
-        return Path(path).read_text()
+        """PATH's text: a mount a person named with a byte that is no UTF-8 ends no run."""
+        return Path(path).read_bytes().decode("utf-8", "surrogateescape")
 
     def exists(self, path):
         return os.path.exists(path)

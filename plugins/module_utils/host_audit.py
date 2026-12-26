@@ -128,8 +128,7 @@ def labelled(path):
 
 def leads_to(path):
     """Where the link PATH leads, never asked of a share whose file server may be gone."""
-    with open(path_placement.MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
-        table = path_placement.mounts(f.read())
+    table = path_placement.mounts(path_placement.mount_text())
     return path_placement.lands(path, table, path_placement.network_types(fstypes.SHARED_PROMQL))
 
 

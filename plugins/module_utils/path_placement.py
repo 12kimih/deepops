@@ -38,14 +38,34 @@ MOUNTINFO = "/proc/self/mountinfo"
 ANSWER_SECONDS = 20
 
 
+def mount_text(path=MOUNTINFO):
+    """The mount table as the kernel wrote it: any byte a name may hold (a person names their
+    own FUSE mount), and no carriage return taken for the end of a line."""
+    with open(path, "rb") as f:
+        return f.read().decode("utf-8", "surrogateescape")
+
+
+def rows(text):
+    """[(the fields before " - ", those after: type, source, options)] of a mountinfo TEXT.
+    The kernel escapes space, tab, newline and backslash in a name and nothing else, so the
+    lines end at a newline and the fields at a space alone: splitlines() and split() cut at
+    a form feed or U+2028 in a name too, and the mount was not in the table, what is below
+    it taken for this host's own disk."""
+    out = []
+    for line in text.split("\n"):
+        left, sep, right = line.partition(" - ")
+        fields = left.split(" ")
+        if sep and len(fields) >= 6:
+            out.append((fields, right.split(" ")))
+    return out
+
+
 def mounts(text):
     """[(mount point, type)] of a mountinfo TEXT, longest mount point first; of two on one
     point the last, which hides the other, first."""
     out = []
-    for line in text.splitlines():
-        left, _, right = line.partition(" - ")
-        fields, after = left.split(), right.split()
-        if len(fields) >= 5 and after:  # a space or a tab in a name is an octal escape
+    for fields, after in rows(text):
+        if after[0]:
             point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
             out.append((point, after[0]))
     return sorted(reversed(out), key=lambda m: len(m[0]), reverse=True)
@@ -143,8 +163,7 @@ def said(points, seconds):
 
 
 def main(argv):
-    with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
-        table = mounts(f.read())
+    table = mounts(mount_text())
     network, seconds = network_types(argv[0]), float(argv[1])
     paths = {path: placement(path, table, network) for path in argv[2:]}
     shares = {at["mount"] for at in paths.values() if at["network"]} if seconds > 0 else ()

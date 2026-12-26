@@ -66,7 +66,7 @@ import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the commands of /usr/local/libexec
 # Installed beside this file (roles/break_glass); in the repository, plugins/module_utils.
-from path_placement import mounts, network_types, placement  # noqa: E402
+from path_placement import mount_text, mounts, network_types, placement  # noqa: E402
 
 DIRECTORY_MODULES = ("pam_sss.so", "pam_ldap.so", "pam_krb5.so", "pam_winbind.so")
 
@@ -463,7 +463,7 @@ def main(argv=None):
             group=read(os.path.join(root, "etc/group")) or "",
             sudoers=read(os.path.join(root, "etc/sudoers")),
             nsswitch=read(os.path.join(root, "etc/nsswitch.conf")) or "",
-            mountinfo=read(os.path.join(root, "proc/self/mountinfo")) or "",
+            mountinfo=mount_text(os.path.join(root, "proc/self/mountinfo")),
             network=network_types(args.network_fstypes),
             sshd=sshd,
             pamdir=os.path.join(root, "etc/pam.d"),

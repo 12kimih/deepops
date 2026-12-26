@@ -51,7 +51,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-from . import config, job_cgroup, proc, procfs
+from . import config, job_cgroup, path_placement, proc, procfs
 from .cleanup import unescape_mount
 from .cli import run_main
 from .files import read_state, write_atomic, write_textfile
@@ -147,14 +147,11 @@ def mounts(mountinfo, filesystems):
     is mounted in several places (bind mounts), the mount of its root, else the first."""
     out = {}
     try:
-        with open(mountinfo) as f:
-            lines = f.readlines()
+        table = path_placement.rows(path_placement.mount_text(mountinfo))
     except OSError:
         return out
-    for line in lines:
-        head, _, tail = line.partition(" - ")
-        fields, rest = head.split(), tail.split()
-        if len(fields) < 5 or not rest or rest[0] not in filesystems:
+    for fields, rest in table:
+        if rest[0] not in filesystems:
             continue
         dev, root, point = fields[2], fields[3], unescape_mount(fields[4])
         if dev not in out or (root == "/" and out[dev][2] != "/"):

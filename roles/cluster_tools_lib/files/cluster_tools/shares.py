@@ -30,10 +30,7 @@ NETWORK = path_placement.network_types(SHARED_PROMQL)
 
 def table(text=None):
     """The mount table (TEXT, a test's), as path_placement reads it."""
-    if text is None:
-        with open(path_placement.MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
-            text = f.read()
-    return path_placement.mounts(text)
+    return path_placement.mounts(path_placement.mount_text() if text is None else text)
 
 
 def at(path, text=None):

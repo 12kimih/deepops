@@ -88,9 +88,10 @@ def node_images(nodes, profiles):
 
 def mounted_under(root, mountinfo="/proc/self/mountinfo"):
     """Whether anything is mounted at or under ROOT (an image open for a build)."""
-    with open(mountinfo) as f:
+    # Any byte a name may hold, the fields cut at a space alone: the kernel escapes no other.
+    with open(mountinfo, newline="\n", encoding="utf-8", errors="surrogateescape") as f:
         for line in f:
-            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), line.split()[4])
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), line.split(" ")[4])
             if point == root or point.startswith(root + "/"):
                 return True
     return False

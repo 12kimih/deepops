@@ -239,8 +239,7 @@ def silent_shares(items):
     """The mounts below which ITEMS name a file, a directory or a tree (a CUDA tree on the
     shared software prefix) and which do not answer: each is looked at from here on, and a
     look there would not return."""
-    with open(path_placement.MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
-        table = path_placement.mounts(f.read())
+    table = path_placement.mounts(path_placement.mount_text())
     network = path_placement.network_types(fstypes.SHARED_PROMQL)
     paths = {i.partition(":")[2] for i in items if i.startswith(("file:/", "dir:/", "tree:/"))}
     found = [path_placement.placement(path, table, network) for path in paths]

@@ -201,17 +201,14 @@ def mount_of(path, text=None):
     PATH, the last mounted where several share one. None when nothing matches. PATH's links
     are followed without asking a share anything (shares.lands): os.path.realpath waited for
     a file server that was gone, and a backup's other destinations with it."""
-    from . import shares  # it reads the types below
+    from . import path_placement, shares  # shares reads the types below
 
     if text is None:
-        with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
-            text = f.read()
+        text = path_placement.mount_text(MOUNTINFO)
     path = shares.lands(path, text)
     best = None
-    for line in text.splitlines():
-        head, sep, tail = line.partition(" - ")
-        fields, rest = head.split(), tail.split()
-        if not sep or len(fields) < 6 or len(rest) < 3:
+    for fields, rest in path_placement.rows(text):
+        if len(rest) < 3:
             continue
         point = unescape_mount(fields[4])
         if not (path == point or path.startswith(point.rstrip("/") + "/")):
