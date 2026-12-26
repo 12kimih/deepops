@@ -222,6 +222,23 @@ fn count_cpu_only(nodes: &mut [Node], jobs: &[Job]) {
     }
 }
 
+/// Takes what a partition leaves its jobs without GPUs on a node (its twin's `MaxCPUsPerNode`) for
+/// their room there.
+fn limit_cpu_only(nodes: &mut [Node], partitions: &Reply) {
+    for partition in partitions.records() {
+        let Some(limit) = partition.dig(&["maximums", "cpu_jobs_per_node"]).as_int() else {
+            continue;
+        };
+        let name = partition.get("name").text();
+        for node in nodes
+            .iter_mut()
+            .filter(|node| node.partitions.iter().any(|own| own == name))
+        {
+            node.cpu_room = node.cpu_room.min(limit);
+        }
+    }
+}
+
 /// Each person's jobs and what they hold, those who hold most first.
 fn read_users(chosen: &[Job]) -> Vec<User> {
     let mut users: IndexMap<&str, User> = IndexMap::new();
@@ -401,6 +418,7 @@ impl Model {
         let records = snapshot.jobs.into_records();
         let jobs: Vec<Job> = records.map(|record| read(&record)).collect();
         count_cpu_only(&mut nodes, &jobs);
+        limit_cpu_only(&mut nodes, &snapshot.partitions);
 
         let holding = || jobs.iter().filter(|job| job.holds);
         let mine: BTreeSet<String> = holding()

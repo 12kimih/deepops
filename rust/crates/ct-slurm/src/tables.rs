@@ -169,6 +169,9 @@ pub const IO_OVER: &str = "I/O 과다 점유";
 /// The Python's `vocab.RULE_CANCEL_MARK`.
 pub const RULE_CANCEL_MARK: &str = "cluster-rule-cancel";
 
+/// The end of the name of a partition's twin for CPU jobs.
+pub const TWIN: &str = ".cpu";
+
 /// Seconds a Slurm client may take.
 pub const TIMEOUT: u64 = 20;
 

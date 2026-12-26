@@ -71,7 +71,8 @@ pub(crate) struct Node {
     pub(crate) cpu_total: i64,
     pub(crate) cpu_used: i64,
     threads: i64,
-    /// The CPUs a job without GPUs may take: all but the cores kept for GPU jobs.
+    /// The CPUs a job without GPUs may take: all but the cores kept for GPU jobs, and no more than
+    /// a partition of the node leaves such jobs.
     cpu_room: i64,
     /// What such jobs hold of them.
     cpu_only_used: i64,
