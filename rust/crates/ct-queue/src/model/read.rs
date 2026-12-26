@@ -6,15 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use ct_prom::live::Gpus;
 use ct_site::Site;
 use ct_site::facts::Place;
+use ct_slurm::Reply;
 use ct_slurm::gres::{indexes, items, of_job};
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::{Select, cores_kept, expected_cpus, label, node_cpus, tasks};
-use ct_slurm::order::{gpu_place, qos_tier, qos_tiers};
+use ct_slurm::order::{GpuOrder, qos_tier, qos_tiers};
 use ct_slurm::read::num;
 use ct_slurm::sizes::memory_mib;
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
-use ct_slurm::{Reply, order};
 use ct_text::Json;
 use ct_text::text::{listed, natural};
 use indexmap::IndexMap;
@@ -101,13 +101,13 @@ fn read_node(record: &Json, gres: &str) -> Node {
 
 /// A job's GRES as Slurm spells a request: gpu:TYPE:COUNT, the count the untyped total (a typed
 /// request counts there too, never twice); "" for none.
-fn gres_label(tres: &Tres, gres: &str) -> String {
+fn gres_label(tres: &Tres, gres: &str, gpus: &GpuOrder) -> String {
     let total = tres.count(&format!("gres/{gres}"));
     if total == 0 {
         return String::new();
     }
     let mut kinds: Vec<String> = tres.typed(gres).into_keys().collect();
-    kinds.sort_by_cached_key(|kind| gpu_place(kind));
+    kinds.sort_by_cached_key(|kind| gpus.place(kind));
     if kinds.is_empty() {
         format!("{gres}:{total}")
     } else {
@@ -121,6 +121,7 @@ fn read_job(
     now: i64,
     threads: &BTreeMap<String, i64>,
     select: Select,
+    gpus: &GpuOrder,
 ) -> Job {
     let text = |field: &str| record.get(field).text().to_owned();
     let state = JobState::of(record.get("job_state"));
@@ -163,7 +164,7 @@ fn read_job(
         hosts: hostnames(record.get("nodes").text()),
         node_count,
         cpus,
-        gres: gres_label(shown, gres),
+        gres: gres_label(shown, gres, gpus),
         node_cpus: if holds {
             node_cpus(record)
         } else {
@@ -412,7 +413,8 @@ impl Model {
             }
         }
         let select = Select::of(snapshot.config.as_deref());
-        let read = |record: &Json| read_job(record, &gres, view.now, &threads, select);
+        let gpu_order = GpuOrder::of(view.site.get("gpu_order"));
+        let read = |record: &Json| read_job(record, &gres, view.now, &threads, select, &gpu_order);
         let gpus_used = quota::gpu_used(&snapshot.jobs);
         // The largest reply by far: each record goes as soon as it is read.
         let records = snapshot.jobs.into_records();
@@ -461,15 +463,24 @@ impl Model {
             for user in &mut users {
                 user.teams = accounts.get(&user.name).cloned().unwrap_or_default();
             }
-            teams = quota::of_teams(associations, &classes, &gpus_used, &view.order.qos);
+            teams = quota::of_teams(
+                associations,
+                &classes,
+                &gpus_used,
+                &view.order.qos,
+                &gpu_order,
+            );
         }
         let types: BTreeSet<&String> = nodes
             .iter()
             .flat_map(|node| node.gres_types.keys())
             .collect();
         let mut gpu_types: Vec<String> = types.into_iter().cloned().collect();
-        gpu_types.sort_by_cached_key(|kind| order::gpu_place(kind));
+        gpu_types.sort_by_cached_key(|kind| gpu_order.place(kind));
         let (waiting, reason_details) = read_waiting(&chosen);
+        for job in &mut chosen {
+            pools.arrange(&mut job.partitions);
+        }
         place(&mut chosen, &pools, view.site);
         Model {
             cluster,

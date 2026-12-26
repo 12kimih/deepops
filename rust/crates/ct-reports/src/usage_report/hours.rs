@@ -9,7 +9,7 @@ use std::time::Duration;
 use ct_notify::cards::{self, Column, Fact};
 use ct_prom::Prometheus;
 use ct_prom::api::Error;
-use ct_slurm::order::{gpu_place, qos_place};
+use ct_slurm::order::{GpuOrder, qos_place};
 use ct_slurm::states::OUTSIDE_SLURM;
 use ct_text::Json;
 use ct_text::number::{grouped, round, round_to};
@@ -167,13 +167,14 @@ impl Reports<'_> {
         let mut names: Vec<&str> = names.into_iter().collect();
         names.sort_by_key(|name| qos_place(name, &self.qos_order));
         let types = summed(&mine, |row| (row.user.as_str(), row.gpu_type.as_str()));
+        let gpus = GpuOrder::of(self.site.get("gpu_order"));
         let mut body = Vec::new();
         for (person, held, _) in &people {
             let mut own: Vec<_> = types
                 .iter()
                 .filter(|((user, _), ..)| user == person)
                 .collect();
-            own.sort_by_key(|((_, gpu_type), ..)| gpu_place(gpu_type));
+            own.sort_by_key(|((_, gpu_type), ..)| gpus.place(gpu_type));
             let mut first = [(*person).to_owned(), cell(*held)];
             for ((_, gpu_type), held, idle) in own {
                 let in_qos = names.iter().map(|qos| {
@@ -214,8 +215,9 @@ impl Reports<'_> {
             }
         }
         let mut kinds = summed(rows, |row| (row.gpu_type.as_str(), row.qos.as_str()));
+        let gpus = GpuOrder::of(self.site.get("gpu_order"));
         kinds.sort_by_key(|((gpu_type, qos), ..)| {
-            (gpu_place(gpu_type), qos_place(qos, &self.qos_order))
+            (gpus.place(gpu_type), qos_place(qos, &self.qos_order))
         });
         let dash = |text: &str| if text.is_empty() { "-" } else { text }.to_owned();
         let mut body = Vec::new();

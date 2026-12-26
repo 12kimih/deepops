@@ -13,6 +13,7 @@ use ct_notify::slack::text::escape;
 use ct_prom::Prometheus;
 use ct_site::enforcement::Mode;
 use ct_slurm::acting::On;
+use ct_slurm::order::GpuOrder;
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_term::measure::span;
@@ -214,7 +215,7 @@ pub(super) fn by_owner<'j, J: Owned>(
 /// Whether Slurm's record of a job is still the run that was judged, computing, on the GPUs found
 /// idle. What it is now nobody measured: the next run judges it.
 fn is_as_judged(seen: &Seen, record: &Json) -> bool {
-    let (now, _) = idle::jobs(std::slice::from_ref(record), 0.0);
+    let (now, _) = idle::jobs(std::slice::from_ref(record), 0.0, &GpuOrder::default());
     let job = &seen.job;
     let is_same = now.iter().any(|now| {
         now.running

@@ -39,6 +39,7 @@ use ct_prom::textfile::{Series, render};
 use ct_site::Site;
 use ct_slurm::Slurm;
 use ct_slurm::gres::node_gpus;
+use ct_slurm::order::GpuOrder;
 use ct_slurm::read::{Kind, num};
 use ct_slurm::states::NodeState;
 use ct_sys::exits::{AT_RISK, Failure, OK};
@@ -237,7 +238,12 @@ impl Reports<'_> {
 
     /// The jobs that hold an allocation, and by person those that wait.
     fn jobs(&self, now: f64) -> Result<(Vec<Job>, IndexMap<String, Waiting>), Failure> {
-        Ok(jobs(self.slurm.load(Kind::JobsDetail)?.records(), now))
+        let gpus = GpuOrder::of(self.site.get("gpu_order"));
+        Ok(jobs(
+            self.slurm.load(Kind::JobsDetail)?.records(),
+            now,
+            &gpus,
+        ))
     }
 
     /// Every GPU of the nodes, and the nodes that run no job.
