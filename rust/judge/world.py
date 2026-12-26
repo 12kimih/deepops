@@ -668,11 +668,14 @@ class World:
 
     def tell(self, path, texts):
         """Each reader gets a pipe of its own: while one waits for its text, the next pipe is
-        put in the place, so nobody can open one that is read already. Where the place went in
-        between (its process ended), this reader is the last."""
+        put in the place, so nobody can open one that is read already. Where the place went
+        (its process ended), before a reader came or after it, no more are told."""
         following = os.path.join(self.place, "pipe-" + path.replace("/", "-"))
         for text in itertools.chain(texts, itertools.repeat(texts[-1])):
-            fd = os.open(path, os.O_WRONLY)  # once somebody reads
+            try:
+                fd = os.open(path, os.O_WRONLY)  # once somebody reads
+            except FileNotFoundError:
+                return
             os.mkfifo(following)
             try:
                 os.rename(following, path)
