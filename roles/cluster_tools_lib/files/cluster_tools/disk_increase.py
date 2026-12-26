@@ -241,7 +241,8 @@ def listing(doc, now, rule, disk):
 
 
 # The bot's requests: list; ask LOGIN REASON; back LOGIN; told ID...
-ARITY = {"list": (0,), "ask": (2,), "back": (1,), "told": range(1, 101)}
+MOST = 100  # the most events one request marks told
+ARITY = {"list": (0,), "ask": (2,), "back": (1,), "told": range(1, MOST + 1)}
 
 
 def serve(cfg, original, now, disk):

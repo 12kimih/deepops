@@ -16,6 +16,7 @@ The list in the status channel holds everyone's reason: one message kept up to d
 
 import time
 
+from cluster_tools.disk_increase import MOST  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import Error, NotDelivered, append, keep  # the cluster's library (PYTHONPATH)
 
 from . import increase_blocks
@@ -81,12 +82,16 @@ def _state(row):
 
 def round_(feature, slack, channel, seen, say, now=None):
     """One round: SAY(login, text) each event the service has, forgotten there once said or
-    when the person cannot be reached at all (NotDelivered), then the list in CHANNEL and
+    when the person cannot be reached at all (NotDelivered), MOST at a time, so a round cut
+    short tells few of them again; then the list in CHANNEL and
     its changes since the last round (SEEN, the caller keeps it). The failures, one line
     each; a failure to read the service is raised."""
     now = time.time() if now is None else now
     listed, failures, told = feature.run("list"), [], []
     for event in listed["events"]:
+        if len(told) == MOST:
+            feature.run("told", *told)
+            told = []
         text = increase_blocks.event(feature.filesystem, event, listed)
         try:
             say(event["user"], text)
@@ -97,7 +102,7 @@ def round_(feature, slack, channel, seen, say, now=None):
             continue
         told.append(event["id"])
     if told:
-        listed = feature.run("told", *told[:100])
+        listed = feature.run("told", *told)
     rows = {
         f"{r['user']} {r['asked']}": {**r, "state": _state(r)} for r in listed["running"] + listed["waiting"]
     }

@@ -99,6 +99,25 @@ class Increase(unittest.TestCase):
         self.assertEqual(self.round(unlinked), [])
         self.assertEqual(self.host.doc["events"], [], "nobody to tell: not tried for ever")
 
+    def test_every_event_is_told_once_however_many(self):
+        """One request marked a hundred told, and the round left the rest: those were told
+        again at the next one."""
+        record = dict.fromkeys(("amount", "asked", "started", "ends"), NOW) | {"reason": "x", "why": ""}
+        for n in range(230):
+            di._event(self.host.doc, "ended", {**record, "user": f"u{n}"}, NOW)
+        words = []
+        serve = self.host.__call__
+
+        def host(op, *ids):
+            words.append(len(ids))
+            return serve(op, *ids)
+
+        self.feature.run = host
+        self.assertEqual(self.round(), [])
+        self.assertEqual(self.round(), [])
+        self.assertEqual(sorted(u for u, _ in self.said), sorted(f"u{n}" for n in range(230)))
+        self.assertLessEqual(max(words), di.MOST)
+
     def test_a_second_request_is_refused_and_giving_back_ends_it(self):
         self.ask("ann")
         self.assertEqual(self.ask("ann").status, "refused")
