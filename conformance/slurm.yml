@@ -651,6 +651,11 @@ upstreams:
         text: A preempted job gets SIGCONT and SIGTERM at once, then SIGCONT, SIGTERM and SIGKILL at its new end time after GraceTime (KillWait after); --signal is sent at preemption only with PreemptParameters=send_user_signal; batch jobs requeue with JobRequeue=1.
         source: https://slurm.schedmd.com/preempt.html
         code: [roles/slurm/defaults/main.yml#KillWait]
+      - id: preempt-requeue-count
+        kind: other
+        text: "_job_complete adds one to batch_flag at every requeue in which the batch script ended by itself, a preempted job's within its grace time (GRACE_PREEMPT) as well as a failed launch; over MaxBatchRequeue, 5 by default, _handle_requeue_limit holds the job (JOB_REQUEUE_HOLD, launch failure limit exceeded requeued held). A job killed at the end of its grace time is not counted. slurm.conf(5) names the limit for failed launches alone."
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/slurmctld/job_mgr.c
+        code: [roles/slurm/defaults/main.yml#MaxBatchRequeue]
       - id: sacctmgr-option-prefix
         kind: other
         text: "sacctmgr takes an option (set) and a format field by case-insensitive prefix, the first of its parser's list that matches: MinPrioThreshold, the man page's name, is too long for the QoS set parser's MinPrioThresh, so the table uses MinPrioThresh, which both parsers resolve; the header -P prints differs from the name for some (GrpSubmit, MaxSubmit, MaxSubmitPA, MaxSubmitPU, MinPrioThres, UsageThres, Share, Def QOS, Descr, Org)."

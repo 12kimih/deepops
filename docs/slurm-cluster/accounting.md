@@ -200,6 +200,11 @@ on the node's cache first. A job of the submit policy's own rules (GPU counts, i
 jobs) is held to them on this QoS too, but where `gpus_per_node_by_qos` or
 `interactive_gpu_qos` names it.
 
+A job may be preempted any number of times. Slurm's own `MaxBatchRequeue` (5) counts each
+preemption in which the job saved its state and exited by itself as a failed launch and then
+holds the job (`launch failure limit exceeded requeued held`); deepops sets it to 1000. A
+job held before that goes on with `scontrol release <job>`.
+
 ## What the deploy removes
 
 What the file and the roster do not list is reported (`unmanaged`) and left alone, and

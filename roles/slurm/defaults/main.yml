@@ -343,6 +343,11 @@ slurm_conf_defaults:
   BatchStartTimeout: 600
   JobAcctGatherType: jobacct_gather/cgroup
   KillWait: 120
+  # Slurm holds a job for good at this many requeues in which its script ended by itself,
+  # and a preempted job that saves its state on the signal and exits does just that: at
+  # Slurm's 5, the job that did as told was held at its fifth preemption. What the limit
+  # is for, a job that fails at each launch, drains a node each time, which has its alert.
+  MaxBatchRequeue: 1000
   # Scheduler, job, node and partition metrics on slurmctld's port, /metrics/<set>, for
   # Prometheus. https://slurm.schedmd.com/metrics.html
   MetricsType: metrics/openmetrics
