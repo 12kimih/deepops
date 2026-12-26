@@ -809,11 +809,6 @@ def offer(job, to, run=run):
     return run("scontrol", "update", f"JobId={address(job, waiting=True)}", f"Partition={to}")
 
 
-def comment(job, text, run=run):
-    """Write TEXT in the AdminComment of the job of the record JOB."""
-    return run("scontrol", "update", f"JobId={address(job)}", f"AdminComment={text}")
-
-
 def judge_again(job, run=run):
     """Have Slurm judge the job of the record JOB anew, one it judged never to run
     (job_unrunnable): that leaves it at priority 0, which no scheduling pass looks at, so
@@ -825,16 +820,17 @@ def judge_again(job, run=run):
     return run("scontrol", "update", f"JobId={address(job, waiting=True)}", comment_)
 
 
-def cancel(jobs, run=run):
-    """Cancel the jobs of the records JOBS, and no other."""
-    return run("scancel", *[address(j) for j in jobs])
+def cancel(jobs, run=run, comment="", waiting=False):
+    """Cancel the jobs of the records JOBS (WAITING: address), and no other, COMMENT in the
+    AdminComment of each by the same request (slurmctld writes it before it ends the job:
+    src/slurmctld/job_mgr.c _foreach_signal_job)."""
+    marked = [f"--admin-comment={comment}"] if comment else []
+    return run("scancel", *marked, *[address(j, waiting) for j in jobs])
 
 
 def cancel_marked(job, text, run=run, waiting=False):
-    """Cancel the job of the record JOB (WAITING: address), TEXT in its AdminComment by the
-    same request (slurmctld writes it before it ends the job: src/slurmctld/job_mgr.c
-    _foreach_signal_job)."""
-    return run("scancel", f"--admin-comment={text}", address(job, waiting))
+    """cancel() of the one job of the record JOB, TEXT its comment."""
+    return cancel([job], run, text, waiting)
 
 
 # --- Generic resources (GRES) -------------------------------------------------------

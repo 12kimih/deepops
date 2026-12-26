@@ -202,7 +202,7 @@ class Kept(unittest.TestCase):
             self.assertEqual(path.read_text(), text)
         path.unlink()
         path.mkdir()
-        with self.assertRaises(OSError):
+        with self.assertRaisesRegex(CannotRun, "not read .*nothing done"):
             window(str(path))
 
     def test_a_directory_that_cannot_be_read_is_not_one_without_files(self):
