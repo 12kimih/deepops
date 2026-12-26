@@ -2,6 +2,8 @@
 - name: Prepare
   hosts: all
   become: true
+  roles:
+    - role: directory_defaults  # ldap_readers
   tasks:
     - name: Update the apt cache
       ansible.builtin.apt:
@@ -17,11 +19,12 @@
       delegate_to: localhost
       become: false
 
-    - name: Write the read-only account's password file
+    - name: Write each read-only account's password file
       ansible.builtin.copy:
         content: molecule-only
-        dest: "{{ ldap_secrets_dir }}/sssd.password"
+        dest: "{{ ldap_secrets_dir }}/{{ item }}.password"
         mode: "0600"
+      loop: "{{ ldap_readers }}"
       delegate_to: localhost
       become: false
 

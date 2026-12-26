@@ -138,13 +138,21 @@
     state: started
     enabled: true
 
-# Every host showed the three units failed (HostSystemdUnitFailed, 2026-11-23).
+# Every host showed the three units failed (HostSystemdUnitFailed, 2026-11-23). Which there
+# are is the package's: sssd-pam-priv.socket is gone from a newer sssd (2.12, Ubuntu 26.04).
+- name: Look for the socket units of the monitor's responders
+  find_present:
+    paths: /usr/lib/systemd/system
+    patterns: "{{ sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
+    file_type: any
+  register: sssd_client_sockets_there
+
 - name: Leave the socket units of the monitor's responders off
   systemd_unit:
     name: "{{ item }}"
     enabled: false
     state: stopped
-  loop: "{{ sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
+  loop: "{{ sssd_client_sockets_there.files | map(attribute='path') | map('basename') | sort }}"
 
 # What follows asks the running sssd; in a node image none runs (deepops_image_build):
 # its nodes start sssd at boot, which reaches the directory before logins are let in
@@ -154,7 +162,7 @@
   block:
     - name: Read which of them systemd still holds as failed
       ansible.builtin.command:
-        argv: "{{ ['systemctl', 'is-failed'] + sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
+        argv: "{{ ['systemctl', 'is-failed'] + sssd_client_sockets_there.files | map(attribute='path') | map('basename') | sort }}"
       register: sssd_client_sockets_failed
       changed_when: false
       failed_when: false
@@ -162,7 +170,7 @@
 
     - name: Clear their failed state
       change_command:
-        argv: "{{ ['systemctl', 'reset-failed'] + sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
+        argv: "{{ ['systemctl', 'reset-failed'] + sssd_client_sockets_there.files | map(attribute='path') | map('basename') | sort }}"
       when: "'failed' in sssd_client_sockets_failed.stdout_lines"
 
     # After the server was away (a restart for a renewed certificate) SSSD retries on a
