@@ -52,6 +52,14 @@ class GrantedScopes(unittest.TestCase):
         with self.answer({"ok": True}, None), self.assertRaises(slack.Error):
             slack.Slack("xoxb-t").granted_scopes()
 
+    def test_it_stays_within_the_run_s_time_for_slack(self):
+        with self.answer({"ok": True}, "chat:write") as sent:
+            slack.Slack("xoxb-t", budget=5).granted_scopes()
+            self.assertLessEqual(sent.call_args.kwargs["timeout"], 5)
+            with self.assertRaises(slack.Error) as ctx:
+                slack.Slack("xoxb-t", budget=0).granted_scopes()
+        self.assertEqual((ctx.exception.code, sent.call_count), ("over_budget", 1))
+
 
 class SlackTests(unittest.TestCase):
     def test_what_users_named_is_shown_as_text_and_columns_line_up(self):
