@@ -863,8 +863,7 @@ def container_rule(data):
 
 def unrunnable_rule(data):
     """A job Slurm judged never to run as asked (BadConstraints at priority 0): cancelled
-    after its alert's time where the rule is on enforce (cluster_cancel_unrunnable_jobs),
-    with no notice to anyone's person (person_alerts.QUIET)."""
+    after its alert's time where the rule is on enforce (cluster_cancel_unrunnable_jobs)."""
     r = rule(data, "unrunnable-job")
     if not r["active"]:
         return "\n"

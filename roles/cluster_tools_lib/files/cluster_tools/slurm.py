@@ -564,16 +564,44 @@ def job_waiting(job):
     return tasks, tasks * int(tres_str(job.get("tres_req_str")).get("gres/gpu") or 0)
 
 
-def job_unrunnable(job):
-    """Whether Slurm judged JOB (a `scontrol show jobs` record) never to run as asked: it
+def cpus_over(job, partition):
+    """Whether JOB, one without GPUs, asks for more CPUs than PARTITION, a record of that query,
+    lets such jobs hold: a task on one node, or all of them on all its nodes. False where
+    it limits none (_one_pool)."""
+    limit = num((partition.get("maximums") or {}).get("cpu_jobs_per_node"))
+    if limit is None:
+        return False
+    cpus = int(tres_str(job.get("tres_req_str")).get("cpu") or 0)
+    on_one = cpus if (num(job.get("tasks")) or 1) <= 1 else num(job.get("cpus_per_task")) or 1
+    return on_one > limit or cpus > limit * ((partition.get("nodes") or {}).get("total") or 1)
+
+
+def over_cpu_limit(job, partitions):
+    """Whether JOB waits for good as it asks for more CPUs than any of its partitions lets jobs
+    without GPUs have on a node, of PARTITIONS, the records of that query. The submit policy
+    refuses such a request, so the limit fell after it was submitted (a larger DefCpuPerGPU).
+    Slurm goes on trying it and says only why (vocab.OVER_CPU_LIMIT; measured, 26.05.6 and
+    26.11.1)."""
+    if job.get("state_reason") not in vocab.OVER_CPU_LIMIT:
+        return False
+    if tres_str(job.get("tres_req_str")).get("gres/gpu"):
+        return False
+    by_name = {p["name"]: p for p in partitions}
+    named = [by_name.get(n) for n in (job.get("partition") or "").split(",") if n]
+    return bool(named) and all(p and cpus_over(job, p) for p in named)
+
+
+def job_unrunnable(job, partitions=()):
+    """Whether JOB (a `scontrol show jobs` record) can never run as asked: over the CPUs its
+    PARTITIONS (that query's records) let it have (over_cpu_limit), or as Slurm judged: it
     waits with reason vocab.UNRUNNABLE and priority 0 (job_scheduler.c "non-runnable": no
     node of its partitions can hold it). The same reason at another priority is one
     partition's passing try (node_scheduler.c); a change of the nodes' features gives
     such a job its priority back (job_mgr.c), so it is not unrunnable any more."""
-    state = {f.upper() for f in job.get("job_state") or []}
-    return (
-        "PENDING" in state and job.get("state_reason") == vocab.UNRUNNABLE and num(job.get("priority")) == 0
-    )
+    if "PENDING" not in {f.upper() for f in job.get("job_state") or []}:
+        return False
+    judged = job.get("state_reason") == vocab.UNRUNNABLE and num(job.get("priority")) == 0
+    return judged or over_cpu_limit(job, partitions)
 
 
 def accounting_label(job):
@@ -698,6 +726,50 @@ def cancel_takes(job, run=run):
         j for j in job_records(het, run) if num(j["het_job_id"]) == het and j["job_id"] != job["job_id"]
     )
     return [str(j["job_id"]) for j in others if {"RUNNING", "SUSPENDED", "PENDING"} & set(j["job_state"])]
+
+
+def of_before(job, since):
+    """Whether JOB was submitted before SINCE, when what sizes and places jobs last changed
+    (metrics.policy_since). So is one that was requeued: Slurm gives it a new submit time
+    then, and what it asks for is from before (measured, 26.05.6 and 26.11.1)."""
+    return (num(job.get("submit_time")) or 0) < since or bool(num(job.get("restart_cnt")))
+
+
+def elsewhere(job, partitions, policy):
+    """Where else JOB (a record), which Slurm judged its partitions can never run, may be
+    offered, in turn, each a list as scontrol takes it: its own partitions and those the
+    submit POLICY (site.info's submit_policy) sends such a job to, that take its QoS. A
+    CPU-only job goes to the twin of a partition that has one (_one_pool) where its limit holds
+    it, and last to such partitions themselves, whose nodes have more than that. PARTITIONS:
+    the partitions query's records."""
+    by_name = {p["name"]: p for p in partitions}
+    names = lambda v: [n.strip() for n in v.split(",") if n.strip()] if isinstance(v, str) else list(v or [])  # noqa: E731
+    tres, own = tres_str(job.get("tres_req_str")), names(job.get("partition") or "")
+    types = [k.split(":", 1)[1] for k in tres if k.startswith("gres/gpu:")]
+    aside = {*names(policy.get("named_partitions")), *(policy.get("partition_access") or {})}
+    sent = policy.get("cpu_partitions") if not tres.get("gres/gpu") else (
+        (policy.get("gpu_partitions") or {}).get(types[0]) if len(types) == 1 else [])  # fmt: skip
+    if aside & set(own):  # reached by its name alone: nobody is moved out of it, or into it
+        sent = []
+
+    def takes(partition):
+        listed = names(((partition or {}).get("qos") or {}).get("allowed"))
+        return partition and (not listed or "ALL" in listed or job.get("qos") in listed)
+
+    to = [
+        n for n in dict.fromkeys([*own, *(n for n in names(sent) if n not in aside)]) if takes(by_name.get(n))
+    ]
+    if tres.get("gres/gpu"):
+        return [",".join(to)] if set(to) - set(own) else []
+    limited = [n for n in to if num((by_name[n].get("maximums") or {}).get("cpu_jobs_per_node")) is not None]
+    first = [n + TWIN if n in limited else n for n in to if not cpus_over(job, by_name[n])]
+    return [",".join(t) for t in (first if limited or set(to) - set(own) else [], limited) if t]
+
+
+def offer(job, to, run=run):
+    """Offer the waiting job of the record JOB to the partitions TO (elsewhere): the update
+    has Slurm judge it anew too (judge_again). root's, which the submit policy leaves as it is."""
+    return run("scontrol", "update", f"JobId={address(job, waiting=True)}", f"Partition={to}")
 
 
 def comment(job, text, run=run):
@@ -921,10 +993,12 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
     """{"cpu" or "memory": the share held of the default} of JOB where it is not its
     partition's (DEFAULTS, partition_defaults; NODES and CONFIG the replies of those
     queries); {} for a job sized right, or that cannot be told. A GPU job's CPUs and memory
-    follow from its GPUs (GPU_JOBS) by the partition it runs in, that one alone: the same
-    GPUs there bring the same, however the job asked for them, and one that waits has no
-    partition yet. A CPU job's memory follows from its CPUs (CPU_JOBS) from its submission
-    on, so a waiting one is judged by any it is offered to. A job of two GPU types is
+    follow from its GPUs (GPU_JOBS) by the partition it runs in: the same GPUs there bring
+    the same, however the job asked for them. One that waits is judged where the submit
+    policy sizes it at submission, on nodes whose tasks take whole cores of several CPUs
+    (job_submit.lua [2c]), by any partition it is offered to; elsewhere Slurm sizes it when
+    it starts. A CPU job's memory follows from its CPUs (CPU_JOBS) from its submission on,
+    so a waiting one is judged by any it is offered to. A job of two GPU types is
     root's alone (job_submit.lua names_a_mixed_node: a diagnosis of a node of two models),
     which takes the node whole and is sized by no default."""
     holds = vocab.job_holds(job["job_state"])
@@ -938,20 +1012,30 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
     if not gpus:
         each = [_defaults_in(p, defaults, config).get("DefMemPerCPU") for p in named]
         return _off("memory", memory, [cpus * m for m in each if m]) if cpu_jobs else {}
-    d = _defaults_in(named[0], defaults, config) if holds and len(named) == 1 else {}
-    if not gpu_jobs or not d.get("DefCpuPerGPU"):
+    if not gpu_jobs or not named or (holds and len(named) > 1):
         return {}
-    threads = [int(n.get("threads") or 1) for n in nodes["nodes"] if named[0] in (n.get("partitions") or [])]
-    core = max(threads, default=1) if task_per_core(config) else 1
-    want = d["DefCpuPerGPU"] * core * gpus
-    # Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
-    # rest, in whole cores each.
-    spare = (num(job.get("tasks")) or 1) * core if core > 1 else 1
-    per_gpu = d.get("DefMemPerGPU") or d["DefCpuPerGPU"] * core * d.get("DefMemPerCPU", 0)
-    return {
-        **({} if want - spare < cpus <= want else _off("cpu", cpus, [want])),
-        **_off("memory", memory, [per_gpu * gpus] if per_gpu else []),
-    }
+    found = []
+    for partition in named:
+        d = _defaults_in(partition, defaults, config)
+        threads = [
+            int(n.get("threads") or 1) for n in nodes["nodes"] if partition in (n.get("partitions") or [])
+        ]
+        core = max(threads, default=1) if task_per_core(config) else 1
+        if not d.get("DefCpuPerGPU") or not (holds or core > 1):
+            return {}
+        want = d["DefCpuPerGPU"] * core * gpus
+        # Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave
+        # the rest, in whole cores each.
+        spare = (num(job.get("tasks")) or 1) * core if core > 1 else 1
+        per_gpu = d.get("DefMemPerGPU") or d["DefCpuPerGPU"] * core * d.get("DefMemPerCPU", 0)
+        off = {
+            **({} if want - spare < cpus <= want else _off("cpu", cpus, [want])),
+            **_off("memory", memory, [per_gpu * gpus] if per_gpu else []),
+        }
+        if not off:
+            return {}
+        found.append(off)
+    return min(found, key=lambda off: sum(abs(1 - share) for share in off.values()))
 
 
 def _off(what, got, wants):

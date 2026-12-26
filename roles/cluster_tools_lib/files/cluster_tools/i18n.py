@@ -141,6 +141,7 @@ EN = {
     "노드당 GPU {counts}장": "{counts} GPUs per node",
     "노드당 GPU 수 제한": "GPUs per node limited",
     "대기 중": "waiting",
+    ", 제출 후 클러스터 설정이 바뀌어 실행 불가, 다시 제출 필요": ", cannot run since the cluster's settings changed after it was submitted, submit it again",
     "실행 불가": "cannot run",
     "같은 주소로 {per} {rate:g}번": "{rate:g} {per} to one address",
     "초당": "a second",
