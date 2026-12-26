@@ -19,9 +19,12 @@ import unrecorded  # noqa: E402
 
 TOOL = str(ROOT / "scripts/deepops/lint_paths.py")
 # What ansible-lint itself finds in the tree it stands in, run as a program: its
-# configuration is the process's (the directory, the arguments).
+# configuration is the process's (the directory, the arguments). Which are roles is by the kind
+# of the directories; the kind of 4,000 files, two thirds of its time, nobody asks here.
 FOUND = """
-from ansiblelint import cli
+from ansiblelint import cli, file_utils
+kind = file_utils.kind_from_path
+file_utils.kind_from_path = lambda path, **named: kind(path, **named) if path.is_dir() else ""
 from ansiblelint.utils import get_lintables
 options = cli.get_config(["-q"])
 print("\\n".join(str(x.path) for x in get_lintables(opts=options, args=options.lintables or None)))

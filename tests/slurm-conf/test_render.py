@@ -61,7 +61,7 @@ def variables(site=None, hosts=None, **overrides):
         "slurm_job_private_dirs": [],
         **overrides,
     }
-    values["hostvars"] = {n: {**values, **h, "ansible_facts": facts()} for n, h in nodes.items()}
+    values["hostvars"] = {n: {**values, "ansible_facts": facts(), **h} for n, h in nodes.items()}
     return values
 
 
@@ -417,13 +417,17 @@ class Role(unittest.TestCase):
             sc.slurm_settings([{"PMIxTmpDirBase": "/tmp"}], "mpi.conf")
 
     def test_the_default_partition_and_node(self):
-        conf = lines(rendered("slurm.conf", variables()))
+        conf = lines(
+            rendered("slurm.conf", variables(hosts={"node01": {"ansible_facts": facts(cpus=16, cores=8)}}))
+        )
         self.assertIn(
-            "NodeName=node01 Boards=1 CoresPerSocket=4 CPUs=8 Gres=gpu:2 RealMemory=2048 SocketsPerBoard=1 ThreadsPerCore=2",
+            "NodeName=node01 Boards=1 CoreSpecCount=2 CoresPerSocket=8 CPUs=16 Gres=gpu:2 RealMemory=2048 SocketsPerBoard=1"
+            " ThreadsPerCore=2",
             conf,
         )
         self.assertIn(
-            "PartitionName=batch Default=YES DefaultTime=12:00:00 DefMemPerCPU=256 MaxTime=7-00:00:00 Nodes=ALL",
+            "PartitionName=batch Default=YES DefaultTime=12:00:00 DefCPUPerGPU=2 DefMemPerCPU=160 MaxTime=7-00:00:00"
+            " Nodes=ALL",
             conf,
         )
 

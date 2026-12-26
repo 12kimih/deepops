@@ -43,7 +43,7 @@ fn table(heads: &[&str], rows: &[Vec<String>]) -> String {
     out + "</table>"
 }
 
-pub(super) fn html(model: &Model, title: &str, when: &str, host: &str) -> String {
+pub(super) fn html(model: &Model, title: &str, when: &str) -> String {
     let verdict: Vec<Vec<String>> = model
         .verdict
         .iter()
@@ -60,14 +60,6 @@ pub(super) fn html(model: &Model, title: &str, when: &str, host: &str) -> String
         escape(when),
         table(&["판정", "항목", "내용"], &verdict)
     );
-    if model.info > 0 {
-        let count = model.info.to_string();
-        out.extend([
-            "<p class='m'>참고 수준의 알림 ",
-            &count,
-            "건은 표시하지 않음</p>",
-        ]);
-    }
     for Table { title, heads, rows } in &model.tables {
         let rows: Vec<Vec<String>> = rows
             .iter()
@@ -75,8 +67,7 @@ pub(super) fn html(model: &Model, title: &str, when: &str, host: &str) -> String
             .collect();
         out.extend(["<h2>", &escape(title), "</h2>", &table(heads, &rows)]);
     }
-    let host = escape(host);
-    out + &format!("<p class='m'>deepops status-mail on {host}</p></div></body></html>")
+    out + "</div></body></html>"
 }
 
 pub(super) fn text(model: &Model, title: &str, when: &str) -> String {

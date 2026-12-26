@@ -268,7 +268,9 @@ class Rules(unittest.TestCase):
         from cluster_tools import site
 
         cases = sorted({restyle_cases.case_of(p) for p in FIXTURES.glob("*.json")})
-        self.assertGreaterEqual(set(cases), {"status", "hour", "day", "weekly", "disk", "fold", "bans"})
+        self.assertGreaterEqual(
+            set(cases), {"status", "hour", "day", "weekly", "disk", "fold", "bans-logged"}
+        )
         with mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
             pkg = restyle_cases.Package("cluster_tools")
@@ -1094,17 +1096,12 @@ class AdminTitles(unittest.TestCase):
             self.assertEqual(restyled(kept, rich.blocks(kept))[1], [], kept)
 
     def test_a_count_in_a_title_moves_below_it_once(self):
-        from cluster_bot import bans_blocks
-
-        for old, name, line in (("Banned addresses: 3", bans_blocks.LIST_TITLE, "3 addresses"),
-                                ("Banned addresses: unread", bans_blocks.LIST_TITLE, "Unread"),
-                                ("Idle GPU use 2 weeks running", usage_report.REPEATERS_TITLE, "2 weeks running")):  # fmt: skip
-            with self.subTest(old):
-                m, applied = restyled("x", [rich.header(old), *rich.blocks("body")])
-                self.assertEqual(applied, ["a count below its title"])
-                self.assertEqual(m["blocks"], [cards.title(name), *rich.blocks(line), *rich.blocks("body")])
-                self.assertEqual(restyle.restyled(m)[1], [], "once")
-        today = [cards.title(bans_blocks.LIST_TITLE), *rich.blocks("3 addresses")]
+        old, name, line = "Idle GPU use 2 weeks running", usage_report.REPEATERS_TITLE, "2 weeks running"
+        m, applied = restyled("x", [rich.header(old), *rich.blocks("body")])
+        self.assertEqual(applied, ["a count below its title"])
+        self.assertEqual(m["blocks"], [cards.title(name), *rich.blocks(line), *rich.blocks("body")])
+        self.assertEqual(restyle.restyled(m)[1], [], "once")
+        today = [cards.title(name), *rich.blocks(line)]
         self.assertEqual(restyled("x", today)[1], [], "today's header stays")
         m, _ = restyled("New bans: 2", rich.blocks("**New bans: 2**\n- a\n- b"))
         self.assertEqual(rich.markdown(m["blocks"][0]), "**New bans**\n2 addresses\n- a\n- b")

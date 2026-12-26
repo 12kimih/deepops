@@ -132,7 +132,7 @@ class Looking(unittest.TestCase):
         # And those it cycles: setting each DOWN and asking its BMC.
         defaults = yaml.safe_load((ROOT / "roles/node_recovery/defaults/main.yml").read_text())
         cycles = defaults["node_recovery_max_nodes"] * (nr.slurm.TIMEOUT + nr.BMC_SECONDS)
-        self.assertLess(nr.slurm.TIMEOUT + nr.ASK_SECONDS + last + cycles, 600)
+        self.assertLess(nr.STATE_WAIT + nr.slurm.TIMEOUT + nr.ASK_SECONDS + last + cycles, 600)
 
     def test_a_node_that_responds_again_is_forgotten(self):
         kept = kept_since("n1")

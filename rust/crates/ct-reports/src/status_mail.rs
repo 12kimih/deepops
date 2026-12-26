@@ -137,8 +137,6 @@ struct Table {
 struct Model {
     level: Level,
     verdict: Vec<Said>,
-    /// How many alerts that ask for nothing are left out.
-    info: usize,
     tables: Vec<Table>,
 }
 
@@ -190,14 +188,14 @@ fn collect(config: &Config, now: f64) -> Model {
             gpus.unwrap_or_default(),
         ),
     ];
-    let worst = found.said.first().map_or(Level::Ok, |said| said.level);
+    let worst = found.first().map_or(Level::Ok, |said| said.level);
     let level = if broken.is_empty() {
         worst
     } else {
         Level::Critical
     };
     let mut verdict = broken;
-    verdict.extend(found.said);
+    verdict.extend(found);
     if verdict.is_empty() {
         verdict.push(Said {
             level: Level::Ok,
@@ -208,7 +206,6 @@ fn collect(config: &Config, now: f64) -> Model {
     Model {
         level,
         verdict,
-        info: found.info,
         tables,
     }
 }
@@ -228,14 +225,7 @@ fn run(config: &Config, dry_run: bool) -> Result<(), Failure> {
     };
     let org = if org.is_empty() { "cluster" } else { &org };
     let when = time::minute(time::local(truncate(now)));
-    let host = nix::unistd::gethostname().unwrap_or_default();
-    let host = host.to_string_lossy();
-    let page = html(
-        &model,
-        &title,
-        &when,
-        host.split('.').next().unwrap_or_default(),
-    );
+    let page = html(&model, &title, &when);
     let path = config.directory.join("latest.html");
     write_atomic(&path, &page, 0o600)?;
     let level = model.level.word();

@@ -449,11 +449,12 @@ class Cluster(unittest.TestCase):
             sc.slurm_node_records(hosts, list(hosts), complete=False), partitions, core_cpus=2
         )
         rest = {"core_cpus": 2, "cpu_memory": 0}
-        self.assertEqual(got["gpu8"], {"cpu_job_cpus": (112 - 8 - 96) * 2, "restricted": True, **rest})
+        self.assertEqual(got["gpu8"], {"cpu_job_cpus": 16, "cpu_jobs_cpus": 16, "restricted": True, **rest})
         self.assertEqual(
             got["gpu"]["cpu_job_cpus"], (112 - 2 - 48) * 2, "the largest node's; 4 CPUs are 2 cores"
         )
-        self.assertEqual(got["cpu"], {"cpu_job_cpus": 104, "restricted": False, **rest})
+        self.assertEqual(got["gpu"]["cpu_jobs_cpus"], (112 - 2 - 48) * 2 + 16, "the nodes together")
+        self.assertEqual(got["cpu"], {"cpu_job_cpus": 104, "cpu_jobs_cpus": 104, "restricted": False, **rest})
         self.assertNotIn("any", got, "a node of unknown shape: no limit")
         self.assertNotIn("all", got)
 

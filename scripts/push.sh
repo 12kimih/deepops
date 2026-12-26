@@ -49,7 +49,10 @@ said_by=push.sh pages=pushed  # scripts/deepops/config-tree.sh
 check=(env DEEPOPS_CHECK_PRIORITY=push CHECK_FAIL_FAST=1 scripts/check.sh)
 # DEEPOPS_PUSH_URGENT=1: an urgent push goes to the head of the queue (behind the push
 # checking now and other urgent ones), carries no train and is checked alone.
-urgent="${DEEPOPS_PUSH_URGENT:-}"
+# The push's own settings are none of its check's: a step of a check they reached had no pass
+# of the same step without them.
+urgent="${DEEPOPS_PUSH_URGENT:-}" gate="${DEEPOPS_PUSH_GATE:-1}" train_max="${DEEPOPS_PUSH_TRAIN:-8}"
+unset DEEPOPS_PUSH_URGENT DEEPOPS_PUSH_GATE DEEPOPS_PUSH_TRAIN
 
 if [[ -n "$(git status --porcelain)" ]]; then
     echo "push.sh: the checkout has uncommitted changes; commit or remove them first" >&2
@@ -258,7 +261,6 @@ check_and_push() {
 # The pushes behind this one that can ride with it: alive, of a push.sh that knows trains
 # (the ticket's second line: train <commit> <config>), checked with the same site config,
 # and not left by a train that failed.
-train_max="${DEEPOPS_PUSH_TRAIN:-8}"
 riders() {
     local other n=0
     for other in "${queue}"/*; do
@@ -345,7 +347,7 @@ fi
 # DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts);
 # DEEPOPS_PUSH_GATE=passed checks nothing here: a tree with no pass ends it (status 75), for
 # land.py to have it checked elsewhere.
-if [[ -n "${check_only}" || ( -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ) ]]; then
+if [[ -n "${check_only}" || ( -z "${urgent}" && "${gate}" != 0 ) ]]; then
     # Rebased first: a conflict with main is found now, not at the head of the queue
     # after a whole check (2026-12-07), and the tree checked is the one to be pushed.
     fetch .
@@ -366,7 +368,7 @@ if [[ -n "${check_only}" || ( -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 )
     passed="$(ls "$(dirname "$(check_pass_file x)")/${tree}-"* 2>/dev/null | head -1 || true)"
     if [[ -n "${passed}" ]]; then
         echo "push.sh: this tree passed the full check at $(cat "${passed}"); $([[ -n "${check_only}" ]] && echo nothing to check || echo queueing)" >&2
-    elif [[ "${DEEPOPS_PUSH_GATE:-1}" == passed ]]; then
+    elif [[ "${gate}" == passed ]]; then
         echo "push.sh: no full check has passed on this tree; not queued" >&2
         exit 75
     else

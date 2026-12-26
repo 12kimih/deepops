@@ -1555,9 +1555,9 @@ do
     swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}",
          'local GPUS_PER_NODE_BY_PARTITION = { ["x8"] = { 8 }, ["x4"] = { 4 }, ["big"] = { 4, 8 } }')
     swap("local PARTITION_CORES%s*=%s*{.-\n}", "local PARTITION_CORES = { " ..
-         '["cpu"] = { cpu_job_cpus = 120, restricted = false }, ' ..
-         '["x8"] = { cpu_job_cpus = 16, restricted = true }, ["x4"] = { cpu_job_cpus = 16, restricted = true }, ' ..
-         '["big"] = { cpu_job_cpus = 16, restricted = true } }')
+         '["cpu"] = { cpu_job_cpus = 120, cpu_jobs_cpus = 2400, restricted = false }, ' ..
+         '["x8"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 32, restricted = true }, ["x4"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 80, restricted = true }, ' ..
+         '["big"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 16, restricted = true } }')
     swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
     swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
     swap("local TIME_QOS%s*=%s*{.-\n}",
@@ -1605,6 +1605,10 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     check("Z3 per node", submit({partition = "x4", ntasks_per_node = 9}), slurm.ERROR)
     check("Z3 -n on one node", submit({partition = "x4", num_tasks = 9, max_nodes = 1}), slurm.ERROR)
     check("Z3 -n over nodes may spread", submit({partition = "x4", num_tasks = 9}), slurm.SUCCESS)
+    check("Z3 -n over all its nodes", submit({partition = "x4", num_tasks = 40}), slurm.SUCCESS)
+    check("Z3 -n past all its nodes", submit({partition = "x4", num_tasks = 41}), slurm.ERROR)
+    check("Z3 told the limit of all", logged("^CPU%-only jobs get at most 80 CPUs of partition 'x4' together.*asks for 82"), true)
+    check("Z3 tasks that share CPUs (-O)", submit({partition = "x4", num_tasks = 41, min_cpus = 1}), slurm.SUCCESS)
     check("Z3 --mincpus", submit({partition = "x4", pn_min_cpus = 20}), slurm.ERROR)
     check("Z3 the CPU partition's own", submit({cpus_per_task = 120}), slurm.SUCCESS)
     check("Z3 beyond it", submit({cpus_per_task = 122}), slurm.ERROR)

@@ -6,7 +6,7 @@ typed by hand and none drifts from its siblings or names the private configurati
   the cluster's names   data/site.json names (cluster_tools.site.names); the repository
                         is <name>-docs, as every cluster's (docs/deepops/multi-cluster.md)
   the docs/ row         the navigation's sections, in order (zensical.toml nav)
-  the other rows        snippets/ and slack/ where the site has them
+  the other rows        snippets/ where the site has it
 
 docs_site.py check fails while a README differs, and --fix (the docs-site hook) writes
 them, as it writes the workflow. Standard library only.
@@ -154,10 +154,7 @@ uv run scripts/docs/site_facts.py --public <path to {repo}>/data/site.json
 """
 
 # The rows a site has only where it holds the directory: (path, English, Korean).
-OPTIONAL_ROWS = (
-    ("snippets", "Text several pages share", "여러 페이지가 공유하는 문구"),
-    ("slack", "The Slack channels' guides the cluster bot posts", "클러스터 봇이 게시하는 Slack 채널 안내"),
-)
+OPTIONAL_ROWS = (("snippets", "Text several pages share", "여러 페이지가 공유하는 문구"),)
 
 
 def sections(root):

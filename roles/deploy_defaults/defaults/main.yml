@@ -175,7 +175,19 @@ slurm_jobs_only_hosts: >-
 # servers' root disks, 168 GiB of a head node's). The site's cluster_tools_system_reserve goes over these key by key; 0
 # keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 128G}
+# A standalone server's (server-cluster) over those: cpus: auto, the share of its cores a
+# Slurm node keeps (cluster_tools_system_cores), as people and jobs there want them all. A
+# login node keeps its 8: it runs the cluster's own services too. auto is of the cores the
+# host itself reports, so not for a node image.
+cluster_tools_server_reserve_defaults: {cpus: auto}
 cluster_tools_system_reserve: {}
+# The share of a host's cores that auto keeps for its system, of a Slurm node's
+# CoreSpecCount (roles/slurm slurm_node_policy_defaults) and of the cpus above: one core in
+# 14, rounded down, and at least 2; none where that is over half of them. One in 14 is what
+# nodes of 56, 64 and 112 cores had by hand (4, 4 and 8); 2, so slurmd, sshd and the
+# services never share one core. Measured on five servers (2026-12-26), those used 0.1 to
+# 0.2 CPUs on average.
+cluster_tools_system_cores: {one_in: 14, least: 2}
 slurm_cluster_configure_gpu_power_limit: true
 # PCIe ACS off on the compute nodes for GPU peer-to-peer (roles/pcie_acs), on by default
 # (every GPU cluster runs so): false only on a host that passes devices

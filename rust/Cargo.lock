@@ -300,6 +300,7 @@ dependencies = [
  "indexmap",
  "jiff",
  "nix",
+ "regex",
  "thiserror",
 ]
 

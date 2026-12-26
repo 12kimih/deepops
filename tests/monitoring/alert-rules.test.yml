@@ -4110,6 +4110,30 @@ tests:
               action: "In the Slack app's settings, import /etc/cluster-bot/slack-app-manifest.json of the host as its App Manifest and reinstall the app. `systemctl start cluster-bot-scopes` on the host checks again."
               evidence: "Missing scopes: pins:write."
 
+  - name: a host that keeps the cluster bot out of its bans warns by its name, not from a standby
+    interval: 1m
+    input_series:
+      - series: 'cluster_bot_host_refused{host="ctl", instance="ctl:9100", round="bans", target="login2", reason="the bot''s key is not accepted"}'
+        values: '1x40'
+      - series: 'cluster_bot_host_refused{host="old", instance="old:9100", round="bans", target="n9", reason="cannot connect"}'
+        values: '1x40'
+      - series: 'deepops_failover_primary{host="old", instance="old:9100"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ClusterBotHostRefused
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ClusterBotHostRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", round: bans, target: login2, reason: "the bot's key is not accepted"}
+            exp_annotations:
+              title: "Host's bans not read"
+              summary: "The bans on login2 cannot be read: the bot's key is not accepted"
+              description: "Addresses banned on the other hosts are not banned there, and the list of banned addresses shows its bans as they were last read."
+              action: "Run `playbooks/generic/cluster-bot.yml`, which names what to deploy on login2. Where it finds nothing, `journalctl -u cluster-bot-bans` on ctl has the host's answer."
+              evidence: "Not read: login2."
+
   - name: a Slack app that could not be kept as its manifest warns, with Slack's reason
     interval: 1m
     input_series:

@@ -810,6 +810,12 @@ class CpuJobsOnGpuNodes(unittest.TestCase):
         self.assertEqual(self.number(), [(56 - 4 - 6 * 8) * 2], "the twin's MaxCPUsPerNode")
         self.assertEqual(self.number(node=", RestrictedCoresPerGPU: 6"), [8], "the named cores leave as many")
 
+    def test_sizes_left_at_auto_are_worked_out_as_the_role_does(self):
+        self.CLUSTER = self.CLUSTER.replace(", DefCpuPerGPU: '{{ cores }}'", "")
+        self.NODE = self.NODE.replace(" CoreSpecCount: 4,", "")
+        self.assertEqual(self.number(), [8])
+        self.assertEqual(self.number(node=", RestrictedCoresPerGPU: auto"), [8])
+
     def test_no_number_where_none_holds_or_none_is_known(self):
         self.assertEqual(self.number(shared="false"), [])
         self.assertEqual(self.number(gpu_only="true"), [])

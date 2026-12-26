@@ -88,6 +88,7 @@ from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, r
 )
 
 from . import bans_blocks, remove, scopes, status_english
+from . import blocks as shared
 from .sender import tells
 
 KOREAN = status_english.TITLES  # the lists' names the rules of before 2026-12-24 write
@@ -151,6 +152,17 @@ REFUSED = r"(?<=요청 불가: |처리 실패: )"
 
 # Each earlier phrase the code wrote and what it writes now (noun
 # phrases), as patterns on the Markdown of a message, in order.
+
+# A ban as a record's line said it until 2026-12-26.
+_BAN = r"- `([^`\n]+)` on (\S+) \(([^)\s]+)\) since (\d{4}-\d\d-\d\d [\d:]+)"
+
+
+def _ban_table(m):
+    """A record's lines of bans as today's table (bans_blocks.table_of)."""
+    names = ("ip", "host", "jail", "since")
+    return bans_blocks.table_of([dict(zip(names, found)) for found in re.findall(_BAN, m[0])])
+
+
 WORDING = (
     *_status_titles(),
     # A BMC's event log as ipmitool wrote it on a host whose locale was Korean (until
@@ -312,7 +324,8 @@ WORDING = (
     # (cluster_tools.cards.counted); the headers themselves: COUNTED_TITLES.
     (r"(?m)^\*\*(New|Lifted) bans: (\d+)\*\*$",
      lambda m: f"**{m[1]} bans**\n{bans_blocks.addresses(int(m[2]))}"),
-    (r"^Banned addresses: \d+: every ban", f"{bans_blocks.LIST_TITLE}: every ban"),
+    # 2026-12-26 (owner): the bans of a record in the list's own table, since when first.
+    (rf"(?m)^{_BAN}(?:\n{_BAN})*$", _ban_table),
     (r"^Idle GPU use (\d+) weeks running: (.+)$",
      lambda m: f"{usage_report.REPEATERS_TITLE}: {m[2]}, {usage_report.repeat_weeks(int(m[1]))}"),
     (r"(\*\*)?The bot's token lacks (\d+) scopes(\*\*)?\n",
@@ -655,11 +668,9 @@ def _is_part(block):
 
 
 # Bold names that start a block but name no part (cards.part), so no divider: the ban
-# list's summary and the ban log's entries (cluster_bot.bans_blocks), the scopes notice.
+# list's records (cluster_bot.bans_blocks), the scopes notice.
 NOT_PARTS = re.compile(
-    "|".join(
-        map(re.escape, ("By host", bans_blocks.NEW_TITLE, bans_blocks.LIFTED_TITLE, scopes.MISSING_TITLE))
-    )
+    "|".join(map(re.escape, (bans_blocks.NEW_TITLE, bans_blocks.LIFTED_TITLE, scopes.MISSING_TITLE)))
 )
 
 
@@ -1116,6 +1127,19 @@ def _request_kept(m):
             "blocks": [rich.section(f"**Approval needed**: {what}"), rich.section(line)]}  # fmt: skip
 
 
+def _approval_headline(m):
+    """A held request under the headline every message of the administrators' channel has
+    (cluster_bot.blocks.held_admin): its first line held both until 2026-12-26."""
+    out = []
+    for block in m["blocks"]:
+        said = rich.markdown(block) if block.get("type") == "rich_text" else ""
+        if said.startswith(f"**{shared.APPROVAL}**: "):
+            out += [cards.title(shared.APPROVAL), rich.section(said.split(": ", 1)[1])]
+        else:
+            out.append(block)
+    return {**m, "blocks": out}
+
+
 # The fold notice before it named the hour's end (slack.FOLD_TEXT, 2026-11-28), by
 # language: the hour is its key's (slack.marked: "fold YYYY-MM-DD HH").
 EARLIER_FOLDS = {
@@ -1226,8 +1250,6 @@ def _next_day_clocks(m):
 # a title is a name, how many the first line below it): (pattern, match -> (today's
 # name, the line)).
 COUNTED_TITLES = (
-    (r"Banned addresses: (\d+)", lambda m: (bans_blocks.LIST_TITLE, bans_blocks.addresses(int(m[1])))),
-    (r"Banned addresses: (none|unread)", lambda m: (bans_blocks.LIST_TITLE, m[1].capitalize())),
     (r"Idle GPU use (\d+) weeks running",
      lambda m: (usage_report.REPEATERS_TITLE, usage_report.repeat_weeks(int(m[1])))),
 )  # fmt: skip
@@ -1449,6 +1471,7 @@ RULES = (
     Rule("the fold's hour", "2026-11-29", _fold_until),
     Rule("a limit's start in the note", "2026-11-29", _announced),
     Rule("a decided request kept", "2026-11-29", _request_kept),
+    Rule("a request's headline", "2026-12-26", _approval_headline),
     Rule("today's words", "2026-11-30", _todays_words),
     Rule("a day log titled by its name", "2026-12-07", _day_log),
     Rule("a count below its title", "2026-12-07", _count_below_title),
