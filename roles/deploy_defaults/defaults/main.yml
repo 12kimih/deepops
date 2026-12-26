@@ -577,6 +577,9 @@ mig_manager_profile: all-disabled
 mig_manager_config_src: ""
 mig_manager_config: /etc/nvidia-mig-manager/config.yml
 mig_manager_hooks: /etc/nvidia-mig-manager/hooks.yaml
+# Written as a node's MIG layout changes: a CDI specification older than it lacks the new
+# devices. In /run, as a boot makes the specification again.
+mig_changed_at: /run/deepops-mig-changed
 # The containers the GPU checks run: playbooks/ngc-ready-server.yml, the NCCL test of
 # playbooks/slurm-cluster/slurm-validation.yml (PyTorch), and the validators'
 # defaults (scripts/validation/validate_k8s.py --cuda-image, validate_runai.py --image

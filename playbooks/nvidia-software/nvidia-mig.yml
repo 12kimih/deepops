@@ -161,6 +161,23 @@
       changed_when: false
       when: mig_change_pending | bool
 
+    # The specification lists the MIG devices and follows no change of them by itself (the
+    # last task below): a run that stopped between the layout's change and that left it
+    # without the new devices, on a node with nothing pending any more.
+    - name: Look for a layout changed since the boot
+      ansible.builtin.stat:
+        path: "{{ mig_changed_at }}"
+      register: mig_changed
+
+    - name: Regenerate a CDI specification older than the MIG layout
+      systemd_unit:
+        name: nvidia-cdi-refresh.service
+        state: current
+        reads: "{{ mig_changed_at }}"
+      when:
+        - mig_changed.stat.exists
+        - not mig_change_pending | bool
+
     # The site's own configuration once the site leaves it, where nothing is pending (the
     # boot-time reapply names the package's already); a node with a change pending loses
     # it after the apply below.
@@ -198,6 +215,17 @@
         tasks_from: require_drained
       vars:
         maintenance_change: the MIG layout change (mig_manager_profile {{ mig_manager_profile }})
+
+    # Before the change, for the run after one that stopped on the way: the CDI
+    # specification is then older than this file.
+    - name: Note that the layout changes
+      ansible.builtin.copy:
+        content: "{{ mig_manager_profile }} {{ now(utc=true).isoformat() }}\n"
+        dest: "{{ mig_changed_at }}"
+        owner: root
+        group: root
+        mode: "0644"
+      changed_when: false
 
     # As the package's own service applies it (service.sh): the configuration, hooks
     # and profile in the environment, so the apply-start hook persists all three for
