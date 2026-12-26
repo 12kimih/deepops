@@ -19,9 +19,12 @@ import os
 import select
 import signal
 import struct
+import subprocess
 import tempfile
 import time
 import unittest
+
+import bounds
 
 HUNG = "hung"
 SECONDS = 4
@@ -135,9 +138,24 @@ def _serves(call, directory, said, taken, seconds):
     os.write(said, told)
 
 
+def in_a_vm():
+    """Whether this kernel is a virtual machine's, asked from a container in one too."""
+    try:
+        return (
+            subprocess.run(["systemd-detect-virt", "--vm", "--quiet"], timeout=bounds.CHILD).returncode == 0
+        )
+    except OSError:
+        return False
+
+
 def run(call, taken=False, seconds=SECONDS):
     """What CALL(directory, fds) returns while the filesystem at DIRECTORY answers nothing;
-    HUNG where it does not return. Skips the test where the host allows no such mount."""
+    HUNG where it does not return. Only in a virtual machine: a process that waits here ends
+    at no signal, so a run that is killed can leave one in the kernel (D), and a compute node
+    whose job does not end is taken out of service (2026-12-27: one for two hours). Skips the
+    test elsewhere, and where the host allows no such mount."""
+    if not in_a_vm():
+        raise unittest.SkipTest("a filesystem that answers nothing, only in a virtual machine")
     with tempfile.TemporaryDirectory() as top:
         theirs, ours = os.pipe()
         child = os.fork()

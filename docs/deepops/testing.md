@@ -384,6 +384,18 @@ DeepOps currently uses these testing layers:
 
 If a change requires GPU-backed validation, document the validation environment and results in the pull request. If that validation cannot be run, say so there.
 
+### Tests of a filesystem that answers nothing
+
+What a program does beside a file server that is gone is tried on a filesystem that stops
+answering (`tests/lib/dead_mount.py`). A process that waits there ends at no signal, so these
+tests run in a virtual machine alone and are skipped elsewhere, on a node or a login host of a
+cluster too: a run that is killed there can leave a process no one can end. In a machine that
+can be thrown away (CI's runner is one):
+
+```bash
+git grep -l "import dead_mount" tests | xargs -n1 uv run python
+```
+
 ## DeepOps Ansible role testing
 
 Roles can carry [Ansible Molecule](https://molecule.readthedocs.io/en/latest/) scenarios,
