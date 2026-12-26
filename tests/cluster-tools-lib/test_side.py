@@ -135,6 +135,22 @@ class Made(unittest.TestCase):
         return sorted(self.host.names())
 
 
+class Lock(Made):
+    def test_the_lock_is_the_owners_alone_and_no_wait_is_endless(self):
+        """Anybody could read it and so hold it, and a deploy waited for whoever did
+        without an end (tests/cluster-tools-lib/test_locks.py asks the package's)."""
+        path = Path(self.host.sides) / ".lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch(0o644)  # one of before
+        with self.host.alone():
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with mock.patch.object(side, "LOCK_WAIT", 0.2), self.assertRaisesRegex(side.Wrong, "has held"):
+                with self.host.alone():
+                    self.fail("two changes at once")
+        with self.host.alone():
+            pass
+
+
 class Switch(Made):
     def test_a_program_goes_over_and_back_at_its_next_start(self):
         self.assertEqual(self.run_it(MEASURES, "x"), "python first x")

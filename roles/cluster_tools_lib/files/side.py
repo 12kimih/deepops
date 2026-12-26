@@ -63,6 +63,7 @@ TIMER = "cluster-tools-side.timer"
 NAMES = "PropagatesReloadTo="
 START_LIMIT = 1800  # seconds for one more run of a unit; its own TimeoutStartSec comes first
 UP = 300  # seconds a program that runs all the time has to stay up to count as working
+LOCK_WAIT = START_LIMIT + UP  # what one change may take, another waits, and no longer
 FORGETFUL = ("tmpfs", "ramfs", "rootfs")  # a root filesystem that is made anew at each boot
 # The programs a second start of which does no harm wherever the first one ended: they measure,
 # or set what a host is declared to have. Every other one acts on people, jobs, files or
@@ -213,10 +214,25 @@ class Host:
 
     @contextlib.contextmanager
     def alone(self):
-        """One change at a time: a deploy, a person and a failing unit may come at once."""
+        """One change at a time: a deploy, a person and a failing unit may come at once. The lock
+        is root's to open, or anybody could hold it; the wait ends (LOCK_WAIT). As
+        cluster_tools.files takes its locks, which this cannot use: it is what says which
+        release of the package runs."""
         os.makedirs(self.sides, mode=0o755, exist_ok=True)
-        with open(os.path.join(self.sides, ".lock"), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        path = os.path.join(self.sides, ".lock")
+        with open(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600), "w") as lock:
+            os.fchmod(lock.fileno(), 0o600)  # one made before this
+            until = time.monotonic() + LOCK_WAIT
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= until:
+                        raise Wrong(
+                            f"another change of the sides has held {path} for {LOCK_WAIT} s"
+                        ) from None
+                    time.sleep(0.1)
             yield
 
     @staticmethod

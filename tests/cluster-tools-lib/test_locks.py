@@ -238,8 +238,11 @@ class Locks(unittest.TestCase):
     def test_files_alone_takes_locks(self):
         """A lock taken anywhere else is one this file does not ask about."""
         found = []
+        # side.py cannot use the package, whose release it chooses: test_side.py asks its lock.
         for path in PROGRAMS:
-            if path.name != "files.py" and re.search(r"\b(flock|lockf|LOCK_EX)\b", path.read_text()):
+            if path.name not in ("files.py", "side.py") and re.search(
+                r"\b(flock|lockf|LOCK_EX)\b", path.read_text()
+            ):
                 found.append(str(path.relative_to(ROOT)))
         self.assertEqual(found, [])
 
