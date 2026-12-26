@@ -294,6 +294,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | a second `--` on a command line | gives the next word the value `[]`, which no program expects | is that word | a fault of argparse, mended in later Pythons |
 | the site facts | always `/etc/cluster-tools/cluster.json` | `$CLUSTER_TOOLS_SITE` names another file | the judge and the tests set it; the Python's tests patch the module |
 | `sq -G` with a figure of NaN | a traceback | 0% | as the first |
+| `sq -i` with a number of seconds no clock holds | a traceback | waits as long as one does, some 136 years | as the first |
 | TLS failures | OpenSSL's words | rustls' words | two libraries |
 | a server certificate that is its own issuer (`CA:TRUE`), or names its host only in the CN | taken where the host trusts it | refused; the program says so as for any server that does not answer (`CaUsedAsEndEntity`, or that the name is not valid) | rustls' rules ([Before a site's switch](#before-a-sites-switch)) |
 | the words of an HTTP status | the server's | the standard's | the HTTP library keeps the number |

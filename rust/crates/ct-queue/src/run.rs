@@ -25,6 +25,8 @@ use crate::{jobs, reasons, resources, users};
 
 /// The longest wait while Slurm fails or does not answer.
 pub(crate) const MAX_BACKOFF: u64 = 60;
+/// The longest wait there is, in seconds, some 136 years: a clock holds no time much further on.
+const LONGEST: u64 = u32::MAX as u64;
 /// How long a watch goes by one read of the accounting database.
 const ACCOUNTING_AGE: Duration = Duration::from_secs(60);
 /// How long by one of slurm.conf, which changes with a deploy.
@@ -237,7 +239,7 @@ impl Session {
             };
             let clock = time::local(time::seconds_now());
             let status = format!("{}:{:02}, {pace}", time::clock(clock), clock.second());
-            if screen.show(&text, &status, Duration::from_secs(wait))? == Reader::Left {
+            if screen.show(&text, &status, pause(wait))? == Reader::Left {
                 return Ok(OK);
             }
         }
@@ -247,6 +249,11 @@ impl Session {
 /// The wait after a failed read: twice the last one, never sooner than asked.
 fn backed_off(wait: u64, interval: u64) -> u64 {
     interval.max((wait * 2).min(MAX_BACKOFF))
+}
+
+/// The time of a wait, whatever number --interval was given.
+fn pause(wait: u64) -> Duration {
+    Duration::from_secs(wait.min(LONGEST))
 }
 
 /// The clusters in the site's order (its failover order), any it does not list after them by
@@ -364,5 +371,14 @@ mod tests {
                 .collect();
         assert_eq!(waits, [4, 8, 16, 32, 60, 60]);
         assert_eq!(backed_off(90, 90), 90, "never sooner than asked");
+    }
+
+    #[test]
+    fn the_longest_interval_is_a_time_the_clock_can_hold() {
+        let largest = u64::try_from(i64::MAX).unwrap();
+        for wait in [largest, backed_off(largest, largest)] {
+            assert!(Instant::now().checked_add(pause(wait)).is_some());
+        }
+        assert_eq!(pause(5), Duration::from_secs(5));
     }
 }
