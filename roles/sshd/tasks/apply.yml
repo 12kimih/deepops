@@ -11,7 +11,8 @@
 # Where sshd.service listens itself (the RHEL family), Red Hat applies a configuration
 # with "systemctl reload sshd" and new ports with "systemctl restart sshd"
 # (sessions stay: KillMode=process); a port it cannot bind shows in its answers, and the
-# previous files go back with another restart.
+# previous files go back with another restart. So does what an earlier run or a person wrote
+# and the running sshd never read (_sshd_unread), whose ports nobody compared.
 #
 # Needs sshd_before and sshd_after (sshd -T), sshd_socket (is-enabled ssh.socket),
 # sshd_socket_listens (its Listen) and the registered results restore.yml reads.
@@ -23,9 +24,9 @@
     _listen_before: "{{ _listen_held if _socket and _listen_held | length > 0 else _listen_configured }}"
     _listen_after: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
     _service: "{{ sshd_os.service }}"
-    _changed: "{{ sshd_dropin is changed or sshd_main is changed or sshd_aside is changed }}"
+    _changed: "{{ _sshd_wrote | bool or _sshd_unread | length > 0 }}"
     _move: "{{ _socket and _listen_before | sort != _listen_after | sort }}"
-    _rebind: "{{ not _socket and _listen_before | sort != _listen_after | sort }}"
+    _rebind: "{{ not _socket and (_listen_before | sort != _listen_after | sort or not _sshd_wrote | bool) }}"
   block:
     - name: Read how ssh.socket binds
       ansible.builtin.command:
@@ -123,6 +124,6 @@
       ansible.builtin.fail:
         msg: >-
           sshd did not take the new configuration ({{ sshd_apply_failure | trim }}).
-          {% if not _changed %}Nothing had changed, so nothing was put back: sshd does not answer as configured.
+          {% if not _sshd_wrote | bool %}This run wrote nothing, so nothing was put back: sshd does not answer as configured.
           {% elif (sshd_answers | default({})).failed | default(false) or (sshd_socket_back | default({})).failed | default(false) %}The previous files are back, but sshd does NOT answer on {{ _listen_before | join(', ') }}: fix it from a session still open (they stay) or the console now.
           {% else %}The previous files are back and sshd answers on {{ _listen_before | join(', ') }} again.{% endif %}

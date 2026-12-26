@@ -322,6 +322,25 @@
               loop: "{{ sshd_foreign.files | map(attribute='path') | sort }}"
               register: sshd_aside
 
+            # An earlier run that stopped here, or a person, may have left files the running
+            # sshd never read: this run finds them right and changes nothing. The host says
+            # so (a reload counts: SIGHUP has sshd read them again), and they are checked
+            # and applied as this run's own are (tasks/apply.yml). The files by name, and where
+            # the others were moved to: the directory's own time changes with the copies this
+            # role keeps in it for the rollback.
+            - name: Ask whether the running sshd has read its configuration
+              systemd_unit:
+                name: "{{ sshd_os.service }}.service"
+                state: current
+                start: false
+                reloads: true
+                reads: "{{ ['/etc/ssh/sshd_config', '/etc/ssh/sshd_config.d/10-deepops.conf', sshd_backup_dir] + sshd_package_dropins }}"
+                written: "{{ _sshd_wrote }}"
+              check_mode: true  # it only asks; a preview shows the reload to come
+              register: sshd_unread
+              changed_when: ansible_check_mode and _sshd_unread | length > 0
+              when: not deepops_image_build | bool
+
             - name: Let sshd check the whole configuration
               ansible.builtin.command:
                 argv: "{{ ['sshd', '-t'] + _sshd_key_argv }}"
@@ -329,7 +348,7 @@
               changed_when: false
               when:
                 - not ansible_check_mode  # a preview wrote nothing (a command is skipped there anyway)
-                - sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
+                - _sshd_wrote | bool or _sshd_unread | length > 0
 
             - name: Read the ports the new configuration gives
               ansible.builtin.command:
@@ -369,7 +388,9 @@
                   {{ ('sshd -t refused the new configuration: ' ~ (sshd_check.stderr | default('') | trim))
                      if sshd_check.rc | default(0) != 0
                      else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
-                  The previous files are back in place.
+                  {{ 'The previous files are back in place.' if _sshd_wrote | bool
+                     else 'This run wrote none of it, so nothing was put back. The running sshd was not reloaded and keeps what it read;'
+                          ~ ' its next start would fail: mend the files now (sshd -t).' }}
 
         - name: Apply the configuration
           ansible.builtin.include_tasks: apply.yml

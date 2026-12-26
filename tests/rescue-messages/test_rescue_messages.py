@@ -76,7 +76,7 @@ class Rescues(unittest.TestCase):
         refused, other = self.check(
             "roles/sshd/tasks/main.yml", "Report the refused configuration", "Let sshd check the whole configuration",
             "sshd_check", "/etc/ssh/sshd_config.d/10-deepops.conf line 3: Bad configuration option: NotAKeyword",
-            "Write the site's settings",
+            "Write the site's settings", {"_sshd_wrote": True},
         )  # fmt: skip
         self.assertIn("sshd -t refused the new configuration", refused)
         self.assertNotIn("refused the", other)
