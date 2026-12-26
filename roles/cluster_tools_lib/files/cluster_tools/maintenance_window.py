@@ -204,6 +204,11 @@ class Hold(Exception):
     called. str() is one line on why."""
 
 
+class Unanswered(Hold):
+    """Slurm does not say how the reservation stands: not known to be open, nor a reason to
+    keep the cluster closed for longer. The next look asks again."""
+
+
 class Error(CannotRun):
     """A config or a host the tool refuses, said plainly."""
 
@@ -924,7 +929,6 @@ class Run:
         self.mode = cfg.get("mode", enforcement.ENFORCE)
         self.acts = enforcement.acts(self.mode)
         self.state = self.load()
-        self.notes = []
         self._slack = slack
 
     # what the works need stopped
@@ -964,7 +968,14 @@ class Run:
                      "work": state.get("work", {})}  # fmt: skip
         if state.get("phase") == "idle" and not state.get("prepared"):
             state["end"] = self.cfg["end"]  # one changed before the start is the end now
-        for name, empty in (("steps", []), ("marks", {}), ("told", {}), ("work", {})):
+        for name, empty in (
+            ("steps", []),
+            ("marks", {}),
+            ("told", {}),
+            ("work", {}),
+            ("notes", []),
+            ("skipped", []),
+        ):
             state.setdefault(name, empty)
         state.setdefault("end", self.cfg["end"])
         return state
@@ -1005,9 +1016,11 @@ class Run:
         return "begin" in mark and "end" not in mark
 
     def note(self, text):
-        """Something an administrator should read that does not stop the window."""
+        """Something an administrator should read that does not stop the window; kept with its
+        state, for the look that ends it may be another one."""
         self.host.log(f"note: {text}")
-        self.notes.append(text)
+        if text not in self.state["notes"]:
+            self.state["notes"].append(text)
 
     def end(self):
         return when(self.state["end"])
@@ -1244,25 +1257,33 @@ class Run:
         return f"{len(ids)} jobs still run{where} ({listed})"
 
     def reservation(self):
+        """The window's reservation, {} when Slurm says there is none, None when it does not
+        say: read as none, a silent Slurm had the cluster said open behind a reservation that
+        stood."""
         if self.rehearsal:
             return {}
         rc, out, _ = self.host.slurm(
             "scontrol", "show", "reservation", self.cfg["name"], "--oneliner", timeout=60
         )
-        return reservation(out) if rc == 0 else {}
+        if rc != 0 and f"Reservation {self.cfg['name']} not found" in out:
+            return {}
+        return reservation(out) or None if rc == 0 else None
 
     def extend(self, until):
-        """The window's end (and the reservation, when there is one) moved to UNTIL."""
+        """The window's end (and the reservation, when there is one) moved to UNTIL; whether
+        it was: an end the reservation does not have is none."""
         self.take(f"keep the cluster closed until {stamp(until)}", by="scontrol")
+        there = self.reservation()
+        if there != {}:
+            rc, _, err = self.host.slurm(
+                "scontrol", "update", f"ReservationName={self.cfg['name']}", f"EndTime={stamp(until)}"
+            )
+            if rc != 0:
+                self.note(f"the reservation {self.cfg['name']} was not extended: {err}")
+                return False
         self.state["end"] = stamp(until)
         self.save()
-        if not self.reservation():
-            return
-        rc, _, err = self.host.slurm(
-            "scontrol", "update", f"ReservationName={self.cfg['name']}", f"EndTime={stamp(until)}"
-        )
-        if rc != 0:
-            self.note(f"the reservation {self.cfg['name']} was not extended: {err}")
+        return True
 
     def tick(self):
         """Called before each work (carry): a work begun within ten minutes of the
@@ -1273,16 +1294,22 @@ class Run:
             return
         if self.host.now() >= self.end() - 600:
             until = self.end() + self.cfg["extend_minutes"] * 60
-            self.extend(until)
-            self.say(line_extended(self.cfg["title"], until))
-            self.metrics()
+            if self.extend(until):
+                self.say(line_extended(self.cfg["title"], until))
+                self.metrics()
 
     def open(self):
-        if self.reservation():
+        """The reservation gone, as Slurm says it: nothing else is an open cluster."""
+        there, err = self.reservation(), ""
+        if there:
             rc, _, err = self.host.slurm("scontrol", "delete", f"ReservationName={self.cfg['name']}")
-            if rc != 0:
-                raise Hold(f"the reservation {self.cfg['name']} could not be removed: {err}")
-            self.step("reservation removed")
+            there = {} if rc == 0 else self.reservation()
+            if there == {}:
+                self.step("reservation removed")
+        if there is None:
+            raise Unanswered(f"Slurm does not say whether the reservation {self.cfg['name']} stands")
+        if there:
+            raise Hold(f"the reservation {self.cfg['name']} could not be removed: {err}")
 
     # sessions
 
@@ -1484,6 +1511,11 @@ class Run:
     def finish(self, skipped=()):
         """Everything back as its real state takes it, then the cluster opened. Hold
         passes up: the caller keeps the cluster closed."""
+        skipped = [tuple(s) for s in self.state["skipped"]] + [
+            s for s in skipped if [*s] not in self.state["skipped"]
+        ]
+        self.state["skipped"] = [[*s] for s in skipped]
+        self.save()
         for work in self.works:
             work.finish(self)
         for work in self.works:
@@ -1495,7 +1527,7 @@ class Run:
         self.open()
         undone = [w.label for w in self.works if not w.done(self) or w.label in dict(skipped)]
         self.say(line_end(self.cfg["title"], self.host.now()))
-        if undone or self.notes:
+        if undone or self.state["notes"]:
             reasons = "; ".join(f"{label}: {why}" for label, why in skipped)
             self.call(
                 f"Maintenance window {self.cfg['start']}: ended, the cluster is open."
@@ -1504,7 +1536,7 @@ class Run:
                     if undone
                     else ""
                 )
-                + (f" Notes: {'; '.join(self.notes)}." if self.notes else "")
+                + (f" Notes: {'; '.join(self.state['notes'])}." if self.state["notes"] else "")
             )
         self.phase("skipped" if undone else "done", "; ".join(f"{a}: {b}" for a, b in skipped))
 
@@ -1513,8 +1545,7 @@ class Run:
         called. One that may take nothing more (past its end) is not closed for longer."""
         self.host.log(f"held: {why}")
         ends = self.may_take()
-        if not ends:
-            self.extend(self.host.now() + self.cfg["hold_hours"] * 3600)
+        if not ends and self.extend(self.host.now() + self.cfg["hold_hours"] * 3600):
             self.say(line_held(self.cfg["title"]))
         self.call(
             f"Maintenance window {self.cfg['start']} is HELD: {why}. "
@@ -1556,6 +1587,13 @@ class Run:
             self.finish(skipped)
         except Refused as e:  # its start: nothing was taken, the next look goes on from here
             self.host.log(str(e))
+            return CANNOT_RUN
+        except Unanswered as e:
+            self.call(
+                f"Maintenance window {self.cfg['start']} is over, but {e}: the cluster is not said open "
+                "until it does, and every look asks again."
+            )
+            self.save()
             return CANNOT_RUN
         except Hold as e:
             self.hold(str(e))
@@ -1696,7 +1734,8 @@ class Run:
         if self.state["phase"] not in ("waiting", "running"):
             raise Error(f"the window is {self.state['phase']}: only one under way is extended")
         until = self.end() + minutes * 60
-        self.extend(until)
+        if not self.extend(until):
+            raise Error(f"not extended, it still ends {self.state['end']}: {self.state['notes'][-1]}")
         self.say(line_extended(self.cfg["title"], until))
         self.metrics()
 
@@ -1779,7 +1818,7 @@ class Run:
         if self.start:
             # On report nothing is closed: the role makes no reservation.
             needed = self.needs()["jobs"] == ALL and self.acts
-            res = self.reservation() if needed else {}
+            res = (self.reservation() if needed else None) or {}
             reserved = (
                 bool(res)
                 and res.get("StartTime", "")[:16] <= self.cfg["start"]

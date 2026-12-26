@@ -83,6 +83,7 @@ class World(mw.Host):
         self.dying = {}  # uid: seconds its processes outlive loginctl terminate-user
         self.told, self.stuck = [], set()  # uids told to end; those even a kill leaves
         self.managers_failed = set()  # uids whose manager terminate-user leaves failed
+        self.silent, self.after = None, None  # {two words: what they answer}; called after each
 
     def now(self):
         return self.t
@@ -158,6 +159,10 @@ class World(mw.Host):
     def outcome(self, argv, timeout=120):
         argv = list(argv)
         self.calls.append(argv)
+        if self.after:
+            self.after(argv)
+        if " ".join(argv[:2]) in (self.silent or {}):
+            return self.silent[" ".join(argv[:2])]
         if argv[0] in self.fail:
             return self.fail[argv[0]], "", "refused"
         if argv[0] == "scancel" and not self.lingering:
@@ -170,7 +175,7 @@ class World(mw.Host):
             )
         elif argv[:2] == ["scontrol", "show"]:
             if not self.reserved:
-                return 1, "", "Reservation maintenance not found"
+                return 1, "Reservation maintenance not found", ""
             return 0, f"ReservationName=maintenance StartTime={START}:00 EndTime={END}:00 Users=root", ""
         elif argv[:2] == ["scontrol", "delete"]:
             self.reserved = False
@@ -1019,6 +1024,46 @@ class TheRun(Base):
         run.tick_now()
         self.assertEqual(len([d for d in chat.dms if d[0] == mw.CANCELLED_KIND]), 1, "once")
 
+    def test_a_silent_slurm_at_the_end_is_not_an_open_cluster(self):
+        """No answer was read as no reservation: the status channel said the cluster open, the
+        window was over, and the reservation kept everybody out until its end."""
+        gone = (124, "", "timeout after 60s")
+        for how in ("the end", "the delete", "called off"):
+            with self.subTest(how=how):
+                self.w.reserved, self.w.silent = True, None
+                Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                Stop.is_done, Stop.fate = False, mw.Skip("a fault")
+                run, chat = self.started([{"kind": "stop"}], confirmed=how != "called off")
+                self.w.silent = {"scontrol show": gone} if how != "the delete" else {"scontrol delete": gone}
+                if how == "the delete":  # and nothing more after it
+                    self.w.after = lambda argv: (
+                        argv[1] == "delete" and self.w.silent.update({"scontrol show": gone})
+                    )
+                self.assertEqual(run.tick_now(), 2)
+                self.assertNotIn(
+                    "the cluster is open", " ".join(t for c, _, t in chat.posts if c == "#status")
+                )
+                self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Slurm does not say" in t])
+                self.assertEqual(run.state["end"], END, "nor closed for longer")
+                again, chat = self.started([{"kind": "stop"}], confirmed=False)
+                self.assertEqual(again.tick_now(), 2)
+                self.w.silent = self.w.after = None
+                last, chat = self.started([{"kind": "stop"}], confirmed=False)
+                self.assertEqual(last.tick_now(), 0)
+                self.assertFalse(self.w.reserved)
+                self.assertIn("the cluster is open", " ".join(t for c, _, t in chat.posts if c == "#status"))
+                if how != "called off":
+                    self.assertIn("stop: a fault", " ".join(t for c, _, t in chat.posts if c == "#admin"))
+
+    def test_an_extension_slurm_did_not_take_is_none(self):
+        hand = {"kind": "by_hand", "what": "firmware"}
+        run, chat = self.started([hand])
+        run.tick_now()
+        self.w.silent, posts = {"scontrol update": (1, "", "Invalid EndTime")}, len(chat.posts)
+        with self.assertRaisesRegex(mw.Error, f"still ends {END}.*Invalid EndTime"):
+            run.extend_by(60)
+        self.assertEqual((run.state["end"], len(chat.posts)), (END, posts))
+
     def test_a_scancel_that_fails_is_said(self):
         self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{self.w.dir}/data/alice/exp")]
         self.w.reserved = False
@@ -1469,7 +1514,8 @@ class Works(Base):
                 self.assertEqual(self.w.t - began, took)
                 self.assertEqual(self.w.told, [(2001, False)] + [(2001, True)] * (seconds > wait))
                 self.assertEqual(
-                    run.notes, ["processes of ended login sessions were still running: alice"] if said else []
+                    run.state["notes"],
+                    ["processes of ended login sessions were still running: alice"] if said else [],
                 )
 
     def test_private_dirs_move_nothing_unless_every_session_ended(self):
@@ -1507,7 +1553,7 @@ class Works(Base):
             "a manager whose processes still run, or one this run did not stop, stays as it is",
         )  # fmt: skip
         self.assertEqual(
-            run.notes,
+            run.state["notes"],
             ["processes of ended login sessions were still running: alice",
              "the systemd managers of bob failed to stop in time; cleared"],
         )  # fmt: skip
