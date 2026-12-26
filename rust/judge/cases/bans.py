@@ -3,10 +3,11 @@ what the bot's key may ask for, and addresses of every shape."""
 
 import random
 
-from judge import Case
+from judge import Case, unreadable
 
 STATUS = "Status\n|- Number of jail:\t2\n`- Jail list:\tsshd, recidive\n"
 SSHD = "192.0.2.7 \t2026-11-20 03:12:44 + -1 = 9999-12-31 23:59:59\n2001:db8::5 \t2026-11-21 10:00:00 + 600 = 2026-11-21 10:10:00\n"
+BLOCKED = "192.0.2.9 \t2026-12-26 03:00:00 + -1 = 9999-12-31 23:59:59\n2001:db8::5 \t2026-12-26 03:00:00 + -1 = x\n198.51.100.7 \t2026-12-26 03:00:00 + -1 = x\n192.0.2.10 \t2026-12-26 03:00:00 + -1 = x\n"
 IGNORED = "These IP addresses/networks are ignored:\n|- 127.0.0.0/8\n|- ::1\n|- 2001:db8:1::/48\n`- 198.51.100.0/24\n"
 CLIENT = """case "$*" in
 status) cat status ;; "get sshd ignoreip") cat ignored ;; get*) cat "bans.$2" 2>/dev/null ;;
@@ -27,12 +28,17 @@ def cases():
         unbanned="1\n",
         client=CLIENT,
         asked=None,
+        site=None,
         **kw,
     ):
+        if site is not None:
+            kw = {"paths": {"/etc/fail2ban/deepops-blocklist": "declared"}, **kw}
         files = {
             "status": status,
             "bans.sshd": sshd,
             "bans.recidive": recidive,
+            "bans.blocklist": BLOCKED,
+            **({} if site is None else {"declared": site}),
             "ignored": ignored,
             "unbanned": unbanned,
             "replies/fail2ban-client": client,
@@ -42,6 +48,26 @@ def cases():
 
     add("list", "list")
     add("list, two jails with bans", "list", recidive="192.0.2.7 \t2026-11-20 03:12:44 + 5 = x\n")
+    declares = "Status\n`- Jail list:\tblocklist, sshd\n"
+    lists = {
+        "whole": "# the site's\n\n2024-03-01 192.0.2.9 gate: scans of every port\n2025-01-02 2001:DB8::5 login1  tries  names \n2025-01-02\t::ffff:198.51.100.7\t한글 까닭\n",
+        "without a note": "2024-03-01 192.0.2.9\n2024-03-02   192.0.2.10   \n",
+        "twice": "2024-03-01 192.0.2.9 first\n2024-03-02 192.0.2.9 second\n",
+        "of others": "2024-03-01 203.0.113.1 x\n",
+        "empty": "",
+        "of comments": "#\n #2024 192.0.2.9 x\n",
+        "with ends of Windows": "2024-03-01 192.0.2.9 gate\r\n",
+        "of no address": "2024-03-01 host.example x\n",
+    }  # fmt: skip
+    for name, site in lists.items():
+        add(f"list, declared {name}", "list", status=declares, site=site)
+    # One that would fail the run, were it read for a host without that jail.
+    unused = lambda top: [f"?path\t/etc/fail2ban/deepops-blocklist\t{top}/declared"]  # noqa: E731
+    add("list, declared wrongly, no such jail", "list", site=lists["of no address"], paths={}, host=unused)
+    add("list, declared of one word", "list", status=declares, site="2024-03-01\n", uncaught="cluster-bans")
+    add("list, declared of no text", "list", status=declares, site=b"2024 192.0.2.9 \xff\n", uncaught="cluster-bans")  # fmt: skip
+    add("list, declared unread", "list", status=declares, site=unreadable)
+    add("list, nothing declared", "list", status=declares)
     add("list, no jails", "list", status="Status\n`- Jail list:\t\n")
     add("list, no line of jails", "list", status="Status\n")
     add("list, odd jails", "list", status="x Jail list: sshd,, a:b ,한글\nJail list: other\n")
@@ -137,6 +163,9 @@ def cases():
 
 
 BREAKS = [
+    ("bans", "told = declared(path) if of_site else {}", "told = declared(path)"),
+    ("bans", "{address(ip): (day,", "{ip: (day,"),
+    ("bans", 'b["since"], b["note"] = known', 'b["note"] = known[1]'),
     ("bans", 'line.split(":", 1)[1].split(",")', 'line.split(":")[-1].split(",")'),
     ("bans", 'rest.split(" + ", 1)[0].strip()', 'rest.split(" + ", 1)[0]'),
     ("bans", "(e.stderr or e.stdout or '').strip() or e.returncode", "(e.stderr or '').strip() or e.returncode"),

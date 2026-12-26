@@ -313,6 +313,7 @@ def ct_notify():
     known = (
         ("REACHES_NOBODY", slack.REACHES_NOBODY, "The Web API methods known to reach no person."),
         ("POSTS", slack.POSTS, "Those that go by their place and what they say."),
+        ("CANVASES", slack.CANVASES, "Those that write a canvas, which go so too."),
         ("POST_PARAMS", slack.POST_PARAMS, "What the client itself gives a post or an edit."),
     )
     for name, values, doc in known:

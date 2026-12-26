@@ -260,6 +260,26 @@ def tells_nobody(add):
             for m, p in itertools.product(METHODS, PLACES)
         ]
         + [
+            ["reaches_person", m, {**({} if p is None else {"channel_id": p}), key: json.dumps(said)}]
+            for m in ("canvases.create", "canvases.edit", "conversations.canvases.create")
+            for p in (None, "C1", "G1", "D1", "U1", "")
+            for key in ("document_content", "changes", "title")
+            for said in (
+                "",
+                "# x",
+                "![](#C1)",
+                "a ![](@U1)",
+                "![kim](@U1)",
+                "![](#C1) ![](@U1)",
+                "![a![b](@U1)",
+                "![a] (@U1)",
+                "[](@U1)",
+                "![\n](@U1)",
+                "![](",
+                "![]",
+            )
+        ]
+        + [
             ["reaches_person", m, {"channel": "C1", **held}]
             for m in ("chat.postMessage", "chat.update", "canvases.access.set", "pins.add")
             for held in HOLDS
@@ -1052,4 +1072,6 @@ BREAKS = [
     ("slack", "who in (None, own_user(slack))", "True"),
     ("slack", "if pinned_by(slack, m):", "if m.get(\"pinned_to\"):"),
     ("slack", 'said.startswith(f"{title}  ")', "said.startswith(title)"),
+    ("slack", "placed = method == \"canvases.edit\" or", "placed ="),
+    ("slack", "return not placed or bool(CANVAS_MENTION.search(written))", "return not placed"),
 ]  # fmt: skip
