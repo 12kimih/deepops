@@ -143,6 +143,22 @@ with the reason, and each mask used is printed; of a made-up name only the made-
 compared by its header and by what it holds. A failure the Python leaves to a traceback is a case with
 `UNCAUGHT`: the exception's own text and the status 1 are compared, the frames are not.
 
+Three parts of the judge are for what a run of one program with its files cannot show:
+
+- **A server** (`Case.server`): a stand-in the program talks to, begun afresh for each of the two runs;
+  what it was asked is compared as the programs started are. `judge/slack_stub.py` is a Slack and an
+  Alertmanager. It stands behind an HTTPS proxy on loopback and answers for slack.com with a certificate
+  made at the start, so a program's own address, its TLS and its proxy are judged as they are. Every other
+  case has a proxy nobody listens at: no judged program can reach the internet.
+- **A driver** (`Case.driver`): a crate whose library is judged, not a program: what it keeps between calls,
+  what it asks of a server, and in which order. `crates/<crate>/judge/driver.py` and the crate's own binary
+  `<crate>-driver` read the same calls, a line of JSON each, and answer each with a line. It is for a
+  package's own library; a function of a shared crate is in the probe.
+- **Time that passes** (`judge/clock.c`): where `JUDGE_NOW` names a file, a sleep of a second or more
+  passes at once and moves both clocks of the program, so a daemon's rounds and a client's waits before its
+  next try are judged by when they came. `JUDGE_END`, "SECONDS SIGNAL", ends a daemon by that signal at that
+  time. A wait for a descriptor or a child stays real.
+
 ## The rules of the translation
 
 The guides these come from agree on them; where they did not, one was chosen.
