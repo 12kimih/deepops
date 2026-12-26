@@ -19,7 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import unrecorded  # noqa: E402
+import in_tree  # noqa: E402
 from repo_scan import ansible_files, module, tasks  # noqa: E402
+
+restart_due = in_tree.load("roles/restart_due/library/restart_due.py")
 
 BIN = Path(sys.executable).parent
 
@@ -194,7 +197,39 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.deploy("one")[1], 2)
 
 
+class Reloads(unittest.TestCase):
+    """A reload leaves the unit's start time: a web server that had read its files by one was
+    reloaded by every deploy after."""
+
+    SAID = "ActiveState={}\nActiveEnterTimestampMonotonic=10000000\nStateChangeTimestampMonotonic=50000000\nReloadResult={}\n"
+
+    def at(self, state="active", result="success", **more):
+        return restart_due.started(self.SAID.format(state, result), 1000.0, 100.0, **more)
+
+    def test_a_reload_that_succeeded_counts_where_it_reads_the_files(self):
+        self.assertEqual(self.at(reloads=True), 950.0)
+        self.assertEqual(self.at(), 910.0)
+
+    def test_one_that_failed_or_is_under_way_does_not(self):
+        self.assertEqual(self.at(result="exit-code", reloads=True), 910.0)
+        self.assertEqual(self.at(state="reloading", reloads=True), 910.0)
+        self.assertIsNone(self.at(state="failed", reloads=True))
+
+
 class Scan(unittest.TestCase):
+    def test_a_role_that_reloads_says_so_and_no_other_does(self):
+        said = {}
+        for path in ansible_files():
+            for task in tasks(path):
+                name, args = module(task)
+                if name == "include_role" and args.get("name") == "restart_due":
+                    given = task.get("vars") or {}
+                    handler = given.get("restart_due_handler", "")
+                    if handler.startswith("Reload ") or given.get("restart_due_reloads"):
+                        said[str(path)] = (handler.startswith("Reload "), given.get("restart_due_reloads"))
+        self.assertGreater(len(said), 1)
+        self.assertEqual({k: v for k, v in said.items() if v != (True, True)}, {})
+
     def test_every_role_that_restarts_by_notify_looks_for_one_left_undone(self):
         looks, notifies = set(), {}
         for path in ansible_files():

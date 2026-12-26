@@ -1,0 +1,91 @@
+---
+- name: Publish the package and a unit that runs a program of it
+  hosts: all
+  become: true
+  tasks:
+    - name: Publish the package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+
+    - name: Install a command of the package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: units_kept
+
+    - name: Install a unit that runs it
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/kept-test.service
+        content: |
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/libexec/units-kept snapshot /run/units-kept-test
+        mode: "0644"
+
+    # On the second run the package is live already, and no release of this run's is named.
+    - name: Read which release is live
+      ansible.builtin.stat:
+        path: /usr/local/lib/cluster-tools/cluster_tools
+      register: live
+
+    - name: Create the place of the judged build on the controller
+      ansible.builtin.file:
+        path: "{{ _build }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      become: false
+      vars: &build
+        _hash: "{{ live.stat.lnk_target | dirname | basename }}"
+        _build: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/rust/{{ _hash }}"
+
+    - name: Write a binary that fails
+      ansible.builtin.copy:
+        dest: "{{ _build }}/cluster-tools"
+        content: |
+          #!/bin/sh
+          case "$1" in
+          --version) echo "commit 0"; echo "python {{ _hash }}";;
+          --list) printf "units_kept\nsq\n";;
+          *) echo "the Rust of $*"; exit 1;;
+          esac
+        mode: "0755"
+      delegate_to: localhost
+      become: false
+      vars: *build
+
+    - name: Read the binary's digest
+      ansible.builtin.stat:
+        path: "{{ _build }}/cluster-tools"
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      vars: *build
+      register: written
+
+    - name: Write what the judge said of it
+      ansible.builtin.copy:
+        dest: "{{ _build }}/judged.json"
+        content: "{{ {'sha256': written.stat.checksum, 'python': _hash, 'programs': ['units_kept']} | to_json }}"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+      vars: *build
+
+- name: Take the program to the Rust, as the package's playbook does
+  hosts: all
+  become: true
+  vars:
+    cluster_tools_lib_move: true
+    cluster_tools_lib_rust_builds: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/rust"
+    cluster_tools_lib_rust_programs: [units_kept, sq]
+  tasks:
+    # Facts of the play before stand: the release is looked at again, with its binary.
+    - name: Publish the package with its Rust
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: release
+
+    - name: Put the program on its side
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: side

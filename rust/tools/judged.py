@@ -9,6 +9,9 @@
                                   where the tree is not that commit any more, or has changes, or
                                   the run has a difference
 
+One difference refuses the whole commit, not the program that differs alone: which others share
+the module at fault would be judged by hand, and sometimes wrongly (rust/PORTING.md).
+
 A record is a blob under refs/rust-judged/COMMIT of this repository, so it goes nowhere with
 a push and is gone with the clone. A binary for a host is built only from a commit with a
 record of its own (rust/tools/release_build.py). Python 3.9 or newer, standard library only.

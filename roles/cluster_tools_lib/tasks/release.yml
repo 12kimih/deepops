@@ -52,6 +52,41 @@
     creates: "{{ _cluster_tools_lib_release_dir }}/cluster_tools"
   check_mode: false
 
+# The Rust of the programs, beside the package it was judged against (rust/SWITCH.md): the switch
+# below moves both. A release without one runs the Python, whatever the host's list says.
+- name: Read the binary judged against this release on the controller
+  ansible.builtin.stat:
+    path: "{{ _cluster_tools_lib_rust_build }}/cluster-tools"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: cluster_tools_lib_rust_binary
+  when: cluster_tools_lib_rust_programs | length > 0 and _cluster_tools_lib_rust_judged | length > 0
+
+- name: Bring the release its Rust
+  when: cluster_tools_lib_rust_programs | length > 0 and _cluster_tools_lib_rust_judged | length > 0
+  block:
+    - name: Require the binary that was judged
+      ansible.builtin.assert:
+        that: cluster_tools_lib_rust_binary.stat.checksum | default('') == _cluster_tools_lib_rust_judged.sha256
+        fail_msg: >-
+          {{ _cluster_tools_lib_rust_build }}/cluster-tools is not the binary its judged.json names:
+          build it again (rust/tools/release_build.py deliver).
+        quiet: true
+
+    - name: Copy the binary beside the package
+      ansible.builtin.copy:
+        src: "{{ _cluster_tools_lib_rust_build }}/cluster-tools"
+        dest: "{{ _cluster_tools_lib_release_dir }}/cluster-tools.given"
+        mode: "0755"
+
+    - name: Give each judged program of the release its Rust
+      change_command:
+        argv: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'rust', _cluster_tools_lib_release_dir]
+                  + _cluster_tools_lib_rust_judged.programs }}"
+        unless: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'given', _cluster_tools_lib_release_dir]
+                    + _cluster_tools_lib_rust_judged.programs }}"
+
 - name: Read which roles this play applies
   play_roles:
   register: cluster_tools_lib_play_roles

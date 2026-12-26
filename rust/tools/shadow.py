@@ -52,6 +52,10 @@ SYSTEM = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 # Where the commands are that have a stand-in: the system's, and Storage Scale's, which its callers
 # name by their whole path. One left out here runs in the box itself, by an account that may not.
 SEARCH = f"{SYSTEM['PATH']}:/usr/lpp/mmfs/bin"
+# What each side is given. No share of Slurm's answers: it is asked by a socket, and the box has none.
+# A program that is live in Rust is run in Python all the same (command.j2).
+ENV = {"rust": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8", "CLUSTER_TOOLS_SLURM_SHARE": ""}}
+ENV["python"] = {**ENV["rust"], "CLUSTER_TOOLS_SIDE": "python"}
 COPY_FILES, COPY_BYTES = 2000, 256 << 20  # of a directory a program writes
 # An account number that no account has, from here down: it owns no file and no process.
 ACCOUNT = 64998
@@ -512,8 +516,7 @@ class Shadow:
             instead[path] = str(self.private / "stand-ins" / os.path.basename(path))
         spec = {
             "account": ACCOUNT, "writable": writable, "instead": instead, "argv": self.argv(side),
-            # No share of Slurm's answers: it is asked by a socket, and the box has none.
-            "env": {**SYSTEM, "HOME": "/", "LANG": "C.UTF-8", "TMPDIR": str(self.scratch), "CLUSTER_TOOLS_SLURM_SHARE": ""},
+            "env": {**ENV[side], "TMPDIR": str(self.scratch)},
         }  # fmt: skip
         told = place / "spec.json"
         told.write_text(json.dumps(spec))

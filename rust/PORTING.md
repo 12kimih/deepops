@@ -247,6 +247,13 @@ imports a changed module or stands on a changed crate, and says which it left ou
 (`tools/judged.py`, a ref under `refs/rust-judged/` of this clone): a batch job of its own,
 `sbatch --qos=short -c 48 -t 1:30:00`, on a tree without changes. `tools/release_build.py` builds a binary
 for a host only from a commit with such a record of its own; the record of an equal one does not do.
+`tools/release_build.py deliver` does both, and puts the binary where a deploy takes it from; a push starts it
+where the clone says how ([SWITCH.md](SWITCH.md)).
+
+One difference in any case refuses the whole commit, not only the program that differs: production moves
+only once equality is proven whole. A refusal costs the push that mends the difference, and nothing stops
+meanwhile: the Python is there. To withhold one program would cost a judgement, made by hand and
+sometimes wrong, of which modules others share.
 
 Work in a worktree and a branch of your own, in your crate, your case files and your line of the binary's
 `PROGRAMS`; a change to a shared crate is small, of its own commit, and said to the others.

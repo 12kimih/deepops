@@ -15,7 +15,9 @@
 Description=Set the NVIDIA GPU power limit (deepops)
 After=nvidia-persistenced.service
 # The cap goes with the GPUs' initialization: a restarted persistence daemon brings them
-# back at their default limit, so this unit restarts with it and sets the cap again.
+# back at their default limit, so this unit restarts with it and sets the cap again. A stop
+# goes on to this unit and a start does not (systemd.unit(5) PartOf=): the daemon stopped
+# and started again (a reset of the GPUs) starts it by WantedBy= below.
 PartOf=nvidia-persistenced.service
 Before=slurmd.service
 ConditionPathExists={{ nvidia_power_limit_conf_file }}
@@ -29,4 +31,4 @@ EnvironmentFile={{ nvidia_power_limit_conf_file }}
 ExecStart=/usr/bin/nvidia-smi -pl ${NVIDIA_POWER_LIMIT_WATTS}
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target nvidia-persistenced.service

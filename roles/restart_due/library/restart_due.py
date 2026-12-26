@@ -14,6 +14,8 @@ description:
   - A unit that does not run has read nothing; what starts it reads the files as they are.
     It is noted as having read none, so files written before a restart that never came
     count (a package starts its service before the role configures it).
+  - With C(reloads), a reload that succeeded counts as a start: it leaves the unit's start
+    time as it was, so a file read by a reload would be asked for again in every run.
   - Writes only its record. Supports check mode.
 options:
   unit:
@@ -24,6 +26,10 @@ options:
     elements: path
     required: true
     description: Files, or directories standing for the files in them.
+  reloads:
+    type: bool
+    default: false
+    description: Whether a reload of the unit reads the files again.
   record:
     type: path
     required: true
@@ -71,13 +77,19 @@ def directory_changed(path):
         return 0
 
 
-def started(text, now, monotonic):
-    """When the unit became active, from `systemctl show`; None when it does not run."""
+def started(text, now, monotonic, reloads=False):
+    """When the unit became active, from `systemctl show`, or with RELOADS last reloaded;
+    None when it does not run."""
     said = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
     if said.get("ActiveState") not in ("active", "reloading"):
         return None
     # Counted from boot: the wall clock's own line is in the host's time zone and locale.
-    return now - (monotonic - int(said.get("ActiveEnterTimestampMonotonic") or 0) / 1e6)
+    at = int(said.get("ActiveEnterTimestampMonotonic") or 0)
+    # A reload ends with the unit active again: its last change of state. One still under way
+    # or failed read nothing that counts.
+    if reloads and said["ActiveState"] == "active" and said.get("ReloadResult") == "success":
+        at = max(at, int(said.get("StateChangeTimestampMonotonic") or 0))
+    return now - (monotonic - at / 1e6)
 
 
 def due(before, files, start):
@@ -97,17 +109,17 @@ def main():
             "unit": {"type": "str", "required": True},
             "paths": {"type": "list", "elements": "path", "required": True},
             "record": {"type": "path", "required": True},
+            "reloads": {"type": "bool", "default": False},
         },
         supports_check_mode=True,
     )
     unit, record = module.params["unit"], module.params["record"]
-    rc, out, err = deepops_command.run(
-        module, ["systemctl", "show", "-p", "ActiveState", "-p", "ActiveEnterTimestampMonotonic", "--", unit]
-    )
+    shown = "ActiveState,ActiveEnterTimestampMonotonic,StateChangeTimestampMonotonic,ReloadResult"
+    rc, out, err = deepops_command.run(module, ["systemctl", "show", "-p", shown, "--", unit])
     if rc != 0:
         # No systemd (a container, a first bootstrap): nothing runs under it.
         module.exit_json(changed=False, due=[], msg=f"systemctl show {unit}: {err.strip()}")
-    start = started(out, time.time(), time.clock_gettime(time.CLOCK_MONOTONIC))
+    start = started(out, time.time(), time.clock_gettime(time.CLOCK_MONOTONIC), module.params["reloads"])
     asked = os.path.splitext(record)[0] + ".asked"
     files = held([*module.params["paths"], asked])
     try:

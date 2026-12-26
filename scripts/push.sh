@@ -285,6 +285,13 @@ check_and_push() {
             if [[ "$(git rev-parse HEAD)" != "${checked}" ]]; then
                 echo "push.sh: the checkout moved during the check; what came after ${checked:0:12} is not pushed" >&2
             fi
+            # The Rust of the programs for what is live next (rust/SWITCH.md): a push that
+            # changed the Python starts the job that builds and judges it, where the clone is
+            # set up for that. The push stands whatever comes of it: hosts run the Python then.
+            if [[ -f rust/tools/release_build.py ]]; then
+                "${python}" rust/tools/release_build.py pushed "${checked}" ||
+                    echo "push.sh: the job that builds and judges the Rust did not start (above); hosts run the Python until it has" >&2
+            fi
             if [[ -n "${config_pages}" ]]; then
                 if ! git -C "${config_tree}" push -q "${remote}" "HEAD:${branch}"; then
                     echo "push.sh: deepops is pushed but the site config's pages are not; push them: git -C ${config} push ${remote} ${config_pages}:${branch}" >&2

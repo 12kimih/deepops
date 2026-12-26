@@ -170,6 +170,56 @@ Evidence: Still judged so.
 
 Why: A job Slurm judged never to run is judged anew before its rule cancels it (cluster_tools.usage_report judged_again), and one that comes back to the queue is told nobody. One or a few are a node or a partition changed for a while. Many within the hour were judged by a slurm.conf that was wrong: the jobs are mended, whatever made it wrong may not be. The increase is rounded, for Prometheus stretches it to the edges of the hour and five jobs would read as a little more.
 
+### ClusterToolsRustFailed
+
+{name} failed in Rust on {host}, and {program} went back to the Python there (severity `warning`)
+
+Verdict `rust`: the Python came through where the Rust had failed. `waits`: the program acts, so nothing was started; its next turn runs the Python and says whose fault it was. `journalctl -u {name}` has both runs. Take the program off cluster_tools_lib_rust_programs or mend the Rust, then `cluster-tools-side again {program}` on the host.
+
+Evidence: Verdict, Also failed.
+
+Why: The programs that run in Rust (roles/cluster_tools_lib tasks/side.yml, rust/SWITCH.md): each went over with the Python beside it, and one that fails goes back by itself.
+
+### ClusterToolsInputFault
+
+{name} on {host} fails in Rust and in Python alike (severity `warning`)
+
+Neither side of {program} is to blame: the fault is in what both were given (its config, its state, a command or a server it asks). `journalctl -u {name}` on {host} says what. It ends with the first run that comes through.
+
+Evidence: Unit, Fails so on, Host up for.
+
+### ClusterToolsHeldBack
+
+{program} is held back on the Python on {host} (severity `info`, after `1d`)
+
+`cluster-tools-side status` on {host} says who held it and why. It stays so over deploys and reboots: `cluster-tools-side again {program}` ends a person's hold, the config's ends with its entry in cluster_tools_lib_rust_held.
+
+Evidence: Held back on.
+
+### ClusterToolsHoldForgotten
+
+{host} forgets at its next boot that {program} is held back on the Python (severity `warning`, after `5m`)
+
+The node has its files from an image, and the hold was made on the node alone. Name the program with the reason in cluster_tools_lib_rust_held, deploy playbooks/slurm-cluster/cluster-tools.yml and build the image, or end the hold with `cluster-tools-side again {program}`.
+
+Evidence: Held back on, Host up for.
+
+### ClusterToolsRustNotJudged
+
+{program} runs in Python on {host}: no Rust was judged against the live release (severity `info`, class `backlog`, after `1d`)
+
+The Python changed and no binary was judged and built with it, or the judge found a difference in some program, which holds back all. `rust/tools/release_build.py deliver` in a batch job says which and builds it; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary.
+
+Evidence: Runs in Python on.
+
+### ClusterToolsRustSlow
+
+{name} on {host} takes more than twice as long in Rust as it did in Python (severity `info`, after `1h`)
+
+Its work may have grown since: run both beside each other (`rust/tools/shadow.py run {program}`, rust/SHADOW.md) before blaming the Rust.
+
+Evidence: Last run.
+
 ## container-storage.yml
 
 ### ContainerStorageCleanupStale

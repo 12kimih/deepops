@@ -13,21 +13,22 @@ TEMPLATE = ROOT / "roles/cluster_tools_lib/templates/command.j2"
 LIB = ROOT / "roles/cluster_tools_lib/files"
 
 
-def launcher(command, lib_dir=LIB, python=sys.executable):
+def launcher(command, lib_dir=LIB, python=sys.executable, config_dir="/etc/cluster-tools"):
     """The launcher's text for COMMAND (cluster_tools_lib_command: module, args) with its
-    package in LIB_DIR."""
+    package in LIB_DIR and the files that switch it to the Rust below CONFIG_DIR."""
     variables = {
         "cluster_tools_lib_python": python,
         "cluster_tools_lib_dir": str(lib_dir),
+        "cluster_tools_lib_config_dir": str(config_dir),
         "cluster_tools_lib_command": command,
         "ansible_managed": "Ansible managed",
     }
     return Templar(loader=DataLoader(), variables=variables).template(trust_as_template(TEMPLATE.read_text()))
 
 
-def install(path, command, lib_dir=LIB, python=sys.executable):
+def install(path, command, lib_dir=LIB, python=sys.executable, config_dir="/etc/cluster-tools"):
     """The launcher written to PATH, executable as the role installs it."""
     path = Path(path)
-    path.write_text(launcher(command, lib_dir, python))
+    path.write_text(launcher(command, lib_dir, python, config_dir))
     path.chmod(0o755)
     return path

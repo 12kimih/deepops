@@ -1,0 +1,88 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    side: /usr/local/sbin/cluster-tools-side
+    reason: it counted wrong
+  tasks:
+    - name: Read the sides
+      ansible.builtin.command:
+        argv: ["{{ side }}", status]
+      register: before
+      changed_when: false
+
+    - name: Check the program is on the Rust
+      ansible.builtin.assert:
+        that: before.stdout is match('units_kept. rust$')
+        fail_msg: "{{ before.stdout }}"
+
+    - name: Run the unit, which fails in Rust
+      ansible.builtin.command:
+        argv: [systemctl, start, kept-test.service]
+      register: failed
+      changed_when: false
+      failed_when: failed.rc == 0
+
+    # It is not one that may be started again at once: its next turn is the Python's.
+    - name: Wait until the program went back
+      ansible.builtin.command:
+        argv: ["{{ side }}", status]
+      register: back
+      changed_when: false
+      until: "'python  held back by failure' in back.stdout and back.stdout is search('waits$')"
+      retries: 30
+      delay: 1
+
+    - name: Check that nothing was started
+      ansible.builtin.stat:
+        path: /run/units-kept-test
+      register: snapshot
+      failed_when: snapshot.stat.exists
+
+    - name: Run the unit's next turn, on the Python
+      ansible.builtin.command:
+        argv: [systemctl, start, kept-test.service]
+      changed_when: false
+
+    - name: Let the timer's service look at it
+      ansible.builtin.command:
+        argv: [systemctl, start, cluster-tools-side.service]
+      changed_when: false
+
+    - name: Read what node_exporter shows
+      ansible.builtin.command:
+        argv: [sh, -c, 'cat "$(sed -n "s/^ExecStart=.* metrics //p" /etc/systemd/system/cluster-tools-side.service)"']
+      register: shown
+      changed_when: false
+
+    - name: Check the Rust is blamed, and the timer runs
+      ansible.builtin.assert:
+        that:
+          - >-
+            'cluster_tools_rust_failed{name="kept-test.service",program="units_kept",verdict="rust"} 1' in shown.stdout
+          - >-
+            'cluster_tools_rust{program="units_kept"} 0' in shown.stdout
+        fail_msg: "{{ shown.stdout }}"
+
+    - name: Check the timer is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, cluster-tools-side.timer]
+      changed_when: false
+
+    - name: Hold the program back by hand
+      ansible.builtin.command:
+        argv: ["{{ side }}", back, units_kept, "{{ reason }}"]
+      changed_when: false
+
+    - name: Deploy over it
+      ansible.builtin.command:
+        argv: ["{{ side }}", apply]
+      register: applied
+      changed_when: false
+
+    - name: Check the hold stands
+      ansible.builtin.assert:
+        that: (applied.stdout | from_json).held.units_kept == reason
+        fail_msg: "{{ applied.stdout }}"

@@ -69,10 +69,19 @@ class Unit(unittest.TestCase):
         ]
         self.assertEqual(wanted_by, [["multi-user.target", "docker.service"]])
 
-    def test_nft_tables_come_back_with_nftables_too(self):
-        nft = (ROOT / "roles/nft_table/templates/nft-table.service.j2").read_text()
-        self.assertIn("PartOf=nftables.service", nft)
-        self.assertIn("WantedBy=sysinit.target nftables.service", nft)
+    def test_every_unit_that_stops_with_another_starts_with_it_too(self):
+        """nftables' tables, and the GPUs' power cap: a node whose persistence
+        daemon was stopped and started for a reset of its GPUs went on without the unit."""
+        seen = {}
+        for path in tracked("roles/*/templates/*.j2"):
+            unit, _, install = path.read_text().partition("\n[Install]\n")
+            part_of = re.findall(r"^PartOf=(.+)$", unit, re.M)
+            if part_of and install:
+                wanted = " ".join(re.findall(r"^WantedBy=(.+)$", install, re.M))
+                names = [n.strip("{} ") for n in part_of]
+                seen[path.relative_to(ROOT).parts[1]] = [n for n in names if n not in wanted]
+        self.assertLessEqual({"nft_table", "nvidia_power_limit", "cluster_bot"}, set(seen))
+        self.assertEqual({role: names for role, names in seen.items() if names}, {})
 
     def test_a_dead_api_fails_the_unit_visibly(self):
         self.assertIn("ExecStartPre=/usr/bin/docker info --format ok", TEMPLATE)

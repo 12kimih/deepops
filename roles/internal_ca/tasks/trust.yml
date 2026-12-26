@@ -11,7 +11,13 @@
 # The trust path's directory may be one no package makes on the host's family
 # (/etc/ldap: Debian's libldap, nothing on Rocky Linux): made here, where the path is
 # written, for every caller. Each caller records it among its items (a dir: item goes
-# only when empty).
+# only when empty). One that is there keeps its owner and mode: a caller's own directory
+# holds its private key too and is closed to others (roles/thanos, galera, alertmanager).
+- name: Look for the directory the CA is trusted in
+  ansible.builtin.stat:
+    path: "{{ internal_ca_trust_path | dirname }}"
+  register: internal_ca_trust_dir
+
 - name: Make the directory the CA is trusted in
   ansible.builtin.file:
     path: "{{ internal_ca_trust_path | dirname }}"
@@ -19,7 +25,9 @@
     owner: root
     group: root
     mode: "0755"
-  when: internal_ca_certificate | length > 0
+  when:
+    - internal_ca_certificate | length > 0
+    - not internal_ca_trust_dir.stat.exists
 
 - name: Trust the CA
   ansible.builtin.copy:

@@ -20,6 +20,11 @@
       cluster_tools_state: "{{ deepops_components.cluster_tools | component_phase(deepops_phase) }}"
   environment: "{{ proxy_env }}"
   post_tasks:
+    - name: Put each program of the package on its side, the Python or the Rust
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: side
+
     - name: Record what this play deployed
       ansible.builtin.include_role:
         name: component_record
