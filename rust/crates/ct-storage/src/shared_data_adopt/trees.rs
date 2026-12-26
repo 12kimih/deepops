@@ -278,7 +278,7 @@ fn take(
     let place = request.place.join(names::path(path));
     from.link(name, &place)
         .map_err(|error| Failure::file(&place, error))?;
-    from.give_name(name, uid, file.look.gid).map_err(failed)
+    from.give_link(name, uid, file.look.gid).map_err(failed)
 }
 
 /// What [`take`] does after its rename, for a file that a run cut short brought: made the
@@ -315,7 +315,7 @@ fn finish(
     };
     match from.link(name, &place) {
         Ok(()) => from
-            .give_name(name, owner.uid.as_raw(), owner.gid.as_raw())
+            .give_link(name, owner.uid.as_raw(), owner.gid.as_raw())
             .map_err(failed),
         // The link, or what its owner did there since.
         Err(error) if there(&error) => Ok(()),
