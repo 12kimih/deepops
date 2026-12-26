@@ -191,13 +191,18 @@ class UsageActionsTests(unittest.TestCase):
                 return super().query(*args, **kwargs)
 
         slow = Slow(7 * DAY, {"gpu-idle": 2}, {"gpu-idle": NOW - 60})
-        with mock.patch.object(action_usage, "BRIEF_LIMIT", 0.3):
-            began = time.monotonic()
-            self.assertEqual(self.run_brief(slow), (0, ""))
-            self.assertLess(time.monotonic() - began, 2, "ended in the first question, of 3 s in all")
+        # A parent may leave the signal ignored (git rebase does for what it starts): the limit
+        # holds all the same, and what was there is there again.
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.getsignal(signal.SIGALRM))
+        for left in (signal.SIG_IGN, signal.SIG_DFL):
+            signal.signal(signal.SIGALRM, left)
+            with mock.patch.object(action_usage, "BRIEF_LIMIT", 0.3):
+                began = time.monotonic()
+                self.assertEqual(self.run_brief(slow), (0, ""))
+                self.assertLess(time.monotonic() - began, 2, "ended in the first question, of 3 s in all")
+            self.assertEqual(signal.getsignal(signal.SIGALRM), left)
         with mock.patch.object(action_usage, "BRIEF_LIMIT", 60):
             self.assertIn("2 ", self.run_brief(slow)[1])
-        self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_DFL)
 
     def test_the_login_s_own_wait_ends_what_is_stuck_and_says_nothing(self):
         """timeout -s KILL ends itself with the command, and an interactive shell said "Killed"."""
