@@ -940,6 +940,12 @@ local GPU_JOBS_USE_DEFAULTS = false]]
         check("V2 the approved partition: " .. case[1], submit(t), case[2])
     end
     check("V2 no name, no access", submit(job({partition = "rush"})), slurm.ERROR)
+    -- The directory did not answer Slurm: nobody is told to ask for what they may have.
+    for _, unnamed in ipairs({false, "", "2001"}) do
+        check("V2 no name, refused: " .. tostring(unnamed), submit(job({partition = "rush", user_name = unnamed or nil})), slurm.ERROR)
+        check("V2 no name, told why", logged("cannot tell your name now"), true)
+        check("V2 no name, not told to ask", logged("ask them"), false)
+    end
     check("V2 one closed partition of several", submit(job({partition = "day,rush", user_name = "eve", tres_per_node = "gres/gpu:1"})), slurm.ERROR)
     submit(job({partition = "rush", user_name = "cat"}))
     check("V2 told when it ended", logged("ended on " .. ended:gsub("%-", "%%-")), true)

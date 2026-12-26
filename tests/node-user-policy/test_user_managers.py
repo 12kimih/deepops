@@ -71,6 +71,17 @@ class Check(unittest.TestCase):
         self.assertEqual(self.check("abc"), 1)
         self.assertEqual(self.check(""), 1)
 
+    def test_one_without_a_name_is_told_so(self):
+        """While the directory does not answer, an allowed person is not one of "the users in"."""
+        self.allow.write_text("admin1\n")
+        for uid, said in (
+            ("4242", "the directory gives it no name now"),
+            ("1037", "for user1: only the users in"),
+        ):
+            done = subprocess.run([str(self.script), uid], env=self.env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(said, done.stderr)
+
     def test_a_name_is_matched_whole(self):
         self.allow.write_text("user\nadmin1x\n# user1\n")
         self.assertEqual(self.check("1037"), 1)

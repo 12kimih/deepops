@@ -2008,5 +2008,27 @@ class EndGroup(unittest.TestCase):
                     self.assertFalse(stays)
 
 
+class Outside(unittest.TestCase):
+    def test_a_process_of_one_without_a_name_is_told_by_its_number(self):
+        """Who has no name (the directory does not answer) was left out: nobody heard that their
+        processes still saw the directories the window had moved from under them."""
+        host = mw.Host()
+        uids = {"11": 2001, "12": 2002, "13": 2002, "14": 0}
+
+        def read(path):
+            pid, what = path.split("/")[2:]
+            return f"Uid:\t{uids[pid]}\t0\n" if what == "status" else "0::/system.slice/cron.service\n"
+
+        with (
+            mock.patch.object(host, "read", read),
+            mock.patch.object(mw.os, "listdir", lambda path: [*uids, "self"]),
+            mock.patch.object(mw, "service_uids", lambda: ()),
+            mock.patch.object(mw, "is_person", lambda uid, services: uid > 0),
+            mock.patch("pwd.getpwuid", side_effect=lambda uid: {2001: mock.Mock(pw_name="alice")}[uid]),
+        ):
+            self.assertEqual(host.outside_sessions([]), {"alice": 1, "2002": 2})
+            self.assertEqual(host.outside_sessions(["alice"]), {"2002": 2})
+
+
 if __name__ == "__main__":
     unittest.main()

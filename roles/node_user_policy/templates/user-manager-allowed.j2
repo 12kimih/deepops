@@ -20,5 +20,9 @@ name=$(getent passwd "$uid" | cut -d: -f1)
 if [ -n "$name" ] && grep -qxF -- "$name" "$allow"; then
     exit 0
 fi
-echo "no user manager for ${name:-uid $uid}: only the users in $allow have one here (roles/node_user_policy)" >&2
+if [ -z "$name" ]; then
+    echo "no user manager for uid $uid at this login: the directory gives it no name now, and the users in $allow are known by name (roles/node_user_policy)" >&2
+    exit 1
+fi
+echo "no user manager for $name: only the users in $allow have one here (roles/node_user_policy)" >&2
 exit 1
