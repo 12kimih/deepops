@@ -19,12 +19,19 @@ still filling keeps its oldest entry and stays quiet.
 
 With TMPFILES_GLOB (the tmpfiles.d files deepops writes), the same file also carries
 tmpfiles_age's series for every age rule in them: the opposite failure, a retention
-that removes nothing (RetentionRuleBehind).
+that removes nothing (RetentionRuleBehind). On the log server, whose tree one of those
+rules ages (LOG_SERVER_RULES), also when each host's last line came:
+
+    rsyslog_server_client_last_line_timestamp_seconds{client}   client: the tree's directory
+                                         of that host (its name's first label)
+
+so one host that stopped sending is said (LogClientSilent), which its own old lines hid.
 Python 3.9 or newer, standard library only.
 """
 
 import glob
 import math
+import os
 import re
 import sys
 import time
@@ -36,6 +43,10 @@ from .files import write_atomic
 from .prom import key, render
 
 TIMEOUT = 60
+# The age rule of the log server's tree, <tree>/<client>/<day>/syslog.log
+# (roles/rsyslog_server), and a day's directory in it.
+LOG_SERVER_RULES = "deepops-rsyslog-server.conf"
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # journalctl --header: each file's head entry, its time in microseconds (the hex in
 # parentheses).
 _REALTIME = re.compile(r"^Head realtime timestamp: .*\(([0-9a-f]+)\)$", re.M)
@@ -62,6 +73,42 @@ def textfile(head, days, now):
     return render(values)
 
 
+def last_lines(tree):
+    """{client: when the last line of it was written} under the log server's TREE, by its
+    two newest days (a line may still go to yesterday's file)."""
+    out = {}
+    for client in sorted(_names(tree)):
+        days = sorted(n for n in _names(os.path.join(tree, client)) if _DAY.fullmatch(n))[-2:]
+        times = []
+        for day in days:
+            try:
+                times.append(os.stat(os.path.join(tree, client, day, "syslog.log")).st_mtime)
+            except OSError:  # removed by its age since the look
+                continue
+        if times:
+            out[client] = max(times)
+    return out
+
+
+def _names(directory):
+    try:
+        return os.listdir(directory)
+    except OSError:  # no log server's tree, or a file in it
+        return []
+
+
+def clients(paths):
+    """last_lines' series for the log server's tree, where one of the tmpfiles.d files
+    PATHS is its age rule."""
+    values = {}
+    for path in (p for p in paths if os.path.basename(p) == LOG_SERVER_RULES):
+        with open(path, encoding="utf-8") as f:
+            trees = [rule.path for rule in tmpfiles_age.rules(f.read())]
+        for client, when in (row for tree in trees for row in last_lines(tree).items()):
+            values[key("rsyslog_server_client_last_line_timestamp_seconds", client=client)] = int(when)
+    return values
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
@@ -76,7 +123,8 @@ def main(argv=None):
         rc, out, err = proc.outcome(["journalctl", "--system", "--header", "--no-pager"], timeout=TIMEOUT)
         if rc != 0:
             raise OSError(f"journalctl --header: {err or rc}")
-        rules = render(tmpfiles_age.values(glob.glob(argv[2]))) if len(argv) == 3 else ""
+        paths = glob.glob(argv[2]) if len(argv) == 3 else []
+        rules = render({**tmpfiles_age.values(paths), **clients(paths)})
         write_atomic(argv[0], textfile(oldest(out), days, time.time()) + rules)
 
     return run_main("journal-retention", body)

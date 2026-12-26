@@ -237,6 +237,39 @@ tests:
               summary: "No Slurm backup to /b has succeeded for 36 hours"
               description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on m."
 
+  - name: a host the log server hears no more warns while it answers, whatever the others send
+    interval: 1h
+    input_series:
+      # n1 (its inventory name with a domain) sent its last line at 0; n2 sends on; n3 is
+      # down; old left the inventory
+      - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="n1"}'
+        values: '0x40'
+      - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="n2"}'
+        values: '0+3600x40'
+      - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="n3"}'
+        values: '0x40'
+      - series: 'rsyslog_server_client_last_line_timestamp_seconds{host="m", instance="m:9100", client="old"}'
+        values: '0x40'
+      - series: 'up{host="n1.example.org", instance="n1.example.org:9100"}'
+        values: '1x40'
+      - series: 'up{host="n2.example.org", instance="n2.example.org:9100"}'
+        values: '1x40'
+      - series: 'up{host="n3.example.org", instance="n3.example.org:9100"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: LogClientSilent
+        exp_alerts: []
+      - eval_time: 30h
+        alertname: LogClientSilent
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", client: n1}
+            exp_annotations:
+              evidence: "Last line: 1970-01-01 00:00:00 +0000 UTC. Its rsyslog: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "n1 has sent the log server m no line for 1d 6h 0m 0s"
+              description: "What it logs is on it alone. `journalctl -u rsyslog` on n1 says why its sends fail (`cat /etc/rsyslog.d/99-forward-syslog.conf` names the server); its lines wait in a queue on its disk, bounded. playbooks/generic/rsyslog-client.yml sends a line and waits for it."
+
   # Nobody holds the lease: both hosts read as standing by, and every alert on the one-host
   # services is quiet on both.
   - name: one-host services no host runs are said, by the lease nobody holds

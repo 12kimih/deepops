@@ -112,6 +112,29 @@ groups:
           # evidence: rows('Listener', 'node_systemd_unit_state{host=%q, name="rsyslog.service"} == 1', '{state}', by=('host',))
           evidence: "Listener: {{ with printf `node_systemd_unit_state{host=%q, name=\"rsyslog.service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # One host of them stopped sending: its lines of before keep the tree above from being
+      # empty, so nothing said it, and a node in memory loses what it logged since at its next
+      # boot. Every host logs within a day (its timers). Of a host that answers now: one that is
+      # down is HostDown's, and one gone from the inventory leaves its lines until their age.
+      - alert: LogClientSilent
+        expr: |
+          time() - max by (instance, host, client) (rsyslog_server_client_last_line_timestamp_seconds) > 86400
+          and on (client) label_replace(max by (host) (up) == 1, "client", "$1", "host", "([0-9.]+|[^.]+)([.].*)?")
+        for: 2h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.client }} has sent the log server {{ $labels.host }} no line for {{ $value | humanizeDuration }}"
+          description: >-
+            What it logs is on it alone. `journalctl -u rsyslog` on {{ $labels.client }} says why
+            its sends fail (`cat /etc/rsyslog.d/99-forward-syslog.conf` names the server); its
+            lines wait in a queue on its disk, bounded. playbooks/generic/rsyslog-client.yml
+            sends a line and waits for it.
+          # evidence: rows('Last line', 'rsyslog_server_client_last_line_timestamp_seconds{host=%q, client=%q}', '{value:time}', by=('host', 'client'));
+          #   rows('Its rsyslog', 'node_systemd_unit_state{host=%q, name="rsyslog.service"} == 1', '{state}', by='client');
+          #   booted('client')
+          evidence: "Last line: {{ with printf `rsyslog_server_client_last_line_timestamp_seconds{host=%q, client=%q}` $labels.host $labels.client | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Its rsyslog: {{ with printf `node_systemd_unit_state{host=%q, name=\"rsyslog.service\"} == 1` $labels.client | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.client | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host's own disks only: a network or parallel filesystem (fstype, the one list in
       # plugins/module_utils/fstypes.py) is no host's, and every host mounting a GPFS home
       # fired for it at once; SharedFilesystem* judge those, once per filesystem. A disk

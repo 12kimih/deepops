@@ -39,6 +39,7 @@ PLAIN = {
     "app": "a Slack app's file name its role declares (cluster_bot, grafana_sign_in)",
     "channel_role": "a Slack channel's role in the configuration",
     "class": "a fixed class word",
+    "client": "a host the log server files lines of: its connection's name, or its address",
     "client_host": "an inventory host that is an NFS client, or its address",
     "clock": "whether a clock is trusted",
     "component": "a component name from the component map",

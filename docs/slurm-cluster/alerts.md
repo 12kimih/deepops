@@ -734,6 +734,16 @@ Evidence: Listener.
 
 Why: The log server (roles/rsyslog_server) has its tree and its age rule, and not one line in it: every client keeps its logs to itself, and a node in memory loses them at its next boot. A cluster's clients forwarded nowhere for three days (2026-12), each service running and every deploy passing. No time at all is the measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the clients' own deploy or boot.
 
+### LogClientSilent
+
+{client} has sent the log server {host} no line for {value} (severity `warning`, after `2h`)
+
+What it logs is on it alone. `journalctl -u rsyslog` on {client} says why its sends fail (`cat /etc/rsyslog.d/99-forward-syslog.conf` names the server); its lines wait in a queue on its disk, bounded. playbooks/generic/rsyslog-client.yml sends a line and waits for it.
+
+Evidence: Last line, Its rsyslog, Host up for.
+
+Why: One host of them stopped sending: its lines of before keep the tree above from being empty, so nothing said it, and a node in memory loses what it logged since at its next boot. Every host logs within a day (its timers). Of a host that answers now: one that is down is HostDown's, and one gone from the inventory leaves its lines until their age.
+
 ### HostDiskAlmostFull
 
 {mountpoint} on {host} is over 90% full (severity `warning`, after `10m`)
