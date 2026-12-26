@@ -1,16 +1,25 @@
 #!/bin/sh
 # {{ ansible_managed }}
-# The full upgrade of a Debian-family host, the held-back stacks (os_updates_held_back)
-# included: the one upgrade the rolling maintenance runs (roles/maintenance, upgrade
-# step) and Slurm's RebootProgram runs before a rolling update's reboot (deepops-reboot).
+# The full upgrade of a host, the held-back stacks (os_updates_held_back) included: what
+# Slurm's RebootProgram runs before a rolling update's reboot (deepops-reboot){{ ',' if ansible_facts.os_family == 'Debian' else '.' }}
+{% if ansible_facts.os_family == 'Debian' %}
+# and the upgrade step of a maintenance run (roles/maintenance).
+{% endif %}
+{% if ansible_facts.os_family == 'Debian' %}
 # apt-get with the options Ansible's apt module uses for `upgrade: dist`: no question
 # asked, a changed configuration file kept as the admin left it, the lock waited for;
 # and deepops' mark (deepops_package_mark), so apt's history tells the run from a person's.
+{% else %}
+# dnf leaves out nothing here: the hold is dnf-automatic's own (excludepkgs in its
+# automatic.conf). It waits for its lock, and rpm keeps a configuration file the admin
+# changed. deepops' mark (deepops_package_mark) tells the run from a person's in its history.
+{% endif %}
 #
-#   deepops-upgrade              prints apt's output; exit status apt's
+#   deepops-upgrade              prints the package manager's output, exits with its status
 #   deepops-upgrade --refreshed  from the package lists as they are: the caller refreshed
 #                                them, and stopped a database since (roles/maintenance)
 set -eu
+{% if ansible_facts.os_family == 'Debian' %}
 export DEBIAN_FRONTEND=noninteractive
 # An interrupted dpkg refuses every later change (roles/maintenance apt_health).
 dpkg --configure -a
@@ -18,3 +27,7 @@ dpkg --configure -a
 apt-get -q -y -o {{ deepops_package_mark }}=deepops-upgrade -o DPkg::Lock::Timeout=600 \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     dist-upgrade
+{% else %}
+if [ "${1:-}" = --refreshed ]; then set --; else set -- --refresh; fi
+dnf -y --comment={{ deepops_package_mark }}=deepops-upgrade "$@" upgrade
+{% endif %}
