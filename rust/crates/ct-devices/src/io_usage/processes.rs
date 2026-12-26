@@ -10,6 +10,8 @@ use ct_text::number::parse_int;
 use ct_text::text::{all_digits, words};
 use indexmap::IndexMap;
 
+use crate::accounts::slice_uid;
+
 /// How many figures a process has.
 pub(super) const FIGURES: usize = 6;
 
@@ -47,12 +49,6 @@ struct Found {
     path: Option<String>,
     uid: u32,
     process: Process,
-}
-
-/// The uid of a login's slice, "user-1000.slice".
-pub(super) fn slice_uid(name: &str) -> Option<i64> {
-    let uid = name.strip_prefix("user-")?.strip_suffix(".slice")?;
-    parse_int(uid).filter(|_| all_digits(uid))
 }
 
 /// The slice of the login a cgroup file's text is in.

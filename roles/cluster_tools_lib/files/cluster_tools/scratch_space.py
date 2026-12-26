@@ -155,7 +155,7 @@ from .prom import key, render
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
 from .render import size
-from .accounts import service_uids, uid_min
+from .accounts import service_uids, uid_min, unnamed
 
 DAY = 86400
 LIST_NAME = ".purge-list"
@@ -259,13 +259,15 @@ class Host:
 
     def running_users(self):
         """Logins with a job that holds its allocation (vocab.job_holds: running, still
-        configuring, suspended, completing...), or None when Slurm cannot be read (the
-        purge then removes nothing)."""
+        configuring, suspended, completing...), or None when Slurm cannot be read or has no
+        name for whose one of them is (accounts.unnamed: the directory does not answer it),
+        so whose files are in use is not known (the purge then removes nothing)."""
         try:
             jobs = slurm.load("jobs")["jobs"]
         except slurm.Error:
             return None
-        return {j["user_name"] for j in jobs if vocab.job_holds(j["job_state"])}
+        users = {j["user_name"] for j in jobs if vocab.job_holds(j["job_state"])}
+        return None if any(map(unnamed, users)) else users
 
     def told(self, cfg):
         """{login: (when their latest notice of listed files first reached them, whether
@@ -861,7 +863,10 @@ def remove(host, cfg, due, now, check, say, fill=None):
         return out
     busy = host.running_users() if ready else set()
     if busy is None:
-        say("Slurm could not be read: nothing is removed this run (a running job's files must not go)")
+        say(
+            "Slurm could not be read, or names no user for a job: nothing is removed this run"
+            " (a running job's files must not go)"
+        )
         return out
     members = {}
 

@@ -238,5 +238,35 @@ class OnDisk(unittest.TestCase):
         self.assertLess(HANDLERS.index(restart), HANDLERS.index(flush), "handlers run in the order written")
 
 
+class LogClients(unittest.TestCase):
+    """The log server's tree, <client>/<day>/syslog.log: when each host's last line came."""
+
+    def test_each_host_by_its_newest_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree, rule = Path(tmp, "hosts"), Path(tmp, journald.LOG_SERVER_RULES)
+            for name, when in (("n1/2026-01-01", 100), ("n1/2026-01-02", 300), ("n1/2026-01-03", 200),
+                               ("10.0.0.7/2026-01-01", 50)):  # fmt: skip
+                day = tree / name
+                day.mkdir(parents=True)
+                (day / "syslog.log").write_text("x\n")
+                os.utime(day / "syslog.log", (when, when))
+            (tree / "n2" / "2026-01-01").mkdir(parents=True)  # its file already removed by age
+            (tree / "n3" / "notes").mkdir(parents=True)
+            rule.write_text(f"e {tree} - - - mM:90d\n")
+            other = Path(tmp, "deepops-other.conf")
+            other.write_text(f"e {tree}/n1 - - - mM:90d\n")
+            name = "rsyslog_server_client_last_line_timestamp_seconds"
+            self.assertEqual(
+                journald.clients([str(rule), str(other)]),
+                {prom.key(name, client="n1"): 300, prom.key(name, client="10.0.0.7"): 50},
+            )
+            self.assertEqual(journald.clients([str(other)]), {}, "no log server here")
+
+    def test_the_rule_file_is_the_log_servers(self):
+        tasks = load("roles/rsyslog_server/tasks/present.yml")
+        (expire,) = [t for t in tasks if t["name"] == "Expire old client logs"]
+        self.assertEqual(expire["copy"]["dest"], f"/etc/tmpfiles.d/{journald.LOG_SERVER_RULES}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -69,6 +69,8 @@ pub(super) fn end(uids: &Mapper, spared: &BTreeSet<u32>) -> Result<(), Failure> 
             let Ok(pid) = i32::try_from(pid) else {
                 continue;
             };
+            // BUG(port): the number may be another process's since the look: a descriptor of the
+            // process (pidfd), opened before its owner is read, could not be.
             match kill(Pid::from_raw(pid), signal) {
                 Ok(()) | Err(Errno::ESRCH) => {}
                 Err(error) => {

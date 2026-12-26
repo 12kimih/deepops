@@ -19,7 +19,12 @@ import atexit
 import os
 import secrets
 import shutil
+import sys
 import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import settled_tree  # noqa: E402
 
 # The repository's Galaxy collections (scripts/deepops/galaxy.py, ansible.cfg collections_path).
 COLLECTIONS = os.path.join(
@@ -83,6 +88,9 @@ def env(base=None, **extra):
     }
     return {
         **source,
+        # A test's play changes nothing in the checkout it runs from: its ansible-playbook
+        # asks once about each path there.
+        "PATH": settled_tree.path(source.get("PATH", os.defpath)),
         "ANSIBLE_VAULT_PASSWORD_FILE": vault_password_file(),
         # ansible.cfg's collections_path is relative (./collections): from a play's own
         # directory (a test's temporary one) Ansible would not find the collections

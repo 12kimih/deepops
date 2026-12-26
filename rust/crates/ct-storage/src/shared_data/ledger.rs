@@ -70,6 +70,8 @@ impl Ledger {
     ) -> Result<T, Failure> {
         let path = config.beside_ledger(".lock");
         let failed = |error| Failure::file(&path, error);
+        // BUG(port): everybody may read the lock, and who may read a file may lock it: anyone with
+        // a login on the host can hold every change up for as long as they like.
         let lock: File = OpenOptions::new()
             .read(true)
             .custom_flags(nix::libc::O_CREAT)

@@ -204,6 +204,9 @@ fn target(config: &Config, verb: Verb) -> Result<(), Error> {
         Verb::Stop => &["systemctl", "stop"],
     };
     let target = config.target.as_str();
+    // BUG(port): a start is given as long as a stop. One that systemd takes up later than the
+    // lease lasts starts the services beside those of the host that holds it by then, until the
+    // round after.
     Call::new(words.iter().copied().chain([target]), SYSTEMCTL)
         .inherit()
         .check()

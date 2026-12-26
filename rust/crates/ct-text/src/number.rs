@@ -27,7 +27,9 @@ pub fn float_repr(value: f64) -> String {
         return if value > 0.0 { "inf" } else { "-inf" }.to_owned();
     }
     // As many digits as are needed, then the nearest number of so many: where two are as near,
-    // Python takes the even one.
+    // Python takes the even one. Just below a power of two the floats stand twice as close, and
+    // the nearest may read as another of them: the shortest stands there. Every power of two
+    // that is written without an exponent is exact in so few digits, so this is no matter below.
     let shortest = format!("{value:e}");
     let count = shortest
         .bytes()
@@ -35,7 +37,12 @@ pub fn float_repr(value: f64) -> String {
         .filter(u8::is_ascii_digit)
         .count();
     let nearest = format!("{value:.*e}", count.saturating_sub(1));
-    let (digits, exponent) = nearest.split_once('e').unwrap_or((&nearest, "0"));
+    let written = if nearest.parse() == Ok(value) {
+        nearest
+    } else {
+        shortest
+    };
+    let (digits, exponent) = written.split_once('e').unwrap_or((&written, "0"));
     let exponent: i32 = exponent.parse().unwrap_or(0);
     if value != 0.0 && !(-4..16).contains(&exponent) {
         return format!("{digits}{}", signed_exponent(exponent));
@@ -148,9 +155,17 @@ pub fn parse_int(text: &str) -> Option<i64> {
     after_digit.then_some(value)
 }
 
-/// `float(text)`: None for what Python refuses.
+/// `float(text)`, with digits of any script: None for what Python refuses.
 pub fn parse_float(text: &str) -> Option<f64> {
     let text = crate::text::strip(text);
+    if !text.is_ascii() {
+        let digit = |c| crate::chars::decimal(c).and_then(|digit| char::from_digit(digit, 10));
+        let ascii: Option<String> = text
+            .chars()
+            .map(|c| if c.is_ascii() { Some(c) } else { digit(c) })
+            .collect();
+        return parse_float(&ascii?);
+    }
     let plain: String = text.chars().filter(|&c| c != '_').collect();
     if plain.len() != text.len() {
         let between = |i: usize| {
@@ -177,6 +192,28 @@ mod tests {
             [Some(-4), Some(-4), Some(3), Some(3)]
         );
         assert_eq!(floor_div(1, 0), None);
+    }
+
+    #[test]
+    fn a_power_of_two_is_written_as_the_float_it_is() {
+        assert_eq!(float_repr(2_f64.powi(-24)), "5.960464477539063e-08");
+        for power in -1022..1024 {
+            let value = 2_f64.powi(power);
+            assert_eq!(float_repr(value).parse(), Ok(value), "2^{power}");
+        }
+    }
+
+    #[test]
+    fn a_float_is_read_in_the_digits_of_any_script() {
+        let read = [
+            "\u{7c6}",
+            "\u{661}_\u{662}.5",
+            "1\u{663}e2",
+            "\u{661}_",
+            "\u{bd}",
+        ]
+        .map(parse_float);
+        assert_eq!(read, [Some(6.0), Some(12.5), Some(1300.0), None, None]);
     }
 
     #[test]

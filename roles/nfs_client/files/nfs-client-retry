@@ -24,7 +24,10 @@ unit keeps systemd's own start and finish lines out (LogLevelMax=notice), so the
 holds what the retry did, not that it ran. With --textfile, one
 gauge per fstab entry, nfs_client_mount_missing{mountpoint=...} 1 or 0, and the time of the
 run, written atomically for node_exporter's textfile collector: a node that keeps
-retrying shows. Exit status 0 when every entry is mounted, 1 otherwise.
+retrying shows. Exit status 0 when every entry is mounted, 75 (EX_TEMPFAIL of sysexits.h)
+when one still is not; any other is a failure of the program itself (1 is Python's own of
+an error nobody caught), which its unit must show: the metrics say then what the last run
+that ended found.
 Python 3.9 or newer, standard library only.
 """
 
@@ -41,6 +44,7 @@ PORT = 2049
 PROBE_TIMEOUT = 5
 START_TIMEOUT = 120
 POLL = 5
+MISSING = 75
 
 
 NOTICE, WARNING = 5, 4
@@ -69,7 +73,9 @@ def fstab_entries():
     status, out = run(
         ["findmnt", "--fstab", "--json", "--types", "nfs,nfs4", "--output", "TARGET,SOURCE,OPTIONS"], 30
     )
-    if status not in (0, 1) or not out.strip():  # 1: no such entry
+    if status not in (0, 1):  # none can be told: never "no entries", which reads as all mounted
+        raise SystemExit(f"nfs-client-retry: findmnt --fstab gave no answer ({status}) {out}".rstrip())
+    if not out.strip():  # 1: no such entry
         return []
     entries = []
     for fs in json.loads(out).get("filesystems", []):
@@ -156,7 +162,7 @@ def main(argv=None):
     missing = {e["target"] for e in entries} - mounted_targets()
     if args.textfile and os.path.isdir(os.path.dirname(args.textfile) or "."):  # no node_exporter: no metric
         write_textfile(args.textfile, entries, missing, time.time())
-    return 1 if missing else 0
+    return MISSING if missing else 0
 
 
 if __name__ == "__main__":

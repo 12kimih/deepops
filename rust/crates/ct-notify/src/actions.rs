@@ -108,6 +108,8 @@ impl Ledger {
 
     /// The people of the file; a missing or damaged one, or a damaged entry, starts empty.
     fn load(&self) -> People {
+        // BUG(port): one that is there and cannot be read (an I/O error) starts empty too, and
+        // is then written over: everybody's actions are gone.
         let text = fs::read_to_string(&self.path).unwrap_or_default();
         let data = json::parse(&text).unwrap_or_default();
         let whole = |action: &&Map| {

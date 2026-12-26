@@ -17,6 +17,8 @@ _sshd_penalty_exempt: >-
 _sshd_match_reserved: [match, port, include, hostbasedauthentication]
 # What the accounts sshd_admins_only refuses are shown (sshd_admins_only_message).
 sshd_admins_only_banner: /etc/ssh/sshd-admins-only
+# Who sshd_admins_only lets in by name, whatever their groups.
+_sshd_let_in: "{{ (['root'] + sshd_door_users + sshd_admins_only_logins) | unique }}"
 # The sshd_match entries that are not {match: criteria, settings: {keyword: value}}, and
 # the reserved keywords they set (any case: sshd's keywords are).
 sshd_match_invalid: >-

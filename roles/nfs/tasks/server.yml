@@ -10,11 +10,15 @@
   tags:
     - nfs
 
+# An exported directory that is also a shared one has the mode declared there (below) from
+# the start: 0755 first closed a sticky scratch to its users for a moment of every run.
 - name: Ensure export path exists
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: "directory"
-    mode: "0755"
+    mode: >-
+      {{ nfs_shared_dirs | selectattr('path', 'match', item.path | regex_replace('/+$', '') | regex_escape ~ '/*$')
+         | map(attribute='mode') | first | default('0755') }}
   with_items: "{{ nfs_exports }}"
   register: nfs_export_dirs
   tags:

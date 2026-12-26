@@ -74,6 +74,8 @@ fn apart(path: &str) -> (&str, &str) {
 
 /// The directories below an open one, each opened once and as itself.
 struct Tree {
+    // BUG(port): every directory stays open to the end: a tree of more directories than a process
+    // may have files open (1024 where nothing says otherwise) is never adopted.
     open: BTreeMap<String, Directory>,
     /// Whose a missing directory is made; None where none is made.
     make: Option<Writer>,
@@ -278,7 +280,7 @@ fn take(
     let place = request.place.join(names::path(path));
     from.link(name, &place)
         .map_err(|error| Failure::file(&place, error))?;
-    from.give_name(name, uid, file.look.gid).map_err(failed)
+    from.give_link(name, uid, file.look.gid).map_err(failed)
 }
 
 /// What [`take`] does after its rename, for a file that a run cut short brought: made the
@@ -315,7 +317,7 @@ fn finish(
     };
     match from.link(name, &place) {
         Ok(()) => from
-            .give_name(name, owner.uid.as_raw(), owner.gid.as_raw())
+            .give_link(name, owner.uid.as_raw(), owner.gid.as_raw())
             .map_err(failed),
         // The link, or what its owner did there since.
         Err(error) if there(&error) => Ok(()),
@@ -334,13 +336,11 @@ pub(crate) fn adopt(request: &Request<'_>, manifest: &Manifest) -> Result<Adopte
     let mut source = Tree::new(open_steps(request.source)?, None);
     let tree = Tree::new(above, Some(request.writer));
     let mut staged = Staged::new(tree, request.partial);
-    let mut left = Vec::new();
+    let (mut left, mut brought) = (Vec::new(), Vec::new());
     for (path, want) in &manifest.files {
-        if staged
-            .brought(path, want, [request.writer.uid, uid])
-            .is_none()
-        {
-            left.push((path, want));
+        match staged.brought(path, want, [request.writer.uid, uid]) {
+            Some(_) => brought.push(path),
+            None => left.push((path, want)),
         }
     }
     let mut refused = Vec::new();
@@ -354,10 +354,8 @@ pub(crate) fn adopt(request: &Request<'_>, manifest: &Manifest) -> Result<Adopte
     if !refused.is_empty() {
         return Err(not_as_published(&refused, manifest.files.len()));
     }
-    for path in manifest.files.keys() {
-        if !left.iter().any(|(own, _)| *own == path) {
-            finish(&mut source, &mut staged, path, &owner, request)?;
-        }
+    for path in brought {
+        finish(&mut source, &mut staged, path, &owner, request)?;
     }
     for (path, want) in left {
         take(&mut source, &mut staged, path, want, (uid, device), request)?;

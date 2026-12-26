@@ -1,0 +1,28 @@
+---
+# The lease on the cluster's one-host services (roles/failover_lease,
+# cluster_tools.failover_lease): the bot, its rounds, the Slack apps' and the pinned
+# downloads' checks run on the host that holds it, and on no other.
+groups:
+  - name: failover-lease
+    rules:
+      # The alerts on what those services keep alive hold off on a host standing by
+      # (deepops_failover_primary 0). With no holder every host reads so, none of the services
+      # runs and none of those alerts fires: this one says it. A host cut off from the
+      # database sees no holder either, and could not take the services over.
+      - alert: FailoverLeaseStale
+        expr: time() - deepops_failover_lease_last_success_timestamp_seconds > 1800
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} has seen no host hold the lease on the one-host services for 30 minutes"
+          description: >-
+            Either no host runs the cluster's one-host services (its bot, the bans passed
+            between hosts, the checks of its Slack apps), or {{ $labels.host }} is cut off from
+            the hosts' database and could not take them over. `journalctl -u failover-lease -u
+            mariadb` on {{ $labels.host }} says which; a lease paused for a Slurm upgrade
+            (failover_lease_paused) reads the same until it is resumed.
+          # evidence: rows('Runs them now', 'deepops_failover_primary == 1', '{host}', none='no host');
+          #   rows('Last seen held', 'time() - deepops_failover_lease_last_success_timestamp_seconds', '{host} {value:duration} ago');
+          #   units('failover-lease|mariadb');
+          #   booted()
+          evidence: "Runs them now: {{ with query `deepops_failover_primary == 1` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no host{{ end }}. Last seen held: {{ with query `time() - deepops_failover_lease_last_success_timestamp_seconds` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(failover-lease|mariadb)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

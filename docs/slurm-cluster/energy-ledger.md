@@ -120,7 +120,7 @@ sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --from 2026-01
 The daily timer (`energy_ledger_schedule`) computes yesterday and any day the ledger
 lacks within `energy_ledger_catch_up_days`; a day that cannot be computed fails the run and
 keeps none of the others back; on the 1st it writes the month that ended to
-`reports/`. Its metrics (`energy_ledger_last_success_timestamp_seconds`,
+`reports/`, and fails where a day of it is missing. Its metrics (`energy_ledger_last_success_timestamp_seconds`,
 `energy_ledger_month_kwh{lab,figure}`, `energy_ledger_month_incomplete_days`,
 `energy_ledger_unknown_runs`, `energy_ledger_unknown_run_hours`) feed the GPU allocation
 dashboard's last panels and the alerts EnergyLedgerStale and EnergyLedgerUnknownRuns.

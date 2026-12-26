@@ -6,9 +6,11 @@
 //! comes from Slurm (scontrol listpids), never from the name.
 
 use std::fs;
+use std::hash::Hash;
 use std::path::Path;
 
 use ct_sys::procfs::lines;
+use indexmap::IndexMap;
 
 /// How deep in slices Slurm's scope may sit (cgroup.conf's `CgroupSlice` may nest).
 const SLICE_DEPTH: usize = 4;
@@ -181,16 +183,29 @@ pub fn job_dirs(root: &Path) -> Option<Vec<String>> {
 /// The uid a job runs as: the most common among its processes' but root's, which are
 /// slurmstepd's; 0 where every one is root's. Of equals, the first met.
 pub fn owner(uids: &[u32]) -> u32 {
-    let mut counts: Vec<(u32, usize)> = Vec::new();
-    for &uid in uids.iter().filter(|&&uid| uid != 0) {
-        match counts.iter_mut().find(|(known, _)| *known == uid) {
-            Some((_, count)) => *count += 1,
-            None => counts.push((uid, 1)),
-        }
+    most(uids.iter().copied().filter(|&uid| uid != 0)).unwrap_or(0)
+}
+
+/// The value there is most of, of equals the first met; None of none.
+pub fn most<T: Eq + Hash>(values: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut counts: IndexMap<T, usize> = IndexMap::new();
+    for value in values {
+        *counts.entry(value).or_default() += 1;
     }
-    counts
-        .iter()
-        .rev()
-        .max_by_key(|(_, count)| *count)
-        .map_or(0, |&(uid, _)| uid)
+    // The last of equals is what max_by_key takes.
+    let most = counts.into_iter().rev().max_by_key(|&(_, count)| count);
+    most.map(|(value, _)| value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn of_as_many_the_first_met_is_most() {
+        assert_eq!(most(["b", "a", "a", "b", "c"]), Some("b"));
+        assert_eq!(most(["c", "a", "a"]), Some("a"));
+        assert_eq!(most(Vec::<u32>::new()), None);
+        assert_eq!((owner(&[0, 7, 0, 8]), owner(&[0, 0])), (7, 0));
+    }
 }

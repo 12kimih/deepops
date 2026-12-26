@@ -11,12 +11,12 @@ pub use download::Download;
 use std::env;
 use std::fs;
 use std::io::{self, Read as _};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ct_sys::exits::numbered;
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
-use ureq::{Agent, Proxy, Timeout};
+use ureq::{Agent, Proxy, RequestBuilder, Timeout};
 
 /// More than any answer of ours: past it something is wrong at the other end.
 const LARGEST: u64 = 1 << 30;
@@ -75,10 +75,17 @@ impl Answer {
 }
 
 /// A client that waits so long for each step: the connection, each read, each write.
+///
+/// It reads the certificates the host trusts at its first request over HTTPS and keeps them, as
+/// its copies do: a program that runs for long makes one a round, or it never meets a new CA.
+#[derive(Debug, Clone)]
 pub struct Client {
     timeout: Duration,
     /// The certificates trusted in place of the host's.
     authority: Option<RootCerts>,
+    /// What asks over HTTP, and over HTTPS, each made at its first request.
+    plain: Arc<OnceLock<Agent>>,
+    private: Arc<OnceLock<Agent>>,
 }
 
 impl Client {
@@ -86,6 +93,17 @@ impl Client {
         Client {
             timeout,
             authority: None,
+            plain: Arc::default(),
+            private: Arc::default(),
+        }
+    }
+
+    /// The same client, its certificates with it, for one who has so long for each step.
+    #[must_use]
+    pub fn waiting(&self, timeout: Duration) -> Self {
+        Client {
+            timeout,
+            ..self.clone()
         }
     }
 
@@ -95,7 +113,7 @@ impl Client {
         let certificates = certificates(pem);
         (!certificates.is_empty()).then_some(Client {
             authority: Some(RootCerts::from(certificates.into_iter())),
-            ..self
+            ..Client::new(self.timeout)
         })
     }
 
@@ -105,10 +123,8 @@ impl Client {
         parameters: &[(&str, &str)],
         headers: &[(&str, &str)],
     ) -> Result<Answer, Error> {
-        let mut request = self
-            .agent(url)
-            .get(url)
-            .query_pairs(parameters.iter().copied());
+        let mut request = self.asking(url, self.agent(url).get(url));
+        request = request.query_pairs(parameters.iter().copied());
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -116,7 +132,7 @@ impl Client {
     }
 
     pub fn delete(&self, url: &str, headers: &[(&str, &str)]) -> Result<Answer, Error> {
-        let mut request = self.agent(url).delete(url);
+        let mut request = self.asking(url, self.agent(url).delete(url));
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -124,25 +140,41 @@ impl Client {
     }
 
     pub fn post(&self, url: &str, body: &[u8], headers: &[(&str, &str)]) -> Result<Answer, Error> {
-        let mut request = self.agent(url).post(url);
+        let mut request = self.asking(url, self.agent(url).post(url));
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
         answered(request.send(body), secure(url))
     }
 
-    fn agent(&self, url: &str) -> Agent {
-        let mut config = Agent::config_builder()
+    /// What asks for an address. Each request has a connection of its own: one kept may be closed
+    /// by the server as the next is sent on it, and a post is never sent twice.
+    fn agent(&self, url: &str) -> &Agent {
+        let config = || {
+            Agent::config_builder()
+                .http_status_as_error(false)
+                .max_idle_connections(0)
+                .user_agent("deepops")
+        };
+        if secure(url) {
+            self.private.get_or_init(|| {
+                let authority = safely(self.authority.clone());
+                config().tls_config(authority).build().into()
+            })
+        } else {
+            self.plain.get_or_init(|| config().build().into())
+        }
+    }
+
+    /// A request with this client's time for each step, by the proxy of its address.
+    fn asking<Any>(&self, url: &str, request: RequestBuilder<Any>) -> RequestBuilder<Any> {
+        request
+            .config()
             .timeout_connect(Some(self.timeout))
             .timeout_per_read(Some(self.timeout))
             .timeout_per_write(Some(self.timeout))
-            .http_status_as_error(false)
-            .user_agent("deepops")
-            .proxy(proxy(url));
-        if secure(url) {
-            config = config.tls_config(safely(self.authority.clone()));
-        }
-        config.build().into()
+            .proxy(proxy(url))
+            .build()
     }
 }
 

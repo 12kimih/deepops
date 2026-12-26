@@ -77,7 +77,11 @@ impl Share {
 
     fn read(&self, kind: Kind) -> Reply {
         match self.slurm.run(kind.query().command) {
-            Ok(text) => Arc::new([b"ok\n", text.as_bytes()].concat()),
+            // In its own buffer: the jobs of a large cluster are tens of MB, not to be copied.
+            Ok(mut text) => {
+                text.insert_str(0, "ok\n");
+                Arc::new(text.into_bytes())
+            }
             Err(error) => failed(&error),
         }
     }

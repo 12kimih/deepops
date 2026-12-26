@@ -3,6 +3,7 @@
 programs do alike (judge.py, Case.abrupt)."""
 
 import sys
+import time
 import unittest
 
 import judge
@@ -69,6 +70,23 @@ class ShowsNothing(unittest.TestCase):
         text = "print('nodes: no bug; cluster_tools.slurm.FIELDS needs\\n  updating for this release')"
         self.assertEqual(self.judged(text)[0][0], NOTHING)
         self.assertEqual(self.judged(text, abrupt="a node without its fields"), [])
+
+    def test_a_pace_shortens_every_wait_and_changes_no_order(self):
+        text = (
+            "import subprocess, time\n"
+            "began = time.monotonic()\n"
+            "for wait in (10, 60):\n"
+            "    try:\n"
+            "        subprocess.run(['sleep', str(wait)], capture_output=True, timeout=30)\n"
+            "        print('ended', round(time.monotonic() - began, -1))\n"
+            "    except subprocess.TimeoutExpired:\n"
+            "        print('cut', round(time.monotonic() - began, -1))\n"
+        )
+        began = time.monotonic()
+        case = Case("x", "x", fakes="", env={"JUDGE_PACE": "10"})
+        said = self.runner.run(case, [sys.executable, "-c", text], self.runner.top / "paced")
+        self.assertEqual(said.stdout, b"ended 10.0\ncut 40.0\n")
+        self.assertLess(time.monotonic() - began, 20)
 
     def test_a_traceback_is_told_from_a_difference(self):
         self.assertEqual(self.judged("print(1)", "print(1); {}['x']")[0][0], ENDED)

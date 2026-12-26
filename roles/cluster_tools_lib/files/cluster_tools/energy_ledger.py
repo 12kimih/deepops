@@ -776,6 +776,12 @@ def publish(cfg, today=None):
     write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
 
 
+def _began(cfg):
+    """The oldest day the ledger holds (today where none)."""
+    oldest = min((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
+    return datetime.date.fromisoformat(oldest.stem) if oldest else datetime.date.today()
+
+
 def _month(text):
     """The first day of a month, YYYY-MM (an argparse type)."""
     return datetime.date.fromisoformat(text + "-01")
@@ -824,6 +830,8 @@ def _main(ap, args):
                 write_report(cfg, report(period_days(cfg, first, today - datetime.timedelta(days=1)), cfg))
             except Incomplete as e:
                 print(f"energy-ledger: no report of {first:%Y-%m}: {e}", file=sys.stderr)
+                # Tried this once alone: a failed run says it. The month the ledger began in has none.
+                failed += [first] if _began(cfg) <= first else []
         return 1 if failed else 0
     if args.command == "publish":
         publish(cfg, today)

@@ -63,8 +63,8 @@ pub(super) fn told(begun: &mut Map) {
 }
 
 /// What a state has of cancels begun, without a damaged record.
-pub(super) fn of(kept: &mut Kept) -> Map {
-    let mut begun = kept.take("begun");
+pub(super) fn of(kept: &Kept) -> Map {
+    let mut begun = kept.map("begun");
     begun.retain(|_, record| {
         let text = |key: &&str| record.get(key).as_str().is_some();
         matches!(

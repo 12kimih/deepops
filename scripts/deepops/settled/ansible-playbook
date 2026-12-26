@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""ansible-playbook on a checkout that does not change under it (settled_tree.py)."""
+
+import sys
+from pathlib import Path
+
+HERE = str(Path(__file__).resolve().parents[1])
+sys.path[0] = HERE
+import settled_tree  # noqa: E402
+
+settled_tree.start()
+sys.path.remove(HERE)  # none of scripts/deepops' modules for Ansible's imports
+
+from ansible.cli.playbook import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

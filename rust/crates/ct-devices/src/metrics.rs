@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use ct_cli::run_main;
 use ct_prom::textfile::line;
 use ct_site::Site;
-use ct_slurm::jobs::{self, Judged, Select};
+use ct_slurm::jobs::{self, Cores, Judged, Select};
 use ct_slurm::read::num;
 use ct_slurm::states::{JobState, NodeState, node_reason};
 use ct_slurm::{Kind, Reply, Slurm, gres, gres_conf};
@@ -104,7 +104,7 @@ fn measured(max_age: i64) -> Result<String, Failure> {
     if judged.gpu_jobs || judged.cpu_jobs {
         let partitions = slurm.run(&["scontrol", "--all", "show", "partition", "-o"])?;
         let select = Select::of(Some(&slurm.load(Kind::Config)?));
-        file.off_default(&jobs, &nodes, &partitions, select, judged);
+        file.off_default(&jobs, &Cores::of(&nodes, select), &partitions, judged);
     }
     Ok(file.0)
 }
@@ -366,14 +366,7 @@ impl Textfile {
 
     /// What of each job is not its partitions' default. One submitted before the policy that sizes
     /// them was written is of an earlier one, and is told so.
-    fn off_default(
-        &mut self,
-        jobs: &Reply,
-        nodes: &Reply,
-        partitions: &str,
-        select: Select,
-        judged: Judged,
-    ) {
+    fn off_default(&mut self, jobs: &Reply, cores: &Cores, partitions: &str, judged: Judged) {
         const FAMILY: &str = "slurm_job_off_default";
         self.family(
             FAMILY,
@@ -388,7 +381,7 @@ impl Textfile {
             } else {
                 "current"
             };
-            let off = jobs::off_default(job, &defaults, nodes, select, judged);
+            let off = jobs::off_default(job, &defaults, cores, judged);
             for (what, share) in [("cpu", off.cpu), ("memory", off.memory)] {
                 if let Some(share) = share {
                     let mut labels = job_labels(job);

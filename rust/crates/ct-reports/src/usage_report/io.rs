@@ -5,10 +5,10 @@
 //! Who holds a disk is Prometheus' judgement, by the share it publishes, and the cancel reads that
 //! same share. A job goes by its proven part alone.
 
+mod would;
+
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_notify::slack::text::escape;
-use ct_notify::slack::{Class, Post, Slack};
 use ct_site::enforcement::Mode;
 use ct_slurm::states::IO_SHARE;
 use ct_sys::exits::Failure;
@@ -17,14 +17,14 @@ use ct_term::measure::span;
 use ct_text::Json;
 use ct_text::i18n::{Language, say};
 use ct_text::json::{Map, object};
-use ct_text::number::{round_to, truncate};
+use ct_text::number::truncate;
 use ct_usage::io_report::{Cancelled, Judged, Person, Report, Source, Targets, What, percent};
 use indexmap::IndexMap;
 
 use super::begun::{self, Begun};
 use super::kept::Kept;
 use super::logins;
-use super::{RECENT, Reports, joined, journal, moment, went_on};
+use super::{RECENT, Reports, joined, journal, went_on};
 use crate::ladder::{self, Clock, Memory, Outcome, Target};
 
 const RULE: &str = "io-heavy";
@@ -69,46 +69,6 @@ fn host(source: &Source) -> &str {
     source.hosts.first().map_or("", String::as_str)
 }
 
-/// The day of a record.
-fn day_of(record: &Json) -> String {
-    let at = record.get("t").as_float().unwrap_or(0.0);
-    time::day(time::local(truncate(at)))
-}
-
-/// The administrators' list of what the rule would have cancelled on a day; None for nothing.
-fn would_text(would: &Map, day: &str) -> Option<String> {
-    let mut rows: Vec<(f64, String, String, String, f64)> = would
-        .iter()
-        .map(|(_, record)| record)
-        .filter(|record| matches!(record, Json::Map(_)) && day_of(record) == day)
-        .map(|record| {
-            let text = |key: &str| record.get(key).text().to_owned();
-            let number = |key: &str| record.get(key).as_float().unwrap_or(0.0);
-            (
-                number("t"),
-                text("user"),
-                text("what"),
-                text("mount"),
-                number("share"),
-            )
-        })
-        .collect();
-    if rows.is_empty() {
-        return None;
-    }
-    rows.sort_by(|a, b| {
-        let names = (&a.1, &a.2, &a.3).cmp(&(&b.1, &b.2, &b.3));
-        a.0.total_cmp(&b.0).then(names).then(a.4.total_cmp(&b.4))
-    });
-    let head = format!("I/O rule, on report only, {day}: would have cancelled (nothing was)");
-    let lines = rows.iter().map(|(at, user, what, mount, share)| {
-        let (at, user, what) = (moment(*at), escape(user), escape(what));
-        format!("- {at} {user}: {what}, {} of `{mount}`", percent(*share))
-    });
-    let lines: Vec<String> = [head].into_iter().chain(lines).collect();
-    Some(lines.join("\n"))
-}
-
 /// One person's hold of a disk, with what of theirs the rule takes.
 struct Holder<'p> {
     person: &'p Person,
@@ -135,16 +95,16 @@ struct State {
 }
 
 impl State {
-    fn read(mut file: Kept) -> Self {
+    fn read(file: Kept) -> Self {
         State {
-            users: file.take("users"),
-            recent: file.take("recent"),
-            holders: file.take("holders"),
-            cancelled: file.take("cancelled"),
-            begun: begun::of(&mut file),
-            processes: file.take("procs"),
-            would: file.take("would"),
-            day: file.take("would_day"),
+            users: file.map("users"),
+            recent: file.map("recent"),
+            holders: file.map("holders"),
+            cancelled: file.map("cancelled"),
+            begun: begun::of(&file),
+            processes: file.map("procs"),
+            would: file.map("would"),
+            day: file.map("would_day"),
             file,
         }
     }
@@ -481,33 +441,6 @@ impl Reports<'_> {
         sources.iter().filter(enforced).cloned().collect()
     }
 
-    /// Notes once what a cancel on report only would have taken: for the administrators' list.
-    fn note_reports(&self, sources: &[Source], person: &Person, would: &mut Map, now: f64) {
-        for source in sources {
-            if self.mode_of_source(source) == Mode::Enforce || would.contains_key(&source.id()) {
-                continue;
-            }
-            let what = match source.what {
-                What::Job(_) => named(source),
-                _ => format!("{} on {}", named(source), host(source)),
-            };
-            journal(&format!(
-                "would have cancelled {what} of {} ({RULE}, on report only): {} of {}",
-                person.user,
-                percent(source.share),
-                person.mount
-            ));
-            let record = object([
-                ("t", truncate(now).into()),
-                ("user", person.user.as_str().into()),
-                ("mount", person.mount.as_str().into()),
-                ("share", round_to(source.share, 4).into()),
-                ("what", what.into()),
-            ]);
-            would.insert(source.id(), record);
-        }
-    }
-
     /// The disks whose load was heavy, for the hour's line: who was past the share long enough, and
     /// each disk that was busy with nobody past it.
     fn recent(&self, mut recent: Map, report: &Report, now: f64) -> Map {
@@ -536,43 +469,5 @@ impl Reports<'_> {
             note(format!("busy {mount}"), mount, said("", busy));
         }
         recent
-    }
-
-    /// Posts the day before's list of what a cancel on report only would have done, at the first run
-    /// of a day; the day the state is of from then on.
-    fn list_would(
-        &self,
-        slack: &mut Slack,
-        state: &mut State,
-        now: f64,
-        failures: &mut Vec<String>,
-    ) -> Result<String, Failure> {
-        let today = time::day(time::local(truncate(now)));
-        let before = state.day.get("day").unwrap_or(&Json::Null);
-        let before = match before.text() {
-            "" => return Ok(today),
-            before if before == today => return Ok(today),
-            before => before.to_owned(),
-        };
-        let channel = &self.config.admin_channel;
-        if let Some(text) = would_text(&state.would, &before)
-            && !channel.is_empty()
-            && (self.config.medium == ct_notify::notices::Medium::Slack || slack.has_token())
-        {
-            let posted = slack.post(&Post {
-                channel,
-                text: &text,
-                class: Some(Class::Report),
-                ..Post::default()
-            });
-            let posted = went_on(posted.map_err(Failure::from), failures, |why| {
-                format!("posting the day's list of cancels on report only: {why}")
-            })?;
-            if posted.is_none() {
-                return Ok(before);
-            }
-        }
-        state.would.retain(|_, record| day_of(record) >= today);
-        Ok(today)
     }
 }

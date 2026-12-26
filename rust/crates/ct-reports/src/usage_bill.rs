@@ -278,6 +278,8 @@ pub fn run(bill: &Bill, asked: Asked, host: &str, post: &mut Post<'_>) -> Result
         ],
         page,
     };
+    // BUG(port): what is sent is written down only afterwards. A run that ends in between, or cannot
+    // write, leaves the next one to mail the same bill again.
     let refused = post(&bill.smtp, &mail)?;
     let at = time::iso_second(time::local(ct_text::number::truncate(now)));
     sent.periods.insert(period.key(), at.into());

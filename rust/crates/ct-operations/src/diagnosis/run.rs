@@ -10,7 +10,7 @@ use ct_text::text::lines;
 use super::NAME;
 use super::config::Config;
 use super::node::Node;
-use super::state::Result as Outcome;
+use super::state::Outcome;
 use super::verdict::{Verdict, verdict};
 
 /// The drain reason of a confirmed failure, the failed tests after it: neither NHC nor the

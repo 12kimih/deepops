@@ -1,6 +1,7 @@
 //! The plan: every unit with its removal date, kept from run to run in the state file.
 
 use ct_site::enforcement::Mode;
+use ct_sys::files::Identity;
 use ct_text::Json;
 use ct_text::json::{self, Map, Style, dumps, object};
 use ct_text::number::{float, general};
@@ -9,9 +10,9 @@ use indexmap::IndexMap;
 use nix::sys::statvfs::statvfs;
 
 use super::config::Config;
-use super::tree::Identity;
 use super::walk::{Found, parent_of};
 use super::{DAY, say};
+use crate::amount::total;
 use crate::fault::Error;
 use crate::names;
 
@@ -328,9 +329,8 @@ pub(super) fn schedule(config: &Config, plan: &mut Plan, now: f64) -> Result<Opt
     let going = plan
         .values()
         .filter(|entry| entry.due.is_some_and(|due| due <= soon))
-        .map(|entry| entry.bytes)
-        .sum();
-    let mut left = space.used - float(going);
+        .map(|entry| entry.bytes);
+    let mut left = space.used - float(total(going));
     let mut undated: Vec<(f64, &String, &mut Entry)> = plan
         .iter_mut()
         .filter(|(_, entry)| entry.due.is_none())

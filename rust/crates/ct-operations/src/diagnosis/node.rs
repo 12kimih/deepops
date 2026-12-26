@@ -6,7 +6,7 @@ use ct_slurm::states::NodeState;
 use ct_text::Json;
 
 use super::config::{Config, DAY};
-use super::state::{Record, Result as Outcome};
+use super::state::{Outcome, Record};
 
 /// Seconds a node whose diagnosis could not run is left before another try: each one holds the
 /// node, and what broke the tool is a person's to mend.

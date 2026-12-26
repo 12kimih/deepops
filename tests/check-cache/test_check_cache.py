@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -105,7 +106,7 @@ class Parse(unittest.TestCase):
         )
         self.assertEqual(t.ports, {8080})
         self.assertEqual(t.reached[0][:2], ("unix", "/run/x.sock"))
-        self.assertEqual(t.reached[1][:3], ("inet", "2001:db8::1", 443))
+        self.assertEqual(t.reached[1][:3], ("tcp", "2001:db8::1", 443))
 
     def test_escapes_and_padding(self):
         t = parsed('10 stat("/w/a\\"b\\303\\251", 0x7f)    = 0\n')
@@ -117,6 +118,126 @@ def git(cwd, *args):
 
 
 TRACER = cc.tracer()
+
+
+class Services(unittest.TestCase):
+    """What a step asked of the host's own services: asked again when its pass is judged."""
+
+    def places(self, tmp):
+        git(tmp, "init", "-q")
+        for rel in ("a/one", "a/two", "b"):
+            (Path(tmp) / rel).parent.mkdir(exist_ok=True)
+            if not (Path(tmp) / rel).exists():
+                (Path(tmp) / rel).write_text("x")
+        git(tmp, "add", "-A")
+        return cc.Places.of(tmp, f"{tmp}/logs")
+
+    def test_a_unit_by_what_a_step_tells_it_by_and_a_container_by_its_images_digest(self):
+        pinned = "registry.example/x:1@sha256:" + "a" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            places = self.places(tmp)
+
+            def asked(*argv):
+                found = cc.service_questions(argv, places, lambda path: path.startswith("/run/made/"))
+                return (
+                    found if found is None else [(k, r if k == "T" else json.loads(r)) for k, r, _ in found]
+                )
+
+            engine = ("S", ["docker", "docker"])
+            for argv, questions in (
+                (["systemctl", "show", "a.service"], [("S", ["unit", "systemctl", "a.service"])]),
+                (["systemctl", "is-active", "--quiet", "a", "b"], [("S", ["unit", "systemctl", "a"]), ("S", ["unit", "systemctl", "b"])]),
+                (["systemctl", "restart", "a.service"], None),
+                (["systemctl", "show"], None),
+                (["systemctl", "list-unit-files", "--type=service"],
+                 [("S", ["ask", ["systemctl", "list-unit-files", "--type=service"]])]),
+                (["systemctl", "list-units"], None),
+                (["systemctl", "show", "-H", "other", "a"], None),
+                (["docker", "run", "--rm", pinned, "x"], [engine]),
+                (["docker", "run", "--rm", "registry.example/x:1", "x"], None),
+                (["docker", "run", "--mount", f"type=bind,src={tmp}/a,dst=/a", pinned], [engine, ("T", "a")]),
+                (["docker", "run", "--mount", f"type=bind,src={tmp}/logs/x,dst=/a", pinned], [engine]),
+                (["docker", "run", "--mount", "type=bind,src=/etc,dst=/a", pinned], None),
+                (["docker", "run", "--env-file", "/etc/x", pinned], None),
+                (["docker", "run", "--mount", "type=bind,src=/run/made/x,dst=/a", pinned], [engine]),
+                (["docker", "stop", "mine"], [engine]),
+                (["docker", "image", "inspect", pinned], [engine]),
+                (["docker", "pull", "--quiet", pinned], [engine]),
+                (["docker", "pull", "registry.example/x:1"], None),
+                (["docker", "images"], None),
+                (["docker", "run", pinned, "..."], None),
+                (["python3", "x.py"], None),
+            ):  # fmt: skip
+                self.assertEqual(asked(*argv), questions, argv)
+
+    def test_a_service_is_asked_past_the_guard_the_steps_run_under(self):
+        """check.sh names a daemon that is nowhere: every answer was none, no pass kept."""
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = Path(tmp) / "docker"
+            engine.write_text('#!/bin/sh\necho "at ${DOCKER_HOST-its default}"\n')
+            engine.chmod(0o755)
+            answers = []
+            for given in ({"DOCKER_HOST": "unix:///nowhere", "DEEPOPS_REAL_DOCKER_HOST": ""}, {},
+                          {"DOCKER_HOST": "unix:///nowhere", "DEEPOPS_REAL_DOCKER_HOST": "unix:///real"}):  # fmt: skip
+                with unittest.mock.patch.dict(os.environ, given):
+                    if not given:
+                        os.environ.pop("DOCKER_HOST", None)
+                        os.environ.pop("DEEPOPS_REAL_DOCKER_HOST", None)
+                    answers.append(cc._service("docker", str(engine)))
+            self.assertEqual(answers[0], answers[1])
+            self.assertNotEqual(answers[0], answers[2])
+
+    def test_all_in_a_directory_a_container_was_given_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self.places(tmp).state("T", "a", "t")
+            (Path(tmp) / "b").write_text("another")
+            self.assertEqual(self.places(tmp).state("T", "a", "t"), first)
+            (Path(tmp) / "a" / "two").write_text("another")
+            self.assertNotEqual(self.places(tmp).state("T", "a", "t"), first)
+
+    def test_a_port_nobody_listens_at_is_closed_until_somebody_does(self):
+        for kind, name in ((socket.SOCK_STREAM, "tcp"), (socket.SOCK_DGRAM, "udp")):
+            with socket.socket(socket.AF_INET, kind) as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+                if name == "tcp":
+                    s.listen()
+                self.assertEqual(cc._port(name, "127.0.0.1", port), "open")
+            self.assertEqual(cc._port(name, "127.0.0.1", port), "closed")
+
+    def test_a_socket_named_through_its_directorys_descriptor(self):
+        trace = parsed(
+            '10 openat(AT_FDCWD</w>, "/tmp/a", O_RDONLY|O_PATH|O_DIRECTORY) = 5</tmp/a>\n'
+            '10 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/proc/self/fd/5/s"}, 110) = 0\n'
+        )
+        self.assertEqual(trace.reached[0][1], "/tmp/a/s")
+        trace = parsed(
+            '10 openat(AT_FDCWD</w>, "/tmp/a/s", O_RDONLY|O_PATH|O_CLOEXEC) = 5</tmp/a/s>\n'
+            '10 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/proc/self/fd/5"}, 110) = 0\n'
+        )
+        self.assertEqual(trace.reached[0][1], "/tmp/a/s")
+
+    def test_a_thread_asks_for_its_program(self):
+        """docker connects from a thread of its own: no question of it was known."""
+        trace = parsed(
+            '10 execve("/usr/bin/docker", ["docker", "version"], 0x7f /* 9 vars */) = 0\n'
+            "10 clone(child_stack=0x1, flags=CLONE_VM|CLONE_THREAD) = 11\n"
+            '11 connect(4<socket:[1]>, {sa_family=AF_UNIX, sun_path="/var/run/docker.sock"}, 23) = 0\n'
+        )
+        self.assertEqual(trace.reached[0][-1], ("docker", "version"))
+
+    def test_a_datagram_socket_connected_to_no_host_reads_the_routes_alone(self):
+        trace = parsed(
+            "10 socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, IPPROTO_IP) = 4<socket:[1]>\n"
+            '10 connect(4<socket:[1]>, {sa_family=AF_INET, sin_port=htons(22), sin_addr=inet_addr("0.0.0.0")}, 16) = 0\n'
+            '10 connect(4<socket:[1]>, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("192.0.2.1")}, 16) = 0\n'
+        )
+        self.assertEqual(
+            (trace.routed, [r[:3] for r in trace.reached]), ({"AF_INET"}, [("udp", "192.0.2.1", 53)])
+        )
+
+    def test_a_process_that_outlives_the_step_says_nothing_more(self):
+        self.assertEqual(parsed("10 ???( <detached ...>\n").problems, [])
 
 
 @unittest.skipUnless(TRACER, "no strace here that can trace (or this already runs under one)")
@@ -139,7 +260,11 @@ class Steps(unittest.TestCase):
         os.utime(self.outside, (1000, 1000))  # long before the steps (one changed while it ran is not kept)
         self.runs = 0
         self.env = {**os.environ, "DEEPOPS_SCRATCH_ROOT": str(self.tmp / "scratch")}
-        for name in ("DEEPOPS_CONFIG_DIR", "UV_PROJECT_ENVIRONMENT"):  # the check's own, in a hook
+        for name in (
+            "DEEPOPS_CONFIG_DIR",
+            "UV_PROJECT_ENVIRONMENT",
+            "DEEPOPS_CHECK_CACHE",
+        ):  # the check's own, in a hook
             self.env.pop(name, None)
         patch = unittest.mock.patch.dict(os.environ, self.env, clear=True)
         patch.start()
@@ -162,15 +287,17 @@ class Steps(unittest.TestCase):
         if word != "trace":
             return word, []
         trace = state.parent / "0.trace"
+        time.sleep(0.03)  # past the kernel's tick: what the case made was there before (_changed_at)
         began = time.time()
-        time.sleep(0.01)
         done = subprocess.run([*TRACER, str(trace), "bash", "-c", command], cwd=self.tree, env=self.env,
                               capture_output=True, text=True)  # fmt: skip
         self.log = done.stdout
         (state.parent / "0").write_text(done.stdout)
         if done.returncode != 0 or not keep:
             return word, None
-        return word, cc.record(state, 0, trace, f"{began:.6f}", state.parent / "0")
+        problems = cc.record(state, 0, trace, f"{began:.6f}", state.parent / "0")
+        cc.publish(state)
+        return word, problems
 
     def assertKept(self, command, name="step"):
         word, problems = self.run_step(command, name)
@@ -213,8 +340,16 @@ class Steps(unittest.TestCase):
         self.assertKept(f"ls {d}")
         os.utime(d, (2000, 2000))
         self.assertEqual(self.plan(f"ls {d}")[0], "cached")
-        os.utime(d)  # now: what it held as the step listed it is not known
-        self.assertIn("etc changed while it ran", self.run_step(f"ls {d} | cat")[1][0])
+        # A file in it written anew beside the old one while another step ran: the names
+        # are those of the run's beginning, which the first pass made known.
+        os.utime(d)
+        self.assertKept(f"ls {d} | cat")
+        # A name that came meanwhile: what the step saw is not known.
+        ls = shutil.which("ls")
+        with unittest.mock.patch.object(
+            cc, "parse", lambda f, real=cc.parse: ((d / "new").touch(), real(f))[1]
+        ):
+            self.assertIn("etc changed while it ran", self.run_step(f"{ls} {d}")[1][0])
         (d / "more").write_text("x")
         self.assertEqual(self.plan(f"ls {d}")[0], "trace")
 
@@ -222,17 +357,46 @@ class Steps(unittest.TestCase):
         ask = ("python3 -c \"import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); "
                "s.connect(('192.0.2.1', 0)); s.close()\" || true")  # fmt: skip
         with unittest.mock.patch.dict(cc.ROUTES, AF_INET=str(self.tmp / "routes")):
-            (self.tmp / "routes").write_text("one")
-            os.utime(self.tmp / "routes", (1000, 1000))
+            local = "|-- {}\n              /32 host LOCAL\n"
+            (self.tmp / "routes").write_text(local.format("127.0.0.1") + local.format("192.0.2.5"))
             self.assertKept(ask)
-            (self.tmp / "routes").write_text("another")
+            (self.tmp / "routes").write_text(local.format("127.0.0.1") + local.format("192.0.2.6"))
+            self.assertEqual(self.plan(ask)[0], "cached", "another host's address orders names alike")
+            (self.tmp / "routes").write_text(local.format("127.0.0.1"))
             self.assertEqual(self.plan(ask)[0], "trace")
         self.assertTrue(cc._content(cc.ROUTES["AF_INET"], "s").startswith("c:"), "the kernel shows them")
 
     def test_a_file_outside_the_tree_that_changed_runs_it_again(self):
-        self.assertKept(f"cat {self.outside}")
-        os.utime(self.outside, ns=(time.time_ns(), time.time_ns() - 10**10))
-        self.assertEqual(self.plan(f"cat {self.outside}")[0], "trace")
+        """By content: another host has the same file under another inode and time."""
+        command = f"cat {self.outside}"
+        self.assertKept(command)
+        text = self.outside.read_text()
+        self.outside.unlink()
+        self.outside.write_text(text)
+        self.assertEqual(self.plan(command)[0], "cached")
+        self.outside.write_text("0utside\n")
+        self.assertEqual(self.plan(command)[0], "trace", "the same size")
+        self.outside.write_text(text)
+        self.assertEqual(self.plan(command)[0], "cached")
+        self.outside.chmod(0o600)
+        self.assertEqual(self.plan(command)[0], "trace", "another mode")
+
+    def test_a_file_on_shared_storage_is_judged_without_reading_it(self):
+        st = os.stat(self.outside)
+        with unittest.mock.patch.object(cc.digests(), "shared", {st.st_dev}):
+            state = cc._meta(str(self.outside))
+            self.assertIn(f":{st.st_mtime_ns}:{st.st_ino}", state)
+            os.utime(self.outside, (2000, 2000))
+            self.assertNotEqual(cc._meta(str(self.outside)), state)
+
+    def test_what_a_program_says_of_the_host_is_an_input(self):
+        """hostname(1), uname -n and ip(8) ask the kernel, and open no file that says it."""
+        for argv, files in ((["uname", "-n"], [cc.NAME]), (["uname", "-s"], []), (["/bin/hostname"], [cc.NAME]),
+                            (["ip", "addr"], list(cc.ROUTES.values())), (["ls", "-n"], []),
+                            (["/usr/sbin/ip", "link"], [])):  # fmt: skip
+            words = ", ".join(f'"{a}"' for a in argv)
+            trace = parsed(f'10 execve("/usr/bin/x", [{words}], 0x7f /* 9 vars */) = 0\n')
+            self.assertEqual(sorted(set(trace.first) - {"/usr/bin/x"}), sorted(files), argv)
 
     def test_a_failed_step_is_never_kept(self):
         # check.sh's own runner, as the step runner tests run it (tests/check-limits).
@@ -250,6 +414,8 @@ class Steps(unittest.TestCase):
             subprocess.run(
                 ["bash", "-c", script, "_", command, *TRACER], check=True, capture_output=True, env=self.env
             )
+            if (state / "entries").exists():
+                cc.publish(state)
             self.assertEqual(self.plan(command)[0], kept, command)
             self.assertFalse((logs / "0.trace").exists())
 
@@ -350,13 +516,16 @@ class Steps(unittest.TestCase):
         command = (
             "cat ${UV_PROJECT_ENVIRONMENT:-.venv}/lib/module.py; ls ${UV_PROJECT_ENVIRONMENT:-.venv}/lib"
         )
-        self.assertKept(command)
+        # check.sh names the environment it runs in, a worktree's by its link.
+        with unittest.mock.patch.dict(os.environ, UV_PROJECT_ENVIRONMENT=str(self.tree / ".venv")):
+            self.env = dict(os.environ)
+            self.assertKept(command)
         (self.tree / ".venv").unlink()
         with unittest.mock.patch.dict(os.environ, UV_PROJECT_ENVIRONMENT=str(env)):
             self.assertEqual(self.plan(command)[0], "cached")
-            os.utime(module, (2000, 2000))
+            module.write_text("y\n")
             self.assertEqual(self.plan(command)[0], "trace")
-            os.utime(module, (1000, 1000))
+            module.write_text("x\n")
             (env / "lib" / "more.py").write_text("")
             self.assertEqual(self.plan(command)[0], "trace")
 
@@ -407,10 +576,13 @@ class Steps(unittest.TestCase):
             self.assertEqual(self.plan("cat a.txt")[0], "plain")
 
     def test_what_a_step_cannot_keep(self):
-        loopback = ("python3 -c \"import socket; s = socket.socket(); s.settimeout(1); "
-                    "s.connect_ex(('127.0.0.1', 9)); s.close()\"")  # fmt: skip
+        others = socket.create_server(("127.0.0.1", 0))  # a service of the host's, not of the step's
+        self.addCleanup(others.close)
+        ask = ("python3 -c \"import socket; s = socket.socket(); s.settimeout(1); "
+               "s.connect_ex(('127.0.0.1', {})); s.close()\"")  # fmt: skip
+        port = others.getsockname()[1]
         for command, says in (
-            (loopback, "reached 127.0.0.1 port 9"),
+            (ask.format(port), f"reached 127.0.0.1 port {port}"),
             ("cat a.txt > /dev/null; echo x >> a.txt", "changed the tracked file a.txt"),
             (f"cat {self.outside} > /dev/null; echo x >> {self.outside}", "after reading it"),
         ):
@@ -419,6 +591,12 @@ class Steps(unittest.TestCase):
             self.assertTrue(any(says in p for p in problems), (command, problems))
             self.assertEqual(self.plan(command)[0], "trace")
             git(self.tree, "checkout", "--", "a.txt")
+
+        # Nobody there: the step was refused, and is again until somebody is.
+        others.close()
+        self.assertKept(ask.format(port))
+        with unittest.mock.patch.object(cc, "_port", lambda *_: "open"):
+            self.assertEqual(self.plan(ask.format(port))[0], "trace")
 
     def test_a_server_of_its_own_and_its_own_files_are_kept(self):
         server = (
@@ -452,9 +630,9 @@ class States(unittest.TestCase):
             git(tmp, "init", "-q")
             places = cc.Places.of(tmp, str(Path(tmp) / "logs"))
             for path in ("/proc/uptime", "/proc/stat", "/proc/loadavg", "/proc/4242/stat", "/proc/1/status", "/proc/net/tcp",
-                         "/proc/pressure/cpu", "/proc/sys/kernel/random/uuid"):  # fmt: skip
+                         "/proc/pressure/cpu", "/proc/sys/kernel/random/uuid", "/proc/sys/kernel/random/boot_id"):  # fmt: skip
                 self.assertIsNone(places.place(path), path)
-            for path in ("/proc/meminfo", "/proc/1/comm", "/proc/sys/kernel/random/boot_id", "/proc/net/route",
+            for path in ("/proc/meminfo", "/proc/1/comm", "/proc/net/route",
                          "/proc/modules"):  # fmt: skip
                 self.assertEqual(places.place(path), ("P", path))
             self.assertEqual(places.state("P", "/proc", "l"), "n:")
@@ -470,8 +648,36 @@ class States(unittest.TestCase):
             for session in ("session-7.scope", "session-91.scope"):
                 own = f"/sys/fs/cgroup/user.slice/{session}"
                 with unittest.mock.patch.object(cc, "OWN_CGROUP", own):
-                    found.append(cc.Places.of(tmp, f"{tmp}/logs").place(f"{own}/cpu.max"))
-            self.assertEqual(found, [("P", "/sys/fs/cgroup/<this run's>/cpu.max")] * 2)
+                    places = cc.Places.of(tmp, f"{tmp}/logs")
+                    found.append(places.place(f"{own}/memory.max"))
+                    # Its share of the CPUs, up to the root, is what check.sh deals out.
+                    for above in (own, "/sys/fs/cgroup/user.slice", "/sys/fs/cgroup"):
+                        self.assertIsNone(places.place(f"{above}/cpu.max"))
+                    self.assertIsNotNone(places.place("/sys/fs/cgroup/another.slice/cpu.max"))
+            self.assertEqual(found, [("P", "/sys/fs/cgroup/<this run's>/memory.max")] * 2)
+
+    def test_the_branches_others_make_are_no_input_of_gits_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            config.write_text('[core]\n\tbare = false\n[remote "o"]\n\turl = x\n')
+            first = cc._git_config(config)
+            text = config.read_text()
+            config.write_text(
+                text + '[branch "a/b"]\n\tremote = o\n\tmerge = refs/heads/main\n[branch "c"]\n'
+            )
+            self.assertEqual(cc._git_config(config), first)
+            config.write_text(
+                text.replace("[remote", '[branch "a"]\n\tremote = o\n[remote').replace("= x", "= y")
+            )
+            self.assertNotEqual(cc._git_config(config), first)
+
+    def test_another_jobs_mounts_are_no_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            with unittest.mock.patch.object(cc, "_numbered_mounts", lambda: ["/var/spool/jobs/4711"]):
+                places = cc.Places.of(tmp, f"{tmp}/logs")
+            self.assertIsNone(places.place("/var/spool/jobs/4711/x"))
+            self.assertEqual(places.place("/var/spool/jobs/4712"), ("O", "/var/spool/jobs/4712"))
 
     def test_a_submodule_is_judged_by_its_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -511,43 +717,176 @@ class States(unittest.TestCase):
             with unittest.mock.patch.object(cc, "MOUNT_TABLES", re.compile(re.escape(str(table)))):
                 table.write_text(base + "overlay /var/lib/docker/overlay2/abc/merged overlay rw 0 0\n")
                 first = cc._read(str(table))
-                table.write_text(base + "tmpfs /run/user/1000 tmpfs rw 0 0\n")
-                self.assertEqual(cc._read(str(table)), first)
+                for point in ("/run/user/1000", "/var/spool/jobs/4711"):
+                    table.write_text(base + f"tmpfs {point} tmpfs rw 0 0\n")
+                    self.assertEqual(cc._read(str(table)), first)
+                devices = "devtmpfs /dev devtmpfs rw,size=4096k,nr_inodes={},mode=755 0 0\n"
+                table.write_text(base + devices.format(65962199))
+                second = cc._read(str(table))
+                table.write_text(base + devices.format(65962201))
+                self.assertEqual(cc._read(str(table)), second, "what each host's kernel counted")
                 table.write_text(base + "server:/export /home nfs4 rw 0 0\n")
                 self.assertNotEqual(cc._read(str(table)), first)
+
+    def test_a_jobs_own_tmp_is_one_in_every_job(self):
+        line = "1066 1029 0:{} /var/spool/jobs/{}/.{}/_tmp /tmp rw,nosuid - tmpfs tmpfs rw\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            table, held = Path(tmp) / "mountinfo", []
+            with unittest.mock.patch.object(cc, "MOUNT_TABLES", re.compile(re.escape(str(table)))):
+                for device, job in ((34, 4711), (51, 4712)):
+                    table.write_text(line.format(device, job, job))
+                    held.append(cc._read(str(table)))
+                table.write_text(line.format(34, 4711, 4711).replace("/tmp ", "/var/tmp "))
+                held.append(cc._read(str(table)))
+        self.assertEqual(held[0], held[1])
+        self.assertNotEqual(held[0], held[2])
 
     def test_a_link_into_proc_is_judged_by_what_it_shows(self):
         with tempfile.TemporaryDirectory() as tmp:
             link = Path(tmp) / "mtab"
             link.symlink_to("/proc/self/mounts")
-            self.assertRegex(cc._meta(str(link), "s"), r"^L:/proc/self/mounts\|c:")
+            self.assertRegex(cc._meta(str(link)), r"^L:/proc/self/mounts\|c:")
+            self.assertIsNone(cc._changed_at(str(link)), "its time is when it is looked at")
 
 
-class Sweep(unittest.TestCase):
-    def test_passes_of_another_day_and_past_the_bound_go_least_recently_used_first(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = Path(tmp)
-            # key1 and key2 share a chunk; key0 is of another day; key3 is the newest.
-            named = {0: {"c0": "d"}, 1: {"c1": "d", "shared": "d"}, 2: {"shared": "d"}, 3: {"c3": "d"}}
-            for n, day in enumerate(("yesterday", "today", "today", "today")):
-                entry = cache / "entries" / "aa" / f"key{n}" / "d.json"
-                entry.parent.mkdir(parents=True)
-                entry.write_text(json.dumps({"days": day, "chunks": named[n]}))
-                os.utime(entry, (1000 + n, 1000 + n))
-            for name in ("c0", "c1", "shared", "c3", "orphan-new"):
-                chunk = cache / "chunks" / name[:2] / name
-                chunk.parent.mkdir(parents=True, exist_ok=True)
-                chunk.write_bytes(b"x" * 1000)
-                os.utime(chunk, (1000, 1000) if name != "orphan-new" else (5000, 5000))
-            cc.sweep(cache, "today", limit=3000, now=5000)
-            left = sorted(p.parent.name for p in (cache / "entries").rglob("*.json"))
-            self.assertEqual(left, ["key2", "key3"])
-            # The orphan written a moment ago may be a pass's still being written.
-            self.assertEqual(sorted(p.name for p in (cache / "chunks").rglob("*") if p.is_file()),
-                             ["c3", "orphan-new", "shared"])  # fmt: skip
+class Packs(unittest.TestCase):
+    """The store: a pack a run on shared storage, no lock, one of all once there are many."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "store"
+
+    def entry(self, key, made, days="today", kept=True, chunk=None, runner="r"):
+        chunk = chunk or f"c-{key}"
+        return {"key": key, "name": f"step {key}", "runner": runner, "days": days, "chunks": {chunk: "d"}, "notes": [],
+                "names": "", "made": made, "kept": kept}  # fmt: skip
+
+    def add(self, ident, entry, used=None):
+        chunks = {name: json.dumps([["O", "/x", "s"]]) for name in entry["chunks"]}
+        cc.Store(self.root).load().add({ident: entry}, chunks, {}, used or {})
+
+    def store(self):
+        return cc.Store(self.root).load()
+
+    def test_what_any_run_kept_every_run_finds(self):
+        self.add("a", self.entry("k", 1, chunk="shared"))
+        self.add("b", self.entry("k", 2, chunk="shared"))
+        self.assertEqual(self.store().passes("k"), ["b", "a"], "the latest first")
+        self.assertEqual(len(list(self.root.iterdir())), 2, "a file a run")
+        self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
+
+    def test_what_a_step_read_without_a_pass_is_no_pass(self):
+        self.add("a", self.entry("k", 1, kept=False))
+        self.assertEqual(self.store().passes("k"), [])
+        self.assertEqual(self.store().by_name, {"step k": "a"})
+
+    def test_a_pack_cut_short_or_of_another_format_is_none(self):
+        self.add("a", self.entry("k", 1))
+        self.add("b", self.entry("j", 1))
+        first, second = sorted(self.root.glob("*.pack"))
+        first.write_bytes(first.read_bytes()[:-3])
+        self.assertEqual(sorted(self.store().entries), ["b"])
+        with unittest.mock.patch.object(cc, "FORMAT", 0):
+            self.assertEqual(self.store().entries, {})
+
+    def test_many_packs_become_one_of_what_is_still_good(self):
+        for n in range(cc.MAX_PACKS + 1):
+            self.add(f"k{n}", self.entry(f"k{n}", time.time(), days="yesterday" if n == 0 else "today"))
+        old = self.entry("k0", time.time() - (cc.READS_DAYS + 1) * 86400, days="yesterday")
+        self.add("k0", old)
+        # Another run reads the packs before they go, and finds the directory changed.
+        reader = cc.Store(self.root)
+        gone = sorted(self.root.glob("*.pack"))[0]
+        self.assertTrue(reader._read(gone))
+        self.store().tidy("today")
+        self.assertEqual(len(list(self.root.glob("*.pack"))), 1)
+        left = set(reader.load().entries) & set(self.store().entries)
+        self.assertEqual(left, {f"k{n}" for n in range(1, cc.MAX_PACKS + 1)})
+        self.assertEqual(set(self.store().chunks), {f"c-k{n}" for n in range(1, cc.MAX_PACKS + 1)})
+
+    def test_the_passes_of_a_runner_no_longer_in_use_go(self):
+        """An edit of check.sh or of this file leaves every pass before it unknown: a day of
+        them took three quarters of the store, and five seconds of every check's start."""
+        for n in range(cc.RUNNERS + 2):
+            self.add(f"k{n}", self.entry("k", 1000 + n, runner=f"r{n}"))
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
+            self.store().tidy("today")
+        self.assertEqual(self.store().passes("k"), [f"k{n}" for n in range(cc.RUNNERS + 1, 1, -1)])
+
+    def test_past_the_bounds_the_least_recently_used_pass_goes(self):
+        for n in range(cc.PER_STEP + 2):
+            self.add(f"p{n}", self.entry("k", n, chunk=f"c{n}"), used={"p0": 10**10} if n else {})
+        self.store().tidy("today", limit=1)
+        self.assertEqual(self.store().passes("k")[0], "p0", "used last, made first")
+        for n in range(cc.PER_STEP + 2):
+            self.add(f"q{n}", self.entry("j", n, chunk=f"c{n}"))
+        with unittest.mock.patch.object(cc, "MAX_PACKS", 1):
+            self.store().tidy("today")
+        self.assertEqual(self.store().passes("j"), [f"q{n}" for n in range(cc.PER_STEP + 1, 1, -1)])
 
 
 class Wiring(unittest.TestCase):
+    def steps_path(self, *front, **given):
+        """The directories of the steps' PATH from a shell whose own has FRONT first, what
+        check.sh says, and the stand-ins it knows."""
+        block = re.search(r"^system_path=.*?^export PATH=[^\n]*$", CHECK, re.S | re.M)[0]
+        script = f'tools=(sh:x:x); python=python3\n{block}\necho "@$PATH@$DEEPOPS_CHECK_WRAPPERS"'
+        env = {"PATH": ":".join([*map(str, front), "/usr/bin", "/bin"]), **given}
+        said = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True,
+                              errors="replace", check=True).stdout  # fmt: skip
+        text, path, wrappers = said.rsplit("@", 2)
+        return path.split(":"), text, wrappers.strip()
+
+    def test_a_guard_on_a_command_of_the_system_stays_first_and_the_rest_is_said(self):
+        """A session's guard on rm was dropped with the modules' directories: what the steps
+        delete is what it is there to watch."""
+        with tempfile.TemporaryDirectory() as tmp:
+            guard, own, mixed = (Path(tmp) / n for n in ("guard", "own", "mixed"))
+            for place, name, text in ((guard, "rm", "#!/bin/sh\n"), (own, "no-such-command", "#!/bin/sh\n"),
+                                      (mixed, "rm", "\x7fELF")):  # fmt: skip
+                place.mkdir()
+                (place / name).write_text(text)
+                (place / name).chmod(0o755)
+            path, said, wrappers = self.steps_path(own, guard, mixed)
+            self.assertEqual((path[0], wrappers), (str(guard), str(guard)))
+            self.assertNotIn(str(own), path)
+            self.assertRegex(said, f"Left out of the steps' PATH .*{own} {mixed}")
+            path, said, _ = self.steps_path(own, guard, DEEPOPS_CHECK_PATH=str(own))
+            self.assertEqual(path[:2], [str(guard), str(own)])
+            self.assertNotIn(str(own), said)
+
+    def test_whose_guard_a_step_ran_under_is_no_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            keys = []
+            for name in ("one", "two"):
+                guard = f"{tmp}/{name}"
+                with unittest.mock.patch.dict(
+                    os.environ, PATH=f"{guard}:/usr/bin", DEEPOPS_CHECK_WRAPPERS=guard
+                ):
+                    places = cc.Places.of(tmp, f"{tmp}/logs")
+                    self.assertIsNone(places.place(f"{guard}/rm"))
+                    keys.append(cc.environment_key(places)["PATH"])
+            self.assertEqual(keys, ["/usr/bin"] * 2)
+
+    def test_a_step_has_the_same_variables_from_every_shell(self):
+        """A batch job's shell says how many threads its CPUs make: every pass of a job of 64
+        was unknown to one of 48."""
+        block = re.search(
+            r"^while IFS= read -r name; do\n    case .*?^done < <\(compgen -e\)$", CHECK, re.S | re.M
+        )
+        given = {
+            "PATH": os.environ["PATH"], "HOME": "/h", "LC_ALL": "C", "DEEPOPS_X": "1", "UV_CACHE_DIR": "/u",
+            "DOCKER_CONFIG": "/d", "CONTAINERS_STORAGE_CONF": "/c", "SLURM_JOB_ID": "7", "HOSTNAME": "a", "LS_COLORS": "x", "ANSIBLE_ROLES_PATH": "/r",
+            "UV_CONCURRENT_BUILDS": "48", "CARGO_BUILD_JOBS": "48", "OMP_NUM_THREADS": "48", "MAKEFLAGS": "-j48",
+        }  # fmt: skip
+        said = subprocess.run(["bash", "-c", f"{block[0]}\nenv"], env=given, capture_output=True, text=True,
+                              errors="replace", check=True).stdout  # fmt: skip
+        self.assertEqual({line.split("=")[0] for line in said.splitlines()} - {"SHLVL", "_"},
+                         {"PATH", "HOME", "LC_ALL", "DEEPOPS_X", "UV_CACHE_DIR", "DOCKER_CONFIG", "CONTAINERS_STORAGE_CONF"})  # fmt: skip
+        self.assertRegex(CHECK, r"export .*\bOMP_NUM_THREADS=1\b.*\bCARGO_BUILD_JOBS=1\b")
+
     def test_check_sh_runs_every_step_without_the_cache_when_told_or_in_ci(self):
         self.assertIn('if [ -z "${CHECK_NO_CACHE:-}" ] && [ -z "${CI:-}" ]; then', CHECK)
         workflow = (ROOT / ".github/workflows/checks.yml").read_text()

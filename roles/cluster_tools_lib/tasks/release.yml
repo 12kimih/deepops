@@ -87,6 +87,12 @@
         unless: "{{ [cluster_tools_lib_python, '-I', _cluster_tools_lib_release_tool, 'given', _cluster_tools_lib_release_dir]
                     + _cluster_tools_lib_rust_judged.programs }}"
 
+# What is behind stays in Python and holds nothing up: main's Python moves without asking the Rust.
+- name: Say which of the listed programs run in Python, and what put them behind their Rust
+  ansible.builtin.debug:
+    msg: "{{ _cluster_tools_lib_rust_behind }}"
+  when: _cluster_tools_lib_rust_behind | length > 0
+
 - name: Read which roles this play applies
   play_roles:
   register: cluster_tools_lib_play_roles

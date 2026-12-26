@@ -76,6 +76,11 @@ _cluster_tools_lib_rust_build: "{{ cluster_tools_lib_rust_builds }}/{{ cluster_t
 _cluster_tools_lib_rust_judged: >-
   {{ (lookup('ansible.builtin.file', _cluster_tools_lib_rust_build ~ '/judged.json') | from_json)
      if (_cluster_tools_lib_rust_build ~ '/judged.json') is file else {} }}
+# Of the programs this host lists, those that are not judged as they are in this release, and what
+# put each behind: a commit that moved its Python, mostly.
+_cluster_tools_lib_rust_behind: >-
+  {{ _cluster_tools_lib_rust_judged.behind | default({}) | dict2items
+     | selectattr('key', 'in', cluster_tools_lib_rust_programs) | items2dict }}
 # Which side each program runs on (files/side.py, tasks/side.yml): the command, its config, its
 # units and what it shows node_exporter.
 _cluster_tools_lib_side_command: /usr/local/sbin/cluster-tools-side

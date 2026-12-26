@@ -203,6 +203,7 @@ pub fn rename_seen<'a>(
 
 /// A state file held by this process alone until this is dropped.
 #[derive(Debug)]
+#[must_use = "dropped, it lets the file go"]
 pub struct Held {
     /// Its lock goes with the file, however the process ends.
     _lock: File,
@@ -216,16 +217,56 @@ pub enum Hold {
     Theirs(String),
 }
 
-/// Between two tries for a lock another process has.
+/// The longest time between two tries for a lock another process has.
 const LOCK_LOOK: Duration = Duration::from_millis(200);
+
+/// Locks a file for this process alone until it is closed, waiting so long for another holder,
+/// or as long as it takes; whether it is locked. `path` names it in a failure.
+///
+/// A caught signal ends the wait: flock(2) by itself would go on with it, restarted after the
+/// signal, and a program told to stop would hang on another's lock.
+pub fn lock(file: &File, path: &Path, wait: Option<Duration>) -> Result<bool, Failure> {
+    let until = wait.map(time::deadline);
+    // Most holders are done at once, so the first looks come soon.
+    let mut pause = Duration::from_millis(1);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(true),
+            Err(TryLockError::Error(error)) => return Err(Failure::file(path, error)),
+            Err(TryLockError::WouldBlock) => {
+                if until.is_some_and(|until| Instant::now() >= until) {
+                    return Ok(false);
+                }
+            }
+        }
+        signals::sleep(pause)?;
+        pause = (pause * 2).min(LOCK_LOOK);
+    }
+}
+
+/// The lock file beside a file (PATH.lock), locked until it is dropped, however long another
+/// process has it.
+pub fn lock_beside(path: &Path) -> Result<File, Failure> {
+    let name = beside(path);
+    let failed = |error| Failure::file(&name, error);
+    let options = OpenOptions::new().append(true).create(true).to_owned();
+    let file = options.open(&name).map_err(failed)?;
+    lock(&file, &name, None)?;
+    Ok(file)
+}
+
+/// The path of a file's lock.
+fn beside(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    PathBuf::from(name)
+}
 
 /// Holds a state file by a lock beside it (PATH.lock), waiting so long for another holder, or
 /// as long as it takes. The holder's words (who, its PID, since when) are written into the
 /// lock file. Every writer of a state file holds it around its load, act and save.
 pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Failure> {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".lock");
-    let lock_path = PathBuf::from(name);
+    let lock_path = beside(path);
     let failed = |error| Failure::file(&lock_path, error);
     // The directory by its whole name, the lock by the name given: a failure says which.
     let whole = std::path::absolute(&lock_path).map_err(failed)?;
@@ -239,34 +280,19 @@ pub fn hold(path: &Path, who: &str, wait: Option<Duration>) -> Result<Hold, Fail
         .truncate(false)
         .mode(0o600)
         .to_owned();
-    let mut lock = options.open(&lock_path).map_err(failed)?;
-    let until = wait.map(|wait| Instant::now() + wait);
-    match until {
-        None => lock.lock().map_err(failed)?,
-        Some(until) => loop {
-            match lock.try_lock() {
-                Ok(()) => break,
-                Err(TryLockError::Error(error)) => return Err(failed(error)),
-                Err(TryLockError::WouldBlock) if Instant::now() >= until => {
-                    let mut holder = String::new();
-                    lock.read_to_string(&mut holder).map_err(failed)?;
-                    let holder = ct_text::text::strip(&holder);
-                    return Ok(Hold::Theirs(
-                        if holder.is_empty() {
-                            "another process"
-                        } else {
-                            holder
-                        }
-                        .to_owned(),
-                    ));
-                }
-                Err(TryLockError::WouldBlock) => signals::sleep(LOCK_LOOK)?,
-            }
-        },
+    let mut file = options.open(&lock_path).map_err(failed)?;
+    if !lock(&file, &lock_path, wait)? {
+        let mut holder = String::new();
+        file.read_to_string(&mut holder).map_err(failed)?;
+        let holder = ct_text::text::strip(&holder);
+        let known = !holder.is_empty();
+        return Ok(Hold::Theirs(
+            if known { holder } else { "another process" }.to_owned(),
+        ));
     }
     let since = time::minute(time::local(time::seconds_now()));
-    lock.set_len(0)
-        .and_then(|()| write!(lock, "`{who}`, PID {}, since {since}", std::process::id()))
+    file.set_len(0)
+        .and_then(|()| write!(file, "`{who}`, PID {}, since {since}", std::process::id()))
         .map_err(failed)?;
-    Ok(Hold::Ours(Held { _lock: lock }))
+    Ok(Hold::Ours(Held { _lock: file }))
 }

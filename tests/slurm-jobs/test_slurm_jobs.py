@@ -194,8 +194,12 @@ class RunningConf(unittest.TestCase):
         )
         self.assertEqual(got["partitions"], ["p", "q"])
         self.assertEqual((got["licenses"], got["core_cpus"]), ([], 1))
-        self.assertEqual(got["gpu_defaults"]["p"], {"cpus": 2, "memory": 200})
-        self.assertEqual(got["partition_cores"]["p"], {"cpu_job_cpus": 8, "restricted": False})
+        self.assertEqual(got["gpu_defaults"]["p"], {"cpus": 2, "memory": 200, "core_cpus": 1, "mixed": False})
+        self.assertEqual(
+            got["partition_cores"]["p"],
+            {"cpu_job_cpus": 8, "restricted": False, "core_cpus": 1, "cpu_memory": 100},
+        )
+        self.assertEqual(got["partition_cores"]["q"]["cpu_memory"], 100, "UNLIMITED sets none")
 
     def test_what_the_scripts_count_on(self):
         values = cluster()

@@ -29,6 +29,7 @@ from ansible.template import Templar, trust_as_template  # noqa: E402
 from ansible.vars.hostvars import HostVars  # noqa: E402
 from ansible.vars.manager import VariableManager  # noqa: E402
 import local_scratch  # noqa: E402
+import settled_tree  # noqa: E402
 
 NODES = 28
 INVENTORY = "\n".join(
@@ -61,9 +62,17 @@ class Reads:
         self.owner._proxy_or_render_lazy_value = self.own
 
 
-def costs():
-    """{role.setting: reads} on the master, each role as the first play that applies it has it."""
+# The settings are dealt into SHARDS runs, a step of the check each (test_units.py): together
+# they were one of its longest, a minute and a half (2026-12-26).
+SHARDS = 6
+
+
+def costs(shard):
+    """{role.setting: reads} on the master, each role as the first play that applies it has
+    it: every SHARDS-th setting of each, from the SHARD-th, so a role of many dear ones is
+    no shard's alone."""
     init_plugin_loader()
+    settled_tree.start()
     base = local_scratch.directory("setting-cost")
     try:
         (base / "inventory").write_text(INVENTORY)
@@ -88,7 +97,7 @@ def costs():
                 seen.add(name)
                 given = manager.get_vars(play=play, host=inventory.get_host("master1"))
                 given = {**given, **role.get_default_vars(), **role.get_vars()}
-                for setting in {**role._default_vars, **role._role_vars}:
+                for setting in list({**role._default_vars, **role._role_vars})[shard::SHARDS]:
                     with Reads() as reads:
                         try:
                             Templar(loader=loader, variables=given).template(
@@ -102,11 +111,15 @@ def costs():
         local_scratch.remove(base)
 
 
+def shard(n):
+    return lambda self: self.check(n)
+
+
 class SettingCost(unittest.TestCase):
-    def test_no_setting_is_dear_to_mention(self):
-        found = costs()
-        self.assertGreater(len(found), 1500)
-        self.assertGreater(found["deploy_defaults.deepops_components"], 100, "the reads are counted")
+    def check(self, n):
+        found = costs(n)
+        self.assertGreater(len(found), 1500 // SHARDS)
+        self.assertGreater(max(found.values()), 100, "the reads are counted")
         dear = sorted(((n, s) for s, n in found.items() if n > LIMIT), reverse=True)
         if os.environ.get("SETTING_COST_SAY"):  # the forty dearest, to look at
             print(
@@ -119,6 +132,17 @@ class SettingCost(unittest.TestCase):
             "each mention of these works all that out again: have the filter do it in one pass "
             "(plugins/filter/components.py component_hosts), or a task settle it once (set_fact)",
         )
+
+    test_no_setting_is_dear_to_mention_0 = shard(0)
+    test_no_setting_is_dear_to_mention_1 = shard(1)
+    test_no_setting_is_dear_to_mention_2 = shard(2)
+    test_no_setting_is_dear_to_mention_3 = shard(3)
+    test_no_setting_is_dear_to_mention_4 = shard(4)
+    test_no_setting_is_dear_to_mention_5 = shard(5)
+
+    def test_every_shard_is_a_test(self):
+        named = [name for name in dir(self) if name.startswith("test_no_setting_is_dear_to_mention_")]
+        self.assertEqual(len(named), SHARDS)
 
 
 if __name__ == "__main__":

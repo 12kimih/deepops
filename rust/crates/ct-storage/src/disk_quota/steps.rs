@@ -124,7 +124,7 @@ pub(super) fn apply(config: &Config, now: f64) -> Result<Vec<Step>, Error> {
     let mut steps = Vec::new();
     for mount in config.filesystems.keys() {
         let on = turn_on(mount)?;
-        let fresh = on.iter().any(|step| step.text.starts_with("quotaon "));
+        let fresh = on.iter().any(|step| step.runs("quotaon"));
         steps.extend(on);
         steps.extend(limit_steps(mount, config, now, fresh)?);
     }

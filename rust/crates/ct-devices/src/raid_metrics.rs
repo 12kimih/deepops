@@ -21,6 +21,7 @@ use ct_sys::{files, output, time};
 use ct_text::json::{self, Map, Style};
 use ct_text::{Json, number, text};
 
+use crate::io_usage::make_parent;
 use crate::said::field;
 use crate::storcli::{Storcli, at, drive_properties};
 use crate::values::Values;
@@ -105,10 +106,7 @@ fn run(path: &str) -> Result<u8, Failure> {
     let values = collect(&config, last_runs.as_mut())?;
     if let (Some(state), Some(LastRuns(seen))) = (&config.state, last_runs) {
         let state = Path::new(state);
-        let whole = std::path::absolute(state).map_err(|error| Failure::file(state, error))?;
-        if let Some(directory) = whole.parent() {
-            fs::create_dir_all(directory).map_err(|error| Failure::file(directory, error))?;
-        }
+        make_parent(state)?;
         let style = Style {
             indent: Some(1),
             sort_keys: true,
@@ -165,6 +163,10 @@ fn collect(config: &Config, mut last_runs: Option<&mut LastRuns>) -> Result<Valu
             for part in storcli.optional(&[&at(id, below), "show", "all"])? {
                 details.add(part.data.as_ref());
             }
+        }
+        // With no error count of any drive the alert on them is blind.
+        if data.get("PD LIST").truthy() && details.is_empty() {
+            unread(&mut values, id, "/eall/sall show all");
         }
         drives::physical_drives(&mut values, id, data, &details);
         cache_protection(&mut values, storcli, id)?;

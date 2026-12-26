@@ -296,6 +296,21 @@ impl Directory {
         Ok(symlinkat(to, &self.0, name)?)
     }
 
+    /// Gives a link just made of a name in it to an account. Whoever owns the directory may
+    /// have put another's file in its place by then: that one keeps its owner.
+    pub(crate) fn give_link(&self, name: &OsStr, uid: u32, gid: u32) -> io::Result<()> {
+        let held = self.hold(name)?;
+        if held.look.is_link() {
+            held.give(Some(uid), Some(gid))?;
+        }
+        Ok(())
+    }
+
+    /// Whether nothing is in it: a directory just made, and none somebody put in its place.
+    pub(crate) fn is_empty(&self) -> io::Result<bool> {
+        Ok(self.names()?.is_empty())
+    }
+
     /// Renames a name of this directory into another.
     pub(crate) fn rename(&self, name: &OsStr, into: &Directory, to: &OsStr) -> io::Result<()> {
         Ok(renameat(&self.0, name, &into.0, to)?)
@@ -357,11 +372,18 @@ impl Lent {
     }
 }
 
-/// Sixteen digits nobody can tell before: part of a name that cannot be taken already.
-pub(crate) fn unforeseen() -> io::Result<String> {
-    let mut bytes = [0; 8];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(format!("{:016x}", u64::from_ne_bytes(bytes)))
+/// Where digits nobody can tell before come from.
+pub(crate) const RANDOM: &str = "/dev/urandom";
+
+/// Digits nobody can tell before, two for each of so many bytes: part of a name that cannot be
+/// taken already.
+pub(crate) fn unforeseen<const BYTES: usize>() -> io::Result<String> {
+    let mut bytes = [0; BYTES];
+    File::open(RANDOM)?.read_exact(&mut bytes)?;
+    let halves = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
+    Ok(halves
+        .filter_map(|half| char::from_digit(half.into(), 16))
+        .collect())
 }
 
 /// Makes a directory with this mode as the umask leaves it.
@@ -433,6 +455,50 @@ pub(crate) fn remove_quietly(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A directory of its own that goes with the test.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let own = format!("ct-storage-{name}-{}", unforeseen::<8>().unwrap());
+            let top = std::env::temp_dir().join(own);
+            make_directory(&top, 0o700).unwrap();
+            Scratch(top)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            remove_quietly(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_link_is_given_and_a_file_in_its_place_is_not() {
+        let scratch = Scratch::new("link");
+        let directory = Directory::open(&scratch.0).unwrap();
+        let name = OsStr::new("a");
+        // No account but root may give anything away: what is refused was tried.
+        let nobody = 65_534;
+        let root = nix::unistd::geteuid().is_root();
+        directory.link(name, Path::new("/etc/passwd")).unwrap();
+        assert_eq!(directory.give_link(name, nobody, nobody).is_ok(), root);
+        directory.remove_file(name).unwrap();
+        File::create(scratch.0.join(name)).unwrap();
+        directory.give_link(name, nobody, nobody).unwrap();
+        let owner = directory.look(name).unwrap().unwrap().owner();
+        assert_eq!(owner, nix::unistd::geteuid().as_raw());
+    }
+
+    #[test]
+    fn a_directory_with_something_in_it_is_not_the_one_just_made() {
+        let scratch = Scratch::new("empty");
+        let directory = Directory::open(&scratch.0).unwrap();
+        assert!(directory.is_empty().unwrap());
+        File::create(scratch.0.join(".hidden")).unwrap();
+        assert!(!directory.is_empty().unwrap());
+    }
 
     #[test]
     fn an_odd_byte_sorts_after_korean_and_before_an_emoji() {

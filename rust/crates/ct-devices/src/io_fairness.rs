@@ -6,8 +6,8 @@
 //! resolved to the whole disk under it at every run, so a device numbered otherwise after a
 //! reboot is found again.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -23,6 +23,7 @@ use ct_text::number::float_repr;
 use ct_text::text::{strip, words as split_words};
 
 use crate::said::{of_file, unforeseen};
+use crate::sysfs;
 
 const NAME: &str = "io-fairness";
 const USAGE: &str =
@@ -210,12 +211,7 @@ fn held(config: &Config, part: &str, device: &str) -> io::Result<String> {
 }
 
 fn put(config: &Config, part: &str, line: &str) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(cost_file(config, part))?;
-    file.write_all(format!("{line}\n").as_bytes())
+    sysfs::put(cost_file(config, part), &format!("{line}\n"))
 }
 
 /// Turns iocost on or off for a device, by its own model and targets.

@@ -9,8 +9,8 @@
 mod gpus;
 mod links;
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -24,6 +24,7 @@ use ct_text::text::strip;
 
 use crate::glob::glob;
 use crate::said::unforeseen;
+use crate::sysfs::put;
 
 const NAME: &str = "power-policy";
 const USAGE: &str =
@@ -220,16 +221,6 @@ fn held(path: &str) -> io::Result<String> {
         (!choice.is_empty()).then_some(choice)
     });
     Ok(chosen.unwrap_or(text).to_owned())
-}
-
-/// Writes a value into a file of sysfs, which takes it whole or refuses it.
-fn put(path: &str, value: &str) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)?;
-    file.write_all(value.as_bytes())
 }
 
 impl Setting {

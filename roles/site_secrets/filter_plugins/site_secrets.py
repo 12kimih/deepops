@@ -18,7 +18,7 @@ cluster's key, and a new one would cut it off.
 """
 
 
-def site_secrets_plan(site_results, installed_by_host, prefer="", expected=None):
+def site_secrets_plan(site_results, installed_by_host, prefer, expected):
     answered = set(installed_by_host)
     plan = []
     for i, site in enumerate(site_results):
@@ -30,7 +30,7 @@ def site_secrets_plan(site_results, installed_by_host, prefer="", expected=None)
         holders = sorted(checksums)
         source = prefer if prefer in checksums else (holders[0] if holders else "")
         generates = "adopt" in site["item"] and not site["stat"]["exists"] and not source
-        unasked = [] if not generates or prefer in answered else sorted(set(expected or []) - answered)
+        unasked = [] if not generates or prefer in answered else sorted(set(expected) - answered)
         plan.append(
             {
                 "decl": site["item"],

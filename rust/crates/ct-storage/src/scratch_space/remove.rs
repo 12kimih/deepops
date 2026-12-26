@@ -19,6 +19,7 @@ use super::plan::{Entry as Planned, Mark, Plan, Space};
 use super::tree::{Entry, Judge, Seen, remove_directory, remove_unit};
 use super::walk::{parent_of, relative};
 use super::{DAY, reason, say};
+use crate::amount::Amount;
 use crate::bot_serve::joined;
 use crate::fault::Error;
 use crate::names;
@@ -30,20 +31,6 @@ const TOLD: &str = "slurm_usage_report_purge_told_timestamp_seconds";
 const MISSED: &str = "slurm_usage_report_purge_undelivered";
 /// How long Prometheus may take.
 const TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Files and bytes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Amount {
-    pub(super) files: i64,
-    pub(super) bytes: i64,
-}
-
-impl Amount {
-    fn add(&mut self, entry: &Planned) {
-        self.files += entry.files;
-        self.bytes += entry.bytes;
-    }
-}
 
 /// What a run did.
 #[derive(Debug, Clone)]
@@ -79,14 +66,14 @@ impl Default for Done {
 
 impl Done {
     fn count(&mut self, config: &Config, path: &str, entry: &Planned) {
-        self.removed.add(entry);
+        self.removed.add(entry.files, entry.bytes);
         self.people
             .entry(entry.user.clone())
             .or_default()
-            .add(entry);
+            .add(entry.files, entry.bytes);
         let units = self.units.entry(entry.user.clone()).or_default();
         let unit = units.entry(top_unit(config, path, entry)).or_default();
-        unit.add(entry);
+        unit.add(entry.files, entry.bytes);
     }
 
     /// The record of the run's removals: each person's units, the largest first.
@@ -154,14 +141,13 @@ impl Judge for OfPerson<'_> {
             return Some(format!("used {day}"));
         }
         let uid = entry.owner();
-        let people = || self.config.people.iter().filter(|(_, own)| **own == uid);
-        if people().any(|(login, _)| login == self.user) {
+        if self.config.people.get(self.user) == Some(&uid) {
             return None;
         }
         if self.config.is_service(uid) {
             return Some("root's or a system account's".to_owned());
         }
-        if self.in_own && people().next().is_none() {
+        if self.in_own && self.config.login_of(uid).is_none() {
             return None;
         }
         Some("another person's".to_owned())
@@ -371,7 +357,7 @@ pub(super) fn remove(
                 label(&path, entry),
                 config.mode
             ))?;
-            done.would.add(entry);
+            done.would.add(entry.files, entry.bytes);
             used = used.map(|used| used - float(entry.bytes));
             continue;
         }

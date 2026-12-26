@@ -504,6 +504,7 @@ NodeName=node03 Sockets=2 CoresPerSocket=8 ThreadsPerCore=1 RealMemory=100000 We
 PartitionName=DEFAULT State=UP
 PartitionName=gpu Nodes=node[01-02] Default=YES MaxTime=7-00:00:00 \\
    AllowQos=low,high QoS=low
+PartitionName=gpu.cpu Nodes=node[01-02] MaxTime=7-00:00:00 MaxCPUsPerNode=8
 PartitionName=cpu Nodes=node03 MaxTime=1-00:00:00
 """
 GRES_CONF = "AutoDetect=nvml\nNodeName=node[01-02] Name=gpu Type=a100 File=/dev/nvidia[0-3]\n"
@@ -650,6 +651,8 @@ class Config(unittest.TestCase):
         gpu = next(p for p in g["slurm_partitions"] if p["PartitionName"] == "gpu")
         self.assertEqual(gpu["Nodes"], "node[01-02]")
         self.assertEqual(gpu["AllowQos"], "low,high")
+        # A partition's twin for its CPU jobs is the role's to derive, never a site's to list.
+        self.assertFalse([p for p in g["slurm_partitions"] if p["PartitionName"].endswith(".cpu")])
         self.assertEqual(
             g["slurm_accounting_users"], "{{ people_roster | people_accounting(hosts=slurm_cluster_hosts) }}"
         )

@@ -59,6 +59,16 @@ struct Node {
     gpus_rated: i64,
 }
 
+/// A run on a node, with its even part of the CPUs and GPUs.
+#[derive(Clone, Copy)]
+struct Here<'a> {
+    run: &'a Run,
+    /// Its place among the day's accounts.
+    account: usize,
+    cpus: f64,
+    gpus: f64,
+}
+
 /// A run on a node within one minute.
 struct Active {
     /// Its place among the day's accounts.
@@ -66,6 +76,12 @@ struct Active {
     seconds: f64,
     cpus: f64,
     gpus: f64,
+}
+
+/// A GPU's energy within a minute, in joules, and the labels of the jobs that hold it.
+struct Reading<'p> {
+    joules: f64,
+    holders: Option<&'p BTreeSet<String>>,
 }
 
 impl Active {
@@ -119,27 +135,51 @@ impl<'a> Ledger<'a> {
         }
     }
 
-    /// The runs on a node within a minute, each with its even part of the CPUs and GPUs.
-    fn active(&mut self, here: &[&'a Run], minute: Span) -> Vec<Active> {
-        let mut out = Vec::new();
-        for run in here {
-            let seconds = run.time.overlap(minute);
-            if seconds == 0 {
+    /// The runs on a node by the minutes of the day they have a part of, in the order given: so
+    /// that a minute costs what runs in it, not every run of the day.
+    fn by_minute(&mut self, name: &str, runs: &'a [Run]) -> Vec<Vec<Here<'a>>> {
+        let mut out = vec![Vec::new(); self.day.minutes()];
+        for run in runs {
+            let within = Span {
+                start: run.time.start.max(self.day.start),
+                end: run.time.end.min(self.day.end),
+            };
+            if within.start >= within.end || !run.nodes.iter().any(|on| on == name) {
                 continue;
             }
             let nodes = float(i64::try_from(run.nodes.len().max(1)).unwrap_or(1));
-            let place = self.account(run);
-            if let Some((_, account)) = self.accounts.get_index_mut(place) {
-                account.seconds += seconds;
-            }
-            out.push(Active {
-                account: place,
-                seconds: float(seconds),
+            let here = Here {
+                run,
+                account: self.account(run),
                 cpus: float(run.cpus) / nodes,
                 gpus: float(run.gpus) / nodes,
-            });
+            };
+            let minute = |at: i64| usize::try_from((at - self.day.start).div_euclid(MINUTE));
+            let (Ok(first), Ok(last)) = (minute(within.start), minute(within.end - 1)) else {
+                continue;
+            };
+            for minute in out.iter_mut().take(last + 1).skip(first) {
+                minute.push(here);
+            }
         }
         out
+    }
+
+    /// What the runs of a minute hold in it.
+    fn active(&mut self, here: &[Here<'a>], minute: Span) -> Vec<Active> {
+        let active = here.iter().map(|here| {
+            let seconds = here.run.time.overlap(minute);
+            if let Some((_, account)) = self.accounts.get_index_mut(here.account) {
+                account.seconds += seconds;
+            }
+            Active {
+                account: here.account,
+                seconds: float(seconds),
+                cpus: here.cpus,
+                gpus: here.gpus,
+            }
+        });
+        active.collect()
     }
 
     fn node(&mut self, name: &str, partition: &str, runs: &'a [Run], power: &Power) -> Node {
@@ -153,13 +193,14 @@ impl<'a> Ledger<'a> {
             .cloned()
             .unwrap_or_else(|| vec![None; minutes]);
         let wall_missing = fill_gaps(&mut watts, self.config.max_gap);
-        let mut gpus: Vec<(&String, Vec<Option<f64>>)> = Vec::new();
+        let held = power.held.get(name);
+        let mut gpus = Vec::new();
         for (gpu, row) in power.gpu.get(name).into_iter().flatten() {
             let mut row = row.clone();
             fill_gaps(&mut row, self.config.max_gap);
-            gpus.push((gpu, row));
+            gpus.push((gpu, row, held.and_then(|held| held.get(gpu))));
         }
-        gpus.sort_by_key(|(gpu, _)| *gpu);
+        gpus.sort_by_key(|(gpu, ..)| *gpu);
         let mut node = Node {
             partition: partition.to_owned(),
             rated_capacity: capacity * float(self.day.end - self.day.start),
@@ -169,19 +210,14 @@ impl<'a> Ledger<'a> {
             ..Node::default()
         };
         let whole = usize::try_from(rating.gpus).is_ok_and(|rated| gpus.len() >= rated);
-        let held = power.held.get(name);
-        let here: Vec<&Run> = runs
-            .iter()
-            .filter(|run| run.nodes.iter().any(|on| on == name))
-            .filter(|run| run.time.end > self.day.start && run.time.start < self.day.end)
-            .collect();
-        for (i, watts) in watts.iter().enumerate() {
+        let here = self.by_minute(name, runs);
+        for (i, (watts, here)) in watts.iter().zip(&here).enumerate() {
             let start = self.day.start + i64::try_from(i).unwrap_or(0) * MINUTE;
             let minute = Span {
                 start,
                 end: start + MINUTE,
             };
-            let active = self.active(&here, minute);
+            let active = self.active(here, minute);
             self.each(&active, |account, one| {
                 account.rated += one.rated(rating) * one.seconds;
             });
@@ -195,25 +231,21 @@ impl<'a> Ledger<'a> {
             let energy = watts * float(MINUTE);
             node.wall += energy;
             node.idle_allocated += self.allocate(&active, energy, rating, capacity);
-            let readings: Option<Vec<(&String, f64)>> = gpus
+            let readings: Option<Vec<Reading<'_>>> = gpus
                 .iter()
-                .map(|(gpu, row)| Some((*gpu, row.get(i).copied().flatten()?)))
+                .map(|(_, row, holders)| {
+                    Some(Reading {
+                        joules: row.get(i).copied().flatten()?,
+                        holders: holders.and_then(|minutes| minutes.get(i)),
+                    })
+                })
                 .collect();
             let Some(readings) = readings.filter(|_| whole) else {
                 node.gpu_missing += 1;
                 self.each(&active, |account, _| account.measured_complete = false);
                 continue;
             };
-            let holders = |gpu: &str| held.and_then(|held| held.get(gpu)?.get(i));
-            self.measure(
-                &mut node,
-                &active,
-                energy,
-                &readings,
-                holders,
-                rating.cpus,
-                start,
-            );
+            self.measure(&mut node, &active, energy, &readings, rating.cpus, start);
         }
         node.idle_measured += node.unheld_gpu;
         node
@@ -239,29 +271,23 @@ impl<'a> Ledger<'a> {
 
     /// Gives each GPU's energy of a minute to the runs that hold it, and the rest of the node's to
     /// its runs by their CPUs.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one minute of one node, as it was read"
-    )]
-    fn measure<'h>(
+    fn measure(
         &mut self,
         node: &mut Node,
         active: &[Active],
         energy: f64,
-        readings: &[(&String, f64)],
-        holders: impl Fn(&str) -> Option<&'h BTreeSet<String>>,
+        readings: &[Reading<'_>],
         cpus: i64,
         start: i64,
     ) {
         let mut gpu_energy = 0.0;
         let mut mapped: BTreeSet<usize> = BTreeSet::new();
-        for (gpu, joules) in readings {
+        for Reading { joules, holders } in readings {
             gpu_energy += joules;
-            let labels = holders(gpu);
             let holds = |one: &&Active| {
                 let account = self.accounts.get_index(one.account);
                 account
-                    .is_some_and(|((label, _), _)| labels.is_some_and(|held| held.contains(label)))
+                    .is_some_and(|((label, _), _)| holders.is_some_and(|held| held.contains(label)))
             };
             let theirs: Vec<&Active> = active.iter().filter(holds).collect();
             if theirs.is_empty() {
@@ -308,20 +334,26 @@ impl<'a> Ledger<'a> {
         mapped: &BTreeSet<usize>,
         start: i64,
     ) {
+        let label = |place: usize| {
+            let account = self.accounts.get_index(place);
+            account.map(|((label, _), _)| label)
+        };
         // By its label: another run of the same job that is mapped answers for it.
-        let labels: BTreeSet<String> = mapped
-            .iter()
-            .filter_map(|place| self.accounts.get_index(*place))
-            .map(|((label, _), _)| label.clone())
+        let is_mapped = |one: &Active| {
+            mapped.contains(&one.account)
+                || mapped
+                    .iter()
+                    .any(|place| label(*place) == label(one.account))
+        };
+        let holding = active.iter().filter(|one| one.gpus > 0.0);
+        let unmapped: Vec<usize> = holding
+            .filter(|one| !is_mapped(one))
+            .map(|one| one.account)
             .collect();
-        let (mut any, mut just_begun) = (false, true);
-        for one in active.iter().filter(|one| one.gpus > 0.0) {
-            let Some(((label, _), account)) = self.accounts.get_index_mut(one.account) else {
-                continue;
-            };
-            if !labels.contains(label) {
+        let (any, mut just_begun) = (!unmapped.is_empty(), true);
+        for place in unmapped {
+            if let Some((_, account)) = self.accounts.get_index_mut(place) {
                 account.measured_complete = false;
-                any = true;
                 just_begun &= start - account.run.time.start < HOLDER_KNOWN;
             }
         }

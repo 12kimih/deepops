@@ -18,7 +18,10 @@ import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import local_scratch  # noqa: E402
+import settled_tree  # noqa: E402
 from repo_scan import tracked  # noqa: E402
+
+settled_tree.start()
 
 # Ansible's own defaults, not the repository's ansible.cfg (whose settings and
 # fact cache would hide what a role does elsewhere): only the paths it adds are kept.

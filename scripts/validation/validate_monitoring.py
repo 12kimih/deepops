@@ -23,8 +23,8 @@ Checks:
                metrics, and every GPU DCGM reports joins Slurm's device numbering (the
                join the allocation alerts, the dashboard and the energy ledger stand on).
   freshness    no staleness alert fires: every timer writing textfile metrics wrote
-               lately (the rules' ...Stale and ...NeverReported alerts, whose windows
-               are the only ones).
+               lately (the rules' ...Stale and ...NeverReported alerts and the others on
+               the age of a last success, whose windows are the only ones).
 
 Exit codes: 0 = all checks passed, 1 = a check failed, 2 = Prometheus unreachable.
 """
@@ -67,7 +67,10 @@ ABSENT_OK = {
         r"|DCGM_FI_DEV_MEMORY_(MAX_OP_)?TEMP_CELSIUS"  # HBM GPUs only; GDDR ones report none
     ),
     "kernel": r"node_kernel_hung_tasks_total|node_pressure_irq_.*",  # newer or other kernel builds
-    "off by choice": r"node_interrupts_total",  # one series per CPU per IRQ (prometheus-node-exporter)
+    # One series per CPU per IRQ (prometheus-node-exporter); where people may use GPUs
+    # outside jobs, on a cluster that lets them (cluster_end_gpu_processes off); what
+    # Alertmanagers of one cluster see of each other, where there are several.
+    "off by choice": r"node_interrupts_total|host_evidence_gpu_outside_jobs_allowed|alertmanager_cluster_members",
     # A GPU some job holds, an XID or clock event in the exporter's window; each running
     # job's I/O (roles/io_usage).
     "only while in use": (
@@ -75,10 +78,11 @@ ABSENT_OK = {
         r"|io_usage_job_(local_|storage_)?(read|written)_(bytes|syscalls)_total"
     ),
     # A backup's results; until then its configured time stands in (rules/backup.yml).
-    # A node's idle GPU diagnosis; the weekly scan's comparison with the quota counts.
+    # A node's idle GPU diagnosis; the weekly scan's comparison with the quota counts; the
+    # runs a day of the ledger could not place, of a day computed since they are counted.
     "after the first run": (
-        r"slurm_backup_(restore_test_)?(status|last_\w+)|gpu_diag_idle_(result|node_last_success_timestamp_seconds)"
-        r"|disk_quota_accounting_drift_(bytes|inodes)"
+        r"(slurm|ldap)_backup_(restore_test_)?(status|last_\w+)|gpu_diag_idle_(result|node_last_success_timestamp_seconds)"
+        r"|disk_quota_accounting_drift_(bytes|inodes)|energy_ledger_unknown_runs"
     ),
     # A component's source digest, recorded by its first whole deploy since digests were.
     "after the first whole deploy": r"os_updates_component_source_info",
@@ -95,14 +99,16 @@ ABSENT_OK = {
     # last-resort account whose logins are reported; a node in recovery, a lingering
     # user's manager, a notice for someone not linked to Slack, a kept temporary entry,
     # someone whose connections the egress policy refuses, a command of the user-path suite
-    # that fails.
+    # that fails; a job that can never run or has another size than its defaults, a part of
+    # storcli's answer nothing could be read from.
     "only while there is one": (
         r"slurm_node_out_since_seconds|host_evidence_(unit_(restarted_timestamp_seconds|stopped_info)|boot_unclean"
-        r"|gpu_process_bytes|outside_job_processes|login_(leftover|stuck)_processes|nft_table_missing_info)"
+        r"|gpu_process_bytes|outside_job_processes|login_(leftover|load|stuck)_processes|nft_table_missing_info)"
         r"|deepops_(maintenance_window_expected_timestamp_seconds|component_held_info|break_glass_expected_info)"
         r"|node_recovery_(status|last_cycle_timestamp_seconds)|node_user_policy_user_manager_allowed"
         r"|slack_dm_unlinked_total|tmpfiles_entries_since_seconds|egress_policy_user_rejected_packets"
-        r"|deepops_user_path_failed|maintenance_window_(armed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
+        r"|slurm_job_(off_default|unrunnable)|raid_metrics_part_unread"
+        r"|deepops_user_path_failed|maintenance_window_(armed|confirmed|phase|reserved|reservation_needed|work_done|(start|end)_timestamp_seconds)"
     ),
     "Prometheus' own": r"ALERTS|ALERTS_FOR_STATE",
 }
@@ -122,6 +128,7 @@ SLURM_METRICS = set(re.findall(r"^# TYPE (\S+) ", slurm_metrics.textfile({"jobs"
 SOURCES = {
     "slurm_metrics": "|".join(map(re.escape, sorted(SLURM_METRICS))),
     "slurm_backup": r"slurm_backup_\w+",
+    "ldap_backup": r"ldap_backup_\w+",  # the directory's dumps off its host (roles/ldap_server)
     # Whether the directory servers hold the same, with more than one (roles/ldap_server).
     "ldap_replication": r"ldap_replication_\w+",
     "slurmctld": r"slurm_\w+",
@@ -149,7 +156,7 @@ SOURCES = {
     # cluster_tools.alert_acknowledged).
     "alert_acknowledged": r"deepops_alert_(acknowledged_\w+|silences_by_hand)",
     # Whether a host runs the one-host services, the lease's textfile (roles/failover_lease).
-    "failover_lease": r"deepops_failover_primary",
+    "failover_lease": r"deepops_failover_(primary|lease_\w+)",
     "disk_quota": r"disk_quota_\w+",
     "energy_ledger": r"energy_ledger_\w+",  # each job's energy, the month per lab (roles/energy_ledger)
     "scratch_space": r"scratch_space_\w+",  # the scratch cleanup (roles/scratch_space)
@@ -212,12 +219,14 @@ SOURCES = {
     # the oldest entry each deepops tmpfiles.d age rule keeps, by the same run (roles/journald)
     "tmpfiles_age": r"tmpfiles_entries_since_seconds|deepops_tmpfiles_age_seconds",
     "shared_data": r"shared_data_\w+",  # the shared data's export, the bot's rounds (roles/shared_space)
+    # when each host's last line reached the log server, by the same run there
+    "log_clients": r"rsyslog_server_client_\w+",
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the GPU diagnostics between jobs (roles/gpu_diag_idle)
     "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
-    # What a rule ended on its own, each by the check that found it (cluster_tools.forbidden:
-    # host_evidence, egress_metrics).
-    "rule_ended": r"rule_ended_timestamp_seconds",
+    # What a rule ended on its own, and whom it left for having no name, each by the check
+    # that found it (cluster_tools.forbidden: host_evidence, egress_metrics).
+    "rule_ended": r"rule_(ended_timestamp_seconds|unnamed_accounts)",
     "maintenance_window": r"maintenance_window_\w+",  # a window's state (roles/maintenance_window)
     # The disk under each measured mount and the services' I/O on it (roles/io_usage): one
     # series per measured mount, none where io_fairness_models names none.
@@ -250,8 +259,10 @@ def source(metric):
 # How recent a sample must be for its metric to count as present (seconds; many scrape
 # intervals).
 PRESENT_WINDOW = 300
-# The alerts saying a textfile writer stopped or never reported (rules/*.yml).
+# The alerts saying a textfile writer stopped or never reported (rules/*.yml): by their
+# names, or by what they judge, the age of a last success (SlackAppsUnchecked).
 FRESHNESS_ALERT = r"\w+(Stale|NeverReported)"
+FRESHNESS_EXPR = r"time\(\) - \w+_last_success_timestamp_seconds\s*>\s*\d"
 PROMQL_WORDS = {
     "by", "on", "and", "or", "unless", "without", "ignoring", "group_left", "group_right",
     "offset", "bool", "time", "vector", "scalar", "inf", "nan", "le", "count", "sum", "max",
@@ -294,8 +305,13 @@ def repo_rules():
 
 
 def freshness_alerts():
-    """The names of the repository's staleness alerts (FRESHNESS_ALERT)."""
-    return sorted(r["alert"] for _, r in repo_rules() if re.fullmatch(FRESHNESS_ALERT, r.get("alert", "")))
+    """The names of the repository's staleness alerts (FRESHNESS_ALERT, FRESHNESS_EXPR)."""
+    return sorted(
+        r["alert"]
+        for _, r in repo_rules()
+        if "alert" in r
+        and (re.fullmatch(FRESHNESS_ALERT, r["alert"]) or re.search(FRESHNESS_EXPR, r["expr"]))
+    )
 
 
 def repo_metrics():

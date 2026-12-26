@@ -125,9 +125,23 @@ impl Step {
     /// Whether the steps after it stand on it: limits on quotas that are not counted or not on
     /// hold nobody, and the quota file of quotas still on must stay.
     pub(super) fn is_needed(&self) -> bool {
-        ["quotacheck ", "quotaon ", "quotaoff "]
+        ["quotacheck", "quotaon", "quotaoff"]
             .iter()
-            .any(|command| self.text.starts_with(command))
+            .any(|command| self.runs(command))
+    }
+
+    /// Whether it runs a program.
+    pub(super) fn runs(&self, program: &str) -> bool {
+        match &self.action {
+            Action::Run(argv) | Action::Scan(argv) => {
+                argv.first().is_some_and(|first| first == program)
+            }
+            Action::Nothing
+            | Action::RemoveFile(_)
+            | Action::SetProject { .. }
+            | Action::LimitProject { .. }
+            | Action::NotReady(_) => false,
+        }
     }
 
     /// The hard limits of a user, soft ones none.

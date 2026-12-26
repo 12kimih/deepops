@@ -294,6 +294,9 @@ impl<'t> Address<'t> {
     /// `address`, `<address>`, `Name <address>` or `"Name" <address>`; why for anything else.
     pub(super) fn read(text: &'t str) -> Result<Self, String> {
         let wrong = || format!("{} is no mail address", repr(text));
+        if text.contains(['\n', '\r']) {
+            return Err(wrong());
+        }
         let start = text.rfind('<');
         let (name, rest) = text.split_at(start.unwrap_or(0));
         let address = match start {

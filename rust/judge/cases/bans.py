@@ -61,7 +61,7 @@ def cases():
         for args in (("list",), ("unban", "192.0.2.7"), ("ban", "192.0.2.7")):
             add(f"{args[0]} fails {name}", *args, client=client)
     add("list fails at a jail", "list", client=CLIENT.replace("get*)", "get*) echo no >&2; exit 1; "))
-    add("list hangs", "list", client="exec sleep 45\n")
+    add("list hangs", "list", client="exec sleep 45\n", env={"JUDGE_PACE": "10"})
     add("no fail2ban", "list", fakes="")
     for text in ("1\n", "0\n", "", " 3 \n", "1_0", "x\n"):
         add(

@@ -21,18 +21,27 @@ struct Folder {
     bytes: Option<i64>,
     files: i64,
     used: f64,
-    /// None holds what is no person's: root's files, a service's.
-    owners: BTreeMap<Option<String>, i64>,
+    owners: BTreeMap<String, i64>,
+    /// What is no person's: root's files, a service's. None for none.
+    others: Option<i64>,
 }
 
 impl Folder {
     /// Who holds most of its bytes; of equals the last by name. None where that is no person.
     fn owner(&self) -> Option<&str> {
-        let most = self
-            .owners
-            .iter()
-            .max_by_key(|&(name, bytes)| (bytes, name));
-        most.and_then(|(name, _)| name.as_deref())
+        let people = self.owners.iter().map(|(name, &bytes)| (bytes, Some(name)));
+        let others = self.others.map(|bytes| (bytes, None));
+        let most = people.chain(others).max();
+        most.and_then(|(_, name)| name).map(String::as_str)
+    }
+}
+
+/// Changes the value of a key, made where there is none. The key is copied only then: most
+/// files are in a folder, and of an owner, met before.
+fn change<V: Default>(map: &mut BTreeMap<String, V>, key: &str, how: impl FnOnce(&mut V)) {
+    match map.get_mut(key) {
+        Some(value) => how(value),
+        None => how(map.entry(key.to_owned()).or_default()),
     }
 }
 
@@ -85,33 +94,40 @@ impl Folders {
 
     /// A path's folder: its base and the first part below it, or the base itself for a file
     /// directly in it.
-    fn folder(&self, path: &str) -> Option<String> {
+    fn folder<'p>(&self, path: &'p str) -> Option<&'p str> {
         self.bases.iter().find_map(|base| {
             let rest = path.strip_prefix(base.as_str())?.strip_prefix('/')?;
-            Some(
-                rest.split_once('/')
-                    .map_or_else(|| base.clone(), |(first, _)| format!("{base}/{first}")),
-            )
+            let below = rest.split_once('/').map_or(0, |(first, _)| 1 + first.len());
+            path.get(..base.len() + below)
         })
     }
 
-    /// Counts a file; its owner is None where that is no person.
+    /// Counts a file; its owner is None where that is no person. A sum stops at the most a number
+    /// holds: a person's sparse files, of exabytes each and no disk used, may pass it.
     pub fn add(&mut self, path: &str, owner: Option<&str>, size: i64, used: f64) {
         let Some(name) = self.folder(path) else {
             return;
         };
-        let folder = self.folders.entry(name).or_default();
-        *folder.bytes.get_or_insert(0) += size;
-        folder.files += 1;
-        folder.used = folder.used.max(used);
-        *folder.owners.entry(owner.map(str::to_owned)).or_insert(0) += size;
+        change(&mut self.folders, name, |folder: &mut Folder| {
+            let bytes = folder.bytes.get_or_insert(0);
+            *bytes = bytes.saturating_add(size);
+            folder.files += 1;
+            folder.used = folder.used.max(used);
+            let add = |bytes: &mut i64| *bytes = bytes.saturating_add(size);
+            if let Some(owner) = owner {
+                change(&mut folder.owners, owner, add);
+            } else {
+                add(folder.others.get_or_insert(0));
+            }
+        });
     }
 
     /// Counts the use of a directory, which is no file.
     pub fn touch(&mut self, path: &str, used: f64) {
         if let Some(name) = self.folder(path) {
-            let folder = self.folders.entry(name).or_default();
-            folder.used = folder.used.max(used);
+            change(&mut self.folders, name, |folder: &mut Folder| {
+                folder.used = folder.used.max(used);
+            });
         }
     }
 
@@ -180,8 +196,8 @@ impl Folders {
             listed.extend(own);
             if !past.is_empty() {
                 let folders = i64::try_from(past.len()).unwrap_or(i64::MAX);
-                let (bytes, files) = past.iter().fold((0, 0), |(bytes, files), f| {
-                    (bytes + f.bytes, files + f.files)
+                let (bytes, files) = past.iter().fold((0_i64, 0), |(bytes, files), f| {
+                    (bytes.saturating_add(f.bytes), files + f.files)
                 });
                 rest.insert(
                     user.to_owned(),
@@ -267,4 +283,22 @@ pub fn project_values(
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sparse_files_past_every_disk_end_no_run() {
+        let mut folders = Folders::new(&["/data/a"]);
+        for (folder, owner) in [("x", Some("user1")), ("x", None), ("y", Some("user1"))] {
+            for file in 0..2 {
+                folders.add(&format!("/data/a/{folder}/{file}"), owner, 7 << 60, 0.0);
+            }
+        }
+        let (listed, rest) = folders.sized(0);
+        assert_eq!((listed.len(), rest["user1"].bytes), (0, i64::MAX));
+        assert_eq!(folders.ranked(1e9, 1, 9).len(), 2);
+    }
 }

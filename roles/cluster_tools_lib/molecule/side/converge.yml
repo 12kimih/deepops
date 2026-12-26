@@ -12,14 +12,31 @@
         name: cluster_tools_lib
         tasks_from: units_kept
 
-    - name: Install a unit that runs it
+    # One as the package's own are, with a timer, and one that nothing names: systemd forgets when
+    # such a unit ran, unless the timer that looks at the runs names it (files/side.py, TIMER).
+    - name: Install two units that run it
       ansible.builtin.copy:
-        dest: /etc/systemd/system/kept-test.service
+        dest: "/etc/systemd/system/{{ item }}.service"
         content: |
           [Service]
           Type=oneshot
-          ExecStart=/usr/local/libexec/units-kept snapshot /run/units-kept-test
+          ExecStart=/usr/local/libexec/units-kept snapshot /run/{{ item }}
         mode: "0644"
+      loop: [kept-test, kept-alone]
+
+    - name: Install the timer of the first
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/kept-test.timer
+        content: |
+          [Timer]
+          OnCalendar=2099-01-01
+        mode: "0644"
+
+    - name: Start the timer
+      ansible.builtin.systemd_service:
+        name: kept-test.timer
+        state: started
+        daemon_reload: true
 
     # On the second run the package is live already, and no release of this run's is named.
     - name: Read which release is live

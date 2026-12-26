@@ -24,7 +24,7 @@ from .exits import OK, UNKNOWN, CannotRun, NoAnswer, note
 # missing suggestion, never a frozen shell.
 _TAB_BOUND = "timeout 3 "
 COMPLETERS = {
-    "partitions": _TAB_BOUND + "sinfo -h -o %R 2>/dev/null",
+    "partitions": _TAB_BOUND + "sinfo -h -o %R 2>/dev/null | grep -v '[.]cpu$'",  # no twin (slurm.TWIN)
     "nodes": _TAB_BOUND + "sinfo -h -N -o %N 2>/dev/null",
     "users": _TAB_BOUND + "squeue -a -h -o %u 2>/dev/null | sort -u",
     "flavours": "printf '%s\\n' " + " ".join(render.FLAVOURS),

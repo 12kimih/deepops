@@ -6,6 +6,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use ct_site::enforcement::Mode;
+use ct_sys::files::Identity;
 use ct_walk::Clock;
 use nix::dir::Dir;
 use nix::errno::Errno;
@@ -35,14 +36,6 @@ pub(super) enum Kind {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Entry {
     stat: FileStat,
-}
-
-/// What tells an entry from another: its device, its inode and its owner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Identity {
-    pub(super) device: u64,
-    pub(super) inode: u64,
-    pub(super) owner: u32,
 }
 
 impl Entry {
@@ -207,6 +200,23 @@ pub(super) trait Judge {
 /// Why a unit was kept, in words for the run's log.
 type Kept = String;
 
+/// What ends the reading of a directory before its end.
+enum Stop {
+    /// An entry that stays: its path from the directory, and why.
+    Kept(Kept),
+    /// The directories go on past [`DEEPEST`]; which one said so is nothing to tell.
+    TooDeep,
+}
+
+impl From<Stop> for Kept {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Kept(why) => why,
+            Stop::TooDeep => "nested too deep to read whole".to_owned(),
+        }
+    }
+}
+
 /// The unit a removal is asked for, as the walk saw it.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Seen<'a> {
@@ -257,11 +267,12 @@ pub(super) fn remove_unit(
         judge,
         removes: false,
     };
-    if let Some(why) = tree.whole(directory.as_fd(), 0)? {
-        return Ok(Some(why));
+    if let Some(stop) = tree.whole(directory.as_fd(), 0)? {
+        return Ok(Some(stop.into()));
     }
     tree.removes = true;
-    if let Some(why) = tree.whole(directory.as_fd(), 0)? {
+    if let Some(stop) = tree.whole(directory.as_fd(), 0)? {
+        let why = Kept::from(stop);
         return Ok(Some(format!(
             "{why} (found while removing: the rest of it is kept)"
         )));
@@ -286,32 +297,35 @@ struct Tree<'j, J> {
 impl<J: Judge> Tree<'_, J> {
     /// Judges every entry under an open directory, deepest first: None when all of it passed
     /// (and went), else why not, at the first that did not.
-    fn whole(&self, directory: BorrowedFd<'_>, depth: usize) -> Result<Option<Kept>, Error> {
+    fn whole(&self, directory: BorrowedFd<'_>, depth: usize) -> Result<Option<Stop>, Error> {
         if depth > DEEPEST {
-            return Ok(Some(TOO_DEEP.to_owned()));
+            return Ok(Some(Stop::TooDeep));
         }
         let names: Vec<OsString> = listed(directory)
             .and_then(Iterator::collect)
             .map_err(Error::unnamed)?;
         for name in names {
             let entry = Entry::below(directory, &name).map_err(Error::unnamed)?;
-            let shown = escape(&names::text(&name));
+            let kept = |after: &str| {
+                let shown = escape(&names::text(&name));
+                Ok(Some(Stop::Kept(format!("{shown}{after}"))))
+            };
             if entry.device() != self.device {
-                return Ok(Some(format!("{shown}: another filesystem")));
+                return kept(": another filesystem");
             }
             let kind = entry.kind();
             if kind == Kind::Other {
-                return Ok(Some(format!("{shown}: neither a file nor a directory")));
+                return kept(": neither a file nor a directory");
             }
             if let Some(why) = self.judge.stays(&entry) {
-                return Ok(Some(format!("{shown}: {why}")));
+                return kept(&format!(": {why}"));
             }
             let mut flag = UnlinkatFlags::NoRemoveDir;
             if kind == Kind::Directory {
                 let below = open_listed(directory, &name, NO_LINK).map_err(Error::unnamed)?;
                 match self.whole(below.as_fd(), depth + 1)? {
-                    Some(why) if why == TOO_DEEP => return Ok(Some(why)),
-                    Some(why) => return Ok(Some(format!("{shown}/{why}"))),
+                    Some(Stop::Kept(why)) => return kept(&format!("/{why}")),
+                    Some(Stop::TooDeep) => return Ok(Some(Stop::TooDeep)),
                     None => flag = UnlinkatFlags::RemoveDir,
                 }
             }
@@ -322,8 +336,6 @@ impl<J: Judge> Tree<'_, J> {
         Ok(None)
     }
 }
-
-const TOO_DEEP: &str = "nested too deep to read whole";
 
 /// Removes an empty directory below the root.
 pub(super) fn remove_directory(root: &str, path: &str) -> Result<(), Error> {

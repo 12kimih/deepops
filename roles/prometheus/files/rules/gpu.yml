@@ -354,3 +354,17 @@ groups:
           # dashboard: none()
           # evidence: stale('gpu-diag-idle', 'gpu_diag_idle_last_success_timestamp_seconds')
           evidence: "Last success: {{ with printf `time() - gpu_diag_idle_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # 0 is no look yet (cluster_tools.gpu_diag_idle publishes it at the deploy): a day of
+      # it, and every look since failed. GpuDiagOverdue cannot say so, as a node's wait
+      # is counted from the first look.
+      - alert: GpuDiagNeverReported
+        expr: gpu_diag_idle_last_success_timestamp_seconds == 0
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The DCGM diagnostics have never looked at the GPU nodes on {{ $labels.host }}"
+          description: "`journalctl -u gpu-diag-idle` on {{ $labels.host }} says why each look fails."
+          # dashboard: none()
+          # evidence: never('gpu-diag-idle')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(gpu-diag-idle)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

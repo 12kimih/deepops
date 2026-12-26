@@ -21,13 +21,13 @@ fn number(job: &str) -> &str {
 /// heterogeneous job that has it.
 pub fn records(slurm: &Slurm, job_id: &str) -> Result<Vec<Json>, Error> {
     let reply = slurm.load_some(Kind::Jobs, &[number(job_id)])?;
-    Ok(reply.records().to_vec())
+    Ok(reply.into_records().collect())
 }
 
 /// The same, each with the GPUs it holds.
 pub fn records_in_detail(slurm: &Slurm, job_id: &str) -> Result<Vec<Json>, Error> {
     let reply = slurm.load_some(Kind::JobsDetail, &[number(job_id)])?;
-    Ok(reply.records().to_vec())
+    Ok(reply.into_records().collect())
 }
 
 /// The record whose own id this is.

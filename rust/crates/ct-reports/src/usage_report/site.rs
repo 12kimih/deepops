@@ -16,9 +16,9 @@ use ct_text::number::{float, truncate};
 use ct_usage::idle::idle_now;
 use indexmap::IndexMap;
 
-use super::day::{Day, Fact, Moment, first_line};
+use super::day::{Fact, Moment, first_line};
 use super::hours::{Hours, facts, idle_share, in_jobs, outside_fact, outside_title, text, total};
-use super::kept::Kept;
+use super::kept::{Day, Kept};
 use super::period::{day_span, last_month};
 use super::{
     ANSWER, DAY_KEY, DISK_KEY, MONTH_KEY, PIN_LOOKBACK, Reports, WEEK_KEY, days_before, label,
@@ -251,7 +251,7 @@ impl Reports<'_> {
         now: f64,
     ) -> Result<(), Failure> {
         let today = time::day(time::local(truncate(now)));
-        let mut day = Day::take(kept, "site_day");
+        let mut day = Day::of(kept, "site_day");
         let done = self.site_day(slack, kept, &mut day, &today, now);
         day.put(kept, "site_day");
         done
@@ -281,7 +281,7 @@ impl Reports<'_> {
                     lacks(&missing),
                 )?;
                 if !missing.is_empty() {
-                    let mut waiting = kept.take("site_past");
+                    let mut waiting = kept.map("site_past");
                     waiting.insert(past, Json::List(samples.to_vec()));
                     kept.put("site_past", waiting);
                 }
@@ -314,7 +314,7 @@ impl Reports<'_> {
     ) -> Result<(), Failure> {
         let channel = slack.channel_id(self.channel())?;
         let oldest = time::day(time::local(truncate(now - COMPLETE_WITHIN)));
-        let mut past = kept.take("site_past");
+        let mut past = kept.map("site_past");
         past.retain(|day, _| *day >= *oldest);
         kept.put("site_past", past.clone());
         let today = format!("{DAY_KEY} {}", time::day(time::local(truncate(now))));

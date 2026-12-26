@@ -77,17 +77,19 @@ nothing until the clone says once where and how:
     git config deepops.rustBuilds DIR
     git config deepops.rustBuildJob "sbatch --qos=short -c 16 -t 1:30:00 --wrap"
 
-The job works in a clone of its own. It judges the commit whole (`rust/tools/check.sh whole`), which
-leaves the one record there is of it (`rust/tools/judged.py`, a ref of the clone), builds the binary, and
-writes `DIR/HASH/cluster-tools` and `judged.json`: that record with the digest and the programs. **A
-binary for a host comes only from a commit with a whole judgement of its own, without a difference**:
-one program that differs holds back all, and a host whose Python changed runs all of it in Python
-until that is mended. A push that changes neither the Python, the Rust nor what judges them starts
+The job works in a clone of its own. It judges what is not judged as it is now (`rust/tools/check.sh
+judge`), which leaves a record in the clone (`rust/tools/judged.py`), builds the binary, and writes
+`DIR/HASH/cluster-tools` and `judged.json`: the digest, the programs that are judged at this commit, and of
+every other one what put it behind. **A program runs in Rust only as it was judged**: with its Python,
+every module that can load, its Rust and its cases. A commit that moves the Python of three programs
+puts these three behind and no other, until their port is judged; a difference found in one holds back
+that one and what uses it. A push that changes neither the Python, the Rust nor what judges them starts
 nothing.
 
-The deploy takes the binary with the package (`cluster_tools_lib_rust_builds: DIR`). One that comes
-before the job is through finds none, and the host runs that release's Python until the next
-deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` says so.
+The deploy takes the binary with the package (`cluster_tools_lib_rust_builds: DIR`), gives the host the
+Rust of the programs named in it, and says of each listed one that is behind which commit moved it. One
+that comes before the job is through finds no binary, and the host runs that release's Python until the
+next deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` says so.
 
 ## A deploy
 
@@ -100,8 +102,10 @@ deploy: never a Rust that lacks a fix. After a day `ClusterToolsRustNotJudged` s
 3. The release goes live by the one switch.
 4. Last, when every role has written its commands (`tasks/side.yml`, in the package's playbook and
    at the end of a site deploy): `cluster-tools-side apply`. It takes over what is new in the list,
-   takes back what left it, writes `OnFailure=` for the units of the listed programs, and names
-   what is held back and what has no judged binary. A program the host has no command for is passed
+   takes back what left it, writes `OnFailure=` for the units of the listed programs and a drop-in
+   by which `cluster-tools-side.timer` names them (systemd forgets when a unit ran that nothing
+   loaded names, and the verdict on a failure is read from that), and says what is held back and
+   what has no judged binary. A program the host has no command for is passed
    over, as one list serves many hosts; a name the binary does not have fails the deploy.
 
 `--check` runs `cluster-tools-side apply --check` with the new list and shows what would change. A
@@ -132,7 +136,7 @@ people's temporary files; and a node without one would forget all the same. So t
 
 ## Component records
 
-`cluster_tools_side` claims the command, its config, its units, the directory and each `OnFailure=`
+`cluster_tools_side` claims the command, its config, its units, the directory and each
 drop-in, so neither the hand-change report nor `stale_files` counts them; with an empty list all of
 it is removed and the claim is empty. The binary is below the library's directory, which the
 library's claim has already. The settings are values the role's own code reads, so they are in its
@@ -266,7 +270,8 @@ what shows it instead.
 
 ## When a program's Python goes
 
-Two of everything is for the way over, not for good. A program loses its Python when it has been on
+Two of everything is for the way over, not for good, but for the two programs that say what is
+charged ([below](#the-bill-and-the-energy-ledger-stay-in-both)). Any other program loses its Python when it has been on
 the Rust for **30 days on every host of every cluster** that runs it, without a hold and without
 `ClusterToolsRustFailed`, and over at least one release of the package in that time. Prometheus
 says it: `cluster_tools_rust` was 1 throughout on every host that has it. Then, in one commit a
@@ -293,6 +298,20 @@ Python first, as the judge takes it for the truth.
 **Open, and not needed before that day**: `judge.py record`, and the binary that finds its program by
 the name it was called by. The first program can come to this 30 days after its last cluster at the
 earliest.
+
+### The bill and the energy ledger stay in both
+
+`usage_bill.py` and `energy_ledger.py` are kept for good, beside the Rust and beside whatever scripts a
+site billed by before them. What a lab is charged can then be worked out anew by a second program, years
+later too, and shown to come to the same. For these two the four steps above are never taken:
+
+- They stay in `cluster_tools` with every module they import (`accounting`, `xlsx`, `mail` and the shared
+  ones among them) and with their tests, whatever else of the package has gone. `usage_bill` is called by
+  `usage_report --bill` alone: where that program's Python goes, the commit gives the bill a command of
+  its own first.
+- The judge goes on running both sides on their cases, breaks included; nothing is recorded in the
+  Python's place.
+- A change of what is counted, and a fault found, goes into both in one change, the Python first.
 
 ## Commands of a login, last
 

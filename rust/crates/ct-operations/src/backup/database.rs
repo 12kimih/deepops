@@ -5,12 +5,12 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ct_sys::proc::{Call, How};
+use ct_sys::proc::Call;
 use ct_sys::signals;
-use ct_text::number::parse_int;
-use ct_text::text::{lines, repr, strip, words};
+use ct_text::text::{lines, strip, words};
 use indexmap::IndexMap;
 
+use crate::ended;
 use crate::sets::Error;
 
 /// How long a dump waits for a server that is catching up, and between two looks.
@@ -59,13 +59,11 @@ impl Database {
             database,
         ];
         let file = File::create(into).map_err(|error| Error::file(into, error))?;
-        match Call::new(argv, self.time).output_file(file).check() {
-            Ok(_) => Ok(()),
-            Err(failed) => Err(match &failed.how {
-                How::Ended(raw) => Error::Said(format!("mariadb-dump failed ({})", raw.status)),
-                _ => failed.into(),
-            }),
-        }
+        Call::new(argv, self.time)
+            .output_file(file)
+            .check()
+            .map(drop)
+            .map_err(|failed| Error::dump("mariadb-dump", failed))
     }
 
     /// Loads a dump into a scratch database and compares its tables with the live one's; what is
@@ -141,12 +139,7 @@ fn count(said: &str) -> Result<i64, Error> {
     if said.is_empty() {
         return Ok(0);
     }
-    parse_int(said).ok_or_else(|| {
-        Error::Said(format!(
-            "invalid literal for int() with base 10: {}",
-            repr(said)
-        ))
-    })
+    ended::integer(said).map_err(Error::Said)
 }
 
 /// What a restored database lacks of the live one.

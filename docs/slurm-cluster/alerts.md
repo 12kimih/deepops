@@ -208,7 +208,7 @@ Evidence: Held back on, Host up for.
 
 {program} runs in Python on {host}: no Rust was judged against the live release (severity `info`, class `backlog`, after `1d`)
 
-The Python changed and no binary was judged and built with it, or the judge found a difference in some program, which holds back all. `rust/tools/release_build.py deliver` in a batch job says which and builds it; the next run of playbooks/slurm-cluster/cluster-tools.yml brings the binary.
+Its Python changed and its Rust did not follow yet, or was not judged with it: `rust/tools/judged.py programs` in the deploy checkout says which commit moved it. Port the change, then `rust/tools/release_build.py deliver` in a batch job judges it and builds the binary, which the next run of playbooks/slurm-cluster/cluster-tools.yml brings.
 
 Evidence: Runs in Python on.
 
@@ -410,6 +410,18 @@ Evidence: Attempts refused, Destinations in 10m, Refused on.
 
 Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressConnectionsRejected above. The node's limit (connection_node) is everyone's together and names no one.
 
+## failover-lease.yml
+
+### FailoverLeaseStale
+
+{host} has seen no host hold the lease on the one-host services for 30 minutes (severity `warning`)
+
+Either no host runs the cluster's one-host services (its bot, the bans passed between hosts, the checks of its Slack apps), or {host} is cut off from the hosts' database and could not take them over. `journalctl -u failover-lease -u mariadb` on {host} says which; a lease paused for a Slurm upgrade (failover_lease_paused) reads the same until it is resumed.
+
+Evidence: Runs them now, Last seen held, Units, Host up for.
+
+Why: The alerts on what those services keep alive hold off on a host standing by (deepops_failover_primary 0). With no holder every host reads so, none of the services runs and none of those alerts fires: this one says it. A host cut off from the database sees no holder either, and could not take the services over.
+
 ## fs-usage.yml
 
 ### FsUsageStale
@@ -570,6 +582,16 @@ The DCGM diagnostics have looked at no GPU node for a day on {host} (severity `w
 
 Evidence: Last success, Units, Host up for.
 
+### GpuDiagNeverReported
+
+The DCGM diagnostics have never looked at the GPU nodes on {host} (severity `warning`, after `1d`)
+
+`journalctl -u gpu-diag-idle` on {host} says why each look fails.
+
+Evidence: Units, Host up for.
+
+Why: 0 is no look yet (cluster_tools.gpu_diag_idle publishes it at the deploy): a day of it, and every look since failed. GpuDiagOverdue cannot say so, as a node's wait is counted from the first look.
+
 ## host-drift.yml
 
 ### HostHandChanges
@@ -662,6 +684,16 @@ Evidence: Units, Host up for.
 
 Why: The unit installed, never a success: the alert above has no timestamp to compare.
 
+### RuleKnowsNoName
+
+Rules on {host} end nothing of accounts the host cannot name (severity `warning`, after `5m`)
+
+A rule found what it ends and left it: the account has no name on {host}, so whether it is exempt is not known. Either the directory does not answer there or the account is gone: `getent passwd LOGIN` of a person of the directory and `systemctl status sssd` on the host tell which. The rules go on by themselves once the names are back; of an account that is gone, `journalctl -u host-evidence -u egress-policy-metrics` names the UID and `ps -U UID -o pid,lstart,args` its processes, to end by hand.
+
+Evidence: Accounts without a name.
+
+Why: A rule that ends things left what it found, for the host has no name for whose it is (cluster_tools.forbidden): nothing is ended of an account without one. The directory not answering and an account that is gone look alike on the host.
+
 ### LoginLeftoverProcess
 
 {user} left {process} process(es) of kind {kind} on {host} ({mode}) (severity `info`, class `user`, after `10m`)
@@ -751,6 +783,16 @@ The hosts' logs are each on that host alone. On a client, `cat /etc/rsyslog.d/99
 Evidence: Listener.
 
 Why: The log server (roles/rsyslog_server) has its tree and its age rule, and not one line in it: every client keeps its logs to itself, and a node in memory loses them at its next boot. A cluster's clients forwarded nowhere for three days (2026-12), each service running and every deploy passing. No time at all is the measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the clients' own deploy or boot.
+
+### LogClientSilent
+
+{client} has sent the log server {host} no line for {value} (severity `warning`, after `2h`)
+
+What it logs is on it alone. `journalctl -u rsyslog` on {client} says why its sends fail (`cat /etc/rsyslog.d/99-forward-syslog.conf` names the server); its lines wait in a queue on its disk, bounded. playbooks/generic/rsyslog-client.yml sends a line and waits for it.
+
+Evidence: Last line, Its rsyslog, Host up for.
+
+Why: One host of them stopped sending: its lines of before keep the tree above from being empty, so nothing said it, and a node in memory loses what it logged since at its next boot. Every host logs within a day (its timers). Of a host that answers now: one that is down is HostDown's, and one gone from the inventory leaves its lines until their age.
 
 ### HostDiskAlmostFull
 
@@ -1198,6 +1240,40 @@ Whether the directory on {host} follows the others is not checked (severity `war
 
 Evidence: Checked, Units, Host up for.
 
+### LdapBackupFailed
+
+The last backup of the directory to {destination} failed (severity `critical`)
+
+`journalctl -u ldap-backup@backup` on {host} says why; the accounts and their passwords have no fresh copy there.
+
+Evidence: Last run, Last success, Last size, Units.
+
+### LdapBackupStale
+
+No backup of the directory to {destination} has succeeded for 36 hours (severity `critical`)
+
+The daily backup did not run or stopped before writing its result: `systemctl list-timers 'ldap-backup*'` and `journalctl -u ldap-backup@backup` on {host}.
+
+Evidence: Last run, Last success, Units, Host up for.
+
+Why: Counted from the last success or, while there is none, from when the destination was configured, as SlurmBackupStale.
+
+### LdapBackupRestoreTestFailed
+
+The monthly restore test of the directory's backup failed on {host} (severity `warning`)
+
+A backup that does not restore is no backup: `journalctl -u ldap-backup@restore-test`.
+
+Evidence: Last run, Last success, Units.
+
+### LdapBackupRestoreTestStale
+
+No restore test of the directory's backup has passed on {host} for 40 days (severity `warning`)
+
+The monthly restore test did not run, or never has: `systemctl list-timers 'ldap-backup*'`.
+
+Evidence: Last run, Last success, Units, Host up for.
+
 ## log-search.yml
 
 ### LogSearchNotIngesting
@@ -1325,6 +1401,16 @@ Prometheus rule group {rule_group} fails to evaluate (severity `warning`)
 The alerts of that group are blind meanwhile: `journalctl -u docker.prometheus.service` on the monitoring host names the rule and its error.
 
 Evidence: Failures in 10m, Groups failing.
+
+### PrometheusRuleEvaluationsMissed
+
+Prometheus skips evaluations of rule group {rule_group} (severity `warning`, after `10m`)
+
+Its rules take longer than their interval (prometheus_cfg_evaluation_interval), so its alerts come late or not at all. The monitoring host is short of CPU or disk, or heavy queries hold the slots (prometheus_query_max_concurrency): `journalctl -u docker.prometheus.service` there, and Grafana's own queries.
+
+Evidence: Skipped in 10m, Slowest groups.
+
+Why: A group whose rules take longer than the interval skips evaluations: nothing fails, and its alerts come late or, with a condition of minutes, not at all.
 
 ### PrometheusNotificationsFailing
 
@@ -1779,6 +1865,16 @@ The energy ledger has computed no day for 2 days on {host} (severity `warning`)
 Evidence: Last success, Units, Host up for.
 
 Why: The energy ledger computes the day before each night; a day missed is computed by the next run (energy_ledger_catch_up_days), so two days without one is a fault.
+
+### EnergyLedgerNeverReported
+
+The energy ledger on {host} has never computed a day (severity `warning`, after `2d`)
+
+`journalctl -u energy-ledger` on {host} says why: Prometheus must answer and sacct work there (docs/slurm-cluster/energy-ledger.md).
+
+Evidence: Units, Host up for.
+
+Why: The unit installed, never a day computed: the alert above has no time to compare, and the ledger of a cluster whose first night failed, and every one since, was missed only when someone asked for a month of it.
 
 ### EnergyLedgerUnknownRuns
 
@@ -2472,13 +2568,33 @@ The {module} target has failed to scrape for 10 minutes while other targets on {
 
 Evidence: Last answered, The same exporter down on, Units, Host up for.
 
+## textfiles.yml
+
+### HostTextfileNeverReported
+
+{name} on {host} has written no {textfile} for 3 hours (severity `warning`, after `3h`)
+
+The alerts that read it are blind, and none of them says so: `journalctl -u {name}` on the host names why it fails, `systemctl list-timers` whether it runs at all.
+
+Evidence: State, Host up for.
+
+Why: The unit's presence stands in for the file that should be there: installed, and after three hours no file. Each of them runs, or finds its kept copy put back, well within that of a boot or a deploy.
+
+### HostTextfileStale
+
+{textfile} on {host} was last written {value} ago (severity `warning`, after `10m`)
+
+The program that writes it stopped or fails, and what it said last is still served, so the alerts that read it judge the host as it was then. The evidence names its unit: `journalctl -u` it on the host.
+
+Evidence: Written by, Host up for.
+
 ## tls.yml
 
 ### TlsCertificateExpiring
 
 The {service} TLS certificate on {host} expires in {value} (class `deadline`)
 
-Renew it in the site config's vault and deploy the role that installs it before it lapses.
+Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses.
 
 Evidence: Not after.
 

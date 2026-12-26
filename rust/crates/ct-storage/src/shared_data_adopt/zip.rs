@@ -375,10 +375,8 @@ fn decoded(name: &[u8], flags: u16) -> Result<String, Fault> {
             },
         };
     }
-    let mut upper = CP437.chars().collect::<Vec<char>>();
-    upper.resize(128, '?');
     let character = |&byte: &u8| match byte.checked_sub(128) {
-        Some(at) => upper.get(usize::from(at)).copied().unwrap_or('?'),
+        Some(at) => CP437.chars().nth(at.into()).unwrap_or('?'),
         None => char::from(byte),
     };
     Ok(name.iter().map(character).collect())

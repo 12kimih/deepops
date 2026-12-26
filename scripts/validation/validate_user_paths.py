@@ -2762,22 +2762,27 @@ def cores_held(jobs, name, per_socket):
 def node_free(node, jobs, gpu_type=""):
     """(CPUs, memory MiB, GPUs of GPU_TYPE) free on NODE for a job of that kind, or None
     when Slurm's replies do not show it. A job without GPUs gets only cores neither
-    specialized nor restricted to GPU jobs; a GPU job is counted on the restricted
-    ones alone (which of them pair with which GPU is gres.conf's, not in the reply).
+    specialized nor restricted to GPU jobs, and no more than its partition leaves such jobs
+    on a node (cpu_jobs_room, read_cluster); a GPU job is counted on the restricted ones
+    alone where a node has any (which of them pair with which GPU is gres.conf's, not in
+    the reply), else on every usable one.
     Memory: what neither the jobs nor MemSpecLimit (specialized_memory) take."""
     layout = node_cores(node)
     held = cores_held(jobs, node["name"], int(node.get("cores") or 0)) if layout else None
     if layout is None or held is None:
         return None
     usable, restricted, threads = layout
-    cores = (restricted if gpu_type else usable - restricted) - held
+    cores = ((restricted or usable) if gpu_type else usable - restricted) - held
+    cpus = len(cores) * threads
+    if not gpu_type and node.get("cpu_jobs_room") is not None:
+        cpus = max(0, min(cpus, node["cpu_jobs_room"]))
     mem = (
         (slurm.num(node["real_memory"]) or 0)
         - (slurm.num(node.get("specialized_memory")) or 0)
         - (slurm.num(node["alloc_memory"]) or 0)
     )
     gpus = slurm.node_gpus(node["gres"]).get(gpu_type, 0) - gpus_used(node, gpu_type) if gpu_type else 0
-    return len(cores) * threads, mem, gpus
+    return cpus, mem, gpus
 
 
 def node_cpus(node, cpus, whole_cores):
@@ -2905,12 +2910,26 @@ def placement(ctx):
 
 
 def read_cluster(ctx):
-    """One read of the nodes and the jobs on them (the cluster tools' Slurm module)."""
+    """One read of the nodes and the jobs on them (the cluster tools' Slurm module), each
+    node with what its partitions still let jobs without GPUs hold there (cpu_jobs_room),
+    where one limits them."""
     try:
         nodes, ctx.jobs = slurm.load("nodes")["nodes"], slurm.load("jobs_detail")["jobs"]
-        return nodes, ctx.jobs
+        limits = {
+            p["name"]: p["maximums"].get("cpu_jobs_per_node") for p in slurm.load("partitions")["partitions"]
+        }
     except slurm.Error as e:
         raise Skip(f"Slurm did not answer: {e}") from None
+    for n in nodes:
+        most = [limits[p] for p in n.get("partitions") or () if limits.get(p) is not None]
+        if most:
+            held = sum(
+                slurm.job_node_cpus(j).get(n["name"], 0)
+                for j in running_on(ctx.jobs, n["name"])
+                if not slurm.tres_str(j["tres_alloc_str"]).get("gres/gpu")
+            )
+            n["cpu_jobs_room"] = min(most) - held
+    return nodes, ctx.jobs
 
 
 def gpu_type_of(ctx, nodes):

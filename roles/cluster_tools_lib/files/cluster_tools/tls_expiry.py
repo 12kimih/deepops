@@ -8,9 +8,11 @@ a pattern (glob) where a program names its file itself (nginx's ACME module:
 <name>-<hash>.crt): the newest file that matches is the one in use. For each one
 the textfile gets <service>_tls_cert_not_after_seconds, the earliest notAfter of the
 PEM certificates in the file (Unix time; a chain's intermediate can lapse before its
-leaf), and <service>_tls_cert_readable, 1 or 0. An unreadable file, or one with no
-certificate in it, publishes no expiry: a made-up one would read as expired. The
-deadline rules (roles/prometheus rules/deadlines.yml, tls.yml) read both names.
+leaf), <service>_tls_cert_not_before_seconds, that same certificate's notBefore (how long
+it lives: one of six days is no deadline a week ahead), and <service>_tls_cert_readable, 1
+or 0. An unreadable file, or one with no certificate in it, publishes no expiry: a made-up
+one would read as expired. The deadline rules (roles/prometheus rules/deadlines.yml,
+tls.yml) read the three names.
 
 Only the CERTIFICATE blocks of a file are decoded, and the validity is read from the
 DER itself (RFC 5280 section 4.1), so no program or library beyond Python's own is
@@ -67,9 +69,9 @@ def _time(tag, text):
     return int(when.timestamp())
 
 
-def not_after(der):
-    """A DER certificate's notAfter, Unix seconds: Certificate, tbsCertificate, then past
-    the optional [0] version, serialNumber, signature and issuer to validity."""
+def validity(der):
+    """A DER certificate's (notAfter, notBefore), Unix seconds: Certificate, tbsCertificate,
+    then past the optional [0] version, serialNumber, signature and issuer to validity."""
     tag, start, whole = _item(der, 0, len(der))
     if tag != 0x30:
         raise ValueError("not a certificate")
@@ -81,22 +83,22 @@ def not_after(der):
         tag, _, end = _item(der, end, signed)
     for _field in ("signature", "issuer"):  # past serialNumber, then these
         tag, _, end = _item(der, end, signed)
-    tag, validity, validity_end = _item(der, end, signed)
+    tag, times, times_end = _item(der, end, signed)
     if tag != 0x30:
         raise ValueError("no validity")
-    _, _, before_end = _item(der, validity, validity_end)
-    tag, start, end = _item(der, before_end, validity_end)
-    return _time(tag, der[start:end])
+    before_tag, before, before_end = _item(der, times, times_end)
+    after_tag, after, after_end = _item(der, before_end, times_end)
+    return _time(after_tag, der[after:after_end]), _time(before_tag, der[before:before_end])
 
 
-def earliest_not_after(pem):
-    """The earliest notAfter of the certificates in PEM text (bytes); ValueError when it
-    holds none or one is damaged."""
+def earliest(pem):
+    """(notAfter, notBefore) of the certificate in PEM text (bytes) that ends first;
+    ValueError when it holds none or one is damaged."""
     blocks = PEM.findall(pem)
     if not blocks:
         raise ValueError("no certificate")
     try:
-        return min(not_after(base64.b64decode(b"".join(block.split()), validate=True)) for block in blocks)
+        return min(validity(base64.b64decode(b"".join(block.split()), validate=True)) for block in blocks)
     except binascii.Error as e:
         raise ValueError(f"not base64: {e}") from None
 
@@ -135,9 +137,9 @@ def collect(declared):
     values, unread = {}, []
     for service, cert in sorted(declared.items()):
         try:
-            values[key(f"{service}_tls_cert_not_after_seconds")] = earliest_not_after(
-                current(cert).read_bytes()
-            )
+            after, before = earliest(current(cert).read_bytes())
+            values[key(f"{service}_tls_cert_not_after_seconds")] = after
+            values[key(f"{service}_tls_cert_not_before_seconds")] = before
             readable = 1
         except (OSError, ValueError) as e:
             unread.append(f"{service}: {cert}: {e}")

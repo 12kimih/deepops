@@ -159,7 +159,7 @@ impl Slack {
     /// Whom a call may mention where nobody is told: the administrators' group in their own channel,
     /// or nobody would be called to what they must act on. The channel is looked up only for a call
     /// that this decides.
-    fn spared(&mut self, method: &str, params: &[(&str, &str)]) -> Mentions {
+    fn spared(&mut self, method: &str, params: &[(&str, &str)]) -> Result<Mentions, Error> {
         let none = Mentions::default();
         let decides = self.tells == Tells::Nobody
             && !self.admins.is_empty()
@@ -167,16 +167,16 @@ impl Slack {
             && !wire::reaches_person(method, params, &self.admins);
         let channel = params.iter().find(|(name, _)| *name == "channel");
         let channel = channel.map_or("", |&(_, channel)| channel);
-        if decides && self.role(channel) == "admin" {
+        Ok(if decides && self.role(channel)? == "admin" {
             self.admins.clone()
         } else {
             none
-        }
+        })
     }
 
     /// Any method of the Web API, its answer read. The one way to Slack.
     pub fn call(&mut self, method: &str, params: &[(&str, &str)]) -> Result<Json, Error> {
-        let spared = self.spared(method, params);
+        let spared = self.spared(method, params)?;
         let request = Request::permitted(self.tells, &spared, method, params)?;
         if self.dry_run && method != LOOKUP {
             print(method, &request)?;
@@ -298,5 +298,16 @@ impl std::fmt::Debug for Slack {
             .field("tells", &self.tells)
             .field("dry_run", &self.dry_run)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_never_shown() {
+        let slack = Slack::new("xoxb-hidden", Setup::default());
+        assert!(!format!("{slack:?}").contains("hidden"));
     }
 }

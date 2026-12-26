@@ -1,93 +1,182 @@
 #!/usr/bin/env python3
-"""What a push judges, and what counts as a whole judgement (rust/tools)."""
+"""What a judgement stands for, and what puts a program behind it (rust/tools/judged.py), in a small
+repository made here: three programs, two crates, a module two of them load."""
 
+import json
+import os
+import subprocess
 import sys
-import tomllib
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import judged  # noqa: E402
 import port_map  # noqa: E402
 
-GOOD = """summary: 12 cases, 0 differ, 0 of them compared nothing
-summary: 3 functions, 90 of 90 calls answered, 0 differ
-summary: 3 functions, 90 of 90 calls answered, 0 differ
+PYTHON = "roles/cluster_tools_lib/files/cluster_tools"
+MAP = """[packages.base]
+wave = 0
+crates = "ct-text"
+why = "x"
+modules = ["__init__", "cli", "shared"]
+
+[packages.one]
+wave = 1
+crates = "ct-one"
+why = "x"
+modules = ["alone", "asks", "asked"]
+
+[splits]
+
+[ported]
+modules = ["alone", "asks", "asked"]
 """
+FILES = {
+    f"{PYTHON}/__init__.py": "", f"{PYTHON}/cli.py": "", f"{PYTHON}/shared.py": "", f"{PYTHON}/alone.py": "from . import shared\n",
+    f"{PYTHON}/asks.py": "def main():\n    from .asked import x\n", f"{PYTHON}/asked.py": "from . import shared\n", f"{PYTHON}/unported.py": "",
+    "roles/cluster_tools_lib/vars/main.yml": "_cluster_tools_lib_shared_modules: []\n", "rust/port.toml": MAP,
+    "rust/Cargo.toml": "", "rust/Cargo.lock": "", "rust/rust-toolchain.toml": "", "rust/PAGE.md": "",
+    "rust/crates/ct-text/Cargo.toml": "", "rust/crates/ct-one/Cargo.toml": "[dependencies]\nct-text = {}\n", "rust/crates/ct-one/src.rs": "",
+    "rust/crates/ct-text/src.rs": "", "rust/crates/ct-two/Cargo.toml": "", "rust/crates/cluster-tools/Cargo.toml": "",
+    **{f"rust/judge/cases/{name}.py": f'BREAKS = [\n    ("{name}", "a", "b"),\n    ("{name}", "c", "d"),\n]\n' for name in ("alone", "asks", "asked")},
+}  # fmt: skip
+TOLD = "summary: 3 functions, 9 of 9 calls answered, 0 differ\n"
 
 
-class Record(unittest.TestCase):
-    def test_a_whole_run(self):
-        self.assertEqual(judged.read(GOOD), {"cases": 12, "functions": 3, "calls": 180})
-
-    def test_no_judgement(self):
-        for text in (
-            "",
-            GOOD.splitlines()[0],
-            GOOD.replace("0 differ, 0", "1 differ, 0"),
-            GOOD.replace("0 of them", "1 of them"),
-            GOOD.replace("12 cases", "0 cases"),
-            GOOD.replace("90 of 90 calls answered, 0 differ", "89 of 90 calls answered, 0 differ", 1),
-            GOOD.replace("answered, 0", "answered, 2", 1),
-            GOOD + GOOD,
-        ):
-            with self.assertRaises(ValueError, msg=text):
-                judged.read(text)
-
-
-class Breaks(unittest.TestCase):
-    def test_a_loss_is_refused_and_a_gain_is_not(self):
-        before = {"sq": 20, "mail": 15, "gone": 3}
-        self.assertEqual(
-            judged.lost(before, {"sq": (20, None), "mail": (16, None), "gone": (3, None), "new": (1, None)}),
-            [],
-        )
-        found = judged.lost(before, {"sq": (19, None), "mail": (15, None)})
-        self.assertEqual(found, ["gone: 3 breaks before, 0 now", "sq: 20 breaks before, 19 now"])
-
-    def test_a_step_down_that_is_said_holds_once(self):
-        self.assertEqual(judged.lost({"sq": 20}, {"sq": (19, (20, 19))}), [])
-        for now in ((18, (20, 19)), (19, (21, 19))):
-            self.assertEqual(len(judged.lost({"sq": 20}, {"sq": now})), 1, now)
-
-    def test_the_numbers_are_those_of_the_lists(self):
-        now = judged.breaks("HEAD")
-        self.assertGreater(now["sq"][0], 10)
-        self.assertNotIn("__init__", now)
-
-
-class Affected(unittest.TestCase):
+class Judged(unittest.TestCase):
     def setUp(self):
-        self.plan, self.files = tomllib.loads(port_map.MAP.read_text()), port_map.sources()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = Path(os.path.realpath(tmp.name))
+        env = {"GIT_CONFIG_GLOBAL": "/dev/null", **{f"GIT_{who}_{what}": "x@example.org" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}  # fmt: skip
+        tracked = port_map.repo_files.tracked
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.object(judged, "ROOT", self.top), mock.patch.object(port_map, "ROOT", self.top),
+                      mock.patch.object(port_map, "MAP", self.top / "rust/port.toml"),
+                      mock.patch.object(port_map.repo_files, "tracked", lambda *specs: tracked(*specs, root=self.top))):  # fmt: skip
+            patch.start()
+            self.addCleanup(patch.stop)
+        judged.git("init", "-q")
+        self.first = self.commit(FILES)
 
-    def of(self, *changed):
-        return port_map.touched(changed, self.plan, self.files)
+    def commit(self, files, subject="x"):
+        for name, text in files.items():
+            (self.top / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.top / name).write_text(text)
+        judged.git("add", "-A")
+        judged.git("commit", "-qm", subject)
+        judged.present.cache_clear()
+        return judged.git("rev-parse", "HEAD")
 
-    def test_nothing_of_the_port(self):
-        self.assertEqual(self.of("docs/deepops/rust.md", "roles/slurm/tasks/main.yml", "rust/PORTING.md"), [])
+    def judge(self, told=TOLD, **cases):
+        """A run over CASES ({file of cases: how many of its three differ}), recorded."""
+        with tempfile.TemporaryDirectory() as run:
+            Path(run, "told").write_text(f"{judged.begin(sorted(cases))}\n{told}")
+            Path(run, "cases.json").write_text(json.dumps({name: [3, differ, 0] for name, differ in cases.items()}))  # fmt: skip
+            return judged.record(run)[1]
 
-    def test_a_module_with_those_that_use_it(self):
-        found = self.of("roles/cluster_tools_lib/files/cluster_tools/job_cgroup.py")
-        self.assertIn("job_notice", found)
-        self.assertNotIn("slurm_backup", found)
+    def behind(self):
+        return sorted(name for name, why in judged.programs().items() if why)
 
-    def test_a_crate_with_those_that_stand_on_it(self):
-        found = self.of("rust/crates/ct-operations/src/lib.rs")
-        self.assertIn("failover_lease", found)
-        self.assertNotIn("sq", found)
+    def test_nothing_is_judged_at_first_and_each_by_itself(self):
+        self.assertEqual(self.behind(), ["alone", "asked", "asks"])
+        self.assertEqual(judged.programs()["alone"], "it was never judged")
+        self.assertEqual(self.judge(alone=0, asks=0), [])
+        self.assertEqual(self.behind(), ["asked", "asks"], "one it loads is not judged")
+        self.judge(asked=0)
+        self.assertEqual(self.behind(), [], "a second run of the commit adds to the first")
 
-    def test_cases_alone(self):
-        self.assertEqual(self.of("rust/judge/cases/bans.py"), ["bans"])
+    def test_what_differs_is_told_and_not_recorded(self):
+        self.assertEqual(self.judge(alone=0, asks=0, asked=1), ["asked"])
+        self.assertEqual(self.behind(), ["asked", "asks"])
 
-    def test_what_all_are_built_on(self):
-        for name in (
-            "rust/judge/judge.py",
-            "rust/Cargo.lock",
-            "rust/rust-toolchain.toml",
-            "rust/crates/ct-text/src/lib.rs",
-        ):
-            self.assertIsNone(self.of(name), name)
+    def test_a_change_of_the_python_puts_behind_what_can_load_it_and_names_the_commit(self):
+        self.judge(alone=0, asks=0, asked=0)
+        self.commit({f"{PYTHON}/unported.py": "1", "rust/PAGE.md": "1", "docs/x.md": "1"})
+        self.assertEqual(self.behind(), [])
+        commit = self.commit({f"{PYTHON}/asked.py": "from . import shared  # 1\n"}, "fix(x): a subject")
+        self.assertEqual(self.behind(), ["asked", "asks"])
+        self.assertRegex(
+            judged.programs()["asked"],
+            rf"its Python moved with {commit[:7]}\w* \(fix\(x\): a subject\): asked$",
+        )
+        self.commit({f"{PYTHON}/asked.py": FILES[f"{PYTHON}/asked.py"]})
+        self.assertEqual(self.behind(), [], "judged as it is again")
+        self.commit({f"{PYTHON}/shared.py": "1"})
+        self.assertEqual(self.behind(), ["alone", "asked", "asks"])
+
+    def test_a_change_of_the_rust_or_of_the_cases_puts_behind_what_stands_on_it(self):
+        self.judge(alone=0, asks=0, asked=0)
+        self.commit({"rust/crates/ct-two/Cargo.toml": "# 1", "rust/judge/judge.py": "1"})
+        self.assertEqual(self.behind(), [])
+        self.commit({"rust/judge/cases/alone.py": FILES["rust/judge/cases/alone.py"] + "\n"})
+        self.assertEqual(self.behind(), ["alone"])
+        for name in ("rust/crates/ct-text/src.rs", "rust/Cargo.lock", "rust/crates/ct-one/src.rs"):
+            self.judge(alone=0, asks=0, asked=0)
+            self.commit({name: "1"})
+            self.assertEqual(self.behind(), ["alone", "asked", "asks"], name)
+
+    def test_a_push_is_held_to_the_rust_it_changes_and_not_to_the_python_of_others(self):
+        self.judge(alone=0, asks=0, asked=0)
+        self.assertEqual(judged.ready(self.first), [])
+        self.commit({f"{PYTHON}/alone.py": ""})
+        self.assertEqual(judged.ready(self.first), [])
+        self.commit({"rust/judge/cases/asks.py": FILES["rust/judge/cases/asks.py"] + "\n"})
+        self.assertEqual(
+            judged.ready(self.first), ["asks: its Rust or its cases changed since it was judged"]
+        )
+        self.judge(asks=0)
+        self.assertEqual(judged.ready(self.first), [])
+        self.commit({"rust/crates/ct-one/src.rs": "1"})
+        self.assertEqual(
+            [one.split(":")[0] for one in judged.ready(self.first)],
+            ["asked", "asks"],
+            "alone waits for its port",
+        )
+
+    def test_a_run_that_proves_nothing_is_not_recorded(self):
+        for told in ("", TOLD.replace("0 differ", "1 differ"), TOLD.replace("9 of 9", "8 of 9")):
+            with self.assertRaisesRegex(ValueError, "functions all programs share"):
+                self.judge(told, alone=0)
+        with self.assertRaisesRegex(ValueError, "no program"):
+            self.judge(alone=1)
+        with tempfile.TemporaryDirectory() as run:
+            Path(run, "told").write_text(judged.begin([]) + "\n" + TOLD)
+            Path(run, "cases.json").write_text('{"alone": [3, 0, 0]}')
+            self.commit({"docs/x.md": "1"})
+            with self.assertRaisesRegex(ValueError, "did not judge"):
+                judged.record(run)
+        (self.top / "rust/PAGE.md").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "the tree has changes"):
+            judged.begin([])
+        self.assertEqual(judged.records(), {})
+
+    def test_a_lost_break_is_refused_until_it_is_said(self):
+        self.judge(alone=0)
+        less = 'BREAKS = [\n    ("alone", "a", "b"),\n]\n'
+        self.commit({"rust/judge/cases/alone.py": less})
+        with self.assertRaisesRegex(ValueError, "alone: 2 breaks before, 1 now"):
+            self.judge(alone=0)
+        self.commit({"rust/judge/cases/alone.py": less + 'FEWER = (3, 1, "another step")\n'})
+        with self.assertRaisesRegex(ValueError, "alone: 2 breaks before, 1 now"):
+            self.judge(alone=0)
+        self.commit({"rust/judge/cases/alone.py": less + 'FEWER = (2, 1, "no answer shows it")\n'})
+        self.assertEqual(self.judge(alone=0), [])
+
+
+class Here(unittest.TestCase):
+    def test_every_file_of_cases_has_a_mark_and_its_own_module_or_crate(self):
+        for case, now in judged.present().items():
+            self.assertRegex(now["mark"], r"^[0-9a-f]{16}$")
+            self.assertGreater(len(now["rust"]), 6, case)
+
+    def test_the_first_programs_hang_on_no_report(self):
+        now = judged.present()
+        for name in ("neighbour_metrics", "journald", "log_search", "pin_watch", "raid_metrics"):
+            self.assertNotIn("slack", now[name]["modules"], name)
 
 
 if __name__ == "__main__":
+    subprocess.run(["git", "--version"], check=True, stdout=subprocess.DEVNULL)
     unittest.main()

@@ -36,7 +36,8 @@ impl Tally {
         }
         let blocks = i64::try_from(entry.blocks()).unwrap_or(i64::MAX);
         let (bytes, inodes) = self.owners.entry(entry.uid()).or_default();
-        *bytes += blocks.saturating_mul(512);
+        // Files that share their blocks (reflinks) are each counted with all of them.
+        *bytes = bytes.saturating_add(blocks.saturating_mul(512));
         *inodes += 1;
     }
 }
@@ -100,7 +101,7 @@ fn accounting(
     for (uid, (bytes, inodes)) in &tally.owners {
         let login = logins.0.get(uid).map_or("", String::as_str);
         let own = found.entry(login).or_default();
-        *own = (own.0 + bytes, own.1 + inodes);
+        *own = (own.0.saturating_add(*bytes), own.1 + inodes);
     }
     let mut values = Values::new();
     for login in limited {
@@ -110,7 +111,11 @@ fn accounting(
         let (Some(first), Some(last)) = (before.get(login), after.get(login)) else {
             continue;
         };
-        let blocks = drift(bytes, first.blocks * 1024, last.blocks * 1024);
+        let blocks = drift(
+            bytes,
+            first.blocks.saturating_mul(1024),
+            last.blocks.saturating_mul(1024),
+        );
         for (name, value) in [
             ("disk_quota_scan_used_bytes", bytes),
             ("disk_quota_scan_used_inodes", inodes),

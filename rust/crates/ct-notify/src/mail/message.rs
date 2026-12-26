@@ -71,12 +71,16 @@ impl Part {
         }
     }
 
-    fn file(attachment: &Attachment) -> Self {
+    fn file(attachment: &Attachment) -> Result<Self, BadHeader> {
+        // A name of ASCII stands in the header as it is, any other one encoded.
+        if attachment.name.is_ascii() && is_broken(&format!("{}\"", attachment.name)) {
+            return Err(BadHeader::Broken);
+        }
         let data = attachment
             .data
             .chunks(BASED)
             .map(|chunk| base64(chunk) + "\n");
-        Part {
+        Ok(Part {
             headers: vec![
                 format!("Content-Type: {}", attachment.kind),
                 "Content-Transfer-Encoding: base64".to_owned(),
@@ -89,7 +93,7 @@ impl Part {
             ],
             body: data.collect::<String>().into_bytes(),
         }
-        .versioned()
+        .versioned())
     }
 
     fn versioned(mut self) -> Self {
@@ -140,9 +144,18 @@ impl Part {
 
 const VERSION: &str = "MIME-Version: 1.0";
 
+/// Whether a header's value has a line break in it: what follows one would be a header, or a
+/// command to the server, of the value's own.
+fn is_broken(value: &str) -> bool {
+    lines(value).len() > 1
+}
+
 impl Mail {
     /// The addresses its headers name, the sender's first.
     pub(super) fn addresses(&self) -> Result<(Address<'_>, Vec<Address<'_>>), BadHeader> {
+        if is_broken(&self.sender) || is_broken(&self.recipients.join(", ")) {
+            return Err(BadHeader::Broken);
+        }
         let read = |text| Address::read(text).map_err(BadHeader::Address);
         let to = self.recipients.iter().map(|text| read(text));
         Ok((read(&self.sender)?, to.collect::<Result<_, _>>()?))
@@ -150,7 +163,7 @@ impl Mail {
 
     /// The mail, each line ended by a newline.
     pub fn to_bytes(&self) -> Result<Vec<u8>, BadHeader> {
-        if lines(&self.subject).len() > 1 {
+        if is_broken(&self.subject) {
             return Err(BadHeader::Broken);
         }
         let (from, to) = self.addresses()?;
@@ -168,8 +181,9 @@ impl Mail {
         }
         if !self.attachments.is_empty() {
             let files = self.attachments.iter().map(Part::file);
-            let parts: Vec<Part> = [whole].into_iter().chain(files).collect();
-            whole = Part::of("mixed", &parts)?;
+            let parts: Result<Vec<Part>, BadHeader> =
+                [Ok(whole)].into_iter().chain(files).collect();
+            whole = Part::of("mixed", &parts?)?;
             several = true;
         }
         // The version stands where Python's package puts it: after the text's own headers, before
@@ -275,4 +289,40 @@ fn quoted_line(line: &str, out: &mut Vec<String>) {
         _ => format!("=\n{quoted}"),
     };
     out.push(format!("{}{end}", piece(start, line.len() - 1)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_address_or_name_brings_a_line_of_its_own() {
+        let mail = |sender: &str, to: &str, name: &str| Mail {
+            sender: sender.to_owned(),
+            recipients: vec!["a@example.org".to_owned(), to.to_owned()],
+            attachments: vec![Attachment {
+                name: name.to_owned(),
+                kind: "text/csv".to_owned(),
+                data: Vec::new(),
+            }],
+            ..Mail::default()
+        };
+        let (own, name) = ("b@example.org", "a.csv");
+        assert!(mail(own, own, name).to_bytes().is_ok());
+        for bad in [
+            "b@example.org\r\nRCPT TO:<c@example.org>",
+            "b@example.org\nBcc: c@example.org",
+            "Kim\nLee <b@example.org>",
+            "b@example.org\r",
+            "\nb@example.org",
+            "b@example.org\n",
+        ] {
+            assert!(mail(bad, own, name).to_bytes().is_err(), "from {bad:?}");
+            assert!(mail(own, bad, name).to_bytes().is_err(), "to {bad:?}");
+        }
+        for bad in ["a\nb.csv", "a.csv\n", "a\rb"] {
+            let refused = mail(own, own, bad).to_bytes();
+            assert_eq!(refused, Err(BadHeader::Broken), "{bad:?}");
+        }
+    }
 }

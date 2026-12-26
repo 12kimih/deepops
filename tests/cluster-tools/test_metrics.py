@@ -246,6 +246,10 @@ class OffDefault(unittest.TestCase):
             self.shares("big", halved, since=101, policy_of="earlier"), self.shares("big", halved)
         )
         self.assertEqual(self.shares("big", halved, policy={"cpu_jobs_use_default_memory": True}), {})
+        # Requeued (preempted, say), it has a new submit time and its old size.
+        again = {"submit_time": value(200), "restart_cnt": 1}
+        self.assertEqual(self.shares("big", halved, since=101, **again), {})
+        self.assertNotEqual(self.shares("big", halved, since=101, policy_of="earlier", **again), {})
 
 
 class WriteTests(unittest.TestCase):

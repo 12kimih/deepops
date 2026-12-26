@@ -133,10 +133,11 @@ fn run(words: &[&str], taken: Taken) -> Result<u8, Failure> {
             requests::adopt(&config, &asked, (source, manifest), taken, now)?
         }
         ["verify", kind, name] => requests::verify(&config, kind, name)?,
-        _ => {
+        ["metrics"] => {
             usage::metrics(&config, now)?;
             return Ok(OK);
         }
+        _ => return Ok(CANNOT_RUN),
     };
     requests::say(&answer)?;
     Ok(OK)

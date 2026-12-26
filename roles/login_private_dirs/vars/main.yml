@@ -8,6 +8,24 @@ login_private_dirs_command: /usr/local/libexec/login-private-dirs
 # Each directory's instances, one per person, under <dir>-inst.
 login_private_dirs_parents: "{{ login_private_dirs_paths | map('regex_replace', '$', '-inst') | list }}"
 
+# The sockets the cleanup leaves in each instance, below it. systemd-tmpfiles keeps a
+# socket some process listens on however old it is, by the path it was made under
+# (src/tmpfiles/tmpfiles.c unix_socket_alive, /proc/net/unix): made in a login as
+# /tmp/tmux-1001/default, it stands at /tmp-inst/<login>/tmux-1001/default for the
+# cleanup, which took it for a dead one and removed it once it was as old as the rule. A
+# tmux nobody attached to for that long could then never be attached to again, and a
+# desktop or an SSH agent lost its socket. The files themselves and not their directories,
+# which go once empty: tmux(1), sshd's forwarded agents, X11 and ICE, a session bus, and
+# what programs name so.
+_login_private_dirs_sockets:
+  - tmux-*/*
+  - ssh-*/agent.*
+  - .X11-unix/*
+  - .ICE-unix/*
+  - dbus-*
+  - "*.sock"
+  - "*/*.sock"
+
 # Who puts pam_namespace in the login's session. On the Debian family no stack has it,
 # and this role's profile adds it to the interactive one (pam-auth-update). On the RHEL
 # family the distribution's own service stacks call it already (pam's login, remote and

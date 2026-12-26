@@ -11,6 +11,7 @@ publish.workspace = true
 ct-sys.workspace = true
 ct-text.workspace = true
 indexmap.workspace = true
+nix.workspace = true
 thiserror.workspace = true
 
 [lints]

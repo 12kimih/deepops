@@ -42,7 +42,8 @@ slurm_allow_ssh_user:
 
 A compute node admits by SSH only people with a job on it. `slurm_login_on_compute` makes
 it a login node too, and `slurm_allow_ssh_user` names who may log in without a job. Every
-run writes `/etc/localusers` from that list: add a person there, never in the file, and
+run writes `/etc/localusers` from that list, and the cluster bot's account where there is
+a bot: add a person there, never in the file, and
 apply it with `--tags localusers`.
 
 ## Deploy

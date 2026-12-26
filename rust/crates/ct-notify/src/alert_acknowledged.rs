@@ -21,6 +21,7 @@ use jiff::Span;
 use jiff::civil::Date;
 
 use crate::alertmanager::{Alertmanager, Place, rfc3339, unix};
+use crate::slack::as_said;
 
 const USAGE: &str = "usage: alert-acknowledged CONFIG.json apply [--check] | CONFIG.json metrics";
 /// Who made a silence that is ours to end.
@@ -273,20 +274,13 @@ fn is_ours(silence: &Json) -> bool {
 
 /// `str` of a value of Alertmanager's, "" for one that is absent.
 fn said(silence: &Json, key: &str) -> String {
-    match silence.find(key) {
-        Some(Json::Str(text)) => text.clone(),
-        Some(other) => other.repr(),
-        None => String::new(),
-    }
+    silence.find(key).map(as_said).unwrap_or_default()
 }
 
 /// A silence's matchers as `name=value` each.
 fn matchers(silence: &Json) -> Vec<String> {
     let one = |matcher: &Json| {
-        let part = |key: &str| match matcher.get(key) {
-            Json::Str(text) => text.clone(),
-            other => other.repr(),
-        };
+        let part = |key: &str| as_said(matcher.get(key));
         format!("{}={}", part("name"), part("value"))
     };
     silence.get("matchers").items().iter().map(one).collect()
@@ -300,19 +294,19 @@ enum Step {
 /// The steps that make Alertmanager hold exactly the acknowledged silences, each with what is said
 /// of it; none when it does.
 fn plan(config: &Config, silences: &[Json], now: f64) -> Vec<(String, Step)> {
-    let ours: Vec<&Json> = holding(silences)
+    let ours: Vec<(&Json, Shape)> = holding(silences)
         .filter(|silence| is_ours(silence))
+        .filter_map(|silence| Some((silence, Shape::of(silence.as_map()?))))
         .collect();
     let mut kept: BTreeSet<&str> = BTreeSet::new();
     let mut made = Vec::new();
     for entry in config.in_effect(now) {
         let wanted = entry.wanted();
         let shape = Shape::of(&wanted);
-        let standing = ours.iter().find(|silence| {
-            let own = silence.as_map().map(Shape::of);
-            !kept.contains(silence.get("id").text()) && own.as_ref() == Some(&shape)
-        });
-        if let Some(standing) = standing {
+        let standing = ours
+            .iter()
+            .find(|(silence, own)| !kept.contains(silence.get("id").text()) && *own == shape);
+        if let Some((standing, _)) = standing {
             kept.insert(standing.get("id").text());
         } else {
             let said = format!(
@@ -324,8 +318,8 @@ fn plan(config: &Config, silences: &[Json], now: f64) -> Vec<(String, Step)> {
             made.push((said, Step::Create(wanted)));
         }
     }
-    let ended = ours.iter().rev().map(|silence| silence.get("id").text());
-    let ended = ended.zip(ours.iter().rev());
+    let ended = ours.iter().rev();
+    let ended = ended.map(|(silence, _)| (silence.get("id").text(), silence));
     let mut steps: Vec<(String, Step)> = ended
         .filter(|(id, _)| !kept.contains(id))
         .map(|(id, silence)| {

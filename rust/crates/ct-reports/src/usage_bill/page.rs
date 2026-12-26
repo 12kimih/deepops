@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::model::{Model, Section};
+use super::model::{Model, Of, Section};
 use crate::figures::with_commas;
 use crate::html::escape;
 
@@ -58,7 +58,7 @@ fn maintenance(model: &Model) -> String {
 fn section(model: &Model, section: &Section, out: &mut String) {
     let (class, compares) = (section.of.class(), model.compares(section));
     push!(out, "<h2 class='{class}'>{}</h2>", escape(&section.title));
-    if class == "combined" {
+    if section.of == Of::Combined {
         push!(out, "<div class='n'>{}</div>", escape(&model.note));
     }
     push!(

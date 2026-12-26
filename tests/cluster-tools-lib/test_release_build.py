@@ -15,14 +15,9 @@ sys.path.insert(0, str(ROOT / "rust/tools"))
 import judged  # noqa: E402
 import release_build  # noqa: E402
 
-# As the whole judgement ends: it says which commit it judged and what it found.
+# The judging job: it says that it was asked, and what it left behind stands in $BEHIND.
 CHECK = """#!/bin/sh
-echo whole >>"$ASKED"
-cd "$(dirname "$0")/../.."
-{ python3 rust/tools/judged.py begin
-echo "summary: 5 cases, ${DIFFER:-0} differ, 0 of them compared nothing"
-echo "summary: 3 functions, 9 of 9 calls answered, 0 differ"; } >"$ASKED.told"
-python3 rust/tools/judged.py record "$ASKED.told"
+echo "$1" >>"$ASKED"
 """
 CARGO = """#!/bin/sh
 echo cargo >>"$ASKED"
@@ -40,7 +35,7 @@ class Made(unittest.TestCase):
         self.top = Path(os.path.realpath(tmp.name))
         self.tree, self.builds, self.asked = self.top / "clone", self.top / "the builds", self.top / "asked"
         for path, text in {"rust/tools/check.sh": CHECK, "rust/crates/x.rs": "1\n", "docs/x.md": "1\n", "bin/cargo": CARGO,
-                           "rust/tools/judged.py": Path(judged.__file__).read_text()}.items():  # fmt: skip
+                           }.items():  # fmt: skip
             place = (self.top if path.startswith("bin/") else self.tree) / path
             place.parent.mkdir(parents=True, exist_ok=True)
             place.write_text(text)
@@ -48,9 +43,10 @@ class Made(unittest.TestCase):
         env = {"PATH": f"{self.top}/bin:{os.environ['PATH']}", "ASKED": str(self.asked), "GIT_CONFIG_GLOBAL": "/dev/null",
                **{f"GIT_{who}_{what}": "x@example.org" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}  # fmt: skip
         self.release = "r1"
-        cases = [Path(f"{name}.py") for name in ("sq", "pin_watch", "slack")]
+        # What judged.py says: rust/judge/test_judged.py holds it to be true.
+        self.behind = {"sq": "", "pin_watch": "", "slack": "it was never judged"}
         for patch in (mock.patch.dict(os.environ, env), mock.patch.object(release_build, "ROOT", self.tree),
-                      mock.patch.object(judged, "ROOT", self.tree), mock.patch.object(release_build, "tracked", return_value=cases),
+                      mock.patch.object(judged, "ROOT", self.tree), mock.patch.object(judged, "programs", lambda: self.behind),
                       mock.patch.object(release_build, "python_release", lambda: self.release)):  # fmt: skip
             patch.start()
             self.addCleanup(patch.stop)
@@ -85,41 +81,45 @@ class Deliver(Made):
         os.environ.pop("CARGO_TARGET_DIR", None)  # deliver's own, for its children
         return release_build.deliver(str(self.builds))
 
-    def test_a_commit_is_judged_whole_built_and_put_where_a_deploy_finds_it(self):
+    def test_a_commit_is_judged_built_and_put_where_a_deploy_finds_it(self):
         said, commit = self.deliver(), self.git("rev-parse", "HEAD")
-        self.assertEqual(self.took(), ["whole", "cargo"])
+        self.assertEqual(self.took(), ["judge", "cargo"])
         place = self.builds / "r1"
         self.assertEqual(json.loads((place / "judged.json").read_text()), said)
-        self.assertEqual(
-            (said["commit"], said["python"], said["cases"]),
-            (commit, "r1", 5),
-            "the one record, and the build",
-        )
-        self.assertEqual(said["programs"], ["sq", "pin_watch"], "not one without a case")
+        self.assertEqual((said["commit"], said["python"]), (commit, "r1"))
+        self.assertEqual(said["programs"], ["sq", "pin_watch"])
+        self.assertEqual(said["behind"], {"unix_http": "it has no cases"}, "slack is none of the binary's")
         self.assertEqual(sorted(path.name for path in self.builds.iterdir()), ["r1"])
         self.assertTrue(os.access(place / "cluster-tools", os.X_OK))
 
-    def test_nothing_is_done_again_for_what_did_not_change(self):
+    def test_a_program_behind_is_left_out_with_what_moved_it_and_the_others_go_on(self):
+        self.behind["sq"] = "its Python moved with 1234567 (fix(sq): x): sq"
+        said = self.deliver()
+        self.assertEqual(said["programs"], ["pin_watch"])
+        self.assertEqual(said["behind"]["sq"], self.behind["sq"])
+        self.took()
+        self.assertEqual((self.deliver(), self.took()), (said, ["judge"]), "looked at again, not built again")
+        self.behind["sq"] = ""
+        self.assertEqual(self.deliver()["programs"], ["sq", "pin_watch"])
+        self.assertEqual(self.took(), ["judge", "cargo"], "the same content, judged since")
+
+    def test_nothing_is_built_again_for_what_did_not_change(self):
         before = self.deliver()
         self.commit("docs/x.md", "2\n")
         self.took()
-        self.assertEqual((self.deliver(), self.took()), (before, []))
+        self.assertEqual((self.deliver(), self.took()), (before, ["judge"]))
         self.commit("rust/crates/x.rs", "3\n")
         self.assertNotEqual(self.deliver()["commit"], before["commit"])
-        self.assertEqual(self.took(), ["whole", "cargo"], "the same Python with another Rust")
+        self.assertEqual(self.took(), ["judge", "cargo"], "the same Python with another Rust")
         self.release = "r2"
         self.deliver()
-        self.assertEqual(self.took(), ["cargo"], "the commit has its judgement")
+        self.assertEqual(self.took(), ["judge", "cargo"])
 
-    def test_a_commit_with_a_difference_or_without_a_judgement_gives_no_binary(self):
-        with self.assertRaisesRegex(SystemExit, "nobody judged whole"):
-            release_build.build(str(self.builds))
-        with (
-            mock.patch.dict(os.environ, {"DIFFER": "1"}),
-            self.assertRaisesRegex(SystemExit, "hosts run its Python"),
-        ):
+    def test_no_binary_where_nothing_is_judged_or_the_tree_is_no_commit(self):
+        self.behind = dict.fromkeys(self.behind, "it was never judged")
+        with self.assertRaisesRegex(SystemExit, "hosts run its Python"):
             self.deliver()
-        self.assertEqual((self.took(), self.builds.exists()), (["whole"], False))
+        self.assertEqual((self.took(), (self.builds / "r1").exists()), (["judge"], False))
         (self.tree / "rust/crates/x.rs").write_text("changed\n")
         with self.assertRaisesRegex(SystemExit, "the tree has changes"):
             release_build.build(str(self.builds))
@@ -156,7 +156,9 @@ class Pushed(Made):
         self.took()
         place = self.builds / "r1"
         place.mkdir(parents=True)
-        (place / "judged.json").write_text(json.dumps({"content": judged.key(commit)}))
+        (place / "judged.json").write_text(
+            json.dumps({"content": release_build.content(commit), "behind": {"unix_http": "it has no cases"}})
+        )
         self.assertEqual((release_build.pushed(commit), self.took()), ("", []), "delivered already")
 
 

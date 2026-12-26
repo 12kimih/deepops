@@ -186,7 +186,10 @@ class Partition(unittest.TestCase):
             "groups": {"all": [], "slurm-node": []},
             "slurm_partitions": [{"PartitionName": "gpu", "Nodes": "node09", "DefCpuPerGPU": 8}],
         }
-        self.assertEqual(render("{{ _slurm_gpu_defaults }}", variables), {"gpu": {"cpus": 8, "memory": 0}})
+        self.assertEqual(
+            render("{{ _slurm_gpu_defaults }}", variables),
+            {"gpu": {"cpus": 8, "memory": 0, "core_cpus": 1, "mixed": False}},
+        )
 
 
 if __name__ == "__main__":

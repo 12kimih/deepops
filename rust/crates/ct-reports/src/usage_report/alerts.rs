@@ -7,6 +7,8 @@
 //! an update of the job gives it its place in the queue back, and only what Slurm finds never to
 //! run a second time goes.
 
+mod window;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -16,24 +18,21 @@ use ct_prom::textfile::{self, Change, Series};
 use ct_site::enforcement::Mode;
 use ct_site::rules::by_id;
 use ct_slurm::acting::{self, On};
-use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::unrunnable;
-use ct_slurm::read::{Kind, num};
 use ct_slurm::states::JobState;
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::{Map, object};
-use ct_text::number::{float, truncate};
-use ct_text::text::repr;
+use ct_text::number::truncate;
 use ct_usage::person_alerts::{Item, Kind as Alert, collect, rule_of};
 use indexmap::IndexMap;
 
 use super::begun::{self, Begun};
 use super::disk::Due;
 use super::kept::Kept;
-use super::{RECENT, Reports, STANDING, joined, journal, told_one, unix, went_on};
+use super::{RECENT, Reports, STANDING, joined, journal, told_one, went_on};
 use crate::ladder::{self, Outcome, Target};
 use crate::words;
 
@@ -41,8 +40,6 @@ use crate::words;
 /// (the runs between were held back) Slurm is asked once more.
 const ASKED_FOR: f64 = 600.0;
 const ASKED_UNTIL: f64 = 7200.0;
-/// How long after slurmctld started no job is cancelled for an alert.
-const STARTED: f64 = 3600.0;
 const REJUDGED: &str = "slurm_usage_report_jobs_rejudged_total";
 
 /// What the runs keep between them.
@@ -60,14 +57,14 @@ struct State {
 }
 
 impl State {
-    fn read(mut file: Kept) -> Self {
+    fn read(file: Kept) -> Self {
         State {
-            users: file.take("users"),
-            told: file.take("told"),
-            cancelled: file.take("cancelled"),
-            asked: file.take("asked"),
-            enforced: file.take("enforced"),
-            begun: begun::of(&mut file),
+            users: file.map("users"),
+            told: file.map("told"),
+            cancelled: file.map("cancelled"),
+            asked: file.map("asked"),
+            enforced: file.map("enforced"),
+            begun: begun::of(&file),
             file,
         }
     }
@@ -91,37 +88,6 @@ impl State {
     }
 }
 
-/// Whether a reservation holds back what an alert would cancel: one of every node, or one of
-/// maintenance over more than one (the diagnosis of idle nodes holds them one by one).
-fn is_window(reservation: &Json, nodes: &BTreeSet<&str>, now: f64) -> bool {
-    let at = |key: &str| num(reservation.get(key)).filter(|at| *at != 0).map(float);
-    let is_on =
-        at("start_time").unwrap_or(0.0) <= now && at("end_time").is_none_or(|end| now < end);
-    let held: BTreeSet<String> = hostnames(reservation.get("node_list").text())
-        .into_iter()
-        .collect();
-    let mut flags = reservation.get("flags").items().iter();
-    let maintenance = flags.any(|flag| flag.text() == "MAINT") && held.len() > 1;
-    is_on && (maintenance || nodes.iter().all(|node| held.contains(*node)))
-}
-
-/// When slurmctld started, of what `scontrol show config` prints.
-fn started(config: &str) -> Result<Option<f64>, String> {
-    let value = config.lines().find_map(|line| {
-        let value = line
-            .strip_prefix("BOOT_TIME")?
-            .trim_start()
-            .strip_prefix('=')?;
-        value.split_whitespace().next()
-    });
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let at: Option<jiff::civil::DateTime> = value.parse().ok();
-    let at = at.ok_or_else(|| format!("Invalid isoformat string: {}", repr(value)))?;
-    Ok(unix(at))
-}
-
 /// An alert's job, where a rule on enforce cancels it.
 fn job_of(item: &Item) -> Option<&str> {
     let is_ours = matches!(item.kind, Alert::GpuPerNode | Alert::UnrunnableJob);
@@ -135,45 +101,6 @@ impl Reports<'_> {
             Alert::UnrunnableJob => self.config.jobs.unrunnable,
             _ => Mode::Report,
         }
-    }
-
-    /// Why no job is cancelled now for what an alert says of it; None for no reason. What cannot be
-    /// read holds back too.
-    fn held_back(&self, now: f64) -> Option<String> {
-        let unread = |why: String| Some(format!("Slurm was not read: {why}"));
-        let config = match self.slurm.run(&["scontrol", "show", "config"]) {
-            Ok(config) => config,
-            Err(why) => return unread(why.to_string()),
-        };
-        let started = match started(&config) {
-            Ok(started) => started,
-            Err(why) => return unread(why),
-        };
-        let reserved = match self.slurm.load(Kind::Reservations) {
-            Ok(reserved) => reserved,
-            Err(why) => return unread(why.to_string()),
-        };
-        let nodes = if reserved.records().is_empty() {
-            Vec::new()
-        } else {
-            match self.slurm.load(Kind::Nodes) {
-                Ok(nodes) => nodes.into_records().collect(),
-                Err(why) => return unread(why.to_string()),
-            }
-        };
-        match started {
-            None => return Some("nobody knows when slurmctld started".to_owned()),
-            Some(started) if now - started < STARTED => {
-                return Some("slurmctld started less than an hour ago".to_owned());
-            }
-            Some(_) => {}
-        }
-        let nodes: BTreeSet<&str> = nodes.iter().map(|node| node.get("name").text()).collect();
-        let on = reserved
-            .records()
-            .iter()
-            .find(|one| is_window(one, &nodes, now))?;
-        Some(format!("the reservation {} is on", on.get("name").text()))
     }
 
     /// Cancels the job of an item; the item as it is told, cancelled and with its rule's level,

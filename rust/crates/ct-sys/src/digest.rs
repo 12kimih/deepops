@@ -1,5 +1,6 @@
 //! Digests, by the names package records and pins have for them.
 
+use std::fmt;
 use std::io::{self, Read};
 
 use aws_lc_rs::digest::{self, Context, SHA1_FOR_LEGACY_USE_ONLY, SHA224, SHA256, SHA384, SHA512};
@@ -41,6 +42,12 @@ impl Algorithm {
 /// A digest of what it was given so far.
 pub struct Digest(Context);
 
+impl fmt::Debug for Digest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Digest").finish_non_exhaustive()
+    }
+}
+
 impl Digest {
     pub fn new(algorithm: Algorithm) -> Self {
         Digest(Context::new(algorithm.own()))
@@ -56,14 +63,7 @@ impl Digest {
 
     /// The digest as records write it: hexadecimal, lower case.
     pub fn hex(self) -> String {
-        const DIGITS: [char; 16] = [
-            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-        ];
-        let half = |nibble: u8| DIGITS.get(usize::from(nibble)).copied().unwrap_or_default();
-        self.bytes()
-            .into_iter()
-            .flat_map(|byte| [half(byte >> 4), half(byte & 0xf)])
-            .collect()
+        ct_text::text::hex(self.0.finish().as_ref())
     }
 }
 

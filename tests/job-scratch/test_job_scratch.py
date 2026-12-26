@@ -5,7 +5,11 @@ created or grown, when the first mount must wait for the node's jobs to end, and
 a node's own disks (roles/local_disk, tested in tests/local-disk) which entry mounts
 them and what a node image gets. No host is contacted."""
 
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -36,14 +40,18 @@ def task(name, tasks=TASKS):
     return found[0]
 
 
-def reading(size=TB2, avail=TB2 - 30 * GIB, image=0, mounted="- -", occupied="", fstype="ext4", **settings):
+def reading(
+    size=TB2, avail=TB2 - 30 * GIB, image=0, mounted="- -", occupied="", fstype="ext4", held=None, **settings
+):
     """The decisions for a host whose filesystem, image and job directories read so."""
     values = {
         **DEFAULTS,
         "deepops_image_build": False,
         **settings,
         "job_scratch_host_fs": {"stdout": f"{size} {avail}"},
-        "job_scratch_found": {"stdout_lines": [str(image)]},
+        "job_scratch_found": {
+            "stdout_lines": [str(image), str((image if held is None else held) if mounted != "- -" else 0)]
+        },
         "job_scratch_mount_found": {"stdout_lines": [mounted] + ([occupied] if occupied else [])},
         # The kernel's mounts as roles/facts gives them: the image file's directory is on
         # the root filesystem.
@@ -130,6 +138,64 @@ class CreateAndGrow(unittest.TestCase):
         self.assertTrue(fits(values))
         self.assertFalse(runs("Create the image", values))
         self.assertTrue(runs("Grow the image and its filesystem", values))
+
+    def test_a_filesystem_smaller_than_its_image_is_grown(self):
+        """A run cut short between the two steps, or one on a host that had it unmounted, left
+        the image grown and its filesystem as it was; no later run looked."""
+        image = TB2 * 70 // 100 // GIB * GIB
+        host = {"image": image, "avail": TB2 - image - 30 * GIB, "mounted": "/dev/loop3 xfs"}
+        self.assertTrue(runs("Grow the image and its filesystem", reading(**host, held=image - 100 * GIB)))
+        self.assertFalse(
+            runs("Grow the image and its filesystem", reading(**host, held=image - 16 * 1024**2))
+        )
+
+    def script(self, name, folder, stubs=None):
+        """The task's shell command, STUBS standing in for the commands they name."""
+        argv = next(v["argv"] for v in task(name).values() if isinstance(v, dict) and "argv" in v)[:3]
+        for command, body in (stubs or {}).items():
+            path = Path(folder, command)
+            path.write_text("#!/bin/sh\n" + body + "\n")
+            path.chmod(0o755)
+        path = f"{folder}:{os.environ['PATH']}:/usr/sbin:/sbin"
+        return lambda *args: subprocess.run(
+            [*argv, "x", *args], env={**os.environ, "PATH": path}, capture_output=True, text=True, check=False
+        )
+
+    def test_an_image_has_its_name_once_it_holds_a_filesystem(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder, "scratch.img")
+            cut = self.script("Create the image", folder, {"mkfs.xfs": "exit 1"})
+            self.assertNotEqual(cut(str(image), str(1 << 20)).returncode, 0)
+            self.assertFalse(image.exists())
+            whole = self.script("Create the image", folder, {"mkfs.xfs": "exit 0"})
+            done = whole(str(image), str(1 << 20))
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            self.assertEqual(image.stat().st_size, 1 << 20)
+            self.assertEqual([p.name for p in Path(folder).glob("scratch*")], ["scratch.img"])
+
+    def test_the_sizes_read(self):
+        lines = (
+            "meta-data=/dev/loop3 isize=512 agcount=4, agsize=65536 blks",
+            "data     =            bsize=4096   blocks=262144, imaxpct=25",
+            "log      =internal log bsize=4096   blocks=16384, version=2",
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder, "scratch.img")
+            info = "printf '%s\\n' " + " ".join(f"'{line}'" for line in lines)
+            read = self.script("Read the image's size", folder, {"xfs_info": info})
+            self.assertEqual(read(str(image), "-", "/x").stdout.split(), ["0", "0"])
+            image.write_bytes(b"x" * 10)
+            self.assertEqual(read(str(image), "-", "/x").stdout.split(), ["10", "0"])
+            self.assertEqual(read(str(image), "/dev/loop3", "/x").stdout.split(), ["10", str(GIB)])
+
+    @unittest.skipUnless(shutil.which("mkfs.xfs", path=os.environ["PATH"] + ":/usr/sbin"), "no mkfs.xfs")
+    def test_a_real_filesystem_reads_as_large_as_its_image(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder, "scratch.img")
+            made = self.script("Create the image", folder)(str(image), str(GIB))
+            self.assertEqual((made.returncode, made.stderr), (0, ""))
+            read = self.script("Read the image's size", folder)
+            self.assertEqual(read(str(image), "/dev/loop3", str(image)).stdout.split(), [str(GIB)] * 2)
 
     def test_the_same_size_does_nothing(self):
         image = TB2 * 70 // 100 // GIB * GIB

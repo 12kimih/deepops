@@ -92,6 +92,19 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.kinds(found), [("idle", "bash", 2)])
         self.assertIn("no login of its owner for 1d 1h", found[0].reason)
 
+    def test_time_nobody_watched_counts_for_no_span(self):
+        # The rule did not run for 25 h: its owner was logged in until a minute ago, for
+        # all it knows, and their waiting program was ended as one left a day ago.
+        keys = [self.h.process(10, 1, "bash")]
+        state = state_of(26 * HOUR, 26 * HOUR, keys, since_ago=26 * HOUR)
+        state["procs"][keys[0]]["at"] = NOW - 25 * HOUR
+        self.assertEqual(self.judge(state), [])
+        self.assertEqual(state["seen"][str(UID)], NOW - HOUR, "what was seen before the gap counts")
+        # The span goes on from there: 23 h later it is a day.
+        state["procs"][keys[0]]["at"] = NOW - 60
+        state["seen"][str(UID)] = state["procs"][keys[0]]["busy"] = NOW - 24 * HOUR
+        self.assertEqual(self.kinds(self.judge(state)), [("idle", "bash", 1)])
+
     def test_idle_waits_for_its_span(self):
         keys = [self.h.process(10, 1, "bash")]
         self.assertEqual(self.judge(state_of(23 * HOUR, 25 * HOUR, keys)), [])  # back 23h ago
@@ -268,6 +281,23 @@ class Run(unittest.TestCase):
         ended = prom.key(ll.forbidden.SERIES, rule=ll.RULE, user=f"u{UID}", kind="idle", process="bash")
         self.assertEqual(values, {ended: int(NOW)})
         self.assertTrue(any("ended" in line for line in self.lines))
+
+    def test_nothing_is_ended_of_one_the_directory_does_not_name(self):
+        """Whose editor's server a process is goes by the home of its account: with no answer
+        a server was an idle program. One whose login has ended is on the site's own list."""
+        self.seed()
+        unnamed = prom.key("rule_unnamed_accounts", rule=ll.RULE)
+        with mock.patch.object(ll.forbidden, "end", return_value=True) as end:
+            c = cfg(str(self.path))
+            c["modes"].update(idle="enforce", former="enforce")
+            values = ll.run(c, {}, NOW, log=self.lines.append, proc_root=self.h.proc, present_now=lambda _: {}, names=str)  # fmt: skip
+            end.assert_not_called()
+            self.assertEqual(values.pop(unnamed), 1)
+            self.assertEqual(list(values.values()), [2])
+            c["ended_logins"] = {str(UID): "2000-01-01"}
+            values = ll.run(c, {}, NOW, log=self.lines.append, proc_root=self.h.proc, present_now=lambda _: {}, names=str)  # fmt: skip
+        self.assertEqual(sorted(call.args[0] for call in end.call_args_list), [10, 11])
+        self.assertNotIn(unnamed, values)
 
     def test_enforce_waits_for_one_who_logged_in_meanwhile(self):
         self.seed()

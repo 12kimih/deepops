@@ -3,13 +3,15 @@
 use std::collections::BTreeSet;
 use std::os::fd::{AsFd as _, OwnedFd};
 
+use ct_sys::files::Identity;
 use ct_sys::signals;
 use ct_walk::Folders;
 use indexmap::IndexMap;
 
 use super::DAY;
 use super::config::{Config, Mixed};
-use super::tree::{Entry, Identity, Kind, listed, open_directory};
+use super::tree::{Entry, Kind, listed, open_directory};
+use crate::amount::Amount;
 use crate::bot_serve::joined;
 use crate::fault::Error;
 use crate::names;
@@ -106,11 +108,12 @@ struct Directory<'c> {
     entry: Entry,
     /// The directories in it still to enter; None before it is read.
     left: Option<Vec<(String, Entry)>>,
-    units: IndexMap<String, Unit>,
+    /// Where its units begin among the walk's: those after it are its own or of a directory in
+    /// it, for what is beside it is met before it or once it is closed.
+    begun: usize,
     newest: f64,
     owners: BTreeSet<Option<&'c str>>,
-    files: i64,
-    bytes: i64,
+    amount: Amount,
     /// Every entry under it was seen, and all are files or directories.
     complete: bool,
     /// A marker says it is one thing: never taken apart.
@@ -118,16 +121,15 @@ struct Directory<'c> {
 }
 
 impl<'c> Directory<'c> {
-    fn new(path: String, entry: Entry, owner: Option<&'c str>) -> Self {
+    fn new(path: String, entry: Entry, owner: Option<&'c str>, begun: usize) -> Self {
         Directory {
             path,
             entry,
             left: None,
-            units: IndexMap::new(),
+            begun,
             newest: 0.0,
             owners: BTreeSet::from([owner]),
-            files: 0,
-            bytes: 0,
+            amount: Amount::default(),
             complete: true,
             whole: false,
         }
@@ -141,6 +143,8 @@ struct Walk<'c, 'f> {
     device: u64,
     budget: i64,
     unseen: BTreeSet<String>,
+    /// The units of the top at hand by path, in the order they were met.
+    units: Vec<(String, Unit)>,
 }
 
 /// Whose a file counts as under a top: the roster's person with its uid, else in a person's own
@@ -162,6 +166,7 @@ pub(super) fn scan(config: &Config, now: f64, folders: &mut Folders) -> Result<F
         device,
         budget: config.max_entries,
         unseen: BTreeSet::new(),
+        units: Vec::new(),
     };
     let own = config.people.keys().map(|login| Top {
         path: joined(&config.root, login),
@@ -202,12 +207,12 @@ pub(super) fn scan(config: &Config, now: f64, folders: &mut Folders) -> Result<F
 
 impl<'c> Walk<'c, '_> {
     /// The units of one top, which is never one itself.
-    fn top(&mut self, top: Top<'c>, entry: Entry) -> Result<IndexMap<String, Unit>, Error> {
+    fn top(&mut self, top: Top<'c>, entry: Entry) -> Result<Vec<(String, Unit)>, Error> {
         let person = top.person;
         let list = person.map(|_| joined(&top.path, &self.config.list_name));
         let who = owner(self.config, person, entry.owner());
         let mut above: Vec<Directory<'c>> = Vec::new();
-        let mut here = Directory::new(top.path, entry, who);
+        let mut here = Directory::new(top.path, entry, who, 0);
         loop {
             if here.left.is_none() {
                 signals::check()?;
@@ -220,14 +225,12 @@ impl<'c> Walk<'c, '_> {
             }
             if let Some((path, entry)) = left.pop() {
                 let who = owner(self.config, person, entry.owner());
-                above.push(std::mem::replace(
-                    &mut here,
-                    Directory::new(path, entry, who),
-                ));
+                let below = Directory::new(path, entry, who, self.units.len());
+                above.push(std::mem::replace(&mut here, below));
                 continue;
             }
             let Some(parent) = above.pop() else {
-                return Ok(here.units);
+                return Ok(std::mem::take(&mut self.units));
             };
             let closed = std::mem::replace(&mut here, parent);
             self.close(closed, &mut here);
@@ -253,6 +256,8 @@ impl<'c> Walk<'c, '_> {
             here.left = Some(queued);
             return Ok(());
         };
+        // Of a path in it, up to its name.
+        let above = names::bytes(&here.path).len() + 1;
         for name in names {
             let name = name.map_err(Error::unnamed)?;
             if self.budget <= 0 {
@@ -275,9 +280,9 @@ impl<'c> Walk<'c, '_> {
             }
             // One that went, one no path reaches, and another file system's, which is never
             // entered nor removed through.
-            let entry = Entry::below(&directory, &name).ok().filter(|entry| {
-                names::bytes(&child).len() < PATH_MAX && entry.device() == self.device
-            });
+            let entry = Entry::below(&directory, &name)
+                .ok()
+                .filter(|entry| above + name.len() < PATH_MAX && entry.device() == self.device);
             let Some(entry) = entry else {
                 here.complete = false;
                 continue;
@@ -304,8 +309,7 @@ impl<'c> Walk<'c, '_> {
         self.folders.add(&path, who, entry.size(), used);
         here.newest = here.newest.max(used);
         here.owners.insert(who);
-        here.files += 1;
-        here.bytes += entry.size();
+        here.amount.add(1, entry.size());
         if let Some(who) = who.filter(|_| used < self.cutoff) {
             let unit = Unit {
                 user: who.to_owned(),
@@ -315,7 +319,7 @@ impl<'c> Walk<'c, '_> {
                 identity: entry.identity(),
                 directory: false,
             };
-            here.units.insert(path, unit);
+            self.units.push((path, unit));
         }
     }
 
@@ -335,20 +339,20 @@ impl<'c> Walk<'c, '_> {
         if let Some(person) = person {
             let unit = Unit {
                 user: person.to_owned(),
-                bytes: here.bytes,
-                files: here.files,
+                bytes: here.amount.bytes,
+                files: here.amount.files,
                 used: newest,
                 identity: here.entry.identity(),
                 directory: true,
             };
-            parent.units.insert(here.path, unit);
-        } else if !(here.whole || (!stale && self.config.mixed == Mixed::Keep)) {
-            parent.units.extend(here.units);
+            self.units.truncate(here.begun);
+            self.units.push((here.path, unit));
+        } else if here.whole || (!stale && self.config.mixed == Mixed::Keep) {
+            self.units.truncate(here.begun);
         }
         parent.newest = parent.newest.max(newest);
         parent.owners.extend(here.owners);
-        parent.files += here.files;
-        parent.bytes += here.bytes;
+        parent.amount.add(here.amount.files, here.amount.bytes);
         parent.complete &= here.complete;
     }
 }

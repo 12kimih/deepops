@@ -276,7 +276,7 @@ def _read_nodes(data, gres):
             "partitions": list(n["partitions"] or []),
             "cpu_total": cpu_total, "cpu_used": slurm.num(n["alloc_cpus"]) or 0, "threads": threads,
             # The CPUs a job without GPUs may take: all but the cores kept for GPU jobs
-            # (RestrictedCoresPerGPU).
+            # (RestrictedCoresPerGPU; build takes a partition's limit on them off it too).
             "cpu_room": max(0, cpu_total - slurm.node_gpu_cores(n) * threads), "cpu_only_used": 0,
             "mem_total": mem_t, "mem_used": slurm.num(n["alloc_memory"]) or 0,
             "_tres": tres, "_used": used, "_gres": n.get("gres") or "", "_gres_used": n.get("gres_used") or "",
@@ -587,6 +587,13 @@ def build(
         for host, cpus in on.items():
             if host in by_name:
                 by_name[host]["cpu_only_used"] += cpus
+    # Where a partition limits what its CPU-only jobs hold on a node (its twin's
+    # MaxCPUsPerNode, slurm._one_pool), that is their room there.
+    for p in parts_data["partitions"]:
+        limit = (p.get("maximums") or {}).get("cpu_jobs_per_node")
+        for n in nodes if limit is not None else ():
+            if p["name"] in n["partitions"]:
+                n["cpu_room"] = min(n["cpu_room"], limit)
 
     # Partitions: slurm.conf order, then any seen only on a node. One hidden (Hidden=YES)
     # or closed to the reader's groups (AllowGroups) is read for its jobs, which hold

@@ -52,9 +52,10 @@ import time
 from collections import Counter, defaultdict
 
 from . import enforcement, files, forbidden, job_cgroup, procfs, prom, slurm
+from .accounts import name_of
 from .cleanup import unescape_mount
 from .config import ConfigError, without
-from .login_leftovers import USER_SLICE, Found, end_login, name_of, program, read, tree
+from .login_leftovers import USER_SLICE, Found, end_login, program, read, tree
 
 RULE = "login-load"
 KINDS = ("polling", "tree-size")

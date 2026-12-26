@@ -66,8 +66,30 @@ pub(crate) fn run(name: &str, body: impl FnOnce() -> Result<u8, Refused>) -> Exi
     })
 }
 
+/// The texts a config must have and has none of.
+pub(crate) fn unset(config: &Json, needed: &[&str]) -> Vec<String> {
+    let empty = needed
+        .iter()
+        .filter(|key| config.get(key).text().is_empty());
+    empty.map(|key| format!("{key} is not set")).collect()
+}
+
 impl Plan {
-    /// The plan in a config whose keys were checked and in which `problems` found nothing.
+    /// What is wrong with the weekly day and the time of a step in a config.
+    pub(crate) fn problems(config: &Json) -> Vec<String> {
+        let whole = |key: &str| config.get(key).as_int();
+        let mut found = Vec::new();
+        if !whole("weekly_day").is_some_and(|day| (1..=7).contains(&day)) {
+            found.push("weekly_day must be 1 (Monday) to 7 (Sunday)".to_owned());
+        }
+        if whole("step_timeout").is_none_or(|time| time <= 0) {
+            found.push("step_timeout must be positive".to_owned());
+        }
+        found
+    }
+
+    /// The plan in a config whose keys were checked and in which neither [`Plan::problems`] nor
+    /// those of its destinations are any.
     pub(crate) fn of(producer: Producer, config: &Json) -> Self {
         let path = |key: &str| super::destination::tidy(config.get(key).text());
         let whole = |key: &str| config.get(key).as_int().unwrap_or_default();

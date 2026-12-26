@@ -1,6 +1,7 @@
 //! The one client for Prometheus' HTTP API. Every call is bounded, and every failure is one
 //! line on why.
 
+use std::fmt;
 use std::time::Duration;
 
 use ct_sys::exits::Failure;
@@ -20,10 +21,20 @@ impl From<Error> for Failure {
     }
 }
 
+/// One Prometheus, or another cluster's behind its web gateway.
 pub struct Prometheus {
     url: String,
     token: String,
     client: Client,
+}
+
+/// Its token is no part of what a message or a log may show.
+impl fmt::Debug for Prometheus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Prometheus")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The time a query is evaluated at.
@@ -107,7 +118,7 @@ impl Prometheus {
                 "Prometheus query failed: {expression}: {why}"
             )));
         }
-        match reply.dig(&["data", "result"]).clone().printable() {
+        match taken(reply, &["data", "result"]).printable() {
             Json::List(samples) => Ok(samples),
             other => Err(Error(format!(
                 "Prometheus query failed: {expression}: a result of {}",
@@ -115,6 +126,14 @@ impl Prometheus {
             ))),
         }
     }
+}
+
+/// The value at the end of a path of keys, taken out; null where any is absent.
+fn taken(reply: Json, path: &[&str]) -> Json {
+    path.iter().fold(reply, |value, key| match value {
+        Json::Map(mut map) => map.remove(key).unwrap_or_default(),
+        _ => Json::Null,
+    })
 }
 
 /// The value of a sample of an instant query; None for one without a number.
@@ -132,5 +151,20 @@ pub fn host_of(metric: &Json) -> &str {
         instance.rsplit_once(':').map_or(instance, |(host, _)| host)
     } else {
         host
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_in_no_debug_text() {
+        let gateway = Prometheus::new("https://metrics.example.org", Duration::ZERO, "s3cret");
+        let shown = format!("{gateway:?}");
+        assert!(
+            shown.contains("example.org") && !shown.contains("s3cret"),
+            "{shown}"
+        );
     }
 }

@@ -87,7 +87,7 @@ def cases():
     run("a silent database, waited for until the deadline", held(ME, 5000), late, config=slow, replies=told)
     run("a silent database, waited for a second at least", held(ME, 3300), "exec sleep 40\n", config=slow)
     run("a database that takes long to take it", NOBODY, "sleep 4\n" + held(ME, 9000), config=slow)
-    run("a silent database", MINE, "exec sleep 40\n", config={**CONFIG, "interval": 5, "ttl": 20})
+    run("a silent database", MINE, "exec sleep 40\n", config={**CONFIG, "interval": 5, "ttl": 20}, env={"JUDGE_PACE": "10"})  # fmt: skip
     run("stopped in the middle of a wait", MINE, STOP + MINE, config=slow)
 
     # Hours of it at the role's own times, the seconds passing at once (judge/clock.c): `log` has
@@ -142,7 +142,7 @@ def cases():
     status("a failure without a word", "exit 4\n")
     status("a failure of blanks", "echo ' ' >&2; exit 4\n")
     status("a client that is killed", "kill -KILL $$\n")
-    status("a silent database", "exec sleep 40\n")
+    status("a silent database", "exec sleep 40\n", env={"JUDGE_PACE": "10"})
     status("no row", "", **gone)
     status("one column", "echo 41\n", **gone)
     status("three columns", "printf '41\\t1\\t1\\n'\n", **gone)

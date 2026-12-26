@@ -72,8 +72,8 @@ impl Reports<'_> {
         let now = time::now();
         let refused = self.refused(now)?;
         let mut slack = self.client();
-        let mut kept = Kept::beside(self, "ssh.json");
-        let (mut users, mut told) = (kept.take("users"), kept.take("told"));
+        let kept = Kept::beside(self, "ssh.json");
+        let (mut users, mut told) = (kept.map("users"), kept.map("told"));
         // A warning has no notice any more.
         told.retain(|key, _| !key.starts_with("ssh warn "));
         let keys: Vec<&str> = refused.iter().map(|refused| refused.key.as_str()).collect();

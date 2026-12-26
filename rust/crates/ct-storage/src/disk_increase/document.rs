@@ -7,6 +7,7 @@ use ct_text::text::{strip, words};
 use ct_text::{Json, number};
 
 use super::Rule;
+use crate::amount::total;
 use crate::fault::Error;
 
 const DAY: i64 = 86400;
@@ -405,12 +406,11 @@ impl Document {
         let used = number::float(disk.used);
         if used >= room && now - number::float(self.reclaimed) >= number::float(DAY) {
             self.reclaimed = second;
-            let coming: i64 = self
+            let coming = self
                 .running()
                 .filter(|record| record.ends != 0)
-                .map(|record| disk.over(record))
-                .sum();
-            let mut excess = used - room - number::float(coming);
+                .map(|record| disk.over(record));
+            let mut excess = used - room - number::float(total(coming));
             for place in self.givers(now, rule) {
                 if excess < 0.0 {
                     break;
@@ -440,7 +440,8 @@ impl Document {
                     let record = document.increases.get(*place);
                     record.map_or(0, |record| disk.may_grow(record))
                 };
-                number::float(disk.used + others.map(grow).sum::<i64>() + grow(&place)) <= room
+                let others = others.map(grow);
+                number::float(total([disk.used, grow(&place)].into_iter().chain(others))) <= room
             };
             if running.len() < rule.places
                 && fits(self, &mut running.iter())
@@ -518,7 +519,7 @@ impl Disk {
     /// What a person may still write with the increase: what they use already is counted once.
     fn may_grow(&self, record: &Record) -> i64 {
         let own = Disk::of(&self.limits, record) - Disk::of(&self.people, record);
-        (own + record.amount).max(0)
+        own.saturating_add(record.amount).max(0)
     }
 
     /// What a person must delete once the increase has ended.

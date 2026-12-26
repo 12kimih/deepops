@@ -1,5 +1,6 @@
 //! One walk of a tree, and when what it finds was last used.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::io;
@@ -49,10 +50,14 @@ fn at(seconds: i64, nanoseconds: i64) -> f64 {
 /// a walk without this writes an inode a directory, and keeps one that systemd-tmpfiles ages
 /// by access from ever aging. Only its owner and root may ask that.
 pub fn open_directory(path: &Path) -> io::Result<Dir> {
+    open_as(path, OFlag::empty())
+}
+
+fn open_as(path: &Path, how: OFlag) -> io::Result<Dir> {
     let open = |flags: OFlag| {
         Dir::open(
             path,
-            flags | OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,
+            flags | how | OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,
             Mode::empty(),
         )
     };
@@ -87,10 +92,16 @@ pub fn walk(
     budget: &mut u64,
     mut look: impl FnMut(&Path, &Metadata) -> ControlFlow<()>,
 ) {
+    let skip: HashSet<&Path> = skip.iter().map(PathBuf::as_path).collect();
     let mut left = vec![top.to_owned()];
+    // The top may be reached by a link; what is found below it was a directory when looked at,
+    // and a link its owner has put there since is not followed.
+    let mut how = OFlag::empty();
     while let Some(directory) = left.pop() {
+        let opened = open_as(&directory, how);
+        how = OFlag::O_NOFOLLOW;
         // One that cannot be read, or went meanwhile, has nothing to show.
-        let Ok(found) = open_directory(&directory) else {
+        let Ok(found) = opened else {
             continue;
         };
         for name in names(found) {
@@ -99,7 +110,7 @@ pub fn walk(
             }
             *budget -= 1;
             let child = directory.join(name);
-            if skip.contains(&child) {
+            if skip.contains(child.as_path()) {
                 continue;
             }
             let Ok(metadata) = child.symlink_metadata() else {
@@ -167,5 +178,35 @@ pub fn clock_known(path: &Path, clock: Clock, table: &str) -> Known {
     Known {
         known: true,
         why: format!("access and modification times, {point} {kind}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn a_directory_swapped_for_a_link_is_not_followed() {
+        let place = std::env::temp_dir().join(format!("ct-walk-{}", std::process::id()));
+        let (tree, other) = (place.join("tree"), place.join("other"));
+        fs::create_dir_all(tree.join("own")).unwrap();
+        fs::create_dir_all(other.join("secret")).unwrap();
+        // The top itself is reached by a link: that one is the caller's choice.
+        symlink(&tree, place.join("top")).unwrap();
+        let device = fs::metadata(&tree).unwrap().dev();
+        let mut seen = Vec::new();
+        walk(&place.join("top"), device, &[], &mut 100, |path, _| {
+            seen.push(path.to_owned());
+            if path.ends_with("own") {
+                fs::remove_dir(path).unwrap();
+                symlink(&other, path).unwrap();
+            }
+            ControlFlow::Continue(())
+        });
+        fs::remove_dir_all(&place).unwrap();
+        assert_eq!(seen, [place.join("top/own")]);
     }
 }

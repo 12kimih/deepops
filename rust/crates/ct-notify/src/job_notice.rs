@@ -344,6 +344,8 @@ fn tell(config: &Config, slack: &mut Slack, login: &str, job: &Job) -> Result<()
     let mut options = OpenOptions::new();
     let lock = options.append(true).create(true).open(&lock_path);
     let lock = lock.map_err(failed)?;
+    // BUG(port): waits as long as another notice holds it, and that one waits on Slack: while
+    // Slack hangs, slurmctld's mail programs pile up here.
     lock.lock().map_err(failed)?;
 
     let now = time::now();

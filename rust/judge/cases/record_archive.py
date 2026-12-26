@@ -83,6 +83,11 @@ def cases():
     ]
     blocks = {"tsdb": {"kind": "blocks", "path": "{dir}/data", "min_age_days": 31}}
     add("files old enough", old)
+    add(
+        "an age past any clock",
+        old,
+        {"logs": {"kind": "files", "path": "{dir}/data", "min_age_days": 10**15}},
+    )
     listing = (
         "/bin/sh",
         "-c",

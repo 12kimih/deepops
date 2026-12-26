@@ -225,8 +225,12 @@ pub(crate) fn identifier<'a>(text: &'a str, first: &[char]) -> Option<&'a str> {
 
 /// Whether a text is capitals and digits, and not empty.
 pub(crate) fn is_code(text: &str) -> bool {
-    let of_code = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
-    !text.is_empty() && text.bytes().all(of_code)
+    !text.is_empty() && text.bytes().all(is_code_byte)
+}
+
+/// What the IDs of Slack's are written with after their first letter.
+pub(crate) fn is_code_byte(b: u8) -> bool {
+    b.is_ascii_uppercase() || b.is_ascii_digit()
 }
 
 pub(crate) fn in_emoji(c: char) -> bool {
