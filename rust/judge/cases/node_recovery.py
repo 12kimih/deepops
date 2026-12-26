@@ -308,8 +308,7 @@ def cases():
         "Slurm is silent at the state",
         [gone()],
         dead,
-        update="exec sleep 5",
-        env={"CLUSTER_TOOLS_TIMEOUT": "1"},
+        update="exec sleep 60",
     )
     add("the BMC refuses the cycle", [gone()], dead, cycle="echo 'Set Chassis Power Control to Cycle failed: Command not supported' >&2; exit 1\n")  # fmt: skip
     add("the BMC refuses in two lines", [gone()], dead, cycle="echo one; echo two; exit 1\n")
