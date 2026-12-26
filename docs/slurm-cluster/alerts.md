@@ -2498,6 +2498,26 @@ The {module} target has failed to scrape for 10 minutes while other targets on {
 
 Evidence: Last answered, The same exporter down on, Units, Host up for.
 
+## textfiles.yml
+
+### HostTextfileNeverReported
+
+{name} on {host} has written no {textfile} for 3 hours (severity `warning`, after `3h`)
+
+The alerts that read it are blind, and none of them says so: `journalctl -u {name}` on the host names why it fails, `systemctl list-timers` whether it runs at all.
+
+Evidence: State, Host up for.
+
+Why: The unit's presence stands in for the file that should be there: installed, and after three hours no file. Each of them runs, or finds its kept copy put back, well within that of a boot or a deploy.
+
+### HostTextfileStale
+
+{textfile} on {host} was last written {value} ago (severity `warning`, after `10m`)
+
+The program that writes it stopped or fails, and what it said last is still served, so the alerts that read it judge the host as it was then. The evidence names its unit: `journalctl -u` it on the host.
+
+Evidence: Written by, Host up for.
+
 ## tls.yml
 
 ### TlsCertificateExpiring

@@ -18,6 +18,7 @@
 #         textfile_keep_name: slurm-backup
 # The caller lists the files in its component record, which removes them with it:
 # {{ node_exporter_prom_dir }}/<name>.prom, {{ node_exporter_prom_keep_dir }}/<name>.prom
-# and /etc/tmpfiles.d/deepops-textfile-<name>.conf.
+# and /etc/tmpfiles.d/deepops-textfile-<name>.conf. A program's file also needs a watch: that
+# it is there and still written (roles/prometheus rules/textfiles.yml).
 textfile_keep_name: ""
 textfile_keep_content: ""

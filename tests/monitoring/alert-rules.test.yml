@@ -164,6 +164,81 @@ tests:
               summary: "systemd on n1 is not answering"
               description: "node-exporter cannot read unit states from systemd (PID 1), so units cannot be started or stopped and failed-unit alerts are blind. Drain the node and reboot it."
 
+  # What reads a file that is not there says nothing (rules/textfiles.yml): the unit's
+  # presence stands in for it.
+  - name: a program that wrote no textfile warns, whichever one, and not where it is not to run
+    interval: 5m
+    input_series:
+      # the I/O rule's run fails since the boot of n1, and there is no file; n2's is there
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="slurm-usage-report-io.service", state="active"}'
+        values: '0x50'
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="slurm-usage-report-io.service", state="failed"}'
+        values: '1x50'
+      - series: 'node_systemd_unit_state{host="n2", instance="n2:9100", name="slurm-usage-report-io.service", state="active"}'
+        values: '0x50'
+      - series: 'node_textfile_mtime_seconds{host="n2", instance="n2:9100", file="/run/prometheus/slurm-usage-report-io.prom"}'
+        values: '0x50'
+      # a one-host service, on the host that runs it (n1) and on the one standing by (n2)
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="pin-watch.service", state="active"}'
+        values: '0x50'
+      - series: 'node_systemd_unit_state{host="n2", instance="n2:9100", name="pin-watch.service", state="active"}'
+        values: '0x50'
+      - series: 'deepops_failover_primary{host="n1", instance="n1:9100"}'
+        values: '1x50'
+      - series: 'deepops_failover_primary{host="n2", instance="n2:9100"}'
+        values: '0x50'
+      # a unit no line of the table names
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="cron.service", state="active"}'
+        values: '1x50'
+    alert_rule_test:
+      - eval_time: 170m
+        alertname: HostTextfileNeverReported
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: HostTextfileNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", name: slurm-usage-report-io.service, textfile: slurm-usage-report-io.prom, one_host: "no"}
+            exp_annotations:
+              evidence: "State: failed. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "slurm-usage-report-io.service on n1 has written no slurm-usage-report-io.prom for 3 hours"
+              description: "The alerts that read it are blind, and none of them says so: `journalctl -u slurm-usage-report-io.service` on the host names why it fails, `systemctl list-timers` whether it runs at all."
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", name: pin-watch.service, textfile: pin-watch.prom, one_host: "yes"}
+            exp_annotations:
+              evidence: "State: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "pin-watch.service on n1 has written no pin-watch.prom for 3 hours"
+              description: "The alerts that read it are blind, and none of them says so: `journalctl -u pin-watch.service` on the host names why it fails, `systemctl list-timers` whether it runs at all."
+
+  # The NFS mounts' retry broke at 0: its file says every share is mounted for as long as it
+  # stands, and nothing it holds tells its age.
+  - name: a textfile whose program stopped warns past the age it may reach
+    interval: 5m
+    input_series:
+      - series: 'node_textfile_mtime_seconds{host="n1", instance="n1:9100", file="/run/prometheus/nfs-client.prom"}'
+        values: '0x24'
+      - series: 'node_textfile_mtime_seconds{host="n2", instance="n2:9100", file="/run/prometheus/nfs-client.prom"}'
+        values: '0+300x24'
+      # of two directories, one name: the newer counts, and the rule still evaluates
+      - series: 'node_textfile_mtime_seconds{host="n2", instance="n2:9100", file="/host/var/lib/deepops/textfile-unprivileged/nfs-client.prom"}'
+        values: '0x24'
+      # its age is an alert's of its own (IoUsageStale)
+      - series: 'node_textfile_mtime_seconds{host="n1", instance="n1:9100", file="/run/prometheus/io-usage.prom"}'
+        values: '0x24'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: HostTextfileStale
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: HostTextfileStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", textfile: nfs-client.prom, one_host: "no"}
+            exp_annotations:
+              evidence: "Written by: nfs-client-retry.service. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "nfs-client.prom on n1 was last written 1h 20m 0s ago"
+              description: "The program that writes it stopped or fails, and what it said last is still served, so the alerts that read it judge the host as it was then. The evidence names its unit: `journalctl -u` it on the host."
+
   - name: a textfile node-exporter cannot read warns, with the files it still reads
     interval: 1m
     input_series:

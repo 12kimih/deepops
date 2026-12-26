@@ -1,0 +1,158 @@
+---
+# Whether each program that writes a textfile for node_exporter wrote it. An alert that
+# reads a file's series says nothing of a file that is not there: one that never came (its
+# program failing since it was installed), one a boot took (the directory is a tmpfs) and
+# whose program has failed since. node_exporter keeps serving one whose program stopped, for
+# ever. The programs whose own rules say both (their ...NeverReported and ...Stale alerts)
+# are not here; every other one has a line in the table below, and tests/monitoring/
+# test_textfile_producers.py holds each textfile a role names to one or the other.
+groups:
+  - name: textfiles
+    rules:
+      # The unit that writes each file (name as node_exporter's systemd collector has it). one_host: a one-host service (roles/failover_lease), which
+      # writes nothing on a host standing by.
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: alert-acknowledged.service, textfile: alert-acknowledged.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: bmc-reachability.service, textfile: bmc-reachability.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: cluster-bot-scopes.service, textfile: cluster-bot-scopes.prom, one_host: "yes"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: failover-lease.service, textfile: failover_lease.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: gpu-diag-idle.service, textfile: gpu-diag-idle.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: home-links.service, textfile: home-links.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: journal-retention.service, textfile: journal-retention.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: ldap-backup@backup.service, textfile: ldap-backup.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: ldap-replication.service, textfile: ldap-replication.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: log-search-queue.service, textfile: log-search-queue.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: maintenance-window.service, textfile: maintenance_window.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: nfs-client-retry.service, textfile: nfs-client.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: node-recovery.service, textfile: node-recovery.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: pin-watch.service, textfile: pin-watch.prom, one_host: "yes"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: power-policy.service, textfile: power-policy.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: rolling-updates.service, textfile: rolling-updates.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slack-apps.service, textfile: slack-apps.prom, one_host: "yes"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slurm-backup@backup.service, textfile: slurm-backup.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slurm-usage-report.service, textfile: slurm-usage-report-hourly.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slurm-usage-report-alerts.service, textfile: slurm-usage-report-alerts.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slurm-usage-report-fs.service, textfile: slurm-usage-report-fs.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slurm-usage-report-io.service, textfile: slurm-usage-report-io.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: slurm-usage-report-ssh.service, textfile: slurm-usage-report-ssh.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: ssh-rate-metrics.service, textfile: ssh-rate.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: submit-holds.service, textfile: submit-holds.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: tls-expiry.service, textfile: tls-expiry.prom, one_host: "no"}
+      - record: deepops:textfile_producer:info
+        expr: vector(1)
+        labels: {name: warewulf-image-metrics.service, textfile: warewulf-images.prom, one_host: "no"}
+      # How old a file may grow, of the programs whose series hold no time of their own that an
+      # alert reads: some of their runs missed, never one alone.
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(259200)
+        labels: {textfile: home-links.prom, one_host: "no"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(3600)
+        labels: {textfile: log-search-queue.prom, one_host: "no"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(3600)
+        labels: {textfile: nfs-client.prom, one_host: "no"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(259200)
+        labels: {textfile: pin-watch.prom, one_host: "yes"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(259200)
+        labels: {textfile: tls-expiry.prom, one_host: "no"}
+      - record: deepops:textfile_producer:max_age_seconds
+        expr: vector(21600)
+        labels: {textfile: warewulf-images.prom, one_host: "no"}
+      # The unit's presence stands in for the file that should be there: installed, and after
+      # three hours no file. Each of them runs, or finds its kept copy put back, well within
+      # that of a boot or a deploy.
+      - alert: HostTextfileNeverReported
+        expr: |
+          max by (instance, host, name, textfile, one_host) (
+            node_systemd_unit_state{state="active"}
+            * on (name) group_left (textfile, one_host) deepops:textfile_producer:info
+          )
+          unless on (instance, textfile) label_replace(node_textfile_mtime_seconds, "textfile", "$1", "file", ".*/(.+)")
+          unless on (host, one_host) label_replace(deepops_failover_primary == 0, "one_host", "yes", "", "")
+        for: 3h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.name }} on {{ $labels.host }} has written no {{ $labels.textfile }} for 3 hours"
+          description: >-
+            The alerts that read it are blind, and none of them says so: `journalctl -u {{
+            $labels.name }}` on the host names why it fails, `systemctl list-timers` whether
+            it runs at all.
+          # evidence: rows('State', 'node_systemd_unit_state{host=%q, name=%q} == 1', '{state}', by=('host', 'name'));
+          #   booted()
+          evidence: "State: {{ with printf `node_systemd_unit_state{host=%q, name=%q} == 1` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: HostTextfileStale
+        expr: |
+          time() - max by (instance, host, textfile) (
+            label_replace(node_textfile_mtime_seconds, "textfile", "$1", "file", ".*/(.+)")
+          )
+          > on (textfile) group_left (one_host) deepops:textfile_producer:max_age_seconds
+          unless on (host, one_host) label_replace(deepops_failover_primary == 0, "one_host", "yes", "", "")
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.textfile }} on {{ $labels.host }} was last written {{ $value | humanizeDuration }} ago"
+          description: >-
+            The program that writes it stopped or fails, and what it said last is still
+            served, so the alerts that read it judge the host as it was then. The evidence names
+            its unit: `journalctl -u` it on the host.
+          # evidence: rows('Written by', 'deepops:textfile_producer:info{textfile=%q}', '{name}', by='textfile');
+          #   booted()
+          evidence: "Written by: {{ with printf `deepops:textfile_producer:info{textfile=%q}` $labels.textfile | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

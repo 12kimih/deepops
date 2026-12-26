@@ -90,6 +90,7 @@ GENERAL_RULE_FILES = {
     "power.yml",
     "slurm.yml",
     "targets.yml",
+    "textfiles.yml",  # every role's that has a program write one
     "tls.yml",
 }
 

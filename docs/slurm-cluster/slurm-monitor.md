@@ -384,12 +384,17 @@ power (PSU, BMC sensors, and chassis intrusion as a warning, since it is a latch
 `prometheus_extra_rule_files`. Check rule state at http://\<slurm-metric ip\>:9090/alerts.
 The alert-rules test files in `tests/monitoring/` (one per evaluation interval) unit-test the rules with `promtool test rules`.
 
-Each timer that writes textfile metrics has a staleness alert on its last timestamp, and
-that alert also covers a job that never reported at all. The Slurm backups count from when
-each destination and the restore test were first configured, a time `slurm-backup` keeps.
-The other jobs have a `...NeverReported` companion, which fires when the job's systemd
-unit is installed on a host but its timestamp is missing for the same window. Without one
-of these, a job that never ran or failed every run would stay silent.
+Each program that writes textfile metrics is watched for two things: that its file is there,
+and that it is still written. An alert reading a file that is not there says nothing, and
+node_exporter serves the last file of a program that stopped for ever. A program has a
+`...NeverReported` alert (its systemd unit is on the host, its metrics are not) and one on the
+age of its last success, or a line in the table of
+`roles/prometheus/files/rules/textfiles.yml`, which `HostTextfileNeverReported` and
+`HostTextfileStale` read for every program without alerts of its own. The backups count from
+when each destination and the restore test were first configured, a time `slurm-backup` and
+`ldap-backup` keep. A role that gains a textfile fails
+`tests/monitoring/test_textfile_producers.py` until it is watched one of these ways, or is
+named there with why nothing must keep writing it.
 
 ### What an alert says
 
