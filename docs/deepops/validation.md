@@ -108,7 +108,9 @@ this script runs.
 A deploy runs as root, so it proves nothing about what an ordinary user can do (enroot's
 helpers, for one, need capabilities root always has). This suite runs what the user
 documentation tells people to run, **as an ordinary user** (it refuses root), and reports
-each step as `pass`, `fail` or `skip` with why, the command and the tail of its output:
+each step as `pass`, `fail` or `skip` with why, the command and the tail of its output. A
+tier asked for whose every step was skipped (no idle node for its job) proved nothing: it
+is named in `unproven`, and the run is not `ok`:
 
 ```bash
 python3 scripts/validation/validate_user_paths.py                 # local tier

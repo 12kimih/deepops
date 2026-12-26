@@ -82,6 +82,22 @@ class Safety(unittest.TestCase):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             vup.parse_args(["--tiers", "everything"])
 
+    def test_a_run_that_would_check_nothing_is_a_usage_error(self):
+        # A misspelt step (or one of a tier not asked for) ran nothing and said ok.
+        for argv in (["--tiers", ","], ["--only", "tool_sqq"], ["--only", "gpu_job"]):
+            with self.subTest(argv), self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
+                vup.parse_args(argv)
+        self.assertEqual(vup.parse_args(["--only", "tool_sq"]).only, ["tool_sq"])
+
+    def test_a_tier_whose_every_step_was_skipped_is_no_pass(self):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        vup.record(ctx, vup.STEPS["tool_sq"], "pass", "ok", "", "")
+        vup.record(ctx, vup.STEPS["tool_qos"], "skip", "no qos here", "", "")
+        vup.record(ctx, vup.STEPS["gpu_job"], "skip", "no idle node", "", "")
+        self.assertTrue(vup.summary(ctx, ["local"])["ok"])
+        both = vup.summary(ctx, ["local", "job-gpu"])
+        self.assertEqual((both["ok"], both["failed"], both["unproven"]), (False, [], ["job-gpu"]))
+
     def test_the_temporary_directory_and_containers_go_even_on_an_interrupt(self):
         seen, cleaned = {}, []
 
