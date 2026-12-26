@@ -45,6 +45,10 @@
     argv: [restorecon, -iR, /lib64]
   when: slurm_lib64_context is changed
 
+- name: Write the accounting database's settings before its server starts
+  ansible.builtin.include_tasks: database-dropin.yml
+  when: is_db_host and not slurm_db_preview_pending | bool
+
 - name: Start MariaDB again for as long as it fails
   ansible.builtin.include_role:
     name: service_retry

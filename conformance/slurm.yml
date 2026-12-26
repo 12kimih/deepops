@@ -4,7 +4,9 @@
 # The 26.11 pages were read from the pinned release tarball's doc/ tree, which is what
 # slurm.schedmd.com serves for that release; the man pages and sources from the tarball.
 # The RHEL family's RPM build (Rocky Linux 9 and 10) from the same tarball's slurm.spec
-# and doc/html pages, read again for it on 2026-12-10.
+# and doc/html pages, read again for it on 2026-12-10. Ubuntu 26.04 and Rocky Linux 10
+# measured on 2026-12-26: the role's own build tasks in a container of each, its signed
+# repository, and one node's munged, slurmdbd, slurmctld and slurmd running a job.
 upstreams:
   - name: "Slurm"
     pin: "roles/slurm/defaults/main.yml#slurm_version"
@@ -16,6 +18,8 @@ upstreams:
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Release tarball 26.11.1 (doc/man, debian/, etc/, src/)", read: 2026-12-23}
       - {url: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#slurm.spec", title: "Release tarball 26.11.1: slurm.spec and auxdir/x_ac_*.m4 (the RPM build)", read: 2026-12-23}
       - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.11), read: 2026-12-23}
+      - {url: https://slurm.schedmd.com/platforms.html, title: "Platforms (26.11): the operating systems and databases supported", read: 2026-12-26}
+      - {url: https://slurm.schedmd.com/related_software.html, title: Related Software (26.11), read: 2026-12-26}
       - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.11), read: 2026-12-23}
       - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.11)", read: 2026-12-23}
       - {url: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables, title: "MariaDB server system variables (bind_address)", read: 2026-12-12}
@@ -37,6 +41,11 @@ upstreams:
         text: Build DEB packages with SchedMD's debian/ directory (build-essential, fakeroot, devscripts, equivs, mk-build-deps, debuild -b -uc -us).
         source: https://slurm.schedmd.com/quickstart_admin.html#debuild
         code: [roles/slurm/tasks/packages-build-deb.yml#Build the packages]
+        verdict: conforms
+      - id: supported-systems
+        text: '"Currently supported distributions include": Ubuntu 24.04 and 26.04, RHEL 9 and 10 and their derivatives; "MySQL 8.0.21 and MariaDB 10.2.7 are the minimum required versions".'
+        source: https://slurm.schedmd.com/platforms.html
+        code: [roles/slurm/defaults/main.yml#slurm_build_images, roles/mariadb/defaults/main.yml#mariadb_branch]
         verdict: conforms
       - id: rpmbuild
         text: 'On the RHEL family build the RPMs with rpmbuild -ta of the distributed tarball ("Building RPMs"), the options as "near the top of the slurm.spec file": --with cgroupv2, hwloc, lua, numa, pmix and yaml ("build with yaml serializer", which namespace/linux needs for namespace.yaml), NVML by _with_nvml PATH; the release is slurm.spec''s %{rel}%{?extraver}%{?dist}.'
@@ -117,7 +126,7 @@ upstreams:
       - id: mysql-settings
         text: 'Review the MySQL/MariaDB settings before the first slurmdbd start: innodb_buffer_pool_size 5-50% of RAM and at least 4 GiB, innodb_log_file_size 25% of it, innodb_lock_wait_timeout=900, max_allowed_packet 16M or more, innodb_snapshot_isolation=OFF; before an upgrade "Verify that the innodb_buffer_pool_size in my.cnf is greater than the default". The role writes them to a drop-in of the server''s and sets the dynamic ones in the running server.'
         source: https://slurm.schedmd.com/accounting.html
-        code: [roles/slurm/tasks/database.yml, roles/slurm/defaults/main.yml#slurm_db_server_settings]
+        code: [roles/slurm/tasks/database-dropin.yml, roles/slurm/tasks/database.yml, roles/slurm/defaults/main.yml#slurm_db_server_settings]
         verdict: conforms
       - id: backfill-window
         text: 'SchedulerParameters bf_window: "A value at least as long as the highest allowed time limit is generally advisable to prevent job starvation ... if the value of bf_window is increased, then it is generally advisable to also increase bf_resolution" (default 1440 minutes, at most 43200; bf_resolution default 60 seconds, at most 3600). The role sets both from the partitions'' longest MaxTime, the resolution in step with the window.'
@@ -135,9 +144,9 @@ upstreams:
         code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
       - id: db-loopback
-        text: 'MariaDB "listens for TCP/IP connections on all addresses" by default; bind_address names another, set at the start; "In some systems, such as Debian and Ubuntu, the bind_address is set to 127.0.0.1". The accounting database serves slurmdbd on its own host over the socket, so the role sets 127.0.0.1 on every platform.'
+        text: 'MariaDB "listens for TCP/IP connections on all addresses" by default; bind_address names another, set at the start; "In some systems, such as Debian and Ubuntu, the bind_address is set to 127.0.0.1". The accounting database serves slurmdbd on its own host over the socket, so the role sets 127.0.0.1 on every platform, before the server''s first start: MariaDB''s rpm on Rocky Linux 10 listened on 0.0.0.0 without it.'
         source: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables
-        code: [roles/slurm/vars/main.yml#_slurm_db_server_defaults, roles/slurm/tasks/database.yml]
+        code: [roles/slurm/vars/main.yml#_slurm_db_server_defaults, "roles/slurm/tasks/controller.yml#Write the accounting database's settings before its server starts", roles/slurm/tasks/database-dropin.yml]
         verdict: conforms
       - id: cgroup-v2
         text: cgroup v2 (autodetect recommended, forcing cgroup/v2 allowed); slurmd runs under systemd with Delegate=yes; dbus and eBPF at build time.
@@ -497,6 +506,21 @@ upstreams:
         text: dnf (4, Rocky Linux 9 and 10) reads a repository's includepkgs as NEVRA globs, so "*-26.11.1-1.deepops1.el9" offers this build alone; repo_gpgcheck checks repomd.xml.asc of a file:// repository against the gpgkey.
         source: "observed: dnf repoquery --repo deepops-slurm and dnf install, rockylinux/rockylinux:9 and :10, 2026-12-10"
         code: [roles/slurm/vars/main.yml#_slurm_repo, roles/package_repos/tasks/repo.yml]
+      - id: packages-on-new-systems
+        kind: other
+        text: 'Ubuntu 26.04 has every build dependency of debian/control and the role under the name 24.04 has it (liblua5.4-dev in main, libhttp-parser-dev 2.9.4, libjwt-dev 1.17.2, below 3), and Rocky Linux 10 slurm.spec''s (llhttp-devel 9.1.3, lua-devel, munge-devel and libyaml-devel in CRB). The build made every package and required plugin there, pyxis with them; apt (sqv) and dnf took them from the repository the role''s scripts signed; job_submit.lua compiled (Lua 5.4.8) and was loaded; a batch job ran two ranks under srun --mpi=pmix in private /tmp directories, sacct and seff showed it, and the metrics endpoint, --json and --yaml answered.'
+        source: "observed: roles/slurm/tasks/packages-build-deb.yml and packages-build-rpm.yml through podman exec, and the daemons in the foreground, ubuntu:26.04 and rockylinux/rockylinux:10 (10.3) containers, 2026-12-26; without cgroups (proctrack/linuxproc, CgroupPlugin=disabled), which a rootless container has not delegated"
+        code: [roles/slurm/defaults/main.yml#slurm_build_images, roles/slurm/defaults/main.yml#slurm_http_parser_builds, roles/slurm/defaults/main.yml#slurm_deb_lua_dev]
+      - id: whole-role-on-new-systems
+        kind: other
+        text: 'The whole role, one host as controller, accounting database and compute node, ran in a container of Ubuntu 26.04 and of Rocky Linux 10, a second run changing nothing, and a job ran through its prolog, task prolog and epilog. Rocky Linux 10 has no /etc/systemd/logind.conf (it is in /usr/lib/systemd), and Ubuntu no /etc/sysconfig. Not shown by it: systemd itself (a stand-in read the unit files), cgroup v2, the adoption of an SSH login, GPUs, SELinux.'
+        source: "observed: roles/slurm over a stand-in for systemctl in ubuntu:26.04 and rockylinux/rockylinux:10 containers, 2026-12-26"
+        code: [roles/slurm/tasks/shmfix.yml#Look for logind.conf in /etc, "roles/slurm/tasks/misc-node.yml#Create the directory of sackd's options", roles/slurm/tasks/main.yml]
+      - id: signing-needs-the-agent
+        kind: other
+        text: gpg reaches a secret key, to import it as to sign, through gpg-agent alone, which Ubuntu's gpg package only recommends.
+        source: "observed: gpg without gpg-agent, No agent running, ubuntu:26.04 container, 2026-12-26"
+        code: [roles/slurm/vars/main.yml#repo_tools]
       - id: def-cpu-per-gpu-units
         kind: other
         text: 'With CR_ONE_TASK_PER_CORE on nodes of two threads a core, a 4-GPU job naming no tasks was allocated DefCpuPerGPU (12) x 4 GPUs x 2 = 96 CPUs and that much memory; the same job naming tasks (-n 1, -n 2, --ntasks-per-node=4, --gpus-per-task=1 -n 4) 48, half; with --ntasks-per-gpu=1 4 (cons_tres gres_select_filter.c reads ntasks_per_gres x cpus_per_task before the default); with --cpus-per-task=24 and 4 tasks 96, and srun given SLURM_CPUS_PER_TASK=24 bound each rank to its own 24 CPUs. A CPU-only task of -n 1 asked 1 CPU and was allocated 2.'
@@ -602,20 +626,20 @@ upstreams:
   - name: "Build images (Slurm packages)"
     pin: "roles/slurm/defaults/main.yml#slurm_build_images"
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     release_notes: https://documentation.ubuntu.com/release-notes/
     audit: pending
     reason: "The containers the Slurm packages are built in, one per platform (ubuntu, and the Rocky project's rockylinux/rockylinux); their contents are not installed on hosts."
   - name: "MUNGE"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [slurm]
-    packages: {ubuntu-24.04: munge, rocky-9: munge, rocky-10: munge}
+    packages: {ubuntu-24.04: munge, ubuntu-26.04: munge, rocky-9: munge, rocky-10: munge}
     upstream: 'git https://github.com/dun/munge munge-(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/dun/munge/tags
     documents:
-      - {url: https://github.com/dun/munge/wiki/Installation-Guide, title: MUNGE Installation Guide, read: 2026-12-10}
+      - {url: https://github.com/dun/munge/wiki/Installation-Guide, title: MUNGE Installation Guide, read: 2026-12-26}
     requirements:
       - id: key-mode
         text: 'The key "permissions should be set to 0600".'
@@ -649,6 +673,11 @@ upstreams:
         text: Ubuntu's package runs munged as munge.service; Ubuntu 24.04 ships upstream 0.5.15 (0.5.15-4ubuntu0.1).
         source: "observed: systemctl cat munge and dpkg -l munge, Ubuntu 24.04, 0.5.15-4ubuntu0.1"
         code: [roles/slurm/tasks/munge.yml#Start munge]
+      - id: service-2604
+        kind: service
+        text: 'Ubuntu 26.04 ships 0.5.16: munge.service runs munged as munge (Type=forking, RuntimeDirectory=munge, 0755); the package makes its own key, 0600, and the directories as the guide gives them.'
+        source: "observed: munge 0.5.16-1.1 in an ubuntu:26.04 container, 2026-12-26"
+        code: [roles/slurm/tasks/munge.yml#Install munge, roles/slurm/tasks/munge.yml#Start munge]
       - id: service-el
         kind: service
         text: Rocky Linux's munge package (AppStream; 0.5.13 on 9, 0.5.15 on 10) installs munge.service and the munge account, and its munge-devel (CodeReady Builder on 9) is what slurm.spec builds with.
@@ -657,7 +686,7 @@ upstreams:
   - name: "PMIx and hwloc (Slurm runtime)"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [slurm]
     release_notes: https://slurm.schedmd.com/mpi_guide.html
     documents:
@@ -666,18 +695,18 @@ upstreams:
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Slurm release tarball 26.11.1 (debian/control)", read: 2026-12-23}
     requirements:
       - id: runtime-library
-        text: Slurm builds against the distribution's libpmix-dev and libhwloc-dev (pmix-devel and hwloc-devel on the RHEL family), and its packages do not depend on the PMIx runtime library where mpi_pmix.so is (slurm.spec has only slurmctld and slurmd require pmix), so the role installs it (libpmix2t64 on Ubuntu 24.04, pmix on Rocky Linux) on every host srun runs on.
+        text: Slurm builds against the distribution's libpmix-dev and libhwloc-dev (pmix-devel and hwloc-devel on the RHEL family), and its packages do not depend on the PMIx runtime library where mpi_pmix.so is (slurm.spec has only slurmctld and slurmd require pmix), so the role installs it (libpmix2t64 on Ubuntu 24.04 and 26.04, pmix on Rocky Linux) on every host srun runs on.
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#debian/control
         code: [roles/slurm/defaults/main.yml#slurm_pmix_runtime_package, roles/slurm/tasks/packages.yml#Install the Slurm packages]
         expect: {slurm_pmix_runtime_package: {Debian: libpmix2t64, RedHat: pmix}}
         verdict: conforms
       - id: hwloc-version
-        text: The MPI guide warns against hwloc 2.5.0 to 2.7.0; Ubuntu 24.04 ships 2.10.0, Rocky Linux 9 2.4.1 and 10 2.11.1.
+        text: The MPI guide warns against hwloc 2.5.0 to 2.7.0; Ubuntu 24.04 ships 2.10.0 and 26.04 2.13.0, Rocky Linux 9 2.4.1 and 10 2.11.1.
         source: https://slurm.schedmd.com/mpi_guide.html
         code: [roles/slurm/defaults/main.yml#slurm_build_images]
         verdict: conforms
       - id: pmix-versions
-        text: Slurm 22.05+ supports PMIx v2 to v5; Rocky Linux 9 ships PMIx 3.2.3, 10 ships 4.2.8, Ubuntu 24.04 5.0.1.
+        text: Slurm 22.05+ supports PMIx v2 to v5; Rocky Linux 9 ships PMIx 3.2.3, 10 ships 4.2.8, Ubuntu 24.04 5.0.1 and 26.04 5.0.9 (its package version reads 6.0.0+really5.0.9).
         source: https://slurm.schedmd.com/mpi_guide.html
         code: [roles/slurm/defaults/main.yml#slurm_build_images, roles/slurm/defaults/main.yml#slurm_rpm_build_with]
         verdict: conforms
@@ -706,7 +735,7 @@ upstreams:
       - id: pmix-plugin
         kind: other
         text: With the distribution's PMIx 5.0.1, srun --mpi=list shows pmix with plugin version pmix_v5.
-        source: "observed: srun --mpi=list, Ubuntu 24.04, Slurm 26.05.6, libpmix2t64 5.0.1"
+        source: "observed: srun --mpi=list, Ubuntu 24.04, Slurm 26.05.6, libpmix2t64 5.0.1; the same with 5.0.9 on 26.04, pmix_v4 on Rocky Linux 10 and pmix_v3 on 9, Slurm 26.11.1, 2026-12-26"
         code: [roles/slurm/defaults/main.yml#slurm_required_plugins]
       - id: libraries-not-held
         kind: other

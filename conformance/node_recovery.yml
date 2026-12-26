@@ -4,14 +4,14 @@
 # driving each node's BMC out-of-band as roles/bmc_power does, and the Slurm behaviour
 # the cycle relies on. Ubuntu 24.04's ipmitool is 1.8.19 (conformance/bmc.yml read its
 # documents); Rocky Linux 9's is 1.8.18 (rpm -q ipmitool: ipmitool-1.8.18-27.el9), whose
-# installed ipmitool(1) was read here.
+# installed ipmitool(1) was read here. Ubuntu 26.04 and Rocky Linux 10 ship 1.8.19 as 24.04.
 upstreams:
   - name: ipmitool
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-9, ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04]
     roles: [node_recovery]
-    packages: {rocky-9: ipmitool, ubuntu-24.04: ipmitool}
+    packages: {rocky-10: ipmitool, rocky-9: ipmitool, ubuntu-24.04: ipmitool, ubuntu-26.04: ipmitool}
     upstream: 'git https://codeberg.org/IPMITool/ipmitool.git IPMITOOL_(\d+)_(\d+)_(\d+)'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
@@ -35,7 +35,7 @@ upstreams:
         verdict: conforms
       - id: package
         text: The distribution's package is named ipmitool on both families.
-        source: "observed: rpm -q ipmitool (Rocky Linux 9); conformance/bmc.yml (Ubuntu 24.04)"
+        source: "observed: rpm -q ipmitool (Rocky Linux 9); conformance/bmc.yml (Ubuntu 24.04); ipmitool -V and -h (1.8.19, the same options) in ubuntu:26.04 and rockylinux/rockylinux:10 containers, 2026-12-26"
         code: ["roles/node_recovery/tasks/present.yml#Install ipmitool"]
         verdict: conforms
     assumptions:

@@ -18,7 +18,7 @@
     - name: Read the command and the dashboard
       ansible.builtin.stat:
         path: "{{ item }}"
-      loop: [/usr/local/libexec/slurm-gpu-metrics, /etc/grafana/dashboards/slurm_metrics/slurm-gpu-allocation.json]
+      loop: [/usr/local/libexec/slurm-gpu-metrics, /etc/grafana/dashboards/slurm/slurm_metrics/slurm-gpu-allocation.json]
       register: slurm_metrics_test_files
 
     - name: Both are there, the command executable

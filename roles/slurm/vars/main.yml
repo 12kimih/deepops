@@ -49,7 +49,7 @@ _slurm_pkg_formats:
     lua: "{{ slurm_deb_lua_dev | regex_replace('-dev$', '') }}"
     pyxis_requires: "slurm-smd \\(= {{ slurm_deb_version | regex_escape }}\\)"
     addons: "/slurm-smd-(torque|openlava)_"
-    repo_tools: [apt-utils, gpg]
+    repo_tools: [apt-utils, gpg, gpg-agent]  # gpg only recommends the agent that holds the key
     nvml_package: "cuda-nvml-dev-{{ slurm_nvml_cuda_version | replace('.', '-') }}"
   RedHat:
     format: rpm

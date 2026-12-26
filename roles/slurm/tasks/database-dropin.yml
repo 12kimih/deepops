@@ -1,0 +1,18 @@
+---
+# The accounting database's server settings in the server's own drop-in, read at every
+# start: written before the first one, so a new server listens on no address of the host
+# from the beginning (Rocky Linux's and MariaDB's own rpm have no bind_address, and the
+# server takes it only at a start).
+- name: Check the accounting database's setting names
+  ansible.builtin.assert:
+    that: _slurm_db_server.keys() | reject('match', '^[a-z0-9_]+$') | list | length == 0
+    fail_msg: "slurm_db_server_settings names server variables (lower case, digits, _): {{ _slurm_db_server.keys() | list }}"
+    quiet: true
+
+- name: Write the accounting database's settings
+  ansible.builtin.template:
+    src: etc/mysql/zz-deepops-slurm.cnf
+    dest: "{{ _slurm_db_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"

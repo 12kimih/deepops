@@ -213,6 +213,17 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(held(["mysql", "acct"], ["mysql"]))
         self.assertTrue(held([], ["mysql"]), "a server that did not run")
 
+    def test_a_first_install_may_replace_the_distribution_s_client_library(self):
+        """A held package (os_updates_held_back): the install was refused where net-snmp had brought it."""
+        install = next(t for t in load("roles/mariadb/tasks/main.yml") if "repo_package" in t)
+        self.assertEqual(install["repo_package"]["replaces"], "{{ mariadb_replaces }}")
+
+        def replaced(facts, branch="12.3"):
+            return render("{{ mariadb_replaces }}", values(facts, mariadb_branch=branch))
+
+        self.assertIn("mariadb-connector-c", replaced(ROCKY))
+        self.assertEqual([replaced(ROCKY, ""), replaced(UBUNTU)], [[], []])
+
     def test_nothing_starts_until_the_packages_are_done_and_everything_starts_again_after(self):
         block = next(t for t in load("roles/mariadb/tasks/upgrade.yml") if "block" in t)
 

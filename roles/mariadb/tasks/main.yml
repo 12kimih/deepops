@@ -37,6 +37,7 @@
   repo_package:
     name: "{{ mariadb_packages }}"
     state: present
+    replaces: "{{ mariadb_replaces }}"
   register: mariadb_install
   when: >-
     not mariadb_from_vendor | bool or mariadb_installed_branch | length == 0

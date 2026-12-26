@@ -13,6 +13,7 @@
 #
 # Usage: tests/slurm-epilog/run-tests.sh
 set -uo pipefail
+umask 022  # the fixtures' directories are root's: writable by no group, whatever the caller's
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"

@@ -87,9 +87,9 @@ upstreams:
         code: ["roles/mariadb/tasks/main.yml#Refuse to take over a server whose data MariaDB's packages would not read (Debian)", roles/mariadb/tasks/upgrade.yml#Require every database there still]
       - id: rpm-library-and-policy
         kind: other
-        text: 'On Rocky Linux 9 MariaDB-shared takes the place of mariadb-connector-c and its -config, which it provides, libmariadb.so.3 with every symbol version included: Slurm''s accounting_storage/mysql and perl-DBD-MariaDB go on with it. perl-DBD-MySQL, mysql-libs and mysql-common stay; mysql-selinux too, which MariaDB-server requires (1.0.14 or newer) where selinux-policy-targeted is installed. mariadb-gssapi-server goes with the distribution''s server.'
+        text: 'On Rocky Linux 9 MariaDB-shared takes the place of mariadb-connector-c and its -config, which it provides, libmariadb.so.3 with every symbol version included: Slurm''s accounting_storage/mysql and perl-DBD-MariaDB go on with it. perl-DBD-MySQL, mysql-libs and mysql-common stay; mysql-selinux too, which MariaDB-server requires (1.0.14 or newer) where selinux-policy-targeted is installed. mariadb-gssapi-server goes with the distribution''s server. A first install takes the connector''s place too, where another package brought it (net-snmp''s).'
         source: "observed: the playbook from 10.5.29 to 12.3.4 with 200,000 rows in a throwaway rockylinux:9 container (every table as before by CHECKSUM TABLE, ldd of each), and the repository's metadata, 2026-12-26"
-        code: [roles/mariadb/tasks/upgrade.yml#Upgrade MariaDB, roles/mariadb/vars/main.yml#mariadb_server_packages]
+        code: [roles/mariadb/tasks/upgrade.yml#Upgrade MariaDB, roles/mariadb/vars/main.yml#mariadb_server_packages, roles/mariadb/vars/main.yml#mariadb_replaces]
       - id: installs-from-the-cache
         kind: other
         text: 'The dnf module''s download_only and apt-get --download-only leave the packages where the install finds them, dnf''s too with keepcache off: with the network cut from the server''s stop to its start the upgrade ran whole, the server down about 10 s.'

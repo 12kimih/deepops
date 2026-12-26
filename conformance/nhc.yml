@@ -48,6 +48,11 @@ upstreams:
         text: NHC 1.4 set SYSCONFIGDIR=/etc/default when /etc/debian_version exists, so on Debian and Ubuntu it never read /etc/sysconfig.
         source: https://raw.githubusercontent.com/mej/nhc/1.4.3/nhc
         code: [roles/nhc/defaults/main.yml#nhc_sysconfig_dir]
+      - id: each-platform
+        kind: path
+        text: 'NHC 1.5.1 builds, passes its 815 tests and reports the directories the role checks on Ubuntu 26.04 and Rocky Linux 9 and 10. Ubuntu 26.04''s timeout (uutils coreutils 0.10) says a command it had to KILL with 124 where GNU''s says 137: check_shared_mount takes both.'
+        source: "observed: make test and nhc -V -V -V in ubuntu:26.04, rockylinux/rockylinux:9 and :10 containers, 2026-12-26"
+        code: [roles/nhc/defaults/main.yml#nhc_configure, "roles/nhc/files/deepops.nhc#check_shared_mount()"]
     own_settings:
       nhc_run_test: Runs NHC's own make test during deepops' build; it changes nothing installed.
       nhc_force_reinstall: Rebuilds NHC even when deepops' build record matches; no NHC capability.

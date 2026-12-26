@@ -51,10 +51,12 @@ slurm_upgrade_max_majors: "{{ 3 if slurm_version is version('24.11', '>=') else 
 slurm_build_user: slurmbuild
 # The container the build runs in, by platform (roles/platforms): the build host's own,
 # so the packages link what the nodes have (pulled through the site's registry mirror,
-# if any). Each pinned by its multi-arch index digest (Docker Hub; ubuntu 2026-11-21,
-# rockylinux/rockylinux, the Rocky project's own images, 2026-12-10).
+# if any). Each pinned by its multi-arch index digest (Docker Hub; ubuntu:24.04
+# 2026-11-21, ubuntu:26.04 2026-12-26, rockylinux/rockylinux, the Rocky project's own
+# images, 2026-12-10).
 slurm_build_images:
   ubuntu-24.04: "ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
+  ubuntu-26.04: "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
   rocky-9: "rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4"
   rocky-10: "rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8"
 # A build host held to one Rocky Linux minor (os_updates_rocky_minor) builds in that

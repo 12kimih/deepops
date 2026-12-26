@@ -22,8 +22,8 @@
 job_record_add() {
     local job="$1" uid="$2" tmp
     [[ "$job" =~ ^[0-9]+$ && "$uid" =~ ^[0-9]+$ ]] || return 1
-    install -d -o root -g root -m 0700 -- "$job_records_dir" 2>/dev/null \
-        || mkdir -p -m 0700 -- "$job_records_dir" 2>/dev/null || return 1
+    mkdir -p -m 0700 -- "$job_records_dir" 2>/dev/null \
+        && chmod 0700 -- "$job_records_dir" 2>/dev/null || return 1
     [ -d "$job_records_dir" ] && [ ! -L "$job_records_dir" ] || return 1
     tmp=$(mktemp "$job_records_dir/.$job.XXXXXX" 2>/dev/null) || return 1
     printf '%s\n' "$uid" >"$tmp" && mv -f -- "$tmp" "$job_records_dir/$job" && return 0
