@@ -35,17 +35,23 @@
 # A node Warewulf boots has its server's accounts and its image's: the runtime overlay
 # writes both into its /etc/passwd and /etc/group every minute (roles/warewulf), so one
 # made here is gone before the play has used it ("Group ... does not exist", 2026-12-26).
-# One the image has reaches the booted node within that minute, without a reboot.
+# One the image has reaches the booted node within that minute, without a reboot. So does
+# its membership of the groups it joins, and one given here alone is taken again: a check
+# that wrote its result through such a group lost it a minute after each deploy
+# (2026-12-26).
 - name: Refuse an account a node's image does not have yet
   ansible.builtin.assert:
-    that: item in ansible_facts.getent_passwd and item in ansible_facts.getent_group
+    that: _lacks | length == 0
     fail_msg: >-
-      {{ inventory_hostname }} takes its accounts from its node image, which has no
-      {{ item }} yet: build the images first (deploy.py --images).
-      The node has the account a minute later, without a reboot; then run this again.
+      {{ inventory_hostname }} takes its accounts from its node image, which does not have
+      {{ _lacks | join(', ') }} yet: build the images first (deploy.py --images).
+      The node has it a minute later, without a reboot; then run this again.
     quiet: true
-  loop: "{{ local_accounts_wanted | list }}"
-  when: deepops_warewulf_booted | bool and not deepops_image_build | bool and not ansible_check_mode
+  vars:
+    _lacks: "{{ local_accounts_wanted | accounts_lacking(ansible_facts.getent_passwd, ansible_facts.getent_group) }}"
+  when:
+    - deepops_warewulf_booted | bool and not deepops_image_build | bool and not ansible_check_mode
+    - local_accounts_wanted | length > 0
 
 # A group several accounts share (system_groups: one writer group of a directory), with
 # its fixed GID, made before the accounts that join it; never renumbered either.
