@@ -229,9 +229,8 @@ class VersionCheck(unittest.TestCase):
         values.update(self.SUPPORTED["vars"])
         return condition(self.SUPPORTED["assert"]["that"], values)
 
-    def allowed(self, installed, wanted, upgrade, source=False, foreign=(), tags=("all",)):
+    def allowed(self, installed, wanted, upgrade, source=False, foreign=()):
         values = variables(
-            ansible_run_tags=tags,
             slurm_installed_version=installed,
             slurm_version=wanted,
             slurm_upgrade=upgrade,
@@ -310,14 +309,11 @@ class VersionCheck(unittest.TestCase):
         self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=False))
         self.assertTrue(self.allowed("", "26.05.6", upgrade=False))
 
-    def test_the_roster_alone_needs_no_upgrade(self):
-        """An upgrade held back kept anyone from being added or ended (playbooks/roster.yml)."""
-        self.assertTrue(self.allowed("25.11.6", "26.05.6", upgrade=False, tags=("people",)))
-        self.assertFalse(self.allowed("25.11.6", "26.05.6", upgrade=False, tags=("people", "config")))
-        # what the tag runs of the role installs and configures nothing
-        for name in ("packages.yml", "service-files.yml", "munge.yml"):
-            for task in walk(load(ROOT / "roles/slurm/tasks" / name)):
-                self.assertNotIn("people", task.get("tags") or [], task.get("name"))
+    def test_no_tag_goes_past_the_refusal(self):
+        """The roster did, by its tag (an upgrade held back kept anyone from being added or
+        ended), until it had a playbook of its own that needs no version (slurm-people.yml)."""
+        self.assertNotIn("run_tags", str(self.PLAYBOOK["assert"]["that"]))
+        self.assertFalse(self.allowed("25.11.6", "26.05.6", upgrade=False))
 
     def test_the_source_build_needs_the_upgrade_playbook_even_at_the_same_version(self):
         self.assertFalse(self.allowed("26.05.6", "26.05.6", upgrade=False, source=True))

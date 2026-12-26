@@ -253,6 +253,11 @@ The prolog, the epilog and the task prolog are deployed as one set: either tag,
 what a part of the other does. `tests/slurm-prolog-tags` refuses a task that carries
 only one of the two.
 
+`playbooks/slurm-cluster/slurm-jobs.yml` deploys the scripts, node access and the submit
+policy without Slurm's packages, configuration or a restart: what a site that holds Slurm
+back runs ([Holding Slurm back](slurm-upgrade.md#holding-slurm-back)), and the way to bring a
+changed policy alone.
+
 The cleanup that runs when a user's job ends is job-scoped: it never touches the user's other running jobs on the node. See [Job-scoped epilog cleanup](epilog-job-scoped-cleanup.md).
 
 ### Lua plugins

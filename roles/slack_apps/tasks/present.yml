@@ -91,6 +91,7 @@
 - name: Run the daily timer on one host of the cluster at a time
   ansible.builtin.include_role:
     name: failover_lease
+    public: true  # its include arguments read its own variables
     tasks_from: one_host_unit
   vars:
     failover_unit: slack-apps.timer

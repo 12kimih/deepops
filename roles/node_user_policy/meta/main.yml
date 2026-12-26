@@ -2,8 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: node_user_policy}
-  - role: prometheus_paths  # node_exporter_prom_dir, node_exporter_prom_keep_dir (node_user_policy_items)
-  - role: deepops_paths  # deepops_jobs_only_file, deepops_image_build, deepops_sysctl_prefix
+  # deepops_paths, through deploy_defaults: deepops_jobs_only_file, deepops_image_build, deepops_sysctl_prefix, node_exporter_prom_dir, node_exporter_prom_keep_dir (node_user_policy_items)
   - role: deploy_defaults  # slurm_node_jobs_only
   - role: people_defaults  # people_uid_min, people_uid_max, people_deployers
   - role: system_accounts  # system_account_uids (the reserved ports table)

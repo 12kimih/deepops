@@ -10,6 +10,4 @@ dependencies:
   - role: platforms
     vars: {platforms_role: os_updates}
   - role: os_updates_defaults  # os_updates_policy, os_updates_metrics
-  - role: prometheus_paths  # node_exporter_prom_dir
-  - role: deepops_paths  # deepops_component_record
-  - role: deploy_defaults  # what prometheus_paths reads of it
+  # deepops_paths, through os_updates_defaults: deepops_component_record, node_exporter_prom_dir

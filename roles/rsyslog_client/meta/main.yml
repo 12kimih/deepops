@@ -5,8 +5,8 @@ dependencies:
     vars: {platforms_role: rsyslog_client}
   - role: rsyslog_defaults  # rsyslog_validate, rsyslog_log_file_path
   - role: deploy_defaults  # the component map: where the log server runs
-  - role: slurm_paths
-  - role: deepops_paths  # deepops_selinux, deepops_selinux_packages, deepops_image_build
+  # slurm_paths, through deploy_defaults
+  # deepops_paths, through deploy_defaults: deepops_selinux, deepops_selinux_packages, deepops_image_build
 
 galaxy_info:
   namespace: deepops

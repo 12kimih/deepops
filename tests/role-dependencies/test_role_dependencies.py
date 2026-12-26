@@ -7,6 +7,11 @@ that names another settings role therefore costs every role above both, many tim
 deploy_defaults, the largest, was named by ten of them, and the merging was a quarter to
 a third of a play over 31 hosts (2026-12-26).
 
+And at the end of each of those ways Ansible makes a pass over every host to mark the role
+complete (Role.compile's role_complete, never skipped for a role that runs no task): 0.17 s
+each over 28 hosts, 14 of them at each of the 214 includes of component_record in a deploy
+(2026-12-26). A role included so often names as little as it can.
+
 So a role of settings alone does not name deploy_defaults. What uses such a role names
 it, a play as well as a role, or the setting is undefined there.
 """
@@ -24,8 +29,11 @@ import yaml_load  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 BASE = "deploy_defaults"
-# The merges a task of one role may take: the most is some 280, and 946 before the cut.
-LIMIT = 350
+# The merges a task of one role may take: the most is some 200, and 946 before the cut.
+LIMIT = 250
+# The passes over every host at the end of a role's run, its own included: the most is 38,
+# and 65 before. And of the role every play and component includes.
+PASSES, PASSES_OF_THE_RECORD = 45, 4
 
 
 def name(entry):
@@ -115,6 +123,12 @@ class RoleDependencies(unittest.TestCase):
             "each task on each host merges this many sets of settings: have the settings roles "
             "it names not name one another, and name what they read in the role itself",
         )
+
+    def test_no_role_makes_ansible_pass_over_the_hosts_many_times(self):
+        passes = {r: len(ways(r)) + 1 for r in named()}
+        self.assertGreater(passes["cluster_tools"], 20, "the ways are counted")
+        self.assertEqual({r: n for r, n in passes.items() if n > PASSES}, {}, "name fewer roles")
+        self.assertLessEqual(passes["component_record"], PASSES_OF_THE_RECORD)
 
     def test_the_count_is_every_way(self):
         # top names a and b, which both name base.

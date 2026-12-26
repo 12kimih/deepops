@@ -100,7 +100,7 @@ Facts:
             gpu_types, cpus and memory_mb (the most a node declares, as slurm.conf
             counts them: CPUs are hardware threads), preemptible, qos (AllowQos; [] any)}, from the site's slurm.conf (public;
             blocks.py partitions:table)
-  qos       the QoS people's jobs run on (the accounting file's, the first to be served first, each a partition's
+  qos       the QoS people's jobs run on (the accounting file's, in slurm_qos_order, each a partition's
             AllowQos or an account's names; a partition's own QOS= left out), each {name,
             partitions, tier (1 the lowest priority), preempt, max_wall_seconds,
             max_cpus_per_person, own (granted to people one by one, on no account),
@@ -1041,7 +1041,7 @@ def partitions(config):
         return max((int((nodes.get(h) or {}).get(key) or 0) for h in hosts), default=0)
 
     every, hidden = [], admins_qos(config)
-    ranked = _accounts.qos_by_priority((accounting_spec(config) or {}).get("qos") or {})
+    ranked = qos_shown((accounting_spec(config) or {}).get("qos") or {}, config)
     for i, name in enumerate(names):
         value = {key: found[key][i] for key in PARTITION_KEYS}
         listed = str(value["Nodes"] or "")
@@ -1437,6 +1437,15 @@ def accounting_spec(config):
     return _yaml(path) if path and "{{" not in path else None
 
 
+def qos_shown(qos, config):
+    """The names of QOS (the accounting file's) in the site's order (slurm_qos_order), as
+    roles/cluster_tools gives it to the commands."""
+    s = settings(config)
+    return _accounts.qos_in_order(
+        qos, s.get("slurm_partitions") or [], s.get("slurm_qos_order") or "priority"
+    )
+
+
 def _names_of(value):
     """QoS names in the order written: a list, or Slurm's comma text."""
     if isinstance(value, list):
@@ -1464,8 +1473,8 @@ def admins_qos(config):
 
 
 def qos_table(config, parts, policy):
-    """The QoS people's jobs run on (facts qos), the first to be served first
-    (qos_by_priority, as every list of them): those a partition people see allows (PARTS, partitions()) or an account lists, so a partition's
+    """The QoS people's jobs run on (facts qos), in the order every list has them
+    (qos_shown): those a partition people see allows (PARTS, partitions()) or an account lists, so a partition's
     own QOS= and root's are left out, as is one the administrators alone hold (admins_qos()). Each one's tier is its rank among their priorities;
     `own` where only a person's own association grants it; the QoS the submit POLICY's
     qos_licenses puts on one license together, and that license's limit a person where a
@@ -1484,7 +1493,7 @@ def qos_table(config, parts, policy):
         q for name, a in accounts.items() if name != accounting.ROOT for q in _names_of((a or {}).get("qos"))
     }
     hidden = admins_qos(config)
-    shown = [n for n in _accounts.qos_by_priority(every) if (n in allowed or n in listed) and n not in hidden]
+    shown = [n for n in qos_shown(every, config) if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
     licenses = policy["qos_licenses"]
     ladder = [str(t["qos"]) for t in policy["time_qos"]]

@@ -135,6 +135,53 @@ a `PluginDir` other than the packages' (leave it out; the same goes for a
 `AutoDetect=nvml`, GPU types in `Gres=` must be substrings of the names NVML reports:
 see [nvml.md](nvml.md#gpu-type-names).
 
+## Holding Slurm back
+
+A site that will not upgrade for now says so, with the reason:
+
+```yaml
+deepops_deploy_holds:
+  slurm: no upgrade before the summer
+```
+
+Nothing then changes Slurm's version, its configuration or its daemons: `deploy.py` and the
+whole deploy leave `slurm.yml` out, a node image keeps the Slurm it has,
+`slurm-upgrade.yml` does not start, and `slurm.yml` run by hand, where `slurm_version` is not
+the installed one, stops at the version check under any `--tags`. Accounts, QoS and limits go
+on (`playbooks/roster.yml`, or its Slurm share alone:
+`playbooks/slurm-cluster/slurm-people.yml`).
+
+What else needs neither a new version nor a new `slurm.conf` still comes, by
+`playbooks/slurm-cluster/slurm-jobs.yml` (`roles/slurm/tasks/jobs.yml`), which `deploy.py`,
+the whole deploy and the image build run in `slurm.yml`'s place:
+
+- the prolog, the epilog and the task prolog, with their parts and libraries;
+- node access: `/etc/localusers` and `pam_slurm_adopt`'s lines;
+- the submit policy (`job_submit.lua`), on the controllers after the nodes.
+
+None of it restarts anything: `slurmd` starts the scripts anew for each job, and `slurmctld`
+reads a newer `job_submit.lua` at the next submission. It refuses a Slurm older than
+the scripts and the policy are written for (`_slurm_jobs_oldest`, `roles/slurm/vars/main.yml`), and
+it reads the `slurm.conf` that runs on the primary controller, which may be older than the
+settings, before it changes a host:
+
+| What | What it needs of the `slurm.conf` that runs |
+|---|---|
+| job scripts | `Prolog`, `Epilog` and `TaskProlog` naming them, the role's `PrologFlags`, and the private directories of `slurm_job_private_dirs` |
+| submit policy | the same, `lua` in `JobSubmitPlugins`, every partition and license the policy names, and `DefCpuPerGPU` where the settings give a policy's GPU partition one |
+
+Where one is missing the host is refused, with what is missing, and nothing is changed on it.
+The policy's own sizes (CPUs of a core, a GPU's CPUs and memory, the CPUs a job without GPUs
+may ask for) come from that `slurm.conf` as well, not from the settings.
+
+The rest of `slurm.yml` waits for the hold to be lifted: the packages, `slurm.conf` and the
+files beside it, the units and their drop-ins, the MUNGE key, the accounting database's
+settings, `RemoveIPC` for logind and the rotation of Slurm's logs.
+
+A node image and its nodes are two deploys: a diskless node that reboots goes back to its
+image's job scripts, so build the image (`deploy.py --images`) before the controllers get a
+policy that counts on a new part of them.
+
 ## Upgrading Slurm
 
 Set `slurm_version` (and its `slurm_checksums` entry, the SHA256 of the release

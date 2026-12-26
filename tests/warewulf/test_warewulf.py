@@ -3,6 +3,7 @@
 import json
 import re
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import bounds  # noqa: E402
 import in_tree  # noqa: E402
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
 
 _ww = in_tree.load("plugins/filter/warewulf.py")
 
@@ -111,6 +113,53 @@ class Accounts(unittest.TestCase):
         self.assertEqual(_ww.warewulf_id_moves(self.SERVER, self.SERVER), {})
         with self.assertRaises(ValueError):
             _ww.warewulf_id_moves(self.SERVER, image, 201, 201)
+
+    def rendered(self, name, server, image):
+        """What a node gets as /etc/NAME from the role's template."""
+        tasks = yaml.safe_load((ROOT / "roles/warewulf/tasks/overlays.yml").read_text())
+        (task,) = [t for t in tasks if t["name"] == "Give the nodes the server's accounts"]
+        settings = {**role_variables("system_accounts"), "item": {"name": name}}
+        with tempfile.TemporaryDirectory() as tmp:
+            texts = {
+                "ww": render(task["ansible.builtin.copy"]["content"], settings),
+                "server": server,
+                "image": image,
+            }
+            for file, text in texts.items():
+                Path(tmp, file).write_text(text)
+            return subprocess.run(["go", "run", ROOT / "tests/warewulf/account_template.go", *(f"{tmp}/{f}" for f in texts)],
+                                  capture_output=True, text=True, check=True, timeout=bounds.CHILD).stdout  # fmt: skip
+
+    @unittest.skipUnless(shutil.which("go"), "needs go")
+    def test_a_shared_service_group_keeps_the_members_only_the_image_has(self):
+        # 2026-12-26: a login node's user-path-check was out of cluster-metrics a minute after
+        # each deploy, as the server's line has the server's accounts alone.
+        server = "root:x:0:\nwheel:x:10:ann\ncluster-metrics:x:22083:slurm\nempty:x:7:\n"
+        image = (
+            "root:x:0:\nwheel:x:10:ann,bob\ncluster-metrics:x:22083:slurm,user-path-check\nchrony:x:990:\n"
+        )
+        self.assertEqual(
+            self.rendered("group", server, image).splitlines(),
+            [
+                "root:x:0:",
+                "wheel:x:10:ann",
+                "cluster-metrics:x:22083:slurm,user-path-check",
+                "empty:x:7:",
+                "chrony:x:990:",
+            ],
+        )  # bob was taken out of wheel on the server
+        self.assertEqual(
+            self.rendered("group", image, server).splitlines()[2],
+            "cluster-metrics:x:22083:slurm,user-path-check",
+        )
+
+    @unittest.skipUnless(shutil.which("go"), "needs go")
+    def test_the_other_account_files_are_the_servers_then_the_images(self):
+        server = "root:x:0:0::/root:/bin/bash\n"
+        image = "root:x:0:0::/root:/bin/sh\nchrony:x:990:990::/:/sbin/nologin\n"
+        self.assertEqual(
+            self.rendered("passwd", server, image).splitlines(), [server.strip(), image.splitlines()[1]]
+        )
 
     def test_empty_and_odd_lines(self):
         self.assertEqual(_ww.warewulf_id_squatters("", "a:x:1:\n"), [])

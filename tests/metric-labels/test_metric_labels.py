@@ -118,6 +118,7 @@ PLAIN = {
     "work": "a fixed work word",
     "write": "a RAID write policy word",
     "what": "cpu or memory",
+    "policy": "current or earlier: which submit policy sized the job",
 }
 
 # (writer, label): why the value is no command line and no path under a home directory.

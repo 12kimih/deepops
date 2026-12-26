@@ -106,8 +106,6 @@ CHECKS = (
     "scripts/deepops/vault_set.py",
 )
 COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*|\{#(?s:.*?)#\}")
-# An expression that reads other hosts' settings: the names in it count for every host.
-FLEET = re.compile(r"\{\{(?:(?!\}\}).)*\bhostvars\b(?:(?!\}\}).)*\}\}", re.S)
 # A read of the inventory's groups in an expression: groups (one by a literal name, or
 # all), the host's own (group_names, or whether it is in a group by name), or the play's
 # hosts (all groups, as with any).
@@ -226,6 +224,13 @@ def shared_roles(tree):
     """The roles of kind shared (deepops_managed_roles): own digest, left out of the
     whole runs of the roles that pull them in."""
     return {n for n, kind in managed_roles(tree).items() if kind == "shared"}
+
+
+def parts(tree):
+    """{role: the role it is a part of} (deepops_managed_roles, part_of): a play that
+    applies the whole has run the part's own tasks files too, and records both."""
+    data = _load(tree.text(MANAGED_FILE)) or {}
+    return {str(n): e["part_of"] for n, e in (data.get(MANAGED) or {}).items() if (e or {}).get("part_of")}
 
 
 def recorded(tree):
@@ -456,6 +461,16 @@ class Closure:
         self.reached(role)
         return self._pulls[role]
 
+    def givers(self, role):
+        """The roles whose defaults and vars ROLE's run sees: those it reaches, and what a
+        shared role it pulls in is and brings, whose run alone is another digest's. Of
+        cluster_tools_lib's paths a tool read, none counted for the tool (2026-12-26)."""
+        found, todo = set(), {*self.reached(role), *self.pulls(role)}
+        while todo:
+            found |= todo
+            todo = {d for r in todo for d in self.meta_deps(r)} - found - set(SELF)
+        return found
+
     def _applied(self):
         """{playbook: the role names its plays apply}, outside the two deploys."""
         if self._playbook_roles is None:
@@ -499,7 +514,9 @@ class Closure:
 
     def playbooks(self, roles):
         """The playbooks (outside the two deploys) that apply one of ROLES, and what they
-        import."""
+        import: a whole deploy one imports (a node image's build) counts for nobody, each
+        playbook in it being its own component's. Through it a line of any playbook moved
+        `facts` on every host, whose playbook is another component's (2026-12-26)."""
         found = {rel for rel, names in self._applied().items() if names & roles}
         todo = sorted(found)
         while todo:
@@ -510,7 +527,7 @@ class Closure:
                     target = play.get(key) if isinstance(play, dict) else None
                     if _static(target):
                         path = os.path.normpath((PurePosixPath(rel).parent / target).as_posix())
-                        if path in self.blobs and path not in found:
+                        if path in self.blobs and path not in found and path not in repo_files.DEPLOYS:
                             found.add(path)
                             todo.append(path)
         return found
@@ -653,10 +670,19 @@ class Closure:
                 ]
             )
             globs, dirs = installed_by(named)
+            # and a template or a file one of its defaults names alone, which the code reads
+            # by that setting (the submit policy, slurm_job_submit_template).
+            chosen = {
+                value for name, (_, value) in self.entries(r).items()
+                if isinstance(value, str) and "/" in value and re.search(rf"\b{re.escape(name)}\b", said)
+            }  # fmt: skip
             for p in self.role_files(r):
                 part = PurePosixPath(p).parts
                 if part[2] in ("templates", "files") and (
-                    "/".join(part[3:]) in said or part[-1] in said or matches("/".join(part[2:]), globs, dirs)
+                    "/".join(part[3:]) in said
+                    or part[-1] in said
+                    or "/".join(part[3:]) in chosen
+                    or matches("/".join(part[2:]), globs, dirs)
                 ):
                     run.add(p)
                 elif part[2] == "library" and re.search(
@@ -679,11 +705,11 @@ class Closure:
         names = set(words)
         code = "\n".join(self.text(p) for p in sorted(files) if PurePosixPath(p).parts[2:3] != ("meta",))
         quoted = set(re.findall(r"['\"](\w+)['\"]", COMMENT.sub("", code))) | {component}
-        # The defaults it reads, of every role it pulls in: an inert one too, as its
+        # The defaults it reads, of every role that gives it some: an inert one too, as its
         # entries are what reaches the code (2026-12-16: every login leftover kind went
         # to enforce in deploy_defaults, inert, and no server's host_evidence moved).
         entries = {}
-        for r in sorted(set(reached) - {role}):
+        for r in sorted(self.givers(role) - {role}):
             for name, item in self.entries(r).items():
                 entries.setdefault(name, item)
         taken, todo = {}, sorted(names & set(entries))
@@ -858,7 +884,10 @@ class Sources:
                 if n in live and n not in owned and not r & (roles | set(SELF))
             } | (live & self._site_only)  # fmt: skip
             # and of those, the ones it reads of every host (hostvars): each host's value
-            fleet = {n for expr in FLEET.findall("\n".join(texts)) for n in IDENTIFIER.findall(expr)}
+            fleet = {
+                n for text in texts for expr in settings.JINJA.findall(text)
+                if expr.startswith("{{") and re.search(r"\bhostvars\b", expr) for n in IDENTIFIER.findall(expr)
+            }  # fmt: skip
             self._code[component] = (
                 lines,
                 owned | outside,
@@ -1064,7 +1093,7 @@ def _state_key(config_dir):
 def role_records(tree):
     """What a play that applied a role records, read once from TREE: {recorded: {name:
     role} (recorded()), managed: the names that are no component, pulls: {role: the shared
-    roles it pulls in whole}}."""
+    roles it pulls in whole}, parts: parts()}."""
     pulls = {}
     if shared_roles(tree):
         closure = Closure(tree)
@@ -1072,7 +1101,9 @@ def role_records(tree):
             PurePosixPath(p).parts[1] for p in closure.files if p.startswith("roles/") and p.count("/") > 1
         }
         pulls = {r: sorted(closure.pulls(r)) for r in sorted(roles)}
-    return {"recorded": recorded(tree), "managed": sorted(managed_roles(tree)), "pulls": pulls}
+    return {
+        "recorded": recorded(tree), "managed": sorted(managed_roles(tree)), "pulls": pulls, "parts": parts(tree),
+    }  # fmt: skip
 
 
 def cached(config_dir, names=None):
@@ -1124,6 +1155,7 @@ def applied_names(roles, records):
     """The names a play that applied ROLES whole records (applied()); RECORDS:
     role_records()."""
     roles = set(roles).union(*(records["pulls"].get(r, ()) for r in roles))
+    roles |= {part for part, of in records["parts"].items() if of in roles}
     return {n for n, r in records["recorded"].items() if r in roles} | {RECORD}
 
 

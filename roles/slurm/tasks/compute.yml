@@ -1,9 +1,8 @@
 ---
-# numactl for jobs placing their memory; psmisc for the epilog's killall
-# (epilog.d/40-lastuserjob-processes). Both families name them alike.
+# For jobs placing their memory. Both families name it alike.
 - name: Install the compute node's tools
   repo_package:
-    name: [numactl, psmisc]
+    name: numactl
     state: present
 
 # Which hierarchy the node runs (slurm_cgroup_unified) is noted before the controller's

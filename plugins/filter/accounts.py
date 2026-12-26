@@ -17,7 +17,7 @@ listing every problem: a bad name, a missing or non-integer ID, an unknown key, 
 GROUPS does not declare, or an ID two accounts share. accounts_disjoint fails when two
 sets of accounts share a UID or GID (the people roster against the service accounts and
 their groups). cluster_sudoers_group_plan is what
-roles/cluster_sudoers changes in each administrators' local group. qos_by_priority is the
+roles/cluster_sudoers changes in each administrators' local group. qos_in_order is the
 one order a site's QoS are shown in.
 """
 
@@ -164,17 +164,36 @@ def with_site_numbers(declared, numbers, setting, keys):
     return {name: {**entry, **(numbers or {}).get(name, {})} for name, entry in declared.items()}
 
 
-def qos_by_priority(qos):
+def qos_in_order(qos, partitions=(), by="priority"):
     """The names of QOS (an accounting file's qos: {name: {priority, ...}}, Slurm's own
-    priority 0 where none is given), the first to be served first: the highest priority
-    first, those of one priority in the order the file lists them."""
-    return sorted(qos, key=lambda name: -int((qos[name] or {}).get("priority") or 0))
+    priority 0 where none is given) in the order every list shows them. BY priority: the
+    highest first, those of one priority in the order the file lists them. BY partitions:
+    first those the first of PARTITIONS (slurm_partitions) takes, then those the next one
+    adds, and so on, each of these by priority; a QoS no partition takes comes last."""
+    from ansible.errors import AnsibleFilterError
+
+    if by not in ("priority", "partitions"):
+        raise AnsibleFilterError(f"slurm_qos_order must be priority or partitions, not {by!r}")
+
+    def takes(partition, name):
+        listed = next((v for k, v in partition.items() if str(k).lower() == "allowqos"), None)
+        names = listed if isinstance(listed, list) else str(listed or "").split(",")
+        names = {str(n).strip() for n in names if str(n).strip()}
+        return not names or "ALL" in {n.upper() for n in names} or name in names
+
+    def key(name):
+        first = 0
+        if by == "partitions":
+            first = next((i for i, p in enumerate(partitions) if takes(p, name)), len(partitions))
+        return (first, -int((qos[name] or {}).get("priority") or 0))
+
+    return sorted(qos, key=key)
 
 
 class FilterModule:
     def filters(self):
         return {
-            "qos_by_priority": qos_by_priority,
+            "qos_in_order": qos_in_order,
             "cluster_sudoers_group_plan": cluster_sudoers_group_plan,
             "local_people": local_people,
             "local_accounts_check": local_accounts_check,

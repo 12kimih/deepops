@@ -2,12 +2,11 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: ssh_rate}
-  - role: deepops_paths  # deepops_pam_configs_dir
+  # deepops_paths, through cluster_tools_lib: deepops_pam_configs_dir, node_exporter_prom_dir
   - role: people_defaults  # people_break_glass (ssh_rate_exempt_users)
-  - role: deploy_defaults  # cluster_user_warn_fraction
-  - role: cluster_info_defaults  # cluster_info.docs_url
+  # deploy_defaults, through cluster_tools_lib: cluster_user_warn_fraction
+  # cluster_info_defaults, through cluster_tools_lib: cluster_info.docs_url
   - role: cluster_tools_lib  # cluster_tools.ssh_rate, cluster_tools_lib_dir, cluster_tools_lib_python
-  - role: prometheus_paths  # node_exporter_prom_dir
 
 galaxy_info:
   namespace: deepops
