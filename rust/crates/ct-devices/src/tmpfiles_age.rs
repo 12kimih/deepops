@@ -7,7 +7,9 @@
 //! sockets and devices passed over. The time of birth is not read: it is never later than that
 //! of the change, so it counts only where a rule names it without the change.
 
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
+use std::io;
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 
@@ -209,8 +211,11 @@ struct Look<'r> {
 impl Look<'_> {
     /// Looks at everything below a directory; whether it stopped there, all it may look at seen.
     fn walk(&mut self, directory: &Path, device: u64, first: bool) -> bool {
-        let Ok(entries) = open_directory(directory).map(|open| names(open).collect::<Vec<_>>())
-        else {
+        // No more names than may still be looked at, and one to stop at: a directory of millions
+        // is not held whole.
+        let most = self.left.saturating_add(1);
+        let listed = open_directory(directory).map(|open| names(open).take(most).collect());
+        let Ok(entries): io::Result<Vec<OsString>> = listed else {
             return false;
         };
         for name in entries {
