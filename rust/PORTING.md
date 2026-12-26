@@ -278,6 +278,8 @@ Work in a worktree and a branch of your own, in your crate, your case files and 
   command; `ct_cli` gives both.
 - **jiff** for local time (chrono is unmaintained, RUSTSEC-2026-0543), **ureq** with rustls for HTTP
   without async, **nix** and **rustix** for what the standard library lacks, so no crate has `unsafe`.
+- **A new version of a crate** is taken once it has been out for 14 days (`.cargo/config.toml`, which says how
+  to take a security fix sooner); a crate that is unsound or unmaintained is refused anywhere in the tree.
 - **The toolchain** is pinned in `rust-toolchain.toml`. Without root, rustup from <https://rustup.rs> with
   `RUSTUP_HOME` and `CARGO_HOME` below `~/.cache/rust-toolchain` (`rustup/`, `cargo/`), where
   `tools/check.sh` looks; `cargo install cargo-deny --locked` beside it for the dependencies' check.

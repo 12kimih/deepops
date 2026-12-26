@@ -6,6 +6,9 @@ targets = ["x86_64-unknown-linux-gnu"]
 [advisories]
 # An advisory ignored has its reason and the condition of its end here.
 ignore = []
+# A crate that breaks memory from safe code is refused wherever it stands in the tree.
+unsound = "all"
+unmaintained = "all"
 
 [licenses]
 allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]

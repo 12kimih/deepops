@@ -78,7 +78,7 @@ impl Answer {
 ///
 /// It reads the certificates the host trusts at its first request over HTTPS and keeps them, as
 /// its copies do: a program that runs for long makes one a round, or it never meets a new CA.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Client {
     timeout: Duration,
     /// The certificates trusted in place of the host's.
