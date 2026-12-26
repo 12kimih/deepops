@@ -129,12 +129,12 @@ impl Kept {
         Kept { path, state: own }
     }
 
-    /// A map of the state, for its caller to change and [`Kept::put`] back: its place stays.
-    pub(super) fn take(&mut self, key: &str) -> Map {
-        match self.state.get_mut(key) {
-            Some(Json::Map(map)) => std::mem::take(map),
-            _ => Map::new(),
-        }
+    /// A copy of a map of the state, for its caller to change and [`Kept::put`] back. The state
+    /// keeps its own until then: a step that ends early changes nothing of it, and the save that
+    /// comes whatever fails writes what was there.
+    pub(super) fn map(&self, key: &str) -> Map {
+        let map = self.state.get(key).and_then(Json::as_map);
+        map.cloned().unwrap_or_default()
     }
 
     pub(super) fn put(&mut self, key: &str, map: Map) {
@@ -149,5 +149,32 @@ impl Kept {
     /// Writes these alone, in this order.
     pub(super) fn save_as<const N: usize>(&self, state: [(&str, Json); N]) -> Result<(), Failure> {
         write_atomic(&self.path, &dumps(&object(state), Style::default()), 0o600)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_step_was_given_and_did_not_put_back_is_still_saved() {
+        let place = std::env::temp_dir().join(format!("ct-reports-kept-{}", std::process::id()));
+        let state = r#"{"day": {"date": "2026-12-26"}, "users": {"ann": {"id": "UANN"}}}"#;
+        let Ok(Json::Map(whole)) = json::parse(state) else {
+            panic!("no state")
+        };
+        let mut kept = Kept {
+            path: place.clone(),
+            state: whole,
+        };
+        let mut users = kept.map("users");
+        users.remove("ann");
+        kept.save().unwrap();
+        assert_eq!(fs::read_to_string(&place).unwrap(), state);
+        kept.put("users", users);
+        kept.save().unwrap();
+        let put = r#"{"day": {"date": "2026-12-26"}, "users": {}}"#;
+        assert_eq!(fs::read_to_string(&place).unwrap(), put);
+        fs::remove_file(&place).unwrap();
     }
 }

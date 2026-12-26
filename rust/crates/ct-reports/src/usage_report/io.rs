@@ -135,16 +135,16 @@ struct State {
 }
 
 impl State {
-    fn read(mut file: Kept) -> Self {
+    fn read(file: Kept) -> Self {
         State {
-            users: file.take("users"),
-            recent: file.take("recent"),
-            holders: file.take("holders"),
-            cancelled: file.take("cancelled"),
-            begun: begun::of(&mut file),
-            processes: file.take("procs"),
-            would: file.take("would"),
-            day: file.take("would_day"),
+            users: file.map("users"),
+            recent: file.map("recent"),
+            holders: file.map("holders"),
+            cancelled: file.map("cancelled"),
+            begun: begun::of(&file),
+            processes: file.map("procs"),
+            would: file.map("would"),
+            day: file.map("would_day"),
             file,
         }
     }

@@ -445,7 +445,7 @@ impl Reports<'_> {
         failures: &mut Vec<String>,
     ) -> Result<(), Failure> {
         let today = time::day(time::local(truncate(state.now)));
-        let mut day = Day::take(kept, "day");
+        let mut day = Day::of(kept, "day");
         if !day.date.is_empty() && day.date != today {
             let date = day.date.clone();
             let found = self.hours_or_none(day_span(&date, None), &date, Some(failures))?;
@@ -500,8 +500,8 @@ pub(super) struct Day {
 }
 
 impl Day {
-    pub(super) fn take(kept: &mut Kept, key: &str) -> Self {
-        let day = Json::Map(kept.take(key));
+    pub(super) fn of(kept: &Kept, key: &str) -> Self {
+        let day = Json::Map(kept.map(key));
         Day {
             date: day.get("date").text().to_owned(),
             samples: day.get("samples").items().to_vec(),

@@ -449,7 +449,7 @@ impl Reports<'_> {
     fn cancelled_elsewhere(&self, recorded: &mut Map) -> Vec<Named> {
         let mut cancelled = Map::new();
         for name in ["io.json", "alerts.json"] {
-            for (job, item) in &Kept::beside(self, name).take("cancelled") {
+            for (job, item) in &Kept::beside(self, name).map("cancelled") {
                 cancelled.insert(job, item.clone());
             }
         }
@@ -478,7 +478,7 @@ impl Reports<'_> {
     /// The disks whose load was heavy in the last hour, as the I/O rule recorded them.
     fn hot(&self, since: f64) -> Vec<Hot> {
         let mut mounts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for (_, item) in &Kept::beside(self, "io.json").take("recent") {
+        for (_, item) in &Kept::beside(self, "io.json").map("recent") {
             let text = |key: &str| item.get(key).text().to_owned();
             let (mount, said) = (text("mount"), text("said"));
             let at = item.get("t").as_float().unwrap_or(0.0);
@@ -499,7 +499,7 @@ impl Reports<'_> {
         let mut slack = self.client();
         let (jobs, pending) = self.jobs(now)?;
         let (gpus, out) = self.nodes()?;
-        let mut clocks = kept.take("idle");
+        let mut clocks = kept.map("idle");
         let seen = self.judged(jobs, &mut clocks, now)?;
         kept.put("idle", clocks);
         let state = State {
@@ -551,7 +551,7 @@ impl Reports<'_> {
     ) -> Result<(), Failure> {
         let gone = self.act(&state.jobs, slack, kept, state.now, failures)?;
         let mut gone: Vec<Named> = gone.into_iter().map(Named::from).collect();
-        let mut recorded = kept.take("io_recorded");
+        let mut recorded = kept.map("io_recorded");
         gone.extend(self.cancelled_elsewhere(&mut recorded));
         kept.put("io_recorded", recorded);
         if self.channel().is_empty() {

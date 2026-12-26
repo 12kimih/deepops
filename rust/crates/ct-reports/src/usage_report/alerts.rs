@@ -60,14 +60,14 @@ struct State {
 }
 
 impl State {
-    fn read(mut file: Kept) -> Self {
+    fn read(file: Kept) -> Self {
         State {
-            users: file.take("users"),
-            told: file.take("told"),
-            cancelled: file.take("cancelled"),
-            asked: file.take("asked"),
-            enforced: file.take("enforced"),
-            begun: begun::of(&mut file),
+            users: file.map("users"),
+            told: file.map("told"),
+            cancelled: file.map("cancelled"),
+            asked: file.map("asked"),
+            enforced: file.map("enforced"),
+            begun: begun::of(&file),
             file,
         }
     }
