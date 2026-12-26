@@ -1,5 +1,6 @@
 """rust/tools/shared_tables.py beside a Python that has moved: it is said, and refuses nobody."""
 
+import ast
 import contextlib
 import importlib.util
 import io
@@ -55,6 +56,31 @@ class Moved(unittest.TestCase):
         status, said = self.run_it("write")
         self.assertEqual((status, len(said)), (1, 1), said)
         self.assertEqual((tables.RUST / "crates/one/src/tables.rs").read_text(), before)
+
+
+class Offered(unittest.TestCase):
+    def test_the_python_offers_every_name_the_rust_takes(self):
+        """The Rust has its palettes, words and Slurm's fields from the Python by these names. What one
+        holds may change at any time; one that is renamed takes the table from the Rust, so a module
+        offers it by a public name and keeps that."""
+        tree = ast.parse(Path(tables.__file__).read_text())
+        modules = {
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and node.module == "cluster_tools"
+            for alias in node.names
+        }
+        taken = {
+            (node.value.id, node.attr)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
+        }
+        self.assertGreater(len(taken), 50)
+        self.assertEqual([f"{m}.{n}" for m, n in sorted(taken) if n.startswith("_")], [], "private names")
+        gone = [f"{m}.{n}" for m, n in sorted(taken) if not hasattr(getattr(tables, m), n)]
+        self.assertEqual(gone, [], "keep the name, or mend rust/tools/shared_tables.py with it")
 
 
 if __name__ == "__main__":

@@ -119,26 +119,30 @@ def ct_slurm():
         text(vocab.OUTSIDE_SLURM),
         "The state and QoS of a GPU a process outside any job uses.",
     )
-    out += const("GPU_MODELS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(g)}, // {ALLOWED}\n" for g in vocab._GPU_MODELS) + "]",  # noqa: SLF001
-                 "GPU models, those of datacenters and workstations first, each group the newest first.")  # fmt: skip
+    out += const("GPU_GENERATIONS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(models)}, // {ALLOWED}\n" for _, models in vocab.GPU_GENERATIONS) + "]",
+                 "NVIDIA's generations, the oldest first, the models of each in order.")  # fmt: skip
+    out += const("GPU_LOOKUP", "&[&str]", "&[\n    " + texts(vocab.GPU_LOOKUP)[2:-1] + f", // {ALLOWED}\n]",
+                 "The models in the order a name is searched for them.")  # fmt: skip
     out += const(
-        "QOS_TIERS", "&[&str]", texts(vocab.QOS_TIERS), "The tiers a QoS is shown by, the first served first."
+        "QOS_TIERS", "&[&str]", texts(vocab.QOS_TIERS), "The tiers a QoS is shown by, the last served first."
     )
-    out += const("QOS_ORDER", "&[&str]", texts(vocab._QOS_ORDER), "The first words of QoS names in order.")  # noqa: SLF001
+    out += const("QOS_ORDER", "&[&str]", texts(vocab.QOS_ORDER), "The first words of QoS names in order.")
     out += const("NODE_CLASSES", "&[&str]", texts(vocab.NODE_CLASSES), "The words a node's state is one of.")
     out += const(
         "OPEN_CLASSES", "&[&str]", texts(sorted(vocab.OPEN_CLASSES)), "The classes that still take new work."
     )
-    out += const("DOWN", "&[&str]", texts(sorted(vocab._DOWN)), "Flags of a node nobody can use.")  # noqa: SLF001
-    out += const("DRAIN", "&[&str]", texts(sorted(vocab._DRAIN)), "Flags of a node closed to new jobs.")  # noqa: SLF001
-    out += pairs("BASE", vocab._BASE.items(), "The class of a node's base state.")  # noqa: SLF001
+    out += const("DOWN", "&[&str]", texts(sorted(vocab.DOWN_FLAGS)), "Flags of a node nobody can use.")
+    out += const("DRAIN", "&[&str]", texts(sorted(vocab.DRAIN_FLAGS)), "Flags of a node closed to new jobs.")
+    out += pairs("BASE", vocab.BASE_CLASS.items(), "The class of a node's base state.")
     out += pairs("NODE_HELP", vocab.NODE_HELP.items(), "What each class means.")
     out += pairs("JOB_STATE_KO", vocab.JOB_STATE_KO.items(), "A job's state as a Korean sentence says it.")
     out += pairs("JOB_CODES", vocab.JOB_CODES.items(), "squeue's code for each state of a job.")
     out += const(
         "JOB_HOLDS", "&[&str]", texts(sorted(vocab.JOB_HOLDS)), "States that still own their allocation."
     )
-    out += const("JOB_FINISHED", "&[&str]", texts(sorted(vocab._FINISHED)), "States of a job that has ended.")  # noqa: SLF001
+    out += const(
+        "JOB_FINISHED", "&[&str]", texts(sorted(vocab.JOB_FINISHED)), "States of a job that has ended."
+    )
     out += const(
         "ENDED_REASONS",
         "&[&str]",
@@ -149,8 +153,8 @@ def ct_slurm():
         "REASON_CLASSES", "&[&str]", texts(vocab.REASON_CLASSES), "The families of pending reasons, in order."
     )
     out += pairs(
-        "REASON_RULES", vocab._REASON_RULES, "The patterns of each family, tried in order.", texts, "&[&str]"
-    )  # noqa: SLF001
+        "REASON_RULES", vocab.REASON_RULES, "The patterns of each family, tried in order.", texts, "&[&str]"
+    )
     out += pairs("REASON_TITLE", vocab.REASON_TITLE.items(), "Each family's title.")
     out += pairs("REASON_CODES", vocab.REASON_CODES.items(), "Codes each family has, for the help.")
     out += pairs("REASON_HELP", vocab.REASON_HELP.items(), "What each family means.")

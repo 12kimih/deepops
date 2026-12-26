@@ -33,18 +33,18 @@ class SlurmNamesTests(unittest.TestCase):
         self.assertEqual(NAMES["slurm_version"], str(pinned), "run scripts/deepops/slurm_names.py")
 
     def test_every_node_state_word_is_slurms(self):
-        words = vocab._DOWN | vocab._DRAIN | set(vocab._BASE)
+        words = vocab.DOWN_FLAGS | vocab.DRAIN_FLAGS | set(vocab.BASE_CLASS)
         slurm = set(NAMES["node_states"]) | set(NAMES["partition_states"])
         self.assertEqual(sorted(words - slurm - self.TEXT_ONLY), [])
 
     def test_every_job_state_word_is_slurms_and_every_state_has_a_code(self):
-        words = set(vocab.JOB_CODES) | vocab.JOB_HOLDS | vocab._FINISHED
+        words = set(vocab.JOB_CODES) | vocab.JOB_HOLDS | vocab.JOB_FINISHED
         self.assertEqual(sorted(words - set(NAMES["job_states"])), [])
 
     def test_every_reason_rule_matches_a_slurm_reason(self):
         dead = [
             (family, p)
-            for family, patterns in vocab._REASON_RULES
+            for family, patterns in vocab.REASON_RULES
             for p in patterns
             if p and not any(fnmatchcase(r, p) for r in NAMES["job_reasons"])
         ]
@@ -57,7 +57,7 @@ class SlurmNamesTests(unittest.TestCase):
             for r in NAMES["job_reasons"]
             if vocab.reason_class(r) == "other" and r not in vocab.ENDED_REASONS
         ]
-        self.assertEqual(other, [], "classify them in vocab._REASON_RULES (or ENDED_REASONS)")
+        self.assertEqual(other, [], "classify them in vocab.REASON_RULES (or ENDED_REASONS)")
 
 
 class NodeStateTests(unittest.TestCase):

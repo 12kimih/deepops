@@ -37,7 +37,7 @@ PAST = "earlier"
 # by release. A type is a site's own name for a card (Slurm's gres type: rtx_8000, 2080_ti),
 # so a model is looked for within it. One this table does not know comes after those it does,
 # by name.
-_GPU_GENERATIONS = (
+GPU_GENERATIONS = (
     ("kepler", ("titan", "k80")),
     ("maxwell", ("titan_x",)),
     ("pascal", ("1080", "titan_xp", "p100", "p40")),
@@ -48,21 +48,21 @@ _GPU_GENERATIONS = (
     ("ada", ("4080", "4090", "6000_ada", "l40", "l4", "l40s")),  # sensitive-guard: allow (NVIDIA's models, not a site's)
     ("blackwell", ("5080", "5090", "pro_4000", "pro_4500", "pro_5000", "pro_6000", "b200", "gb200", "b300", "gb300")),
 )  # fmt: skip
-_GPU_RANK = {model: (generation, place) for generation, (_, models) in enumerate(_GPU_GENERATIONS)
+_GPU_RANK = {model: (generation, place) for generation, (_, models) in enumerate(GPU_GENERATIONS)
              for place, model in enumerate(models)}  # fmt: skip
 # A name may hold two models (rtx_6000_ada: rtx_6000 and 6000_ada); the generation's name or
 # the longer one says which it is.
-_GPU_LOOKUP = sorted(_GPU_RANK, key=lambda m: ("ada" not in m.split("_"), -len(m)))
+GPU_LOOKUP = sorted(_GPU_RANK, key=lambda m: ("ada" not in m.split("_"), -len(m)))
 
 
 def _gpu_rank(gpu_type):
     name = f"_{re.sub(r'[^a-z0-9]+', '_', gpu_type.lower())}_"
-    found = next((m for m in _GPU_LOOKUP if f"_{m}_" in name), None)
-    return _GPU_RANK.get(found, (len(_GPU_GENERATIONS), 0))
+    found = next((m for m in GPU_LOOKUP if f"_{m}_" in name), None)
+    return _GPU_RANK.get(found, (len(GPU_GENERATIONS), 0))
 
 
 def gpu_rank(gpu_type):
-    """GPU_TYPE's sort key by its generation alone (_GPU_GENERATIONS), one without a name last."""
+    """GPU_TYPE's sort key by its generation alone (GPU_GENERATIONS), one without a name last."""
     return (not gpu_type, *_gpu_rank(gpu_type or ""), site.natural(gpu_type or ""))
 
 
@@ -78,7 +78,7 @@ def gpu_order(gpu_type, order=None):
 # The tiers a QoS is shown by, the last to be served first: a QoS is of the tier its
 # name's first word says (high_team1: high); any other is shown by its own name.
 QOS_TIERS = ("low", "medium", "high")
-_QOS_ORDER = ("low", "normal", "medium", "high", "urgent")
+QOS_ORDER = ("low", "normal", "medium", "high", "urgent")
 
 
 def qos_tier(name):
@@ -96,7 +96,7 @@ def qos_order(name, order=()):
     without a name last."""
     name = name or ""
     word = name.split("_", 1)[0]
-    tier = _QOS_ORDER.index(word) if word in _QOS_ORDER else len(_QOS_ORDER)
+    tier = QOS_ORDER.index(word) if word in QOS_ORDER else len(QOS_ORDER)
     order = list(order)
     if name in order:
         place = (order.index(name), 0)
@@ -115,7 +115,7 @@ def qos_order(name, order=()):
 NODE_CLASSES = ("idle", "mix", "alloc", "maint", "drain", "down")
 OPEN_CLASSES = frozenset(("idle", "mix", "alloc"))  # still take new work
 
-_DOWN = frozenset(
+DOWN_FLAGS = frozenset(
     (
         "DOWN",
         "FAIL",
@@ -130,11 +130,11 @@ _DOWN = frozenset(
         "INACTIVE",
     )
 )
-_DRAIN = frozenset(("DRAIN", "DRAINING", "DRAINED", "REBOOT_ISSUED"))
+DRAIN_FLAGS = frozenset(("DRAIN", "DRAINING", "DRAINED", "REBOOT_ISSUED"))
 # MAINTENANCE is the JSON's word for a node in a maintenance reservation, sinfo's "maint":
 # its own class, as sinfo has it, since a window is planned and says nothing of the node's
 # health (a drained node in a window still reads drain: the admin's mark says more).
-_BASE = {"IDLE": "idle", "MIXED": "mix", "ALLOCATED": "alloc", "COMPLETING": "alloc", "BLOCKED": "alloc"}
+BASE_CLASS = {"IDLE": "idle", "MIXED": "mix", "ALLOCATED": "alloc", "COMPLETING": "alloc", "BLOCKED": "alloc"}
 
 NODE_HELP = {
     "idle": "no jobs; takes work (a powered-down cloud node counts)",
@@ -153,13 +153,13 @@ def node_class(state):
     flags = _flags(state)
     if flags == ["UP"]:
         return ""
-    if _DOWN & set(flags):
+    if DOWN_FLAGS & set(flags):
         return "down"
-    if _DRAIN & set(flags):
+    if DRAIN_FLAGS & set(flags):
         return "drain"
     if "MAINTENANCE" in flags:
         return "maint"
-    return _BASE.get(flags[0], "down")
+    return BASE_CLASS.get(flags[0], "down")
 
 
 def node_schedulable(state):
@@ -303,7 +303,7 @@ JOB_CODES = {
 JOB_HOLDS = frozenset(
     ("RUNNING", "COMPLETING", "CONFIGURING", "RESIZING", "SIGNALING", "SUSPENDED", "STOPPED", "STAGE_OUT")
 )
-_FINISHED = frozenset(
+JOB_FINISHED = frozenset(
     (
         "COMPLETED",
         "CANCELLED",
@@ -355,7 +355,7 @@ def job_holds(state):
 def job_active(state):
     """Would squeue list it by default: not finished, or still completing."""
     flags = {f.upper() for f in state or []}
-    return "COMPLETING" in flags or not (flags & _FINISHED)
+    return "COMPLETING" in flags or not (flags & JOB_FINISHED)
 
 
 def job_rank(code):
@@ -372,7 +372,7 @@ def job_rank(code):
 
 REASON_CLASSES = ("wait", "limit", "over", "nodes", "start", "held", "error")
 
-_REASON_RULES = (
+REASON_RULES = (
     (
         "wait",
         (
@@ -486,7 +486,7 @@ REASON_HELP = {
 def reason_class(code):
     """The family of a pending reason code, or "other"."""
     code = code or ""
-    for family, patterns in _REASON_RULES:
+    for family, patterns in REASON_RULES:
         if any(fnmatchcase(code, p) for p in patterns):
             return family
     return "other"
