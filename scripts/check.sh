@@ -460,7 +460,10 @@ watch_steps() {
 run_one() {
     local i="$1" start=${SECONDS} status=ok pid began="${EPOCHREALTIME:-}" wrap=()
     # A step the cache may keep runs under the tracer, which logs what it reads.
-    if [ "${cache_mode[$i]:-plain}" = trace ]; then wrap=("${tracer[@]}" "${logs}/${i}.trace"); fi
+    if [ "${cache_mode[$i]:-plain}" = trace ]; then
+        wrap=("${tracer[@]}" "${logs}/${i}.trace")
+        (shopt -s dotglob; printf '%s\0' /etc/*) >"${logs}/${i}.trace.etc"  # check_cache.py SAME_NAMES
+    fi
     # Its own session and process group (setsid): stop_steps ends the step and all it
     # started, a test's ansible-playbook or container among them.
     DEEPOPS_HOST_GUARD_LOG="${logs}/${i}.host" setsid nice -n 10 "${wrap[@]}" bash -c "${commands[$i]}" >"${logs}/${i}" 2>&1 </dev/null &
@@ -481,7 +484,7 @@ run_one() {
     if [ "${status}" = ok ] && [ "${#wrap[@]}" -gt 0 ] && [ -n "${began}" ] && [ ! -e "${logs}/${i}.late" ]; then
         kept="$(nice -n 10 "${python}" scripts/deepops/check_cache.py record "${logs}/cache" "${i}" "${logs}/${i}.trace" "${began}" 2>&1 | head -1)" || true
     fi
-    rm -f "${logs}/${i}.trace"
+    rm -f "${logs}/${i}.trace" "${logs}/${i}.trace.etc"
     echo "${status}" >"${logs}/${i}.status"
     [ "${status}" = stopped ] || [ -e "${logs}/${i}.late" ] || printf '%s\t%s\n' "${took}" "${names[$i]}" >"${logs}/${i}.time"
     printf '%-6s %4ss  %s%s\n' "${status}" "${took}" "${names[$i]}" "${kept:+  (${kept})}"

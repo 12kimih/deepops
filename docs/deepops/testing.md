@@ -188,7 +188,11 @@ Python lists to find a module counts by the names asked for, not by all it holds
 of our own ([`sitecustomize.py`](../../scripts/deepops/by_name/sitecustomize.py)) says to the trace which
 module was looked for where. And a question to git (`ANSWERS`: a diff, a status, a file at a
 revision) counts by git's answer, asked again, not by `HEAD` and the index it is worked out from, so a
-commit runs again only the steps it gives another answer. The kernel's release counts for every step, the host's name
+commit runs again only the steps it gives another answer. A listing of `/etc`, and of no other directory, is
+as it was where its names were the same before the step and after it, whatever a deploy wrote there
+meanwhile (`SAME_NAMES`): each file is written under a name of the moment first, and the steps that look for
+the distribution there lost their passes for as long as a deploy ran. Not seen is a name that came and
+went while the step ran. The kernel's release counts for every step, the host's name
 and addresses for one that starts a program to say them, and whether it has an address in
 a family for one that looks a name up. What only names a host (its name, addresses, board)
 counts until the step has passed on two hosts; from then on a pass of any host is good where
