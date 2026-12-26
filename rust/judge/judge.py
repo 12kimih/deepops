@@ -37,6 +37,7 @@ import fcntl
 import gzip
 import hashlib
 import importlib
+import io
 import os
 import pty
 import re
@@ -50,6 +51,7 @@ import sys
 import tempfile
 import termios
 import time
+import zipfile
 import zlib
 from collections import Counter
 from pathlib import Path
@@ -489,6 +491,8 @@ def tree(top):
     found, packed = {}, {}
     for path, st in entries(top):
         content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        if path.suffix == ".xlsx" and isinstance(content, bytes):
+            content = workbook(content)
         if path.suffix == ".gz" and isinstance(content, bytes):
             packed[path] = hashlib.sha256(content).hexdigest()
             content = unpacked(content)
@@ -510,6 +514,20 @@ def unpacked(data):
         return f"[judge: no whole gzip file: {e}]\n".encode() + data
     name = data[10:].split(b"\0")[0] if len(data) > 3 and data[3] & 8 else b""
     return f"[gzip {data[:10].hex()} {name!r}]\n".encode() + held
+
+
+def workbook(data):
+    """What a workbook holds: each member as the archive names it, in its order, with its time,
+    mode and method, then its bytes. How they are packed is the compressor's own."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as book:
+            parts = [
+                (m.filename, m.date_time, m.compress_type, oct(m.external_attr), book.read(m))
+                for m in book.infolist()
+            ]
+    except (zipfile.BadZipFile, zlib.error, EOFError) as e:
+        return f"[judge: no whole workbook: {e}]\n".encode() + data
+    return b"".join(f"[{said}]\n".encode() + held + b"\n" for *said, held in parts)
 
 
 def differences(old, new):
