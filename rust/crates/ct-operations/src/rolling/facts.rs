@@ -59,7 +59,22 @@ impl Fact {
     }
 }
 
-type Measured = BTreeMap<Fact, f64>;
+/// The image a node boots, as its Warewulf server has it (label node).
+const IMAGE: &str = "warewulf_node_image_info";
+/// The nodes that run an earlier build of theirs (`roles/prometheus` rules/os-updates.yml).
+const BEHIND: &str = "deepops:node_image_behind:info";
+/// That a node says which packages it runs, without which nobody knows whether it is behind.
+const REPORTS: &str = "os_updates_packages_digest_info";
+
+/// What a node's measurement says.
+#[derive(Debug, Default)]
+pub(super) struct Measured {
+    facts: BTreeMap<Fact, f64>,
+    /// The image it boots: it is upgraded in that, never by its reboot program.
+    image: String,
+    behind: bool,
+    reports: bool,
+}
 
 /// What is known of the nodes' updates.
 pub(super) enum Known {
@@ -95,6 +110,7 @@ pub(super) fn read(url: &str) -> Known {
         .into_iter()
         .filter_map(metric)
         .map(|(.., metric)| *metric)
+        .chain([IMAGE, BEHIND, REPORTS])
         .collect();
     let query = format!("{{__name__=~\"{}\", kind=~\"all|\"}}", names.join("|"));
     let rows = match Prometheus::new(url, TIMEOUT, "").query(&query, At::Now) {
@@ -107,11 +123,26 @@ pub(super) fn read(url: &str) -> Known {
     let mut hosts: HashMap<String, Measured> = HashMap::new();
     for row in rows {
         let metric = row.get("metric");
-        let host = hosts.entry(host_of(metric).to_owned()).or_default();
         let name = metric.get("__name__").text();
+        if name == IMAGE {
+            // Its server says it, about the node.
+            let node = metric.get("node").text().to_owned();
+            metric
+                .get("image")
+                .text()
+                .clone_into(&mut hosts.entry(node).or_default().image);
+            continue;
+        }
+        let host = hosts.entry(host_of(metric).to_owned()).or_default();
+        match name {
+            BEHIND => host.behind = true,
+            REPORTS => host.reports = true,
+            _ => {}
+        }
         let fact = Fact::ALL.iter().find(|(.., own)| *own == name);
         if let (Some((fact, ..)), Some(value)) = (fact, value(&row).filter(|n| !n.is_nan())) {
-            host.entry(*fact)
+            host.facts
+                .entry(*fact)
                 .and_modify(|own| *own = fact.worse(*own, value))
                 .or_insert(value);
         }
@@ -121,15 +152,29 @@ pub(super) fn read(url: &str) -> Known {
 
 impl Known {
     /// Only a fresh, whole measurement of no package and no reboot, from package lists within
-    /// their declared age, is "nothing to do".
+    /// their declared age, is "nothing to do"; of a node that boots an image, that it runs its
+    /// last build.
     pub(super) fn judge(&self, node: &str, now: f64) -> Verdict {
         let unknown =
             |why: &str| Verdict::Updates(format!("its updates unknown ({why}): taken as pending"));
-        let none = Measured::new();
-        let facts = match self {
+        let none = Measured::default();
+        let host = match self {
             Known::Nothing { why } => return unknown(why),
             Known::Hosts(hosts) => hosts.get(node).unwrap_or(&none),
         };
+        let image = &host.image;
+        if !image.is_empty() {
+            return if !host.reports {
+                Verdict::Updates(format!(
+                    "which build of its image {image} it runs is unknown: taken as pending"
+                ))
+            } else if host.behind {
+                Verdict::Updates(format!("an earlier build of its image {image}"))
+            } else {
+                Verdict::Level(format!("it runs the last build of its image {image}"))
+            };
+        }
+        let facts = &host.facts;
         let missing: Vec<&str> = Fact::ALL
             .iter()
             .filter(|(fact, ..)| !facts.contains_key(fact))

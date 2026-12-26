@@ -70,6 +70,12 @@ def cases():
     add("no arches said", cfg={k: v for k, v in config().items() if k != "arches"})
     add("a sync over the snapshot of the day", files=snapshots("2026-12-26", latest="snapshots/2026-12-26"))
     add("a sync over what one before left", files={**snapshots(".new-2026-12-26", ".old-2026-12-26", ".new-2026-12-25"), "shared/repos/.latest": "x", "shared/repos/.sync/epel/repodata/stale.gz": "s", "shared/repos/.sync/epel/gone.rpm": "g"})  # fmt: skip
+    aside = snapshots(".old-2026-12-25", ".old-2026-12-24", "2026-12-24", ".new-2026-12-25", latest="snapshots/2026-12-25")  # fmt: skip
+    add("one before was stopped as it published", files=aside)
+    add("one before was stopped as it published, and a repository fails", files={**aside, "upstream/ohpc.fails": ""})  # fmt: skip
+    add("one before was stopped as it published the first", files=snapshots(".new-2026-12-26"))
+    add("a file where a snapshot was moved aside", files={"shared/repos/snapshots/.old-2026-12-24": "x", "shared/repos/snapshots/.old-": "x", "upstream/ohpc.fails": ""})  # fmt: skip
+    add("snapshots nobody may read", files={"shared/repos/snapshots": lambda p: (p.mkdir(parents=True), p.chmod(0))})  # fmt: skip
     add(
         "a stale link beside latest",
         files={
@@ -215,6 +221,10 @@ BREAKS = [
     ("package_mirror", "if p.is_dir() and DATE.fullmatch(p.name)", "if DATE.fullmatch(p.name)"),
     ("package_mirror", "        final.rename(old)", "        shutil.rmtree(final)\n        old.mkdir()\n        (old / 'x').mkdir()\n        raise SystemExit(9)"),
     ("package_mirror", "            shutil.rmtree(os.path.join(dest, METADATA), ignore_errors=True)", "            pass"),
+    ("package_mirror", "        recover(root)\n        for repo", "        for repo"),
+    ("package_mirror", 'and final.exists()):', "):"),
+    ("package_mirror", 'name.startswith(".new-") or ', ""),
+    ("package_mirror", "            (base / name).rename(final)", "            pass"),
     ("package_mirror", 'f.endswith(".rpm")', "f"),
     ("package_mirror", 'and os.path.isfile(os.path.join(dest, METADATA, "repomd.xml"))', ""),
     ("package_mirror", "return 1 if failed else 0", "return 0"),

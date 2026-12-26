@@ -110,6 +110,7 @@ fn sync(config: &Config) -> Result<u8, Failure> {
             return Err(Failure::CannotRun(format!("another sync runs ({holder})")));
         }
     };
+    snapshots.recover()?;
     for repository in &config.repositories {
         let into = fetched.join(&repository.name);
         let began = time::now();
