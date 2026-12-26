@@ -116,9 +116,9 @@ _cluster_tools_fixed_items:
 # of the environment (user_environment_files, zz-cluster-environment.sh last), and not
 # one of them, since it prints: a shell started without a login never reads it.
 _cluster_tools_actions_hook: /etc/profile.d/zz-cluster-tools-actions.sh
-# The most a login waits on it: its three Prometheus queries, each given up after
-# action_usage's BRIEF_TIMEOUT, and Python's start.
-_cluster_tools_actions_wait: 5
+# The most a login waits on it, in seconds: action_usage's BRIEF_LIMIT and Python's start
+# (0.17 in all on a login node, 2026-12-26).
+_cluster_tools_actions_wait: 0.8
 
 # The users' environment entries a login gets (a job-only one is the task prolog's).
 cluster_tools_profile_entries: "{{ user_environment_entries | rejectattr('login', 'equalto', '') | list }}"
