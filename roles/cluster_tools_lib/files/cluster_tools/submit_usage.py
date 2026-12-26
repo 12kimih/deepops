@@ -42,10 +42,12 @@ def rows(user, cfg, prom, now, load=slurm.load):
             out.append(rules.queued(user, jobs, load("associations"), rules.near(cfg), load("qos"), cfg))
         except slurm.Error as e:
             out = [rules.unknown(r, str(e)) for r in ("running-limits", "queued-jobs")]
-    disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", rules.NO_PROMETHEUS)
+    disk = rules.unknown("disk", rules.NO_PROMETHEUS)
+    if prom:
+        disk = rules.measured("disk", lambda: rules.disk(user, cfg, prom, now))
     if disk.state == "warn":  # past a warning level only: no hold, at any place
         disk = replace(disk, state="ok", parts=[replace(p, state="ok") for p in disk.parts])
-    out += [disk, rules.membership(user, cfg, now)]
+    out += [disk, rules.measured("membership-end", lambda: rules.membership(user, cfg, now))]
     return out
 
 

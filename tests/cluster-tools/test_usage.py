@@ -41,6 +41,31 @@ class Usage(unittest.TestCase):
         done = self.run_with({"prometheus_url": ""}, "-u", "user1", "--json", path=False)
         self.assertEqual(done.returncode, 3, done.stderr)
 
+    def test_one_source_down_hides_no_other_rule(self):
+        """A Prometheus that did not answer, or an end nobody could read, ended `usage submit`
+        before it said a word of the caps on jobs."""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "user1").write_text("{")
+            cfg = {"prometheus_url": "http://127.0.0.1:9", "disk": {"holds_on": True}, "ends_dir": d}
+            done = self.run_with(cfg, "submit", "--json")
+        self.assertEqual((done.returncode, done.stderr), (3, ""))
+        states = {r["rule"]: r["state"] for r in json.loads(done.stdout)["rules"]}
+        self.assertEqual((states["disk"], states["membership-end"]), ("?", "?"))
+        self.assertNotEqual(states["queued-jobs"], "?")
+
+    def test_login_limits_nobody_can_read_hide_no_other_rule(self):
+        cfg = {"login": {"TasksMax": 10}, "queued": {}}
+        for broken in ("login_sample", "login"):
+            with (
+                self.subTest(broken=broken),
+                mock.patch.object(rules, broken, side_effect=PermissionError(13, "no")),
+            ):
+                rows = {r.rule: r for r in rules.overview("kim", cfg, uid=1 << 30, prom=None)}
+                self.assertEqual(len(rows), len(rules.RULES))
+        self.assertEqual(
+            (rows["login-limits"].state, rows["login-limits"].when), ("?", "이 계정으로 읽기 불가")
+        )
+
     def test_the_help_lists_the_subcommands_and_the_json_keys(self):
         text = run_tool("usage", "--help").stdout
         for sub in usage.GROUP.subs:
