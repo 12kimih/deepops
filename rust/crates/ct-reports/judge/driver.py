@@ -101,6 +101,11 @@ def fs_act(cfg, url, state, now, here, preview, uids, found, ended):
     return {"lines": lines, "failures": failures, "state": state, "asked": asked}
 
 
+def busiest(uid, mount, measure):
+    found = fs_rule.login_process(uid, mount, measure)
+    return found and [found["key"], found["pid"], found["comm"]]
+
+
 def message(sources, disks, people, failures, at):
     try:
         return site_usage.disk_message(at or 1797238800, sources, disks, people, failures)
@@ -125,7 +130,7 @@ def site_read(sources, mounts, names, at=None):
 
 FUNCTIONS = {
     "ladder": {"track": tracked, "due": ladder.cancel_due, "cancel": cancelled},
-    "fs_rule": {"act": fs_act},
+    "fs_rule": {"act": fs_act, "busiest": busiest},
     "status_mail": {"sizes": lambda *of: [status_mail.size(n) for n in of]},
     "site_usage": {"read": site_read, "disks": lambda *of: [site_usage.disk_of(d) for d in of], "shares": lambda *of: [site_usage.share(*s) for s in of]},
     "usage_bill": {"run": bill_run, "model": bill_model, "periods": periods, "check": lambda bill: usage_bill.check(bill, "here")},

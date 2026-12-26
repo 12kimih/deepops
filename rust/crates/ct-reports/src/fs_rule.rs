@@ -7,6 +7,8 @@
 //! walks a tree weighs by the reads it does: an estimate, said as one. By its mode each kind acts,
 //! only says what it would do, or does nothing.
 
+mod host;
+
 use std::cmp::Ordering;
 
 use ct_prom::Prometheus;
@@ -18,6 +20,8 @@ use ct_text::json::{Map, object};
 use ct_text::number::truncate;
 
 use crate::ladder::{self, Target};
+
+pub use host::Host;
 
 const RULE: &str = "fs-heavy";
 /// How long the record of an end, or of one it would make, is kept: a source acted on is not acted

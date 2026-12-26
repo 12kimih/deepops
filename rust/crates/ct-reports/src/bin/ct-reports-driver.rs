@@ -11,7 +11,7 @@ use ct_notify::mail::{Attachment, Mail, Refusal, Reply, SendError, Smtp};
 use ct_prom::Prometheus;
 use ct_prom::api::At;
 use ct_reports::energy_ledger::config::Split;
-use ct_reports::fs_rule::{self, Logins, Measure, Process, Rule};
+use ct_reports::fs_rule::{self, Host, Logins, Measure, Process, Rule};
 use ct_reports::ladder::{self, Clock, Memory, Target};
 use ct_reports::site_usage::{self, Disk, Source};
 use ct_reports::status_mail;
@@ -438,6 +438,19 @@ fn called(function: (&str, &str), given: &[Json]) -> Result<Json, Failure> {
         }
         ("ladder", "cancel") => Ok(cancel(at)),
         ("fs_rule", "act") => act(at),
+        ("fs_rule", "busiest") => {
+            let measure = match at(2).text() {
+                "bytes" => Measure::Bytes,
+                _ => Measure::Metadata,
+            };
+            let mut host = Host {
+                proc_root: Path::new("/proc"),
+            };
+            let found = host.busiest(at(0).as_int().unwrap_or(0), at(1).text(), measure);
+            Ok(found.map_or(Json::Null, |found| {
+                Json::List(vec![found.key.into(), found.pid.into(), found.comm.into()])
+            }))
+        }
         ("status_mail", "sizes") => Ok(each(given, |of| status_mail::size(number(of)).into())),
         ("site_usage", "read") => site(at),
         ("site_usage", "disks") => Ok(each(given, |of| site_usage::disk_of(of.text()).into())),

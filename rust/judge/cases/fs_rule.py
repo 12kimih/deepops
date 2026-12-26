@@ -2,6 +2,8 @@
 
 from cases.ladder import NOW, driven
 from cases.ladder import record, reply
+from hosts import JOB as IN_A_JOB
+from hosts import MOUNTS, Host, login, mountinfo
 from ranges import url
 
 HELD = "source_mount:fs_share:heavy and count_over_time(source_mount:fs_share:heavy[{0}m:1m]) >= {0}"
@@ -23,6 +25,53 @@ CANCELLED = {
     "slurm/after": reply([record(100, "CANCELLED")]),
     "slurm/scontrol.update": "",
 }
+
+
+def io(rchar, wchar=0, syscr=0, syscw=0):
+    return f"rchar: {rchar}\nwchar: {wchar}\nsyscr: {syscr}\nsyscw: {syscw}\nread_bytes: 0\nwrite_bytes: 0\n"
+
+
+def sampled():
+    """Whom of a person's login processes the rule would end: what each did between two samples."""
+    h = Host()
+    there = {"cwd": "/run/disk", "io": 1}
+    rows = {
+        100: ({"comm": "copies", **there}, io(1000, 5, 3, 3), io(6000, 1005, 4, 50)),
+        101: ({"comm": "asks", **there}, io(0, 0, 10, 5), io(10, 0, 9000, 7)),
+        102: ({"comm": "elsewhere", "cwd": "/dev", "io": 1}, io(0), io(10**9, 0, 10**9)),
+        103: ({"comm": "bash", "session": 103, "tty": 34816, **there}, io(0), io(10**9, 0, 10**9)),
+        104: ({"comm": "in a job", "cgroup": IN_A_JOB, **there}, io(0), io(10**9, 0, 10**9)),
+        105: ({"comm": "another's", "uid": 2002, "cgroup": login(2002), **there}, io(0), io(10**6, 0, 0)),
+        106: ({"comm": "ended", "state": "Z", **there}, io(0), io(10**9, 0, 10**9)),
+        107: ({"comm": "went back", **there}, io(10**9, 0, 10**9), io(5)),
+        108: ({"comm": "unread", **there}, "rchar: 5\n", io(10**9, 0, 10**9)),
+        109: ({"comm": "no number", **there}, io(0), "rchar: x\nwchar: 1\nsyscr: 1\nsyscw: 1\n"),
+        110: ({"comm": "root's in their slice", "ids": [0, 0, 0, 0], **there}, io(0), io(10**9, 0, 10**9)),
+        111: ({"comm": "idle", "uid": 2003, "cgroup": login(2003), **there}, io(5), io(5)),
+    }
+    for pid, (more, first, second) in rows.items():
+        h.process(pid, **more)
+        # Each sample reads it twice: whose the process is, then what it did.
+        h.changes(f"proc/{pid}/io", first, first, second)
+    h.put("proc/self/mountinfo", mountinfo(MOUNTS))
+    out = []
+    asked = [(2001, "/run/disk", "bytes"), (2001, "/run/disk", "meta"), (2001, "/dev", "bytes"), (2002, "/run/disk", "bytes"),
+             (2003, "/run/disk", "bytes"), (4242, "/run/disk", "meta"), (2001, "/run/disk/../disk/", "meta")]  # fmt: skip
+    for uid, mount, measure in asked:
+        given = h.case(env={"JUDGE_NOW": "{dir}/now"})
+        given["files"] = {**given["files"], "now": str(NOW)}
+        out.append(
+            driven(
+                f"the busiest of {uid} on {mount} by {measure}",
+                "busiest",
+                uid,
+                mount,
+                measure,
+                module="fs_rule",
+                **given,
+            )
+        )
+    return out
 
 
 def cases():
@@ -139,7 +188,7 @@ def cases():
             fakes="reports",
         )
     )
-    return out
+    return out + sampled()
 
 
 F = "fs_rule"
@@ -158,4 +207,12 @@ BREAKS = [
     (F, "run, user=h[\"user\"])", "run)"),
     (F, "if preview or not enforcement.acts(mode):", "if not enforcement.acts(mode):"),
     (F, "                if not ended:\n                    failures", "                if False:\n                    failures"),
+    (F, "which = 0 if measure == \"bytes\" else 1", "which = 0"),
+    (F, "int(fields[\"rchar\"]) + int(fields[\"wchar\"])", "int(fields[\"wchar\"])"),
+    (F, "int(fields[\"syscr\"]) + int(fields[\"syscw\"])", "int(fields[\"syscw\"])"),
+    (F, " or row[\"keep\"]:", ":"),
+    (F, "row[\"uid\"] != uid or ", ""),
+    (F, "        if not login_procs.has_file_on(proc_root, pid, device):\n            continue\n", ""),
+    (F, "if moved > 0 and", "if moved >= 0 and"),
+    (F, "moved > best[\"moved\"]", "moved < best[\"moved\"]"),
 ]  # fmt: skip
