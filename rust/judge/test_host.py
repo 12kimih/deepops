@@ -5,11 +5,15 @@ done to the disk, and what a run never came by failed by the judge."""
 import json
 import os
 import pwd
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -245,11 +249,56 @@ with open("y") as f: say([f.read(), open("seen").read().split()])
         self.assertTrue(all("'euid\\t0'" in how for _, how in found), found)
 
 
+class Ended(unittest.TestCase):
+    def test_what_the_program_ended_goes_though_the_program_was_gone_first(self):
+        """A process takes its signal when the kernel next runs it: a program that ended one and
+        was gone at once left its directory in the host, in four of five runs."""
+        host, went = world.World.__new__(world.World), []
+        host.ended = lambda pid, status, one: went.append((pid, os.waitstatus_to_exitcode(status), one))
+        stays, goes = (subprocess.Popen(["sleep", "60"]) for _ in range(2))
+        self.addCleanup(stays.wait)
+        self.addCleanup(stays.kill)
+        goes.kill()
+        host.settle({stays.pid: "stays", goes.pid: "goes"})
+        goes.returncode = -signal.SIGKILL  # it was waited for there
+        self.assertEqual(went, [(goes.pid, -signal.SIGKILL, "goes")])
+
+
 class Pipes(unittest.TestCase):
     def test_a_file_gone_before_its_next_reader_ends_the_telling(self):
         host = world.World.__new__(world.World)
         host.place = "/none"
         self.assertIsNone(host.tell("/none/proc/2/stat", ["one"]))
+
+    def test_a_reader_that_came_before_its_file_went_is_not_left_waiting(self):
+        """A program held a process's stat open as the process ended, and hung: in one of some
+        thousands of runs on a busy node."""
+        with tempfile.TemporaryDirectory() as place:
+            host = world.World.__new__(world.World)
+            host.place = place
+            process = Path(place, "2")
+            process.mkdir()
+            os.mkfifo(process / "stat")
+            said, calls, real = [], [], os.open
+
+            def reads():
+                for _ in range(2):  # it waits in the second as the directory goes
+                    said.append((process / "stat").read_text())
+
+            def opened(path, *how):
+                calls.append(path)
+                if len(calls) == 2:
+                    time.sleep(0.5)
+                    process.rename(Path(place, "gone"))
+                return real(path, *how)
+
+            telling = {"target": host.tell, "args": (str(process / "stat"), ["one", "two"])}
+            with mock.patch.object(world.os, "open", opened):
+                threading.Thread(**telling, daemon=True).start()
+                reader = threading.Thread(target=reads, daemon=True)
+                reader.start()
+                reader.join(10)
+            self.assertEqual(said, ["one", "two"])
 
 
 if __name__ == "__main__":

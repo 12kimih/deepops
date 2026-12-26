@@ -50,6 +50,12 @@ def cases():
             host((9, False), (3, True)),
             ("unclean", "--hours", str(hours)),
         )
+    for seconds in (10799, 10800.5, 10802):
+        out.add(
+            f"back {seconds} s ago, of 3 h",
+            host((9, False), (seconds / HOUR, True)),
+            ("unclean", "--hours", "3"),
+        )
     since = {f"lost{ago}": NOW - ago * HOUR for ago in (12, 10, 5, 4, 3, 0.2)}
     for name, record in {
         "boots the journal lost": since, "one the journal has too": {"b0": NOW - 20 * HOUR, "b1": 5, "x": NOW - 2 * HOUR}, "this one": {HERE: NOW - 700, "x": NOW - 5 * HOUR},
@@ -135,7 +141,7 @@ def cases():
 
 BREAKS = [
     ("boots", "if clean is False and back >= since]", "if clean is False and back > since]"),
-    ("boots", "if clean is False and back >= since]", "if not clean and back >= since]"),
+    ("boots", "if clean is False and back >= since]", "if clean is True and back >= since]"),
     ("boots", "for (_, clean), (back, _) in zip(boots, boots[1:])", "for back, clean in boots"),
     ("boots", 'key=lambda b: b["index"]', 'key=lambda b: b["first_entry"]'),
     ("boots", "if k not in began and first < v < began[this]", "if k not in began and first <= v < began[this]"),

@@ -48,8 +48,9 @@ fn array_runs(spec: &str) -> Vec<Run> {
 /// How many tasks a pending array record stands for: Slurm keeps an array's unstarted tasks
 /// as one record, and each is a job to the scheduler and to every limit.
 pub fn array_tasks(spec: &str) -> i64 {
-    let count = |(first, last, step): Run| (last - first).div_euclid(step) + 1;
-    array_runs(spec).into_iter().map(count).sum::<i64>().max(1)
+    let count = |(first, last, step): Run| (last - first).div_euclid(step).saturating_add(1);
+    let counts = array_runs(spec).into_iter().map(count);
+    counts.fold(0, i64::saturating_add).max(1)
 }
 
 /// The numbers of those tasks; none for a list Slurm cut short ("...").
@@ -120,7 +121,7 @@ pub fn waiting(job: &Json) -> Option<(i64, i64)> {
     let tasks = tasks(job);
     Some((
         tasks,
-        tasks * Tres::parse(job.get("tres_req_str").text()).count("gres/gpu"),
+        tasks.saturating_mul(Tres::parse(job.get("tres_req_str").text()).count("gres/gpu")),
     ))
 }
 
@@ -175,7 +176,8 @@ pub fn cores_kept(node: &Json) -> i64 {
         return i64::try_from(cores.len()).unwrap_or(i64::MAX);
     }
     let each = node.get("res_cores_per_gpu").as_int().unwrap_or(0);
-    each * node_gpus(node.get("gres").text()).values().sum::<i64>()
+    let gpus = node_gpus(node.get("gres").text());
+    each.saturating_mul(gpus.values().copied().fold(0, i64::saturating_add))
 }
 
 /// The CPUs a job holds on each of its nodes; none before it starts.
@@ -193,7 +195,8 @@ pub fn node_cpus(job: &Json) -> IndexMap<String, i64> {
             .as_int()
             .filter(|&count| count != 0 && !name.is_empty())
         {
-            *out.entry(name.to_owned()).or_insert(0) += count;
+            let held: &mut i64 = out.entry(name.to_owned()).or_insert(0);
+            *held = held.saturating_add(count);
         }
     }
     out
@@ -215,7 +218,9 @@ pub fn cpus_per_gpu(job: &Json) -> i64 {
 
 /// A count in whole cores of so many threads.
 fn in_cores(cpus: i64, threads: i64) -> i64 {
-    cpus.saturating_add(threads - 1).div_euclid(threads) * threads
+    cpus.saturating_add(threads - 1)
+        .div_euclid(threads)
+        .saturating_mul(threads)
 }
 
 /// The CPUs a pending job will hold when it starts, where its nodes have so many threads a
@@ -225,15 +230,15 @@ pub fn expected_cpus(job: &Json, threads: i64, select: Select) -> i64 {
     let threads = threads.max(1);
     let mut cpus = num(job.get("cpus")).unwrap_or(0);
     if threads > 1 && select.task_per_core {
-        cpus = cpus.max(or_one("tasks") * in_cores(or_one("cpus_per_task"), threads));
+        cpus = cpus.max(or_one("tasks").saturating_mul(in_cores(or_one("cpus_per_task"), threads)));
     } else if threads > 1 && select.whole_cores {
         let nodes = or_one("node_count");
         let on_each = in_cores(cpus, nodes).div_euclid(nodes);
-        cpus = cpus.max(nodes * in_cores(on_each, threads));
+        cpus = cpus.max(nodes.saturating_mul(in_cores(on_each, threads)));
     }
     let gpus = Tres::parse(job.get("tres_req_str").text()).count("gres/gpu");
-    let each = cpus_per_gpu(job) * if select.task_per_core { threads } else { 1 };
-    cpus.max(gpus * each)
+    let each = cpus_per_gpu(job).saturating_mul(if select.task_per_core { threads } else { 1 });
+    cpus.max(gpus.saturating_mul(each))
 }
 
 /// When the last of the jobs that hold each node ends, by their time limits; None for a job with
@@ -307,8 +312,9 @@ pub fn partition_defaults(text: &str) -> IndexMap<String, Defaults> {
     let mut out = IndexMap::new();
     for line in ct_text::text::lines(text) {
         // Slurm writes the name right after its key; without one it is no partition.
-        let mut named = line.split("PartitionName=").skip(1);
-        let name = |rest: &str| {
+        let mut named = line.match_indices("PartitionName=");
+        let name = |(at, key): (usize, &str)| {
+            let rest = line.get(at + key.len()..)?;
             let end = rest.find(ct_text::chars::is_space).unwrap_or(rest.len());
             rest.get(..end)
                 .filter(|name| !name.is_empty())
@@ -432,7 +438,8 @@ pub fn off_default(
     if gpus == 0 {
         let of = |part: &&str| {
             let each = defaults.get(*part)?.mem_per_cpu;
-            each.filter(|&each| each != 0).map(|each| cpus * each)
+            each.filter(|&each| each != 0)
+                .map(|each| cpus.saturating_mul(each))
         };
         let wants: Vec<i64> = named.iter().filter_map(of).collect();
         return Off {
@@ -482,15 +489,20 @@ impl Asks {
     /// the partition has no default for a GPU's CPUs.
     fn off(&self, default: &Defaults, core: i64) -> Option<Off> {
         let cpu_per_gpu = default.cpu_per_gpu.filter(|&each| each != 0)?;
-        let want = cpu_per_gpu * core * self.gpus;
+        let of_gpu = cpu_per_gpu.saturating_mul(core);
+        let want = of_gpu.saturating_mul(self.gpus);
         // Sized by its tasks (cores of several CPUs), tasks that do not divide the CPUs leave the
         // rest, in whole cores each.
-        let spare = if core > 1 { self.tasks * core } else { 1 };
-        let right = want - spare < self.cpus && self.cpus <= want;
-        let of_cpus = || cpu_per_gpu * core * default.mem_per_cpu.unwrap_or(0);
+        let spare = if core > 1 {
+            self.tasks.saturating_mul(core)
+        } else {
+            1
+        };
+        let right = want.saturating_sub(spare) < self.cpus && self.cpus <= want;
+        let of_cpus = || of_gpu.saturating_mul(default.mem_per_cpu.unwrap_or(0));
         let per_gpu = default.mem_per_gpu.filter(|&each| each != 0);
         let per_gpu = per_gpu.unwrap_or_else(of_cpus);
-        let memory_wants = (per_gpu != 0).then_some(per_gpu * self.gpus);
+        let memory_wants = (per_gpu != 0).then_some(per_gpu.saturating_mul(self.gpus));
         Some(Off {
             cpu: if right {
                 None
@@ -507,7 +519,7 @@ impl Asks {
 fn share(got: i64, wants: &[i64]) -> Option<f64> {
     let near = *wants
         .iter()
-        .min_by_key(|&&want| ((got - want).abs(), want))?;
+        .min_by_key(|&&want| (got.abs_diff(want), want))?;
     let (got, near) = (number::float(got), number::float(near));
     ((got - near).abs() > near * 0.01).then(|| number::round_to(got / near, 3))
 }

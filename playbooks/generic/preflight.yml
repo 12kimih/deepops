@@ -1,0 +1,17 @@
+---
+# Name everything known beforehand that would stop the deploy later, on every host at once and
+# before any of them changes (roles/preflight): a password the site has not set, the account
+# Ansible connects as left out of the lists that let it in, more kept for the system than a
+# small host has, a port of a new service that another program holds, a role not ported to the
+# host's platform. A whole deploy's first play, once a run; one of chosen tags leaves it out,
+# as what it asks need not concern them.
+- name: Look for what would stop this deploy later
+  hosts: "slurm-cluster:server-cluster:&{{ hostlist | default('all') }}"
+  gather_facts: true
+  # processor: the cores a standalone server keeps for its system are a share of its own.
+  gather_subset: ["!all", "!min", distribution, local, processor]
+  tags:
+    - preflight
+  roles:
+    - role: preflight
+      when: preflight_judged is not defined

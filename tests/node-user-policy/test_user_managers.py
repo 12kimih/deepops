@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 ROLE = ROOT / "roles/node_user_policy"
 DEFAULTS = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
+ACCESS = yaml.safe_load((ROOT / "roles/node_access_defaults/defaults/main.yml").read_text())
 # The range of a person's UIDs (roles/people_defaults), which the role reads.
 PEOPLE = yaml.safe_load((ROOT / "roles/people_defaults/defaults/main.yml").read_text())
 VARS = yaml.safe_load((ROLE / "vars/main.yml").read_text())
@@ -70,6 +71,17 @@ class Check(unittest.TestCase):
         self.assertEqual(self.check("abc"), 1)
         self.assertEqual(self.check(""), 1)
 
+    def test_one_without_a_name_is_told_so(self):
+        """While the directory does not answer, an allowed person is not one of "the users in"."""
+        self.allow.write_text("admin1\n")
+        for uid, said in (
+            ("4242", "the directory gives it no name now"),
+            ("1037", "for user1: only the users in"),
+        ):
+            done = subprocess.run([str(self.script), uid], env=self.env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(said, done.stderr)
+
     def test_a_name_is_matched_whole(self):
         self.allow.write_text("user\nadmin1x\n# user1\n")
         self.assertEqual(self.check("1037"), 1)
@@ -107,7 +119,7 @@ class Wiring(unittest.TestCase):
         # Where pam_systemd is off: a compute node that is no login node (jobs-only).
         self.assertIn("node_user_policy_jobs_only", watch)
         self.assertIn("node_user_policy_manage_linger", watch)
-        self.assertIn("slurm_node_jobs_only", DEFAULTS["node_user_policy_jobs_only"])
+        self.assertIn("slurm_node_jobs_only", ACCESS["node_user_policy_jobs_only"])
 
 
 if __name__ == "__main__":

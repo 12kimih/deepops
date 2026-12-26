@@ -107,6 +107,33 @@ def edited(base, **edits):
     return make
 
 
+def mixed_cluster():
+    """The busy cluster with a pool without GPUs after it, and a person in several accounts of a team."""
+
+    def nodes(data):
+        plain = json.loads(json.dumps(next(n for n in data["nodes"] if n["name"] == "gpu5")))
+        plain.update(
+            name="node1",
+            partitions=["cpu"],
+            gres="",
+            gres_used="",
+            tres="cpu=96,mem=480000M,billing=96",
+            tres_used="",
+        )
+        data["nodes"].append(plain)
+
+    def partitions(data):
+        plain = json.loads(json.dumps(data["partitions"][0]))
+        plain["name"], plain["nodes"]["configured"] = "cpu", "node1"
+        data["partitions"].append(plain)
+
+    def assoc(data):
+        own = next(a for a in data["associations"] if a["user"] == "user2")
+        data["associations"] += [{**own, "account": name} for name in ("acct5", "acct10", "acct3")]
+
+    return scene("mixed", edited(busy_cluster(), nodes=nodes, partitions=partitions, assoc=assoc))
+
+
 def placed_cluster():
     """Jobs over nodes, GPUs and pools in every way their list tells apart, given in no order."""
 
@@ -115,6 +142,7 @@ def placed_cluster():
             number, f"user{number % 4}", partition, nodes, 4, 8, 1, priority=value(priority)
         )
         one["gres_detail"] = [f"gpu:a30:{len(own)}(IDX:{','.join(map(str, own)) or 'N/A'})" for own in gpus]
+        one["qos"] = ("high_t1", "low", "high_t2")[number % 3]
         if not nodes:
             one.update(job_state=["PENDING"], state_reason="Priority", tres_alloc_str="", start_time=value(0))
         return one
@@ -567,7 +595,7 @@ def site_cases(add, several, recorded):
     )
     site("pools by their nodes", ("-T",), {"hosts": ["gpu8", "gpu3", "gpu10"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
     site("pools by their nodes", ("--json",), {"hosts": ["gpu8"], "command_defaults": {"sq": {"pool_order": "nodes"}}})  # fmt: skip
-    kinds = {"gpu_order": ["a10", "2080_ti", "a30"], "pool_order": "nodes"}
+    kinds = {"gpu_order": ["a30", "2080_ti", "a10"], "pool_order": "nodes"}
     for args in (
         (),
         ("-T",),
@@ -577,6 +605,22 @@ def site_cases(add, several, recorded):
         ("-T", "--pool-order", "nodes"),
     ):
         site("GPU types in the site's own order", args, kinds)
+    chosen = {"hosts": ["gpu8", "gpu6", "gpu1"], "pools": ["debug", "a30-2", "a10-1"]}
+    ranks = {"qos_order": ["high_t2", "low", "high_t1"], "account_order": ["t2", "acct5", "t1"]}
+    for jobs in ("qos", "gpus"):
+        for args in ((), ("--json",), ("-T",), ("-u", "user1")):
+            site(f"jobs of a node by {jobs}", args, {**chosen, "job_order": jobs})
+            site(
+                f"jobs of a node by {jobs}, placed",
+                args,
+                {**chosen, "job_order": jobs},
+                replies=placed_cluster(),
+                rules={"prometheus_url": "", **ranks},
+            )
+    mixed = mixed_cluster()
+    for by in ("nodes", "gpus"):
+        for args in ((), ("--json",), ("-a", "--split")):
+            site(f"a pool without GPUs by {by}", (*args, "--pool-order", by), chosen, replies=mixed, rules={"prometheus_url": "", **ranks, "account_order": ["acct10", "acct5", "acct4"]})  # fmt: skip
     site("an order of pools refused", (), {"command_defaults": {"sq": {"pool_order": "names"}}})
     order = {
         "prometheus_url": "",
@@ -701,10 +745,12 @@ BREAKS = [
     ("sq", 'return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0', 'return max(0, n["gres_total"] - n["gres_used"])'),
     ("sq", "(-u[\"gres\"], -len(u[\"nodes\"]), -u[\"cpu\"], -u[\"pending\"], u[\"user\"])", "(-u[\"gres\"], -len(u[\"nodes\"]), u[\"cpu\"], -u[\"pending\"], u[\"user\"])"),
     ("sq", "occ = max(occ, 1000 * n[\"gres_used\"] // n[\"gres_total\"])", "occ = 1000 * n[\"gres_used\"] // n[\"gres_total\"]"),
-    ("pools", "return (spans, min(((0, host(h))", "return (spans, max(((0, host(h))"),
+    ("pools", "return (spans, bool(found), min(((0, host(h))", "return (spans, bool(found), max(((0, host(h))"),
     ("sq", "pool_order=args.pool_order", 'pool_order="gpus"'),
-    ("pools", "return (spans, min(((0, host(h))", "return (False, min(((0, host(h))"),
-    ("pools", "return (spans, min(map(vocab.gpu_rank", "return (False, min(map(vocab.gpu_rank"),
+    ("pools", "return (spans, bool(found), min(((0, host(h))", "return (False, bool(found), min(((0, host(h))"),
+    ("pools", "return (spans, bool(found), min(((0, host(h))", "return (spans, False, min(((0, host(h))"),
+    ("pools", "return (spans, bool(found), min(map(vocab.gpu_rank", "return (False, bool(found), min(map(vocab.gpu_rank"),
+    ("pools", "return (spans, bool(found), min(map(vocab.gpu_rank", "return (spans, not found, min(map(vocab.gpu_rank"),
     ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
     ("sq", 'j["partitions"].sort(key=lambda p: rank.get(p, len(rank)))', "pass"),
     # Each part of how a partition's twin stands under its name.
@@ -713,16 +759,20 @@ BREAKS = [
     ("slurm", 'list(dict.fromkeys(own_partition(p) for p in n["partitions"] or []))', 'n["partitions"]'),
     ("slurm", '"cpu_jobs_per_node": limit}', '"cpu_jobs_per_node": None}'),
     # Each part of what places a job in the list.
-    ("sq", "rank.get(p, len(rank)) for p in", "rank.get(p, 0) for p in"),
-    ("sq", 'pool = min((rank.get', 'pool = max((rank.get'),
-    ("sq", 'return (pool, 1, -job["priority"]', 'return (pool, -1, -job["priority"]'),
-    ("sq", '(pool, 1, -job["priority"], job["id"])', '(pool, 1, job["priority"], job["id"])'),
-    ("sq", '(pool, 1, -job["priority"], job["id"])', '(pool, 1, -job["priority"])'),
-    ("sq", 'first = min(job["hosts"], key=host_key)', 'first = max(job["hosts"], key=host_key)'),
-    ("sq", "return (pool, 0, host_key(first), gpu,", "return (pool, 0, gpu,"),
-    ("sq", 'for slot in job["gpu_slots"] if slot[0] == first)', 'for slot in job["gpu_slots"])'),
-    ("sq", 'if slot[0] == first), default=float("inf"))', "if slot[0] == first), default=-1)"),
-    ("sq", 'host_key(first), gpu, job["id"])', "host_key(first), gpu)"),
+    ("sq", "return rank.get(partition, len(rank))", "return rank.get(partition, 0)"),
+    ("order", "return min(map(place, partitions)", "return max(map(place, partitions)"),
+    ("order", "return (first_pool(partitions, place), 1,", "return (first_pool(partitions, place), -1,"),
+    ("order", "(-priority,)", "(priority,)"),
+    ("order", "1, (-priority,), natural(id))", "1, (-priority,))"),
+    ("order", "first = min(hosts, key=host, default=\"\")", "first = max(hosts, key=host, default=\"\")"),
+    ("order", "0, host(first), on_node,", "0, on_node,"),
+    ("order", "for h, index in gpus if h == first)", "for h, index in gpus)"),
+    ("order", "default=float(\"inf\"))", "default=-1)"),
+    ("order", "on_node, natural(id))", "on_node)"),
+    ("order", 'if site.info().get("job_order") == "gpus":', "if False:"),
+    ("order", "on_node = (_qos(qos), gpu)", "on_node = (gpu,)"),
+    ("sq", "sorted(families[name], key=each.index)", "families[name]"),
+    ("sq", "sorted(accounts, key=order.account)", "sorted(accounts)"),
     ("sq", "if not sort and not group:", "if not sort:"),
     ("sq", "MAX_BACKOFF = 60", "MAX_BACKOFF = 3"),
     ("sq", "return OK if model[\"nodes\"] else UNKNOWN", "return OK"),

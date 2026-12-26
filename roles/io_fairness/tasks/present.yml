@@ -56,7 +56,9 @@
   systemd_unit:
     name: io-fairness.service
     enabled: true
-    state: "{{ 'restarted' if io_fairness_config is changed or io_fairness_unit is changed else 'started' }}"
+    state: current
+    reads: "{{ _io_fairness_config }}"
+    written: "{{ io_fairness_config is changed or io_fairness_unit is changed }}"
     daemon_reload: true
 
 - name: Record the component as present

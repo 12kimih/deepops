@@ -3,8 +3,9 @@
 
     shared_tables.py write     every crates/*/src/tables.rs and ct-notify's earlier_titles.rs, from
                                the Python's own modules
-    shared_tables.py check     says which is not what the Python says. It fails for none: the Python
-                               moves without asking the Rust, and what uses it is judged anew
+    shared_tables.py check     says which is not what the Python says, or cannot be read from it any
+                               more. It fails for none: the Python moves without asking the Rust, and
+                               what uses it is judged anew
 
 Ansible's plugins read these modules, so they stay; a table copied by hand would part from
 its original at the first change of one of them. The Python is the one source: palettes, the
@@ -24,6 +25,7 @@ from cluster_tools import (  # noqa: E402
     cli,
     dates,
     earlier_titles,
+    editors,
     emoji,
     enforcement,
     exits,
@@ -118,26 +120,36 @@ def ct_slurm():
         text(vocab.OUTSIDE_SLURM),
         "The state and QoS of a GPU a process outside any job uses.",
     )
-    out += const("GPU_MODELS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(g)}, // {ALLOWED}\n" for g in vocab._GPU_MODELS) + "]",  # noqa: SLF001
-                 "GPU models, those of datacenters and workstations first, each group the newest first.")  # fmt: skip
     out += const(
-        "QOS_TIERS", "&[&str]", texts(vocab.QOS_TIERS), "The tiers a QoS is shown by, the first served first."
+        "PAST",
+        "&str",
+        text(vocab.PAST),
+        "What a list of the past calls a `QoS` or a partition the site no longer has.",
     )
-    out += const("QOS_ORDER", "&[&str]", texts(vocab._QOS_ORDER), "The first words of QoS names in order.")  # noqa: SLF001
+    out += const("GPU_GENERATIONS", "&[&[&str]]", "&[\n" + "".join(f"    {texts(models)}, // {ALLOWED}\n" for _, models in vocab.GPU_GENERATIONS) + "]",
+                 "NVIDIA's generations, the oldest first, the models of each in order.")  # fmt: skip
+    out += const("GPU_LOOKUP", "&[&str]", "&[\n    " + texts(vocab.GPU_LOOKUP)[2:-1] + f", // {ALLOWED}\n]",
+                 "The models in the order a name is searched for them.")  # fmt: skip
+    out += const(
+        "QOS_TIERS", "&[&str]", texts(vocab.QOS_TIERS), "The tiers a QoS is shown by, the last served first."
+    )
+    out += const("QOS_ORDER", "&[&str]", texts(vocab.QOS_ORDER), "The first words of QoS names in order.")
     out += const("NODE_CLASSES", "&[&str]", texts(vocab.NODE_CLASSES), "The words a node's state is one of.")
     out += const(
         "OPEN_CLASSES", "&[&str]", texts(sorted(vocab.OPEN_CLASSES)), "The classes that still take new work."
     )
-    out += const("DOWN", "&[&str]", texts(sorted(vocab._DOWN)), "Flags of a node nobody can use.")  # noqa: SLF001
-    out += const("DRAIN", "&[&str]", texts(sorted(vocab._DRAIN)), "Flags of a node closed to new jobs.")  # noqa: SLF001
-    out += pairs("BASE", vocab._BASE.items(), "The class of a node's base state.")  # noqa: SLF001
+    out += const("DOWN", "&[&str]", texts(sorted(vocab.DOWN_FLAGS)), "Flags of a node nobody can use.")
+    out += const("DRAIN", "&[&str]", texts(sorted(vocab.DRAIN_FLAGS)), "Flags of a node closed to new jobs.")
+    out += pairs("BASE", vocab.BASE_CLASS.items(), "The class of a node's base state.")
     out += pairs("NODE_HELP", vocab.NODE_HELP.items(), "What each class means.")
     out += pairs("JOB_STATE_KO", vocab.JOB_STATE_KO.items(), "A job's state as a Korean sentence says it.")
     out += pairs("JOB_CODES", vocab.JOB_CODES.items(), "squeue's code for each state of a job.")
     out += const(
         "JOB_HOLDS", "&[&str]", texts(sorted(vocab.JOB_HOLDS)), "States that still own their allocation."
     )
-    out += const("JOB_FINISHED", "&[&str]", texts(sorted(vocab._FINISHED)), "States of a job that has ended.")  # noqa: SLF001
+    out += const(
+        "JOB_FINISHED", "&[&str]", texts(sorted(vocab.JOB_FINISHED)), "States of a job that has ended."
+    )
     out += const(
         "ENDED_REASONS",
         "&[&str]",
@@ -148,8 +160,8 @@ def ct_slurm():
         "REASON_CLASSES", "&[&str]", texts(vocab.REASON_CLASSES), "The families of pending reasons, in order."
     )
     out += pairs(
-        "REASON_RULES", vocab._REASON_RULES, "The patterns of each family, tried in order.", texts, "&[&str]"
-    )  # noqa: SLF001
+        "REASON_RULES", vocab.REASON_RULES, "The patterns of each family, tried in order.", texts, "&[&str]"
+    )
     out += pairs("REASON_TITLE", vocab.REASON_TITLE.items(), "Each family's title.")
     out += pairs("REASON_CODES", vocab.REASON_CODES.items(), "Codes each family has, for the help.")
     out += pairs("REASON_HELP", vocab.REASON_HELP.items(), "What each family means.")
@@ -244,25 +256,22 @@ def ct_prom():
 
 
 def ct_sys():
-    out = HEAD.format("exits and dates")
+    out = HEAD.format("exits, dates and fstypes")
     out += const("NOTE", "&str", text(exits.note()), "The exit statuses, as a command's help states them.")
     out += const("NOTE_JUDGES", "&str", text(exits.note(True)), "The same for a command that judges risk.")
     out += const("WEEKDAYS", "&[&str]", texts(dates.WEEKDAYS), "The days from Monday, in Korean.")
-    return out + const(
-        "WEEKDAYS_EN", "&[&str]", texts(dates.WEEKDAYS_EN), "The days from Monday, in English."
-    )
+    out += const("WEEKDAYS_EN", "&[&str]", texts(dates.WEEKDAYS_EN), "The days from Monday, in English.")
+    shared = "Types whose data another host serves or many mount."
+    out += const("NETWORK_FSTYPES", "&[&str]", texts(fstypes.NETWORK_FSTYPES), shared)
+    many = "Those many hosts mount at once."
+    return out + const("PARALLEL_FSTYPES", "&[&str]", texts(fstypes.PARALLEL_FSTYPES), many)
 
 
-def ct_walk():
-    out = HEAD.format("fstypes")
-    out += const(
-        "NETWORK_FSTYPES",
-        "&[&str]",
-        texts(fstypes.NETWORK_FSTYPES),
-        "Types whose data another host serves or many mount.",
-    )
-    return out + const(
-        "PARALLEL_FSTYPES", "&[&str]", texts(fstypes.PARALLEL_FSTYPES), "Those many hosts mount at once."
+def ct_hosts():
+    return HEAD.format("editors") + pairs(
+        "SERVERS",
+        editors.SERVERS.items(),
+        "The folder below a home an editor installs its server in, and the path of the server's program there, a pattern.",
     )
 
 
@@ -283,6 +292,7 @@ def ct_notify():
         "STATE", emoji.STATE.items(), "The mark of a rule's state, empty for one that needs nothing."
     )
     out += pairs("ALERT", emoji.ALERT.items(), "The mark of an alert's severity, and of one resolved.")
+    out += pairs("SEVERITY", cards.SEVERITY.items(), "The word of an alert's severity, the worst first.")
     out += pairs("TITLES", cards.TITLES.items(), "The title of each section and list.")
     status = [(k, (resource, period)) for k, (resource, period) in cards.STATUS_MESSAGES.items()]
     pair = "(&str, &str)"
@@ -310,6 +320,7 @@ def ct_notify():
     known = (
         ("REACHES_NOBODY", slack.REACHES_NOBODY, "The Web API methods known to reach no person."),
         ("POSTS", slack.POSTS, "Those that go by their place and what they say."),
+        ("CANVASES", slack.CANVASES, "Those that write a canvas, which go so too."),
         ("POST_PARAMS", slack.POST_PARAMS, "What the client itself gives a post or an edit."),
     )
     for name, values, doc in known:
@@ -332,7 +343,7 @@ def ct_notify_earlier_titles():
     )
 
 
-CRATES = (ct_cli, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text, ct_walk)
+CRATES = (ct_cli, ct_hosts, ct_notify, ct_prom, ct_site, ct_slurm, ct_sys, ct_term, ct_text)
 
 
 FILES = {
@@ -345,16 +356,23 @@ def main(argv):
     if argv not in (["write"], ["check"]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    unread = 0
     for name, written in FILES.items():
         path = RUST / "crates" / name
-        now = written()
+        try:
+            now = written()
+        except Exception as e:  # a name the Python has moved, or one that holds another thing now
+            unread += 1
+            why = f"{path.relative_to(RUST.parent)} cannot be read from the Python any more ({type(e).__name__}: {e})"
+            print(f"warning: {why}; whoever ports that mends rust/tools/shared_tables.py")
+            continue
         if path.exists() and path.read_text(encoding="utf-8") == now:
             continue
         if argv == ["write"]:
             path.write_text(now, encoding="utf-8")
         else:
             print(f"warning: {path.relative_to(RUST.parent)} is not what the Python says; whoever ports that runs rust/tools/shared_tables.py write")  # fmt: skip
-    return 0
+    return 1 if unread and argv == ["write"] else 0
 
 
 if __name__ == "__main__":

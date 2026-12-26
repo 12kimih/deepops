@@ -93,14 +93,6 @@
       deepops_thanos_peer{peer="{{ peer }}"} 1
       {% endfor %}
 
-# A unit already there takes a new certificate by a restart (below); a new one reads it
-# as it starts.
-- name: Read which containers ran before
-  ansible.builtin.stat:
-    path: "/etc/systemd/system/{{ item }}"
-  loop: ["{{ thanos_sidecar_svc_name }}", "{{ thanos_query_svc_name }}"]
-  register: _thanos_units_before
-
 - name: Pull the image
   ansible.builtin.include_role:
     name: container_image
@@ -137,14 +129,13 @@
       notify: [Restart thanos query]
       health_url: "http://127.0.0.1:{{ thanos_query_http_port }}/-/ready"
 
-- name: Take the new certificate
+- name: Take a new certificate
   systemd_unit:
-    name: "{{ item.item }}"
-    state: restarted
-  loop: "{{ _thanos_units_before.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-  when: _thanos_cert_changed | bool and item.stat.exists
+    name: "{{ item }}"
+    state: current
+    reads: "{{ _thanos_tls_files.values() | list }}"
+    written: "{{ _thanos_cert_changed | bool }}"
+  loop: ["{{ thanos_sidecar_svc_name }}", "{{ thanos_query_svc_name }}"]
 
 - name: Record the component as present
   ansible.builtin.include_role:

@@ -1,11 +1,12 @@
 //! Slurm's words: host lists, sizes, states, jobs, GRES.
 
+use ct_site::Site;
 use ct_slurm::accounting::id_lists;
 use ct_slurm::hosts::{expand_ranges, hostlist, hostnames};
 use ct_slurm::jobs::{
     Select, array_has, array_task_ids, array_tasks, expected_cpus, label, node_cpus,
 };
-use ct_slurm::order::{GpuOrder, gpu_rank, qos_place, qos_tier};
+use ct_slurm::order::{GpuOrder, SiteOrder, gpu_rank, qos_place, qos_tier};
 use ct_slurm::pools::{self, By, Pool};
 use ct_slurm::states::{JobState, NodeState, reason_family};
 use ct_slurm::tres::Tres;
@@ -82,6 +83,12 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
                 .map(|(name, _)| name.clone())
                 .collect::<Vec<_>>()
                 .into()
+        }
+        "jobs_in_order" => {
+            let order = SiteOrder::new(&Site::new(call.at(1).clone()), call.at(2));
+            let mut jobs: Vec<&Json> = call.at(0).items().iter().collect();
+            jobs.sort_by_cached_key(|job| order.record(job));
+            Json::List(jobs.iter().map(|job| job.get("job_id").clone()).collect())
         }
         "pools_partitions" => {
             let parts = call.at(0).get("partitions").items();

@@ -14,7 +14,7 @@ use nix::errno::Errno;
 use nix::fcntl::OFlag;
 use nix::sys::stat::Mode;
 
-use crate::mounts::{is_network, mount_of};
+use ct_sys::mounts::{MOUNTINFO, Table};
 
 /// By what a cleanup judges when a file was last used. Both count the status change time: a
 /// move from another filesystem keeps the times the data had there, and only that one says it
@@ -79,7 +79,8 @@ pub fn names(directory: Dir) -> impl Iterator<Item = OsString> {
 }
 
 /// Looks at every regular file, symbolic link and directory under a directory on one device,
-/// never following a link nor entering another filesystem, the paths of `skip` left out. `look`
+/// never following a link nor entering another filesystem, the paths of `skip` left out, and the
+/// shares mounted there too, unasked ([`Table::below`]). `look`
 /// is given each with its lstat, and may stop the walk; `budget` counts the entries looked at
 /// down to 0, which stops it too.
 ///
@@ -92,7 +93,9 @@ pub fn walk(
     budget: &mut u64,
     mut look: impl FnMut(&Path, &Metadata) -> ControlFlow<()>,
 ) {
-    let skip: HashSet<&Path> = skip.iter().map(PathBuf::as_path).collect();
+    let shares = Table::read().map(|table| table.below(top));
+    let shares = shares.unwrap_or_default();
+    let skip: HashSet<&Path> = skip.iter().chain(&shares).map(PathBuf::as_path).collect();
     let mut left = vec![top.to_owned()];
     // The top may be reached by a link; what is found below it was a directory when looked at,
     // and a link its owner has put there since is not followed.
@@ -132,6 +135,13 @@ pub fn walk(
     }
 }
 
+/// The bytes a file takes on its disk. A filesystem of somebody's own making may say any number
+/// of blocks.
+pub fn on_disk(entry: &Metadata) -> u64 {
+    // What st_blocks counts in, whatever the filesystem's own blocks are.
+    entry.blocks().saturating_mul(512)
+}
+
 /// Whether a filesystem records what a clock reads, and how or why not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Known {
@@ -142,7 +152,7 @@ pub struct Known {
 /// Whether the filesystem a path is on records what the clock reads, by the text of the mount
 /// table. The modification clock always is; the access clock is not on a noatime mount, nor on
 /// a network filesystem, whose server keeps the times.
-pub fn clock_known(path: &Path, clock: Clock, table: &str) -> Known {
+pub fn clock_known(path: &Path, clock: Clock, table: &Table) -> Known {
     let unknown = |why: String| Known { known: false, why };
     if clock == Clock::Modification {
         return Known {
@@ -150,16 +160,16 @@ pub fn clock_known(path: &Path, clock: Clock, table: &str) -> Known {
             why: "modification and change times".to_owned(),
         };
     }
-    let Some(mount) = mount_of(path, table) else {
+    let Some(mount) = table.at(path).mount else {
         return unknown(format!(
             "{} is on no mount in {}",
             path.display(),
-            crate::mounts::MOUNTINFO
+            MOUNTINFO
         ));
     };
     let has = |option: &str| mount.options.iter().any(|own| own == option);
-    let point = &mount.point;
-    if is_network(&mount.fstype) || mount.fstype.starts_with("fuse") {
+    let point = mount.point.display();
+    if mount.is_share() || mount.fstype.starts_with("fuse") {
         let fstype = &mount.fstype;
         return unknown(format!(
             "{point} is {fstype}: its access times are kept by its server, whose options are not seen here"

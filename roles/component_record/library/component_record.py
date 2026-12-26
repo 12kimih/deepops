@@ -194,7 +194,8 @@ import re
 import stat
 import tempfile
 
-from ansible.module_utils import deepops_command, deepops_diff, package_files, textfile_producers
+from ansible.module_utils import deepops_command, deepops_diff, fstypes, package_files
+from ansible.module_utils import path_placement, textfile_producers
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.deepops_marks import made_by, named_deepops
 
@@ -232,6 +233,17 @@ def malformed(item):
             return "a tree directly below /"
         return ""
     return "" if NAMES[kind].fullmatch(ident) else f"not the name of a {kind}"
+
+
+def silent_shares(items):
+    """The mounts below which ITEMS name a file, a directory or a tree (a CUDA tree on the
+    shared software prefix) and which do not answer: each is looked at from here on, and a
+    look there would not return."""
+    table = path_placement.mounts(path_placement.mount_text())
+    network = path_placement.network_types(fstypes.SHARED_PROMQL)
+    paths = {i.partition(":")[2] for i in items if i.startswith(("file:/", "dir:/", "tree:/"))}
+    found = [path_placement.placement(path, table, network) for path in paths]
+    return path_placement.silent({f["mount"] for f in found if f["network"]}, path_placement.ANSWER_SECONDS)
 
 
 def a_directory(path):
@@ -526,6 +538,9 @@ def main():
         module.fail_json(
             msg=f"{p['name']} claims files as a role that is no component; a component needs its own name"
         )
+    silent = silent_shares([*p["items"], *(i for i, names in data["items"].items() if p["name"] in names)])
+    if silent:
+        module.fail_json(msg=f"{path_placement.said(silent, path_placement.ANSWER_SECONDS)}; nothing done")
     # Before anything is worked out or removed: a malformed item would leave the real one
     # it stands for out of the record, and a removal would take that.
     bad = [f"{i!r} ({malformed(i)})" for i in p["items"] if malformed(i)]

@@ -365,7 +365,8 @@
   systemd_unit:
     name: alert-acknowledged.timer
     enabled: true
-    state: "{{ 'restarted' if alert_acknowledged_units is changed else 'started' }}"
+    state: current
+    written: "{{ alert_acknowledged_units is changed }}"
     daemon_reload: true
 
 - name: Keep each alert group's first notice

@@ -19,6 +19,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import dead_mount  # noqa: E402
 import in_tree  # noqa: E402
 
 in_tree.register_module_utils()
@@ -79,6 +80,50 @@ class Audit(unittest.TestCase):
         (motd / "60-hand").symlink_to(self.put("home/script.sh"))
         found = ha.unowned_config([str(motd)], {ha.package_files.canonical(target)}, ())
         self.assertEqual(found, [str(motd / "60-hand")])
+
+    def test_a_link_into_a_share_is_judged_without_asking_it(self):
+        """A look at what the link led to waited for a file server that was gone, and the whole
+        audit with it."""
+        names = {"a.sh": "file", "deepops-b.sh": "file", "c.sh": "gone", "d": "sub/dir"}
+
+        def audit(share, _):
+            with tempfile.TemporaryDirectory() as conf:
+                for name, target in names.items():
+                    os.symlink(os.path.join(share, target), os.path.join(conf, name))
+                found = ha.unowned_config([conf], set(), ())
+                owned = ha.unowned_config([conf], {ha.package_files.canonical(share + "/file")}, ())
+                return [[item[len(conf) + 1 :] for item in items] for items in (found, owned)]
+
+        self.assertEqual(
+            dead_mount.run(audit), [["a.sh", "c.sh", "d", "deepops-b.sh (deepops)"], ["c.sh", "d"]]
+        )
+
+    def test_a_walk_asks_no_share_either(self):
+        def audit(share, _):
+            with tempfile.TemporaryDirectory() as etc:
+                os.mkdir(etc + "/x.d")
+                for name, target in {"a.bak": "file", "x.d/b.old": "sub/dir", "x.d/c.conf": "file"}.items():
+                    os.symlink(os.path.join(share, target), os.path.join(etc, name))
+                Path(etc, "x.d/hand.conf").write_text("[Unit]\nX=1\n")
+                found = ha.prompt_copies(etc), ha.unit_overrides(set(), etc)
+                return [[item[len(etc) + 1 :] for item in items] for items in found]
+
+        self.assertEqual(dead_mount.run(audit), [["a.bak", "x.d/b.old"], ["x.d/hand.conf"]])
+
+    def test_a_walk_finds_what_os_walk_does(self):
+        self.put("etc/a/b/file")
+        self.put("etc/c")
+        for name, target in {
+            "to-dir": "a",
+            "a/to-file": "../c",
+            "a/to-gone": "gone",
+            "a/b/loop": "loop",
+        }.items():
+            (self.tmp / "etc" / name).symlink_to(target)
+        root = str(self.tmp / "etc")
+        self.assertEqual(sorted((top, sorted(names)) for top, names in ha.walk(root)),
+                         sorted((top, sorted(names)) for top, _, names in os.walk(root)))  # fmt: skip
+        self.assertEqual(list(ha.walk(root + "/none")), [])
 
     def test_unit_overrides_leave_out_enable_links_and_snapd_units(self):
         root = self.tmp / "system"

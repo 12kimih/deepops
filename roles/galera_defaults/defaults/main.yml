@@ -9,8 +9,11 @@ galera_name: deepops
 galera_port: 4567
 galera_ist_port: 4568
 galera_sst_port: 4444
-# The cluster's settings in the server's configuration: a host that has them is one of a
-# cluster (the role that leaves one looks for them).
+# The server's start timeout and retries in a cluster. The first file a host gets and the
+# last it loses: one that has it is, or is still leaving, a cluster (the roles that leave
+# one look for it).
+galera_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-galera.conf
+# The cluster's settings in the server's configuration.
 galera_cnf: >-
   {{ '/etc/mysql/mariadb.conf.d/zz-deepops-galera.cnf' if ansible_facts.os_family == 'Debian'
      else '/etc/my.cnf.d/zz-deepops-galera.cnf' }}

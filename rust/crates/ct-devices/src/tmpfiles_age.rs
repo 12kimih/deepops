@@ -7,6 +7,7 @@
 //! sockets and devices passed over. The time of birth is not read: it is never later than that
 //! of the change, so it counts only where a rule names it without the change.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
@@ -14,6 +15,7 @@ use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 
 use ct_sys::exits::Failure;
+use ct_sys::mounts::{MOUNTINFO, Table};
 use ct_text::number::{float, truncate};
 use ct_text::text::{lines, of_file, repr, words};
 use ct_walk::{matching, names, open_directory};
@@ -190,8 +192,10 @@ fn unit_seconds(unit: &str) -> Option<f64> {
 /// first. The rule's path may be a pattern.
 fn oldest(rule: &Rule, budget: usize) -> Result<Option<f64>, Failure> {
     let tops = matching(&rule.path)?;
+    let table = Table::read().map_err(|error| Failure::file(MOUNTINFO, error))?;
     let mut look = Look {
         rule,
+        shares: HashSet::new(),
         left: budget,
         oldest: None,
     };
@@ -199,6 +203,7 @@ fn oldest(rule: &Rule, budget: usize) -> Result<Option<f64>, Failure> {
         if let Ok(entry) = fs::symlink_metadata(&top)
             && top.is_dir()
         {
+            look.shares = table.below(&top);
             look.walk(&top, entry.dev(), true);
         }
     }
@@ -208,6 +213,8 @@ fn oldest(rule: &Rule, budget: usize) -> Result<Option<f64>, Failure> {
 /// One look at the trees of a rule.
 struct Look<'r> {
     rule: &'r Rule,
+    /// The shares mounted below the directory looked at.
+    shares: HashSet<PathBuf>,
     /// How many entries are still to be looked at.
     left: usize,
     oldest: Option<f64>,
@@ -229,6 +236,10 @@ impl Look<'_> {
             }
             self.left -= 1;
             let path = directory.join(name);
+            // A share is asked nothing: its file server may be gone.
+            if self.shares.contains(&path) {
+                continue;
+            }
             // One that went meanwhile, or on another filesystem, is not the cleanup's.
             let Ok(entry) = fs::symlink_metadata(&path) else {
                 continue;

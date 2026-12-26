@@ -5,9 +5,10 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use ct_sys::mounts::{MOUNTINFO, Table, unescaped};
 use ct_sys::proc::Call;
+use ct_sys::shares;
 use ct_text::text::{lines, lstrip, of_file, strip, words};
-use ct_walk::{MOUNTINFO, mount_of, table, unescaped};
 
 use super::Error;
 
@@ -36,8 +37,16 @@ fn mount_point(path: &str, fstab: &str) -> Option<String> {
 /// Has what a path is kept on mounted, or fails: on the bare mount point the set would land on
 /// the local disk and count as a backup. Asked for each destination, never in the unit: one file
 /// server that was off cancelled the run whole, the other destination's copy with it. The mount
-/// table is read and nothing on it touched: a hung NFS mount would hold the program itself.
+/// table is read and nothing on it touched, and a mounted one is asked for its answer: each step
+/// after this has its own time, an hour of waiting for a file server that is gone, and the later
+/// destinations' with it.
 pub(super) fn mounted(path: &str, time: Duration) -> Result<(), Error> {
+    mount(path, time)?;
+    Ok(shares::require([path])?)
+}
+
+/// Mounts what a path is kept on, where it is not.
+fn mount(path: &str, time: Duration) -> Result<(), Error> {
     // A host without one (a container) has no mount to wait for.
     let fstab = match fs::read(FSTAB) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -48,8 +57,9 @@ pub(super) fn mounted(path: &str, time: Duration) -> Result<(), Error> {
         return Ok(());
     };
     let there = || -> Result<bool, Error> {
-        let table = table().map_err(|error| Error::file(Path::new(MOUNTINFO), error))?;
-        Ok(mount_of(Path::new(&point), &table).is_some_and(|mount| mount.point == point))
+        let table = Table::read().map_err(|error| Error::file(Path::new(MOUNTINFO), error))?;
+        let mount = table.at(Path::new(&point)).mount;
+        Ok(mount.is_some_and(|mount| mount.point.as_os_str() == point.as_str()))
     };
     if there()? {
         return Ok(());

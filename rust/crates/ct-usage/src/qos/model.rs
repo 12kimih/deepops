@@ -6,7 +6,7 @@ use ct_queue::quota::{GpusUsed, Quota, gpu_limits, gpu_used};
 use ct_site::Site;
 use ct_site::rules::Order;
 use ct_slurm::Reply;
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::pools::{By, partitions};
 use ct_slurm::read::num;
 use ct_slurm::tres::listed;
@@ -78,8 +78,8 @@ pub(super) struct Model {
     pub(super) accounts: Vec<Account>,
     default_qos: IndexMap<String, String>,
     pub(super) gpu_types: Vec<String>,
-    /// The order they have, wherever they are named.
-    pub(super) gpu_order: GpuOrder,
+    /// The order all of this has.
+    pub(super) order: SiteOrder,
     usage: bool,
     pub(super) hidden: i64,
     pub(super) rows: Vec<Row>,
@@ -235,25 +235,11 @@ impl Granted {
     }
 }
 
-/// The `QoS` in the site's one order, those it does not name after them as Slurm lists them.
-fn ordered<'a>(qos: &'a Reply, order: &[String]) -> Vec<&'a Json> {
-    let mut found: Vec<&Json> = qos.records().iter().collect();
-    found.sort_by_key(|qos| {
-        let name = qos.get("name").text();
-        order
-            .iter()
-            .position(|own| own == name)
-            .unwrap_or(order.len())
-    });
-    found
-}
-
 /// What stands around a `QoS` that its row tells of.
 struct Beside<'a> {
     partitions: Partitions,
     threads: BTreeMap<&'a str, i64>,
-    /// The place of each `QoS` in the table.
-    rank: IndexMap<&'a str, usize>,
+    order: &'a SiteOrder,
     preempted_by: IndexMap<&'a str, Vec<&'a str>>,
     /// None where the jobs were not read.
     used: Option<GpusUsed>,
@@ -262,8 +248,7 @@ struct Beside<'a> {
 impl Beside<'_> {
     fn ranked<'b>(&self, names: impl Iterator<Item = &'b str>) -> Vec<String> {
         let mut names: Vec<&str> = names.collect();
-        let rank = |name: &str| self.rank.get(name).copied().unwrap_or(self.rank.len());
-        names.sort_by_key(|&name| (rank(name), name));
+        names.sort_by_cached_key(|name| self.order.qos(name));
         names.into_iter().map(str::to_owned).collect()
     }
 
@@ -321,7 +306,9 @@ impl Model {
         let granted = Granted::of(replies.associations, asks.who);
         // With nothing read of them, a filter by them would hide every one.
         let show_all = asks.show_all || granted.anyone.is_empty();
-        let list = ordered(replies.qos, &asks.order.qos);
+        let order = SiteOrder::of(asks.site);
+        let mut list: Vec<&Json> = replies.qos.records().iter().collect();
+        list.sort_by_cached_key(|qos| order.qos(qos.get("name").text()));
         let mut preempted_by: IndexMap<&str, Vec<&str>> = IndexMap::new();
         for qos in &list {
             for victim in names(qos.dig(&["preempt", "list"])) {
@@ -334,15 +321,11 @@ impl Model {
             .flat_map(|qos| gpu_limits(qos).into_keys())
             .collect();
         let mut types: Vec<String> = types.into_iter().collect();
-        let gpu_order = GpuOrder::of(asks.site.get("gpu_order"));
-        types.sort_by_cached_key(|kind| gpu_order.place(kind));
-        let numbered = list.iter().enumerate();
+        types.sort_by_cached_key(|kind| order.gpu_type(kind));
         let beside = Beside {
             partitions: Partitions::of(replies, show_all, asks.site),
             threads: threads(replies.nodes),
-            rank: numbered
-                .map(|(i, qos)| (qos.get("name").text(), i))
-                .collect(),
+            order: &order,
             preempted_by,
             used: replies.jobs.map(gpu_used),
         };
@@ -372,10 +355,15 @@ impl Model {
         }
         Model {
             user: asks.who.to_owned(),
-            accounts: caps(replies.associations, replies.jobs, asks.who, asks.order),
+            accounts: caps(
+                replies.associations,
+                replies.jobs,
+                asks.who,
+                (asks.order, &order),
+            ),
             default_qos: granted.defaults,
             gpu_types: types,
-            gpu_order,
+            order: order.clone(),
             usage: replies.jobs.is_some(),
             hidden,
             rows,

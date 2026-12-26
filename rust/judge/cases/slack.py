@@ -260,6 +260,26 @@ def tells_nobody(add):
             for m, p in itertools.product(METHODS, PLACES)
         ]
         + [
+            ["reaches_person", m, {**({} if p is None else {"channel_id": p}), key: json.dumps(said)}]
+            for m in ("canvases.create", "canvases.edit", "conversations.canvases.create")
+            for p in (None, "C1", "G1", "D1", "U1", "")
+            for key in ("document_content", "changes", "title")
+            for said in (
+                "",
+                "# x",
+                "![](#C1)",
+                "a ![](@U1)",
+                "![kim](@U1)",
+                "![](#C1) ![](@U1)",
+                "![a![b](@U1)",
+                "![a] (@U1)",
+                "[](@U1)",
+                "![\n](@U1)",
+                "![](",
+                "![]",
+            )
+        ]
+        + [
             ["reaches_person", m, {"channel": "C1", **held}]
             for m in ("chat.postMessage", "chat.update", "canvases.access.set", "pins.add")
             for held in HOLDS
@@ -691,6 +711,82 @@ def people(add):
     )
 
 
+def newest_pins(add):
+    """What a channel's pins show: of each kind the newest, a person's pin left alone."""
+
+    def head(title):
+        return [{"type": "header", "text": {"type": "plain_text", "text": title}}]
+
+    def of(kind, day, ago, bot="B1", **more):
+        return message(f"{kind} of {day}", ago=ago, metadata=kept(f"{kind} {day}"), bot=bot, **more)
+
+    kinds = [["gpu-day", True, []], ["disk-day", True, []], ["gpu-week", True, []]]
+    off = [["gpu-day", True, []], ["disk-day", False, []], ["gpu-week", True, []]]
+    shown = ["history", "CADMIN", None]
+    channel = [
+        of("gpu-day", "2026-12-24", 900),
+        of("gpu-day", "2026-12-26", 800),
+        of("gpu-day", "2026-12-25", 700),  # drawn again after the next day's
+        of("disk-day", "2026-12-25", 650),
+        of("disk-day", "2026-12-26", 640),
+        of("disk-day", "2026-12-26", 630),  # two of one day
+        of("disk-day", "2026-12-27", 620, bot="B9"),
+        of("gpu-weekly", "2026-W52", 500),
+        message("a person's", ago=400, bot=""),
+        message("nobody's kind", ago=300),
+    ]
+    for name, pins in {
+        "nothing pinned": (),
+        "the right ones": (800, 630),
+        "the old ones": (900, 650, 400, 300),
+        "every one": (900, 800, 700, 650, 640, 630, 620, 500, 400, 300),
+    }.items():
+        for which, given in (("on", kinds), ("one off", off)):
+            world = World(channel, pins=[ts(a) for a in pins])
+            add(
+                f"the newest pinned: {name}, {which}",
+                [["pin_newest", "CADMIN", given, 0], shown],
+                world=world,
+            )
+    asked = ["pin_newest", "CADMIN", kinds, 0]
+    add("the newest pinned: twice", [asked, asked], world=World(channel, pins=[ts(900)]))
+    add("the newest pinned: since then", [["pin_newest", "CADMIN", kinds, NOW - 750]], world=World(channel))
+    add("the newest pinned: no kind", [["pin_newest", "CADMIN", [], 0]], world=World(channel, pins=[ts(900)]))
+    by = [
+        of("gpu-day", "2026-12-23", 950, pinned_info={"pinned_by": "UKIM", "pinned_ts": 1}),
+        of("gpu-day", "2026-12-24", 900, pinned_info={"pinned_by": "UBOT"}),
+        of("gpu-day", "2026-12-25", 850, pinned_info={}),
+        of("gpu-day", "2026-12-26", 800),
+    ]
+    add("the newest pinned: a person's pin stays", [asked, shown], world=World(by, pins=[ts(a) for a in (950, 900, 850)]))  # fmt: skip
+    titles = [["gpu-day", True, ["Daily GPU usage", "GPU usage"]], ["disk-day", False, ["Storage usage"]], ["gpu-week", True, ["Weekly GPU usage"]]]  # fmt: skip
+    before = [
+        message("GPU usage", ago=900, blocks=head(":bar_chart: GPU usage  2026-12-24 07:00")),
+        message("GPU usage", ago=800, blocks=head(":bar_chart: GPU usage  2026-12-25 07:00")),
+        message("GPU usage", ago=700, blocks=head("GPU usage 2026-12-26")),
+        message("GPU usage", ago=690, blocks=head(":bar_chart: GPU usage  2026-12-26"), bot="B9"),
+        message("Storage usage", ago=600, blocks=head(":bar_chart: Storage usage  2026-12-26")),
+        message("Weekly", ago=500, blocks=[*RICH, *head(":bar_chart:  Weekly GPU usage  2026-W52 ")]),
+        message("Weekly", ago=400, blocks=RICH, metadata=kept("other x")),
+    ]
+    add(
+        "the newest pinned: from before their keys",
+        [["pin_newest", "CADMIN", titles, 0], shown],
+        world=World(before),
+    )
+    add("the newest pinned: one has a key", [["pin_newest", "CADMIN", titles, 0], shown], world=World([*before, of("gpu-day", "2026-12-01", 950)]))  # fmt: skip
+    for name, fault in {
+        "who the bot is": Fault("auth.test", 0, error="invalid_auth"),
+        "the history": Fault("conversations.history", 0, error="missing_scope"),
+        "a pin": Fault("pins.add", 1, error="too_many_pins"),
+        "a pin taken off": Fault("pins.remove", 1, error="permission_denied"),
+        "a key given": Fault("chat.update", 1, error="cant_update_message"),
+        "every answer": Fault("pins.add", 0, status=503),
+    }.items():
+        some = [*before, *channel[3:6]]
+        add(f"the newest pinned: refused {name}", [["pin_newest", "CADMIN", titles, 0], ["pin_newest", "CADMIN", kinds, 0]], world=World(some, [fault], pins=[ts(650), ts(640)]))  # fmt: skip
+
+
 def kept_messages(add):
     """keep(), append(), revise() and what finds a message again."""
 
@@ -862,22 +958,20 @@ def kept_messages(add):
     ] + [message("no key", ago=400)]
     pinned = World(pins, pins=[ts(a) for a in (900, 800, 700, 600, 400)])
     add(
-        "one pin of a family",
+        "a pin taken off",
         [
-            ["pin_only", "CADMIN", ts(500), "disk-day", NOW - 5000],
-            ["pin_only", "CADMIN", ts(500), "disk-day", NOW - 5000],
-            ["unpin", "CADMIN", ts(500)],
-            ["unpin", "CADMIN", ts(500)],
+            ["unpin", "CADMIN", ts(600)],
+            ["unpin", "CADMIN", ts(600)],
             ["unpin", "CADMIN", ts(5)],
-            ["pin_only", "CADMIN", ts(5), "disk-day", 0],
         ],
         world=pinned,
     )
     add(
         "a pin refused",
-        [["pin_only", "CADMIN", ts(500), "disk-day", 0]],
+        [["unpin", "CADMIN", ts(900)]],
         world=World(pins, [Fault("pins.remove", 0, error="permission_denied")], pins=[ts(900)]),
     )
+    newest_pins(add)
     ask = [
         ["find", "CADMIN", "items", None],
         ["find", "CADMIN", "items", NOW - 500],
@@ -973,4 +1067,11 @@ BREAKS = [
     ("slack", 'elif kind == "broadcast":', "elif False:"),
     ("slack", "        if cursor in read:\n            raise Error(f\"Slack {method} failed: its next page is one read before\")\n", "        if cursor in read:\n            return\n"),
     ("slack", 'timeout=self._within(self.timeout, "auth.test")', "timeout=self.timeout"),
+    ("slack", "for kind in reversed(kinds):", "for kind in kinds:"),
+    ("slack", "found.sort(key=lambda m: (key_of(m), float(m[\"ts\"])), reverse=True)", "found.sort(key=lambda m: float(m[\"ts\"]), reverse=True)"),
+    ("slack", "who in (None, own_user(slack))", "True"),
+    ("slack", "if pinned_by(slack, m):", "if m.get(\"pinned_to\"):"),
+    ("slack", 'said.startswith(f"{title}  ")', "said.startswith(title)"),
+    ("slack", "placed = method == \"canvases.edit\" or", "placed ="),
+    ("slack", "return not placed or bool(CANVAS_MENTION.search(written))", "return not placed"),
 ]  # fmt: skip

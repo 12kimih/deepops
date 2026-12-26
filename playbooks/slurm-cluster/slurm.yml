@@ -1,4 +1,10 @@
 ---
+# First of all, before any host changes: what would stop the deploy an hour in.
+- name: Look for what would stop this deploy later
+  import_playbook: ../generic/preflight.yml
+  vars:
+    preflight_site: "{{ deepops_site_run | default('slurm-cluster/slurm') }}"
+
 - name: Create the missing site secrets
   import_playbook: site-secrets.yml
 

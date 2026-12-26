@@ -79,10 +79,9 @@
       systemd_unit:
         name: "{{ failover_lease_unit }}"
         enabled: true
-        state: >-
-          {{ 'stopped' if failover_lease_paused | bool
-             else 'restarted' if failover_lease_settings is changed or failover_lease_service is changed
-             else 'started' }}
+        state: "{{ 'stopped' if failover_lease_paused | bool else 'current' }}"
+        reads: "{{ _failover_lease_config }}"
+        written: "{{ failover_lease_settings is changed or failover_lease_service is changed }}"
         daemon_reload: true
 
 - name: Run the one-host services on this host alone

@@ -12,6 +12,11 @@
 # person's last: a run cut short between is seen by that owner and mode, and the next one
 # fills it. Made theirs first, such a directory counted as there, and its person had a
 # home without the skeleton's files, or with the wrong labels, for good.
+- name: Require the filesystem of the people's directories to answer
+  path_filesystem:
+    paths: ["{{ people_dirs_root }}"]
+    answering: true
+
 - name: Read the directories under {{ people_dirs_root }}
   find_present:
     paths: "{{ people_dirs_root }}"

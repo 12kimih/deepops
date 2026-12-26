@@ -36,9 +36,8 @@ from collections import defaultdict
 from datetime import datetime
 
 from .i18n import tr
-from . import cards, dates, rules
+from . import cards, dates, order, rules
 from .render import count, files, size
-from .site import host_key
 from .slack import bar, escape, pages
 
 DAY = 86400
@@ -78,8 +77,8 @@ def disk_query(metric):
 
 
 def place_key(key):
-    """The order of a (host, filesystem, ...) key: the hosts in the inventory's order."""
-    return (host_key(key[0]), *key[1:])
+    """The order of a (host, filesystem, ...) key: the hosts as every list has them."""
+    return (order.host(key[0]), *key[1:])
 
 
 def host_of(metric):
@@ -457,15 +456,15 @@ def past_line(row):
 
 
 def announced_note(data):
-    """The card's one line on limits announced but not yet enforced: from when which
-    filesystems' limits start ("Limits start 2026-12-09 10:00 (login:/)", starts_at),
-    "" when none is. Said once for the card, never per person."""
+    """The card's lines on limits announced but not yet enforced: from when which
+    filesystems' limits hold ("- login:/ from 2026-12-09 10:00", starts_at), "" when none is.
+    Said once for the card, never per person."""
     moments = {}
     for (host, filesystem, _), e in data["users"].items():
         if (e["hard"] or e["inode_hard"]) and not enforced(e):
             moments.setdefault((e["from"], starts_at(e)), set()).add((host, filesystem))
     return "\n".join(
-        f"Limits start {said} ({', '.join(named(data, k) for k in sorted(places, key=place_key))})"
+        f"- {', '.join(named(data, k) for k in sorted(places, key=place_key))} from {said}"
         for (_, said), places in sorted(moments.items())
     )
 
@@ -535,15 +534,14 @@ def render(data, *, people=(), stale_days=0):
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
     stale = [
-        f"{h} (last {dates.minute(t)})"
-        for h, t in sorted(data["reported"].items(), key=lambda r: host_key(r[0]))
+        f"{escape(h)}: last figures {dates.minute(t)}"
+        for h, t in sorted(data["reported"].items(), key=lambda r: order.host(r[0]))
         if data["now"] - t > STALE
     ]
-    notes = [announced_note(data)] if announced_note(data) else []
-    if stale:
-        notes.append(f"No recent report: {', '.join(stale)}")
-    notes.append(f"{PEOPLE_TITLE} and {CLEANUP_TITLE.lower()} in the thread.")
-    card.append(cards.note("\n".join(notes)))
+    ahead = announced_note(data)
+    if ahead:
+        card += cards.part(cards.TITLES["limits_ahead"], ahead)
+    card += cards.missing(stale)
 
     detail = []
     for key in data["disks"]:
@@ -561,11 +559,10 @@ def render(data, *, people=(), stale_days=0):
             )
         if others:
             body = [(u, size(e["used"]), change(e["used"], e["before"])) for u, e in others]
-            total = size(sum(e["used"] for _, e in others))
+            body.append(("Total", size(sum(e["used"] for _, e in others)), ""))
             detail += cards.part(
                 cards.titled("other_accounts", named(data, key)), cards.grid(("account", "used", "day"), body)
             )
-            detail.append(cards.note(f"{OTHERS_TITLE}: root, services, ended accounts. Total {total}"))
     if data["projects"]:
         body = [
             (
@@ -582,12 +579,12 @@ def render(data, *, people=(), stale_days=0):
             cards.TITLES["per_project"],
             cards.grid(("project", "place", "used", "day", "warn", "limit"), body),
         )
-        detail.append(cards.note("Project: a directory whose people share one limit."))
     for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
         body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}d") for c in rows_]
-        detail += cards.part(cards.titled("cleanup", named(data, key)), cards.grid(CLEANUP_COLUMNS, body))
-        detail.append(
-            cards.note(f"Folders unused for over {stale_days} days, the largest and longest unused first.")
+        detail += cards.part(
+            cards.titled("cleanup", named(data, key)),
+            f"Folders nobody has used for over {stale_days} days",
+            cards.grid(CLEANUP_COLUMNS, body),
         )
     thread = pages(f"{TITLE} details", detail)
     return (text, card), thread

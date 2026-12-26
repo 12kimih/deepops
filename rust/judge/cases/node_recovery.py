@@ -308,8 +308,7 @@ def cases():
         "Slurm is silent at the state",
         [gone()],
         dead,
-        update="exec sleep 5",
-        env={"CLUSTER_TOOLS_TIMEOUT": "1"},
+        update="exec sleep 60",
     )
     add("the BMC refuses the cycle", [gone()], dead, cycle="echo 'Set Chassis Power Control to Cycle failed: Command not supported' >&2; exit 1\n")  # fmt: skip
     add("the BMC refuses in two lines", [gone()], dead, cycle="echo one; echo two; exit 1\n")
@@ -356,9 +355,12 @@ def cases():
         "more gone at once than may be, of numbers that grow",
         [gone(n) for n in grown],
         {n: kept() for n in grown},
-        cfg=config(targets={n: bmc("x") for n in grown}, max_nodes=2),
+        cfg=config(targets={n: bmc(n) for n in grown}, max_nodes=2),
     )
 
+    broken = {"files": {"site.json": "{"}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}
+    add("broken site facts, nobody gone", [node("n1")], **broken)
+    add("broken site facts, one gone", [gone()], {"n1": kept()}, **broken)
     # The state it is given, and what it leaves when it cannot write it.
     for name, state in {
         "damaged": "{", "cut short": json.dumps({"nodes": dead})[:40], "empty": "", "a list": "[]", "nodes a list": '{"nodes": []}', "nodes null": '{"nodes": null}', "a node a list": '{"nodes": {"n1": []}}',
@@ -397,8 +399,13 @@ def cases():
             through=("bash", "-c", AGAIN, "x"),
         )
     ctrl_c = "kill -INT $PPID; exec sleep 5\n"
-    # A question under way goes on to its end in the Python, so it ends with an answer.
-    answers = "kill -INT $PPID; sleep 1; echo 'Chassis Power is on'; exit 0\n"
+    # A question under way goes on to its end in the Python, and one handed in but not begun is asked
+    # too; the Rust cuts off the one and leaves the other. So Ctrl-C comes once both nodes are asked,
+    # and each question ends with an answer.
+    answers = (
+        "if mkdir one 2>/dev/null; then while [ ! -e both ]; do sleep 0.02; done; "
+        "else : >both; kill -INT $PPID; fi; sleep 1; echo 'Chassis Power is on'; exit 0\n"
+    )
     five = {f"n{i}": kept() for i in range(1, 6)}
     for name, how in {
         "at a ping": {"ping": answers},
@@ -513,8 +520,8 @@ def many_looks(add, seed):
 
 
 BREAKS = [
-    ("node_recovery", 'if s == "due"), key=host_key)', 'if s == "due"))'),
-    ("node_recovery", "sorted(found.items(), key=lambda r: host_key(r[0]))", "sorted(found.items())"),
+    ("node_recovery", 'if s == "due"), key=order.host)', 'if s == "due"))'),
+    ("node_recovery", "sorted(found.items(), key=lambda r: order.host(r[0]))", "sorted(found.items())"),
     ("node_recovery", 'if now - rec["since"] < cfg["after_seconds"]:', 'if now - rec["since"] <= cfg["after_seconds"]:'),
     ("node_recovery", 'max(rec["since"] or now, registered(node, now))', "now"),
     ("node_recovery", 'max(rec["since"] or now, registered(node, now))', 'rec["since"] or now'),
@@ -554,7 +561,7 @@ BREAKS = [
     ("node_recovery", 'rec["cycles"], rec["last"] = before', "pass"),
     ("node_recovery", '[*rec["cycles"], int(now)], int(now)', '[*rec["cycles"], int(now)], rec["last"]'),
     ("node_recovery", 'with alone(cfg["state_file"], "node-recovery", STATE_WAIT):', "if True:"),
-    ("node_recovery", "STATE_WAIT = 200", "STATE_WAIT = 20"),
+    ("node_recovery", "STATE_WAIT = 60", "STATE_WAIT = 6"),
     ("files", "if not taken(lock, wait):", "if False:"),
     ("node_recovery", "    if dry_run:\n        return one_run", "    if False:\n        return one_run"),
     ("node_recovery", '[*rec["cycles"], int(now)]', '[*rec["cycles"], now]'),

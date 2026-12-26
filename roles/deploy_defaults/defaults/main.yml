@@ -175,7 +175,19 @@ slurm_jobs_only_hosts: >-
 # servers' root disks, 168 GiB of a head node's). The site's cluster_tools_system_reserve goes over these key by key; 0
 # keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 128G}
+# A standalone server's (server-cluster) over those: cpus: auto, the share of its cores a
+# Slurm node keeps (cluster_tools_system_cores), as people and jobs there want them all. A
+# login node keeps its 8: it runs the cluster's own services too. auto is of the cores the
+# host itself reports, so not for a node image.
+cluster_tools_server_reserve_defaults: {cpus: auto}
 cluster_tools_system_reserve: {}
+# The share of a host's cores that auto keeps for its system, of a Slurm node's
+# CoreSpecCount (roles/slurm slurm_node_policy_defaults) and of the cpus above: one core in
+# 14, rounded down, and at least 2; none where that is over half of them. One in 14 is what
+# nodes of 56, 64 and 112 cores had by hand (4, 4 and 8); 2, so slurmd, sshd and the
+# services never share one core. Measured on five servers (2026-12-26), those used 0.1 to
+# 0.2 CPUs on average.
+cluster_tools_system_cores: {one_in: 14, least: 2}
 slurm_cluster_configure_gpu_power_limit: true
 # PCIe ACS off on the compute nodes for GPU peer-to-peer (roles/pcie_acs), on by default
 # (every GPU cluster runs so): false only on a host that passes devices
@@ -387,8 +399,8 @@ login_leftovers_former_mode: enforce
 # A process stopped (Ctrl-Z, state T) this long.
 login_leftovers_stopped_mode: enforce
 login_leftovers_stopped_hours: 72
-# An editor's or notebook's server (VS Code, Cursor, Windsurf, VSCodium, JetBrains'
-# remote IDE, Jupyter) whose owner has had no login this long: longer than an editor's
+# An editor's (cluster_tools.editors: VS Code, Cursor, Windsurf, VSCodium, JetBrains'
+# IDEs, Zed) or notebook's (Jupyter) server whose owner has had no login this long: longer than an editor's
 # server waits by itself for its client to come back (VS Code's server takes
 # --reconnection-grace-time, 3 hours when not given).
 login_leftovers_ide_mode: enforce
@@ -539,6 +551,9 @@ kube_enable_coredump: true
 deepops_gpu_operator_enabled: true
 # Set to true for DGX and other systems with pre-installed drivers
 gpu_operator_preinstalled_nvidia_software: true
+# How the GPU stack shows MIG devices to pods, whichever part deploys it (the GPU Operator,
+# or the device plugin and GPU Feature Discovery): none, single or mixed.
+k8s_gpu_mig_strategy: "mixed"
 k8s_nfs_client_provisioner: true
 # The NFS server playbooks/k8s-cluster/nfs-client-provisioner.yml sets up on
 # kube_control_plane[0] (false: use an existing one at k8s_nfs_server), whether it
@@ -565,6 +580,9 @@ mig_manager_profile: all-disabled
 mig_manager_config_src: ""
 mig_manager_config: /etc/nvidia-mig-manager/config.yml
 mig_manager_hooks: /etc/nvidia-mig-manager/hooks.yaml
+# Written as a node's MIG layout changes: a CDI specification older than it lacks the new
+# devices. In /run, as a boot makes the specification again.
+mig_changed_at: /run/deepops-mig-changed
 # The containers the GPU checks run: playbooks/ngc-ready-server.yml, the NCCL test of
 # playbooks/slurm-cluster/slurm-validation.yml (PyTorch), and the validators'
 # defaults (scripts/validation/validate_k8s.py --cuda-image, validate_runai.py --image

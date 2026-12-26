@@ -31,12 +31,14 @@ mod state;
 pub(crate) mod update;
 mod verdict;
 
+use std::cell::LazyCell;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use ct_cli::plain::{Arg, Given, Parser};
 use ct_cli::run_main;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::{Failure, OK};
 use ct_sys::files::{self, Hold};
@@ -118,18 +120,21 @@ fn act(given: &Given) -> Result<u8, Failure> {
 fn look(config: &Config, asked: Option<&str>, mode: Mode) -> Result<(), Failure> {
     let now = Stamp::Part(time::now());
     let slurm = Slurm::from_env();
+    let order: LazyCell<SiteOrder> = LazyCell::new(SiteOrder::load);
     let found: IndexMap<String, Node> = slurm
         .load(Kind::Nodes)?
         .into_records()
-        .map(|record| Node::of(&record))
+        .map(|record| Node::of(&record, &order))
         .filter(|node| !node.gres.is_empty())
         .map(|node| (node.name.clone(), node))
         .collect();
     let nodes: IndexMap<&str, &Node> = match asked {
-        None => found
-            .iter()
-            .map(|(name, node)| (name.as_str(), node))
-            .collect(),
+        None => {
+            let nodes = found.iter().map(|(name, node)| (name.as_str(), node));
+            let mut nodes: IndexMap<&str, &Node> = nodes.collect();
+            nodes.sort_by_cached_key(|name, _| order.host(name));
+            nodes
+        }
         Some(name) => {
             let Some(node) = found.get(name) else {
                 return Err(Failure::CannotRun(format!(

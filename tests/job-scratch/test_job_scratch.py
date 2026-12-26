@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import bounds  # noqa: E402
+import host_guard  # noqa: E402
 from ansible_yaml import condition, load, render, role_defaults, same_name  # noqa: E402
 
 
@@ -307,6 +309,50 @@ class OwnDisks(unittest.TestCase):
         self.assertEqual(
             task("Install the tools the filesystem is made with")["include_role"]["tasks_from"], "tools"
         )
+
+
+class SlurmdAfterTheMount(unittest.TestCase):
+    """slurmd measures the filesystem only as it starts: one older than the mount restarts,
+    whichever run mounted it. It restarted only in the run that did, so one that stopped in
+    between left a node the controller drained (Low TmpDisk)."""
+
+    def said(self, mounted, began, active=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body in {
+                "systemctl": f"""case "$*" in
+  is-active*) exit {0 if active else 3} ;;
+  *slurmd.service) echo {began} ;;
+  *var-spool.mount) echo {mounted} ;;
+esac""",
+                "systemd-escape": 'echo "var-spool.mount"',
+            }.items():
+                Path(tmp, name).write_text(f"#!/bin/sh\n{body}\n")
+                Path(tmp, name).chmod(0o755)
+            env = {"PATH": f"{tmp}:{host_guard.path('/usr/bin:/bin')}"}
+            argv = ["sh", "-c", VARS["_job_scratch_slurmd_older"], "sh", "/var/spool"]
+            done = subprocess.run(
+                argv, env=env, capture_output=True, text=True, timeout=bounds.CHILD, check=True
+            )
+            return done.stdout.strip()
+
+    def test_which_slurmd_measures_again(self):
+        self.assertEqual(self.said(mounted=900, began=100), "older")
+        self.assertEqual(self.said(mounted=100, began=900), "runs")
+        self.assertEqual(self.said(mounted=0, began=900), "runs", "nothing is mounted yet")
+        self.assertEqual(self.said(mounted=900, began=100, active=False), "")
+
+    def test_a_preview_says_the_restart_the_first_mount_brings(self):
+        when = task("Let slurmd measure the new filesystem")["when"]
+        for stdout, check, source, restarts in (
+            ("older", False, "/dev/loop3", True),
+            ("runs", False, "/dev/loop3", False),
+            ("runs", True, "-", True),
+            ("runs", True, "/dev/loop3", False),
+            ("", True, "-", False),
+        ):
+            values = {"job_scratch_slurmd": {"stdout": stdout}, "ansible_check_mode": check,
+                      "_job_scratch_mount": {"source": source}}  # fmt: skip
+            self.assertEqual(condition(when, values), restarts, (stdout, check, source))
 
 
 if __name__ == "__main__":

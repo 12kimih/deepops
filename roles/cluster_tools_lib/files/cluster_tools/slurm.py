@@ -285,7 +285,10 @@ def once(load=load):
 
 def served():
     """The names of the clusters of the accounting database a controller serves now."""
-    return sorted(c["name"] for c in load("clusters")["clusters"] if (c["controller"] or {}).get("host"))
+    return sorted(
+        (c["name"] for c in load("clusters")["clusters"] if (c["controller"] or {}).get("host")),
+        key=site.host_key,
+    )
 
 
 # --- The host's share -------------------------------------------------------------
@@ -479,12 +482,12 @@ def hostnames(nodelist):
 _NUMBERED = re.compile(r"(.*?)(\d+)(\D*)")
 
 
-def hostlist(names, key=site.natural):
+def hostlist(names, key=site.host_key):
     """NAMES as one short host list, the inverse of hostnames(): ['gpu1', 'gpu2', 'gpu3',
     'gpu5', 'master'] -> 'gpu[1-3,5],master'. Names that differ only in their last number
-    share a bracket, zero padding kept (n08, n09, n10 -> n[08-10]); the rest are listed as
-    they are. Sorted by KEY (a message's: site.host_key; else by their numbers), a bracket by its first host, each
-    name once."""
+    share a bracket, zero padding kept (n08, n09, n10 -> n[08-10]), one bracket for each
+    width of it: n01 beside n002 is another host than n1. The rest are listed as they are.
+    Sorted as every list of hosts is (KEY), a bracket by its first host, each name once."""
     numbered, out = {}, []
     for name in set(names):
         m = _NUMBERED.fullmatch(name)
@@ -493,11 +496,11 @@ def hostlist(names, key=site.natural):
         else:
             out.append((key(name), name))
     for (prefix, suffix), digits in numbered.items():
-        # The padded width, if any is padded; the numbers that fit it go in its bracket.
-        width = max((len(d) for d in digits if d.startswith("0") and len(d) > 1), default=0)
-        brackets = {width: set(), 0: set()}
+        # Each padded width, and the numbers that fill it, in a bracket of its own.
+        widths = {len(d) for d in digits if d.startswith("0") and len(d) > 1}
+        brackets = {width: set() for width in (*widths, 0)}
         for d in digits:
-            brackets[width if width and len(d) == width else 0].add(int(d))
+            brackets[len(d) if len(d) in widths else 0].add(int(d))
         for w, numbers in brackets.items():
             if not numbers:
                 continue

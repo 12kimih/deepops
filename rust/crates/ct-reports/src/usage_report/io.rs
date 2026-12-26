@@ -234,6 +234,7 @@ impl Reports<'_> {
             rule.minutes,
             truncate(window),
             None,
+            self.site,
         )?;
         let mut slack = self.client();
         let mut state = State::read(Kept::beside(self, "io.json")?);

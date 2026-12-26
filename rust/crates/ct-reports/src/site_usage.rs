@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use ct_prom::Prometheus;
 use ct_prom::api::{At, Error, value};
+use ct_site::Site;
 use ct_text::Json;
 use ct_text::number::truncate;
 use indexmap::IndexMap;
@@ -43,11 +44,14 @@ pub fn answers(source: &Source) -> bool {
 }
 
 /// The names of the sources that did not answer, by what is said of them ("name: why").
-pub fn silent(failures: &[String]) -> BTreeSet<&str> {
+pub fn silent(failures: &[String]) -> Vec<&str> {
     let names = failures
         .iter()
         .map(|failure| failure.split(':').next().unwrap_or_default());
-    names.collect()
+    let names: BTreeSet<&str> = names.collect();
+    let (site, mut names) = (Site::load(), names.into_iter().collect::<Vec<_>>());
+    names.sort_by_cached_key(|name| site.host_key(name));
+    names
 }
 
 /// A source's GPUs now.
@@ -273,10 +277,11 @@ pub fn collect_people(
     out
 }
 
-/// Why the users of a mount add up to more than is used on it, where they do: files made by copying
-/// share their blocks, and the quota counts them whole for each. "" where none does.
-pub fn shared_note(sources: &[Source], disks: &[Disk], people: &People) -> String {
-    let shared = |disk: &&Disk| {
+/// Why the people of a mount of one server add up to more than is used on it, where they do: files
+/// made by copying share their blocks (XFS reflinks, which cp makes by default), and the quota
+/// counts them whole for each. "" where none does.
+pub fn shared_note(mine: &[&Disk], people: &People) -> String {
+    let shared = |disk: &&&Disk| {
         let held = people.get(&(disk.source.clone(), disk.mount.clone()));
         let mut total = 0.0;
         for (_, used) in held.into_iter().flatten() {
@@ -284,20 +289,15 @@ pub fn shared_note(sources: &[Source], disks: &[Disk], people: &People) -> Strin
         }
         total > disk.used && disk.used > 0.0
     };
-    let mut places: Vec<String> = Vec::new();
-    for source in own(sources) {
-        let mine = disks.iter().filter(|disk| disk.source == source.name);
-        places.extend(
-            mine.filter(shared)
-                .map(|disk| format!("{}:{}", disk.source, disk.mount)),
-        );
-    }
+    let places = mine.iter().filter(shared).map(|disk| disk.mount.as_str());
+    let places: Vec<&str> = places.collect();
     if places.is_empty() {
         return String::new();
     }
-    let places = places.join(", ");
     format!(
-        "{places}: copies of a file share its space there, but each counts in full for its owner."
+        "On {} people hold more than is used: copies of a file share its space there, and each \
+         counts in full for its owner.",
+        places.join(", ")
     )
 }
 

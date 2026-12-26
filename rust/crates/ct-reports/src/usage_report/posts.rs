@@ -1,17 +1,20 @@
 //! What the runs post, and where: the client of a run, a person's message, a message kept in the
 //! status channel, and a preview in the place asked for.
 
-use ct_notify::cards;
+use ct_notify::cards::{self, PINNED_REPORTS, Report};
 use ct_notify::slack::{
-    Class, Counts, DailyLog, Dm, Error as SlackError, Keep, Message, Page, Post, Record, Setup,
-    Slack,
+    Class, Counts, DailyLog, Dm, Error as SlackError, Keep, Message, Page, PinKind, Post, Record,
+    Setup, Slack,
 };
 use ct_site::rules::{Rule, by_id};
 use ct_sys::exits::Failure;
+use ct_sys::time;
 use ct_text::json::Map;
 use indexmap::IndexMap;
 
-use super::{PROGRAM, Reports, SLACK_BUDGET, is_member};
+use super::{
+    DAY_KEY, DISK_KEY, MONTH_KEY, PIN_LOOKBACK, PROGRAM, Reports, SLACK_BUDGET, WEEK_KEY, is_member,
+};
 
 impl Reports<'_> {
     /// The Slack client of a run: its messages to people logged for the administrators, counted,
@@ -97,6 +100,32 @@ impl Reports<'_> {
             events,
             ..Dm::default()
         })?;
+        Ok(())
+    }
+
+    /// Has the newest of each report stand pinned in the status channel and nothing older, none of
+    /// a report this cluster does not run: after every report, so whatever went wrong with a pin the
+    /// next run puts right.
+    pub(super) fn pin_reports(&self, slack: &mut Slack, kept: &Record) -> Result<(), Failure> {
+        let runs = self.config.reports.as_deref();
+        let is_on = |run: &str| runs.is_none_or(|runs| runs.iter().any(|on| on == run));
+        let titles = PINNED_REPORTS.map(Report::titles);
+        let kinds = PINNED_REPORTS.iter().zip(&titles);
+        let kinds = kinds.map(|(report, titles)| {
+            let (family, run) = match report {
+                Report::Usage => (DAY_KEY, "hourly"),
+                Report::Disk => (DISK_KEY, "disk"),
+                Report::Weekly => (WEEK_KEY, "weekly"),
+                Report::Monthly => (MONTH_KEY, "monthly"),
+            };
+            PinKind {
+                family,
+                is_on: is_on(run),
+                titles,
+            }
+        });
+        let kinds: Vec<PinKind<'_>> = kinds.collect();
+        slack.pin_newest(&kept.channel, &kinds, time::now() - PIN_LOOKBACK)?;
         Ok(())
     }
 

@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use ct_notify::slack::text::escape;
 use ct_site::Site;
+use ct_text::text::natural;
 use indexmap::IndexMap;
 
 use super::{MATERIAL, Person, largest, percent};
@@ -147,8 +148,8 @@ impl Person {
         found.retain(|source| !source.can_end() || !gone.contains(&source.id()));
         found.sort_by(|one, other| {
             let place = |source: &Source| match &source.what {
-                What::Job(job) => (false, job.clone()),
-                _ => (true, source.host().to_owned()),
+                What::Job(job) => (false, natural(job), None),
+                _ => (true, Vec::new(), Some(site.host_key(source.host()))),
             };
             let by_share = other.share.total_cmp(&one.share);
             by_share.then_with(|| place(one).cmp(&place(other)))

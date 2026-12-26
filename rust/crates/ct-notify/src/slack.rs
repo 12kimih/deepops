@@ -31,7 +31,7 @@ mod post;
 pub mod text;
 pub mod wire;
 
-pub use channel::{Lacking, Revision, Under};
+pub use channel::{Lacking, PinKind, Revision, Under};
 pub use client::{Setup, Slack, Tells};
 pub use counts::{Counts, Outcome};
 pub use daily::{DailyLog, Logged, Reply, copies, dm_log_entry};

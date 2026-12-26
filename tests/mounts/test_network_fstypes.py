@@ -71,12 +71,10 @@ class OneList(unittest.TestCase):
 
     def test_no_role_asks_findmnt_about_a_path_that_may_be_a_share(self):
         """findmnt --target looks at each step of the path: below a dead hard mount it waits
-        for the server (plugins/action/path_filesystem.py). Left are paths the same role has
-        just written or looked at, or that are this host's own by what they are."""
-        left = {"roles/job_scratch", "roles/nfs", "roles/podman", "roles/slurm", "roles/ssh_rate"}
-        found = {"/".join(f.relative_to(ROOT).parts[:2]) for f in tracked("roles/*/tasks/*.yml")
-                 if re.search(r"findmnt.*--target", f.read_text())}  # fmt: skip
-        self.assertEqual(found - left, set())
+        for the server (plugins/action/path_filesystem.py)."""
+        found = [str(f.relative_to(ROOT)) for f in [*tracked("roles/*/tasks/*.yml"), *tracked("playbooks/**/*.yml")]
+                 if re.search(r"^[^#]*findmnt.*--target", f.read_text(), re.M)]  # fmt: skip
+        self.assertEqual(found, [])
 
     def test_no_role_keeps_a_list_of_its_own(self):
         own = re.compile(r"\b(nfs4\?|nfs\|nfs4|lustre\|gpfs|gpfs\|beegfs|match\('nfs'\))")

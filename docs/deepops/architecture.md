@@ -214,6 +214,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nhc
 │   ├── nis_client
 │   ├── nis_server
+│   ├── node_access_defaults
 │   ├── node_recovery
 │   ├── node_user_policy
 │   ├── nsswitch
@@ -254,9 +255,9 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── podman
 │   ├── podman_defaults
 │   ├── power_policy
+│   ├── preflight
 │   ├── prometheus-ipmi-exporter
 │   ├── prometheus-node-exporter
-│   ├── prometheus-slurm-exporter
 │   ├── prometheus
 │   ├── prometheus_paths
 │   ├── proxy_defaults

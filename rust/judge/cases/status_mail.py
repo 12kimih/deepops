@@ -33,10 +33,22 @@ def on(*pairs, **by):
     return [({label: k}, v) for k, v in values.items()] + list(pairs)
 
 
-def alert(name, severity, summary=None, state="firing", **labels):
-    said = {} if summary is None else {"annotations": {"summary": summary}}
+def alert(
+    name, severity, summary=None, state="firing", title=None, since="2026-12-25T21:59:59.123456789Z", **labels
+):
+    said = (
+        {}
+        if summary is None and title is None
+        else {
+            "annotations": {
+                **({} if summary is None else {"summary": summary}),
+                **({} if title is None else {"title": title}),
+            }
+        }
+    )
     return {
         "state": state,
+        "activeAt": since,
         "labels": {"alertname": name, **({"severity": severity} if severity else {}), **labels},
         **said,
     }
@@ -61,6 +73,16 @@ MANY = [alert("DiskFull", "warning", f"disk {i} is full") for i in range(7)] + [
     alert("Quiet", "warning"),
     *(alert("Five", "critical", f"five {i}") for i in range(5)),
     alert("Empty", "critical", ""),
+    alert("NodeDown", "critical", "n3 has not answered for 1d 2h 3m 4s", title="A node does not answer"),
+    alert("OtherDown", "critical", "n4 for 12m 5s", title="A node does not answer"),
+    alert(
+        "NodeDown",
+        "critical",
+        "n4 for 12m 5s",
+        title="A node does not answer",
+        since="2026-12-24T09:00:00+09:00",
+    ),
+    alert("Blank", "warning", "x", title=""),
     alert("Own", "info", "x"),
     alert("None", ""),
     alert("Watchdog", "none"),
@@ -149,6 +171,9 @@ def cases():
     }  # fmt: skip
     for name, facts in {"by their numbers": {}, "by the site's order": {"files": {"site.json": ORDERED}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}}.items():  # fmt: skip
         add(f"many hosts {name}", {"instant": {**WELL, **of_many}, **alerts()}, None, "--dry-run", **facts)
+    said = ("3h 12m 5s", "2d 3h 4m 5s and 1h 2m 3s", "59m 1s 200ms", "5s 3ms", "1h 2m", "x3h 12m 5s", "3h 12m 5sx", "3h  12m 5s", "12m 5s 6m", "3d 5m 4s", "٣h ١m ٢s", "")  # fmt: skip
+    lasting = [alert(f"Long{i:02d}", "warning", f"since {text}, still") for i, text in enumerate(said)]
+    add("how long something lasts", {"instant": WELL, **alerts(*lasting)}, None, "--dry-run")
     of_a_person = alert("Leftovers", "warning", "kim leaves 3 processes", **{"class": "user"})
     add("a person's own state alone", {"instant": WELL, **alerts(of_a_person)})
     add("the heartbeat alone", {"instant": WELL, **alerts(alert("Watchdog", "none"))})
@@ -235,21 +260,23 @@ def cases():
 
 S = "status_mail"
 BREAKS = [
-    (S, "sorted(total, key=lambda k: (host_key(k[0]), k[1]))", "sorted(total)"),
-    (S, "sorted(set(up) - set(nodes), key=host_key)", "sorted(set(up) - set(nodes))"),
-    (S, "sorted(set(expected) | set(seen), key=host_key)", "sorted(set(expected) | set(seen))"),
+    (S, "sorted(total, key=lambda k: (order.host(k[0]), k[1]))", "sorted(total)"),
+    (S, "sorted(set(up) - set(nodes), key=order.host)", "sorted(set(up) - set(nodes))"),
+    (S, "sorted(set(expected) | set(seen), key=order.host)", "sorted(set(expected) | set(seen))"),
     (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if severity == \"none\":"),
-    (S, "if a.get(\"state\") != \"firing\" or severity == \"none\":", "if a.get(\"state\") != \"firing\":"),
     (S, " or a[\"labels\"].get(\"class\") == \"user\":", ":"),
-    (S, "            info += 1\n            continue\n", "            continue\n"),
+    (S, "dates.rounded(notes.get('summary') or name)", "(notes.get('summary') or name)"),
+    (S, "notes.get(\"title\") or name)]", "name)]"),
+    (S, "({dates.minute(unix(a['activeAt']))}부터)", ""),
+    ("dates", "(?: \\d+[ms])+", "(?: \\d+[ms])"),
     (S, "said = sorted(set(said))", "said = sorted(said)"),
-    (S, "severity != \"critical\", a[", "severity == \"critical\", a["),
+    (S, "severity != \"critical\", notes", "severity == \"critical\", notes"),
     (S, "if len(said) > EXAMPLES else []", "if len(said) >= EXAMPLES else []"),
     (S, "if same in seen or k not in free or total[k] <= 0:", "if k not in free or total[k] <= 0:"),
     (S, "key=lambda k: (len(k[1]), k[1])", "key=lambda k: k[1]"),
-    (S, "sorted(set(up) - set(nodes), key=host_key)", "sorted(set(up), key=host_key)"),
+    (S, "sorted(set(up) - set(nodes), key=order.host)", "sorted(set(up), key=order.host)"),
     (S, "if h in load and h in cpus else NONE", "if h in load else NONE"),
-    (S, "sorted(set(expected) | set(seen), key=host_key)", "sorted(set(expected), key=host_key)"),
+    (S, "sorted(set(expected) | set(seen), key=order.host)", "sorted(set(expected), key=order.host)"),
     (S, "    if model[\"broken\"]:\n        model[\"level\"] = \"critical\"\n", ""),
     (S, "mode=0o600", "mode=0o644"),
     (S, "e(detail).replace(\"\\n\", \"<br>\")", "e(detail)"),

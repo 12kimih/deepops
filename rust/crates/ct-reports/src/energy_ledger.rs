@@ -20,6 +20,7 @@ use ct_cli::plain::{Arg, Given, Parser};
 use ct_cli::run_main;
 use ct_prom::textfile::{Series, render};
 use ct_slurm::hosts::hostnames;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::{Kind, Slurm};
 use ct_sys::exits::{AT_RISK, Failure, OK};
 use ct_sys::files::{write_atomic, write_textfile};
@@ -54,8 +55,10 @@ fn day_span(day: Date) -> Span {
     }
 }
 
-/// The partitions' names of each node, joined, without those of the administrators.
+/// The partitions' names of each node, joined in the site's order, without those of the
+/// administrators.
 fn partition_labels(partitions: &[Json], leave_out: &BTreeSet<String>) -> IndexMap<String, String> {
+    let order = SiteOrder::load();
     let mut names: IndexMap<String, BTreeSet<&str>> = IndexMap::new();
     for partition in partitions {
         let name = partition.get("name").text();
@@ -66,7 +69,11 @@ fn partition_labels(partitions: &[Json], leave_out: &BTreeSet<String>) -> IndexM
             names.entry(node).or_default().insert(name);
         }
     }
-    let joined = |names: BTreeSet<&str>| names.into_iter().collect::<Vec<_>>().join("+");
+    let joined = |names: BTreeSet<&str>| {
+        let mut names: Vec<&str> = names.into_iter().collect();
+        names.sort_by_cached_key(|name| order.pool(name));
+        names.join("+")
+    };
     names
         .into_iter()
         .map(|(node, names)| (node, joined(names)))

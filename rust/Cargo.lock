@@ -300,6 +300,7 @@ dependencies = [
  "indexmap",
  "jiff",
  "nix",
+ "regex",
  "thiserror",
 ]
 
@@ -317,6 +318,7 @@ dependencies = [
 name = "ct-slurm"
 version = "0.0.0"
 dependencies = [
+ "ct-site",
  "ct-sys",
  "ct-text",
  "indexmap",

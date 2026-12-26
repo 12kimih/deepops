@@ -35,14 +35,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The system journal of {{ $labels.host }} is losing entries younger than its retention"
-          description: >-
-            journald deleted entries within the last 6 hours although the journal
-            reaches back less than the retention it is sized for (roles/journald,
-            journald_retention_days): what happened before is going. `journalctl
-            --disk-usage`, `ls /var/log/journal/*/ | wc -l` and the top senders
-            (`journalctl --since -1h -o json --output-fields=SYSLOG_IDENTIFIER`) there;
-            raise journald_system_max_use or stop the flood.
+          title: "System log too short"
+          summary: "The system log of {{ $labels.host }} loses entries younger than it should keep"
+          description: "What happened before is being lost."
+          action: >-
+            On the host, `journalctl --disk-usage` shows its size and `journalctl
+            --since -1h -o json --output-fields=SYSLOG_IDENTIFIER` who writes so much.
+            Stop the flood, or raise journald_system_max_use.
           # evidence: rows('Journal reaches back', 'time() - journald_entries_since_seconds{host=%q}', '{value:duration}', by='host');
           #   rows('Sized for', 'journald_retention_target_seconds{host=%q}', '{value:duration}', by='host');
           #   rows('Oldest entry moved in 6h', 'changes(journald_entries_since_seconds{host=%q}[6h])', '{value} times', by='host')
@@ -54,12 +53,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "How far back the journal of {{ $labels.host }} reaches has not been measured for an hour"
-          description: >-
-            `systemctl list-timers journal-retention.timer` and `journalctl -u
-            journal-retention` on the host.
+          title: "System log's reach not checked"
+          summary: >-
+            How far back the system log of {{ $labels.host }} reaches has not been
+            checked for an hour
+          description: "Entries lost too early would go unseen."
+          action: >-
+            On the host, `journalctl -u journal-retention` says why and `systemctl
+            list-timers journal-retention.timer` whether it is due.
           # evidence: stale('journal-retention')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(journal-retention)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(journal-retention)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A tmpfiles.d age rule deepops writes (/etc/tmpfiles.d/deepops-*.conf: the client
       # logs of roles/rsyslog_server, the login instances of roles/login_private_dirs)
@@ -78,12 +81,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.path }} on {{ $labels.host }} keeps entries past its tmpfiles.d age"
-          description: >-
-            Its rule (`grep -rn {{ $labels.path }} /etc/tmpfiles.d` there) removes nothing
-            older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u
-            systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps
-            whatever someone reads.
+          title: "Old files not cleaned up"
+          summary: "{{ $labels.path }} on {{ $labels.host }} keeps files past their time"
+          description: "They take up space, or stay longer than the cluster promises."
+          action: >-
+            On the host, `grep -rn {{ $labels.path }} /etc/tmpfiles.d` shows the rule
+            and `journalctl -u systemd-tmpfiles-clean` whether it runs. A rule that
+            goes by access keeps whatever somebody reads.
           # evidence: rows('Oldest entry', 'time() - tmpfiles_entries_since_seconds{host=%q, path=%q}', '{value:duration}', by=('host', 'path'));
           #   rows('Rule age', 'deepops_tmpfiles_age_seconds{host=%q, path=%q}', '{value:duration}', by=('host', 'path'))
           evidence: "Oldest entry: {{ with printf `time() - tmpfiles_entries_since_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Rule age: {{ with printf `deepops_tmpfiles_age_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
@@ -102,13 +106,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The log server {{ $labels.host }} holds no line of any host"
-          description: >-
-            The hosts' logs are each on that host alone. On a client,
-            `cat /etc/rsyslog.d/99-forward-syslog.conf` names the server it sends to and
-            `journalctl -u rsyslog` says why a send fails; on {{ $labels.host }},
-            `ss -ltn sport = :514` and the firewall. Deploy
-            playbooks/generic/rsyslog-client.yml, whose check sends a line and waits for it.
+          title: "Log server receives nothing"
+          summary: "The log server {{ $labels.host }} receives no host's log"
+          description: "The logs of every host are on that host alone, and are lost with it."
+          action: >-
+            On another host, `journalctl -u rsyslog` says why sending fails. On {{
+            $labels.host }}, check `ss -ltn sport = :514` and the firewall.
+            playbooks/generic/rsyslog-client.yml sends a test line and waits for it.
           # evidence: rows('Listener', 'node_systemd_unit_state{host=%q, name="rsyslog.service"} == 1', '{state}', by=('host',))
           evidence: "Listener: {{ with printf `node_systemd_unit_state{host=%q, name=\"rsyslog.service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -127,16 +131,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.client }} has sent the log server {{ $labels.host }} no line for {{ $value | humanizeDuration }}"
-          description: >-
-            What it logs is on it alone. `journalctl -u rsyslog` on {{ $labels.client }} says why
-            its sends fail (`cat /etc/rsyslog.d/99-forward-syslog.conf` names the server); its
-            lines wait in a queue on its disk, bounded. playbooks/generic/rsyslog-client.yml
-            sends a line and waits for it.
+          title: "Host's log not received"
+          summary: >-
+            {{ $labels.client }} has sent the log server {{ $labels.host }} nothing
+            for {{ $value | humanizeDuration }}
+          description: "Its log is on that host alone, and is lost with it."
+          action: >-
+            `journalctl -u rsyslog` on {{ $labels.client }} says why sending fails.
+            playbooks/generic/rsyslog-client.yml sends a test line and waits for it.
           # evidence: rows('Last line', 'rsyslog_server_client_last_line_timestamp_seconds{host=%q, client=%q}', '{value:time}', by=('host', 'client'));
           #   rows('Its rsyslog', 'node_systemd_unit_state{host=%q, name="rsyslog.service"} == 1', '{state}', by='client');
           #   booted('client')
-          evidence: "Last line: {{ with printf `rsyslog_server_client_last_line_timestamp_seconds{host=%q, client=%q}` $labels.host $labels.client | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Its rsyslog: {{ with printf `node_systemd_unit_state{host=%q, name=\"rsyslog.service\"} == 1` $labels.client | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.client | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last line: {{ with printf `rsyslog_server_client_last_line_timestamp_seconds{host=%q, client=%q}` $labels.host $labels.client | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Its rsyslog: {{ with printf `node_systemd_unit_state{host=%q, name=\"rsyslog.service\"} == 1` $labels.client | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.client | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host's own disks only: a network or parallel filesystem (fstype, the one list in
       # plugins/module_utils/fstypes.py) is no host's, and every host mounting a GPFS home
@@ -160,11 +166,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Disk almost full"
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 90% full"
-          description: >-
-            Writes fail once it is full: ask its largest users to clean up, or find what
-            grows with `du -xh --max-depth=2 {{ $labels.mountpoint }} 2>/dev/null | sort -h | tail`
-            on {{ $labels.host }}.
+          description: "Once it is full, everything that writes to it fails."
+          action: >-
+            Ask the largest users to clean up, or find what grows with `du -xh
+            --max-depth=2 {{ $labels.mountpoint }} 2>/dev/null | sort -h | tail` on
+            the host.
           # evidence: fact('Free: {value:percent}');
           #   disk_free();
           #   disk_growth();
@@ -179,10 +187,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
+          title: "Disk full"
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 97% full"
-          description: >-
-            Writes will start failing: free space now (its largest users, or `du -xh
-            --max-depth=2 {{ $labels.mountpoint }} 2>/dev/null | sort -h | tail` on {{ $labels.host }}).
+          description: "Writes fail now or will any moment."
+          action: >-
+            Free space now. `du -xh --max-depth=2 {{ $labels.mountpoint }} 2>/dev/null
+            | sort -h | tail` on the host finds what is large.
           # evidence: fact('Free: {value:percent}');
           #   disk_free();
           #   disk_growth();
@@ -202,10 +212,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.mountpoint }} on {{ $labels.host }} will fill within 24h"
-          description: >-
-            `du -xh --max-depth=2 {{ $labels.mountpoint }} 2>/dev/null | sort -h | tail`
-            on {{ $labels.host }} finds what grows.
+          title: "Disk filling up"
+          summary: "{{ $labels.mountpoint }} on {{ $labels.host }} will be full within 24 hours"
+          description: "Once it is full, everything that writes to it fails."
+          action: >-
+            Find what grows with `du -xh --max-depth=2 {{ $labels.mountpoint }}
+            2>/dev/null | sort -h | tail` on the host.
           # evidence: disk_free();
           #   disk_growth();
           #   disk_users()
@@ -224,8 +236,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.mountpoint }} on {{ $labels.host }}, exported over NFS, is over 80% full"
-          description: "Ask the largest users to clean up before it slows every job."
+          title: "Shared disk filling up"
+          summary: >-
+            {{ $labels.mountpoint }} on {{ $labels.host }}, shared with the other
+            hosts, is over 80% full
+          description: "Once it is full, everybody's jobs that write to it fail."
+          action: "Ask the largest users to clean up."
           # dashboard: storage()
           # evidence: fact('Free: {value:percent}');
           #   disk_free();
@@ -242,13 +258,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Shared folder not mounted"
           summary: "{{ $labels.mountpoint }} is not mounted on {{ $labels.host }}"
-          description: "Retried every minute for 15 minutes. Check its NFS server; journalctl -u nfs-client-retry on the node shows each attempt."
+          description: >-
+            Jobs and logins there cannot use it. The host has tried again every minute
+            for 15 minutes.
+          action: >-
+            Check the server of the folder. `journalctl -u nfs-client-retry` on the
+            host shows each attempt.
           # dashboard: storage()
           # evidence: rows('Hosts without it', 'nfs_client_mount_missing{mountpoint=%q} == 1', '{host}', by='mountpoint');
           #   units('nfs-client-retry');
           #   booted()
-          evidence: "Hosts without it: {{ with printf `nfs_client_mount_missing{mountpoint=%q} == 1` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfs-client-retry)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Hosts without it: {{ with printf `(nfs_client_mount_missing{mountpoint=%q} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((nfs_client_mount_missing{mountpoint=%q} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfs-client-retry)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       - alert: HostInodesAlmostExhausted
         expr: |
@@ -259,10 +281,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.mountpoint }} on {{ $labels.host }} has under 5% inodes left"
-          description: >-
-            Many small files: `du --inodes -x --max-depth=2 {{ $labels.mountpoint }}
-            2>/dev/null | sort -n | tail` on {{ $labels.host }} finds where.
+          title: "Too many files"
+          summary: "{{ $labels.mountpoint }} on {{ $labels.host }} can take under 5% more files"
+          description: "Once it has too many files, no new one can be made, however much space is left."
+          action: >-
+            Find the many small files with `du --inodes -x --max-depth=2 {{
+            $labels.mountpoint }} 2>/dev/null | sort -n | tail` on the host.
           # evidence: fact('Inodes free: {value:percent}');
           #   rows('Inodes left', 'node_filesystem_files_free{host=%q, mountpoint=%q}', '{value:si}', by=('host', 'mountpoint'));
           #   inode_users()
@@ -280,11 +304,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) is over 90% full"
-          description: >-
-            Writes fail on every host that mounts it once it is full: ask its largest
-            users to clean up, or read what grows in the storage's own usage report
-            (a du of a large shared filesystem takes hours).
+          title: "Shared storage almost full"
+          summary: "The shared storage {{ $labels.mountpoint }} is over 90% full"
+          description: "Once it is full, everybody's jobs that write to it fail."
+          action: >-
+            Ask the largest users to clean up. Where they are not listed above, read
+            the storage's own usage report. Do not run `du` on it, which takes hours.
           # evidence: fact('Free: {value:percent}');
           #   shared_free();
           #   shared_growth();
@@ -300,10 +325,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) is over 97% full"
-          description: >-
-            Writes will start failing on every host that mounts it: free space now (its
-            largest users, or the storage's own usage report).
+          title: "Shared storage full"
+          summary: "The shared storage {{ $labels.mountpoint }} is over 97% full"
+          description: "Everybody's writes to it fail now or will any moment."
+          action: >-
+            Free space now with the largest users. Where they are not listed above,
+            read the storage's own usage report.
           # evidence: fact('Free: {value:percent}');
           #   shared_free();
           #   shared_growth();
@@ -322,10 +349,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) will fill within 24h"
-          description: >-
-            Every host that mounts it fails its writes then: the evidence names its
-            largest users where they are counted; else the storage's own usage report.
+          title: "Shared storage filling up"
+          summary: "The shared storage {{ $labels.mountpoint }} will be full within 24 hours"
+          description: "Once it is full, everybody's jobs that write to it fail."
+          action: >-
+            Ask the largest users what grows. Where they are not listed above, read
+            the storage's own usage report.
           # evidence: shared_free();
           #   shared_growth();
           #   shared_hosts();
@@ -340,10 +369,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) has under 5% inodes left"
-          description: >-
-            Many small files: new files fail on every host that mounts it. The evidence
-            names who holds the most where its users are counted.
+          title: "Too many files on shared storage"
+          summary: "The shared storage {{ $labels.mountpoint }} can take under 5% more files"
+          description: "Once it has too many files, nobody can make a new one, however much space is left."
+          action: "Ask those with the most files to remove or pack them."
           # evidence: fact('Inodes free: {value:percent}');
           #   shared_inodes();
           #   shared_hosts();
@@ -356,18 +385,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has under 3% memory available"
-          description: >-
-            The kernel's OOM killer is next. The evidence names who holds the most
-            (logins and jobs); `ps -eo pid,user,rss,comm --sort=-rss | head` on
-            {{ $labels.host }} shows the processes. Work on a login node belongs in a
-            Slurm job.
+          title: "Memory almost used up"
+          summary: "{{ $labels.host }} has under 3% of its memory left"
+          description: "The kernel will soon kill a process to free some."
+          action: >-
+            `ps -eo pid,user,rss,comm --sort=-rss | head` on the host shows the
+            largest processes. Work on a login node belongs in a job.
           # evidence: fact('Available: {value:percent}');
           #   rows('Bytes available', 'node_memory_MemAvailable_bytes{host=%q}', '{value:bytes}', by='host');
           #   rows('Total', 'node_memory_MemTotal_bytes{host=%q}', '{value:bytes}', by='host');
           #   memory_users();
           #   node_jobs()
-          evidence: "Available: {{ $value | humanizePercentage }}. Bytes available: {{ with printf `node_memory_MemAvailable_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Total: {{ with printf `node_memory_MemTotal_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Available: {{ $value | humanizePercentage }}. Bytes available: {{ with printf `node_memory_MemAvailable_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Total: {{ with printf `node_memory_MemTotal_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # What the kernel handed out that no count of /proc/meminfo holds: the memory less
       # the free, the page lists (anonymous, shared and file), slab, kernel stacks, page
@@ -402,17 +431,14 @@ groups:
         keep_firing_for: 6h
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} holds outside jobs nearly all the memory kept for its system"
-          description: >-
-            Jobs that fill their memory would push {{ $labels.host }} into the OOM killer.
-            The evidence gives what grows outside jobs: memory-backed files (a root
-            filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a
-            filesystem's page pool), the kernel's own (`slabtop -o`) and what its
-            drivers hold, which no other count does (the host memory a GPU driver
-            allocates for the jobs on its GPUs, where it does not charge it to them).
-            Free it, or
-            raise the node's MemSpecLimit (slurm_node_policy); a partition's
-            DefMemPerCPU: auto follows it.
+          title: "Little memory left for the system"
+          summary: "The system of {{ $labels.host }} uses nearly all the memory kept for it"
+          description: "When its jobs fill their share, the kernel kills a process."
+          action: >-
+            See above what grows: files kept in memory (`du -xsh /var /tmp /root` on
+            the host), locked memory, the kernel's own (`slabtop -o`) or a driver's.
+            Free it, or keep more for the system with MemSpecLimit
+            (slurm_node_policy).
           # evidence: fact('Outside jobs: {value:bytes}');
           #   rows('Kept for the system', 'sum(node_memory_MemTotal_bytes{host=%q}) * (1 - max(slurm_node_memory_effective_bytes{node=%q} / slurm_node_memory_bytes{node=%q}))', '{value:bytes}', by=('host', 'host', 'host'));
           #   rows('Memory-backed files', 'node_memory_Shmem_bytes{host=%q}', '{value:bytes}', by='host');
@@ -421,7 +447,7 @@ groups:
           #   rows('In no count (drivers)', 'host:memory_uncounted_bytes{host=%q}', '{value:bytes}', by='host');
           #   memory_users();
           #   node_jobs()
-          evidence: "Outside jobs: {{ $value | humanize1024 }}B. Kept for the system: {{ with printf `sum(node_memory_MemTotal_bytes{host=%q}) * (1 - max(slurm_node_memory_effective_bytes{node=%q} / slurm_node_memory_bytes{node=%q}))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Memory-backed files: {{ with printf `node_memory_Shmem_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Locked: {{ with printf `node_memory_Mlocked_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Kernel slab: {{ with printf `node_memory_SUnreclaim_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. In no count (drivers): {{ with printf `host:memory_uncounted_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Outside jobs: {{ $value | humanize1024 }}B. Kept for the system: {{ with printf `sum(node_memory_MemTotal_bytes{host=%q}) * (1 - max(slurm_node_memory_effective_bytes{node=%q} / slurm_node_memory_bytes{node=%q}))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Memory-backed files: {{ with printf `node_memory_Shmem_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Locked: {{ with printf `node_memory_Mlocked_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Kernel slab: {{ with printf `node_memory_SUnreclaim_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. In no count (drivers): {{ with printf `host:memory_uncounted_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A login process of a person the kernel killed because their logins reached their
       # memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits) or
@@ -437,15 +463,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: login-limits, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} killed a process of {{ $labels.user }} at a login memory limit"
+          title: "Login process killed for its memory"
+          summary: "{{ $labels.host }} killed a process of {{ $labels.user }}, who reached a memory limit"
           description: >-
-            The kernel killed a process of {{ $labels.user }}'s logins: together they
-            reached the memory limit each person has on the host (MemoryMax of their user
-            slice, cluster_tools_user_slice_limits), or everyone's logins reached theirs
-            together (MemoryMax of user.slice: the host's memory less what it keeps for its
-            system, cluster_tools_system_reserve), the largest process killed first. {{ $labels.user }} is told by DM
-            (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the
-            host names the process.
+            Work in that login may be lost. The limit is each person's own, or that of
+            all logins together.
+          action: >-
+            Nothing. {{ $labels.user }} was told by DM. `journalctl -k --grep oom` on
+            the host names the process.
           # evidence: fact('Killed {value:duration} ago');
           #   rows('Their limit', 'host_evidence_user_memory_max_bytes{host=%q, user=%q}', '{value:bytes}', by=('host', 'user'), none='none');
           #   rows('Limit of all logins', 'host_evidence_people_memory_max_bytes{host=%q}', '{value:bytes}', by='host', none='none');
@@ -458,12 +483,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Clock on {{ $labels.host }} is not synchronised"
-          description: "Munge and Slurm reject credentials when clocks drift apart."
+          title: "Clock not in step"
+          summary: "The clock of {{ $labels.host }} is not kept in step"
+          description: "Once it drifts, Slurm and logins refuse the host."
+          action: >-
+            `chronyc tracking` and `chronyc sources` on the host show whether it
+            reaches a time server.
           # evidence: rows('Maximum error', 'node_timex_maxerror_seconds{host=%q}', '{value:duration}', by='host');
           #   units('chronyd?|systemd-timesyncd');
           #   booted()
-          evidence: "Maximum error: {{ with printf `node_timex_maxerror_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(chronyd?|systemd-timesyncd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Maximum error: {{ with printf `node_timex_maxerror_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(chronyd?|systemd-timesyncd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A user@<uid>.service is one person's own systemd manager: its failure is theirs
       # (a unit of their own that will not stop), nothing an administrator fixes, so it
@@ -476,11 +505,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Service failed"
           summary: "{{ $labels.name }} failed on {{ $labels.host }}"
-          description: >-
-            `systemctl status {{ $labels.name }}` and `journalctl -b -u {{ $labels.name
-            }}` on {{ $labels.host }} say why; once fixed, `systemctl reset-failed {{
-            $labels.name }}` clears the alert.
+          description: "What this service does is not done."
+          action: >-
+            On the host, `systemctl status {{ $labels.name }}` and `journalctl -b -u
+            {{ $labels.name }}` say why. Once fixed, `systemctl reset-failed {{
+            $labels.name }}` ends the alert.
           # evidence: unit_result();
           #   rows('Failed units on the host', 'node_systemd_unit_state{host=%q, state="failed"} == 1', '{name}', by='host');
           #   booted()
@@ -498,12 +529,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.name }} is stopped on {{ $labels.host }}, though the host starts it at boot"
-          description: >-
-            It ran and something stopped it (a package's script, a person): `journalctl -b
-            -u {{ $labels.name }}` on {{ $labels.host }} says what. `systemctl start {{
-            $labels.name }}` brings it back; one meant to stay off is disabled or masked
-            (host_baseline_masked_units).
+          title: "Service stopped"
+          summary: "{{ $labels.name }} on {{ $labels.host }} is stopped but should run"
+          description: "What this service does is not done. A package's script or a person stopped it."
+          action: >-
+            `systemctl start {{ $labels.name }}` on the host starts it and `journalctl
+            -b -u {{ $labels.name }}` says what stopped it. One meant to stay off is
+            masked (host_baseline_masked_units).
           # evidence: rows('Stopped units on the host', 'host_evidence_unit_stopped_info{host=%q}', '{name}', by='host');
           #   rows('Failed units on the host', 'node_systemd_unit_state{host=%q, state="failed"} == 1', '{name}', by='host', none='none');
           #   booted()
@@ -518,12 +550,13 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "The nftables table {{ $labels.table }} is gone from {{ $labels.host }}, and its rules with it"
-          description: >-
-            Something deleted it or flushed every rule, while its unit still reads active.
-            `systemctl reload {{ reReplaceAll "_" "-" $labels.table }}` on {{ $labels.host }}
-            loads it again; where auditd runs, `ausearch -m NETFILTER_CFG` names the program
-            that removed it.
+          title: "Firewall rules gone"
+          summary: "The firewall rules {{ $labels.table }} are gone from {{ $labels.host }}"
+          description: "What they kept out can get in, though their service looks fine."
+          action: >-
+            `systemctl reload {{ reReplaceAll "_" "-" $labels.table }}` on the host
+            loads them again. `ausearch -m NETFILTER_CFG` names the program that
+            removed them, where auditd runs.
           # evidence: rows('Missing on the host', 'host_evidence_nft_table_missing_info{host=%q}', '{family} {table}', by='host');
           #   booted()
           evidence: "Missing on the host: {{ with printf `host_evidence_nft_table_missing_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"family\" (sortByLabel \"table\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.family }} {{ $s.Labels.table }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
@@ -537,14 +570,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} asks the DNS server {{ $labels.server }}, which does not answer"
+          title: "DNS server does not answer"
+          summary: "The DNS server {{ $labels.server }} does not answer {{ $labels.host }}"
           description: >-
-            Each name {{ $labels.host }} looks up waits for it before the next server is
-            asked. Is it down, does a firewall between them drop port 53, or does that
-            host run no DNS server? A resolv.conf that names it wrongly is the site's
-            settings' (warewulf_dns_servers, dns_resolver_upstreams, the host's network).
-          # evidence: rows('Servers of the host (1 answers)', 'host_evidence_dns_server_up{host=%q}', '{server} {value:count}', by='host')
-          evidence: "Servers of the host (1 answers): {{ with printf `host_evidence_dns_server_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"server\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.server }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+            Every name {{ $labels.host }} looks up waits for it first, so logins and
+            jobs there are slow.
+          action: >-
+            Check whether that server is down or a firewall drops port 53. If it is
+            the wrong address, correct it in the site's settings
+            (dns_resolver_upstreams, warewulf_dns_servers, or the host's network).
+          # evidence: rows('Its DNS servers answer', 'host_evidence_dns_server_up{host=%q}', '{server} {value:yes}', by='host')
+          evidence: "Its DNS servers answer: {{ with printf `host_evidence_dns_server_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"server\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.server }} {{ if eq $s.Value 1.0 }}yes{{ else }}no{{ end }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host whose journal is in memory (host_evidence_boots_judged 0) forgets each boot, so
       # neither its health check (roles/nhc check_unclean_boots) nor HostBootedAfterCrash tells
@@ -557,14 +593,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} booted {{ $value }} times within a day"
+          title: "Host reboots again and again"
+          summary: "{{ $labels.host }} has booted {{ $value }} times within a day"
           description: >-
-            Its journal is in memory, so nothing on {{ $labels.host }} says whether it shut
-            down before. If nobody rebooted it, it crashes over and over and takes new jobs each
-            time: `scontrol update nodename={{ $labels.host }} state=drain reason=<why>`, then
-            `ipmitool sel elist` there and what log search has of it before each boot.
+            If nobody rebooted it, it crashes over and over, and each time takes new
+            jobs that are lost.
+          action: >-
+            `scontrol update nodename={{ $labels.host }} state=drain reason=WHY` keeps
+            jobs away. Then read `ipmitool sel elist` on the host and, in the log
+            search, what it wrote before each boot.
           # evidence: rows('Last boot', 'max by (host) (node_boot_time_seconds{host=%q})', '{value:time}', by='host')
-          evidence: "Last boot: {{ with printf `max by (host) (node_boot_time_seconds{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last boot: {{ with printf `max by (host) (node_boot_time_seconds{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host that went down without shutting down (its journal has no shutdown
       # before this boot: power lost, a crash, a reset) and is back: HostDown resolves
@@ -580,10 +619,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} went down without shutting down and booted at {{ $value | humanizeTimestamp }}"
-          description: >-
-            Power lost, a crash or a reset. `journalctl -b -1 -e` on {{ $labels.host }}
-            ends where it stopped; `ipmitool sel elist` there is the hardware's own log.
+          title: "Host crashed"
+          summary: >-
+            {{ $labels.host }} went down without shutting down and came back at {{
+            (toTime $value).Local.Format "2006-01-02 15:04" }}
+          description: "Its jobs were lost. It lost power, crashed or was reset."
+          action: >-
+            `journalctl -b -1 -e` on the host shows its last lines and `ipmitool sel
+            elist` what its hardware recorded.
           # evidence: rows("BMC event log", 'host_evidence_sel_event_info{host=%q}', '{place} {event}', by='host');
           #   rows('Power supplies the BMC detected anew (all of them: it lost the mains)', 'host_evidence_sel_supplies_detected{host=%q}', '{value}', by='host');
           #   rows('Power supplies it has', 'count(ipmi_sensor_state{host=%q, type="Power Supply"})', '{value}', by='host');
@@ -591,7 +634,7 @@ groups:
           #   rows('Power before', 'last_over_time(ipmi_dcmi_power_consumption_watts{host=%q}[1h] @ %.0f)', '{value:count} W', by=('host', 'value'));
           #   rows('Jobs on its GPUs in the 15 minutes before the boot', 'count by (user, job_id) (last_over_time(slurm_gpu_allocated{node=%q}[15m] @ %.0f))', '{user} job {job_id} ({value} GPUs)', by=('host', 'value'), none='none');
           #   rows('Booted the same way in the last hour', 'host_evidence_boot_unclean == 1 and on (host) (time() - node_boot_time_seconds < 3600)', '{host}')
-          evidence: "BMC event log: {{ with printf `host_evidence_sel_event_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"place\" (sortByLabel \"event\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.place }} {{ $s.Labels.event }}{{ end }}{{ else }}no data{{ end }}. Power supplies the BMC detected anew (all of them: it lost the mains): {{ with printf `host_evidence_sel_supplies_detected{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power supplies it has: {{ with printf `count(ipmi_sensor_state{host=%q, type=\"Power Supply\"})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Entries it gained in a day: {{ with printf `ipmi_sel_logs_count{host=%q} - min_over_time(ipmi_sel_logs_count{host=%q}[1d])` $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power before: {{ with printf `last_over_time(ipmi_dcmi_power_consumption_watts{host=%q}[1h] @ %.0f)` $labels.host $value | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Jobs on its GPUs in the 15 minutes before the boot: {{ with printf `count by (user, job_id) (last_over_time(slurm_gpu_allocated{node=%q}[15m] @ %.0f))` $labels.host $value | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Booted the same way in the last hour: {{ with query `host_evidence_boot_unclean == 1 and on (host) (time() - node_boot_time_seconds < 3600)` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "BMC event log: {{ with printf `host_evidence_sel_event_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"place\" (sortByLabel \"event\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.place }} {{ $s.Labels.event }}{{ end }}{{ else }}no data{{ end }}. Power supplies the BMC detected anew (all of them: it lost the mains): {{ with printf `host_evidence_sel_supplies_detected{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power supplies it has: {{ with printf `count(ipmi_sensor_state{host=%q, type=\"Power Supply\"})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Entries it gained in a day: {{ with printf `ipmi_sel_logs_count{host=%q} - min_over_time(ipmi_sel_logs_count{host=%q}[1d])` $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power before: {{ with printf `last_over_time(ipmi_dcmi_power_consumption_watts{host=%q}[1h] @ %.0f)` $labels.host $value | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Jobs on its GPUs in the 15 minutes before the boot: {{ with printf `count by (user, job_id) (last_over_time(slurm_gpu_allocated{node=%q}[15m] @ %.0f))` $labels.host $value | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Booted the same way in the last hour: {{ with query `(host_evidence_boot_unclean == 1 and on (host) (time() - node_boot_time_seconds < 3600)) * on (host) group_left (host_place) deepops:host_place:info or label_replace((host_evidence_boot_unclean == 1 and on (host) (time() - node_boot_time_seconds < 3600)) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A unit that ended by itself and was started again at once is running when anything
       # looks (the failed-units alert waits 5 minutes, ExporterDown 10): the containers of a
@@ -603,14 +646,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} service(s) on {{ $labels.host }} ended by themselves and were started again"
-          description: >-
-            `journalctl -u NAME` on {{ $labels.host }} around that time says how each
-            ended; several at once were ended from outside (a container removed by hand,
-            the memory killer: `journalctl -k`).
+          title: "Services ended and were started again"
+          summary: >-
+            {{ printf "%.0f" $value }} service{{ if ne $value 1.0 }}s{{ end }} on {{
+            $labels.host }} ended without being told to and started again
+          description: "They run again, but were away for a moment."
+          action: >-
+            `journalctl -u NAME` on the host says how each ended. Several at once were
+            ended from outside: see `journalctl -k`.
           # evidence: rows('Started again', 'host_evidence_unit_restarted_timestamp_seconds{host=%q} > time() - 900', '{name} at {value:time}', by='host');
           #   booted()
-          evidence: "Started again: {{ with printf `host_evidence_unit_restarted_timestamp_seconds{host=%q} > time() - 900` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} at {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Started again: {{ with printf `host_evidence_unit_restarted_timestamp_seconds{host=%q} > time() - 900` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} at {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The user managers of this many people failed on one host at once
       # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a
@@ -624,12 +670,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The systemd user managers of {{ $value }} people failed on {{ $labels.host }}"
-          description: >-
-            One person's failing is their own; this many at once is the host's:
-            `systemctl --failed 'user@*'` and `journalctl -b -u 'user@*'` on {{
-            $labels.host }}, then the PAM stack (pam_systemd), systemd-logind and the
-            home filesystem. `systemctl reset-failed 'user@*'` clears it once fixed.
+          title: "Logins fail for many people"
+          summary: >-
+            The login sessions of {{ printf "%.0f" $value }} {{ if eq $value 1.0
+            }}person{{ else }}people{{ end }} failed to start fully on {{ $labels.host
+            }}
+          description: "Their programs that run in the background there do not work."
+          action: >-
+            `systemctl --failed 'user@*'` and `journalctl -b -u 'user@*'` on the host
+            say why. Then check systemd-logind and the home storage. `systemctl
+            reset-failed 'user@*'` ends the alert once fixed.
           # evidence: rows('Failed user managers', 'node_systemd_unit_state{host=%q, state="failed", name=~"user@[0-9]+[.]service"} == 1', '{name}', by='host');
           #   rows('Threshold', 'max(deepops_user_managers_failed_threshold)', '{value}');
           #   rows('Other failed units on the host', 'node_systemd_unit_state{host=%q, state="failed", name!~"user@[0-9]+[.]service"} == 1', '{name}', by='host', none='none');
@@ -644,8 +694,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "systemd on {{ $labels.host }} is not answering"
-          description: "node-exporter cannot read unit states from systemd (PID 1), so units cannot be started or stopped and failed-unit alerts are blind. Drain the node and reboot it."
+          title: "Host's service manager hangs"
+          summary: "systemd on {{ $labels.host }} does not answer"
+          description: "No service there can be started or stopped, and a failed one goes unseen."
+          action: "Drain the node and reboot it."
           # evidence: rows('Collectors failing', 'node_scrape_collector_success{host=%q} == 0', '{collector}', by='host');
           #   booted()
           evidence: "Collectors failing: {{ with printf `node_scrape_collector_success{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
@@ -662,11 +714,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "node-exporter on {{ $labels.host }} cannot read one of its textfiles"
-          description: >-
-            The series of that file are gone and the alerts that read them are blind.
-            `journalctl -u '*node*exporter*' --since -1h` on the host names the file and
-            the line; the tool that writes it rewrites it at its next run.
+          title: "Broken figures file"
+          summary: "The monitoring on {{ $labels.host }} cannot read one of its files"
+          description: "The alerts that need that file are blind."
+          action: >-
+            `journalctl -u '*node*exporter*' --since -1h` on the host names the file
+            and the line. The program that writes it writes it again at its next run.
           # evidence: rows('Files read', 'node_textfile_mtime_seconds{host=%q}', '{file}', by='host')
           evidence: "Files read: {{ with printf `node_textfile_mtime_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"file\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.file }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
@@ -675,8 +728,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "Uncorrectable ECC memory error on {{ $labels.host }}"
-          description: "Drain the node and replace the DIMM on controller {{ $labels.controller }}."
+          title: "Memory module broken"
+          summary: "{{ $labels.host }} has memory errors that could not be corrected"
+          description: "Programs there may crash or give wrong results."
+          action: "Drain the node and replace the memory module on controller {{ $labels.controller }}."
           # evidence: rows('Uncorrectable in 24h', 'increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none');
           #   rows('Correctable in 24h', 'increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none')
           evidence: "Uncorrectable in 24h: {{ with printf `increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Correctable in 24h: {{ with printf `increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
@@ -686,8 +741,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Many correctable ECC memory errors on {{ $labels.host }}"
-          description: "The DIMM on controller {{ $labels.controller }} is likely failing: replace it at the next maintenance."
+          title: "Memory module failing"
+          summary: "{{ $labels.host }} has many memory errors, all corrected so far"
+          description: "Nothing is lost yet, but the module will probably fail."
+          action: "Replace the memory module on controller {{ $labels.controller }} at the next maintenance."
           # evidence: rows('Correctable in 24h', 'increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none');
           #   rows('Uncorrectable in 24h', 'increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none')
           evidence: "Correctable in 24h: {{ with printf `increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Uncorrectable in 24h: {{ with printf `increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
@@ -698,11 +755,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "RAID {{ $labels.device }} on {{ $labels.host }} is degraded"
-          description: >-
-            `cat /proc/mdstat` and `mdadm --detail /dev/{{ $labels.device }}` on {{
-            $labels.host }} show the missing member: replace that disk and add it back
-            before a second one fails.
+          title: "RAID runs without a disk"
+          summary: "The RAID {{ $labels.device }} on {{ $labels.host }} is missing a disk"
+          description: "If one more disk fails, its data may be lost."
+          action: >-
+            `cat /proc/mdstat` and `mdadm --detail /dev/{{ $labels.device }}` on the
+            host name the missing disk. Replace it and add the new one.
           # evidence: rows('Members', 'node_md_disks{host=%q, device=%q}', '{state} {value}', by=('host', 'device'));
           #   rows('Required', 'node_md_disks_required{host=%q, device=%q}', '{value}', by=('host', 'device'))
           evidence: "Members: {{ with printf `node_md_disks{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Required: {{ with printf `node_md_disks_required{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -712,11 +770,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "A disk in RAID {{ $labels.device }} on {{ $labels.host }} has failed"
-          description: >-
-            `mdadm --detail /dev/{{ $labels.device }}` on {{ $labels.host }} names the
-            failed disk: check it with `smartctl -a`, replace it and add the new one
-            (`mdadm --add`).
+          title: "Disk failed"
+          summary: "A disk of the RAID {{ $labels.device }} on {{ $labels.host }} has failed"
+          description: "If one more disk fails, its data may be lost."
+          action: >-
+            `mdadm --detail /dev/{{ $labels.device }}` on the host names it. Check it
+            with `smartctl -a`, replace it and add the new one with `mdadm --add`.
           # evidence: rows('Members', 'node_md_disks{host=%q, device=%q}', '{state} {value}', by=('host', 'device'));
           #   rows('Required', 'node_md_disks_required{host=%q, device=%q}', '{value}', by=('host', 'device'))
           evidence: "Members: {{ with printf `node_md_disks{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Required: {{ with printf `node_md_disks_required{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -729,11 +788,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Network errors on {{ $labels.device }} of {{ $labels.host }}"
-          description: >-
-            `ip -s link show {{ $labels.device }}` and `ethtool -S {{ $labels.device }}`
-            on {{ $labels.host }} show which counters grow; a cable, transceiver or
-            switch port is the usual cause.
+          title: "Network errors"
+          summary: "The network port {{ $labels.device }} of {{ $labels.host }} has errors"
+          description: "Data is lost and sent again, so its connections are slow."
+          action: >-
+            Check the cable, the transceiver and the switch port. `ethtool -S {{
+            $labels.device }}` on the host shows which errors grow.
           # evidence: rows('Receive errors a second', 'rate(node_network_receive_errs_total{host=%q, device=%q}[5m])', '{value:.1f}', by=('host', 'device'));
           #   rows('Transmit errors a second', 'rate(node_network_transmit_errs_total{host=%q, device=%q}[5m])', '{value:.1f}', by=('host', 'device'));
           #   rows('Link changes in 1h', 'changes(node_network_carrier_changes_total{host=%q, device=%q}[1h])', '{value}', by=('host', 'device'))
@@ -757,14 +817,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The InfiniBand link {{ $labels.device }} port {{ $labels.port }} of {{ $labels.host }} corrupts data on the wire"
-          description: >-
-            Its cable, transceiver or switch port is the usual cause. Lost packets are sent
-            again, so what crosses it (storage too) is slow, and the link may drop.
-            `perfquery -x -C {{ $labels.device }} -P {{ $labels.port }}` on {{
-            $labels.host }}, twice, shows whether the errors still grow. After the repair
-            `perfquery -R -C {{ $labels.device }} -P {{ $labels.port }}` clears the
-            counters, which ends this.
+          title: "InfiniBand errors"
+          summary: >-
+            The InfiniBand port {{ $labels.device }}/{{ $labels.port }} of {{
+            $labels.host }} damages data on its way
+          description: "The data is sent again, so jobs and storage over it are slow, and the link may drop."
+          action: >-
+            Check the cable, the transceiver and the switch port. `perfquery -x -C {{
+            $labels.device }} -P {{ $labels.port }}` on the host, run twice, shows
+            whether errors still grow. After the repair, `perfquery -R -C {{
+            $labels.device }} -P {{ $labels.port }}` clears them and ends the alert.
           # evidence: rows('Symbol errors (65535 is the most counted)', 'node_infiniband_symbol_error_total{host=%q, device=%q, port=%q}', '{value:count}', by=('host', 'device', 'port'));
           #   rows('Receive errors', 'node_infiniband_port_errors_received_total{host=%q, device=%q, port=%q}', '{value:count}', by=('host', 'device', 'port'));
           #   rows('Times the link dropped', 'node_infiniband_link_downed_total{host=%q, device=%q, port=%q}', '{value:count}', by=('host', 'device', 'port'))

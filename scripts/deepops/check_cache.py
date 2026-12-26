@@ -12,7 +12,8 @@ is not run again.
                                    summary: lines) are written to <STATE>/notes/<index>.
     check_cache.py record STATE INDEX TRACE STARTED
                                    after step INDEX passed: its inputs, read from TRACE
-                                   (the tracer's log), kept as a pass; STARTED is when it
+                                   (the tracer's log), kept as a pass; TRACE.etc holds the
+                                   names of /etc before it (SAME_NAMES); STARTED is when it
                                    began (seconds since the epoch). Its log, beside
                                    STATE, gives the notes. Prints "not kept: <why>" when
                                    it cannot be kept.
@@ -1139,7 +1140,7 @@ def _content(path, kind):
     if stat.S_ISDIR(st.st_mode):
         if kind == "l":
             try:
-                return "n:" + _sha("\0".join(sorted(os.listdir(path))).encode())
+                return names_state(os.listdir(path))
             except OSError:
                 return "?"
         return "d"
@@ -1501,11 +1502,26 @@ def _absent(state):
     return state == "-" or state.endswith("|-")
 
 
-def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
+# A listing of this directory is as it was where its names are the same before the step and
+# after it, whatever was written there meanwhile. The one directory so judged: a deploy writes
+# in /etc for minutes, each file under a name of the moment first, and the two hundred steps
+# that list it (Ansible looks for the distribution's release there) lost their passes to it. What
+# this cannot see is a name that came and went while the step ran and that changed what it did. Of
+# every other directory a change is a change.
+SAME_NAMES = "/etc"
+
+
+def names_state(names):
+    """What a listing of NAMES counts as."""
+    return "n:" + _sha("\0".join(sorted(names)).encode("utf-8", "surrogateescape"))
+
+
+def inputs(trace, places, started_ns, planned_ns=None, index_now=None, names=None):
     """([(label, rest, kind, state)], problems) of a step's TRACE: what it read and what
     each holds now, or the reasons it cannot be kept. PLANNED_NS: when the tree's state
     was taken (a file of the tree changed since was read as it was after); INDEX_NOW():
-    the index's entries now, against the plan's (git rewrites the index to refresh it)."""
+    the index's entries now, against the plan's (git rewrites the index to refresh it);
+    NAMES: SAME_NAMES's as the step began."""
     problems = list(trace.problems)
     places._pids = frozenset(trace.pids)
     made = {path for path, first in trace.first.items() if first == "made"}
@@ -1599,6 +1615,8 @@ def inputs(trace, places, started_ns, planned_ns=None, index_now=None):
         if label in ("O", "V"):
             full = rest if label == "O" else os.path.join(places.venv, rest)
             if kind == "e" or state == "d" or _absent(state) or (_changed_at(full) or 0) < started_ns:
+                continue
+            if (rest, kind) == (SAME_NAMES, "l") and names is not None and names_state(names) == state:
                 continue
             # As it was when the run began: a file written anew with what it held, or a
             # directory with such a file, renamed onto the old one.
@@ -2340,9 +2358,12 @@ def record(state_dir, index, trace_path, started, log_path=None):
     places = Places.from_json(state["places"])
     with open(trace_path, encoding="utf-8", errors="surrogateescape") as f:
         trace = parse(f)
+    names, listed = None, Path(f"{trace_path}.etc")  # written by check.sh before the step
+    if listed.exists():
+        names = [os.path.basename(p) for p in os.fsdecode(listed.read_bytes()).split("\0") if p]
     items, problems = inputs(
         trace, places, int(float(started) * 1e9), places.at,
-        lambda: _sha(_git(places.tree, "ls-files", "-s", "-z", check=False)),
+        lambda: _sha(_git(places.tree, "ls-files", "-s", "-z", check=False)), names,
     )  # fmt: skip
     if trace.problems:
         return problems

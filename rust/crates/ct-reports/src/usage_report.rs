@@ -39,7 +39,7 @@ use ct_prom::textfile::{Series, render};
 use ct_site::Site;
 use ct_slurm::Slurm;
 use ct_slurm::gres::node_gpus;
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::{Kind, num};
 use ct_slurm::states::NodeState;
 use ct_sys::exits::{AT_RISK, Failure, OK};
@@ -66,8 +66,9 @@ const DAY_KEY: &str = "gpu-day";
 const DISK_KEY: &str = "disk-day";
 const WEEK_KEY: &str = "gpu-week";
 const MONTH_KEY: &str = "gpu-month";
-/// How far back an earlier pin of a family is looked for.
-const PIN_LOOKBACK: f64 = 31.0 * 86400.0;
+/// How far back the newest of each family is looked for: a monthly one stands for 31 days, and one
+/// that was missed for as long again.
+const PIN_LOOKBACK: f64 = 70.0 * 86400.0;
 /// The most a run spends on Slack: half its unit's time, so one that hangs leaves the run time to
 /// write its state.
 const SLACK_BUDGET: Duration = Duration::from_secs(600);
@@ -110,7 +111,8 @@ struct Reports<'a> {
     site: &'a Site,
     slurm: &'a Slurm,
     /// The site's `QoS`, the first to be served first.
-    qos_order: Vec<String>,
+    /// The site's one order of each kind of thing its lists name.
+    order: SiteOrder,
     /// Another host posts the site's messages now; this one still acts on its own jobs.
     stands_by: bool,
 }
@@ -237,11 +239,10 @@ impl Reports<'_> {
 
     /// The jobs that hold an allocation, and by person those that wait.
     fn jobs(&self, now: f64) -> Result<(Vec<Job>, IndexMap<String, Waiting>), Failure> {
-        let gpus = GpuOrder::of(self.site.get("gpu_order"));
         Ok(jobs(
             self.slurm.load(Kind::JobsDetail)?.records(),
             now,
-            &gpus,
+            &self.order,
         ))
     }
 
@@ -305,7 +306,6 @@ impl Reports<'_> {
             out.push(Named {
                 user: user.to_owned(),
                 label: item.get("label").as_str().unwrap_or(job).to_owned(),
-                gpus: Vec::new(),
             });
         }
         Ok(out)

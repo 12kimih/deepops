@@ -100,7 +100,7 @@ Facts:
             gpu_types, cpus and memory_mb (the most a node declares, as slurm.conf
             counts them: CPUs are hardware threads), preemptible, qos (AllowQos; [] any)}, from the site's slurm.conf (public;
             blocks.py partitions:table)
-  qos       the QoS people's jobs run on (the accounting file's, in slurm_qos_order, each a partition's
+  qos       the QoS people's jobs run on (the accounting file's, in slurm_qos_shown, each a partition's
             AllowQos or an account's names; a partition's own QOS= left out), each {name,
             partitions, tier (1 the lowest priority), preempt, max_wall_seconds,
             max_cpus_per_person, own (granted to people one by one, on no account),
@@ -116,7 +116,7 @@ Facts:
             administrators' group handle (slack_admin_group): names people see in Slack
             anyway; the group's ID stays private. Only where people use the cluster's
             Slack (services.slack). Elsewhere kept alone: the purposes of the channels the
-            cluster bot keeps for the administrators, for the site's slack/ guides, never
+            cluster bot keeps for the administrators, for their guides (scripts/docs/site/guides), never
             a name. reports, report_titles and events are given in both cases (a page may
             use them in the first alone, blocks.off)
   bot       the cluster bot's slash command (cluster_bot_command) and the subcommands it
@@ -408,8 +408,12 @@ def host_settings(config, host):
 
 
 def _hosts(config):
-    """The hosts CONFIG names: its inventory's and those it has host_vars for, sorted."""
-    return sorted(set(_inventory(config).hosts) | set(_entities(config, "host_vars"))) if config else []
+    """The hosts CONFIG names: its inventory's and those it has host_vars for, as every list
+    has them."""
+    if not config:
+        return []
+    inventory = _inventory(config)
+    return sorted(set(inventory.hosts) | set(_entities(config, "host_vars")), key=inventory.host_key)
 
 
 def _entities(config, sub):
@@ -884,15 +888,15 @@ def cluster(config):
             hosts, nodes, group.get("slurm_partitions") or [], partition_layer(group),
             bool(group.get("slurm_manage_gpus", True)),
         )  # fmt: skip
-    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).group_hosts)
+    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order)
 
 
-def in_pool_order(found, order, groups):
+def in_pool_order(found, order, listed_hosts):
     """FOUND (cluster()'s nodes and partitions) with its partitions in the site's ORDER
     (slurm_pool_order), as the commands list them (cluster_tools.pools), and gpu_order, its
     GPU types in it. A NodeName may be a host list, a partition's Nodes ALL."""
     types = {h: pools.typed(n["gres"]) for n in found["nodes"] for h in cluster_slurm.hostnames(n["name"])}
-    hosts = _filter("machines").failover_order(list(types), groups)
+    hosts = sorted(types, key=lambda h: cluster_site.order_key(h, listed_hosts))
 
     def on(p):
         listed = hosts if str(p["nodes"]).upper() == "ALL" else cluster_slurm.hostnames(str(p["nodes"]))
@@ -1070,7 +1074,7 @@ def partitions(config):
 
     shown = {p["name"]: i for i, p in enumerate(whole["partitions"])}
     every, hidden = [], admins_qos(config)
-    ranked = qos_shown((accounting_spec(config) or {}).get("qos") or {}, config)
+    ranked = _accounts.qos_by_priority((accounting_spec(config) or {}).get("qos") or {})
     for i, name in enumerate(names):
         value = {key: found[key][i] for key in PARTITION_KEYS}
         listed = str(value["Nodes"] or "")
@@ -1488,13 +1492,24 @@ def cpu_jobs_on_gpu_nodes(config):
         policy = {**s["slurm_job_submit_policy_defaults"], **own}
         if policy["gpu_nodes_gpu_only"] or not policy["gpu_nodes_shared"]:
             continue
-        reserve = _slurm_conf.slurm_node_reserve(
-            here, list(here), people, s.get("cluster_tools_system_reserve_defaults") or {}
+        kept = {**s["cluster_tools_system_reserve_defaults"], **s["cluster_tools_server_reserve_defaults"]}
+        reserve = _slurm_conf.slurm_node_reserve(here, list(here), people, kept)
+        records = _slurm_conf.slurm_node_records(
+            here,
+            list(here),
+            complete=False,
+            reserve=reserve,
+            defaults=s["slurm_node_policy_defaults"],
+            system=s["cluster_tools_system_cores"],
         )
-        records = _slurm_conf.slurm_node_records(here, list(here), complete=False, reserve=reserve)
         layers = [partition_layer(s)]
-        twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, policy=policy)
         threads = _slurm_conf.slurm_threads_per_core(here, list(here))
+        # The sizes left at auto, as roles/slurm _slurm_partitions_sized and _slurm_node_records.
+        conf = {"SelectTypeParameters": "CR_ONE_TASK_PER_CORE" if threads > 1 else ""}
+        share = {"cpu_jobs_percent": s["slurm_cpu_jobs_cores_percent"]}
+        parts = _slurm_conf.slurm_sized_partitions(parts, records, layers, conf, **share)
+        records = _slurm_conf.slurm_restricted_cores(records, parts, layers, conf, **share)
+        twins = _slurm_conf.slurm_cpu_partitions(records, parts, layers, conf, policy=policy)
         cores = _slurm_conf.slurm_partition_cores(
             records, [*parts, *twins.values()], layers, core_cpus=threads
         )
@@ -1522,20 +1537,6 @@ def accounting_spec(config):
     if path and not Path(path).is_file():
         raise SystemExit(f"site_facts: slurm_accounting_file names {path}, which is no file here")
     return _yaml(path) if path else None
-
-
-def qos_shown(qos, config):
-    """The names of QOS (the accounting file's) in the site's order (slurm_qos_order), as
-    roles/cluster_tools gives it to the commands."""
-    s = settings(config)
-    shown = [p["name"] for p in cluster(config)["partitions"]]
-
-    def place(partition):
-        name = next((str(v) for k, v in partition.items() if str(k).lower() == "partitionname"), "")
-        return shown.index(name) if name in shown else len(shown)
-
-    parts = sorted(s.get("slurm_partitions") or [], key=place)
-    return _accounts.qos_in_order(qos, parts, s.get("slurm_qos_order") or "priority")
 
 
 def _names_of(value):
@@ -1566,7 +1567,7 @@ def admins_qos(config):
 
 def qos_table(config, parts, policy):
     """The QoS people's jobs run on (facts qos), in the order every list has them
-    (qos_shown): those a partition people see allows (PARTS, partitions()) or an account lists, so a partition's
+    (by priority): those a partition people see allows (PARTS, partitions()) or an account lists, so a partition's
     own QOS= and root's are left out, as is one the administrators alone hold (admins_qos()). Each one's tier is its rank among their priorities;
     `own` where only a person's own association grants it; the QoS the submit POLICY's
     qos_licenses puts on one license together, and that license's limit a person where a
@@ -1585,7 +1586,7 @@ def qos_table(config, parts, policy):
         q for name, a in accounts.items() if name != accounting.ROOT for q in _names_of((a or {}).get("qos"))
     }
     hidden = admins_qos(config)
-    shown = [n for n in qos_shown(every, config) if (n in allowed or n in listed) and n not in hidden]
+    shown = [n for n in _accounts.qos_by_priority(every) if (n in allowed or n in listed) and n not in hidden]
     ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
     licenses = policy["qos_licenses"]
     ladder = [str(t["qos"]) for t in policy["time_qos"]]

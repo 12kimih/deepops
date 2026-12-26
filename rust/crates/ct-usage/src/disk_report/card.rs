@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use ct_notify::cards::{
-    BadLabel, Column, Report as Message, grid, note, part, status, sub, titled, top,
+    BadLabel, Column, Report as Message, grid, missing, part, status, sub, titled, top,
 };
 use ct_notify::emoji::mark;
 use ct_notify::slack::Page;
@@ -137,8 +137,8 @@ impl Drawn<'_> {
         rows.iter().map(line).collect()
     }
 
-    /// The hosts that have not reported lately.
-    fn silent(&self) -> Option<String> {
+    /// The hosts that have not reported lately, a line each.
+    fn silent(&self) -> Vec<String> {
         let mut hosts: Vec<(&String, f64)> = self
             .report
             .reported
@@ -147,11 +147,11 @@ impl Drawn<'_> {
             .filter(|(_, at)| self.report.now - at > STALE)
             .collect();
         hosts.sort_by_cached_key(|(host, _)| self.site.host_key(host));
-        let hosts: Vec<String> = hosts
-            .into_iter()
-            .map(|(host, at)| format!("{host} (last {})", minute(local(truncate(at)))))
-            .collect();
-        (!hosts.is_empty()).then(|| format!("No recent report: {}", hosts.join(", ")))
+        let line = |(host, at): (&String, f64)| {
+            let at = minute(local(truncate(at)));
+            format!("{}: last figures {at}", escape(host))
+        };
+        hosts.into_iter().map(line).collect()
     }
 
     fn card(&self, stamp: &str) -> Result<(String, Vec<Json>), BadLabel> {
@@ -195,13 +195,13 @@ impl Drawn<'_> {
             card.extend(part(&titled("past_projects", ""), &[projects.join("\n")])?);
         }
         let announced = report.announced(self.site).into_iter();
-        let mut notes: Vec<String> = announced
-            .map(|(from, places)| format!("Limits start {from} ({})", places.join(", ")))
+        let ahead: Vec<String> = announced
+            .map(|(from, places)| format!("- {} from {from}", places.join(", ")))
             .collect();
-        notes.extend(self.silent());
-        let (people, cleanup) = (titled("per_user", ""), titled("cleanup", "").to_lowercase());
-        notes.push(format!("{people} and {cleanup} in the thread."));
-        card.push(note(&notes.join("\n")));
+        if !ahead.is_empty() {
+            card.extend(part(&titled("limits_ahead", ""), &[ahead.join("\n")])?);
+        }
+        card.extend(missing(&self.silent()));
         Ok((text, card))
     }
 
@@ -232,18 +232,14 @@ impl Drawn<'_> {
                     change(entry.used, entry.before),
                 ]
             };
-            let rows: Vec<Vec<String>> = others.iter().map(row).collect();
+            let mut rows: Vec<Vec<String>> = others.iter().map(row).collect();
             let total = others
                 .iter()
                 .fold(0.0, |total, (_, entry)| total + entry.used);
+            rows.push(vec!["Total".to_owned(), size(total), String::new()]);
             let columns = ["account", "used", "day"].map(Column::Of);
             let label = titled("other_accounts", &name);
             detail.extend(part(&label, &[grid(&columns, &rows)])?);
-            detail.push(note(&format!(
-                "{}: root, services, ended accounts. Total {}",
-                titled("other_accounts", ""),
-                size(total)
-            )));
         }
         Ok(detail)
     }
@@ -266,9 +262,7 @@ impl Drawn<'_> {
         };
         let rows: Vec<Vec<String>> = projects.iter().map(row).collect();
         let columns = ["project", "place", "used", "day", "warn", "limit"].map(Column::Of);
-        let mut detail = part(&titled("per_project", ""), &[grid(&columns, &rows)])?;
-        detail.push(note("Project: a directory whose people share one limit."));
-        Ok(detail)
+        part(&titled("per_project", ""), &[grid(&columns, &rows)])
     }
 
     fn cleanup(&self, stale_days: i64) -> Result<Vec<Json>, BadLabel> {
@@ -287,10 +281,8 @@ impl Drawn<'_> {
             let rows: Vec<Vec<String>> = folders.iter().map(row).collect();
             let columns = ["folder", "owner", "size", "unused"].map(Column::Of);
             let label = titled("cleanup", &self.report.name(place));
-            detail.extend(part(&label, &[grid(&columns, &rows)])?);
-            detail.push(note(&format!(
-                "Folders unused for over {stale_days} days, the largest and longest unused first."
-            )));
+            let what = format!("Folders nobody has used for over {stale_days} days");
+            detail.extend(part(&label, &[what, grid(&columns, &rows)])?);
         }
         Ok(detail)
     }

@@ -21,6 +21,11 @@
     local_accounts: "{{ _shared_space_account }}"
     local_accounts_groups: "{{ _shared_space_groups }}"
 
+- name: Require the shared space's filesystem to answer
+  path_filesystem:
+    paths: ["{{ shared_space_root }}"]
+    answering: true
+
 - name: Create the shared space
   ansible.builtin.file:
     path: "{{ shared_space_root }}"
@@ -116,7 +121,8 @@
   systemd_unit:
     name: shared-data-metrics.timer
     enabled: true
-    state: "{{ 'restarted' if shared_space_units_written is changed else 'started' }}"
+    state: current
+    written: "{{ shared_space_units_written is changed }}"
     daemon_reload: true
 
 # The cluster bot's shared data requests reach the tool alone (roles/cluster_bot_access).

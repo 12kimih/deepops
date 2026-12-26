@@ -9,7 +9,10 @@
 
 mod address;
 
+use std::collections::HashMap;
 use std::env;
+use std::fs;
+use std::io::ErrorKind;
 use std::ops::RangeInclusive;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -20,15 +23,18 @@ use ct_sys::exits::{CANNOT_RUN, Failure, OK};
 use ct_sys::output;
 use ct_sys::proc::{Call, How};
 use ct_text::Json;
-use ct_text::json::{Style, dumps, object};
-use ct_text::text::{lines, partition, repr, strip};
+use ct_text::chars::is_space;
+use ct_text::json::{Map, Style, dumps, object};
+use ct_text::text::{lines, of_file, partition, repr, strip};
 
 use crate::ended::{integer, unplanned};
 use address::{Address, networks};
 
 const NAME: &str = "cluster-bans";
 const USAGE: &str =
-    "    cluster-bans list         every banned address, as JSON: [{\"ip\", \"jail\", \"since\"}]
+    "    cluster-bans list         every banned address, as JSON: [{\"ip\", \"jail\", \"since\"}]; one
+                              the site declares (jail \"blocklist\") with the day it was first
+                              banned as its since, and where and why as its \"note\"
     cluster-bans unban IP     IP's ban lifted in every jail, as JSON: {\"ip\", \"unbanned\"}
     cluster-bans ban IP...    each IP banned in the sshd jail, as that jail bans (for its
                               ban time, on its ports), as JSON: {\"banned\": [IP, ...]}; one
@@ -38,6 +44,11 @@ const CLIENT: &str = "fail2ban-client";
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// The jail a ban passed on goes in: every host that bans has it.
 const JAIL: &str = "sshd";
+/// The jail of the bans the site declares, which every host has from its configuration.
+const BLOCKLIST: &str = "blocklist";
+/// That jail's log, the declared list as the deploy writes it: each line "YYYY-MM-DD ADDRESS NOTE".
+/// fail2ban keeps the address alone, and a time of its own for the day.
+const DECLARED: &str = "/etc/fail2ban/deepops-blocklist";
 /// Each operation, with how many addresses it takes; one request bans no more than the last.
 const ARITY: [(&str, RangeInclusive<usize>); 3] =
     [("list", 0..=0), ("unban", 1..=1), ("ban", 1..=100)];
@@ -130,25 +141,91 @@ fn jails(status: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The site's declared list: each address with its day and its note; empty where the host has none.
+fn declared() -> Result<HashMap<String, (String, String)>, Failure> {
+    let bytes = match fs::read(DECLARED) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(Failure::file(DECLARED, error)),
+    };
+    let text = of_file(bytes).map_err(|why| unplanned(NAME, &why.to_string()))?;
+    let mut found = HashMap::new();
+    for line in text.split('\n') {
+        if strip(line).is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (day, rest) = word(line);
+        let (ip, note) = word(rest);
+        if ip.is_empty() {
+            let why = "not enough values to unpack (expected at least 2, got 1)";
+            return Err(unplanned(NAME, why));
+        }
+        let known = (day.to_owned(), strip(note).to_owned());
+        found.insert(address(ip)?.to_string(), known);
+    }
+    Ok(found)
+}
+
+/// The first word of a text, and what follows it.
+fn word(text: &str) -> (&str, &str) {
+    let text = strip(text);
+    text.split_once(is_space).unwrap_or((text, ""))
+}
+
 /// Every jail's bans, each with when it began: a line of `get JAIL banip --with-time` is
-/// "IP \tBEGIN + BANTIME = END".
+/// "IP \tBEGIN + BANTIME = END". One the site declares has the day it was first banned, and why.
 fn list() -> Result<Json, Failure> {
     let mut found = Vec::new();
+    let mut known = None;
     for jail in jails(&client(&["status"])?) {
         let bans = client(&["get", jail, "banip", "--with-time"])?;
         for line in lines(&bans) {
             let (ip, rest) = partition(strip(line), " ");
             if !ip.is_empty() {
                 let since = strip(partition(rest, " + ").0);
-                found.push(object([
-                    ("ip", ip.into()),
-                    ("jail", jail.into()),
-                    ("since", since.into()),
-                ]));
+                found.push(Ban {
+                    ip: ip.to_owned(),
+                    jail: jail.to_owned(),
+                    since: since.to_owned(),
+                    note: None,
+                });
             }
         }
     }
-    Ok(Json::List(found))
+    // Read after every jail, and only for a host that has one of them.
+    for ban in found.iter_mut().filter(|ban| ban.jail == BLOCKLIST) {
+        let known = match &known {
+            Some(known) => known,
+            None => known.insert(declared()?),
+        };
+        if let Some((day, note)) = known.get(&address(&ban.ip)?.to_string()) {
+            (ban.since, ban.note) = (day.clone(), Some(note.clone()));
+        }
+    }
+    Ok(Json::List(found.into_iter().map(Ban::json).collect()))
+}
+
+/// An address a jail bans.
+struct Ban {
+    ip: String,
+    jail: String,
+    since: String,
+    /// Where and why, of one the site declares.
+    note: Option<String>,
+}
+
+impl Ban {
+    fn json(self) -> Json {
+        let mut ban = Map::from_iter([
+            ("ip", Json::from(self.ip)),
+            ("jail", self.jail.into()),
+            ("since", self.since.into()),
+        ]);
+        if let Some(note) = self.note {
+            ban.insert("note", note.into());
+        }
+        Json::Map(ban)
+    }
 }
 
 fn address(text: &str) -> Result<Address, Failure> {

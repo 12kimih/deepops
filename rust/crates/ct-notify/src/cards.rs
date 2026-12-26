@@ -18,7 +18,7 @@ use indexmap::IndexMap;
 
 use crate::earlier_titles;
 use crate::slack::text::table;
-use crate::tables::{COLUMNS, DAY_LOGS, LANGUAGE, STATUS, STATUS_MESSAGES, TITLES};
+use crate::tables::{COLUMNS, DAY_LOGS, LANGUAGE, SEVERITY, STATUS, STATUS_MESSAGES, TITLES};
 use crate::{emoji, rich};
 
 /// Slack takes ten fields a section.
@@ -77,6 +77,42 @@ impl Report {
             .filter(|(key, _)| *key == self.key());
         let earlier = earlier.flat_map(|(_, titles)| titles.iter().map(|&title| title.to_owned()));
         [self.title()].into_iter().chain(earlier).collect()
+    }
+}
+
+/// The reports whose newest message stands pinned in the status channel, one of each, as the pins
+/// are to stand, the top one first ([`crate::slack::Slack::pin_newest`]).
+pub const PINNED_REPORTS: [Report; 4] =
+    [Report::Usage, Report::Disk, Report::Weekly, Report::Monthly];
+
+/// How bad an alert is, the worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    Critical,
+    Warning,
+    /// One that asks for nothing now.
+    Info,
+}
+
+impl Severity {
+    pub const ALL: [Severity; 3] = [Severity::Critical, Severity::Warning, Severity::Info];
+
+    /// The label an alert has it by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Severity::Critical => "critical",
+            Severity::Warning => "warning",
+            Severity::Info => "info",
+        }
+    }
+
+    /// The word a message says it by.
+    pub fn word(self) -> &'static str {
+        word(SEVERITY, self.key()).unwrap_or_default()
+    }
+
+    pub fn mark(self) -> &'static str {
+        emoji::alert(self.key())
     }
 }
 
@@ -341,6 +377,70 @@ pub fn facts(facts: &[Fact<'_>]) -> Result<Json, BadLabel> {
 pub fn top(site: &Site) -> i64 {
     let count = site.get("status_top").as_int();
     count.filter(|&n| n > 0).unwrap_or(TOP)
+}
+
+/// What a program tells the administrators beside what is wrong, each a line of Markdown, "" for
+/// none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Said<'a> {
+    pub when: &'a str,
+    /// What it means for people.
+    pub effect: &'a str,
+    /// The facts of the moment.
+    pub now: &'a str,
+    /// The one part that names a command.
+    pub todo: &'a str,
+}
+
+/// What a program tells the administrators itself, its text and its blocks, read from the top as an
+/// alert's message is: the state and what is wrong, in plain words, as the title; when; its effect
+/// on people; the facts now; what to do.
+pub fn call(severity: Severity, what: &str, said: &Said<'_>) -> (String, Vec<Json>) {
+    let title = format!("{} {}: {what}", severity.mark(), severity.word());
+    let mut lines = Vec::new();
+    if !said.when.is_empty() {
+        lines.push(said.when.to_owned());
+    }
+    for (lead, line) in [
+        ("Effect", said.effect),
+        ("Now", said.now),
+        ("To do", said.todo),
+    ] {
+        if !line.is_empty() {
+            lines.push(format!("**{lead}:** {line}"));
+        }
+    }
+    let body = lines.join("\n");
+    let mut blocks = vec![rich::header(&title)];
+    blocks.extend(rich::blocks(&body));
+    let plain = rich::plain(&body);
+    let text = if plain.is_empty() {
+        title
+    } else {
+        format!("{title}\n{plain}")
+    };
+    (text, blocks)
+}
+
+/// The part of a status message that names what it lacks, a bullet for each line of Markdown; none
+/// for no line. Figures left out are said where the figures are, never in small print.
+pub fn missing<T: AsRef<str>>(lines: &[T]) -> Vec<Json> {
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let lines: Vec<String> = lines
+        .iter()
+        .map(|line| format!("- {}", line.as_ref()))
+        .collect();
+    parted(&titled("missing", ""), &[lines.join("\n")])
+}
+
+/// The last line of a status message: the page with the same figures; none without one.
+pub fn dashboard(url: &str) -> Vec<Json> {
+    if url.is_empty() {
+        return Vec::new();
+    }
+    vec![note(&format!("<{url}|Dashboard>"))]
 }
 
 /// Small print under a part: what a figure means, where it comes from.

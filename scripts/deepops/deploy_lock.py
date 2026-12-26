@@ -200,11 +200,11 @@ def holders(path, locks="/proc/locks"):
 
 
 def waiting(path, locks="/proc/locks"):
-    """Whether a process waits for PATH's lock (_block)."""
-    return any(waits for _, waits in _table(path, locks))
+    """The pids that wait for PATH's lock (_block)."""
+    return [pid for pid, waits in _table(path, locks) if waits]
 
 
-def _table(path, locks):
+def _table(path, locks="/proc/locks"):
     """[(pid, whether it waits for the lock rather than holding it)] of PATH's lock, from the
     kernel's table of locks (proc(5) /proc/locks: the pid that took it, then the device as
     hex major:minor and the inode; "->" marks a waiter)."""
@@ -344,10 +344,18 @@ def hold_checkouts(holder, checkouts=(), base=None, shared_base=None, wait=0, sa
             mine = {busy_at[0]: fd}
 
 
-def give_way(checkouts=(), base=None, shared_base=None, most=5):
-    """Let a sync that waits for CHECKOUTS (hold_checkouts) have its turn: called with none of
-    their locks held, by a deploy between two playbooks, which would take them again before
-    the kernel had woken the sync. MOST seconds: it may wait for another run as well."""
-    paths, until = _checkout_paths(checkouts, base, shared_base), time.monotonic() + most
-    while any(map(waiting, paths)) and time.monotonic() < until:
+def give_way(held, checkouts=(), base=None, shared_base=None, most=5):
+    """Let go of HELD, the open locks of CHECKOUTS, and let a sync that waits for them
+    (hold_checkouts) have its turn: a deploy between two playbooks, which takes them again
+    next. Who waits is read before: the kernel strikes a waiter off its table as it wakes it,
+    and on a busy host the deploy was back at the lock before the sync had run (158 turns of
+    200 lost so, 2026-12-27). Its turn has come once it holds the lock it waited for. MOST
+    seconds: it may wait for another run as well."""
+    asked = [(path, pid) for path in _checkout_paths(checkouts, base, shared_base) for pid in waiting(path)]
+    while held:
+        os.close(held.pop())
+    until = time.monotonic() + most
+    while asked and time.monotonic() < until:
+        if any((pid, False) in _table(path) for path, pid in asked):
+            return
         time.sleep(0.05)

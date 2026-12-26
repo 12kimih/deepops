@@ -1,0 +1,36 @@
+---
+# What a node has and the image lacks: sshd running with its host keys, sudo, and where
+# node_exporter reads its metrics. rescue's account as the host made it, and a person's.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the OpenSSH server, its client and sudo
+      ansible.builtin.package:
+        name: "{{ ['openssh-server', 'sudo'] + (['openssh-clients'] if ansible_facts.os_family == 'RedHat' else ['openssh-client']) }}"
+        state: present
+        update_cache: true
+
+    - name: Start sshd, which makes its host keys (RHEL family)
+      ansible.builtin.systemd_service:
+        name: "{{ 'sshd' if ansible_facts.os_family == 'RedHat' else 'ssh' }}"
+        state: started
+
+    - name: Make the accounts the host has
+      ansible.builtin.command:
+        argv: [useradd, -m, -u, "{{ item.uid }}", -s, /bin/bash, "{{ item.name }}"]
+      loop:
+        - {name: rescue, uid: 1901}
+        - {name: alice, uid: 1001}
+      changed_when: true
+
+    - name: Read where node_exporter's textfile directory is
+      ansible.builtin.include_role:
+        name: deploy_defaults
+        public: true
+
+    - name: Make node_exporter's textfile directory
+      ansible.builtin.file:
+        path: "{{ node_exporter_prom_dir }}"
+        state: directory
+        mode: "0755"

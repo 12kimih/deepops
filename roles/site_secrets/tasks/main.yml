@@ -1,18 +1,4 @@
 ---
-- name: Refuse to start without the passwords the site config has to set
-  ansible.builtin.assert:
-    that: _unset | length == 0
-    fail_msg: >-
-      {{ _unset | join(', ') }}: not set in config/group_vars, or still the placeholder. Set each,
-      encrypted: ansible-vault encrypt_string --name {{ _unset | first | default('') }}
-      (docs/deepops/configuration.md).
-    quiet: true
-  vars:
-    _unset: >-
-      {{ dict(site_secrets_required | zip(query('ansible.builtin.vars', *site_secrets_required, default='')))
-         | unset_secrets }}
-  any_errors_fatal: true  # the controller's: the others would make the keys and go on
-
 # Create each declared secret file the site config lacks, on the controller, once per
 # run (library/site_secret.py). An existing file is never read or rewritten, so a
 # running cluster keeps its keys; under --check nothing is written. A declaration with

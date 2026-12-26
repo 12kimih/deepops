@@ -12,8 +12,9 @@ use ct_notify::slack::Slack;
 use ct_notify::slack::text::escape;
 use ct_prom::Prometheus;
 use ct_site::enforcement::Mode;
+use ct_site::facts::Place;
 use ct_slurm::acting::On;
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::{JobPlace, SiteOrder};
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_term::measure::span;
@@ -21,6 +22,7 @@ use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::{Map, object};
 use ct_text::number::{float, general, truncate};
+use ct_text::text::natural;
 use ct_usage::idle::{self, Found, Gpu, Job, Measured, judge};
 use indexmap::IndexMap;
 
@@ -59,6 +61,9 @@ pub(super) struct Gone {
     pub highest: Option<f64>,
     /// When its GPUs turned idle, by the rule's clock.
     pub since: f64,
+    /// Where it stands among all jobs; None for one an earlier run cancelled, which holds no node
+    /// any more.
+    pub place: Option<JobPlace<Place>>,
 }
 
 /// Whether a record of the state is of a cancel begun.
@@ -99,6 +104,7 @@ impl Gone {
             idle_on: found.idle_on.clone(),
             highest: found.highest,
             since,
+            place: job.place.clone(),
         }
     }
 
@@ -132,6 +138,7 @@ impl Gone {
             idle_on: read_gpus(record.get("idle_on")),
             highest: number("util_peak"),
             since: number("since").unwrap_or(now) + now - then,
+            place: None,
         }
     }
 
@@ -164,7 +171,8 @@ fn places(gpus: &[Gpu]) -> String {
 pub(super) trait Owned {
     fn user(&self) -> &str;
     fn label(&self) -> &str;
-    fn gpus(&self) -> &[Gpu];
+    /// Where it stands among all jobs, where it holds nodes.
+    fn place(&self) -> Option<&JobPlace<Place>>;
 }
 
 impl Owned for Gone {
@@ -176,8 +184,8 @@ impl Owned for Gone {
         &self.label
     }
 
-    fn gpus(&self) -> &[Gpu] {
-        &self.gpus
+    fn place(&self) -> Option<&JobPlace<Place>> {
+        self.place.as_ref()
     }
 }
 
@@ -190,12 +198,13 @@ impl Owned for Seen {
         &self.job.label
     }
 
-    fn gpus(&self) -> &[Gpu] {
-        &self.job.gpus
+    fn place(&self) -> Option<&JobPlace<Place>> {
+        self.job.place.as_ref()
     }
 }
 
-/// Jobs by the person they are of, each person's with the most GPUs first.
+/// Jobs by the person they are of, each person's as every list has them; those that hold no node any
+/// more come after them, by their numbers.
 pub(super) fn by_owner<'j, J: Owned>(
     jobs: impl IntoIterator<Item = &'j J>,
 ) -> BTreeMap<&'j str, Vec<&'j J>> {
@@ -204,9 +213,10 @@ pub(super) fn by_owner<'j, J: Owned>(
         owners.entry(job.user()).or_default().push(job);
     }
     for own in owners.values_mut() {
-        own.sort_by(|a, b| {
-            let most = b.gpus().len().cmp(&a.gpus().len());
-            most.then_with(|| a.label().cmp(b.label()))
+        own.sort_by_cached_key(|job| {
+            let place = job.place().cloned();
+            let number = place.is_none().then(|| natural(job.label()));
+            (place.is_none(), place, number)
         });
     }
     owners
@@ -215,7 +225,7 @@ pub(super) fn by_owner<'j, J: Owned>(
 /// Whether Slurm's record of a job is still the run that was judged, computing, on the GPUs found
 /// idle. What it is now nobody measured: the next run judges it.
 fn is_as_judged(seen: &Seen, record: &Json) -> bool {
-    let (now, _) = idle::jobs(std::slice::from_ref(record), 0.0, &GpuOrder::default());
+    let (now, _) = idle::jobs(std::slice::from_ref(record), 0.0, &SiteOrder::default());
     let job = &seen.job;
     let is_same = now.iter().any(|now| {
         now.running

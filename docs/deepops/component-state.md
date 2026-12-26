@@ -300,7 +300,7 @@ file), with its kind and the one playbook that brings its hosts level:
 | oneshot | a migration or a setting made once | deepops_hosts, move-home-dirs, site_secrets |
 | permanent | converged on every run, no removal path yet | slurm (with MUNGE), sshd, people, host_baseline, mofed |
 | shared | a role many roles pull in whole (a meta dependency), whose run is the same on a host whichever of them runs it: its own digest, left out of theirs | cluster_tools_lib |
-| operation | a step run on request; registered, never recorded | maintenance, nvidia-dgx-firmware |
+| operation | a step run on request; registered, never recorded | maintenance, nvidia-dgx-firmware, preflight |
 
 Only components enter the present/absent map: the other kinds are never removed by a
 switch. Whole means the play's `roles:` or an include_role/import_role in its tasks
@@ -421,7 +421,10 @@ clients before the server.
   its role's absent path runs everywhere, adopting what deployments before component
   records left; a deploy imports its play in the removal phase only. Once every site
   has converged, one commit deletes the entry, the role and the play, with
-  `retired_settings` entries for any of its settings a site may still set.
+  `retired_settings` entries for any of its settings a site may still set, and names the
+  component in `stale_files_components` (`roles/stale_files`): a host whose record still
+  holds it (away since then, restored from an old image) is rid of what the record says
+  was installed for it, at its next `host-baseline.yml` or `leftovers.yml`.
 
 ## What absent must undo besides packages
 

@@ -12,6 +12,23 @@
 # is read with a default for those.
 cluster_person_notices: "{{ cluster_notify_medium == 'slack' and (slack_bot_token | default('', true)) | length > 0 }}"
 
+# What this host keeps for its system ({cpus, memory, disk}): deepops' figures under the
+# site's where people log in and work (a login node or a standalone server), else nothing.
+# cpus auto: every thread of the cores a Slurm node of so many keeps
+# (plugins/filter/slurm_conf.py system_cores), of this host's own facts.
+_cluster_system_reserve_set: >-
+  {{ (cluster_tools_system_reserve_defaults
+      | combine({} if is_login_node | bool else cluster_tools_server_reserve_defaults)
+      | combine(cluster_tools_system_reserve))
+     if is_login_node | bool or 'server-cluster' in group_names else {'cpus': 0, 'memory': 0, 'disk': 0} }}
+_cluster_system_reserve_auto_cpus: >-
+  {{ (ansible_facts.processor_count | int * ansible_facts.processor_cores | int)
+     | system_cores(**cluster_tools_system_cores) * ansible_facts.processor_threads_per_core | int }}
+cluster_system_reserve: >-
+  {{ _cluster_system_reserve_set
+     | combine({'cpus': _cluster_system_reserve_auto_cpus | int}
+               if _cluster_system_reserve_set.cpus | default(0, true) | string == 'auto' else {}) }}
+
 # The mail server as cluster_tools.mail reads it, for each component that sends mail.
 cluster_mail_smtp:
   host: "{{ cluster_mail_smtp_host }}"
@@ -208,9 +225,6 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
       - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [docker]
-  slurm_exporter:
-    role: prometheus-slurm-exporter
-    retired: "slurmctld serves its own metrics (MetricsType=metrics/openmetrics), 2026-11"
   dcgm_exporter:
     user: false
     role: nvidia-dcgm-exporter
@@ -793,6 +807,8 @@ deepops_managed_roles:
     user: false
     kind: permanent
     playbook: "{{ 'playbooks/generic/people.yml' if directory_service == 'none' else 'playbooks/generic/authentication.yml' }}"
+  # Reads each host in a deploy's first play and records nothing.
+  preflight: {kind: operation, user: false}
   root_access: {kind: permanent, playbook: playbooks/generic/root-access.yml, user: false}
   # The people of the roster, in every component that reads them: one digest for all.
   roster: {kind: policy, playbook: playbooks/roster.yml, user: false}

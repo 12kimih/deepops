@@ -45,6 +45,13 @@
     msg: "{{ slurm_conf_declared | map('slurm_conf_difference_line') | list }}"
   when: slurm_conf_declared | length > 0
 
+- name: Show what a GPU brings a job on each node, and what is left for CPU jobs
+  ansible.builtin.debug:
+    msg: >-
+      {{ lookup('ansible.builtin.template', slurm_conf_template)
+         | slurm_sizes_shown(slurm_cpu_jobs_cores_percent) }}
+  when: slurm_conf_declared | length > 0
+
 - name: Refuse a change that costs running jobs or the controller's state
   vars:
     _risky: "{{ slurm_conf_declared | slurm_conf_risky(slurm_conf_accepted_changes, _slurm_conf_detected) }}"

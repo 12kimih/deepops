@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 import cli  # noqa: E402
 import yaml_load  # noqa: E402
-from cluster_tools.site import natural  # noqa: E402  (the order every list of hosts has)
+from cluster_tools.site import order_key  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 KUBESPRAY = "submodules/kubespray"
@@ -681,6 +681,31 @@ class Config:
             # its hosts take over, and the expected state read the first one wrong.
             self.group_hosts = {name: hosts for name, hosts in inv.get_groups_dict().items() if hosts}
 
+    @functools.cached_property
+    def in_order(self):
+        """The hosts as every list has them: what roles/slurm_paths publishes to the commands
+        (slurm_hosts_shown), from the same filters."""
+        import plugin_modules
+
+        machines, slurm = (plugin_modules.load(f"plugins/filter/{f}.py") for f in ("machines", "slurm_conf"))
+        groups = {**self.group_hosts, "all": list(self.hosts)}
+        hosts = machines.failover_order(machines.machines(groups), groups)
+        said = {h: {} for h in hosts}
+        for h in hosts:
+            for _, given in self.chain(h):
+                said[h].update({n: i.value if isinstance(i, Entry) else i for n, i in given.items()})
+        clusters = slurm.slurm_clusters(
+            machines.machines(groups, "slurm-cluster", "slurm-master", "slurm-node"), said
+        )
+        by = next(
+            (v["slurm_pool_order"] for v in said.values() if v.get("slurm_pool_order")), slurm.pools.ORDERS[0]
+        )
+        return slurm.slurm_hosts_shown(hosts, said, clusters, by)
+
+    def host_key(self, host):
+        """The sort key of HOST in every list of this config's hosts."""
+        return order_key(host, self.in_order)
+
     def chain(self, host):
         """HOST's variable sources, lowest precedence first: (label, {name: Entry or value})."""
         # A group no inventory host is in is resolved for a host of only that group.
@@ -707,7 +732,9 @@ class Config:
         if src.kind == "host":
             return [src.entity]
         found = (
-            sorted(self.hosts, key=natural) if src.entity == "all" else self.group_hosts.get(src.entity, [])
+            sorted(self.hosts, key=self.host_key)
+            if src.entity == "all"
+            else self.group_hosts.get(src.entity, [])
         )
         return found or [f"@{src.entity}"]
 
@@ -789,7 +816,7 @@ def changes(old, old_owners, new, new_owners, hosts=None):
     """{host: [(name, before, after, where)]} for every value that differs between two
     (Config, owners) states, for HOSTS (default: every host either state has)."""
     out = {}
-    for host in sorted(hosts if hosts is not None else set(old.hosts) | set(new.hosts), key=natural):
+    for host in sorted(hosts if hosts is not None else set(old.hosts) | set(new.hosts), key=new.host_key):
         before, after = old.resolve(host, old_owners), new.resolve(host, new_owners)
         rows = []
         for name in sorted(set(before) | set(after)):
@@ -818,7 +845,7 @@ def file_changes(old, new, new_owners, hosts=None):
     roster through people_roster, the accounting file) stays the same text when the file
     changes, so changes() never says it."""
     out, states = {}, {}
-    for host in sorted(hosts if hosts is not None else new.hosts, key=natural):
+    for host in sorted(hosts if hosts is not None else new.hosts, key=new.host_key):
         reads = {}
         for name, (value, _) in new.resolve(host, new_owners).items():
             for rel in config_files(templates(value)):
@@ -890,11 +917,11 @@ def cmd_diff(args):
     new_owners = owners(Tree(ROOT))
     starts = {}  # (deepops rev, config rev) -> hosts
     if args.from_rev:
-        starts[(args.from_rev, args.config_from)] = sorted(new.hosts, key=natural)
+        starts[(args.from_rev, args.config_from)] = sorted(new.hosts, key=new.host_key)
     else:
-        records = deployed(config_dir, sorted(new.hosts, key=natural))
+        records = deployed(config_dir, sorted(new.hosts, key=new.host_key))
         known = {}
-        for host in sorted(new.hosts, key=natural):
+        for host in sorted(new.hosts, key=new.host_key):
             if host in records:
                 r = records[host]
                 if not known.setdefault(r["deepops"], held(ROOT, r["deepops"])):
@@ -925,7 +952,7 @@ def cmd_diff(args):
                         + "; ".join(notes)
                         + ", so the start is approximate"
                     )
-        missing = sorted(set(new.hosts) - set(records), key=natural)
+        missing = sorted(set(new.hosts) - set(records), key=new.host_key)
         if missing:
             print(
                 f"no deploy record cached for {', '.join(missing)}: they were never deployed with one, or the "
@@ -939,7 +966,7 @@ def cmd_diff(args):
         files.update(file_changes(old, new, new_owners, hosts))
     # Hosts that change alike print once, together.
     groups = {}
-    for host in sorted(set(found) | set(files), key=natural):
+    for host in sorted(set(found) | set(files), key=new.host_key):
         rows, read = found.get(host, []), files.get(host, [])
         groups.setdefault(repr((rows, read)), (rows, read, []))[2].append(host)
     for rows, read, hosts in groups.values():

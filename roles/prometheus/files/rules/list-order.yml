@@ -1,0 +1,36 @@
+---
+# The place of each host, partition, GPU type, QoS and account in the site's one order
+# (cluster_tools.order; roles/prometheus publishes deepops_*_order), 1 with the place as the
+# label LABEL_place: what an alert's text sorts its rows by (scripts/deepops/alert_evidence.py),
+# as Prometheus sorts by a label's text alone. A host is named by each label that holds one.
+groups:
+  - name: list-order
+    rules:
+      - record: deepops:host_place:info
+        expr: >-
+          max by (host, host_place) (label_replace(label_replace(deepops_host_order, "host_place", "$1", "place", "(.+)"),
+          "host", "$1", "for_host", "(.+)")) > bool 0
+      - record: deepops:node_place:info
+        expr: >-
+          max by (node, node_place) (label_replace(label_replace(deepops_host_order, "node_place", "$1", "place", "(.+)"),
+          "node", "$1", "for_host", "(.+)")) > bool 0
+      - record: deepops:peer_place:info
+        expr: >-
+          max by (peer, peer_place) (label_replace(label_replace(deepops_host_order, "peer_place", "$1", "place", "(.+)"),
+          "peer", "$1", "for_host", "(.+)")) > bool 0
+      - record: deepops:partition_place:info
+        expr: >-
+          max by (partition, partition_place) (label_replace(label_replace(deepops_partition_order, "partition_place", "$1", "place", "(.+)"),
+          "partition", "$1", "partition", "(.+)")) > bool 0
+      - record: deepops:gpu_type_place:info
+        expr: >-
+          max by (gpu_type, gpu_type_place) (label_replace(label_replace(deepops_gpu_type_order, "gpu_type_place", "$1", "place", "(.+)"),
+          "gpu_type", "$1", "gpu_type", "(.+)")) > bool 0
+      - record: deepops:qos_place:info
+        expr: >-
+          max by (qos, qos_place) (label_replace(label_replace(deepops_qos_order, "qos_place", "$1", "place", "(.+)"),
+          "qos", "$1", "qos", "(.+)")) > bool 0
+      - record: deepops:account_place:info
+        expr: >-
+          max by (account, account_place) (label_replace(label_replace(deepops_account_order, "account_place", "$1", "place", "(.+)"),
+          "account", "$1", "account", "(.+)")) > bool 0

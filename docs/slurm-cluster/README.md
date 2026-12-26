@@ -149,7 +149,8 @@ Pay attention to the playbook output in the terminal. The NCCL compilation and s
 The `slurm.conf`, `cgroup.conf`, `gres.conf` and `slurmdbd.conf` files come from the
 `slurm` role's templates, rendered from settings: deepops' defaults under the site's own
 (`slurm_conf`, `slurm_cgroup_conf`, `slurm_gres_conf`, `slurm_dbd_conf`), each node's
-line from what the role measures there under `slurm_node_policy` and the host's
+line from what the role measures there, with the cores its system keeps and those a GPU
+brings a job worked out from it ([Sizes](slurm-conf.md#sizes)), under `slurm_node_policy` and the host's
 `slurm_node`, and the partitions from `slurm_partitions`. Every key is checked against
 Slurm's own parameter list: [Slurm's config files from settings](slurm-conf.md).
 They live on the controller only: the nodes fetch them from `slurmctld` (configless).
@@ -199,7 +200,7 @@ Every job's tasks ask for their CPUs in whole cores where a task takes whole cor
 what the job is allocated. Requests slurmctld would refuse with a message that hides why
 are refused with the reason: GPUs on a CPU partition, a QoS the policy's account does not
 hold, more CPUs on a node than its cores leave a CPU-only job (after `CoreSpecCount` and
-`RestrictedCoresPerGPU`), `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
+`RestrictedCoresPerGPU`), or in all than the partition's nodes leave together, `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
 GPUs of no named type where the partitions hold different types. One partition may hold
 several (`gpu_partitions` lists it under each): a request that names its type passes there,
 one that does not is refused with the types, also when the job names no partition and
@@ -332,7 +333,7 @@ Faults of the application itself (XID 13, 31, 43, 45, 94) leave the node in serv
 It also drains a node whose row remapping is pending (applied at the next GPU reset) or has failed (no spare rows left, NVIDIA's RMA criterion; `nhc_gpu_check_remapped_rows`).
 The drain reason names the XID and the GPU's PCI address. Reboot the node once its jobs end: NHC returns it to service by itself when the new boot is clean. A failed row remapping stays drained until the GPU is replaced.
 
-It drains a node that went down without a shutdown three times within 24 hours, by its journal (`nhc_unclean_boots`): one that crashes, or that its watchdog resets (`roles/crash_restart`), over and over would take new jobs each time it is back. A node whose root filesystem is in memory (a node image) keeps no journal over a boot, so nothing there can tell: the alert `HostRebootsOften` counts its boots instead, and on any other node where the boots cannot be read NHC's log warns of it. It returns by itself once fewer are that recent; look at why it went down first (`journalctl -b -1 -e`, `ipmitool sel elist`).
+It drains a node that went down without a shutdown three times within 24 hours, by its journal (`nhc_unclean_boots`): one that crashes, or that its watchdog resets (`roles/crash_restart`), over and over would take new jobs each time it is back. A node whose root filesystem is in memory (a node image) keeps no journal over a boot, so nothing there can tell: the alert `HostRebootsOften` counts its boots instead, and on any other node where the boots cannot be read NHC's log says that they were not judged, and why. It returns by itself once fewer are that recent; look at why it went down first (`journalctl -b -1 -e`, `ipmitool sel elist`).
 
 To turn NHC off, set `slurm_install_nhc: false`: `slurm_health_check_program` follows it.
 

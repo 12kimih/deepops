@@ -3,8 +3,10 @@ _galera_dir: "{{ '/etc/mysql' if ansible_facts.os_family == 'Debian' else '/etc/
 _galera_tls_dir: "{{ _galera_dir }}/galera"
 _galera_provider: >-
   {{ '/usr/lib/galera/libgalera_smm.so' if ansible_facts.os_family == 'Debian'
-     else '/usr/lib64/galera-4/libgalera_smm.so' }}
-# MariaDB's own packages have what joins a cluster in one beside the server's since 12.3.
+     else '/usr/lib64/galera-4/libgalera_smm.so' if mariadb_from_vendor | bool
+     else '/usr/lib64/galera/libgalera_smm.so' }}
+# MariaDB's own packages have what joins a cluster in one beside the server's since 12.3,
+# the RHEL family's always.
 _galera_packages:
   Debian: >-
     {{ ['galera-4', 'mariadb-backup', 'socat']
@@ -12,8 +14,22 @@ _galera_packages:
   RedHat: >-
     {{ ['galera-4', 'MariaDB-backup', 'socat']
        + (['MariaDB-server-galera'] if (galera_series or mariadb_installed_branch) is version('12.3', '>=') else [])
-       if mariadb_from_vendor | bool else ['galera', 'mariadb-backup', 'socat'] }}
+       if mariadb_from_vendor | bool else ['galera', 'mariadb-server-galera', 'mariadb-backup', 'socat'] }}
 _galera_datadir: /var/lib/mysql
+# What the SELinux policy lacks for a joining host's copy (tasks/selinux.yml): a module named
+# after its file, on every host with SELinux.
+_galera_policy_name: deepops_galera
+_galera_policy_file: "{{ deepops_state_dir }}/{{ _galera_policy_name }}.cil"
+# The server is in its own domain, or in initrc_t where the policy knows no label for its
+# program (MariaDB's packages on Enterprise Linux 10).
+_galera_policy: |
+  (allow mysqld_t self (unix_stream_socket (connectto)))
+  (allow mysqld_t initrc_t (unix_stream_socket (connectto)))
+# The checksum of the module that is loaded, one or none.
+_galera_policy_loaded: >-
+  {{ galera_policy_modules.stdout_lines | map('split')
+     | selectattr(1, 'equalto', _galera_policy_name) | map('last') | list }}
+galera_policy_state: "{{ 'present' if deepops_selinux | bool else 'absent' }}"
 # The servers marked safe to start the cluster from, of those that read their state
 # (galera_grastate) in this run: the last to leave an orderly stop of them all.
 _galera_safe_hosts: >-
@@ -30,11 +46,11 @@ _galera_peers: "{{ galera_hosts | sort | map('extract', hostvars, 'ansible_host'
 # The CA stays on the host that holds it (internal_ca holder), the first only for a new one.
 _galera_ca_host: "{{ internal_ca_holder | default(galera_hosts | first | default('')) }}"
 _galera_ca_name: "galera-{{ galera_name }}"
-_galera_dropin: /etc/systemd/system/mariadb.service.d/zz-deepops-galera.conf
 # What the role installs, for the record of the role that includes it.
 galera_items: >-
-  {{ ['file:' ~ galera_cnf, 'file:' ~ _galera_dropin, 'file:' ~ _galera_tls_dir ~ '/server.crt',
+  {{ ['file:' ~ galera_cnf, 'file:' ~ galera_dropin, 'file:' ~ _galera_tls_dir ~ '/server.crt',
       'file:' ~ _galera_tls_dir ~ '/server.key', 'file:' ~ _galera_tls_dir ~ '/ca.crt',
       'file:' ~ tls_expiry_dir ~ '/' ~ (_galera_ca_name | replace('-', '_')) ~ '.json']
      + (['file:' ~ tls_expiry_dir ~ '/' ~ (_galera_ca_name | replace('-', '_')) ~ '_ca.json']
-        if inventory_hostname == _galera_ca_host else []) }}
+        if inventory_hostname == _galera_ca_host else [])
+     + (['file:' ~ _galera_policy_file] if galera_policy_state == 'present' else []) }}

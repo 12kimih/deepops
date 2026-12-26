@@ -45,5 +45,6 @@
   systemd_unit:
     name: ldap-replication.timer
     enabled: true
-    state: "{{ 'restarted' if ldap_server_watch_units is changed else 'started' }}"
+    state: current
+    written: "{{ ldap_server_watch_units is changed }}"
     daemon_reload: "{{ ldap_server_watch_units is changed }}"

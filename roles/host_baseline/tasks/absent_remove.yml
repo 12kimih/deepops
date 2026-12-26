@@ -499,7 +499,7 @@
   block:
     - name: Look for services still running a removed program
       ansible.builtin.script: orphan-services
-      register: host_baseline_orphans
+      register: host_baseline_still_running
       changed_when: false
       check_mode: false  # read-only; --check needs the result
 
@@ -510,6 +510,6 @@
     - name: Stop the services still running a removed program
       change_command:
         argv: [systemctl, stop, "{{ item.split()[0] }}"]
-      loop: "{{ host_baseline_orphans.stdout_lines | map('trim') | select('match', '[^ ]+[.]service /') | list }}"
+      loop: "{{ host_baseline_still_running.stdout_lines | map('trim') | select('match', '[^ ]+[.]service /') | list }}"
       loop_control:
         label: "{{ item }}"

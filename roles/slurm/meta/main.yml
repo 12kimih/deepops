@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: slurm}
   # slurm_paths, through cluster_tools_lib: slurm_install_prefix, slurm_plugin_dir, slurm_config_dir, slurm_task_prolog, host groups
-  - role: galera_defaults  # galera_cnf (a Galera cluster this host has left)
+  - role: galera_defaults  # galera_dropin (a Galera cluster this host has left)
   # deepops_paths, through facts: deepops_service_retry, nvidia_power_limit_conf_file, sm_prefix, deepops_selinux
   - role: facts
   # deploy_defaults, through cluster_tools_lib: slurm_install_enroot, slurm_install_pyxis, slurm_install_nhc
@@ -11,7 +11,8 @@ dependencies:
   # system_accounts, through cluster_tools_lib: system_accounts: the slurm and build accounts
   - role: user_environment_defaults  # user_environment_entries (the task prolog's job values)
   - role: os_updates_defaults  # os_updates_reboot_program, os_updates_reboot_seconds
-  # people_defaults, through slack_defaults: people (slurm_allow_ssh_user: the administrators)
+  # people_defaults, through slack_defaults: people_admins (node_access_defaults)
+  - role: node_access_defaults  # slurm_allow_ssh_user, slurm_enable_pam_slurm_adopt, slurm_restrict_node_access
   - role: slack_defaults  # cluster_bot_access_logins (/etc/localusers)
   - role: cluster_tools_lib  # an older package refuses the host here, before this role changes it
 

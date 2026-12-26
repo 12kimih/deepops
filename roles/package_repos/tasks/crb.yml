@@ -38,3 +38,21 @@
       ansible.builtin.set_fact:
         package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union([package_repos_crb_repo]) }}"
       when: ansible_check_mode and package_repos_crb_enable is changed
+
+    # The distribution's own file, edited: claimed, or the drift check of every host with it
+    # took the change for one made by hand (2026-12-26).
+    - name: Find the file that has CodeReady Builder
+      ansible.builtin.command:
+        argv: [grep, -rlFx, --include=*.repo, "[{{ package_repos_crb_repo }}]", /etc/yum.repos.d]
+      register: package_repos_crb_files
+      changed_when: false
+      failed_when: package_repos_crb_files.rc not in [0, 1]
+      check_mode: false  # read-only
+
+    - name: Record the file CodeReady Builder is enabled in
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: claim
+      vars:
+        component_record_name: "package_repo:{{ package_repos_crb_repo }}"
+        component_record_items: "{{ package_repos_crb_files.stdout_lines | map('regex_replace', '^', 'edit:') | list }}"

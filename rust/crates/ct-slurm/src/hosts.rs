@@ -11,6 +11,14 @@ fn range(part: &str) -> Option<(&str, &str)> {
     (all_digits(first) && all_digits(last)).then_some((first, last))
 }
 
+/// A number in so many digits at least. Not by the width of `format!`, which ends the program past
+/// 65,535.
+fn padded(number: i64, digits: usize) -> String {
+    let plain = number.to_string();
+    let zeros = "0".repeat(digits.saturating_sub(plain.len()));
+    zeros + &plain
+}
+
 /// 0-2,5 as [0, 1, 2, 5]; None for anything else.
 pub fn expand_ranges(spec: &str) -> Option<Vec<i64>> {
     let mut out = Vec::new();
@@ -32,11 +40,16 @@ fn expand(token: &str, names: &mut Vec<String>) {
         return;
     };
     for part in spec.split(',').filter(|part| !part.is_empty()) {
-        match range(part).filter(|_| part.contains('-')) {
-            Some((low, high)) => {
-                let digits = low.chars().count();
-                for i in parse_int(low).unwrap_or(0)..=parse_int(high).unwrap_or(-1) {
-                    expand(&format!("{prefix}{i:0digits$}{suffix}"), names);
+        // One of numbers past 64 bits is no range: it stays a name, and is seen.
+        let numbers = range(part)
+            .filter(|_| part.contains('-'))
+            .and_then(|(low, high)| {
+                Some((low.chars().count(), parse_int(low)?..=parse_int(high)?))
+            });
+        match numbers {
+            Some((digits, numbers)) => {
+                for i in numbers {
+                    expand(&format!("{prefix}{}{suffix}", padded(i, digits)), names);
                 }
             }
             None => expand(&format!("{prefix}{part}{suffix}"), names),
@@ -86,13 +99,15 @@ fn numbered(name: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// Names as one short host list, the inverse of [`hostnames`]: gpu[1-3,5],master. Names that
-/// differ only in their last number share a bracket, zero padding kept; sorted by a key, a
-/// bracket by its first host, each name once.
+/// differ only in their last number share a bracket, zero padding kept, one for each width of it:
+/// n01 beside n002 is another host than n1. Sorted by a key, a bracket by its first host, each
+/// name once.
 pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
     let mut out: Vec<(K, String)> = Vec::new();
     let mut families: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
     for name in names.iter().collect::<BTreeSet<_>>() {
-        match numbered(name) {
+        // A number past 64 bits is in no range; its host is listed as it is.
+        match numbered(name).filter(|(_, digits, _)| parse_int(digits).is_some()) {
             Some((prefix, digits, suffix)) => {
                 families.entry((prefix, suffix)).or_default().insert(digits);
             }
@@ -100,21 +115,13 @@ pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
         }
     }
     for ((prefix, suffix), digits) in families {
-        // The padded width, if any is padded; the numbers that fit it go in its bracket.
-        let padded = digits
-            .iter()
-            .filter(|d| d.starts_with('0') && d.len() > 1)
-            .map(|d| d.len())
-            .max()
-            .unwrap_or(0);
+        // Each padded width, and the numbers that fill it, in a bracket of its own.
+        let is_padded = |digits: &&&str| digits.starts_with('0') && digits.len() > 1;
+        let widths: BTreeSet<usize> = digits.iter().filter(is_padded).map(|d| d.len()).collect();
         let mut brackets: BTreeMap<usize, BTreeSet<i64>> = BTreeMap::new();
         for d in digits {
-            let digits = if padded > 0 && d.len() == padded {
-                padded
-            } else {
-                0
-            };
-            brackets.entry(digits).or_default().extend(parse_int(d));
+            let width = widths.get(&d.len()).copied().unwrap_or(0);
+            brackets.entry(width).or_default().extend(parse_int(d));
         }
         for (digits, numbers) in brackets {
             let mut ranges: Vec<(i64, i64)> = Vec::new();
@@ -127,7 +134,7 @@ pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
             let Some(first) = numbers.first() else {
                 continue;
             };
-            let first = format!("{prefix}{first:0digits$}{suffix}");
+            let first = format!("{prefix}{}{suffix}", padded(*first, digits));
             let shown = if numbers.len() == 1 {
                 first.clone()
             } else {
@@ -135,9 +142,9 @@ pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
                     .iter()
                     .map(|&(a, b)| {
                         if b > a {
-                            format!("{a:0digits$}-{b:0digits$}")
+                            format!("{}-{}", padded(a, digits), padded(b, digits))
                         } else {
-                            format!("{a:0digits$}")
+                            padded(a, digits)
                         }
                     })
                     .collect();
@@ -151,4 +158,35 @@ pub fn hostlist<K: Ord>(names: &[String], key: impl Fn(&str) -> K) -> String {
         .map(|(_, shown)| shown)
         .collect::<Vec<_>>()
         .join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn short(names: &[&str]) -> String {
+        let names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
+        hostlist(&names, str::to_owned)
+    }
+
+    #[test]
+    fn a_host_whose_number_is_past_64_bits_is_not_lost() {
+        let past = "a99999999999999999999";
+        assert_eq!(short(&[past, "a1", "a2"]), "a[1-2],a99999999999999999999");
+        assert_eq!(hostnames(past), [past]);
+        // A range of them is no range: it is seen as it was written.
+        assert_eq!(
+            hostnames("a[99999999999999999998-99999999999999999999]"),
+            ["a99999999999999999998-99999999999999999999"]
+        );
+    }
+
+    #[test]
+    fn a_number_of_any_width_is_written() {
+        let zeros = "0".repeat(70_000);
+        let (one, two) = (format!("a{zeros}1"), format!("a{zeros}2"));
+        let list = short(&[&one, &two]);
+        assert_eq!(list, format!("a[{zeros}1-{zeros}2]"));
+        assert_eq!(hostnames(&list), [one, two]);
+    }
 }

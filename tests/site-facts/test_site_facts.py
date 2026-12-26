@@ -101,8 +101,8 @@ class RetiredCommands(unittest.TestCase):
         data = sf.public(sf.facts(None))
         self.assertEqual(set(data["report_titles"]), set(data["reports"]))
         self.assertEqual(data["report_titles"],
-                         {"usage": "GPU usage", "weekly": "Weekly GPU usage", "monthly": "Monthly GPU usage",
-                          "disk": "Storage usage"})  # fmt: skip
+                         {"usage": "Daily GPU usage", "weekly": "Weekly GPU usage", "monthly": "Monthly GPU usage",
+                          "disk": "Daily storage usage"})  # fmt: skip
 
 
 class KeptPrivate(unittest.TestCase):
@@ -255,7 +255,8 @@ class Slurm(unittest.TestCase):
         """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
         too, unless its PreemptMode is OFF; a hidden partition is never listed. They stand
-        in the commands' order: one that spans another's nodes and more comes last."""
+        in the commands' order: the one without GPUs first, one that spans another's nodes and
+        more last."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
             (config / "files/slurm").mkdir(parents=True)
@@ -270,7 +271,7 @@ class Slurm(unittest.TestCase):
                 "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
             )
             got = {p["name"]: p for p in sf.partitions(config)}
-            self.assertEqual(list(got), ["top", "calm", "cpu", "low"])
+            self.assertEqual(list(got), ["cpu", "top", "calm", "low"])
             self.assertEqual(
                 {n: (p["preemptible"], p["tier"], p["nodes"], p["gpus"]) for n, p in got.items()},
                 {
@@ -315,7 +316,9 @@ class Slurm(unittest.TestCase):
                 "time_qos": [{"qos": "fast", "max": "1-00:00:00"}, {"qos": "slow"}],
             }
             got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})}
-        self.assertEqual(list(got), ["fast", "lab", "slow"], "the first to be served first")
+        self.assertEqual(
+            list(got), ["slow", "fast", "lab"], "by priority, the lowest first, then as the file lists them"
+        )
         self.assertEqual(
             {n: (q["partitions"], q["tier"], q["preempt"], q["max_wall_seconds"], q["max_cpus_per_person"], q["own"])
              for n, q in got.items()},
@@ -331,7 +334,7 @@ class Slurm(unittest.TestCase):
         self.assertEqual((got["slow"]["shares_license"], got["slow"]["running_per_person"]), ([], None))
         self.assertEqual(
             [got[n]["by_time"] for n in got],
-            [{"max_seconds": 86400, "first": True}, None, {"max_seconds": None, "first": False}],
+            [{"max_seconds": None, "first": False}, {"max_seconds": 86400, "first": True}, None],
         )
         self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
 
@@ -358,9 +361,9 @@ class Slurm(unittest.TestCase):
             self.assertEqual([(q["name"], q["tier"]) for q in table], [("slow", 1)])
             # One other person in that account, and it is people's.
             (config / "people.yml").write_text(roster(amy, ("bob", 1002, "admin", "")))
-            self.assertEqual([p["qos"] for p in sf.partitions(config)], [["urgent", "slow"]])
+            self.assertEqual([p["qos"] for p in sf.partitions(config)], [["slow", "urgent"]])
             self.assertEqual(
-                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), POLICY)], [["slow"], []]
+                [q["preempt"] for q in sf.qos_table(config, sf.partitions(config), POLICY)], [[], ["slow"]]
             )
 
     def test_the_partitions_time_limits_where_every_one_agrees(self):
@@ -806,6 +809,12 @@ class CpuJobsOnGpuNodes(unittest.TestCase):
     def test_it_is_what_the_gpus_leave(self):
         self.assertEqual(self.number(), [(56 - 4 - 6 * 8) * 2], "the twin's MaxCPUsPerNode")
         self.assertEqual(self.number(node=", RestrictedCoresPerGPU: 6"), [8], "the named cores leave as many")
+
+    def test_sizes_left_at_auto_are_worked_out_as_the_role_does(self):
+        self.CLUSTER = self.CLUSTER.replace(", DefCpuPerGPU: '{{ cores }}'", "")
+        self.NODE = self.NODE.replace(" CoreSpecCount: 4,", "")
+        self.assertEqual(self.number(), [8])
+        self.assertEqual(self.number(node=", RestrictedCoresPerGPU: auto"), [8])
 
     def test_no_number_where_none_holds_or_none_is_known(self):
         self.assertEqual(self.number(shared="false"), [])
@@ -1295,7 +1304,7 @@ class PublicAllowList(unittest.TestCase):
             "chat": {"channels": {"admin": "#x"}, "admin_group": "@ops", "admin_group_id": "S0"},
             "bot": {"command": "/c", "subcommands": [], "token": "x"},
             "reports": {"usage": "hourly", "weekly": "Mon", "disk": "daily", "host": "h"},
-            "report_titles": {"usage": "GPU usage", "host": "h"},
+            "report_titles": {"usage": "Daily GPU usage", "host": "h"},
             "schedules": {"scratch_purge": "*-*-* 03:30:00", "host": "h"},
             "quotas": {"hosts": {"n": {}}},
             "anything_new": {"a": 1},
@@ -1320,7 +1329,7 @@ class PublicAllowList(unittest.TestCase):
         self.assertEqual(out["chat"], {"channels": {"admin": "#x"}, "admin_group": "@ops"})
         self.assertEqual(set(out["bot"]), {"command", "subcommands"})
         self.assertEqual(set(out["reports"]), {"usage", "weekly", "disk"})
-        self.assertEqual(out["report_titles"], {"usage": "GPU usage"})
+        self.assertEqual(out["report_titles"], {"usage": "Daily GPU usage"})
         self.assertEqual(out["schedules"], {"scratch_purge": "*-*-* 03:30:00"})
         self.assertEqual(set(out["commands"]["sq"]) - {"summary_ko"}, {"summary", "usage", "options"})
 

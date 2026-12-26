@@ -279,18 +279,6 @@ slurm_stale_files_rules:
 slurm_sysconf_dir: /etc/sysconfig
 slurm_contain_ssh: true
 
-
-# Users who may SSH to a compute node without a job there (pam_slurm_adopt with
-# slurm_restrict_node_access), besides root: /etc/localusers; the roster's administrators
-# (the admin role grants it, as it grants running outside jobs there,
-# node_user_policy_jobs_only_users). The list is the whole
-# answer for people, the same whoever runs the play (the cluster bot's own way in to
-# the hosts is listed beside them where there is one, cluster_bot_access_logins); the user Ansible connects as must be on it
-# (or be root), or the next run could not log in, and the play stops to say so. It must
-# name at least one operator: pam_slurm_adopt also refuses on its own failures
-# (action_adopt_failure and action_generic_failure deny, tasks/node-access.yml), and only
-# this list, evaluated before it, lets an operator in then.
-slurm_allow_ssh_user: "{{ people_admins }}"
 slurm_db_username: slurm
 # The accounting database's server settings (MariaDB), which accounting.html asks to
 # review before slurmdbd first runs and upgrades.html before each upgrade (the database
@@ -400,6 +388,12 @@ slurm_conf: {}
 # them by type, and without any slurmd finds the GPUs itself (AutoDetect, below). The
 # role reads these three from each node's hostvars, which hold no role default: none of
 # them has one here, and unset is none.
+# What every node's line has under those: CoreSpecCount: auto, the cores kept for the system
+# by the share of cluster_tools_system_cores (roles/deploy_defaults), of the node's own
+# cores. RestrictedCoresPerGPU, on a node a site gives it: auto is the cores its partition
+# gives a GPU, so the number is in one place (docs/slurm-cluster/slurm-conf.md, Sizes).
+slurm_node_policy_defaults:
+  CoreSpecCount: auto
 # The partitions, each a mapping of partition keys with its PartitionName, every one over
 # what every partition shares: slurm_partition_conf_defaults (deepops') under the site's
 # slurm_partition_conf, in Slurm's own keys (MaxTime, OverSubscribe; null leaves a key
@@ -416,10 +410,23 @@ slurm_conf: {}
 # (slurm_memory_per_cpu), so a changed MemSpecLimit moves it. Slurm's own default, 0, gives such a job a whole node's memory,
 # so no other job fits beside it. A DefMemPerCPU, DefMemPerGPU or DefMemPerNode of the
 # site's (a partition's, slurm_partition_conf's or slurm_conf's) takes its place.
+# The cores a GPU brings its job, DefCpuPerGPU: auto, are worked out the same way: a node's
+# cores less the system's (CoreSpecCount) and less slurm_cpu_jobs_cores_percent of those, in
+# equal parts to its GPUs, rounded down, the least over the partition's nodes that have any
+# (slurm_sized_partitions); a partition without GPUs gets none. A site's number, there or in
+# slurm_conf, takes its place, and null leaves it out: a GPU job then gets one core.
 slurm_partition_conf_defaults:
   DefaultTime: "12:00:00"
   MaxTime: 7-00:00:00
   DefMemPerCPU: auto
+  DefCpuPerGPU: auto
+# The percent of a node's cores for jobs that stay out of its GPUs' share, for the jobs that
+# ask for no GPU: 7, so such a job finds cores beside a node full of GPU jobs, on a small
+# node (2 of 28 cores with 8 GPUs) as on a large one (8 of 112); what the rounding leaves is
+# theirs too. Five shapes of server sized by hand before (56 to 144 cores with 6 or 8 GPUs,
+# 2026-12-26) get the number they had at any share from 4.4 to 7.6; at 8 most of their GPUs
+# lose a core, and one of 28 cores gives its 8 GPUs 2 each and not 3.
+slurm_cpu_jobs_cores_percent: 7
 slurm_partition_conf: {}
 slurm_partitions:
   - PartitionName: batch
@@ -594,11 +601,3 @@ slurm_fix_shm: true
 # deliberate key change (docs/slurm-cluster/munge-key.md); otherwise a host holding
 # another key is refused before anything is written. For one run (-e), never in config.
 slurm_munge_key_rotate: false
-
-# Configure pam_slurm_adopt to adopt processes from user SSH into a job cgroup: on a
-# compute node people reach only through their jobs. A login host that is a compute node
-# too (a server that is a whole cluster) has none: people work there outside jobs, and a
-# login adopted into one of their jobs would see that job's GPUs alone.
-slurm_enable_pam_slurm_adopt: "{{ inventory_hostname not in groups['slurm-login'] | default([]) }}"
-# Restrict user SSH access to only allow users with a running job
-slurm_restrict_node_access: true

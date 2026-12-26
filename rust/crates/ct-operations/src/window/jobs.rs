@@ -1,5 +1,7 @@
 //! The jobs a window finds, and which of them it stops.
 
+use ct_site::facts::Place;
+use ct_slurm::order::{JobPlace, SiteOrder};
 use ct_slurm::read::num;
 use ct_text::Json;
 use ct_text::number::float;
@@ -88,12 +90,14 @@ pub(super) struct Job {
     states: Vec<String>,
     ends: Option<i64>,
     paths: [String; 4],
+    /// Where it stands in every list of jobs.
+    place: JobPlace<Place>,
     /// Slurm's record, which names it to Slurm.
     pub(super) record: Json,
 }
 
 impl Job {
-    pub(super) fn of(record: Json) -> Self {
+    pub(super) fn of(record: Json, order: &SiteOrder) -> Self {
         let states = match record.get("job_state") {
             Json::List(states) => states.iter().map(|state| state.text().to_owned()).collect(),
             state => vec![state.text().to_owned()],
@@ -111,6 +115,7 @@ impl Job {
                 "standard_error",
             ]
             .map(path),
+            place: order.record(&record),
             record,
         }
     }
@@ -153,25 +158,24 @@ pub(super) fn affected<'a>(
     jobs: &'a [Job],
     need: &Need,
     start: Moment,
-) -> IndexMap<&'a str, Vec<String>> {
+) -> IndexMap<&'a str, Vec<&'a Job>> {
     let then = covered(jobs, need).into_iter();
     by_owner(then.filter(|job| job.fate(start) == Some(Fate::Cancelled)))
 }
 
-pub(super) fn by_owner<'a>(jobs: impl Iterator<Item = &'a Job>) -> IndexMap<&'a str, Vec<String>> {
-    let mut owners: IndexMap<&str, Vec<String>> = IndexMap::new();
+pub(super) fn by_owner<'a>(jobs: impl Iterator<Item = &'a Job>) -> IndexMap<&'a str, Vec<&'a Job>> {
+    let mut owners: IndexMap<&str, Vec<&Job>> = IndexMap::new();
     for job in jobs {
-        owners.entry(&job.user).or_default().push(job.id.clone());
+        owners.entry(&job.user).or_default().push(job);
     }
     owners
 }
 
-/// The ids in the order of their numbers, each once.
-pub(super) fn in_order(ids: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut ids: Vec<String> = ids.into_iter().collect();
-    ids.sort_by_key(|id| id.parse::<i64>().unwrap_or(i64::MAX));
-    ids.dedup();
-    ids
+/// The ids of these jobs as every list has them.
+pub(super) fn in_order<'a>(jobs: impl IntoIterator<Item = &'a Job>) -> Vec<String> {
+    let mut jobs: Vec<&Job> = jobs.into_iter().collect();
+    jobs.sort_by(|one, other| one.place.cmp(&other.place));
+    jobs.into_iter().map(|job| job.id.clone()).collect()
 }
 
 #[cfg(test)]
@@ -182,10 +186,11 @@ mod tests {
     fn a_need_of_paths_covers_whole_components_alone() {
         let need = Need::Under(vec!["/home/data".to_owned()]);
         let job = |path: &str| {
-            Job::of(ct_text::json::object([
+            let record = ct_text::json::object([
                 ("job_state", vec!["RUNNING"].into()),
                 ("standard_output", path.into()),
-            ]))
+            ]);
+            Job::of(record, &SiteOrder::default())
         };
         assert!(need.covers(&job("/home/data")));
         assert!(need.covers(&job("/home/data/x")));
@@ -195,8 +200,16 @@ mod tests {
     }
 
     #[test]
-    fn ids_go_by_their_numbers_each_once() {
-        let ids = ["12", "9", "101", "9"].map(str::to_owned);
-        assert_eq!(in_order(ids), ["9", "12", "101"]);
+    fn the_jobs_of_a_list_stand_by_their_nodes_then_by_their_numbers() {
+        let job = |(id, node): (i64, &str)| {
+            let record = ct_text::json::object([
+                ("job_id", id.into()),
+                ("job_state", vec!["RUNNING"].into()),
+                ("nodes", node.into()),
+            ]);
+            Job::of(record, &SiteOrder::default())
+        };
+        let jobs = [(12, "n1"), (3, "n10"), (101, "n2"), (9, "n1")].map(job);
+        assert_eq!(in_order(&jobs), ["9", "12", "101", "3"]);
     }
 }

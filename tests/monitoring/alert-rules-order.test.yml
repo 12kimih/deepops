@@ -1,0 +1,57 @@
+---
+# promtool tests of the order an alert's rows stand in (scripts/deepops/alert_evidence.py
+# placed(), rules/list-order.yml): the site's, never the text's.
+rule_files:
+  - ../../roles/prometheus/files/rules/*.yml
+evaluation_interval: 1m
+
+tests:
+  - name: the hosts an alert names stand as the site lists them, one it does not name last
+    interval: 1m
+    input_series:
+      - series: 'deepops_host_order{for_host="n2", place="001"}'
+        values: '1x10'
+      - series: 'deepops_host_order{for_host="n10", place="002"}'
+        values: '2x10'
+      - series: 'ingress_policy_neighbour_unknown{host="n10", instance="n10:9100", interface="eth0", address="10.9.7.7", mac="02:00:00:00:00:77"}'
+        values: '1x10'
+      - series: 'ingress_policy_neighbour_unknown{host="n2", instance="n2:9100", interface="eth0", address="10.9.7.7", mac="02:00:00:00:00:77"}'
+        values: '1x10'
+      - series: 'ingress_policy_neighbour_unknown{host="gone", instance="gone:9100", interface="eth0", address="10.9.7.7", mac="02:00:00:00:00:77"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressUnknownNeighbour
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
+            exp_annotations:
+              title: "Unknown machine on the cluster's network"
+              summary: "An unknown machine uses the address 10.9.7.7 on the cluster's network"
+              description: "It could take the place of a cluster host. n2 sees it on eth0, with the hardware address 02:00:00:00:00:77."
+              action: "Find it by its hardware address in the switch's address table. Add it to the inventory if it belongs to the cluster, else have it removed."
+              evidence: "Seen by: n2 on eth0 as 02:00:00:00:00:77, n10 on eth0 as 02:00:00:00:00:77, gone on eth0 as 02:00:00:00:00:77."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+          - exp_labels: {severity: warning, host: n10, instance: "n10:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
+            exp_annotations:
+              title: "Unknown machine on the cluster's network"
+              summary: "An unknown machine uses the address 10.9.7.7 on the cluster's network"
+              description: "It could take the place of a cluster host. n10 sees it on eth0, with the hardware address 02:00:00:00:00:77."
+              action: "Find it by its hardware address in the switch's address table. Add it to the inventory if it belongs to the cluster, else have it removed."
+              evidence: "Seen by: n2 on eth0 as 02:00:00:00:00:77, n10 on eth0 as 02:00:00:00:00:77, gone on eth0 as 02:00:00:00:00:77."
+              dashboard: "d/node-exporter-hosts?var-nodename=n10&"
+          - exp_labels: {severity: warning, host: gone, instance: "gone:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
+            exp_annotations:
+              title: "Unknown machine on the cluster's network"
+              summary: "An unknown machine uses the address 10.9.7.7 on the cluster's network"
+              description: "It could take the place of a cluster host. gone sees it on eth0, with the hardware address 02:00:00:00:00:77."
+              action: "Find it by its hardware address in the switch's address table. Add it to the inventory if it belongs to the cluster, else have it removed."
+              evidence: "Seen by: n2 on eth0 as 02:00:00:00:00:77, n10 on eth0 as 02:00:00:00:00:77, gone on eth0 as 02:00:00:00:00:77."
+              dashboard: "d/node-exporter-hosts?var-nodename=gone&"
+    promql_expr_test:
+      - expr: deepops:host_place:info
+        eval_time: 1m
+        exp_samples:
+          - labels: 'deepops:host_place:info{host="n2", host_place="001"}'
+            value: 1
+          - labels: 'deepops:host_place:info{host="n10", host_place="002"}'
+            value: 1

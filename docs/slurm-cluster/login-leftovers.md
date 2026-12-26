@@ -19,7 +19,7 @@ anyone still uses it, from four facts:
 | Fact | Read from |
 |---|---|
 | Whether its owner is logged in now | logind's sessions (`loginctl show-session`): an SSH or terminal session in state `active` or `online`. A cron job's session is no one at the keyboard. |
-| What it belongs to | The process tree: a terminal multiplexer's server (`tmux`, `screen`, `zellij`, `abduco`, `dtach`, `mosh-server`, by the executable, with no terminal) and everything under it; an editor's or notebook's server (an executable in `~/.vscode-server`, `~/.cursor-server`, `~/.windsurf-server`, `~/.vscodium-server` or JetBrains' `~/.cache/JetBrains/RemoteDev`, by the path the kernel gives, which a program cannot rename; Jupyter by its command) and everything under it, with the shell that started it. |
+| What it belongs to | The process tree: a terminal multiplexer's server (`tmux`, `screen`, `zellij`, `abduco`, `dtach`, `mosh-server`, by the executable, with no terminal) and everything under it; an editor's or notebook's server (an executable in the folder VS Code, VSCodium, Cursor, Windsurf, JetBrains' IDEs or Zed installs its server in below the home, `cluster_tools.editors`, by the path the kernel gives, which a program cannot rename; Jupyter by its command) and everything under it, with the shell that started it. |
 | Whether a multiplexer is attached | A client of the same program, a process with a terminal, run by the owner. |
 | Whether it does anything | The CPU time of its tree (it and every descendant, with the CPU of the children each reaped) in every minute's interval: below `login_leftovers_cpu_percent` of one core throughout is no use. |
 

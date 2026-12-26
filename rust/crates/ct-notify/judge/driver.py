@@ -16,7 +16,7 @@ import sys
 import time
 
 sys.path.insert(0, sys.argv[1])
-from cluster_tools import actions, cards, emoji, mail, notices, rich, site, slack  # noqa: E402
+from cluster_tools import actions, cards, dates, emoji, mail, notices, rich, site, slack  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
 
 site.PATH = os.environ["CLUSTER_TOOLS_SITE"]
@@ -186,7 +186,9 @@ FUNCTIONS = {
     "delete": lambda channel, ts, replies, records: slack.delete(
         Held.client, channel, ts, slack.own(Held.client) if replies else None, records=records
     ),
-    "pin_only": lambda channel, ts, family, oldest: slack.pin_only(Held.client, channel, ts, family, oldest),
+    "pin_newest": lambda channel, kinds, oldest: slack.pin_newest(
+        Held.client, channel, {k[0]: k[1] for k in kinds}, oldest, {k[0]: k[2] for k in kinds}
+    ),
     "unpin": lambda channel, ts: slack.unpin_message(Held.client, channel, ts),
     "own_user": lambda: slack.own_user(Held.client),
     "channels": lambda: list(slack.channels(Held.client)),
@@ -212,6 +214,11 @@ FUNCTIONS = {
     "top": cards.top,
     "note": cards.note,
     "notice": cards.notice,
+    "said_call": cards.call,
+    "missing": cards.missing,
+    "dashboard": cards.dashboard,
+    "pinned_reports": lambda: list(cards.PINNED_REPORTS),
+    "days": dates.days,
     "notices": cards.notices,
     # notices
     "medium": lambda value, where: notices.channel(value, where=where),

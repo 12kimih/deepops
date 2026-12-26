@@ -37,7 +37,8 @@
 - name: Restart rsyslog without the Slurm log import
   systemd_unit:
     name: rsyslog
-    state: restarted
-  when:
-    - slurm_stale_pkgs.matched > 0
-    - "'the Slurm log import into the local syslog' in (stale_files_result.stale | default({}))"
+    state: current
+    start: false
+    reads: /etc/rsyslog.d
+    written: "{{ 'the Slurm log import into the local syslog' in (stale_files_result.stale | default({})) }}"
+  when: slurm_stale_pkgs.matched > 0

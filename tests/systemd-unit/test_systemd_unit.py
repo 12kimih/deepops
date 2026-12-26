@@ -91,6 +91,26 @@ class LinkChanges(unittest.TestCase):
             [],
         )
 
+    def test_systemd_is_reloaded_for_a_new_link_alone(self):
+        # systemctl enable reloads it each time: 90 s of a host where a share is silent.
+        for said, reloads in (("", 0), ("Created symlink /a -> /b.", 1)):
+            ran = []
+
+            def execute(module_name, module_args, task_vars, said=said, ran=ran):
+                ran.append(module_args.get("argv"))
+                enabled = (module_args.get("argv") or [])[:2] == ["systemctl", "enable"]
+                return {"rc": 0, "stdout": "", "stderr": said if enabled else ""}
+
+            action = systemd_unit.ActionModule.__new__(systemd_unit.ActionModule)
+            action._task = mock.Mock(args={"name": "x.service", "enabled": True}, check_mode=False)
+            action._connection = mock.Mock(transport="ssh")
+            action._execute_module = execute
+            with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
+                result = action.run(task_vars={})
+            self.assertIn(["systemctl", "enable", "--no-reload", "x.service"], ran)
+            self.assertEqual(ran.count(["systemctl", "daemon-reload"]), reloads)
+            self.assertEqual(bool(result.get("changed")), bool(reloads))
+
 
 class Offline(unittest.TestCase):
     """In a node image a unit's links are set with systemctl; nothing is started."""
@@ -363,6 +383,38 @@ class Timer(unittest.TestCase):
             result = self.action(tmp, dead=True)
             self.assertTrue(result["failed"])
             self.assertIn("it would never run", result["msg"])
+
+
+class KeptOff(unittest.TestCase):
+    """A start one of the unit's conditions refuses is no change."""
+
+    def test_a_unit_its_conditions_keep_off_is_no_change(self):
+        """On every CPU node of an image the GPUs' units are asked to start at each deploy."""
+        off = {"ActiveState": "inactive", "ConditionResult": "yes", "ConditionTimestampMonotonic": "9",
+               "Result": "success"}  # fmt: skip
+        kept = systemd_unit.kept_off
+        self.assertFalse(kept(off), "a oneshot that ran")
+        self.assertTrue(kept({**off, "Result": "exec-condition"}))
+        self.assertTrue(kept({**off, "ConditionResult": "no"}))
+        self.assertFalse(
+            kept({**off, "ConditionResult": "no", "ConditionTimestampMonotonic": "0"}), "never tried"
+        )
+        self.assertFalse(kept({**off, "ActiveState": "active", "Result": "exec-condition"}))
+        for result, changed in (("exec-condition", False), ("success", True)):
+            for check in (False, True):
+                with self.subTest(result=result, check=check):
+                    module = systemd_unit.ActionModule.__new__(systemd_unit.ActionModule)
+                    module._task = mock.Mock(
+                        args={"name": "x", "state": "started", "settle": 0}, check_mode=check
+                    )
+                    module._connection = mock.Mock(transport="ssh")
+                    shown = "".join(f"{k}={v}\n" for k, v in {**off, "Result": result}.items())
+                    module._execute_module = lambda module_name, module_args, task_vars, shown=shown: (
+                        {"stdout": shown, "rc": 0} if module_name == "ansible.legacy.command"
+                        else {"changed": True, "status": dict(line.split("=") for line in shown.split())}
+                    )  # fmt: skip
+                    with mock.patch.object(systemd_unit.ActionBase, "run", return_value={}):
+                        self.assertEqual(module.run(task_vars={})["changed"], changed)
 
 
 @unittest.skipUnless(Path("/run/systemd/system").is_dir(), "needs systemd")

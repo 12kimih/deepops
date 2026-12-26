@@ -43,7 +43,8 @@
   systemd_unit:
     name: "{{ _local_tmp_limits_unit }}"
     enabled: true
-    state: "{{ 'restarted' if _local_tmp_limits_written is changed else 'started' }}"
+    state: current
+    written: "{{ _local_tmp_limits_written is changed }}"
     daemon_reload: true
 
 - name: Say a host without disks keeps its temporary directories

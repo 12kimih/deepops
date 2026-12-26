@@ -9,6 +9,7 @@
     - name: Install k8s GPU feature discovery
       ansible.builtin.include_role:
         name: nvidia-k8s-gpu-feature-discovery
+        public: true  # its include arguments read deploy_defaults, which it depends on too
       vars:
         k8s_gpu_feature_discovery_state: "{{ deepops_components.k8s_gpu_feature_discovery | component_phase(deepops_phase) }}"
       run_once: true

@@ -3,6 +3,7 @@
 which host starts one, and when they refuse; and the settings Galera requires."""
 
 import base64
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -106,6 +107,86 @@ class Decision(unittest.TestCase):
         self.assertFalse(held)
 
 
+class Packages(unittest.TestCase):
+    """The RHEL family's own MariaDB keeps Galera's library and what starts a cluster in
+    other places than MariaDB's packages: the role stopped the one server and then had no
+    galera_new_cluster to start it with (Rocky Linux 9, 2026-12-26)."""
+
+    def of(self, family, branch, installed="10.5", series=""):
+        values = {**role_variables("mariadb"), **role_variables("galera"), "mariadb_branch": branch,
+                  "ansible_facts": {"os_family": family, "distribution": "Rocky", "distribution_major_version": "9"},
+                  "mariadb_installed_branch": installed, "galera_series": series}  # fmt: skip
+        return render("{{ _galera_provider }}", values), render(
+            "{{ _galera_packages[ansible_facts.os_family] }}", values
+        )
+
+    def test_each_package_source_has_its_own_library_and_names(self):
+        provider, packages = self.of("RedHat", "")
+        self.assertEqual(provider, "/usr/lib64/galera/libgalera_smm.so")
+        self.assertIn("mariadb-server-galera", packages)
+        provider, packages = self.of("RedHat", "12.3", series="10.6")
+        self.assertEqual(provider, "/usr/lib64/galera-4/libgalera_smm.so")
+        self.assertIn("galera-4", packages)
+        self.assertNotIn("mariadb-server-galera", packages)
+        self.assertEqual(self.of("Debian", "")[0], self.of("Debian", "12.3")[0])
+
+    def test_every_host_with_selinux_has_the_policy_module(self):
+        """mariadb-backup, in the server's domain, may not connect to its socket: no joining host
+        got its copy (enforcing, the distribution's 10.5 and MariaDB's 12.3 alike)."""
+        steps = load("roles/galera/tasks/selinux.yml")
+        role = role_variables("galera")
+        content = render(role["_galera_policy"], {})
+        ours = "400 deepops_galera       cil          sha256:" + hashlib.sha256(content.encode()).hexdigest()
+        earlier = ours[:-64] + "0" * 64  # another version of it, or a run that stopped before the load
+
+        def run(state, *loaded):
+            values = {
+                **role,
+                "galera_policy_state": state,
+                "galera_policy_modules": {"stdout_lines": ["100 mysql  pp  sha256:" + "1" * 64, *loaded]},
+            }
+            return [
+                t["change_command"]["argv"][1]
+                for t in steps
+                if "change_command" in t and condition(t["when"], values)
+            ]
+
+        self.assertEqual(
+            (run("present"), run("present", ours), run("present", earlier)), (["-i"], [], ["-i"])
+        )
+        self.assertEqual((run("absent", ours), run("absent")), (["-r"], []))
+        for domain in ("self", "initrc_t"):  # the server's own, and where its program has no label
+            self.assertIn(f"(allow mysqld_t {domain} (unix_stream_socket (connectto)))\n", content)
+        for branch, selinux, state in (
+            ("", True, "present"),
+            ("12.3", True, "present"),
+            ("12.3", False, "absent"),
+        ):
+            values = {**role_variables("mariadb"), **role_variables("galera"), "mariadb_branch": branch, "deepops_selinux": selinux,
+                      "ansible_facts": {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "9"}}  # fmt: skip
+            self.assertEqual(render("{{ galera_policy_state }}", values), state)
+
+    def test_a_series_from_the_command_line_does_not_jump_a_step(self):
+        steps = load("roles/mariadb/tasks/upgrade.yml")
+        names = [t["name"] for t in steps]
+        check = names.index("Refuse a series given on the command line for one step of a cluster")
+        self.assertLess(check, names.index("Upgrade the server"))
+        for branch, series, passes in (("10.6", "10.6", True), ("12.3", "10.6", False), ("12.3", "", True)):
+            values = {"mariadb_branch": branch, "galera_series": series}
+            self.assertEqual(condition(steps[check]["assert"]["that"], values), passes, (branch, series))
+
+    def test_an_upgrade_writes_the_settings_between_the_stop_and_the_packages(self):
+        block = next(t for t in load("roles/mariadb/tasks/upgrade.yml") if t["name"] == "Upgrade the server")[
+            "block"
+        ]
+        names = [t["name"] for t in block]
+        order = [names.index(n) for n in ("Back up and stop the database the upgrade changes",
+                                          "Write a cluster's settings for the packages to come", "Upgrade MariaDB")]  # fmt: skip
+        self.assertEqual(order, sorted(order))
+        self.assertTrue(condition(block[order[1]]["when"], {"galera_series": "10.6"}))
+        self.assertFalse(condition(block[order[1]]["when"], {"galera_series": ""}))
+
+
 class Settings(unittest.TestCase):
     def test_the_mandatory_options_are_set(self):
         text = (ROOT / "roles/galera/templates/zz-deepops-galera.cnf.j2").read_text()
@@ -147,14 +228,40 @@ class Settings(unittest.TestCase):
     def test_hosts_restart_one_at_a_time(self):
         self.assertEqual(task("Join the cluster or take its new settings one host at a time")["throttle"], 1)
 
-    def test_who_restarts(self):
-        when = task("Join the cluster or take its new settings one host at a time")["when"]
-        same = {"inventory_hostname": "h2", "galera_seed": "", "galera_formed": True, "galera_in_cluster": True,
-                "galera_unread": {"stdout": ""}, "galera_cnf_written": {"changed": False}, "galera_cert_changed": False}  # fmt: skip
-        self.assertFalse(condition(when, same))
-        for differs in ({"galera_unread": {"stdout": "/etc/x"}}, {"galera_in_cluster": False},
-                        {"galera_cnf_written": {"changed": True}}, {"galera_cert_changed": True}):  # fmt: skip
-            self.assertTrue(condition(when, {**same, **differs}), differs)
+    def test_a_server_in_the_cluster_restarts_only_for_what_it_has_not_read(self):
+        join = task("Join the cluster or take its new settings one host at a time")
+        unit = {
+            **role_variables("galera_defaults"),
+            **role_variables("galera"),
+            "ansible_facts": {"os_family": "RedHat"},
+        }
+        for inside, state in ((True, "current"), (False, "restarted")):
+            self.assertEqual(render(join["systemd_unit"]["state"], {"galera_in_cluster": inside}), state)
+        reads = render(join["systemd_unit"]["reads"], unit)
+        self.assertEqual(
+            [Path(r).name for r in reads], ["zz-deepops-galera.cnf", "ca.crt", "server.crt", "server.key"]
+        )
+        seed = {"inventory_hostname": "h2", "galera_seed": "h2"}
+        self.assertFalse(
+            condition(join["when"], {**seed, "galera_formed": False}), "it just started the cluster"
+        )
+        self.assertTrue(condition(join["when"], {**seed, "galera_formed": True}))
+
+    def test_a_host_leaves_its_cluster_whole_or_goes_on_leaving(self):
+        """What says that a host was in one goes last: with the settings gone and the server
+        not restarted yet, a run that stopped there left it in the cluster for good."""
+        steps = load("roles/galera/tasks/absent.yml")
+        leave = steps[1]["block"]
+        self.assertEqual(steps[0]["stat"]["path"], "{{ galera_dropin }}")
+        self.assertEqual(
+            [next(k for k in s if k in ("file", "systemd_unit")) for s in leave], ["file", "systemd_unit"]
+        )
+        self.assertEqual((steps[-1]["systemd_dropin"]["path"], steps[-1]["systemd_dropin"]["state"]),
+                         ("{{ galera_dropin }}", "absent"))  # fmt: skip
+        self.assertEqual(leave[1]["systemd_unit"]["reads"], "{{ galera_cnf | dirname }}")
+        names = [t["name"] for t in load("roles/galera/tasks/main.yml")]
+        self.assertLess(names.index("Give a joining host the time to copy the database, and start it until its peers are back"),
+                        names.index("Write the cluster's settings"))  # fmt: skip
 
 
 if __name__ == "__main__":

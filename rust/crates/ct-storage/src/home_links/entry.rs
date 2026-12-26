@@ -9,15 +9,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ct_sys::exits::{Failure, numbered};
+use ct_sys::mounts::Table;
 use ct_sys::proc::{Call, Error as CallError};
 use ct_text::Json;
 use ct_text::number::float;
 use ct_text::text::repr;
-use ct_walk::walk;
+use ct_walk::{on_disk, walk};
 use nix::errno::Errno;
 use nix::sys::statvfs::statvfs;
 
-use super::links::resolved;
 use super::processes::{Used, users};
 use super::{Config, State};
 use crate::fault;
@@ -27,8 +27,6 @@ const OLD: &str = ".home-links-old";
 const SETPRIV: &str = "/usr/bin/setpriv";
 /// One entry's copy, at most.
 const TIMEOUT: Duration = Duration::from_hours(6);
-/// What `st_blocks` counts in, whatever the filesystem's own blocks are.
-const BLOCK: u64 = 512;
 /// Run as the person: makes the entry's directory in the root and links to it, or moves the
 /// entry there (copy, swap, catch up, remove), or finishes a move cut short. Nothing is removed
 /// before what replaces it is in place.
@@ -76,10 +74,10 @@ esac
 /// The bytes the tree takes on its disk, on its filesystem only, links not followed.
 fn size(path: &Path) -> Result<u64, Failure> {
     let own = fs::symlink_metadata(path).map_err(|error| Failure::file(path, error))?;
-    let mut total = own.blocks() * BLOCK;
+    let mut total = on_disk(&own);
     let mut unbounded = u64::MAX;
     walk(path, own.dev(), &[], &mut unbounded, |_, entry| {
-        total += entry.blocks() * BLOCK;
+        total = total.saturating_add(on_disk(entry));
         ControlFlow::Continue(())
     });
     Ok(total)
@@ -110,7 +108,7 @@ pub(super) struct Entry<'a> {
 
 impl Entry<'_> {
     /// What a run does with it, and why in words.
-    pub(super) fn judge(&self, used: &[Used]) -> Result<(State, String), Failure> {
+    pub(super) fn judge(&self, used: &[Used], mounts: &Table) -> Result<(State, String), Failure> {
         let (source, place, login) = (&self.source, &self.place, self.login);
         let there = |path: &Path| handles::look(path).is_ok_and(|look| look.is_some());
         let own = |path: &Path| Ok::<_, Failure>(owned_by(path, self.uid)? == Some(true));
@@ -127,7 +125,7 @@ impl Entry<'_> {
         old.push(OLD);
         let old = PathBuf::from(old);
         if there(&old) {
-            let busy = users(&old, used);
+            let busy = users(&mounts.lands(&old), used);
             return Ok(if busy.is_empty() {
                 (State::Moved, "a move cut short is finished".to_owned())
             } else {
@@ -144,7 +142,8 @@ impl Entry<'_> {
             return quiet(State::Made);
         };
         if look.is_link() {
-            if resolved(source) != resolved(place) {
+            // It may lead to a share that is gone.
+            if mounts.lands(source) != mounts.lands(place) {
                 let to = fs::read_link(source).map_err(|error| Failure::file(source, error))?;
                 return Ok((State::Conflict, format!("a link to {}", to.display())));
             }
@@ -159,7 +158,7 @@ impl Entry<'_> {
         if there(place) && !own(place)? {
             return not_theirs(place);
         }
-        let busy = users(source, used);
+        let busy = users(&mounts.lands(source), used);
         if !busy.is_empty() {
             let why = format!("used by {}", Json::from(busy).repr());
             return Ok((State::Waiting, why));

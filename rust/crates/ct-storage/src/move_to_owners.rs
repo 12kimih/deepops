@@ -14,8 +14,9 @@ use std::process::ExitCode;
 
 use ct_cli::run_main;
 use ct_site::config::{self, Keys, Kind};
+use ct_sys::blockdev::device_number;
 use ct_sys::exits::{CANNOT_RUN, Failure, OK};
-use ct_sys::{accounts, output};
+use ct_sys::{accounts, output, shares};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
 use ct_text::text::{all_digits, repr};
@@ -165,6 +166,7 @@ impl Config {
 
     /// The source open, and what is to become of each entry in it, by name; None where it is gone.
     fn survey(&self) -> Result<Option<(Directory, Plan)>, Failure> {
+        shares::require([&self.source, &self.home_root])?;
         let Some(look) = handles::look(&self.source).unwrap_or_default() else {
             return Ok(None);
         };
@@ -176,9 +178,7 @@ impl Config {
             )));
         }
         let failed = |error| Failure::file(source, error);
-        let homes = std::fs::metadata(&self.home_root)
-            .map_err(|error| Failure::file(&self.home_root, error))?;
-        if look.identity.device != std::os::unix::fs::MetadataExt::dev(&homes) {
+        if device_number(source)? != device_number(&self.home_root)? {
             return Err(Failure::CannotRun(format!(
                 "{} is on another filesystem than {}: a move there is a rename, across filesystems it would copy",
                 source.display(),

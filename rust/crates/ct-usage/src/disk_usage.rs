@@ -8,12 +8,13 @@ mod read;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ct_cli::{Command, Opt, Said, run_main};
 use ct_site::Site;
 use ct_storage::{Error as Fault, scratch_space};
 use ct_sys::exits::{CANNOT_RUN, Failure, Judges, UNKNOWN};
-use ct_sys::output;
+use ct_sys::{output, shares};
 use ct_text::number::parse_int;
 
 use self::read::Asked;
@@ -22,6 +23,8 @@ use crate::io_report::quoted;
 use crate::rules::{self, Row};
 use crate::usage::{Context, JSON_NOTE, Lines, Shown, table};
 
+/// How long the scratch space may take to answer before its list is left out.
+const SCRATCH_WAIT: Duration = Duration::from_secs(5);
 /// What the scratch cleanup calls each person's list.
 const LIST_NAME: &str = ".purge-list";
 
@@ -169,7 +172,14 @@ fn scratch(asked: &rules::Asked<'_>, top: usize) -> Result<Vec<u8>, Failure> {
     let root = asked
         .part("scratch")
         .map_or("", |part| part.get("root").text());
-    if root.is_empty() || !Path::new(root).is_dir() {
+    if root.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !shares::answers(Path::new(root), SCRATCH_WAIT)? {
+        let why = format!("\n{root} does not answer now, so its cleanup's list is left out.\n");
+        return Ok(why.into_bytes());
+    }
+    if !shares::is_dir(Path::new(root))? {
         return Ok(Vec::new());
     }
     let user = asked.user;

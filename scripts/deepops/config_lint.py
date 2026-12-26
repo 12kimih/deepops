@@ -894,7 +894,7 @@ def check_switches():
             for rule in (registry[name] or {}).get("rules") or []:
                 holders = set(config.group_hosts.get(rule["group"], ()))
                 kinds = [k for k in KINDS if holders & set(config.group_hosts.get(k, ()))]
-                members = sorted({h for k in kinds for h in config.group_hosts[k]})
+                members = sorted({h for k in kinds for h in config.group_hosts[k]}, key=config.host_key)
                 on = {h: str(ce.value(rule["switch"], values[h])) for h in members}
                 if len(set(on.values())) < 2:
                     continue
@@ -1331,7 +1331,6 @@ SIZE_SETTINGS = {
             "dcgm_exporter",
             "ipmi_exporter",
             "node_exporter",
-            "slurm_exporter",
             "standalone_container_registry",
         )
     },

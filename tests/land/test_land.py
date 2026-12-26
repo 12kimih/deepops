@@ -22,7 +22,7 @@ import test_push  # noqa: E402
 CHECK = """
 . scripts/deepops/scratch.sh
 echo "${DEEPOPS_CHECK_WHOLE:+whole }$*" >>"$CHECKS"
-[ ! -e fail ] || { echo "FAILED 1s a step"; exit 1; }
+! git ls-files --error-unmatch fail >/dev/null 2>&1 || { echo "FAILED 1s a step"; exit 1; }
 printf '3\\t2\\t40\\t0\\t2 a slow step\\tNot taken: 2 a.txt\\n' >>"$DEEPOPS_CHECK_SUMMARY"
 key="$(check_pass_key . none "${DEEPOPS_CHECK_TREE:-}")"
 mkdir -p "$(dirname "$(check_pass_file "$key")")"; date >"$(check_pass_file "$key")"
@@ -167,6 +167,59 @@ class Land(test_push.Base):
         self.assertIn("--cpus-per-task=8", self.jobs.read_text())
         self.assertIn("--account a b", self.jobs.read_text())
         self.assertLessEqual({"a", "b"}, set(self.origin_files()))
+
+    def test_a_series_is_a_commit_each_and_one_proof(self):
+        for name in ("a", "b", "c"):
+            (self.wt / name).write_text(name)
+        said = self.land(
+            "--here", "-m", "fix: a", "a", "--then", "b", "-m", "fix: b", "--then", "-m", "fix: c", "c"
+        )
+        self.assertEqual(self.ran(), ["--fast", "--fast", "whole --fast"])
+        self.assertRegex(said, r"commit-2-of-3 ok")
+        self.assertNotIn("Warning", said)
+        self.assertRegex(said, r"check ok in \d+ s: nothing to run")
+        log = self.git(self.wt, "log", "--format=%s", "--name-only", "-3", "origin/main").split()
+        self.assertEqual(log, ["fix:", "c", "c", "fix:", "b", "b", "fix:", "a", "a"])
+
+    def test_a_series_is_looked_over_before_anything_runs(self):
+        for name in ("a", "b", "c"):
+            (self.wt / name).write_text(name)
+        a, then = ("--here", "-m", "fix: a", "a"), ("--then", "-m", "fix: b")
+        for rest, word in (
+            ((*then, "a", "b"), "a is in commit 1 and in commit 2"),
+            ((*then, "scripts"), "commit 2 holds nothing"),
+            (then, "commit 2 of the series names no path"),
+            ((*then, "b"), "part of no commit.*\n.*c"),
+            (("--then", "b"), "needs its message"),
+        ):
+            with self.subTest(rest=rest):
+                self.assertRegex(self.land(*a, *rest, status=2), word)
+        self.assertEqual((self.ran(), self.git(self.wt, "log", "--oneline", "origin/main..")), ([], ""))
+
+    def test_a_series_that_fails_keeps_what_was_made_and_goes_on(self):
+        (self.wt / "a").write_text("a")
+        (self.wt / "fail").write_text("")
+        said = self.land("--here", "-m", "fix: a", "a", "--then", "-m", "fix: b", "fail", status=1)
+        self.assertIn("commit-2-of-2 FAILED", said)
+        self.assertEqual(self.git(self.wt, "log", "--format=%s", "origin/main.."), "fix: a")
+        self.git(self.wt, "reset", "-q")
+        (self.wt / "fail").rename(self.wt / "b")
+        self.land("--here", "-m", "fix: b", "b")
+        self.assertLessEqual({"a", "b"}, set(self.origin_files()))
+
+    def test_a_job_that_waits_says_for_what_once(self):
+        (self.bin / "sbatch").write_text(SBATCH.replace("IN_JOB=1", "sleep 2.5\nIN_JOB=1"))
+        (self.bin / "squeue").write_text('#!/bin/sh\necho "$@" >>"$JOBS.asked"\necho PENDING Priority\n')
+        for name in ("sbatch", "squeue"):
+            (self.bin / name).chmod(0o755)
+        shared = self.wt / "scripts/deepops/land.py"
+        shared.write_text(
+            shared.read_text().replace("os.stat(ROOT).st_dev in check_cache.digests().shared", "True")
+            .replace("FIRST_ASKED, ASK_SECONDS = 5, 60", "FIRST_ASKED, ASK_SECONDS = 0, 1")
+        )  # fmt: skip
+        said = self.land("-m", "fix: b", "scripts")
+        self.assertEqual(said.count("the job waits for its turn: Priority"), 1)
+        self.assertGreater(len(Path(f"{self.jobs}.asked").read_text().splitlines()), 1)
 
     def test_a_job_that_ends_without_a_result_is_said(self):
         (self.bin / "sbatch").write_text(SBATCH.replace("exec bash >", "exec echo no room >"))

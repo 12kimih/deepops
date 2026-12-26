@@ -9,7 +9,7 @@
 
 - name: Note which could not be reached
   ansible.builtin.set_fact:
-    host_key_pins_unread: "{{ _host_key_pins_read.results | rejectattr('content', 'defined') | map(attribute='item') | sort }}"
+    host_key_pins_unread: "{{ _host_key_pins_read.results | rejectattr('content', 'defined') | map(attribute='item') | list }}"
 
 - name: Read the keys pinned before
   ansible.builtin.slurp:

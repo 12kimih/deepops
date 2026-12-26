@@ -1,6 +1,8 @@
 ---
 # What this role writes, for its claim (roles/component_record tasks_from: claim).
-cluster_sudoers_items: "{{ _cluster_sudoers_rule_items + _cluster_sudoers_unattended_items + _cluster_sudoers_mail_items }}"
+cluster_sudoers_items: >-
+  {{ _cluster_sudoers_rule_items + _cluster_sudoers_unattended_items + _cluster_sudoers_mail_items
+     + _cluster_sudoers_path_items }}
 _cluster_sudoers_rule_items: "{{ ['file:/etc/sudoers.d/' ~ cluster_sudoers_file] if cluster_sudoers_netgroup | length > 0 else [] }}"
 _cluster_sudoers_unattended_items: "{{ ['file:' ~ _cluster_sudoers_unattended_file] if cluster_sudoers_nopasswd_logins | length > 0 else [] }}"
 # The original sudo by its path, where the platform's own is another (cluster_sudoers_original_sudo).
@@ -11,6 +13,24 @@ _cluster_sudoers_mail_items: "{{ [] if cluster_sudoers_mail | bool else ['file:'
 # Where sudo is told to send no mail (cluster_sudoers_mail false): a name sudo reads (no
 # dot), this role's own.
 _cluster_sudoers_mail_file: /etc/sudoers.d/deepops-no-mail
+# Where a command given to sudo is looked for (secure_path, sudoers(5)): the RHEL family's
+# own /etc/sudoers leaves out /usr/local, where every command deepops installs for an
+# administrator is, so `sudo host-drift` was "command not found" there; Ubuntu's names it
+# first. The order is Ubuntu's (its last, /snap/bin, is of no use without snapd), in a file
+# of this role's own, read after /etc/sudoers: "later entries will override earlier ones".
+_cluster_sudoers_path: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+_cluster_sudoers_path_file: /etc/sudoers.d/deepops-secure-path
+_cluster_sudoers_path_items: "{{ ['file:' ~ _cluster_sudoers_path_file] if ansible_facts.os_family == 'RedHat' else [] }}"
+# What must be root's alone for that: whoever may write in one of them would choose what an
+# administrator's sudo runs.
+_cluster_sudoers_path_dirs: [/usr/local, /usr/local/sbin, /usr/local/bin]
+_cluster_sudoers_path_found: >-
+  {{ cluster_sudoers_path_dirs.results | default([]) | selectattr('stat', 'defined') | map(attribute='stat')
+     | selectattr('exists') | list }}
+_cluster_sudoers_path_unsafe: >-
+  {{ _cluster_sudoers_path_found | map(attribute='path')
+     | difference(_cluster_sudoers_path_found | selectattr('uid', 'eq', 0) | rejectattr('wgrp') | rejectattr('woth')
+                  | map(attribute='path')) }}
 # The drop-ins a prune removes, kept until become is proven again (roles/way_back).
 _cluster_sudoers_way_back_dir: /var/backups/deepops-sudoers/way-back
 # What playbooks/bootstrap/bootstrap-sudo.yml wrote when root ran it (tasks/main.yml).

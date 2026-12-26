@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from ansible_yaml import load, render  # noqa: E402
-from cluster_bot import app, data, rounds  # noqa: E402
+from cluster_bot import app, data, remote, requests, rounds  # noqa: E402
 from cluster_tools import state  # noqa: E402
 from cluster_tools import prom, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
@@ -174,14 +174,59 @@ class Rounds(unittest.TestCase):
         self.assertEqual(seen["known"]["node1"], [BAN["ip"]], "node1 took it before the stop: recorded")
         self.assertIsNone(self.last_success("bans"))
 
-    def test_a_host_unread_or_refusing_is_a_failed_round(self):
+    def refusals(self):
+        found = prom.parse(Path(self.metrics).read_text())
+        return sorted(k for k in found if k[0] == rounds.REFUSED)
+
+    def test_a_host_that_keeps_the_bot_out_is_told_by_name_and_fails_no_round(self):
+        """2026-12-26: one login node refused the bot's key, and what the administrators got
+        was a failed unit on another host, and the bot's own words in the ban list."""
+        self.hosts["node1"].down = requests.Failed("the bot's key is not accepted", "run the playbook")
+        code, err = self.run_round("bans", FakeChannel())
+        self.assertEqual((code, self.last_success("bans")), (0, 1000), "login was read: the round went on")
+        self.assertIn("node1: the bot's key is not accepted", err)
+        why = {"round": "bans", "target": "node1", "reason": "the bot's key is not accepted"}
+        self.assertEqual(self.refusals(), [prom.key(rounds.REFUSED, **why)])
+        self.hosts["node1"].down = requests.Failed("a text that differs each time: 4711")
+        self.run_round("bans", FakeChannel())
+        self.assertEqual(
+            self.refusals(), [prom.key(rounds.REFUSED, **{**why, "reason": "a request to it failed"})]
+        )
+        self.hosts["node1"].down = remote.Unreachable("cannot connect", "x")
+        self.run_round("bans", FakeChannel())
+        self.assertEqual(self.refusals(), [], "a host that is off is HostDown's to tell")
         self.hosts["node1"].down = True
+        self.run_round("bans", FakeChannel())
+        rounds.forget(self.metrics, ["bans"])
+        self.assertEqual(
+            Path(self.metrics).read_text().count("{"), 0, "a round that runs no more says nothing"
+        )
+
+    def test_no_host_read_is_a_failed_round(self):
+        for host in self.hosts.values():
+            host.down = True
         code, err = self.run_round("bans", FakeChannel())
         self.assertEqual((code, self.last_success("bans")), (1, None))
         self.assertIn("node1: no route to host", err)
-        self.hosts["node1"].down = False
-        self.assertEqual(self.run_round("bans", FakeChannel(), now=2000)[0], 0)
-        self.assertEqual(self.last_success("bans"), 2000)
+
+    def test_the_list_has_a_success_of_its_own(self):
+        """The bans go on without it, so nothing else said that the list stood still."""
+        slack_ = FakeChannel()
+        slack_.canvases.tabs_by["CADMIN"] = "managers"
+        self.cfg["channels"] = {**self.cfg["channels"], "admin": "#admin"}
+
+        def at(now):
+            with mock.patch.object(rounds.time, "time", return_value=now):
+                return self.run_round("bans", slack_, now=now)
+
+        at(1000)
+        code, err = at(2000)
+        self.assertEqual((code, self.last_success("bans")), (0, 2000))
+        self.assertEqual(self.last_success(rounds.LIST), 1000, "watched from its first run, never kept")
+        self.assertIn("one of them opens the channel's details in Slack, Settings", err)
+        slack_.canvases.tabs_by.clear()
+        at(3000)
+        self.assertEqual(self.last_success(rounds.LIST), 3000)
 
     def test_the_cleanup_removes_while_slack_does_not_answer(self):
         entry = {

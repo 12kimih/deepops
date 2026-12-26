@@ -6,12 +6,15 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import deploy  # noqa: E402
+from deploy import deploy_lock  # noqa: E402
 
 # A deploy of the plan given to it, whose playbooks each end when a line (their exit code)
 # comes in, and whose next plan is the file beside it.
@@ -28,7 +31,7 @@ def say(*a, **k):
 
 def plan(rows):
     return {"at": trees.at(), "limit": [], "only": [], "skip": [], "ranks": [], "first": [],
-            "behind": [dict(zip(("host", "component", "playbook", "source"), r)) for r in rows]}
+            "hosts": [], "behind": [dict(zip(("host", "component", "playbook", "source"), r)) for r in rows]}
 
 def run(playbook, hosts, password):
     at = trees.at()
@@ -106,6 +109,19 @@ class Beside(unittest.TestCase):
                 return lines
         self.fail(f"ended before {starts}: {lines}")
 
+    def waits(self, s):
+        """The sync S's word that it waits, once it does: it says so first, and a playbook that
+        ended in between would leave it the turn after the next one."""
+        said = self.until(s, "sync: waiting up to ")[-1]
+        locks = [self.env[k] for k in ("DEEPOPS_RUN_LOCKS", "DEEPOPS_SHARED_LOCKS")]
+        paths = [deploy_lock.checkout_path(self.clone, base) for base in locks]
+        until = time.monotonic() + 30
+        while not any(str(s.pid) in deploy_lock.waiting(p) for p in paths):
+            self.assertIsNone(s.poll(), "it ended instead of waiting")
+            self.assertLess(time.monotonic(), until, "it never waited for the lock")
+            time.sleep(0.01)
+        return said
+
     def ends(self, p, code=0):
         p.stdin.write(f"{code}\n")
         p.stdin.flush()
@@ -119,7 +135,7 @@ class Beside(unittest.TestCase):
         self.assertEqual(self.until(p, "in ")[-1], "in a.yml n1")
         git(self.origin, "commit", "-q", "--allow-empty", "-m", "two")
         s = self.start(SYNC, "--wait", "60")
-        waits = self.until(s, "sync: waiting up to ")[-1]
+        waits = self.waits(s)
         self.assertIn(f"pid {p.pid}", waits, "for whom it waits")
         self.assertIsNone(s.poll())
         self.ends(p)
@@ -146,7 +162,7 @@ class Beside(unittest.TestCase):
         self.until(p, "in c.yml")
         git(self.origin, "commit", "-q", "--allow-empty", "-m", "two")
         s = self.start(SYNC, "--wait")
-        self.until(s, "sync: waiting up to ")
+        self.waits(s)
         self.ends(p)
         self.assertEqual(self.until(p, "in ")[-1], "in a.yml n1", "mended by the move")
         self.ends(p)
@@ -157,8 +173,8 @@ class Beside(unittest.TestCase):
     def test_the_wait_ends_and_holds_nothing_meanwhile(self):
         p = self.deploy([["n1", "a", "a.yml", "1"]])
         self.until(p, "in ")
-        began = self.start(SYNC, "--wait", "2")
-        self.until(began, "sync: waiting up to 2 s")
+        began = self.start(SYNC, "--wait", "5")
+        self.waits(began)
         second = self.deploy([["n2", "a", "a.yml", "1"]])  # another run starts beside the waiting sync
         self.until(second, "in ")
         self.assertEqual(began.wait(30), deploy.sync.BUSY)
@@ -196,12 +212,57 @@ class Beside(unittest.TestCase):
         self.assertEqual(stop().returncode, 1, "a process that is gone is none that runs")
 
 
+class GiveWay(unittest.TestCase):
+    """What the kernel's table shows as the locks are let go: the waiter woken, and off the
+    table, before it has run."""
+
+    def after(self, tables, **kw):
+        """give_way() over TABLES, what each look at the lock finds: (looks taken, whether the
+        lock was still held at each)."""
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        held, looks = [w], []
+
+        def table(path, locks="/proc/locks"):
+            looks.append(bool(held))
+            return tables[min(len(looks), len(tables)) - 1]
+
+        with (
+            mock.patch.object(deploy_lock, "_checkout_paths", lambda *a: ["/lock"]),
+            mock.patch.object(deploy_lock, "_table", table),
+        ):
+            deploy_lock.give_way(held, ["/c"], **kw)
+        self.assertEqual(held, [])
+        self.assertEqual(os.read(r, 1), b"", "let go")
+        return looks
+
+    def test_a_sync_woken_and_not_yet_run_keeps_its_turn(self):
+        deploys, waits, has = ("1", False), ("2", True), ("2", False)
+        looks = self.after([[deploys, waits], [], [], [has]])
+        self.assertEqual(looks, [True, False, False, False], "who waits is asked before it is let go")
+
+    def test_nobody_waiting_costs_nothing_and_one_that_never_comes_little(self):
+        self.assertEqual(self.after([[("1", False)]]), [True])
+        began = time.monotonic()
+        self.assertGreater(len(self.after([[("2", True)]], most=0.2)), 1)
+        self.assertLess(time.monotonic() - began, 5)
+
+
 class Again(unittest.TestCase):
     def test_a_plan_that_cannot_be_made_again_leaves_the_old_one(self):
         """And one made later leaves out what ran meanwhile at the same commit."""
         said, now, at = [], [0], [{"/c": "1" * 40}]
         rows = [{"host": "n1", "component": c, "playbook": f"{c}.yml", "source": "1"} for c in "abc"]
-        made = {"at": at[0], "limit": [], "only": [], "skip": [], "ranks": [], "first": [], "behind": rows}
+        made = {
+            "at": at[0],
+            "limit": [],
+            "only": [],
+            "skip": [],
+            "ranks": [],
+            "first": [],
+            "hosts": [],
+            "behind": rows,
+        }
         plans = [deploy.Unplanned("exit 1: no Prometheus"), {**made, "at": {"/c": "2" * 40}}]
 
         def replan():
@@ -235,7 +296,7 @@ class Again(unittest.TestCase):
         self.assertIn("planned again, 0 playbooks left", said[-1])
 
     def test_the_moved_checkouts_own_program_makes_it(self):
-        made = {k: [] for k in ("at", "limit", "only", "skip", "behind", "ranks", "first")}
+        made = {k: [] for k in ("at", "limit", "only", "skip", "behind", "ranks", "first", "hosts")}
         given = {}
 
         def call(argv, **kw):

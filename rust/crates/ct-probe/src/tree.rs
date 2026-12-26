@@ -133,15 +133,19 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             )
             .into()
         }
-        "network_fstype" => ct_walk::is_network(call.text(0)).into(),
-        "unescaped" => ct_walk::unescaped(call.text(0)).into(),
+        "network_fstype" => ct_sys::mounts::is_network(call.text(0)).into(),
+        "unescaped" => ct_sys::mounts::unescaped(call.text(0)).into(),
         "clock_known" => {
             let clock = if call.on(1) {
                 ct_walk::Clock::Access
             } else {
                 ct_walk::Clock::Modification
             };
-            let known = ct_walk::clock_known(Path::new(call.text(0)), clock, call.text(2));
+            let known = ct_walk::clock_known(
+                Path::new(call.text(0)),
+                clock,
+                &ct_sys::mounts::Table::of(call.text(2).as_bytes()),
+            );
             Json::List(vec![known.known.into(), known.why.into()])
         }
         "folders" => {

@@ -21,3 +21,16 @@
       ansible.builtin.assert:
         that: repos_files.results | selectattr('stat.exists') | list | length == 0
         fail_msg: "{{ repos_files.results | selectattr('stat.exists') | map(attribute='item') | list | join(', ') }}"
+
+    - name: Check the edit of the distribution's own file is the record's (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Read the component record
+          ansible.builtin.include_role:
+            name: component_record
+            tasks_from: read
+
+        - name: Check CodeReady Builder's file is claimed
+          ansible.builtin.assert:
+            that: component_record_read.get('items', {}).get('edit:/etc/yum.repos.d/rocky.repo') == ['package_repo:crb']
+            fail_msg: "{{ component_record_read.get('items', {}) | to_json }}"

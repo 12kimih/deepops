@@ -1,7 +1,9 @@
 //! The dated snapshots, and the link that names the newest.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes};
 use std::io;
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
@@ -52,6 +54,30 @@ impl<'a> Snapshots<'a> {
             .map(|name| name.to_string_lossy().into_owned())
     }
 
+    /// Makes good what a run that was stopped left of a snapshot: one moved aside with none in
+    /// its place goes back (latest may name it, and with it gone every host's mirror was empty
+    /// until the next whole sync), and what was built beside goes.
+    pub(super) fn recover(&self) -> Result<(), Failure> {
+        if !self.base.is_dir() {
+            return Ok(());
+        }
+        let entries = listed(&self.base)?;
+        let mut names: Vec<_> = entries.iter().map(fs::DirEntry::file_name).collect();
+        names.sort_unstable();
+        for name in &names {
+            let path = self.base.join(name);
+            let name = name.as_bytes();
+            let day = name.strip_prefix(b".old-").map(OsStr::from_bytes);
+            match day.map(|day| self.base.join(day)) {
+                Some(whole) if !whole.exists() => renamed(&path, &whole)?,
+                Some(_) => folders::clear(&path),
+                None if name.starts_with(b".new-") => folders::clear(&path),
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
     /// Makes a day's snapshot of the repositories, then points latest at it: built beside, moved
     /// into place whole, so a reader sees the old snapshot or the new one.
     pub(super) fn publish<'n>(
@@ -61,10 +87,9 @@ impl<'a> Snapshots<'a> {
         day: &str,
     ) -> Result<(), Failure> {
         folders::make(&self.base, 0o755)?;
+        self.recover()?;
         let new = self.base.join(format!(".new-{day}"));
         let old = self.base.join(format!(".old-{day}"));
-        folders::clear(&new);
-        folders::clear(&old);
         for name in names {
             link_tree(&fetched.join(name), &new.join(name), Entries::Top)?;
         }

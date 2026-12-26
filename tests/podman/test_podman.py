@@ -39,6 +39,19 @@ class Order(unittest.TestCase):
             install, names.index("Repair root's podman database made under the package's defaults")
         )
 
+    def test_the_packages_version_beside_the_setting_goes(self):
+        """rpm lays its storage.conf beside the one written before it, which the drift check of
+        every new Rocky Linux host named as a hand change (2026-12-26)."""
+        tasks = yaml.safe_load((ROLE / "tasks/present.yml").read_text())
+        names = [t["name"] for t in tasks]
+        install, remove = (names.index(n) for n in ("Install rootless Podman",
+                                                    "Remove the package's storage.conf laid beside the role's (RHEL family)"))  # fmt: skip
+        self.assertLess(install, remove)
+        self.assertEqual(
+            tasks[remove]["ansible.builtin.file"],
+            {"path": "/etc/containers/storage.conf.rpmnew", "state": "absent"},
+        )
+
     def test_the_store_paths_are_one_setting(self):
         template = (ROLE / "templates/storage.conf.j2").read_text()
         self.assertIn('graphroot = "{{ _podman_graphroot }}"', template)

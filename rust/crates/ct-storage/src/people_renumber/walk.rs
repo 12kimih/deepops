@@ -5,7 +5,7 @@
 //! seen to be the same before anything of it changes. What `chown` clears is put back: the
 //! set-ID bits and the capabilities.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,11 +14,10 @@ use std::thread;
 use std::time::Duration;
 
 use ct_sys::exits::{Failure, reason};
+use ct_sys::mounts::{MOUNTINFO, Mount, Table, mounts};
 use ct_sys::{output, signals};
 use ct_text::Json;
 use ct_text::json::{Map, Style, dumps, object};
-use ct_text::text::words;
-use ct_walk::{table, unescaped};
 use rustix::fs::{XattrFlags, getxattr, setxattr};
 use rustix::io::Errno;
 
@@ -81,6 +80,8 @@ struct Walk<'a> {
     /// The device as the mount table has it.
     device: String,
     path: PathBuf,
+    /// The shares mounted below it: even the stat that says so would wait for their servers.
+    shares: HashSet<PathBuf>,
     numbers: &'a Numbers,
     progress: Mutex<Progress>,
     /// A step was added, or the last one finished.
@@ -89,30 +90,20 @@ struct Walk<'a> {
 
 /// The local filesystems, one path each by device: the mount of its root, since a bind mount
 /// of a directory in it shows the same files again.
-fn filesystems(table: &str) -> BTreeMap<String, String> {
-    let mut found: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
-    for line in table.lines() {
-        let (left, right) = line.split_once(" - ").unwrap_or((line, ""));
-        let (fields, right) = (words(left), words(right));
-        let (Some(device), Some(root), Some(path)) = (fields.get(2), fields.get(3), fields.get(4))
-        else {
-            continue;
-        };
-        if !right.first().is_some_and(|fstype| LOCAL.contains(fstype)) {
+fn filesystems(table: &[u8]) -> BTreeMap<String, PathBuf> {
+    let mut found: BTreeMap<String, Mount> = BTreeMap::new();
+    for mount in mounts(table) {
+        if !LOCAL.contains(&mount.fstype.as_str()) {
             continue;
         }
-        let length = root.chars().count();
-        if found
-            .get(device)
-            .is_none_or(|(shortest, _)| length < *shortest)
-        {
-            found.insert(device, (length, path));
+        let long = |mount: &Mount| mount.root.as_os_str().len();
+        let kept = found.get(&mount.device);
+        if kept.is_none_or(|kept| long(&mount) < long(kept)) {
+            found.insert(mount.device.clone(), mount);
         }
     }
-    let paths = found.into_iter();
-    paths
-        .map(|(device, (_, path))| (device.to_owned(), unescaped(path)))
-        .collect()
+    let found = found.into_iter();
+    found.map(|(device, mount)| (device, mount.point)).collect()
 }
 
 /// An ACL's attribute (version 2) with its named accounts and groups moved; None when none does.
@@ -255,6 +246,9 @@ impl Walk<'_> {
         let (mut seen, mut changed) = (0, 0);
         for name in names {
             let path = step.path.join(&name);
+            if self.shares.contains(&path) {
+                continue;
+            }
             let look = match directory.look(&name) {
                 Ok(Some(look)) => look,
                 Ok(None) => continue,
@@ -360,12 +354,14 @@ fn watch(walks: &[Walk<'_>]) -> Result<(), Failure> {
 /// Every local filesystem at once, each with threads of its own: they wait for the disks, not
 /// for a processor. The counts of each.
 pub(super) fn all(numbers: &Numbers, workers: usize) -> Result<Vec<Json>, Failure> {
-    let table = table().map_err(|error| Failure::file(ct_walk::MOUNTINFO, error))?;
+    let table = std::fs::read(MOUNTINFO).map_err(|error| Failure::file(MOUNTINFO, error))?;
+    let mounted = Table::of(&table);
     let walks: Vec<Walk<'_>> = filesystems(&table)
         .into_iter()
         .map(|(device, path)| Walk {
             device,
-            path: path.into(),
+            shares: mounted.below(&path),
+            path,
             numbers,
             progress: Mutex::default(),
             news: Condvar::new(),
@@ -392,13 +388,13 @@ mod tests {
 
     #[test]
     fn a_filesystem_is_walked_by_the_mount_of_its_root() {
-        let table = "22 1 259:4 / / rw - ext4 /dev/a rw\n\
+        let table = b"22 1 259:4 / / rw - ext4 /dev/a rw\n\
                      31 22 259:1 /sw /sw rw - xfs /dev/b rw\n\
                      30 22 259:1 / /media/ssd\\040one rw - xfs /dev/b rw\n\
                      32 22 0:5 / /run rw - tmpfs tmpfs rw\n\
                      33 22 0:50 / /mnt/nfs rw - nfs4 h:/x rw\n";
         let found: Vec<_> = filesystems(table).into_iter().collect();
-        let of = |device: &str, path: &str| (device.to_owned(), path.to_owned());
+        let of = |device: &str, path: &str| (device.to_owned(), PathBuf::from(path));
         assert_eq!(found, [of("259:1", "/media/ssd one"), of("259:4", "/")]);
     }
 }

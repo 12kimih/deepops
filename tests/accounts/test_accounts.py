@@ -10,6 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+from ansible_yaml import render, role_variables  # noqa: E402
 from repo_scan import Scan, ansible_files, module, tasks  # noqa: E402
 
 
@@ -40,32 +41,12 @@ OTHER_ACCOUNT_TASKS = {
 
 
 class QosOrder(unittest.TestCase):
-    def test_the_first_served_first_and_ties_as_the_file_lists_them(self):
-        qos = {"low": {"priority": 10}, "high_b": {"priority": 90}, "none": None, "high_a": {"priority": 90}}
-        self.assertEqual(accounts.qos_in_order(qos), ["high_b", "high_a", "low", "none"])
-
-    def test_by_partition_each_stands_by_the_first_that_takes_it(self):
-        from ansible.errors import AnsibleFilterError
-
-        qos = {name: {"priority": n} for name, n in (("low", 10), ("high", 20), ("lab", 30), ("long", 10), ("medium", 20),
-                                                     ("short", 30), ("urgent", 40), ("unused", 90))}  # fmt: skip
-        partitions = [
-            {"PartitionName": "cpu", "AllowQos": "short,medium,long,urgent"},
-            {"PartitionName": "gpu", "AllowQos": ["high", "low", "urgent"]},
-            {"PartitionName": "new", "allowqos": "lab, high,low,urgent"},
-        ]
-        self.assertEqual(
-            accounts.qos_in_order(qos, partitions, "partitions"),
-            ["urgent", "short", "medium", "long", "high", "low", "lab", "unused"],
-        )
-        self.assertEqual(accounts.qos_in_order(qos, partitions)[:2], ["unused", "urgent"], "by priority")
-        # Without AllowQos, or with ALL, a partition takes every one: priority alone then.
-        for all_of_them in ({}, {"AllowQos": "ALL"}):
-            self.assertEqual(
-                accounts.qos_in_order(qos, [all_of_them], "partitions"), accounts.qos_in_order(qos)
-            )
-        with self.assertRaisesRegex(AnsibleFilterError, "slurm_qos_order"):
-            accounts.qos_in_order(qos, [], "name")
+    def test_the_lowest_priority_first_and_ties_as_the_file_lists_them(self):
+        """The teams' QoS share a priority: they stand as the site lists the teams, never by
+        the alphabet."""
+        qos = {"urgent": {"priority": 95}, "low": {"priority": 10}, "high_t2": {"priority": 90}, "none": None,
+               "high_t1": {"priority": 90}}  # fmt: skip
+        self.assertEqual(accounts.qos_by_priority(qos), ["none", "low", "high_t2", "high_t1", "urgent"])
 
 
 class SiteNumbers(unittest.TestCase):
@@ -139,6 +120,22 @@ class Registry(unittest.TestCase):
 
 
 class People(unittest.TestCase):
+    def test_a_last_resort_home_is_where_break_glass_has_it(self):
+        # roles/people put it back below /home at each run: sshd read no key of the home
+        # that had them, and changed into one on a share.
+        roster = {
+            "rescue": {"uid": 1901, "roles": ["break_glass"]},
+            "alice": {"uid": 1001, "roles": ["admin"]},
+        }
+        tasks = yaml.safe_load((ROOT / "roles/people/tasks/main.yml").read_text())
+        make = next(t for t in tasks if t["name"] == "Create or update each active person's account")
+        for root, home in (("/var/lib/break-glass", "/var/lib/break-glass/rescue"), ("", "/home/rescue")):
+            got = render(
+                make["vars"]["local_accounts"],
+                {**role_variables("people_defaults"), "people": roster, "break_glass_home_root": root},
+            )
+            self.assertEqual([got["rescue"]["home"], got["alice"]["home"]], [home, "/home/alice"])
+
     def test_active_people_become_accounts(self):
         got = people.people_local_accounts(EXAMPLE, "/home", "/bin/zsh")
         self.assertEqual(sorted(got), ["alice", "bob", "dave"])

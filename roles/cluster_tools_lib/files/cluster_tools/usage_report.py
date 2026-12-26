@@ -106,6 +106,7 @@ from . import (
     ladder,
     login_procs,
     notices,
+    order,
     proc,
     person_alerts,
     rich,
@@ -122,9 +123,7 @@ from .files import count_in_textfile, read_state, write_atomic, write_textfile
 from .prom import key as prom_key
 from .prom import render as prom_render
 from .prometheus import Prometheus
-from . import qos as quota
 from .render import span
-from .site import host_key
 from .site import info as site_info
 from .slack import (
     MEMBER,
@@ -141,7 +140,7 @@ from .slack import (
     lacking,
     mentioning,
     pages,
-    pin_only,
+    pin_newest,
 )
 from .slack import member as slack_member
 from .slurm import (
@@ -177,7 +176,7 @@ UNKNOWN = "unknown"  # a figure its source did not give
 # it is kept by (cluster_tools.slack.keep), with its date.
 DAY_TITLE = cards.status_title("usage")
 DAY_KEY = "gpu-day"
-# The daily disk report's key (its date follows), what keep() and pin_only() know it by:
+# The daily disk report's key (its date follows), what keep() and pin_newest() know it by:
 # a message a day, each kept; only the pin moves to today's.
 DISK_KEY = "disk-day"
 WEEK_KEY = "gpu-week"
@@ -185,8 +184,12 @@ MONTH_KEY = "gpu-month"
 # How long after it was posted a site's message that lacks a server is drawn again once
 # the server answers (complete).
 COMPLETE_WITHIN = 8 * 86400
-# How far back the reports look for an earlier pin of theirs to take off (pin_only).
-PIN_LOOKBACK = 31 * 86400
+# The key each pinned report is kept by, and the run that posts it (the config's reports).
+REPORT_KEYS = {"usage": (DAY_KEY, "hourly"), "disk": (DISK_KEY, "disk"),
+               "weekly": (WEEK_KEY, "weekly"), "monthly": (MONTH_KEY, "monthly")}  # fmt: skip
+# How far back the newest of each is looked for: a monthly one stands for 31 days, and one
+# that was missed for as long again.
+PIN_LOOKBACK = 70 * 86400
 # The most a run spends on Slack, in seconds (cluster_tools.slack budget): half its unit's
 # TimeoutStartSec (roles/slurm_usage_report, 20 minutes), so a Slack that hangs leaves the
 # run time to write its state, which a unit stopped at its timeout never writes.
@@ -196,7 +199,7 @@ WEEK_TITLE = cards.status_title("weekly")  # the weekly summary's (cards.status_
 MONTH_TITLE = cards.status_title("monthly")  # the monthly summary's
 # Every GPU status message's top people, in one measure and look: the
 # GPU-hours their jobs held in the message's window (the day message: today so far; the
-# day's summary: that day; the week's: its 7 x 24 hours), each with the share left idle
+# day's summary: that day; the week's: its 7 days), each with the share left idle
 # (collect_hours, hours_part).
 # The hour record's table of each person's running GPU jobs.
 PEOPLE_TITLE = cards.TITLES["running_jobs"]
@@ -236,7 +239,8 @@ def parse_jobs(data, now):
                     "awake": max(0, now - max(start, resumed)),
                     "run": [start, resumed],  # which run of the id this is (as_judged)
                     "gpus": gpus,
-                    "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=vocab.gpu_order)),
+                    "order": order.record(job),
+                    "gpu_type": ",".join(sorted({t for t in types.values() if t}, key=order.gpu_type)),
                 }
             )
         elif job_waiting(job):
@@ -263,7 +267,7 @@ def parse_nodes(data):
             unavailable.append(
                 (node["name"], state, since, node.get("reason_set_by_user") or "", node.get("reason") or "")
             )
-    return gpus, sorted(unavailable, key=lambda r: host_key(r[0]))
+    return gpus, sorted(unavailable, key=lambda r: order.host(r[0]))
 
 
 def collect_slurm(now):
@@ -380,8 +384,6 @@ OUTSIDE_SLURM = vocab.OUTSIDE_SLURM
 OUTSIDE_TITLE = OUTSIDE_SLURM.capitalize()
 OUTSIDE_HOURS = f"{OUTSIDE_TITLE} GPU hours"
 OUTSIDE_GPUS = f"{OUTSIDE_TITLE} GPUs"
-# What the small print under a table with such hours says of them.
-OUTSIDE_NOTE = f"{OUTSIDE_TITLE}: GPUs used outside Slurm."
 # What the rules labelled it until 2026-12-21 and until 2026-12-24, still in the series of
 # the windows before (Prometheus' retention): each read as OUTSIDE_SLURM.
 RETIRED_OUTSIDE_SLURM = ("(no job)", "outside_slurm")
@@ -443,7 +445,8 @@ def outside_fact(rows):
     held, idle = sum(r["held"] for r in out), sum(r["idle"] for r in out)
     if round(held, 1) <= 0:
         return []
-    return [(OUTSIDE_HOURS, f"{hours_text(held)} ({idle_share({'held': held, 'idle': idle})} idle)", "")]
+    share = idle_share({"held": held, "idle": idle})
+    return [(OUTSIDE_HOURS, f"{hours_text(held)} outside Slurm ({share} idle)", "")]
 
 
 # What the hours are kept by: the person, the GPU's type and the job's QoS.
@@ -532,6 +535,17 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
     )
 
 
+def of_site(rows):
+    """ROWS (collect_hours') with only QoS the site has: a past job's hours stay, under
+    vocab.PAST, when its QoS is gone (Slurm's own `normal` of a cluster that has since named
+    its QoS), so no message shows a name nobody can use. A site that names none is left as
+    it is."""
+    known = {*order.site_qos(), OUTSIDE_SLURM, ""}
+    if len(known) == 2:
+        return rows
+    return [r if r.get("qos", "") in known else {**r, "qos": vocab.PAST} for r in rows]
+
+
 def summed(rows, by):
     """ROWS (collect_hours') summed by the fields BY: [{*BY, held, idle}], the most held
     first."""
@@ -550,31 +564,27 @@ def per_person(rows):
     return summed(rows, ("user",))
 
 
-@functools.lru_cache(maxsize=1)
-def site_qos():
-    """The site's QoS, the first to be served first (qos.site_order), as every table here
-    orders them (qos_shown)."""
-    return tuple(quota.site_order())
-
-
-def qos_shown(name):
-    """The sort key of the QoS NAME in every table: the site's one order (site_qos)."""
-    return vocab.qos_order(name, site_qos())
-
-
 def kinds(rows):
     """ROWS' hours by the GPU's type and the job's QoS: [{gpu_type, qos, held, idle}], in
-    the one order types (vocab.gpu_order) and QoS (qos_shown) are shown in."""
+    the one order types and QoS are shown in (cluster_tools.order)."""
     return sorted(
         summed(rows, ("gpu_type", "qos")),
-        key=lambda r: (vocab.gpu_order(r["gpu_type"]), qos_shown(r["qos"])),
+        key=lambda r: (order.gpu_type(r["gpu_type"]), order.qos(r["qos"])),
     )
 
 
-def collect_week(prom, threshold, days=WEEK_DAYS, now=None):
-    """collect_hours over the DAYS before NOW (default: now)."""
-    end = time.time() if now is None else now
-    return collect_hours(prom, threshold, end - days * 86400, end)
+def last_week(now=None):
+    """(start, end) of the WEEK_DAYS whole days before NOW's day (local time), midnight to
+    midnight, as last_month: run on a Monday morning, the calendar week that ended."""
+    end = datetime.fromtimestamp(time.time() if now is None else now).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return (end - timedelta(days=WEEK_DAYS)).timestamp(), end.timestamp()
+
+
+def collect_week(prom, threshold, now=None):
+    """collect_hours over last_week(NOW)."""
+    return collect_hours(prom, threshold, *last_week(now))
 
 
 def last_month(now=None):
@@ -618,14 +628,14 @@ def hours_part(rows, top=None):
     (cards.top()) people by GPU-hours held (collect_hours ROWS), named as text. A row for
     each GPU type a person held and a column for each QoS anyone listed held one under, by
     its own name (never two under one heading: what a QoS stands for is the site's), both
-    in their one order (vocab.gpu_order, qos_shown), and the share left idle; their total
+    in their one order (cluster_tools.order), and the share left idle; their total
     on their first row. "No GPU jobs" when nobody held a GPU."""
     people = [r for r in per_person(rows) if round(r["held"], 1) > 0][: top or cards.top()]
     if not people:
         return cards.part(cards.TOP_TITLE, "No GPU jobs")
     listed = {r["user"] for r in people}
     mine = [r for r in summed(rows, HOURS_BY) if r["user"] in listed and round(r["held"], 1) > 0]
-    names = sorted({r["qos"] for r in mine}, key=qos_shown)
+    names = sorted({r["qos"] for r in mine}, key=order.qos)
     held = {(r["user"], r["gpu_type"], r["qos"]): r["held"] for r in mine}
     types = defaultdict(list)
     for r in summed(mine, ("user", "gpu_type")):
@@ -633,10 +643,12 @@ def hours_part(rows, top=None):
     body = []
     for person in people:
         first = (person["user"], hours_cell(person["held"]))
-        for r in sorted(types[person["user"]], key=lambda r: vocab.gpu_order(r["gpu_type"])):
+        for r in sorted(types[person["user"]], key=lambda r: order.gpu_type(r["gpu_type"])):
             cells = [hours_cell(held.get((r["user"], r["gpu_type"], q), 0)) for q in names]
             body.append((*first, r["gpu_type"] or "-", *cells, idle_share(r)))
             first = ("", "")
+    if names == [""]:  # no QoS here: its one column would say the total again
+        names, body = [], [(*row[:3], row[-1]) for row in body]
     columns = ("user", "total", "gpu", *(cards.Name(q or "-") for q in names), "idle")
     return cards.part(cards.TOP_TITLE, cards.grid(columns, body))
 
@@ -644,6 +656,7 @@ def hours_part(rows, top=None):
 # The table of GPU-hours by the GPU's type and the job's QoS, and how many of its people
 # each row names.
 KINDS_TITLE = cards.TITLES["by_kind"]
+TYPES_TITLE = cards.TITLES["by_type"]  # on a cluster without a QoS
 KIND_PEOPLE = 3
 
 
@@ -671,26 +684,25 @@ def kinds_part(rows):
             )
         )
         last = r["gpu_type"]
+    if body and all(row[1] == "-" for row in body):  # no QoS here
+        plain = [(kind, *row) for kind, _, *row in body]
+        return cards.part(TYPES_TITLE, cards.grid(("gpu", "hours", "idle", "top"), plain))
     return cards.part(KINDS_TITLE, cards.grid(("gpu", "qos", "hours", "idle", "top"), body)) if body else []
 
 
 def usage_parts(rows, top=None):
     """What every GPU status message shows of its window's GPU-hours, after its figures:
-    the top people (hours_part), then the hours by GPU type and QoS (kinds_part), and what
-    the hours outside Slurm are where there are any."""
-    outside = [cards.note(OUTSIDE_NOTE)] if outside_fact(rows) else []
-    return [*hours_part(rows, top), *kinds_part(rows), *outside]
+    the top people (hours_part), then the hours by GPU type and QoS (kinds_part)."""
+    rows = of_site(rows)
+    return [*hours_part(rows, top), *kinds_part(rows)]
 
 
-def render_week(rows, threshold, days=WEEK_DAYS, top=None, now=None):
+def render_week(rows, threshold, top=None, now=None):
     """(text, blocks): the totals, then the TOP people by GPU-hours and the hours by GPU
     type and QoS (usage_parts, as every GPU status message), each with their idle share,
     as plain names: the weekly summary mentions no one and ranks no one by idle hours.
-    THRESHOLD is collect_week's, in percent; NOW ends the period in the header (default:
-    now)."""
-    end = time.time() if now is None else now
-    # From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
-    return render_period("weekly", rows, threshold, dates.period(end - days * 86400, end), top)
+    THRESHOLD is collect_week's, in percent; the header says the days of last_week(NOW)."""
+    return render_period("weekly", rows, threshold, dates.days(*last_week(now)), top)
 
 
 def render_month(rows, threshold, start, top=None):
@@ -713,7 +725,6 @@ def render_period(report, rows, threshold, period, top=None):
         f"GPU hours {hours_text(held)}, idle {hours_text(idle)} ({share:.0%})"
         + "".join(f", {name} {value}" for name, value, _ in outside)
     )
-    note = f"Idle: an allocated GPU at {util_at_most(threshold)} utilization, counted by the minute."
     return head, [
         cards.status(report, period),
         cards.facts(
@@ -725,7 +736,6 @@ def render_period(report, rows, threshold, period, top=None):
             ]
         ),
         *usage_parts(rows, top),
-        cards.note(note),
     ]
 
 
@@ -750,7 +760,7 @@ def analyze(jobs, gpu, window, threshold):
         j["mem_gib"] = sum(mem) if mem else None
         j["mem_known"] = len(mem)
         j["idle_on"] = sorted(
-            (g for g, v in peaks.items() if v <= threshold), key=lambda g: (host_key(g[0]), g[1])
+            (g for g, v in peaks.items() if v <= threshold), key=lambda g: (order.host(g[0]), g[1])
         )
         # The highest any of those reached in the window: what the rule judged the job by.
         j["util_peak"] = max((peaks[g] for g in j["idle_on"]), default=None)
@@ -795,9 +805,12 @@ def track_idle(idle, state, now, window, held=None):
 
 
 def by_owner(jobs):
-    """{user: [their jobs]}, users and jobs in a stable order (most GPUs first)."""
+    """{user: [their jobs]}, the jobs as every list has them (order.job), those a rule ended,
+    which hold no node any more, by their numbers after them."""
     out = defaultdict(list)
-    for j in sorted(jobs, key=lambda j: (j["user"], -len(j["gpus"]), j["label"])):
+    for j in sorted(
+        jobs, key=lambda j: (j["user"], "order" not in j, j.get("order", order.natural(j["label"])))
+    ):
         out[j["user"]].append(j)
     return dict(out)
 
@@ -943,6 +956,10 @@ def day_sample(report, cancelled=()):
             "cancelled": [[j["user"], j["label"]] for j in cancelled]}  # fmt: skip
 
 
+# What a message says it lacks when Prometheus gave no GPU-hours (cards.missing), and the
+# hours of a day, a record each.
+NO_HOURS = "GPU hours: no answer from Prometheus"
+DAY_HOURS = 24
 # How many of a card's facts its first line says.
 FIRST_FACTS = 3
 
@@ -966,14 +983,14 @@ def now_facts(alloc, total, util, idle, pending, down, outside=0):
         (cards.TITLES["pending_jobs"], f"{pending[0]} ({cards.counted(pending[1], 'GPU', 'GPUs')})", ""),
         (DOWN_TITLE, f"{down}", "warn" if down else "ok"),
     ]
-    return facts + ([(OUTSIDE_GPUS, f"{outside}", "")] if outside else [])
+    return facts + ([(OUTSIDE_GPUS, f"{outside} outside Slurm", "")] if outside else [])
 
 
 @cards.in_status
 def status_card(report, cfg):
     """The day message while its day runs, edited every hour: (text, blocks): the state
     now, the day's GPU-hours so far by person (hours_part, REPORT's "hours") and the owners
-    of jobs leaving their GPUs idle, as text, a bullet each, then the Grafana link. Its size is bounded (one bullet a person), so it is always one message;
+    of jobs leaving their GPUs idle, as text, a bullet each, then the dashboard. Its size is bounded (one bullet a person), so it is always one message;
     each hour's full record (hour_record()) is in its thread."""
     alloc, total = allocated(report)
     waiting = [sum(p[k] for p in report["pending"].values()) for k in ("jobs", "gpus")]
@@ -984,7 +1001,7 @@ def status_card(report, cfg):
     text = first_line(now, facts)
     # The time the card stands for in its header, where it is read first (small print went unseen).
     blocks = [cards.status("usage", now), cards.facts(facts)]
-    if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
+    if report.get("hours") is not None:  # today so far (record_day)
         blocks += usage_parts(report["hours"])
     owners = by_owner(report["idle"])
     if owners:
@@ -994,11 +1011,8 @@ def status_card(report, cfg):
             for u, js in owners.items()
         ]
         blocks += cards.part(IDLE_TITLE, "\n".join(lines))
-    more = "Updated hourly. Hourly records in the thread."
-    if report.get("dashboard_url"):
-        more += f" <{report['dashboard_url']}|Grafana>"
-    blocks.append(cards.note(more))
-    return text, blocks
+    lacks = [] if report.get("hours") is not None else [NO_HOURS]
+    return text, blocks + cards.missing(lacks) + cards.dashboard(report.get("dashboard_url"))
 
 
 @cards.in_status
@@ -1028,7 +1042,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
         text = f"{DAY_TITLE} {date}: no records"
         return text, [
             cards.status("usage", date),
-            cards.note("No records."),
+            *cards.missing(["The whole day: no hourly record"]),
         ]
     total = max(s["total"] for s in samples)
     peak = max(s["alloc"] for s in samples)
@@ -1053,11 +1067,11 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part(cards.TITLES["cancelled"], "\n".join(lines))
-    more = f"From {cards.counted(len(samples), 'hourly record', 'hourly records')}."
-    if dashboard_url:
-        more += f" <{dashboard_url}|Grafana>"
-    blocks.append(cards.note(more))
-    return text, blocks
+    lacks = [] if hours is not None else [NO_HOURS]
+    seen = len({datetime.fromtimestamp(s["t"]).hour for s in samples})
+    if seen < DAY_HOURS:
+        lacks.append(f"{cards.counted(DAY_HOURS - seen, 'hour', 'hours')} of the day without a record")
+    return text, blocks + cards.missing(lacks) + cards.dashboard(dashboard_url)
 
 
 def idle_rule(cfg):
@@ -1077,7 +1091,7 @@ def idle_section(idle, cfg):
     for user in sorted(owners, key=lambda u: (-sum(len(j["gpus"]) for j in owners[u]), u)):
         lines.append(f"- {escape(user)}: {cards.counted(len(owners[user]), 'job', 'jobs')}")
         for j in owners[user]:
-            hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=host_key))
+            hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=order.host))
             lines.append(
                 f"  - `{escape(j['label'])}`: {j['gpu_type'] + ', ' if j['gpu_type'] else ''}{len(j['idle_on'])} of {len(j['gpus'])} GPUs idle, {hosts}, "
                 f"running for {span(j['runtime'])}"
@@ -1229,7 +1243,7 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
                    "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "unrunnable": str, "idle_cancel": str,
                    "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str,
-                   "sources": list, "disk_mounts": str, "posts_with": str,
+                   "sources": list, "disk_mounts": str, "posts_with": str, "reports": list,
                    "actions_file": str, "actions_textfile": str, "actions_days": int, "rejudged_textfile": str}  # fmt: skip
 # No sources: the status messages are this cluster's alone (its Prometheus, prometheus_url).
 # With them (a site of several clusters: cluster_tools.site_usage) the GPU messages and the
@@ -1631,7 +1645,8 @@ def render_repeaters(users, weeks, jobs, cfg):
         lines.append(f"- **{escape(u)}**")
         lines += [f"  - week {n}: {w['idle']:,.0f} idle of {w['held']:,.0f} GPU-hours"
                   for n, w in enumerate(weeks[u][-cfg["repeat_weeks"] :], 1)]  # fmt: skip
-        running = [f"`{escape(j['label'])}` ({len(j['gpus'])} GPU)" for j in jobs if j["user"] == u]
+        running = [f"`{escape(j['label'])}` ({cards.counted(len(j['gpus']), 'GPU', 'GPUs')})"
+                   for j in jobs if j["user"] == u]  # fmt: skip
         lines.append(
             f"  - running now: {len(running)} job{'' if len(running) == 1 else 's'}"
             if running
@@ -1639,17 +1654,17 @@ def render_repeaters(users, weeks, jobs, cfg):
         )
         lines += [f"    - {r}" for r in running]
     steps = [
-        "- Message them with these numbers and ask what the jobs wait on.",
-        "- Check their jobs (`sq`, the Grafana job panels) for GPUs held while the work runs on CPU or "
-        "waits for input; suggest splitting CPU and GPU stages (--dependency) or fewer GPUs.",
-        "- If it goes on, agree a limit with them (their QoS) or cancel the jobs that hold GPUs idle.",
+        "- Send them these numbers and ask what the jobs wait for.",
+        "- See with `sq` and the dashboard whether the GPUs are held while the work runs on the CPU or waits "
+        "for input. Suggest a job of its own for each stage (`--dependency`), or fewer GPUs.",
+        "- If it goes on, agree on a limit with them or cancel the jobs that leave GPUs idle.",
     ]
-    note = (
-        f"Thresholds: {cfg['repeat_idle_gpu_hours']:g} idle GPU-hours and {cfg['repeat_idle_share']:.0%} "
-        "of the hours held, each week."
+    since = (
+        f"{weeks_running}, each with over {cfg['repeat_idle_gpu_hours']:g} idle GPU-hours and "
+        f"{cfg['repeat_idle_share']:.0%} of the hours held"
     )
-    blocks = [cards.title(REPEATERS_TITLE), *rich.blocks(weeks_running), *cards.part("People", "\n".join(lines)),
-              *cards.part("What to do", "\n".join(steps)), cards.note(note)]  # fmt: skip
+    blocks = [cards.title(REPEATERS_TITLE), *rich.blocks(since), *cards.part("People", "\n".join(lines)),
+              *cards.part("To do", "\n".join(steps))]  # fmt: skip
     return head, blocks
 
 
@@ -1658,7 +1673,7 @@ def week_message(slack, cfg, args, now):
     (post_period); its rows."""
     missing = []
     if cfg["sources"]:
-        rows = site_hours(cfg, now - WEEK_DAYS * 86400, now, missing, PERIOD_TIMEOUT)
+        rows = site_hours(cfg, *last_week(now), missing, PERIOD_TIMEOUT)
     else:
         prom = Prometheus(cfg["prometheus_url"], timeout=PERIOD_TIMEOUT)
         rows = collect_week(prom, cfg["idle_util_threshold"], now=now)
@@ -1715,18 +1730,30 @@ def monthly(cfg, args):
 PERIOD_TIMEOUT = 70
 
 
+def pin_reports(slack, cfg, kept):
+    """The newest of each report (cards.PINNED_REPORTS) pinned in the status channel, where
+    the one just KEPT (keep()'s record) stands, nothing
+    older, none of a report this cluster does not run (cluster_tools.slack.pin_newest): after
+    every report, so whatever went wrong with a pin the next run puts right."""
+    runs = cfg.get("reports")
+    kinds = {key: runs is None or run_ in runs
+             for key, run_ in (REPORT_KEYS[r] for r in cards.PINNED_REPORTS)}  # fmt: skip
+    titles = {REPORT_KEYS[r][0]: cards.status_titles(r) for r in cards.PINNED_REPORTS}
+    pin_newest(slack, kept["channel"], kinds, time.time() - PIN_LOOKBACK, titles)
+
+
 def post_period(slack, cfg, args, key, card, rows, missing):
     """Keep a week's or a month's CARD (text, blocks) in the status channel as KEY, or post
     it to --to; in a site with each source's page in its thread, and the sources that did
     not answer named (and drawn again: complete)."""
     text, blocks = card
-    note = missing_note(missing)
-    card = (text, blocks + [cards.note(note)] if note else blocks)
+    card = (text, blocks + missing_part(missing))
     thread = site_thread(cfg, rows, missing=missing) if cfg["sources"] else []
     if args.dry_run or args.to:
         post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
     else:
-        keep(slack, cfg["channel"], key, card, thread, about={"lacks": site_usage.silent(missing)})
+        kept = keep(slack, cfg["channel"], key, card, thread, about={"lacks": site_usage.silent(missing)})
+        pin_reports(slack, cfg, kept)
 
 
 def side_state(cfg, name):
@@ -1780,8 +1807,7 @@ def keep_disk(slack, cfg, now, card, thread, about):
     kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread, about=about,
                 legacy=lambda m: (m.get("text") or "").startswith(
                     tuple(f"{t} {stamp}" for t in cards.status_titles("disk"))))  # fmt: skip
-    if stamp == dates.day(time.time()):
-        pin_only(slack, kept["channel"], kept["ts"], DISK_KEY, now - PIN_LOOKBACK)
+    pin_reports(slack, cfg, kept)
 
 
 def disk(cfg, args):
@@ -2185,10 +2211,10 @@ def io(cfg, args):
     today = dates.day(now)
     said_day = (state.get("would_day") or {}).get("day") or today  # a dict: side_state keeps only those
     if not preview and said_day != today:
-        text = io_would_text(would, said_day)
-        if text and cfg["admin_channel"] and (notices.tells(notify) or slack.token):
+        said = io_would_text(would, said_day)
+        if said and cfg["admin_channel"] and (notices.tells(notify) or slack.token):
             try:
-                slack.post(cfg["admin_channel"], text, cls="report")
+                slack.post(cfg["admin_channel"], *said, cls="report")
             except (RuntimeError, OSError) as e:
                 failures.append(f"posting the day's list of cancels on report only: {e}")
                 today = said_day  # the next run tries again
@@ -2229,17 +2255,20 @@ def io_day(entry):
 
 def io_would_text(would, day):
     """The administrators' list of DAY: what the I/O rule would have cancelled or ended
-    with its cancel of that kind on (WOULD: io.json's record), or "" for nothing."""
+    with its cancel of that kind on (WOULD: io.json's record), as (text, blocks); None for
+    nothing."""
     rows = sorted((v["t"], v["user"], v["what"], v["mount"], v["share"]) for v in would.values()
                   if isinstance(v, dict) and io_day(v) == day)  # fmt: skip
     if not rows:
-        return ""
-    return "\n".join(
-        [f"I/O rule, on report only, {day}: would have cancelled (nothing was)"]
-        + [
-            f"- {dates.moment(t, t)} {escape(user)}: {escape(what)}, {io_report.percent(share)} of `{mount}`"
-            for t, user, what, mount, share in rows
-        ]  # fmt: skip
+        return None
+    listed = [f"- {dates.moment(t, t)} {escape(user)}: {escape(what)}, {io_report.percent(share)} of `{mount}`"
+              for t, user, what, mount, share in rows]  # fmt: skip
+    return cards.call(
+        "info",
+        f"Heavy I/O on {day}, nothing cancelled",
+        effect="The shared storage was slow for everybody while it lasted. The I/O rule only reports here.",
+        now="\n" + "\n".join(listed),
+        todo="Ask these people to spread their I/O, or let the rule act.",
     )
 
 
@@ -2291,7 +2320,7 @@ def ssh(cfg, args):
     untils = series(prom, "ssh_rate_blocked_until_seconds", ("user",))
     blocked = [
         (host, user, int(start))
-        for (host, user), start in sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))
+        for (host, user), start in sorted(starts.items(), key=lambda r: (order.host(r[0][0]), r[0][1]))
     ]
     slack = client(cfg, args)
     path, state = side_state(cfg, "ssh.json")
@@ -2754,7 +2783,7 @@ def source_page(name, rows, now_figures):
             ("GPUs allocated", f"{now_figures['held']}/{conf}" if conf else f"{now_figures['held']}", "")
         )
         if now_figures.get("outside"):
-            facts.append((OUTSIDE_GPUS, f"{now_figures['outside']}", ""))
+            facts.append((OUTSIDE_GPUS, f"{now_figures['outside']} outside Slurm", ""))
     facts += [("GPU hours", hours_text(held), ""),
               ("Idle GPU hours", f"{hours_text(idle)} ({idle_share({'held': held, 'idle': idle})})", ""),
               *outside_fact(rows)]  # fmt: skip
@@ -2774,10 +2803,9 @@ def site_thread(cfg, rows, now_figures=None, missing=()):
     ]
 
 
-def missing_note(missing):
-    """The small print naming the sources that did not answer, "" for none."""
-    names = site_usage.silent(missing)
-    return f"No answer: {', '.join(names)}." if names else ""
+def missing_part(missing):
+    """The part naming the sources that did not answer (cards.missing), [] for none."""
+    return cards.missing([f"{escape(name)}: no answer" for name in site_usage.silent(missing)])
 
 
 def site_sample(now_figures, now):
@@ -2813,9 +2841,7 @@ def site_card(rows, now_figures, missing, now):
         cards.status("usage", stamp),
         cards.facts(facts),
         *usage_parts(rows),
-        cards.note(
-            " ".join(n for n in ("Updated hourly. Each server in the thread.", missing_note(missing)) if n)
-        ),
+        *missing_part(missing),
     ]
     return text, blocks
 
@@ -2828,10 +2854,7 @@ def site_day_summary(cfg, date, rows, missing, samples=()):
         text, blocks = day_summary(date, samples, hours=rows)
     else:
         text, blocks = render_period("usage", rows, cfg["idle_util_threshold"], date)
-    note = missing_note(missing)
-    if note:
-        blocks.append(cards.note(note))
-    return (text, blocks), site_thread(cfg, rows, missing=missing)
+    return (text, blocks + missing_part(missing)), site_thread(cfg, rows, missing=missing)
 
 
 def unfinished_days(slack, cfg, day, now):
@@ -2880,7 +2903,7 @@ def record_site_day(slack, cfg, state, now):
         site_thread(cfg, rows, figures, missing),
         day.get("kept"),
     )
-    pin_only(slack, day["kept"]["channel"], day["kept"]["ts"], DAY_KEY, now - PIN_LOOKBACK)
+    pin_reports(slack, cfg, day["kept"])
 
 
 def complete(slack, cfg, args, state, now, failures):
@@ -2954,12 +2977,7 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
     day["samples"].append(day_sample(report, cancelled))
     key = f"{DAY_KEY} {today}"
     day["kept"] = keep(slack, cfg["channel"], key, status_card(report, cfg), None, day["kept"])
-    # Today's message stands pinned, the earlier days' not; every run,
-    # so a pin taken off by hand comes back.
-    try:
-        pin_only(slack, day["kept"]["channel"], day["kept"]["ts"], DAY_KEY, report["now"] - PIN_LOOKBACK)
-    except (RuntimeError, OSError) as e:
-        failures.append(f"pinning the day message: {e}")
+    pin_reports(slack, cfg, day["kept"])
     append(slack, day["kept"]["channel"], day["kept"]["ts"], hour_record(report, cfg, cancelled, hot),
            f"{key} {dates.moment(report['now'], report['now'])}")  # fmt: skip
 

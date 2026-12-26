@@ -63,7 +63,8 @@ pub fn node_gpus(gres: &str) -> IndexMap<String, i64> {
     let mut counts = IndexMap::new();
     for item in items(gres).into_iter().filter(|item| item.name == "gpu") {
         if let Some(count) = item.count.filter(|&count| count != 0) {
-            *counts.entry(item.kind).or_insert(0) += count;
+            let held: &mut i64 = counts.entry(item.kind).or_insert(0);
+            *held = held.saturating_add(count);
         }
     }
     counts

@@ -229,9 +229,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_bot | slack-bolt | `1.31.1` | 2 requirements |  |
 | cluster_bot | slack-sdk | `3.53.0` | 3 requirements |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | 1 requirements |  |
-| cluster_sudoers | sudo | `ubuntu-24.04` | 6 requirements |  |
-| cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 8 requirements |  |
-| cluster_sudoers | sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages) | `ubuntu-26.04` | 5 requirements |  |
+| cluster_sudoers | sudo | `ubuntu-24.04` | 7 requirements |  |
+| cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 9 requirements |  |
+| cluster_sudoers | sudo-rs, and the original sudo beside it (Ubuntu 26.04 packages) | `ubuntu-26.04` | 6 requirements |  |
 | cluster_tools | systemd resource control (slices, set-property) | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
@@ -289,7 +289,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | kerberos_client | MIT Kerberos client (krb5-user) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 6 requirements | `role-state` (identity KRB-1, parked other)<br>`selinux-package` (identity KRB-2 c, parked other) |
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04, ubuntu-26.04` | 17 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 18 requirements |  |
-| lmod | Lmod | `9.5.1` | 21 requirements |  |
+| lmod | Lmod | `9.5.1` | 22 requirements |  |
 | local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 8 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Ubuntu packages) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
@@ -363,12 +363,10 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04, ubuntu-26.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
 | serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 6 requirements |  |
 | shared_data_watch | Linux fanotify | `ubuntu-24.04, ubuntu-26.04, rocky-10` | 6 requirements |  |
-| slurm | Slurm | `26.11.1` | 78 requirements | `adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
+| slurm | Slurm | `26.11.1` | 79 requirements | `adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
-| slurm_exporter | Ubuntu build image (Slurm exporter) | `24.04` | pending |  |
-| slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
 | sshd | OpenSSH server | `ubuntu-24.04, ubuntu-26.04` | 13 requirements | `hosts-equiv` (identity SSH-2, 2027-01-05 other) |
 | sshd | OpenSSH server (Rocky Linux package) | `rocky-9, rocky-10` | 24 requirements | `el-hosts-equiv` (identity SSH-2, 2026-12-31 user) |
 | sssd_client | SSSD | `ubuntu-24.04, ubuntu-26.04` | 16 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other) |

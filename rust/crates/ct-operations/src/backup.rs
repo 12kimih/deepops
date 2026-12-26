@@ -17,11 +17,12 @@ mod database;
 
 use std::fs::{self, File};
 use std::io::{self, Write as _};
+use std::iter;
 use std::path::Path;
 use std::process::ExitCode;
 
 use ct_sys::exits::{CANNOT_RUN, OK};
-use ct_sys::output;
+use ct_sys::{output, shares};
 
 use crate::sets::archive::Archive;
 use crate::sets::publish::Values;
@@ -83,8 +84,15 @@ fn backup(config: &Config) -> Result<u8, Error> {
     )
 }
 
-/// Dumps, archives and checksums into the staging directory; the names of the files.
+/// Dumps, archives and checksums into the staging directory; the names of the files. A source whose
+/// file server gives no answer fails the backup whole, before the dump, as one that cannot be read
+/// does: a set that lacks it and says it is whole is none.
 fn build(config: &Config, staging: &Path) -> Result<Vec<&'static str>, Error> {
+    // Several controllers keep their state on a share: each place read here is asked for its answer
+    // before the first look at any, which would wait for a file server that is gone.
+    let beside = config.dirs.iter().map(Path::new);
+    let sources = iter::once(config.state_dir.as_path()).chain(beside);
+    shares::require(sources.chain(config.munge_key.as_deref()))?;
     let mut files = Vec::new();
     if !config.database.is_empty() {
         let database = Database {

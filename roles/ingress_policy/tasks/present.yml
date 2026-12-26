@@ -231,7 +231,8 @@
       systemd_unit:
         name: neighbour-metrics.timer
         enabled: true
-        state: "{{ 'restarted' if ingress_policy_metrics_units is changed else 'started' }}"
+        state: current
+        written: "{{ ingress_policy_metrics_units is changed }}"
         daemon_reload: true
 
 # ufw's rules (the former ufw-enable.yml) would still drop what this table lets in: it is

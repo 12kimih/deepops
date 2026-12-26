@@ -208,6 +208,8 @@ class Present(unittest.TestCase):
         self.assertTrue(rp.all_present("apt", ["munge"], "munge manual\n"))
         # apt's module marks what is there as another package's dependency: it runs.
         self.assertFalse(rp.all_present("apt", ["munge"], "munge manual\nmunge auto\n"))
+        self.assertTrue(rp.all_present("apt", ["munge"], "munge manual\nmunge auto\n", automatic=True))
+        self.assertFalse(rp.all_present("apt", ["munge"], "", automatic=True))
 
     def test_the_hosts_own_database_is_read(self):
         use, name = ("apt", "dpkg") if Path("/usr/bin/apt-get").exists() else ("dnf", "rpm")

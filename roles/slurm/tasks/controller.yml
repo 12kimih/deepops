@@ -59,10 +59,11 @@
 # Boot-enable MariaDB on both families (slurmdbd + the mysql_user task depend on it,
 # and it must survive a reboot). On Debian the apt preset starts it but does not
 # guarantee enablement.
+# A Galera cluster's servers restart one host at a time (roles/galera), never here.
 - name: Start mariadb
   systemd_unit:
     name: mariadb
-    state: started
+    state: "{{ 'started' if slurm_db_galera | bool else 'current' }}"
     enabled: true
     daemon_reload: true
   when: is_db_host
@@ -78,9 +79,9 @@
     galera_database: "{{ slurm_accounting_database }}"
   when: slurm_db_galera | bool and not slurm_db_preview_pending | bool
 
-- name: Look for the settings of a Galera cluster this host was in
+- name: Look for a Galera cluster this host was in
   ansible.builtin.stat:
-    path: "{{ galera_cnf }}"
+    path: "{{ galera_dropin }}"
   register: slurm_galera_was
   when: not slurm_db_galera | bool
 
@@ -148,6 +149,12 @@
     owner: slurm
     mode: "0755"
 
+- name: Require the state directory's filesystem to answer
+  path_filesystem:
+    paths: ["{{ slurm_state_save_location }}"]
+    answering: true
+  register: slurm_state_fs
+
 - name: Create the slurm state directory
   ansible.builtin.file:
     path: "{{ slurm_state_save_location }}"
@@ -162,18 +169,11 @@
 - name: Check the controllers share their state directory
   when: _slurm_controllers | length > 1
   block:
-    - name: Read the filesystem of the state directory
-      ansible.builtin.command:
-        argv: [findmnt, --noheadings, --output, FSTYPE, --target, "{{ slurm_state_save_location }}"]
-      register: slurm_state_fstype
-      changed_when: false
-      check_mode: false  # read-only
-
     - name: Refuse a state directory only this controller has
       ansible.builtin.assert:
-        that: slurm_state_fstype.stdout | trim | network_fstype
+        that: slurm_state_fs.paths[slurm_state_save_location].network
         fail_msg: >-
-          {{ slurm_state_save_location }} is on {{ slurm_state_fstype.stdout | trim }} here, a
+          {{ slurm_state_save_location }} is on {{ slurm_state_fs.paths[slurm_state_save_location].fstype }} here, a
           filesystem of this host alone, but {{ _slurm_controllers | length }} controllers
           (slurm_enable_ha) must all read and write it: set slurm_ha_state_save_location
           to a tree every controller mounts.

@@ -23,7 +23,7 @@ use ct_cli::plain::{Arg, Parser};
 use ct_cli::run_main;
 use ct_site::config::{Keys, Kind, require};
 use ct_sys::exits::{AT_RISK, Failure, OK};
-use ct_sys::{files, output, signals, time};
+use ct_sys::{files, output, shares, signals, time};
 use ct_text::Json;
 use ct_text::json::parse;
 use ct_text::number::{ceil, float};
@@ -249,7 +249,8 @@ fn archive(root: &Path, record: &Record, now: f64) -> Result<(), Failure> {
         path: None,
         error: io::Error::other(why),
     };
-    if !path.is_dir() {
+    shares::require([path])?;
+    if !shares::is_dir(path)? {
         let (name, path) = (&record.name, path.display());
         return Err(none(format!("{name}: {path} is no directory")));
     }
@@ -319,7 +320,8 @@ fn archive(root: &Path, record: &Record, now: f64) -> Result<(), Failure> {
 /// Every record in turn; whether all came through. One that fails stops no other.
 fn run(config: &Config) -> Result<bool, Failure> {
     let root = &config.directory;
-    if !root.is_dir() {
+    shares::require([root])?;
+    if !shares::is_dir(root)? {
         return Err(Failure::File {
             path: None,
             error: io::Error::other(format!(

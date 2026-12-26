@@ -25,51 +25,60 @@ def _flags(state):
 # One word in the QoS names' own form (high, medium, low), never translated: used by hand,
 # not managed by Slurm.
 OUTSIDE_SLURM = "unmanaged"
+# What a list of the past calls a QoS or a partition the site no longer has: its figures stay,
+# a name nobody can use does not (cluster_tools.order site_qos, site_pools).
+PAST = "earlier"
 
 # --- The order GPU types and QoS are shown in ---------------------------------------
-# One order in every table, whoever's row it is: what reads down a column stays put. A site
-# chooses it (slurm_pool_order, cluster_tools.pools): by the nodes, or as here. The
-# cards for datacenters and workstations first, then the consumer ones, each the newest
-# first by NVIDIA's release; a type is a site's own name for a card (Slurm's gres type:
-# rtx_8000, 2080_ti), so a model is looked for within it. One this table does
-# not know comes after those it does, by name.
-_GPU_MODELS = (
-    ("gb300", "b300", "gb200", "b200", "pro_6000", "pro_5000", "pro_4500", "pro_4000", "h200", "l40s", "l4",
-     "l40",  # sensitive-guard: allow (NVIDIA's models, not a site's)
-     "6000_ada", "h100", "a30", "a10", "a40", "a6000", "a100", "rtx_8000", "rtx_6000", "t4", "v100",
-     "p100", "p40", "k80"),
-    ("5090", "5080", "4090", "4080", "3090", "3080", "2080", "titan_rtx", "titan_v", "titan_xp", "1080",
-     "titan_x", "titan"),
+# One order in every table, whoever's row it is: what reads down a column stays put, and
+# everything ascends (cluster_tools.order). A site chooses how its pools and GPU types stand
+# (slurm_pool_order, cluster_tools.pools): by the nodes, or as here. NVIDIA's generations,
+# the oldest first, in each the consumer cards, then those for workstations and datacenters,
+# by release. A type is a site's own name for a card (Slurm's gres type: rtx_8000, 2080_ti),
+# so a model is looked for within it. One this table does not know comes after those it does,
+# by name.
+GPU_GENERATIONS = (
+    ("kepler", ("titan", "k80")),
+    ("maxwell", ("titan_x",)),
+    ("pascal", ("1080", "titan_xp", "p100", "p40")),
+    ("volta", ("titan_v", "v100")),
+    ("turing", ("2080", "titan_rtx", "t4", "rtx_6000", "rtx_8000")),
+    ("ampere", ("3080", "3090", "a100", "a6000", "a40", "a10", "a30")),
+    ("hopper", ("h100", "h200")),
+    ("ada", ("4080", "4090", "6000_ada", "l40", "l4", "l40s")),  # sensitive-guard: allow (NVIDIA's models, not a site's)
+    ("blackwell", ("5080", "5090", "pro_4000", "pro_4500", "pro_5000", "pro_6000", "b200", "gb200", "b300", "gb300")),
 )  # fmt: skip
+_GPU_RANK = {model: (generation, place) for generation, (_, models) in enumerate(GPU_GENERATIONS)
+             for place, model in enumerate(models)}  # fmt: skip
+# A name may hold two models (rtx_6000_ada: rtx_6000 and 6000_ada); the generation's name or
+# the longer one says which it is.
+GPU_LOOKUP = sorted(_GPU_RANK, key=lambda m: ("ada" not in m.split("_"), -len(m)))
 
 
 def _gpu_rank(gpu_type):
     name = f"_{re.sub(r'[^a-z0-9]+', '_', gpu_type.lower())}_"
-    for group, models in enumerate(_GPU_MODELS):
-        for rank, model in enumerate(models):
-            if f"_{model}_" in name:
-                return group, rank
-    return len(_GPU_MODELS), 0
+    found = next((m for m in GPU_LOOKUP if f"_{m}_" in name), None)
+    return _GPU_RANK.get(found, (len(GPU_GENERATIONS), 0))
 
 
 def gpu_rank(gpu_type):
-    """GPU_TYPE's sort key by its model alone (_GPU_MODELS), one without a name last."""
-    return (not gpu_type, *_gpu_rank(gpu_type or ""), gpu_type or "")
+    """GPU_TYPE's sort key by its generation alone (GPU_GENERATIONS), one without a name last."""
+    return (not gpu_type, *_gpu_rank(gpu_type or ""), site.natural(gpu_type or ""))
 
 
 def gpu_order(gpu_type, order=None):
     """The sort key of GPU_TYPE in every list of types: as ORDER has them (none given: the
     site facts' gpu_order, the site's types in slurm_pool_order, cluster_tools.pools), one it
-    does not name after them by its model, one without a name last."""
+    does not name after them by its generation, one without a name last."""
     order = list((site.info().get("gpu_order") or ()) if order is None else order)
     place = order.index(gpu_type) if gpu_type in order else len(order)
     return (not gpu_type, place, *gpu_rank(gpu_type))
 
 
-# The tiers a QoS is shown by, the first to be served first: a QoS is of the tier its
+# The tiers a QoS is shown by, the last to be served first: a QoS is of the tier its
 # name's first word says (high_team1: high); any other is shown by its own name.
-QOS_TIERS = ("high", "medium", "low")
-_QOS_ORDER = ("urgent", "high", "medium", "normal", "low")
+QOS_TIERS = ("low", "medium", "high")
+QOS_ORDER = ("low", "normal", "medium", "high", "urgent")
 
 
 def qos_tier(name):
@@ -80,21 +89,21 @@ def qos_tier(name):
 
 
 def qos_order(name, order=()):
-    """The sort key of a QoS or tier NAME among those shown. ORDER, the QoS as the site
-    ranks them (qos.site_order: the first to be served first), comes first; one it does
-    not name (another cluster's, a removed one) follows the last of its tier's there,
-    else stands by its tier's word: urgent, high, medium, low, one no word tells. Then the
-    use outside Slurm, one without a name last."""
+    """The sort key of a QoS or tier NAME among those shown (order.qos). ORDER, the QoS as the
+    site has them (the rules file's qos_order), comes first; one it does not name (another
+    cluster's, a removed one, a tier) follows the last of its tier's there, else stands by its
+    tier's word: low, medium, high, urgent, one no word tells. Then the use outside Slurm, one
+    without a name last."""
     name = name or ""
     word = name.split("_", 1)[0]
-    tier = _QOS_ORDER.index(word) if word in _QOS_ORDER else len(_QOS_ORDER)
+    tier = QOS_ORDER.index(word) if word in QOS_ORDER else len(QOS_ORDER)
     order = list(order)
     if name in order:
         place = (order.index(name), 0)
     else:
         same = [i for i, q in enumerate(order) if q.split("_", 1)[0] == word]
         place = (same[-1] if same else len(order), 1)
-    return (not name, name == OUTSIDE_SLURM, *place, tier, name)
+    return (not name, name == OUTSIDE_SLURM, *place, tier, site.natural(name))
 
 
 # --- Node states --------------------------------------------------------------------
@@ -106,7 +115,7 @@ def qos_order(name, order=()):
 NODE_CLASSES = ("idle", "mix", "alloc", "maint", "drain", "down")
 OPEN_CLASSES = frozenset(("idle", "mix", "alloc"))  # still take new work
 
-_DOWN = frozenset(
+DOWN_FLAGS = frozenset(
     (
         "DOWN",
         "FAIL",
@@ -121,11 +130,11 @@ _DOWN = frozenset(
         "INACTIVE",
     )
 )
-_DRAIN = frozenset(("DRAIN", "DRAINING", "DRAINED", "REBOOT_ISSUED"))
+DRAIN_FLAGS = frozenset(("DRAIN", "DRAINING", "DRAINED", "REBOOT_ISSUED"))
 # MAINTENANCE is the JSON's word for a node in a maintenance reservation, sinfo's "maint":
 # its own class, as sinfo has it, since a window is planned and says nothing of the node's
 # health (a drained node in a window still reads drain: the admin's mark says more).
-_BASE = {"IDLE": "idle", "MIXED": "mix", "ALLOCATED": "alloc", "COMPLETING": "alloc", "BLOCKED": "alloc"}
+BASE_CLASS = {"IDLE": "idle", "MIXED": "mix", "ALLOCATED": "alloc", "COMPLETING": "alloc", "BLOCKED": "alloc"}
 
 NODE_HELP = {
     "idle": "no jobs; takes work (a powered-down cloud node counts)",
@@ -144,13 +153,13 @@ def node_class(state):
     flags = _flags(state)
     if flags == ["UP"]:
         return ""
-    if _DOWN & set(flags):
+    if DOWN_FLAGS & set(flags):
         return "down"
-    if _DRAIN & set(flags):
+    if DRAIN_FLAGS & set(flags):
         return "drain"
     if "MAINTENANCE" in flags:
         return "maint"
-    return _BASE.get(flags[0], "down")
+    return BASE_CLASS.get(flags[0], "down")
 
 
 def node_schedulable(state):
@@ -294,7 +303,7 @@ JOB_CODES = {
 JOB_HOLDS = frozenset(
     ("RUNNING", "COMPLETING", "CONFIGURING", "RESIZING", "SIGNALING", "SUSPENDED", "STOPPED", "STAGE_OUT")
 )
-_FINISHED = frozenset(
+JOB_FINISHED = frozenset(
     (
         "COMPLETED",
         "CANCELLED",
@@ -346,7 +355,7 @@ def job_holds(state):
 def job_active(state):
     """Would squeue list it by default: not finished, or still completing."""
     flags = {f.upper() for f in state or []}
-    return "COMPLETING" in flags or not (flags & _FINISHED)
+    return "COMPLETING" in flags or not (flags & JOB_FINISHED)
 
 
 def job_rank(code):
@@ -363,7 +372,7 @@ def job_rank(code):
 
 REASON_CLASSES = ("wait", "limit", "over", "nodes", "start", "held", "error")
 
-_REASON_RULES = (
+REASON_RULES = (
     (
         "wait",
         (
@@ -477,7 +486,7 @@ REASON_HELP = {
 def reason_class(code):
     """The family of a pending reason code, or "other"."""
     code = code or ""
-    for family, patterns in _REASON_RULES:
+    for family, patterns in REASON_RULES:
         if any(fnmatchcase(code, p) for p in patterns):
             return family
     return "other"

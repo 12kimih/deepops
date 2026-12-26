@@ -10,7 +10,8 @@ crates = "ct-text, ct-sys, ct-term, ct-site, ct-slurm, ct-web, ct-prom, ct-walk,
 why = "what more than one package uses, ported once and judged function by function"
 modules = [
   "accounts", "blockdev", "cleanup", "cli", "config", "dates", "enforcement", "exits", "files", "fstypes",
-  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "pools", "proc", "procfs", "prom", "prometheus", "render", "site", "sizes",
+  "gpu_live", "i18n", "job_cgroup", "live", "mariadb", "order", "path_placement", "pools", "proc", "procfs", "prom",
+  "prometheus", "render", "shares", "site", "sizes",
   "slurm", "state", "vocab",
 ]
 
@@ -43,8 +44,8 @@ wave = 1
 crates = "ct-hosts"
 why = "every minute on every node over all of /proc: the most CPU the package takes from jobs"
 modules = [
-  "boots", "container_conf", "container_gc", "docker_containers", "egress_metrics", "forbidden", "host_audit", "host_drift",
-  "host_evidence", "login_leftovers", "login_load", "login_procs", "neighbour_metrics", "package_copies",
+  "boots", "container_conf", "container_gc", "docker_containers", "editors", "egress_metrics", "forbidden", "host_audit",
+  "host_drift", "host_evidence", "login_leftovers", "login_load", "login_procs", "neighbour_metrics", "package_copies",
   "package_files", "deepops_marks", "dpkg_status", "unit_guard", "units_kept", "unix_http",
 ]
 
@@ -54,7 +55,7 @@ crates = "ct-devices"
 why = "many small exporters and appliers with one shape each: probes that run for months, timers of a minute"
 modules = [
   "bmc_reachability", "cpus", "dcgm_diag", "fs_usage", "gres_topology", "io_fairness", "io_usage", "journald",
-  "log_search", "login_reserve", "metrics", "nfsd_usage", "pin_watch", "power_policy", "raid_metrics", "raid_policy",
+  "log_search", "host_reserve", "login_reserve", "metrics", "nfsd_usage", "pin_watch", "power_policy", "raid_metrics", "raid_policy",
   "service_budget", "storcli", "tls_expiry", "tmpfiles_age", "user_path_check",
 ]
 
@@ -127,6 +128,7 @@ modules = [
   "docker_containers",
   "dpkg_status",
   "earlier_titles",
+  "editors",
   "egress_metrics",
   "emoji",
   "energy_ledger",
@@ -174,12 +176,15 @@ modules = [
   "nfsd_usage",
   "node_recovery",
   "notices",
+  "order",
   "package_copies",
   "package_files",
   "package_mirror",
+  "path_placement",
   "people_renumber",
   "person_alerts",
   "pin_watch",
+  "pools",
   "power_policy",
   "private_dirs",
   "proc",
@@ -199,6 +204,7 @@ modules = [
   "shadow_mirror",
   "shared_data",
   "shared_data_adopt",
+  "shares",
   "site",
   "site_usage",
   "sizes",

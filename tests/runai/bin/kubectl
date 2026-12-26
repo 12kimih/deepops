@@ -30,14 +30,14 @@ verb, rest = a[0], a[1:]
 valued = {
     'version': ['--output'], 'api-resources': ['--verbs', '--output'],
     'get': ['--output', '-o'], 'apply': ['--filename', '-f'],
-    'annotate': [], 'label': [], 'delete': ['--timeout'],
+    'annotate': ['--filename', '--output'], 'label': [], 'delete': ['--timeout'],
     'create': ['--dry-run', '-o', '--cert', '--key', '--from-file'],
     'patch': ['--type', '--patch'], 'rollout': [],
     'wait': ['--for', '--timeout'],
 }
 flags = {
     'get': ['--all-namespaces', '--ignore-not-found'],
-    'annotate': ['--overwrite'], 'label': ['--overwrite'],
+    'annotate': ['--overwrite', '--local'], 'label': ['--overwrite'],
     'delete': ['--ignore-not-found', '--wait'],
 }
 if verb not in valued:
@@ -146,6 +146,13 @@ elif verb == 'get':
             print('httproute.gateway.networking.k8s.io/foreign')
     else:
         fail('unsupported get resource: ' + kind)
+elif verb == 'annotate' and '--local' in opts:
+    # Offline, of a manifest: what it prints goes to apply.
+    if p != ['deepops.nvidia.com/runai-installed=true'] or output != 'yaml':
+        fail('unsupported local annotation')
+    if not opts.get('--filename', '').startswith('https://'):
+        fail('unsupported annotate filename')
+    print(json.dumps({'kind': 'CustomResourceDefinitions', 'metadata': {'name': 'gateway-api', 'owned': True}}))
 elif verb in ('annotate', 'label'):
     changed, resources = False, []
     for operand in p:
@@ -190,11 +197,14 @@ elif verb == 'create':
 elif verb == 'apply':
     count(p, 0)
     filename = opts.get('--filename', opts.get('-f'))
-    if filename and filename.startswith('https://'):
-        save_lines('gwcrds', ['gateways.gateway.networking.k8s.io', 'httproutes.gateway.networking.k8s.io'])
-        print('customresourcedefinition created')
-    elif filename == '-':
+    if filename == '-':
         doc = json.load(sys.stdin)
+        if doc['kind'] == 'CustomResourceDefinitions':
+            crds = ['gateways.gateway.networking.k8s.io', 'httproutes.gateway.networking.k8s.io']
+            save_lines('gwcrds', crds)
+            save_lines('crd-owned', crds if doc['metadata']['owned'] else [])
+            print('customresourcedefinition created')
+            sys.exit(0)
         store(doc)
         if doc['kind'] == 'ConfigMap':
             (state / doc['metadata']['name']).write_text('1')

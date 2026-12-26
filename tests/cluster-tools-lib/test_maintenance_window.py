@@ -272,7 +272,7 @@ class Base(unittest.TestCase):
             "name": "maintenance", "start": START, "end": END, "armed": True, "works": works,
             "state_file": str(self.w.dir / "state" / "state.json"), "textfile": str(self.w.dir / "mw.prom"),
             "title": "`/home` maintenance", "channel": "#status", "admin_channel": "#admin", "admin_group_id": "S1",
-            "command": ["/usr/local/libexec/maintenance-window", "/etc/cluster-tools/maintenance-window.json"],
+            "command": ["/usr/local/sbin/maintenance-window", "/etc/cluster-tools/maintenance-window.json"],
             "sshd_ports": [22], "login_users": [ME], "members": {"user1": "U1", "user2": "U2"}, **more,
         }  # fmt: skip
         path = self.w.dir / "config.json"
@@ -693,7 +693,9 @@ class TheRun(Base):
             mw.line_called_off("`/home` maintenance"), [t for c, _, t in chat.posts if c == "#status"]
         )
         admin = [t for c, _, t in chat.posts if c == "#admin"]
-        self.assertTrue(admin and "never confirmed" in admin[-1] and "confirm`" in admin[-1], admin)
+        self.assertTrue(
+            admin and "nobody confirmed it" in admin[-1] and admin[-1].endswith(" confirm."), admin
+        )
         self.assertEqual(run.outstanding(), {"jobs": [], "sessions": None}, "no deploy reserves it again")
         self.assertIn(
             'maintenance_window_confirmed{window="maintenance"} 0', Path(run.cfg["textfile"]).read_text()
@@ -763,10 +765,10 @@ class TheRun(Base):
                 told = [t for c, _, t in chat.posts if c == "#admin"]
                 self.assertEqual(len(told), 1, "once")
                 for part in (
-                    f"stays closed until {END}, then opens",
+                    "nobody can run jobs until 2026-12-09 10:00, when the cluster opens",
                     "Its start ran",
                     "Not done: ",
-                    "call-off`",
+                    "call-off opens the cluster",
                 ):
                     self.assertIn(part, told[0])
         self.assertFalse([c for c in self.words()[calls:] if c.startswith((*TAKING, "scontrol delete"))])
@@ -1793,7 +1795,7 @@ class Taking(Base):
                 ((channel, _, text),) = chat.posts
                 self.assertEqual(channel, "#admin")
                 self.assertIn(str(path), text)
-                self.assertIn("nothing is stopped, carried or opened", text)
+                self.assertIn("Nothing is stopped, done or opened until it can", text)
                 self.assertEqual((self.w.calls, self.w.reserved), ([], True))
 
     def test_a_rehearsal_that_is_held_says_so(self):
@@ -2004,6 +2006,28 @@ class EndGroup(unittest.TestCase):
                     )
                 except subprocess.TimeoutExpired:
                     self.assertFalse(stays)
+
+
+class Outside(unittest.TestCase):
+    def test_a_process_of_one_without_a_name_is_told_by_its_number(self):
+        """Who has no name (the directory does not answer) was left out: nobody heard that their
+        processes still saw the directories the window had moved from under them."""
+        host = mw.Host()
+        uids = {"11": 2001, "12": 2002, "13": 2002, "14": 0}
+
+        def read(path):
+            pid, what = path.split("/")[2:]
+            return f"Uid:\t{uids[pid]}\t0\n" if what == "status" else "0::/system.slice/cron.service\n"
+
+        with (
+            mock.patch.object(host, "read", read),
+            mock.patch.object(mw.os, "listdir", lambda path: [*uids, "self"]),
+            mock.patch.object(mw, "service_uids", lambda: ()),
+            mock.patch.object(mw, "is_person", lambda uid, services: uid > 0),
+            mock.patch("pwd.getpwuid", side_effect=lambda uid: {2001: mock.Mock(pw_name="alice")}[uid]),
+        ):
+            self.assertEqual(host.outside_sessions([]), {"alice": 1, "2002": 2})
+            self.assertEqual(host.outside_sessions(["alice"]), {"2002": 2})
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 import random
 
 import stub
+import world
 from cases import disk_report
 from cases.disk_report import EXPORTS, G, T, folder, person, project
 from judge import NOW
@@ -163,6 +164,9 @@ def scratch(add, every, mine):
     for args in ((), ("--json",), ("--top", "1")):
         add(f"a scratch space {args}", args, every, [mine], files=files, prepare=rooted, rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
     add("a scratch space with nothing listed", (), every, [mine], files={"scratch/ann/x": ""}, rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
+    spec = {"beside": True, "dead": ["{dir}/scratch"], "programs": {"stat": 'exec /usr/bin/stat "$@"\n'}}
+    for args in ((), ("--json",)):
+        add(f"a scratch space whose file server is gone {args}", args, every, [mine], files=world.files(spec), through=world.THROUGH, env={"JUDGE_PACE": "10"}, rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
     add("a scratch space not here", (), every, [mine], rules={"scratch": {**SCRATCH, "root": "{dir}/none"}})
     add("a list that may not be read", (), every, [mine], files=files, prepare=lambda top: (top / "scratch/ann").chmod(0), rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
 
@@ -181,6 +185,7 @@ BREAKS = [
     ("disk_usage", 'if s["where"] in shown]', "]"),
     ("disk_usage", "if increases.get(k, {}).get(\"bytes\") else", "if increases.get(k) else"),
     ("disk_usage", "    except PermissionError:\n        # The list", "    except KeyError:\n        # The list"),
+    ("disk_usage", "does not answer now, so", "does not answer, so"),
     ("rules", 'disk_report.consequences(bool(rule.get("holds_on")))', "disk_report.consequences(True)"),
     ("rules", "if user in data.get(\"owners\", {}).get(k, ()) or disk_report.parts_of(data, k, user)", "if user in data.get(\"owners\", {}).get(k, ())"),
     ("rules", "_disk_limit(entry, False), \"warn\"", "_disk_limit(entry), \"warn\""),

@@ -24,7 +24,6 @@ sysctl = in_tree.load("plugins/filter/sysctl.py")
 NOT_SERVED = {
     "grafana_ldap_port": "the directory Grafana connects to",
     "rsyslog_client_tcp_port": "the log server a client sends to",
-    "slurm_exporter_port": "retired (deepops_component_registry)",
     "warewulf_wwclient_port": "the privileged source port a node's wwclient connects from",
     "serial_console_port": "a serial line (ttyS1), no network port",
     "container_registry_node_port": "a Kubernetes NodePort, kube-proxy's",

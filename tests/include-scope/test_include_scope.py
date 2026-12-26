@@ -2,8 +2,8 @@
 
 Ansible evaluates the `vars` of an include_role lazily, inside the role it includes:
   - role_path and relative file lookups (file, fileglob, template) name the included
-    role, not the one that wrote them (the slurm exporter's source glob found nothing
-    in roles/managed_dir and its build context was emptied);
+    role, not the one that wrote them (an image's source glob found nothing in
+    roles/managed_dir and its build context was emptied);
   - a value from the includer's dependencies (meta) is visible there only when the
     includer itself is public (prometheus_config_dir from prometheus_paths was
     undefined in managed_dir when a playbook included prometheus privately).
@@ -153,6 +153,32 @@ class IncludeScope(unittest.TestCase):
             m for m in dir(self) if m.startswith("test_include_arguments_mean_the_same_in_the_included_role_")
         ]
         self.assertEqual(len(methods), SHARDS)
+
+
+class Shadowed(unittest.TestCase):
+    def test_no_result_is_registered_under_a_name_given_with_the_include(self):
+        """An include's vars win over what a task inside registers, so the result is never
+        seen: a component's packages were removed and then the run failed on the list it had
+        been given (host_baseline, 2026-12-27)."""
+        registered, shadowed, given = {}, [], 0
+        for path in ansible_files():
+            parts = path.relative_to(ROOT).parts
+            for task in tasks(path) if parts[0] == "roles" else ():
+                if task.get("register"):
+                    registered.setdefault(parts[1], set()).add(task["register"])
+        for path in ansible_files():
+            parts = path.relative_to(ROOT).parts
+            for task in tasks(path):
+                name, args = module(task)
+                role = parts[1] if name in ("include_tasks", "import_tasks") and parts[0] == "roles" else None
+                if name in ("include_role", "import_role") and isinstance(args, dict):
+                    role = args.get("name")
+                for variable in (task.get("vars") or {}) if role else ():
+                    given += 1
+                    if variable in registered.get(role, ()):
+                        shadowed.append(f"{path.relative_to(ROOT)}: {task.get('name')}: {variable}")
+        self.assertGreater(given, 200, "the scan has lost its way")
+        self.assertEqual(shadowed, [], "register it under another name in the included role")
 
 
 if __name__ == "__main__":

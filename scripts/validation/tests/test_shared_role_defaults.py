@@ -44,8 +44,6 @@ ROLES_PATH = [ROOT / "roles", ROOT / "roles" / "galaxy", ROOT / "submodules" / "
 
 # Deliberate per-role overrides: (variable, role).
 INTENTIONAL = set()
-# Kubernetes plugin roles each run standalone against a cluster, by design.
-STANDALONE = {"k8s_gpu_mig_strategy"}
 # runai finds a GPU Operator release some other play installed; it does not load
 # that role, so it names the release the same way as a fallback.
 FALLBACK_OK = {("roles/runai/tasks/fractioning_preflight.yml", "gpu_operator_release_name")}
@@ -96,9 +94,12 @@ DEFINED_TEST = re.compile(r"\b([a-z_][a-z0-9_]*)\s+is\s+(?:not\s+)?(?:defined|un
 ROLE_READS_OK = {
     # runai finds a GPU Operator release some other play installed (FALLBACK_OK).
     ("runai", "gpu_operator_release_name"),
-    # The order of the site's QoS goes by the partitions the site names; where it names
-    # none, the role's one partition takes every QoS and says nothing of their order.
-    ("cluster_tools", "slurm_partitions"),
+    # The order every list has the partitions in is of those the site names; the role's own
+    # one partition has none.
+    ("slurm_paths", "slurm_partitions"),
+    # Settings alone, whose readers each name people_defaults: one more role brought by this
+    # one is one more pass over every host for all of them (tests/role-dependencies).
+    ("node_access_defaults", "people_admins"),
 }
 # Plays that read a role default without its role, where the fallback they write is
 # that default.
@@ -132,7 +133,7 @@ class SharedRoleDefaultTests(unittest.TestCase):
     maxDiff = None
 
     def test_a_shared_variable_is_defined_once(self):
-        twice = {n: sorted(r) for n, r in role_defaults().items() if len(r) > 1 and n not in STANDALONE}
+        twice = {n: sorted(r) for n, r in role_defaults().items() if len(r) > 1}
         self.assertEqual(twice, {}, "define it once, in a shared defaults role the readers depend on")
         self.assertGreater(len(role_defaults()), 500, "the scan found too few role variables")
 

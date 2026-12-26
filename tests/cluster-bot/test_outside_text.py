@@ -3,6 +3,7 @@
 fed every kind of markup, shows it as typed and links, mentions and styles nothing. The
 builders are listed here one by one; a new one that takes outside text joins the list."""
 
+import re
 import sys
 import tempfile
 import unittest
@@ -73,11 +74,12 @@ class Builders(unittest.TestCase):
                 self.check(data_blocks.failed_removal_admin("/data/x", v), v)
                 self.check(data_blocks.removed(f"/data/{v}", 60, 14), v)
 
-    def test_ban_list_names_a_hosts_answer_as_text(self):
+    def test_the_ban_list_shows_a_declared_bans_note_as_text(self):
         for v in VALUES:
             with self.subTest(v=v):
-                (_, blocks), _ = bans_blocks.ban_list([], {"n1": Failed(v)}, "/example")
-                self.check("", v, blocks)
+                listed = bans_blocks.canvas([], {"192.0.2.7": ["2026-01-02", v]}, {}, True)
+                [row] = [line for line in listed.splitlines() if "192.0.2.7" in line]
+                self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, "no cell of its own")
 
     def test_a_decision_line(self):
         for v in VALUES:

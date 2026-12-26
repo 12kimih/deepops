@@ -112,11 +112,15 @@ receivers:
 {%- raw %}
         color: '{{ template "slack.color" . }}'
         title: '{{ template "slack.title" . }}'
+        # What a phone or a desktop shows of it.
+        fallback: '{{ template "slack.title" . }}'
 {% endraw %}
 {% if alertmanager_dashboard_url %}
         title_link: '{{ alertmanager_dashboard_url }}'
 {% endif %}
-        footer: 'Alertmanager'
+        # The alert's own name, which nothing else of the notice says: what a silence, the
+        # rules and cluster_tools.alert_notices call it by.
+        footer: 'Alertmanager: {% raw %}{{ template "slack.escape" .CommonLabels.alertname }}{% endraw %}'
         text: '{% if mention %}{% raw %}{{ if eq .Status "firing" }}{% endraw %}{{ mention }} {% raw %}{{ end }}{% endraw %}{% endif %}{% raw %}{{ template "slack.text" . }}{% endraw %}'
 {% endif %}
 {% endfor %}

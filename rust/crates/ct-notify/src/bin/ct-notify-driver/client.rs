@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use ct_notify::cards::DayLog;
 use ct_notify::slack::{
-    self, Class, Counts, DailyLog, Dm, Error, Keep, Log, Message, Page, Post, Record, Revision,
-    Setup, Slack, Tells, Under,
+    self, Class, Counts, DailyLog, Dm, Error, Keep, Log, Message, Page, PinKind, Post, Record,
+    Revision, Setup, Slack, Tells, Under,
 };
 use ct_text::Json;
 use ct_text::i18n::Language;
@@ -245,11 +245,25 @@ pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<An
                 .map(null)
         }
         "delete" => slack.delete(call.text(0), call.text(1)).map(null),
-        "pin_only" => {
-            let oldest = call.time(3).unwrap_or(0.0);
-            slack
-                .pin_only(call.text(0), call.text(1), call.text(2), oldest)
-                .map(null)
+        "pin_newest" => {
+            let kinds = call.items(1).iter();
+            let titles: Vec<Vec<String>> = kinds
+                .clone()
+                .map(|kind| kind.items().get(2).map(titles_of).unwrap_or_default())
+                .collect();
+            let kinds: Vec<PinKind<'_>> = kinds
+                .zip(&titles)
+                .filter_map(|(kind, titles)| match kind.items() {
+                    [family, on, ..] => Some(PinKind {
+                        family: family.text(),
+                        is_on: on.truthy(),
+                        titles,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            let oldest = call.time(2).unwrap_or(0.0);
+            slack.pin_newest(call.text(0), &kinds, oldest).map(null)
         }
         "unpin" => slack.unpin(call.text(0), call.text(1)).map(null),
         "own_user" => slack.own().map(|own| own.user.into()),
@@ -260,4 +274,9 @@ pub(crate) fn finds(name: &str, call: &Call<'_>, slack: &mut Slack) -> Option<An
         _ => return None,
     };
     Some(done.map_err(No::from))
+}
+
+fn titles_of(value: &Json) -> Vec<String> {
+    let titles = value.items().iter();
+    titles.map(|title| title.text().to_owned()).collect()
 }

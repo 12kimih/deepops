@@ -58,6 +58,8 @@
       ansible.builtin.file:
         path: "{{ _warewulf_image_rootfs }}{{ item.dest }}"
         state: touch
+        access_time: preserve
+        modification_time: preserve
         owner: root
         group: root
         mode: "0644"

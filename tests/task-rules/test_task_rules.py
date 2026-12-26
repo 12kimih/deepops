@@ -948,6 +948,38 @@ class TaskRules(unittest.TestCase):
         )
         scan.check(self)
 
+    def test_a_command_gated_by_a_file_says_itself_whether_it_ran(self):
+        """changed_when: true wins over creates and removes, so a task that ran nothing was a
+        change on every host in every run (iocost turned off where it never was, 2026-12-26)."""
+        seen, offenders = 0, []
+        for path in ansible_files():
+            for task, _ in conditioned_tasks(path):
+                name, args = module(task)
+                if name in ("command", "shell", "change_command", "change_shell") and isinstance(args, dict):
+                    if "creates" in args or "removes" in args:
+                        seen += 1
+                        if task.get("changed_when") is True:
+                            offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertGreater(seen, 10)
+        self.assertEqual(offenders, [], "leave changed_when out")
+
+    def test_a_touch_changes_a_file_once(self):
+        """`state: touch` moves the times of a file that is there, a change in every run
+        (cloud-init's switch on each host of each deploy, 2026-12-26), unless it keeps them or
+        runs only after a change."""
+        seen, offenders = 0, []
+        for path in ansible_files():
+            for task, conds in conditioned_tasks(path):
+                name, args = module(task)
+                if name != "file" or not isinstance(args, dict) or args.get("state") != "touch":
+                    continue
+                seen += 1
+                keeps = args.get("modification_time") == args.get("access_time") == "preserve"
+                if not keeps and not any("is changed" in c for c in conds) and "molecule" not in path.parts:
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertGreater(seen, 2)
+        self.assertEqual(offenders, [], "access_time and modification_time: preserve")
+
     def test_a_read_never_runs_a_changing_command(self):
         scan, offenders = Scan(PLAIN_CHANGE_OK, MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):
@@ -1857,7 +1889,11 @@ class TaskRules(unittest.TestCase):
         offenders = []
         for path in tracked("roles/*/library/*.py", "plugins/modules/*.py", "plugins/module_utils/*.py"):
             rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("roles/nvidia-dgx", "roles/galaxy/")) or rel.endswith("/deepops_command.py"):
+            # path_placement's one command is waited for with a bound of its own, and left
+            # where the kernel holds it past SIGKILL: run()'s timeout waits for it then.
+            if rel.startswith(("roles/nvidia-dgx", "roles/galaxy/")) or rel.endswith(
+                ("/deepops_command.py", "/path_placement.py")
+            ):
                 continue
             for node in ast.walk(ast.parse(path.read_text())):
                 if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):

@@ -13,8 +13,9 @@ dry_run=false
 
 # What a name file says: its lines but comments and blank ones, in any order (Docker
 # heads its copy of resolv.conf with a comment and puts search after the nameservers).
+# resolv.conf(5): a line with # or ; in its first column is a comment; Docker drops both.
 said() {
-    grep --invert-match --extended-regexp '^[[:space:]]*(#|$)' "$1" | sort || true
+    grep --invert-match --extended-regexp '^[[:space:]]*([#;]|$)' "$1" | sort || true
 }
 
 docker ps --quiet --filter "label={{ deepops_container_label }}" | while read -r id; do

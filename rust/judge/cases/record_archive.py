@@ -3,9 +3,11 @@
 import json
 import os
 
+import world
 from judge import NOW, Case, held_by_another
 
 DAY = 86400
+STAT = 'exec /usr/bin/stat "$@"\n'
 
 
 OWN = (r"(?<=, PID )\d+", "N", "each run is a process of its own")
@@ -42,6 +44,17 @@ def block(name, first, last, *more, meta=None, days=50):
     }
     return [aged(f"data/{name}/meta.json", json.dumps(about) if meta is None else meta, days), aged(f"data/{name}/chunks/000001", b"\0\1" * 40000, days),
             aged(f"data/{name}/index", "index", days), aged(f"data/{name}/tombstones", "", days, 0o600), *more]  # fmt: skip
+
+
+def dead(at):
+    """A share there, whose file server is gone, and a link into it."""
+
+    def make(directory):
+        (directory / "way").symlink_to(directory / at / "logs")
+        spec = {"dead": [f"{directory}/{at}"], "programs": {"stat": STAT}}
+        (directory / "world.json").write_text(json.dumps(spec))
+
+    return make
 
 
 def kept(path, content, days):
@@ -227,6 +240,16 @@ def cases():
     add("no records", old, {})
     add("the archive is not mounted", old, config={"dir": "{dir}/not-there"})
     add("the archive is a file", old, config={"dir": "{dir}/c.json"})
+    far = {"kind": "files", "path": "{dir}/far/logs", "min_age_days": 2}
+    near = {"kind": "files", "path": "{dir}/data", "min_age_days": 2}
+    for name, records, config in (
+        ("the archive's", None, {"dir": "{dir}/far/archive"}),
+        ("one record's", {"far": far, "near": near}, None),
+        ("a block directory's", {"far": {**far, "kind": "blocks"}, "near": near}, None),
+        ("a linked record's", {"far": {**far, "path": "{dir}/way"}, "near": near}, None),
+    ):
+        add(f"{name} file server is gone", [*old, dead("far")], records, config=config, through=world.THROUGH, env={"JUDGE_PACE": "10"})  # fmt: skip
+    add("a share below a record, whose file server is gone", [*old, dead("data/n1/far")], through=world.THROUGH, env={"JUDGE_PACE": "10"})  # fmt: skip
     for args in ((), ("-h",), ("a", "b"), ("{dir}/none",)):
         add(f"words {' '.join(args)}", args=args)
     good = {"kind": "files", "path": "/a", "min_age_days": 1}
@@ -255,6 +278,13 @@ BREAKS = [
     (R, "if len(failed) > FAILURES_NAMED else", "if failed else"),
     (R, "return 1 if failed else 0", "return 0"),
     (R, "            failed.append(name)\n", "            failed.append(name)\n            break\n"),
-    (R, "if not root.is_dir():", "if False:"),
+    (R, "if not shares.is_dir(root):", "if False:"),
+    (R, "if not shares.is_dir(path):", "if False:"),
+    # Without the question the program waits for as long as the case lets it: a break says another time.
+    (R, "shares.require(str(root))", "shares.require(str(root), seconds=19)"),
+    (R, "shares.require(str(path))", "shares.require(str(path), seconds=19)"),
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
+    (R, "except (NoAnswer, OSError, ValueError", "except (OSError, ValueError"),
+    (R, "except (config.ConfigError, NoAnswer, OSError)", "except (config.ConfigError, OSError)"),
     (R, "record[\"min_age_days\"] < 1 or", ""),
 ]  # fmt: skip

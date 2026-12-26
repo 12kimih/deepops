@@ -18,7 +18,3 @@ site_secrets_adopt_from: ""
 site_secrets_adopt_hosts: "{{ groups | machines }}"
 # Encrypts the vaulted files: the repository's (ansible.cfg vault_password_file).
 site_secrets_vault_password_file: "{{ lookup('ansible.builtin.config', 'DEFAULT_VAULT_PASSWORD_FILE') or '' }}"
-# The settings the play's roles need a real value of, by name: one the site config leaves out,
-# empty or at its placeholder is refused in this first play, before any host changes. The
-# role that uses it (plugins/filter/required_secret.py) comes an hour into a first deploy.
-site_secrets_required: []

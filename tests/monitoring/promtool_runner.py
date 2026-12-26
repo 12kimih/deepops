@@ -80,7 +80,6 @@ def kept():
 
 
 def run(args, cwd):
-    """promtool ARGS in CWD."""
-    return subprocess.run(
-        [local_promtool() or kept(), *args], cwd=cwd, capture_output=True, text=True, check=False
-    )
+    """promtool ARGS in CWD, in UTC: an alert writes a time as its host's clock says it."""
+    return subprocess.run([local_promtool() or kept(), *args], cwd=cwd, capture_output=True, text=True,
+                          check=False, env={**os.environ, "TZ": "UTC"})  # fmt: skip

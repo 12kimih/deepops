@@ -18,7 +18,9 @@ the commit with its hooks, the check, the rebase and the push. Its commit hook r
 whole check (`DEEPOPS_CHECK_WHOLE`) and records it for the tree committed, so the push finds
 it proved; after a rebase only the steps whose inputs it changed run. Where the host
 submits to Slurm and the checkout is on shared storage, both run in a batch job (`--here`:
-on this host), the push always here, through the queue below. It says of each stage what
+on this host), the push always here, through the queue below. A series is one landing too:
+`-m MESSAGE PATH... --then -m MESSAGE PATH...` makes a commit of each, in that order, and the last
+one's hook proves them all. It says what a job still waits for, and of each stage what
 ran, what the step cache had and how long it took. What a site's jobs need besides is the
 clone's to say: `git config deepops.landJob "OPTIONS"` (for `sbatch`, which also reads its
 own `SBATCH_*` variables) and `git config deepops.landSetup FILE` (a shell file the job
@@ -186,7 +188,11 @@ Python lists to find a module counts by the names asked for, not by all it holds
 of our own ([`sitecustomize.py`](../../scripts/deepops/by_name/sitecustomize.py)) says to the trace which
 module was looked for where. And a question to git (`ANSWERS`: a diff, a status, a file at a
 revision) counts by git's answer, asked again, not by `HEAD` and the index it is worked out from, so a
-commit runs again only the steps it gives another answer. The kernel's release counts for every step, the host's name
+commit runs again only the steps it gives another answer. A listing of `/etc`, and of no other directory, is
+as it was where its names were the same before the step and after it, whatever a deploy wrote there
+meanwhile (`SAME_NAMES`): each file is written under a name of the moment first, and the steps that look for
+the distribution there lost their passes for as long as a deploy ran. Not seen is a name that came and
+went while the step ran. The kernel's release counts for every step, the host's name
 and addresses for one that starts a program to say them, and whether it has an address in
 a family for one that looks a name up. What only names a host (its name, addresses, board)
 counts until the step has passed on two hosts; from then on a pass of any host is good where
@@ -267,6 +273,24 @@ call (`systemctl show` and other reads pass), and `DOCKER_HOST` names no socket.
 that reached for the host fails with the call and its caller. A test that needs
 containers goes through `tests/lib/containers.py`, which labels what it starts and
 refuses to touch anything else.
+
+### What a rule does while a source is silent
+
+A program that ends, removes, moves, cancels or refuses goes by what other things tell it: the
+directory, Slurm, Prometheus, logind, a file of its own. For each of them its tests answer one
+question: what does it do while that source is silent, slow, or answers for some only? Three
+answers are never one: the source says "none", it did not answer, and it cannot tell which. Where
+the program cannot know, it acts on nobody, says so in its journal and in a metric, and an alert
+names the host.
+
+The directory is the hard one. `getpwuid(3)`, `getent` and `nss_sss` itself say "no such account"
+for an account that never was and for everybody's while sssd is out of reach. An exemption is a
+list of logins, so an exempt administrator without a name was on no list, and
+`host_evidence` ended their processes (2026-12-26). Every rule passes `accounts.unnamed` now
+(`cluster_tools.forbidden`, `cluster_tools.ladder`).
+
+No comparison finds such a fault, as two versions of a program do the same wrong thing. It is found by
+reading what a rule decides by and asking the question of each.
 
 ### Secrets and site data
 

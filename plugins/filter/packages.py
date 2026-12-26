@@ -131,6 +131,23 @@ def packages_protected_taken(removal, named, protected):
     return taken
 
 
+def packages_needed_by_kept(needing, kept):
+    """The packages of NEEDING ({package: the lines that name what needs it}: dnf repoquery
+    --whatrequires, apt-cache rdepends --installed) that one of KEPT (names and shell
+    patterns) needs, itself not going, in NEEDING's order. What apt says around the names
+    ("Reverse Depends:") is no package's name."""
+    patterns = [str(p) for p in kept or []]
+    going = set(needing)
+    left = []
+    for package, lines in needing.items():
+        names = {
+            _base(line.strip().lstrip("|").strip()) for line in lines if len(line.strip("| ").split()) == 1
+        }
+        if any(fnmatchcase(n, p) for n in names - going for p in patterns):
+            left.append(package)
+    return left
+
+
 def packages_manual_plan(manual, auto, record, claimed, today, only=None, installs=(), grace=None):
     """What tasks_from manual_packages does this run, from apt's marks (MANUAL and AUTO:
     apt-mark showmanual and showauto), its RECORD of earlier runs ({"marked": {name:
@@ -306,6 +323,7 @@ class FilterModule:
     def filters(self):
         return {
             "packages_protected_taken": packages_protected_taken,
+            "packages_needed_by_kept": packages_needed_by_kept,
             "packages_recorded": packages_recorded,
             "packages_manual_plan": packages_manual_plan,
             "packages_named_now": packages_named_now,

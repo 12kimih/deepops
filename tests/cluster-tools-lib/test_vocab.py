@@ -33,18 +33,18 @@ class SlurmNamesTests(unittest.TestCase):
         self.assertEqual(NAMES["slurm_version"], str(pinned), "run scripts/deepops/slurm_names.py")
 
     def test_every_node_state_word_is_slurms(self):
-        words = vocab._DOWN | vocab._DRAIN | set(vocab._BASE)
+        words = vocab.DOWN_FLAGS | vocab.DRAIN_FLAGS | set(vocab.BASE_CLASS)
         slurm = set(NAMES["node_states"]) | set(NAMES["partition_states"])
         self.assertEqual(sorted(words - slurm - self.TEXT_ONLY), [])
 
     def test_every_job_state_word_is_slurms_and_every_state_has_a_code(self):
-        words = set(vocab.JOB_CODES) | vocab.JOB_HOLDS | vocab._FINISHED
+        words = set(vocab.JOB_CODES) | vocab.JOB_HOLDS | vocab.JOB_FINISHED
         self.assertEqual(sorted(words - set(NAMES["job_states"])), [])
 
     def test_every_reason_rule_matches_a_slurm_reason(self):
         dead = [
             (family, p)
-            for family, patterns in vocab._REASON_RULES
+            for family, patterns in vocab.REASON_RULES
             for p in patterns
             if p and not any(fnmatchcase(r, p) for r in NAMES["job_reasons"])
         ]
@@ -57,7 +57,7 @@ class SlurmNamesTests(unittest.TestCase):
             for r in NAMES["job_reasons"]
             if vocab.reason_class(r) == "other" and r not in vocab.ENDED_REASONS
         ]
-        self.assertEqual(other, [], "classify them in vocab._REASON_RULES (or ENDED_REASONS)")
+        self.assertEqual(other, [], "classify them in vocab.REASON_RULES (or ENDED_REASONS)")
 
 
 class NodeStateTests(unittest.TestCase):
@@ -218,11 +218,11 @@ class Order(unittest.TestCase):
     """GPU types and QoS stand in one order in every table: each person's row had them by
     hours, so a column read down named a different card on every line (2026-12-24)."""
 
-    def test_types_are_newest_first_the_consumer_cards_last(self):
+    def test_types_go_by_their_generation_the_oldest_first_its_consumer_cards_before_the_others(self):
         types = ["titan_v", "2080_ti", "v100", "rtx_8000", "", "zz_new", "a10", "h200", "pro_6000", "h100"]
         self.assertEqual(
             sorted(types, key=vocab.gpu_order),
-            ["pro_6000", "h200", "h100", "a10", "rtx_8000", "v100", "2080_ti", "titan_v", "zz_new", ""],
+            ["titan_v", "v100", "2080_ti", "rtx_8000", "a10", "h100", "h200", "pro_6000", "zz_new", ""],
         )
 
     def test_a_model_is_found_in_a_longer_name_and_never_within_another(self):
@@ -233,16 +233,16 @@ class Order(unittest.TestCase):
         names = [vocab.OUTSIDE_SLURM, "", "low", "gone", "high_b", "medium", "high_a", "urgent"]
         self.assertEqual(
             sorted(names, key=vocab.qos_order),
-            ["urgent", "high_a", "high_b", "medium", "low", "gone", vocab.OUTSIDE_SLURM, ""],
+            ["low", "medium", "high_a", "high_b", "urgent", "gone", vocab.OUTSIDE_SLURM, ""],
         )
 
     def test_the_sites_order_of_its_qos_comes_first(self):
         """One it does not name (another cluster's share, a removed one) after its tier's."""
-        site = ("urgent", "team1", "high_b", "high_a", "low", "normal")
+        site = ("normal", "low", "high_b", "high_a", "team1", "urgent")
         names = [vocab.OUTSIDE_SLURM, "", "gone", "low", "high_c", "high_a", "team1", "high_b", "medium"]
         self.assertEqual(
             sorted(names, key=lambda q: vocab.qos_order(q, site)),
-            ["team1", "high_b", "high_a", "high_c", "low", "medium", "gone", vocab.OUTSIDE_SLURM, ""],
+            ["low", "high_b", "high_a", "high_c", "team1", "medium", "gone", vocab.OUTSIDE_SLURM, ""],
         )
 
     def test_a_qos_is_of_the_tier_its_name_says_else_its_own(self):

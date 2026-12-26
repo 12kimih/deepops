@@ -121,6 +121,18 @@ def hourly(add):
     ours = [idle.job(1), idle.job(2, "bob", gres=("gpu:h100:1(IDX:1)",))]
     add("hourly: nothing runs", slurm={"jobs": []})
     add("hourly: a job leaving its GPU idle", series=series, slurm={"jobs": ours})
+    # A person's jobs stand as every list has them, those an earlier run cancelled after them.
+    held = {"n1 0": 4, "n1 1": 1, "n2 0": 3, "n2 1": 3, "n9 0": 2, "n9 1": 100}
+    several = [idle.job(100, nodes="n9", gres=("gpu:h100:1(IDX:1)",)), idle.job(2, nodes="n9"), idle.job(3, nodes="n2", gres=("gpu:h100:2(IDX:0-1)",), partition="cpu,gpu"),
+               idle.job(4, qos="low"), idle.job(1, qos="low", gres=("gpu:h100:1(IDX:1)",), partition="big"), idle.job(5, "bob", nodes="n2", partition="big")]  # fmt: skip
+    many = idle.series_of({k: idle.gpu() for k in held})
+    for name, facts in {"no order of its own": {}, "pools in its order": {"pools": ["big", "gpu", "cpu"]}, "jobs by their GPUs": {"job_order": "gpus", "hosts": ["n9", "n2"]}}.items():  # fmt: skip
+        for args in ((), ("--dry-run",)):
+            add(f"hourly: one person leaves several GPUs idle, {name} {args}", args, series=many, slurm={"jobs": several}, site=facts)  # fmt: skip
+    marked = {"job_state": ["CANCELLED"], "admin_comment": "cluster-rule-cancel gpu-idle"}
+    before = [{**idle.job(n, ran=30 * H), **marked} for n in (20, 9)]
+    begun = left(*((n, "ann", before[0]["start_time"]["number"]) for n in (20, 9)))
+    add("hourly: jobs cancelled now and by a run that was killed", series=many, slurm={"jobs": [*several, *before]}, state={"state": {"idle_cancels": begun}})  # fmt: skip
     for mode in ("report", "off", None):
         add(f"hourly: idle_cancel {mode}", series=series, slurm={"jobs": ours}, config={"idle_cancel": mode})
         told = {"state": {"idle": {"1": {"since": NOW - 9 * H, "seen": NOW - H, "reported": NOW - H}}}}
@@ -456,9 +468,9 @@ HOURS = [of("ann", 90000, 6000), of("ann", 60 * 30, 60 * 30, "a100", "low", "8")
          of("a<b", 600, 599, "old", "odd"), of("dan", 2, 1), of("", 77), of("kim", 1440, 720, "h100", "(no job)")]  # fmt: skip
 NAMED = {"max by (gpu_type, to) (deepops_gpu_type_renamed)": [stub.sample("1", gpu_type="old", to="a100"), stub.sample("1", gpu_type="", to="x")],
          usage_report.CARD_TYPES: [stub.sample("1", host="n1", device="nvidia0", gpu_type="v100")]}  # fmt: skip
-WEEK = (NOW - 7 * DAY, NOW)
 MONTH = (1796050800 - 30 * DAY, 1796050800)  # November in Seoul
 TODAY = 1798210800  # 2026-12-26 00:00 there
+WEEK = (TODAY - 7 * DAY, TODAY)  # the whole days before it
 
 
 def periods(add):
@@ -473,6 +485,13 @@ def periods(add):
         add(f"weekly {args[1:]}", args, series=week)
     for args in (("--monthly",), ("--monthly", "--dry-run"), ("--monthly", "--to", "#admin")):
         add(f"monthly {args[1:]}", args, series=month)
+    # A site's QoS: one that is gone reads as earlier, and a cluster without any has no column.
+    plain = [of("ann", 9000, 60, qos=""), of("ann", 600, 6, "a100", "", "8"), of("bob", 90, 0, qos="")]
+    unnamed = [*plain, of("root", 300, 1, "h100", "unmanaged", "")]
+    for name, rules in {"names none": {}, "names two": {"qos_order": ["high", "low"]}, "names what is no QoS": {"qos_order": ["unmanaged"]}, "names one": {"qos_order": ["high"]}}.items():  # fmt: skip
+        files = {"rules.json": json.dumps(rules)}
+        for hours, rows in {"several": HOURS, "none": plain, "none, and some outside Slurm": unnamed}.items():
+            add(f"weekly: a site that {name}, QoS held: {hours}", ("--weekly",), series=held(rows, *WEEK), files=files)  # fmt: skip
     add("weekly: nothing held", ("--weekly",))
     add("weekly: a minute held", ("--weekly",), series=held([of("dan", 2, 1)], *WEEK))
     minute = [of("ann", 600, 60), of("root", 2, 1, "h100", "unmanaged", "")]
@@ -521,9 +540,9 @@ def periods(add):
         of("dan", 60, 0, qos=None, job="12"),
     ]
     usage = [{**ACCOUNTING, "job_id": n, "user": u, "account": "lab", "qos": q, "cluster": c, "time": {**ACCOUNTING["time"], "start": s, "end": e}}
-             for n, u, q, s, e, c in ((7, "ann", "high", NOW - 5 * H, NOW - 2 * H, "c"), (7, "ann", "low", NOW - 2 * H, 0, "c"), (11, "eve", "low", NOW - H, 0, "c"), (12, "dan", "", NOW - H, 0, "c"))]  # fmt: skip
+             for n, u, q, s, e, c in ((7, "ann", "high", WEEK[1] - 5 * H, WEEK[1] - 2 * H, "c"), (7, "ann", "low", WEEK[1] - 2 * H, 0, "c"), (11, "eve", "low", WEEK[1] - H, 0, "c"), (12, "dan", "", WEEK[1] - H, 0, "c"))]  # fmt: skip
     runs = {}
-    for start, end in ((NOW - 5 * H, NOW - 2 * H), (NOW - 2 * H, NOW)):
+    for start, end in ((WEEK[1] - 5 * H, WEEK[1] - 2 * H), (WEEK[1] - 2 * H, WEEK[1])):
         runs |= held(
             [of("ann", 100, 10, qos=""), of("ann", 7, 7, qos="medium")],
             start,
@@ -537,9 +556,9 @@ def periods(add):
         slurm={"accounting": usage},
     )
     # One that began before the week: its minutes of the week alone.
-    long = [{**usage[0], "job_id": 20, "user": "kim", "qos": q, "time": {**ACCOUNTING["time"], "start": s, "end": e}} for q, s, e in (("high", NOW - 9 * DAY, NOW - 2 * H), ("low", NOW - 2 * H, 0))]  # fmt: skip
+    long = [{**usage[0], "job_id": 20, "user": "kim", "qos": q, "time": {**ACCOUNTING["time"], "start": s, "end": e}} for q, s, e in (("high", WEEK[1] - 9 * DAY, WEEK[1] - 2 * H), ("low", WEEK[1] - 2 * H, 0))]  # fmt: skip
     both = {}
-    for start, end in ((WEEK[0], NOW - 2 * H), (NOW - 2 * H, NOW)):
+    for start, end in ((WEEK[0], WEEK[1] - 2 * H), (WEEK[1] - 2 * H, WEEK[1])):
         both |= held(
             [of("kim", 100, 10, qos="", job="20")], start, end, 'job_id="20",user="kim",account="lab"'
         )
@@ -648,6 +667,36 @@ def days(add):
         slurm={"jobs": []},
         state={"state": {"day": day}},
     )
+
+    # What a message lacks is a part of its own: the hours, the hours of the day without a record.
+    at = 1798210800 - DAY
+    silent = {**{q: (503, "busy") for q, _ in (*held([], TODAY, NOW), *held([], TODAY - DAY, TODAY))}, **idle.series_of(ONE)}  # fmt: skip
+    hour = day["samples"][0]
+    for name, seen in {"no hour": [], "every hour": range(24), "all but one": range(1, 24), "some twice": [0, 0, 5]}.items():  # fmt: skip
+        samples = [{**hour, "t": at + H * n + 300} for n in seen]
+        for hours, series in {
+            "told": {**today, **held(HOURS, TODAY - DAY, TODAY)},
+            "not told": silent,
+        }.items():
+            add(f"hourly: a day with {name}, its GPU-hours {hours}", series=series, slurm={"jobs": []}, state={"state": {"day": {**day, "samples": samples}}}, site={"dashboard_url": "https://g.example/d"})  # fmt: skip
+
+
+def pins(add):
+    """What the status channel has pinned: the newest of each report."""
+
+    def kept(key, ago, **more):
+        about = {"event_type": "cluster_kept", "event_payload": {"key": key, "part": 0}}
+        return message(key, ago=ago, channel="CSTATUS", metadata=about, **more)
+
+    told = [kept("gpu-day 2026-12-25", DAY), kept("gpu-day 2026-12-24", 2 * DAY), kept("disk-day 2026-12-25", DAY - 60), kept("disk-day 2026-12-20", 6 * DAY),
+            kept("gpu-week 2026-12-21", 5 * DAY), kept("gpu-week 2026-12-14", 12 * DAY), kept("gpu-month 2026-11-01", 25 * DAY), kept("gpu-month 2026-09-01", 71 * DAY)]  # fmt: skip
+    old = {told[n]["ts"] for n in (1, 3, 5)}
+    for args in ((), ("--weekly",), ("--monthly",), ("--disk",)):
+        quiet = disk_report.series_of(disk_report.disk("n1:/home", 1000 * 2**30, 400 * 2**30, 500 * 2**30), quiet=True)  # fmt: skip
+        series = quiet if args == ("--disk",) else None
+        for name, config in {"all run": None, "two run": {"reports": ["hourly", "monthly"]}, "none runs": {"reports": []}}.items():  # fmt: skip
+            add(f"pins: {args}, {name}", args, series=series, slurm={"jobs": []}, config=config, messages=told, pins=old)  # fmt: skip
+        add(f"pins: {args}, none can be set", args, series=series, slurm={"jobs": []}, messages=told, pins=old, faults=[Fault("pins.add", 0, error="too_many_pins")])  # fmt: skip
 
 
 def begun_by(rule, of="7", t=NOW - 300, user="ann", **more):
@@ -1738,6 +1787,7 @@ def cases():
     configs(made.add)
     hourly(made.add)
     days(made.add)
+    pins(made.add)
     periods(made.add)
     alerts(made.add)
     ssh(made.add)
@@ -1761,6 +1811,10 @@ U = "usage_report"
 U = "usage_report"
 U = "usage_report"
 BREAKS = [
+    (U, '(j["user"], "order" not in j, j.get("order", order.natural(j["label"])))', '(j["user"], j["label"])'),
+    (U, '"order" not in j, j.get', '"order" in j, j.get'),
+    (U, 'key=lambda r: (order.gpu_type(r["gpu_type"]), order.qos(r["qos"]))', 'key=lambda r: (r["gpu_type"], order.qos(r["qos"]))'),
+    (U, 'names = sorted({r["qos"] for r in mine}, key=order.qos)', 'names = sorted({r["qos"] for r in mine})'),
     (U, 'found["running"] and found["run"] == j["run"]', 'found["running"]'),
     (U, 'if found["running"] and found["run"]', 'if found["run"]'),
     (U, ' and set(j["idle_on"]) <= set(found["gpus"])', ''),
@@ -1870,7 +1924,7 @@ BREAKS = [
     (U, '    for key in set(kept) - set(seen):\n        del kept[key]\n', ''),
     (U, '    if not cfg["ssh_rate"]:\n', '    if False:\n'),
     (U, 'if not k.startswith("ssh warn ")', 'if True'),
-    (U, 'sorted(starts.items(), key=lambda r: (host_key(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
+    (U, 'sorted(starts.items(), key=lambda r: (order.host(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
     (U, 'due = set(notices.due(keys, told, now, clear=0))', 'due = set(notices.due(keys, told, now))'),
     (U, 'kind=kinds.pop() if len(kinds) == 1 else "alerts"', 'kind=kinds.pop()'),
     (U, '        if not is_told:', '        if False:'),
@@ -1906,7 +1960,17 @@ BREAKS = [
     (U, '    keys |= again | (set(missed) & set(entries))', '    keys |= again'),
     (U, '    for key in set(missed) - set(entries):\n        del missed[key]\n', ''),
     (U, '        told = side_state(cfg, "disk.json")[1].get("told", {})', '        told = {}'),
-    (U, 'if stamp == dates.day(time.time()):', 'if True:'),
+    (U, 'known = {*order.site_qos(), OUTSIDE_SLURM, ""}', 'known = {*order.site_qos()}'),
+    (U, 'if len(known) == 2:', 'if False:'),
+    (U, 'if names == [""]:', 'if False:'),
+    (U, 'if body and all(row[1] == "-" for row in body):', 'if False:'),
+    (U, 'if seen < DAY_HOURS:', 'if False:'),
+    (U, 'lacks = [] if hours is not None else [NO_HOURS]', 'lacks = []'),
+    (U, 'lacks = [] if report.get("hours") is not None else [NO_HOURS]', 'lacks = []'),
+    (U, 'runs is None or run_ in runs', 'True'),
+    (U, 'days=WEEK_DAYS)).timestamp()', 'days=WEEK_DAYS + 1)).timestamp()'),
+    (U, 'for name in site_usage.silent(missing)])', 'for name in site_usage.silent(missing)[:1]])'),
+    (U, 'PIN_LOOKBACK = 70 * 86400', 'PIN_LOOKBACK = 20 * 86400'),
     (U, 'quiet = preview or again or not made(cfg)', 'quiet = preview or not made(cfg)'),
     (U, 'if now - v.get("t", 0) >= RECENT_HOURS * 3600]:\n        del cancelled', 'if False]:\n        del cancelled'),
     (U, '            ended = {job for p in now_held.values() for _, job, _ in p["jobs"]} - running', '            ended = set()'),

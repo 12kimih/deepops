@@ -20,7 +20,7 @@ use ct_sys::output;
 use crate::audit::copies::{self, Left, difference, superseded};
 use crate::audit::files::Scripts;
 use crate::audit::packages::{Owned, shipped_digests};
-use crate::audit::{Claims, shown};
+use crate::audit::{Claims, mount_table, shown};
 
 const NAME: &str = "package-copies";
 
@@ -32,7 +32,7 @@ fn run(root: &str, records: &str) -> Result<(), Failure> {
     };
     let owned = Owned::by_packages()?;
     let shipped = shipped_digests()?;
-    let copies = copies::found(root, &Scripts::default());
+    let copies = copies::found(root, &Scripts::default(), &mount_table()?);
     let copies = copies
         .into_iter()
         .filter(|copy| matches!(copy.left, Left::Offer | Left::Replaced) && !owned.has(&copy.path));

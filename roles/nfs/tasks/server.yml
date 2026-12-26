@@ -170,14 +170,9 @@
 # The filesystem each export lives on: an export inside a larger filesystem (a
 # directory under /) is watched as that filesystem.
 - name: Find the filesystem of each export
-  ansible.builtin.command:
-    argv: [findmnt, --noheadings, --output, TARGET, --target, "{{ item.path }}"]
-  loop: "{{ nfs_exports }}"
-  loop_control:
-    label: "{{ item.path }}"
-  register: nfs_exports_mounts
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
+  path_filesystem:
+    paths: "{{ nfs_exports | map(attribute='path') | list }}"
+  register: nfs_exports_places
   tags:
     - nfs
 
@@ -191,8 +186,8 @@
     textfile_keep_content: |
       # HELP nfs_export_info An NFS export of this host and the filesystem it lives on (roles/nfs).
       # TYPE nfs_export_info gauge
-      {% for result in nfs_exports_mounts.results %}
-      nfs_export_info{path="{{ result.item.path }}",mountpoint="{{ result.stdout | trim }}"} 1
+      {% for path, at in nfs_exports_places.paths.items() %}
+      nfs_export_info{path="{{ path }}",mountpoint="{{ at.mount }}"} 1
       {% endfor %}
   when: nfs_exports | length > 0
   tags:

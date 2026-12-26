@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -69,6 +70,13 @@ class HostlistTests(unittest.TestCase):
         self.assertEqual(short, "gpu[1-3,5],master,n[08-10],rack1-c[1-2],solo")
         self.assertEqual(sorted(slurm.hostnames(short)), sorted(set(names)))
         self.assertEqual(slurm.hostlist(["gpu1"]), "gpu1")
+        # Of two padded widths the shorter lost its zeros: n01 was listed as n1, another host.
+        self.assertEqual(slurm.hostlist(["n01", "n02", "n002", "n1", "n10"]), "n1,n[01-02,10],n002")
+        r = random.Random(1)
+        for _ in range(300):
+            names = {f"{r.choice(('n', 'r1-n'))}{r.randrange(120):0{r.randrange(5)}d}{r.choice(('', '-ib'))}" for _ in range(r.randrange(14))}  # fmt: skip
+            listed = slurm.hostlist(names)
+            self.assertEqual(sorted(slurm.hostnames(listed)), sorted(names), listed)
         self.assertEqual(slurm.hostlist(["gpu9", "gpu10"]), "gpu[9-10]")
         self.assertEqual(slurm.hostlist([]), "")
 

@@ -54,7 +54,7 @@ class PersonDirs(unittest.TestCase):
         self.assertEqual(self.run_it(), 0)
 
     def test_a_run_cut_short_is_finished_by_the_next(self):
-        self.run_it(only=3)  # made, not filled
+        self.run_it(only=4)  # made, not filled
         self.assertEqual(self.home(), ("0o700", []))
         self.run_it()
         self.assertEqual(self.home(), self.WHOLE)

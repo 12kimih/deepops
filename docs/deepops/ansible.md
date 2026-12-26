@@ -76,6 +76,22 @@ from the inventory (`ansible_become_password`) is not a typed one and is not tri
 Where one host's password differs from the others', give that host its own
 `ansible_become_password` (vaulted), or leave it out with `-l`.
 
+A whole deploy (`slurm-cluster.yml`, `server-cluster.yml`, `slurm-cluster/slurm.yml` and the
+Slurm upgrade) first looks for what would stop it later (`playbooks/generic/preflight.yml`,
+`roles/preflight`) and names all of it at once, for every host, before any of them changes:
+
+- a password the site config has to set (`slurm_db_password`, `grafana_cfg_pass`);
+- the account Ansible connects as, left out of `slurm_allow_ssh_user` or
+  `node_user_policy_jobs_only_users`: a compute node would refuse its next login, or end the
+  deploy's own connection as a process outside every job;
+- a `cluster_tools_system_reserve` that would leave people less than half of a login node or
+  a standalone server;
+- a port of a service the host gets for the first time that another program holds;
+- a role the deploy runs there that is not ported to the host's platform.
+
+Run `playbooks/generic/preflight.yml` alone to ask only that. A run of chosen `--tags` leaves
+it out. The role that needs each of these still asks for it itself.
+
 ## Ansible Playbooks
 
 [Ansible playbooks](https://docs.ansible.com/ansible/latest/user_guide/playbooks.html) are files which manage the configuration of remote machines.
@@ -133,6 +149,28 @@ would start fail2ban
 changed: [node1]
 ```
 
+A role that restarts a unit it writes asks for `state: current`, never for a restart
+where this run changed a file: a run that stopped between the write and the restart leaves
+the file right, and the next one would restart nothing. `current` starts the unit and
+restarts it where the host holds something newer than it runs with: its own files, those
+the task names (`reads`), or the program, when a package replaced it.
+
+```yaml
+- name: Run the watch
+  systemd_unit:
+    name: example-watch.service
+    enabled: true
+    state: current
+    reads: [/etc/example/watch.json]                     # beside the unit's own files
+    written: "{{ watch_unit is changed or watch_config is changed }}"   # for a preview
+    daemon_reload: true
+```
+
+`start: false` leaves a unit that is off as it is (a distribution's service a role takes
+its settings away from). A restart through a handler is looked for by
+`roles/restart_due` instead. `tests/restart-due/test_host_decides.py` holds both over the
+whole tree, with what does otherwise and why.
+
 A unit's drop-in (`/etc/systemd/system/<unit>.d/<name>.conf`) is written or removed
 through `systemd_dropin` (`plugins/action`, rule 30): it makes the directory no package
 ships, writes the file as `copy` does (previewed and diffed under `--check --diff`),
@@ -143,6 +181,16 @@ Every in-tree module returns a diff when it changes something (rule 21), so `--d
 shows what it would remove, write or install, never only that it would. Files are
 found through `find_present` (rule 25): a path not on the host (a directory this run
 would make, a component a host never had) is an empty directory, not a warning.
+
+A path a site may keep on a share (the software tree, homes, the scratch space, an archive)
+is never the first thing a role looks at. A `stat`, `[ -e ]`, `realpath` or `findmnt
+--target` below a hard NFS mount whose server is gone does not return, and no module has a
+time of its own. `path_filesystem` (`plugins/action`) tells where a path is from the mount
+table alone, and with `answering: true` asks the share itself for 20 seconds: the task then
+fails, naming the share, before anything below it is touched. The programs of
+`roles/cluster_tools_lib` ask the same way (`cluster_tools/shares.py`), and the component
+record asks for the items it is given. `tests/path-filesystem` fails on a role that works
+below such a path without asking and on any `findmnt --target`.
 
 Every package is installed through `repo_package` (`plugins/action`, rule 35): apt or
 dnf with their own arguments (`use: apt` or `use: dnf`; without it the host's package

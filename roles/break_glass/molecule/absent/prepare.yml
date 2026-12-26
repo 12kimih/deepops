@@ -1,0 +1,36 @@
+---
+- name: Prepare the host
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+# The stacks as the host has them, so verify.yml can show they came back.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install authselect (RHEL family)
+      ansible.builtin.package:
+        name: authselect
+        state: present
+      when: ansible_facts.os_family == 'RedHat'
+
+    # As the distribution's installer does; the image has none, and its files are older.
+    - name: Select authselect's profile for local users (RHEL family)
+      ansible.builtin.shell:
+        cmd: authselect select local --force || authselect select minimal --force
+      changed_when: true
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Save the stacks before the hook
+      ansible.builtin.command:
+        argv: [sh, -c, 'mkdir -p /root/pam-before && cp -L /etc/pam.d/* /root/pam-before/']
+        creates: /root/pam-before
+
+    - name: Report the sessions
+      ansible.builtin.include_role:
+        name: break_glass
+        public: true  # its include arguments read its own settings (tests/include-scope)
+
+    - name: Read the session stacks
+      ansible.builtin.command:
+        argv: [grep, -Rl, break-glass-session, /etc/pam.d/]
+      changed_when: false

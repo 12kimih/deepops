@@ -13,6 +13,11 @@
     component_record_action: begin
     component_record_items: "{{ hpcsdk_items }}"
 
+- name: Require the HPC SDK's filesystem to answer
+  path_filesystem:
+    paths: ["{{ hpcsdk_install_dir }}"]
+    answering: true
+
 # "Linux installations require some version of the GNU Compiler Collection (including gcc,
 # g++, and gfortran compilers) to be installed and in your $PATH prior to installing HPC SDK
 # software" (Installation Guide, 1.1).

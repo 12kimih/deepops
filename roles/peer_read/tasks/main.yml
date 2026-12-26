@@ -44,7 +44,7 @@
   ansible.builtin.set_fact:
     peer_read_output: "{{ _got }}"
     peer_read_done: "{{ _got | list | sort }}"
-    peer_read_unread: "{{ peer_read_hosts | reject('in', _got) | unique | sort }}"
+    peer_read_unread: "{{ peer_read_hosts | reject('in', _got) | unique | list }}"
   vars:
     _got: "{{ (peer_read_result if peer_read_facts | length > 0 else peer_read_command).results | default([]) | peer_read_got }}"
 

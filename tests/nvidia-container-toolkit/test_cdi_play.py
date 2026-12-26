@@ -20,6 +20,7 @@ takes the line out and keeps the rest of the file.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -67,9 +68,25 @@ PACKAGE_ENV = """# This file can be used to override the configuration of the
 # NVIDIA_CTK_CDI_OUTPUT_FILE_PATH=/var/run/cdi/nvidia.yaml
 """
 
+# The refresh service as systemd would show it, never this host's own: ran once since the
+# boot, or not installed yet.
+SYSTEMCTL = """#!/bin/sh
+for word; do case $word in show | -P | --*) ;; *) break ;; esac; done
+case $UNIT:$word in
+  *:Type) echo oneshot ;;
+  ran:ActiveState) echo inactive ;;
+  ran:Result) echo success ;;
+  ran:ExecMainStatus) echo 0 ;;
+  ran:ExecMainStartTimestamp) echo Fri 2026-12-25 09:00:00.000000 UTC ;;
+  ran:nvidia-cdi-refresh.*) printf 'LoadState=loaded\\nActiveState=inactive\\nUnitFileState=enabled\\nResult=success\\n' ;;
+  none:nvidia-cdi-refresh.*) echo LoadState=not-found ;;
+  *:is-enabled) echo enabled ;;
+esac
+"""
+
 
 class Cdi(unittest.TestCase):
-    def run_cdi(self, spec_present, cdi=True, check=True, env_text=None):
+    def run_cdi(self, spec_present, cdi=True, check=True, env_text=None, unit="ran"):
         base = local_scratch.directory("toolkit-cdi")
         self.addCleanup(local_scratch.remove, base)
         spec = base / "cdi" / "nvidia.yaml"
@@ -89,7 +106,12 @@ class Cdi(unittest.TestCase):
             "nvidia_container_toolkit_cdi_env": str(self.env_file),
             "nvidia_container_toolkit_package_hook": str(base / "90-cdi-refresh"),
         }
+        fake = base / "bin" / "systemctl"
+        fake.parent.mkdir()
+        fake.write_text(SYSTEMCTL)
+        fake.chmod(0o755)
         env = unrecorded.env(
+            PATH=f"{fake.parent}:{os.environ['PATH']}", UNIT=unit,
             ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_DISPLAY_SKIPPED_HOSTS="true",
             ANSIBLE_LIBRARY=str(ROOT / "roles" / "component_record" / "library"),
         )  # fmt: skip
@@ -124,9 +146,11 @@ class Cdi(unittest.TestCase):
         )
 
     def test_a_missing_specification_is_generated_and_stays_the_path(self):
-        out, record, spec = self.run_cdi(spec_present=False)
-        self.assertEqual(self.generated(out), "changed")
-        self.assertIn(f"file:{spec}", record)
+        for unit in ("ran", "none"):
+            with self.subTest(unit=unit):
+                out, record, spec = self.run_cdi(spec_present=False, unit=unit)
+                self.assertEqual(self.generated(out), "changed")
+                self.assertIn(f"file:{spec}", record)
 
     def test_with_cdi_off_nothing_is_generated_and_the_path_stays(self):
         out, record, spec = self.run_cdi(spec_present=False, cdi=False, check=False)

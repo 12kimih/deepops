@@ -137,7 +137,7 @@ class Revert(unittest.TestCase):
         names = [t.get("name") for t in load("roles/io_fairness/tasks/absent.yml")]
         self.assertLess(names.index("Turn iocost off"), names.index("Remove what this component installed"))
         reset = load("roles/io_fairness/tasks/absent.yml")[0]
-        self.assertEqual(reset["command"]["argv"][1], "reset")
+        self.assertEqual(reset["change_command"]["argv"][1], "reset")
 
 
 if __name__ == "__main__":

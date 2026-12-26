@@ -12,6 +12,11 @@
       (package_mirror_repos).
     quiet: true
 
+- name: Require the mirror's storage to answer
+  path_filesystem:
+    paths: ["{{ package_mirror_root }}"]
+    answering: true
+
 # The storage is the site's: a missing parent is an unmounted file system, never one to
 # make on the root disk.
 - name: Look for the mirror directory's parent
@@ -96,7 +101,8 @@
   systemd_unit:
     name: package-mirror.timer
     enabled: true
-    state: "{{ 'restarted' if package_mirror_units is changed else 'started' }}"
+    state: current
+    written: "{{ package_mirror_units is changed }}"
     daemon_reload: true
 
 # The textfile directory is a tmpfs: the last run's metrics come back at boot.

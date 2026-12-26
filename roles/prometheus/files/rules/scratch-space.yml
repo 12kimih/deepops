@@ -10,13 +10,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Scratch cleanup overdue"
           summary: "The scratch space on {{ $labels.host }} has not been cleaned up for 3 days"
-          description: >-
-            The daily cleanup failed or did not run, so files unused past their date stay
-            and people's purge lists go stale: `journalctl -u scratch-space-purge` and
-            `systemctl list-timers scratch-space-purge.timer` on the host.
+          description: "Old files stay and fill it, and people see an old list of what is due."
+          action: >-
+            On the host, `journalctl -u scratch-space-purge` says why and `systemctl
+            list-timers scratch-space-purge.timer` whether it is due.
           # evidence: stale('scratch-space-purge')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(scratch-space-purge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(scratch-space-purge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.
@@ -28,10 +29,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The scratch space cleanup on {{ $labels.host }} has reported no success for 3 days"
-          description: "`journalctl -u scratch-space-purge` and `systemctl list-timers scratch-space-purge.timer` on the host."
+          title: "Scratch cleanup never ran"
+          summary: "The scratch space on {{ $labels.host }} has never been cleaned up"
+          description: "Old files stay and fill it."
+          action: >-
+            On the host, `journalctl -u scratch-space-purge` says why and `systemctl
+            list-timers scratch-space-purge.timer` whether it is due.
           # evidence: never('scratch-space-purge')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(scratch-space-purge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(scratch-space-purge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The walk stopped at its bound: files past it are reached a day later, and a
       # filesystem that always hits it is never cleaned whole.
@@ -41,10 +46,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The scratch space cleanup on {{ $labels.host }} stops at its entry bound"
-          description: >-
-            Each run looked at scratch_space_purge_max_entries entries and stopped: raise it
-            (roles/scratch_space) or find who holds the files (`quota -s`, disk report).
+          title: "Scratch cleanup incomplete"
+          summary: "The cleanup of the scratch space on {{ $labels.host }} does not get through all files"
+          description: "Some old files stay."
+          action: "Raise scratch_space_purge_max_entries, or find in the disk report who holds so many files."
           # evidence: rows('Entries looked at', 'scratch_space_purge_scanned_files{host=%q}', '{value:si}', by='host');
           #   rows('Most files on the host', 'sort_desc(topk(5, disk_quota_used_inodes{host=%q}))', '{user} {filesystem} {value:si}', by='host', ordered=True)
           evidence: "Entries looked at: {{ with printf `scratch_space_purge_scanned_files{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files on the host: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q}))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.filesystem }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
@@ -56,15 +61,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The scratch space cleanup on {{ $labels.host }} cannot read its {{ $labels.clock }} clock"
+          title: "Scratch cleanup removes nothing"
+          summary: "The cleanup of the scratch space on {{ $labels.host }} cannot tell how old files are"
           description: >-
-            The scratch filesystem does not record what the cleanup judges by (mounted
-            noatime under the access clock), so it lists and removes nothing: mount it
-            relatime (host_baseline_mount_options) or set scratch_space_purge_clock.
-            `journalctl -u scratch-space-purge` names the mount.
+            Old files stay and fill it. The filesystem does not record the {{
+            $labels.clock }} time.
+          action: >-
+            Mount it relatime (host_baseline_mount_options), or set another
+            scratch_space_purge_clock. `journalctl -u scratch-space-purge` on the host
+            names the mount.
           # evidence: rows('Clock not recorded', 'scratch_space_purge_clock_known{host=%q} == 0', '{clock}', by='host');
-          #   rows('Units listed', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
-          evidence: "Clock not recorded: {{ with printf `scratch_space_purge_clock_known{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"clock\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock }}{{ end }}{{ else }}no data{{ end }}. Units listed: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Files due', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
+          evidence: "Clock not recorded: {{ with printf `scratch_space_purge_clock_known{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"clock\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock }}{{ end }}{{ else }}no data{{ end }}. Files due: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The cleanup removes a file only once its owner's notice reached them (notice_required,
       # cluster_removal_requires_notice); it could not read that record
@@ -74,13 +82,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The scratch space cleanup on {{ $labels.host }} cannot read whom it told"
-          description: >-
-            It removes a file only after its owner's notice reached them and could not read
-            that record from Prometheus, so it removes nothing: `journalctl -u
-            scratch-space-purge` on the host names the reason.
-          # evidence: rows('Units listed', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
-          evidence: "Units listed: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          title: "Scratch cleanup removes nothing"
+          summary: "The cleanup of the scratch space on {{ $labels.host }} cannot tell whom it has told"
+          description: "It removes a file only after its owner was told, so old files stay and fill it."
+          action: >-
+            `journalctl -u scratch-space-purge` on the host says why it cannot read
+            the record from Prometheus.
+          # evidence: rows('Files due', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
+          evidence: "Files due: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # Files past their date kept a day or more for want of a delivered notice: their
       # owners cannot be reached (not linked to Slack, SlackDmUnlinked), or the usage
@@ -92,13 +101,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The scratch space cleanup on {{ $labels.host }} has kept files for want of a notice for a day"
-          description: >-
-            Their date has come and no notice reached their owners: an owner not linked
-            to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their
-            files until one is linked; otherwise the usage report's disk run tries each, so
-            `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u
-            slurm-usage-report-disk` on its host.
+          title: "Scratch files kept, owners not told"
+          summary: >-
+            Old files on the scratch space of {{ $labels.host }} stay because their
+            owners could not be told
+          description: "They take up space past their date."
+          action: >-
+            Link the owners to Slack (`slack` in people.yml). If all are linked,
+            `journalctl -u slurm-usage-report-disk` on the host of the usage report
+            says why they were not told.
           # evidence: rows('Kept', 'scratch_space_purge_untold_files{host=%q} > 0', '{user} {value:count}', by='host')
           evidence: "Kept: {{ with printf `scratch_space_purge_untold_files{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"

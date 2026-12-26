@@ -4,6 +4,7 @@ one sync, many days of them over an upstream that moves and fails, and the snaps
 import json
 import random
 
+import world
 from judge import HOLDS, NOW, Case
 
 DAY = 86400
@@ -44,6 +45,9 @@ LINKS = r"""export LC_ALL=C; "$@"; s=$?; cd shared/repos
 done; exit $s"""
 
 
+GONE = "no answer within 20 s"  # what a program says of a file server that is gone
+
+
 def cases():
     out = []
 
@@ -70,6 +74,12 @@ def cases():
     add("no arches said", cfg={k: v for k, v in config().items() if k != "arches"})
     add("a sync over the snapshot of the day", files=snapshots("2026-12-26", latest="snapshots/2026-12-26"))
     add("a sync over what one before left", files={**snapshots(".new-2026-12-26", ".old-2026-12-26", ".new-2026-12-25"), "shared/repos/.latest": "x", "shared/repos/.sync/epel/repodata/stale.gz": "s", "shared/repos/.sync/epel/gone.rpm": "g"})  # fmt: skip
+    aside = snapshots(".old-2026-12-25", ".old-2026-12-24", "2026-12-24", ".new-2026-12-25", latest="snapshots/2026-12-25")  # fmt: skip
+    add("one before was stopped as it published", files=aside)
+    add("one before was stopped as it published, and a repository fails", files={**aside, "upstream/ohpc.fails": ""})  # fmt: skip
+    add("one before was stopped as it published the first", files=snapshots(".new-2026-12-26"))
+    add("a file where a snapshot was moved aside", files={"shared/repos/snapshots/.old-2026-12-24": "x", "shared/repos/snapshots/.old-": "x", "upstream/ohpc.fails": ""})  # fmt: skip
+    add("snapshots nobody may read", files={"shared/repos/snapshots": lambda p: (p.mkdir(parents=True), p.chmod(0))})  # fmt: skip
     add(
         "a stale link beside latest",
         files={
@@ -129,6 +139,17 @@ def cases():
         "modes and times",
         files={"upstream/epel/repodata/shut": lambda p: (p.write_text("x"), p.chmod(0o640))},
     )
+    gone = {"root": True, "cwd": "{dir}", "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
+    asks = {"replies/stat": 'exec /usr/bin/stat "$@"\n'}
+    for root in ("/share/repos", "/way/repos", "/share"):
+        for action in ("sync", "show"):
+            add(f"the storage's server is gone: {action}, {root}", action, config(root=root), world.files(gone, **asks), through=world.THROUGH, env={"JUDGE_PACE": "10"}, says=GONE)  # fmt: skip
+    # The directory above the root is on a share of its own.
+    table = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 0:9 / {dir}/shared rw - nfs srv:/a rw\n3 2 0:10 / {dir}/shared/repos rw - nfs srv:/b rw\n"
+    for name, answers in {"both answer": ":", "the one above is silent": '[[ "$*" == */repos ]]', "its own is silent": '[[ "$*" != */repos ]]'}.items():  # fmt: skip
+        for action in ("sync", "show"):
+            says = GONE if "own" in name or "above" in name and action == "sync" else ""
+            add(f"two shares, {name}: {action}", action, files={"mountinfo": table, "replies/stat": f'[ "$1" = -f ] || exec /usr/bin/stat "$@"\n{answers}\n', "shared/repos/x": ""}, host=["?path\t/proc/self/mountinfo\t{dir}/mountinfo"], says=says)  # fmt: skip
     add("the storage is not there", cfg=config(root="{dir}/none/repos"))
     add("the storage is a file", files={"shared/x": None, "shared": "x"})
     add("a root with a slash at its end", cfg=config(root="{dir}/shared/repos/"))
@@ -194,6 +215,9 @@ def many_days(add, seed):
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
+    ("package_mirror", "if not shares.is_dir(", "if not os.path.isdir("),
+    ("package_mirror", "        shares.require(cfg[\"root\"])\n", ""),
     ("package_mirror", "if code != 0:\n                        break", "if code != 0:\n                        continue"),
     ("package_mirror", '"--import", *repo["gpgkey"].split()', '"--import", repo["gpgkey"]'),
     ("package_mirror", 'f"--installroot={keyring}", "--releasever=/", ', 'f"--installroot={keyring}", '),
@@ -215,6 +239,10 @@ BREAKS = [
     ("package_mirror", "if p.is_dir() and DATE.fullmatch(p.name)", "if DATE.fullmatch(p.name)"),
     ("package_mirror", "        final.rename(old)", "        shutil.rmtree(final)\n        old.mkdir()\n        (old / 'x').mkdir()\n        raise SystemExit(9)"),
     ("package_mirror", "            shutil.rmtree(os.path.join(dest, METADATA), ignore_errors=True)", "            pass"),
+    ("package_mirror", "        recover(root)\n        for repo", "        for repo"),
+    ("package_mirror", 'and final.exists()):', "):"),
+    ("package_mirror", 'name.startswith(".new-") or ', ""),
+    ("package_mirror", "            (base / name).rename(final)", "            pass"),
     ("package_mirror", 'f.endswith(".rpm")', "f"),
     ("package_mirror", 'and os.path.isfile(os.path.join(dest, METADATA, "repomd.xml"))', ""),
     ("package_mirror", "return 1 if failed else 0", "return 0"),

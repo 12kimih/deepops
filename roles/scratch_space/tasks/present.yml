@@ -26,6 +26,11 @@
     quiet: true
   when: not ansible_check_mode
 
+- name: Require the scratch filesystem to answer
+  path_filesystem:
+    paths: ["{{ scratch_space_root }}"]
+    answering: true
+
 - name: Make the scratch space's top directory
   ansible.builtin.file:
     path: "{{ scratch_space_root }}"
@@ -116,7 +121,8 @@
       systemd_unit:
         name: scratch-space-purge.timer
         enabled: true
-        state: "{{ 'restarted' if scratch_space_units_written is changed else 'started' }}"
+        state: current
+        written: "{{ scratch_space_units_written is changed }}"
         daemon_reload: true
 
     # The record of each run's removals, for the usage report's DM on another host

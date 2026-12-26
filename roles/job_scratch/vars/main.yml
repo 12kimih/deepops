@@ -3,6 +3,13 @@
 # land on the root filesystem again. A host with no mount there (a Warewulf node without
 # disks, booted from an image that has the drop-in) has nothing to wait for.
 _job_scratch_dropin: /etc/systemd/system/slurmd.service.d/job-scratch.conf
+# Prints whether slurmd is "older" than the mount at $1 or "runs" since it, nothing where it
+# does not run.
+_job_scratch_slurmd_older: >-
+  systemctl is-active --quiet slurmd.service || exit 0;
+  mounted=$(systemctl show -P ActiveEnterTimestampMonotonic -- "$(systemd-escape -p --suffix=mount "$1")");
+  began=$(systemctl show -P ExecMainStartTimestampMonotonic slurmd.service);
+  if [ "${mounted:-0}" -gt "${began:-0}" ]; then echo older; else echo runs; fi
 # On the host's own disks (roles/local_disk): their filesystem's mount, the one entry of
 # the job_scratch use, which a Warewulf node gets from its nodes.conf entry instead.
 _job_scratch_on_disks: "{{ local_disk_devices | length > 0 }}"

@@ -14,7 +14,7 @@ import yaml
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import canonical, render, same_name  # noqa: E402
+from ansible_yaml import canonical, condition, render, same_name  # noqa: E402
 from repo_scan import module  # noqa: E402
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
@@ -97,6 +97,26 @@ class Drained(unittest.TestCase):
         self.assertTrue(render(pending, {**done, "mig_in_place": {"rc": 1}}))
         self.assertTrue(render(pending, {**done, "mig_persisted": {"stdout": ""}}))
         self.assertFalse(render(pending, {**done, "has_mig": {"rc": 1}}))
+
+
+class Specification(unittest.TestCase):
+    """The CDI specification lists the MIG devices and follows no change by itself. A run that
+    stopped after the change left the old one, on a node with nothing pending any more."""
+
+    def test_the_change_is_noted_before_it_is_made(self):
+        names = [t.get("name") for t in APPLY_PLAY["tasks"]]
+        note = APPLY_PLAY["tasks"][names.index("Note that the layout changes")]
+        self.assertEqual(note["copy"]["dest"], "{{ mig_changed_at }}")
+        self.assertLess(names.index("Note that the layout changes"), names.index("Apply MIG configuration"))
+        self.assertTrue(DEFAULTS["mig_changed_at"].startswith("/run/"), "a boot makes the specification")
+
+    def test_a_node_with_nothing_pending_makes_up_for_it(self):
+        task = next(t for t in PLAY["tasks"] if "CDI specification older" in str(t.get("name")))
+        self.assertEqual(module(task)[1]["state"], "current")
+        self.assertEqual(module(task)[1]["reads"], "{{ mig_changed_at }}")
+        for exists, pending, runs in ((True, False, True), (True, True, False), (False, False, False)):
+            values = {"mig_changed": {"stat": {"exists": exists}}, "mig_change_pending": pending}
+            self.assertEqual(condition(task["when"], values), runs)
 
 
 if __name__ == "__main__":

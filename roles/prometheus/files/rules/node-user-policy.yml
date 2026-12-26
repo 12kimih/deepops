@@ -20,16 +20,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.name }} runs on compute node {{ $labels.host }}"
-          description: >-
-            A user manager outside any job, for a user who does not linger.
-            `systemctl status {{ $labels.name }}` on {{ $labels.host }} shows what
-            started it; `grep pam_systemd /etc/pam.d/common-session` there shows whether
-            pam_systemd came back (playbooks/slurm-cluster/node-access.yml turns it off;
-            alert HostPamStackDrift). `systemctl stop {{ $labels.name }}` ends it.
+          title: "Background session on a compute node"
+          summary: "A background session ({{ $labels.name }}) runs on the compute node {{ $labels.host }}"
+          description: "Programs in it run outside every job and past its limits."
+          action: >-
+            `systemctl stop {{ $labels.name }}` on the host ends it. If they come
+            back, playbooks/slurm-cluster/node-access.yml turns them off again.
           # evidence: siblings('UserManagerNotAllowed', '{name}');
           #   spread('UserManagerNotAllowed')
-          evidence: "UserManagerNotAllowed for it now: {{ with printf `ALERTS{alertname=\"UserManagerNotAllowed\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. UserManagerNotAllowed by host: {{ with query `count by (host) (ALERTS{alertname=\"UserManagerNotAllowed\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Also there now: {{ with printf `ALERTS{alertname=\"UserManagerNotAllowed\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Every host with it: {{ with query `(count by (host) (ALERTS{alertname=\"UserManagerNotAllowed\"})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((count by (host) (ALERTS{alertname=\"UserManagerNotAllowed\"})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A person's process outside every Slurm job on a host where people run only
       # inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence
@@ -47,22 +46,22 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: process-outside-job}
         annotations:
-          summary: "{{ $labels.user }} runs {{ printf \"%.0f\" $value }} process(es) outside every Slurm job on {{ $labels.host }}"
+          title: "Processes outside jobs"
+          summary: >-
+            {{ $labels.user }} runs {{ printf "%.0f" $value }} {{ if eq $value 1.0
+            }}process{{ else }}processes{{ end }} outside every job on {{ $labels.host
+            }}
           description: >-
-            {{ $labels.host }} is jobs-only: every process of a person belongs in a Slurm
-            job's cgroup, where the job's limits, accounting and end reach it, and the node
-            ends what is not (cluster_end_processes_outside_jobs). These still run: the rule
-            only reports here, or `journalctl -u host-evidence` on the host says why they
-            were not ended. {{ $labels.user }} sees them in `usage` (no DM while they run). The
-            evidence names the commands; as root on the host
-            `ps -u {{ $labels.user }} -o pid,lstart,args` lists them and
-            `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service,
-            an at job's under atd.service, a user manager's under user@UID.service).
+            They take the node's CPU and memory from the jobs. This is forbidden
+            there, and they were not ended by themselves.
+          action: >-
+            As root on the host, `ps -u {{ $labels.user }} -o pid,lstart,args` lists
+            them and `journalctl -u host-evidence` says why they were not ended.
           # evidence: fact('Processes: {value:count}');
           #   rows('Outside jobs here', 'host_evidence_outside_job_processes{host=%q, user=%q}', '{process} {value:count}', by=('host', 'user'));
           #   rows('On other hosts', 'sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})', '{host} {value:count}', by=('host', 'user'), none='none');
           #   node_jobs()
-          evidence: "Processes: {{ printf \"%.0f\" $value }}. Outside jobs here: {{ with printf `host_evidence_outside_job_processes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. On other hosts: {{ with printf `sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Processes: {{ printf \"%.0f\" $value }}. Outside jobs here: {{ with printf `host_evidence_outside_job_processes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. On other hosts: {{ with printf `(sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.host $labels.user $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A process of a person in no job the node ended (cluster_tools.forbidden): its
       # person is told by DM, and the administrators read it in the notices' record
@@ -73,15 +72,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: process-outside-job, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, which ran outside every Slurm job"
-          description: >-
-            {{ $labels.host }} is jobs-only: a person's processes run inside Slurm jobs
-            (cluster_end_processes_outside_jobs). {{ $labels.user }} is told by DM
-            (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on
-            the host names each process ended.
+          title: "Process outside jobs ended"
+          summary: >-
+            {{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }},
+            which ran outside every job
+          description: "On compute nodes people's programs run only inside jobs."
+          action: "Nothing. {{ $labels.user }} was told by DM."
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="process-outside-job", user=%q}', '{process} on {host} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"process-outside-job\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"process-outside-job\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"process-outside-job\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The rule of a jobs-only host is written (node_user_policy_jobs_only) but no run
       # of roles/host_evidence read it: nothing watches the host's processes.
@@ -93,12 +92,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "No process of {{ $labels.host }} is checked against its jobs-only rule"
-          description: >-
-            roles/node_user_policy declared {{ $labels.host }} jobs-only, but
-            roles/host_evidence did not report reading the rule: it is not deployed there
-            (playbooks/slurm-cluster/host-evidence.yml) or its run fails
-            (`systemctl status host-evidence.service` on the host).
+          title: "Processes outside jobs not checked"
+          summary: "{{ $labels.host }} is not checked for processes outside jobs"
+          description: "People's programs could run there past Slurm's limits."
+          action: >-
+            Run playbooks/slurm-cluster/host-evidence.yml on the host. `systemctl
+            status host-evidence.service` there says why its run fails.
           # evidence: units('host-evidence')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

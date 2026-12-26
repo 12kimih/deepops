@@ -24,7 +24,10 @@ One node is in the round at a time. When none is, every node still pending is re
   no Prometheus, no sample, a measurement older than FRESH or one apt could not make,
   package lists not refreshed within the node's declared age (apt plans from the lists
   it last fetched, so a node that cannot refresh them reads nothing pending for ever)
-  take the node as having updates, and say so;
+  take the node as having updates, and say so. A node that boots an image (Warewulf)
+  is upgraded in its image, never by its reboot program: what it has to do is to boot
+  its image's newest build, and one that runs it has nothing (a round rebooted each such
+  node every month for "updates unknown", 2026-12-26);
 - of the rest, the node whose jobs end soonest is taken (an idle one first, a job
   without an end last, the configured order between equals), so the round waits least.
 
@@ -111,7 +114,15 @@ FACTS = {
     "os_updates_lists_last_success_timestamp_seconds": "lists",
     "os_updates_lists_max_age_seconds": "lists_max_age",
 }
-FACTS_QUERY = f'{{__name__=~"{"|".join(FACTS)}", kind=~"all|"}}'
+# The image a node boots, as its Warewulf server has it (label node); the nodes that run an
+# earlier build of theirs (roles/prometheus rules/os-updates.yml); and that a node says which
+# packages it runs, without which nobody knows whether it is behind.
+IMAGE, BEHIND, REPORTS = (
+    "warewulf_node_image_info",
+    "deepops:node_image_behind:info",
+    "os_updates_packages_digest_info",
+)
+FACTS_QUERY = f'{{__name__=~"{"|".join([*FACTS, IMAGE, BEHIND, REPORTS])}", kind=~"all|"}}'
 # A measurement older than this says nothing of today: os_updates measures daily, at
 # every boot and after every dpkg run.
 FRESH = 2 * 86400
@@ -137,12 +148,18 @@ def out_of_service(node):
 
 
 def judge(facts, why, now):
-    """(has updates, why) of a node whose update facts are FACTS (FACTS' values, or fewer)
-    at NOW; WHY says why none could be read at all. Only a fresh, whole measurement, from
+    """(has updates, why) of a node whose update facts are FACTS (FACTS' values, or fewer; for
+    one that boots an image: image, behind, reports) at NOW; WHY says why none could be read at all. Only a fresh, whole measurement, from
     package lists within their declared age, of no package and no reboot is "nothing to
     do"."""
     if facts is None:
         return True, f"its updates unknown ({why}): taken as pending"
+    if image := facts.get("image"):
+        if not facts.get("reports"):
+            return True, f"which build of its image {image} it runs is unknown: taken as pending"
+        if facts.get("behind"):
+            return True, f"an earlier build of its image {image}"
+        return False, f"it runs the last build of its image {image}"
     missing = sorted(set(FACTS.values()) - set(facts))
     if missing:
         return True, f"its updates unknown (no {', '.join(missing)} in Prometheus): taken as pending"
@@ -184,8 +201,15 @@ def read_facts(url):
     }
     out = {}
     for r in rows:
-        fact = FACTS.get(r["metric"].get("__name__"))
+        name = r["metric"].get("__name__")
+        if name == IMAGE:
+            out.setdefault(r["metric"]["node"], {})["image"] = r["metric"]["image"]
+            continue
         host = out.setdefault(host_of(r["metric"]), {})
+        if name in (BEHIND, REPORTS):
+            host["behind" if name == BEHIND else "reports"] = True
+            continue
+        fact = FACTS.get(name)
         value = float(r["value"][1])
         if fact and not math.isnan(value):
             host[fact] = worse[fact](host[fact], value) if fact in host else value

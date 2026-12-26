@@ -46,7 +46,8 @@
   systemd_unit:
     name: io-usage.timer
     enabled: true
-    state: "{{ 'restarted' if io_usage_units is changed else 'started' }}"
+    state: current
+    written: "{{ io_usage_units is changed }}"
     daemon_reload: true
 
 - name: Record the component as present

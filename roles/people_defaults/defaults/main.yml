@@ -85,6 +85,24 @@ people_purge_parallel_host: "{{ groups | primary('slurm-master') }}"
 # "": each host keeps the passwords it has.
 break_glass_password: ""
 
+# Where each last-resort account that is local to the host (in its /etc/passwd) has its
+# home, so its SSH login works while the head node is down: sshd changes into the home,
+# and a home on the head node's NFS export (a hard mount) blocks there with the server
+# gone. "": the roster's own place (people_home_root/<login>), on NFS where /home is.
+# A directory on a local filesystem (/var/lib/break-glass) gives each such account
+# <dir>/<login> there, made from /etc/skel; its old home stays as it is. Only the place
+# of the home changes: who may log in, and how, stays as the roster and sshd say. Both
+# roles that make the account place it so: roles/break_glass, and roles/people where no
+# LDAP serves the accounts. With a directory set, a door (sshd_door_port, roles/sshd) or
+# the recovery password above, roles/break_glass gives a host whose files lack the account
+# (a reinstalled one) the account as the roster declares it. Without the recovery password
+# it has none: an administrator sets one there, as root, and the role refuses the host
+# until then, naming the command. It then proves the login (its files/break-glass-check:
+# account, password, NSS order, home, keys, PAM, motd, none on a network filesystem or the
+# directory server), and with a directory set, or a door on the host (whose keys, port and
+# opening the proof checks too), refuses a host where the proof fails.
+break_glass_home_root: ""
+
 # The last-resort accounts: the roster's logins with role break_glass. Written once for
 # the roles that act on them: roles/break_glass (the accounts), roles/sshd (the door),
 # roles/root_access (the way in proven before root's keys go) and roles/ldap_server (the

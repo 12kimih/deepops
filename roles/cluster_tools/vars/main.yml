@@ -3,21 +3,17 @@
 # Debian family), or the text pam_motd prints as it stands (the RHEL family).
 _cluster_tools_motd_form: "{{ 'text' if ansible_facts.os_family == 'RedHat' else 'script' }}"
 # The limits everyone's sessions get here: on a login node deepops' defaults under the
-# site's, a null key dropped; elsewhere the site's. What the host keeps for its system:
-# deepops' under the site's where people log in and work (a login node or a standalone
-# server); elsewhere none.
+# site's, a null key dropped; elsewhere the site's. What the host keeps for its system is
+# roles/deploy_defaults' (cluster_system_reserve).
 _cluster_tools_login_node: "{{ is_login_node }}"
 _cluster_tools_reserve_host: "{{ _cluster_tools_login_node or 'server-cluster' in group_names }}"
 _cluster_tools_slice_limits: >-
   {{ ((cluster_tools_user_slice_limits_defaults | combine(cluster_tools_user_slice_limits))
       if _cluster_tools_login_node else cluster_tools_user_slice_limits)
      | dict2items | rejectattr('value', 'none') | items2dict }}
-_cluster_tools_reserve: >-
-  {{ (cluster_tools_system_reserve_defaults | combine(cluster_tools_system_reserve))
-     if _cluster_tools_reserve_host else {'cpus': 0, 'memory': 0, 'disk': 0} }}
-_cluster_tools_reserve_cpus: "{{ _cluster_tools_reserve.cpus | default(0, true) | int }}"
-_cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, true) | string }}"
-_cluster_tools_reserve_disk: "{{ _cluster_tools_reserve.disk | default(0, true) | string }}"
+_cluster_tools_reserve_cpus: "{{ cluster_system_reserve.cpus | default(0, true) | int }}"
+_cluster_tools_reserve_memory: "{{ cluster_system_reserve.memory | default(0, true) | string }}"
+_cluster_tools_reserve_disk: "{{ cluster_system_reserve.disk | default(0, true) | string }}"
 # The root filesystem and the reserve its ext4 keeps (tasks/disk_reserve.yml): in blocks,
 # none where it would leave people less than half.
 _cluster_tools_root: "{{ ansible_facts.mount_points['/'] | default({}) }}"
@@ -260,20 +256,10 @@ _cluster_tools_usage_cfg:
     {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'login-leftovers', 'login-load', 'outbound-connections', 'gpu-per-node', 'unrunnable-job'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
-  # The QoS in slurm_qos_order: by priority alone or by partition first (the partitions in
-  # slurm_pool_order, as every list has them), those alike as the
-  # site's accounting file lists them. `qos` and the status messages list them so (Slurm's
-  # own order is the one they were made in).
-  qos_order: >-
-    {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true)
-       | qos_in_order(hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
-                                                        slurm_partitions | default([]), slurm_pool_order),
-                      slurm_qos_order)
-       if slurm_accounting_file | length > 0 else [] }}
-  # The accounts, a team's before the next one's, as the site's accounting file lists them.
-  account_order: >-
-    {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).accounts | default({}, true) | list
-       if slurm_accounting_file | length > 0 else [] }}
+  # The order every list has the QoS and the accounts in, and each QoS' priority, by which
+  # the jobs on one node stand (cluster_tools.order).
+  qos_order: "{{ slurm_qos_shown }}"
+  account_order: "{{ slurm_accounts_shown }}"
   # The accounts job_submit.lua charges people's jobs to (slurm_job_submit_policy
   # accounts cpu and gpu; not the kept ones): `qos` and `usage` tell the limits of these;
   # [] where it sets none.

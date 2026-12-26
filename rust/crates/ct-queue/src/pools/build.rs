@@ -209,12 +209,18 @@ impl Pools {
             shown,
         };
         let families = gather(&listed, &builder.members);
+        let nodes_of = |partitions: &[&str]| -> Vec<String> {
+            let nodes = partitions.iter().flat_map(|name| builder.nodes_of(name));
+            nodes.map(|node| node.name.clone()).collect()
+        };
         let on: Vec<Pool> = families
             .iter()
-            .map(|(name, own)| {
-                let nodes = own.iter().flat_map(|name| builder.nodes_of(name));
-                (name.clone(), nodes.map(|node| node.name.clone()).collect())
-            })
+            .map(|(name, own)| (name.clone(), nodes_of(own)))
+            .collect();
+        let each: Vec<Pool> = families
+            .iter()
+            .flat_map(|(_, own)| own)
+            .map(|name| ((*name).to_owned(), nodes_of(&[*name])))
             .collect();
         let by_name: IndexMap<&str, &Node> = nodes
             .iter()
@@ -226,12 +232,21 @@ impl Pools {
             types.map(String::as_str).collect()
         };
         // Pools alike stay as slurm.conf lists them.
-        let places = ordered(&on, types, shown.order, |host| shown.site.host_key(host));
+        let in_order =
+            |pools: &[Pool]| ordered(pools, types, shown.order, |host| shown.site.host_key(host));
         let mut gathered: Vec<_> = families.into_iter().map(Some).collect();
-        let families: Vec<_> = places
+        let mut families: Vec<_> = in_order(&on)
             .into_iter()
             .filter_map(|place| gathered.get_mut(place)?.take())
             .collect();
+        // The partitions of each stand in the same order.
+        let ranks = in_order(&each).into_iter();
+        let ranks: Vec<&String> = ranks
+            .filter_map(|place| Some(&each.get(place)?.0))
+            .collect();
+        for (_, own) in &mut families {
+            own.sort_by_key(|name| ranks.iter().position(|rank| rank == name));
+        }
         let cluster = builder.pool(
             Kind::Cluster,
             shown.title,
@@ -425,7 +440,7 @@ mod tests {
                 pool_order: order,
                 now: 0,
                 site: &site,
-                order: &ct_site::rules::Order::default(),
+                order: &ct_slurm::order::SiteOrder::default(),
                 live: crate::model::Live::None,
             },
         );
@@ -439,14 +454,14 @@ mod tests {
     fn pools_stand_by_their_gpus_or_by_their_nodes() {
         let (h100, h200) = (",gres/gpu=8,gres/gpu:h100=8", ",gres/gpu=8,gres/gpu:h200=8");
         let nodes = [
-            ("n28", "new", h200),
+            ("n3", "new", h200),
             ("n23", "half", h100),
             ("n9", "fast", h100),
             ("n2", "cpu", ""),
             ("n1", "cpu", ""),
         ];
-        assert_eq!(pools_in(By::Gpus, &nodes), ["new", "fast", "half", "cpu"]);
-        assert_eq!(pools_in(By::Nodes, &nodes), ["cpu", "fast", "half", "new"]);
+        assert_eq!(pools_in(By::Gpus, &nodes), ["cpu", "fast", "half", "new"]);
+        assert_eq!(pools_in(By::Nodes, &nodes), ["cpu", "new", "fast", "half"]);
         // One number written in two ways is one place: the pools stay as they are listed.
         let alike = [("n01", "b", ""), ("n1", "a", ""), ("n01x", "a", "")];
         assert_eq!(pools_in(By::Nodes, &alike), ["b", "a"]);

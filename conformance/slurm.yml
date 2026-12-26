@@ -12,7 +12,7 @@ upstreams:
     pin: "roles/slurm/defaults/main.yml#slurm_version"
     scheme: calendar
     version: "26.11.1"
-    roles: [slurm, slurm_paths]
+    roles: [slurm, slurm_paths, node_access_defaults]
     release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.11/CHANGELOG/slurm-26.11.md
     documents:
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Release tarball 26.11.1 (doc/man, debian/, etc/, src/)", read: 2026-12-23}
@@ -167,7 +167,7 @@ upstreams:
       - id: adopt-last
         text: pam_slurm_adopt is the last module of the account stack; -account is allowed. On every compute node; a login host that is a compute node too keeps it off, as people work there outside jobs (slurm_enable_pam_slurm_adopt's default, refused there by node-access.yml).
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml, roles/slurm/defaults/main.yml#slurm_enable_pam_slurm_adopt, roles/slurm/defaults/main.yml#slurm_restrict_node_access]
+        code: [roles/slurm/tasks/node-access.yml, roles/node_access_defaults/defaults/main.yml#slurm_enable_pam_slurm_adopt, roles/node_access_defaults/defaults/main.yml#slurm_restrict_node_access]
         expect: {slurm_restrict_node_access: true}
         verdict: conforms
       - id: pam-systemd-off
@@ -185,7 +185,7 @@ upstreams:
       - id: admin-bypass
         text: Operators keep access through pam_listfile stacked before pam_slurm_adopt ("Administrative Access"); the doc's onerr=fail equals Linux-PAM's default (PAM_SERVICE_ERR).
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/localusers.yml#Install /etc/localusers, roles/slurm/defaults/main.yml#slurm_allow_ssh_user]
+        code: [roles/slurm/tasks/localusers.yml#Install /etc/localusers, roles/node_access_defaults/defaults/main.yml#slurm_allow_ssh_user]
         verdict: conforms
       - id: sshd-usepam
         text: sshd has UsePAM on and keyboard-interactive removed from AuthenticationMethods ("SSH Configuration").
@@ -376,6 +376,11 @@ upstreams:
         text: 'A node''s CoreSpecCount (or CPUSpecList) cores are kept for the system and RestrictedCoresPerGPU cores per GPU for GPU jobs (slurm.conf.5); a job without GPUs asking for more CPUs on one node than the rest is refused, "Requested node configuration is not available", which the submit policy says with the limit instead.'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_partition_cores, roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_cpu_job_fits, roles/slurm/vars/main.yml#_slurm_partition_cores]
+        verdict: conforms
+      - id: sizes-by-rule
+        text: 'CoreSpecCount is the "Number of cores reserved for system use"; with CpuSpecList on the same node "an error is generated". DefCpuPerGPU is the "Default count of CPUs allocated per allocated GPU", in whole cores with CR_ONE_TASK_PER_CORE (whole-core-tasks); RestrictedCoresPerGPU the "Number of cores per GPU restricted for only GPU use". Slurm knows no share of a node for any of them, so the role works the numbers out of the node.'
+        source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [plugins/filter/slurm_conf.py#slurm_sized_partitions, plugins/filter/slurm_conf.py#slurm_restricted_cores, plugins/filter/slurm_conf.py#def system_cores]
         verdict: conforms
       - id: cpu-jobs-on-gpu-nodes
         text: 'MaxCPUsPerNode is the "Maximum number of CPUs on any node available to all jobs from this partition. This can be especially useful to schedule GPUs": of two partitions over a node the CPU jobs'' "could be limited to only a subset of the node''s CPUs, ensuring that one or more CPUs would be available to jobs in the "gpu" partition/queue". So a GPU partition CPU-only jobs may use has a twin for them, limited to what the node''s GPUs leave. RestrictedCoresPerGPU, which names the cores ("The node''s GPUs must either be autodetected or have valid cores configured"), set a node of one socket''s GPUs INVAL and left cores idle beside jobs over two sockets (measured, 26.11.1). A job of a partition that is no longer in slurm.conf is ended ("Killing JobId=%u on defunct partition"), so the deploy refuses to take the twin out.'

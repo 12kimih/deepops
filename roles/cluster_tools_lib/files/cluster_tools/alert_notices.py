@@ -58,10 +58,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import alert_acknowledged, cards, config, dates, emoji, rich
+from . import alert_acknowledged, cards, config, dates, emoji, order, rich
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
-from .site import host_key
 from .slack import (
     Slack,
     append,
@@ -80,8 +79,9 @@ from .slack import (
 USAGE = "usage: alert-notices CONFIG.json [once]"
 CONFIG_KEYS = {"channel": str, "token_file": str}
 CONFIG_OPTIONAL = {"alertmanager_url": str, "auth_file": str, "ca_file": str}
-# The footer roles/alertmanager gives each notice: what tells its messages from the bot's
-# own (tests/slack-text/test_records.py keeps the two equal).
+# The footer roles/alertmanager gives each notice, "Alertmanager: NodeDown": what tells its
+# messages from the bot's own, and which alert each is about, as the title says it in plain
+# words (tests/slack-text/test_records.py keeps the two equal).
 FOOTER = "Alertmanager"
 # How far back a round reads: a notice older than this is long edited or kept.
 WINDOW = 3600
@@ -105,16 +105,33 @@ SETTLE = 900
 # The title of a notice that still says its alert is open (roles/alertmanager
 # files/slack.tmpl slack.title).
 OPEN_TITLE = re.compile(
-    f"^(?:({re.escape(emoji.ALERT['critical'])} Critical)|{re.escape(emoji.ALERT['warning'])} Warning): (\\S+)"
+    "^(?:%s): (?=\\S)"
+    % "|".join(f"(?P<{s}>{re.escape(emoji.ALERT[s])} {word})" for s, word in cards.SEVERITY.items())
 )
 # What Slack adds to an attachment it holds, which a post may not carry.
 ASSIGNED = ("id",)
 
 
+def alert_name(attachment):
+    """The alert the ATTACHMENT of a notice is about, by its footer; None for any other
+    attachment. A notice from before 2026-12-26 has the footer alone and its alert's name
+    first in its title."""
+    footer = attachment.get("footer") or ""
+    if footer == FOOTER:
+        found = OPEN_TITLE.match(attachment.get("title") or "")
+        return attachment["title"][found.end() :].split()[0] if found else ""
+    return footer[len(FOOTER) + 2 :] if footer.startswith(f"{FOOTER}: ") else None
+
+
+def by_alertmanager(message):
+    """MESSAGE carries a notice of Alertmanager's, whoever posted it: its footer says so."""
+    return any(alert_name(a) is not None for a in message.get("attachments") or [])
+
+
 def is_alert(message, ids):
     """MESSAGE is a notice of Alertmanager's through the bot's token (IDS, own()), or the
-    bot's copy of one: the bot's, with Alertmanager's footer."""
-    return is_own(message, ids) and any(a.get("footer") == FOOTER for a in message.get("attachments") or [])
+    bot's copy of one."""
+    return is_own(message, ids) and by_alertmanager(message)
 
 
 def is_notice(message, ids):
@@ -160,22 +177,30 @@ def repeats(thread, ids):
     return out
 
 
+# The label that says where an alert is, the first it has: the node it is about before the
+# host that saw it.
+WHERE = ("node", "target", "peer", "client", "host")
+
+
 def _row(group):
-    """GROUP's line in the list: its severity's mark, its name, on which hosts, since when
-    (its oldest alert)."""
+    """GROUP's line in the list: its worst severity's mark, what is wrong in the words of its
+    message's title (the title annotation), on which hosts, since when (its oldest alert)."""
     alerts = group["alerts"]
     labels = [a.get("labels") or {} for a in alerts]
-    critical = any(x.get("severity") == "critical" for x in labels)
-    hosts = sorted({x.get("host") or x.get("peer") or "" for x in labels} - {""}, key=host_key)
+    said = {x.get("severity") for x in labels}
+    severity = next((s for s in cards.SEVERITY if s in said), "warning")
+    hosts = sorted({next((x[k] for k in WHERE if x.get(k)), "") for x in labels} - {""}, key=order.host)
     named = ", ".join(escape(h) for h in hosts[:OPEN_HOSTS])
     if len(hosts) > OPEN_HOSTS:
         named += f" and {len(hosts) - OPEN_HOSTS} more"
-    name = escape((group.get("labels") or {}).get("alertname") or "?")
+    titles = ((a.get("annotations") or {}).get("title") for a in alerts)
+    name = escape(next(filter(None, titles), None) or (group.get("labels") or {}).get("alertname") or "?")
     since = dates.minute(min(alert_acknowledged.unix(a["startsAt"]) for a in alerts))
     return (
-        not critical,
+        list(cards.SEVERITY).index(severity),
         name,
-        f"{emoji.ALERT['critical' if critical else 'warning']} **{name}**"
+        [order.host(h) for h in hosts],
+        f"{emoji.ALERT[severity]} **{name}**"
         + (f" ({len(alerts)})" if len(alerts) > 1 else "")
         + (f" on {named}" if named else "")
         + f", since {since}",
@@ -193,15 +218,13 @@ def here(groups):
 
 def open_card(groups):
     """(text, blocks) of the pinned list: what GROUPS (Alertmanager.groups()) holds for the
-    channel, the critical first, then by name; nothing in it changes but with the alerts."""
+    channel, the worst first, then by name; nothing in it changes but with the alerts."""
     rows = sorted(_row(g) for g in here(groups))
     lines = [line for *_, line in rows[:OPEN_ROWS]]
     if len(rows) > OPEN_ROWS:
         lines.append(f"{len(rows) - OPEN_ROWS} more are open.")
-    body = "\n".join(lines) or "None."
     head = cards.titled("open_alerts")
-    note = "Each alert is said in this channel once, when it starts; it stays here until it resolves."
-    return f"{head}: {len(rows)}", [cards.title(head), *rich.blocks(body), cards.note(note)]
+    return f"{head}: {len(rows)}", [cards.title(head), *rich.blocks("\n".join(lines) or "No open alerts")]
 
 
 def says_open(notice):
@@ -209,8 +232,8 @@ def says_open(notice):
     what a group's message and the group itself (group_key) are matched by."""
     for a in notice.get("attachments") or []:
         found = OPEN_TITLE.match(a.get("title") or "")
-        if found:
-            return found[2], bool(found[1])
+        if found and alert_name(a):
+            return alert_name(a), bool(found["critical"])
     return None
 
 
@@ -227,7 +250,7 @@ def closed(notice, why):
     for a in out:
         found = OPEN_TITLE.match(a.get("title") or "")
         if found:
-            a["title"] = f"{emoji.ALERT['resolved']} Closed: {a['title'][found.start(2) :]}"
+            a["title"] = f"{emoji.ALERT['resolved']} Closed: {a['title'][found.end() :]}"
             a["fallback"] = a["title"]
             a["color"] = "good"
             a["text"] = f"{(a.get('text') or '').rstrip()}\n_Closed: {why}._"

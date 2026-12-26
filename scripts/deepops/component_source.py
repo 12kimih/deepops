@@ -1182,7 +1182,7 @@ def image_digests(data, nodes):
     older than the checkouts."""
     out = {}
     for name in sorted({c for n in nodes for c in data.get(n, {})}):
-        each = {n: data[n][name] for n in sorted(nodes) if name in data.get(n, {})}
+        each = {n: data[n][name] for n in nodes if name in data.get(n, {})}
         same = set(each.values())
         out[name] = same.pop() if len(same) == 1 else each
     return out

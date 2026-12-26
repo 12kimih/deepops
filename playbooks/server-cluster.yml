@@ -15,7 +15,11 @@
       ansible.builtin.set_fact:
         deepops_site_run: server-cluster
 
-# First, before any host changes: a deploy needs no hand-made secret files.
+# First of all, before any host changes: what would stop the deploy an hour in.
+- name: Look for what would stop this deploy later
+  import_playbook: generic/preflight.yml
+
+# Before any host changes too: a deploy needs no hand-made secret files.
 - name: Create the missing site secrets
   import_playbook: slurm-cluster/site-secrets.yml
 

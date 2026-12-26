@@ -11,6 +11,7 @@ import socket
 import tarfile
 import zlib
 
+import world
 from judge import HOLDS, NOW, SLEEPS_ALONE, Case, held_by_another
 
 DAY = 86400
@@ -164,6 +165,9 @@ def a_set(files, sums=None):
 
 
 GOOD = {DB: gzip.compress(b"CREATE TABLE t (i int);\n", mtime=0), STATE: packed("slurmctld/a")}
+
+
+GONE = "no answer within 20 s"  # what a program says of a file server that is gone
 
 
 def cases():
@@ -360,6 +364,30 @@ def cases():
     add("mounts one in another", files={"fstab": "a {dir} x\nb {dir}/prim x\nc {dir}/primary/ x\nd {dir}/secondary\\040x y\n", "mountinfo": table + here + here.replace("primary", "").replace("/ rw", " rw"), "replies/systemctl": ":\n", "replies/systemd-escape": 'echo "$4" | cat\n'}, paths=both)  # fmt: skip
     add("no fstab", files={"fstab": None})
 
+    # A source on a share, by way of links on it: the kernel follows them, the mount table does not.
+    served = {"/etc/fstab": "fstab", "/proc/self/mountinfo": "mountinfo"}
+    share = {"mountinfo": table + "2 1 0:9 / {dir}/share rw - nfs srv:/b rw\n", "share/state-1/job_state": "jobs", "share/current": lambda path: path.symlink_to("state-1"),
+             "spool": lambda path: path.symlink_to("share/current")}  # fmt: skip
+    for name in ("share/current", "share/state-1", "spool"):
+        add(f"a state directory on a share: {name}", cfg=config(state_dir=f"{{dir}}/{name}"), files=share, paths=served)  # fmt: skip
+        add(f"a state directory on a share that says no: {name}", cfg=config(state_dir=f"{{dir}}/{name}"), files={**share, "replies/stat": "exit 1\n"}, paths=served)  # fmt: skip
+    for name, answer in {"answers": ":", "says no": "exit 1"}.items():
+        add(f"a key on a share that {name}", cfg=config(munge_key="{dir}/share/state-1/job_state"), files={**share, "replies/stat": f"{answer}\n"}, paths=served)  # fmt: skip
+    add("directories on a share", cfg=config(dirs=["{dir}/share/current", "{dir}/share/none"]), files=share, paths=served)  # fmt: skip
+
+    # A file server that is gone: whoever looks at anything below /share waits for as long as the run
+    # lasts.
+    gone = {"root": True, "cwd": "{dir}", "dead": ["/share"], "tree": [["/way", "link", {"to": "/share"}]]}
+    asks = {"replies/stat": 'exec /usr/bin/stat "$@"\n'}
+    other = {"path": "{dir}/secondary"}
+    for name, (action, cfg, fstab) in {
+        "the state directory": ("backup", {"state_dir": "/share/state"}, ""), "the state directory itself": ("backup", {"state_dir": "/share"}, ""), "the state directory, by a link": ("backup", {"state_dir": "/way/state"}, ""),
+        "a directory": ("backup", {"dirs": ["{dir}/slurmctld", "/share/x"]}, ""), "the key": ("backup", {"munge_key": "/share/munge.key"}, ""),
+        "the first destination": ("backup", {"destinations": [{"path": "/share/b"}, other]}, "srv:/b /share nfs rw 0 0\n"), "the last destination, in no fstab": ("backup", {"destinations": [other, {"path": "/share/b"}]}, ""),
+        "the destination of a restore test": ("restore-test", {"destinations": [{"path": "/share/b"}, other]}, "srv:/b /share nfs rw 0 0\n"),
+    }.items():  # fmt: skip
+        add(f"the server is gone of {name}", action, config(**cfg), world.files(gone, **asks, fstab=fstab), through=world.THROUGH, env={"JUDGE_PACE": "10"}, says=GONE)  # fmt: skip
+
     # The restore test.
     def restore(name, files=None, extra=None, sets="primary/slurm/daily/2026-12-25", cfg=None, **kw):
         files = {f"{sets}/{n}": data for n, data in (a_set(GOOD) if files is None else files).items()}
@@ -551,6 +579,13 @@ BREAKS = [
     ("slurm_backup", 'if owner not in (None, "", "root"):', 'if owner != "root":'),
     ("slurm_backup", "if point is None or (mount_of(point, mountinfo) or [None])[0] == point:", "if point is None:"),
     ("slurm_backup", 'raise RuntimeError(f"{point} is not mounted")', "pass"),
+    # What a share is asked, and where a source leads.
+    ("slurm_backup", "real = os.path.realpath(root)", "real = str(root)"),
+    ("slurm_backup", '*(cfg.get("dirs") or []), *filter', "*filter"),
+    ("slurm_backup", '[cfg.get("munge_key")]))\n', "[]))\n"),
+    ("slurm_backup", "        shares.require(path)\n        return\n", "        return\n"),
+    ("slurm_backup", "    NoAnswer,\n", ""),
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     ("slurm_backup", "return max(above, key=len, default=None)", "return min(above, key=len, default=None)"),
     ("slurm_backup", "files = None\n", "files = []\n"),
     ("slurm_backup", "failed = True", "pass"),
@@ -562,5 +597,6 @@ BREAKS = [
     ("slurm_backup", "    finally:\n        mysql(", "    finally:\n        print("),
     ("slurm_backup", "if not stale(k, paths, prefix)", "if True"),
     ("slurm_backup", 'with alone(lock, "backup", LOCK_WAIT, lock_path=lock):', "if True:"),
+    ("slurm_backup", "LOCK_WAIT = 330 * 60", "LOCK_WAIT = 33 * 60"),
     ("slurm_backup", "    except StillHeld as e:\n", "    except StillHeld as e:\n        raise\n"),
 ]  # fmt: skip

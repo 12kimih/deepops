@@ -22,11 +22,10 @@ draws the same queries (space, folders below) over time, for the person picked.
 Python 3.9 or newer, standard library only.
 """
 
-import os
 import sys
 import time
 
-from . import rules
+from . import rules, shares
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
@@ -374,7 +373,9 @@ def scratch(user, cfg, top, now):
     from . import scratch_space
 
     part = cfg.get("scratch")
-    if not part or not os.path.isdir(part["root"]):
+    if part and not shares.answers(part["root"], seconds=5):
+        return f"\n{part['root']} does not answer now, so its cleanup's list is left out.\n"
+    if not part or not shares.is_dir(part["root"]):
         return ""
     try:
         text, _ = scratch_space.show(scratch_space.Host(), part["root"], user, now, top=top)

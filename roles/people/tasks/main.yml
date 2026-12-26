@@ -22,7 +22,8 @@
 
 # The roster UID, their own group with its GID (people_gid), the name as the comment
 # and the shell; an existing account or group with another number stops the run
-# (roles/local_accounts).
+# (roles/local_accounts). A last-resort account's home is where roles/break_glass has it:
+# put back below people_home_root, its keys were no longer read, and on a share it hung.
 # Supplementary groups are not managed here: they come from the roles that own them
 # (nis_server for published groups, cluster_sudoers for the local sudo group).
 - name: Create or update each active person's account
@@ -32,7 +33,7 @@
       tags:
         - people
   vars:
-    local_accounts: "{{ people | people_local_accounts(people_home_root, people_default_shell) }}"
+    local_accounts: "{{ people | people_local_accounts(people_home_root, people_default_shell, break_glass_home_root) }}"
     local_accounts_shell: "{{ people_default_shell }}"
   when: people_local_accounts_enabled | bool
   tags:

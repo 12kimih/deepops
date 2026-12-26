@@ -43,7 +43,7 @@ NOT_SHOWN = {
     ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "_moment"): "when a bill was sent, in its state file",
     ("cluster_tools_lib/files/cluster_tools/energy_ledger.py", "<any>"):
         "sacct's time window, the ledger's day keys and file names, and a report for administrators",
-    ("cluster_tools_lib/files/cluster_tools/status_mail.py", "run"): "when the mail was made, in a mail for administrators",
+
 }  # fmt: skip
 
 
@@ -71,6 +71,15 @@ def formatted(path):
 
 class Forms(unittest.TestCase):
     """In the runner's zone (tests/lib/strict_unittest.py ZONE)."""
+
+    def test_whole_days_end_on_the_last(self):
+        start, end = datetime(2026, 12, 21), datetime(2026, 12, 28)
+        self.assertEqual(dates.days(start, end), "2026-12-21 ~ 2026-12-27")
+
+    def test_a_duration_in_two_units(self):
+        for given, said in (("1d 2h 3m 4s", "1d 2h"), ("3h 12m 5s ago", "3h 12m ago"), ("2m 5s", "2m"),
+                            ("41s", "41s"), ("5h", "5h"), ("in 3 days", "in 3 days")):  # fmt: skip
+            self.assertEqual(dates.rounded(given), said)
 
     def test_one_form_for_a_day_a_minute_a_clock_and_a_period(self):
         t = datetime(2026, 12, 7, 14, 5).timestamp()

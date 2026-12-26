@@ -695,6 +695,30 @@ class Steps(unittest.TestCase):
             self.why("git ls-files -s -- d", "git ls-files -s -- d")[0],
         )
 
+    def test_a_listing_of_etc_is_as_it_was_by_its_names(self):
+        """A deploy writes there for minutes, each file under another name first."""
+        etc, other = self.outside.parent / "etc", self.outside.parent / "other"
+        for d in (etc, other):
+            d.mkdir()
+            (d / "hosts").write_text("a")
+        rewrite = "echo b >{0}/.tmp; mv {0}/.tmp {0}/hosts"
+        with unittest.mock.patch.object(cc, "SAME_NAMES", str(etc)):
+            for n, (where, change, kept) in enumerate(
+                [(etc, rewrite, True), (other, rewrite, False), (etc, "touch {0}/new", False)]
+            ):
+                with self.subTest(where=where.name, change=change):
+                    _, state = self.plan(f"ls {where}", f"s{n}")
+                    trace = state.parent / "0.trace"
+                    names = [f"{where}/{x}" for x in os.listdir(where)]
+                    Path(f"{trace}.etc").write_text("".join(x + "\0" for x in names))
+                    time.sleep(0.03)
+                    began = time.time()
+                    subprocess.run([*TRACER, str(trace), "bash", "-c", f"ls {where}"], cwd=self.tree,
+                                   env=self.env, capture_output=True, check=True)  # fmt: skip
+                    subprocess.run(["bash", "-c", change.format(where)], check=True)  # another's, meanwhile
+                    problems = cc.record(state, 0, trace, f"{began:.6f}")
+                    self.assertEqual(problems, [] if kept else [f"{where} changed while it ran"])
+
     def test_a_link_that_is_not_this_accounts_to_read_is_no_fault(self):
         """[ -e /proc/1/root ]: twenty steps ran again each time, their trace not read."""
         link = self.outside.with_name("closed")

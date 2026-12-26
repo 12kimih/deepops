@@ -361,9 +361,9 @@ releases' own packaging and documents, and says where each step comes from.
 
 Removal is explicit (the nodes boot from it): name `warewulf` in
 `deepops_component_removals`. absent removes the package, warewulf.conf, nodes.conf, the
-role's site overlays and its hosts-file lines, and gives dnsmasq its `interface=lo` back.
-The node images, the overlay images Warewulf built and the keys under
-`/etc/warewulf/keys` are data and stay.
+role's site overlays, the overlay images Warewulf built of them (they hold MUNGE's key and
+the nodes' SSH host keys) and its hosts-file lines, and gives dnsmasq its `interface=lo`
+back. The node images and the keys under `/etc/warewulf/keys` are data and stay.
 
 ## Upstream direction
 

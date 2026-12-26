@@ -1,13 +1,16 @@
-"""The Slack channels' guides: one source per channel in a docs site's slack/<ROLE>.md,
-written to the site as channels.json, which the cluster's bot keeps each channel in step
-with (roles/cluster_bot, cluster_bot.channels: purpose, topic, canvas, bookmarks). A
-cluster without a chat (site.json chat empty) has no slack/ directory. Where people do not
-use the cluster's Slack (services.slack false) and its bot keeps the administrators'
-channels all the same (chat.kept, their purposes), the site holds a guide for each of
-those, and no page tells people of them: no name of one is in the data, and a guide gives
-no table line.
+"""The Slack channels' guides: one text for each kind of channel, the same in every cluster
+(guides/<ROLE>.md beside this file), written to a docs site as channels.json, which the
+cluster's bot keeps each channel in step with (roles/cluster_bot, cluster_bot.channels:
+purpose, topic, canvas, bookmarks). Each site had its own copy of them until 2026-12-26, and
+no two channels of one kind read alike. A site gives what differs, all of it in its
+data/site.json: the channels it has and their names, whether people ask the bot for
+anything, whether they are told anything, the schedules. A channel it has not has no guide in
+its channels.json, and a cluster without a chat (chat empty) has no channels.json. Where
+people do not use the cluster's Slack (services.slack false) and its bot keeps the
+administrators' channels all the same (chat.kept, their purposes), those alone have one, and
+no page tells people of them: no name of one is in the data, and no guide's table line shows.
 
-    slack/<ROLE>.md   ROLE is the channel's purpose (announce, help, status, admin); the
+    guides/<ROLE>.md  ROLE is the channel's purpose (announce, help, status, admin); the
                       channel's name is the cluster's (data/site.json chat.channels)
       ---
       purpose: one line (at most 250 characters, Slack's limit)
@@ -18,7 +21,10 @@ no table line.
       ---
       the canvas, in Markdown
 
-A link is a docs page (guide/storage.md) or a site file; the export makes it absolute.
+A link is a docs page (guide/storage.md) or a site file; the export makes it absolute, and
+a page the site lacks is refused.
+[[if:FACT]]...[[end]], within a line, is kept where FACT is true of the cluster (facts();
+[[if:!FACT]] where it is not), and a line that held nothing else goes with it.
 Placeholders, filled from data/site.json so no fact is typed twice:
   [[admins]]          the administrators' group handle
   [[/cluster]]        the bot's slash command
@@ -28,6 +34,7 @@ Placeholders, filled from data/site.json so no fact is typed twice:
   [[reports]]         the status channel's reports as a table: when, what
   [[reports:inline]]  the same on one line
   [[reports:names]]   the reports' names, in a sentence
+  [[report:NAME]]     one report's name (site.json report_titles)
   [[events]]          what the cluster says at a moment people were told of (site.json
                       events), as this channel's guide puts it: in the channel a
                       maintenance's start and end are said in, that they are; in the
@@ -48,11 +55,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import blocks  # noqa: E402
 import urls  # noqa: E402
 
-SOURCES = "slack"
+GUIDES = Path(__file__).resolve().parent / "guides"
 ROLES = ("help", "announce", "status", "admin")  # the help page's table order
 LIMIT = 250
 # A channel's name where the data does not give it (chat.kept), as long as Slack lets one be.
 UNNAMED = "#" + "x" * 80
+# The innermost [[if:FACT]]...[[end]] of a line.
+CONDITION = re.compile(r"\[\[if:(!?)([a-z]+)\]\]((?:(?!\[\[if:|\[\[end\]\]).)*)\[\[end\]\]")
 PLACEHOLDER = re.compile(r"\[\[([^\]]+)\]\]")
 FIELDS = ("purpose", "topic", "title")
 DAYS = {"Mon": "월요일", "Tue": "화요일", "Wed": "수요일", "Thu": "목요일", "Fri": "금요일", "Sat": "토요일",
@@ -64,9 +73,9 @@ MONTHLY = re.compile(r"\*-\*-(\d{2}) +(\d{2}):(\d{2})(?::00)?")
 # is the code's (site.json report_titles), never typed here; {idle_job}: the glossary's.
 REPORTS = {
     "usage": "GPU별 사용자, 남은 GPU, {idle_job}",
+    "disk": "사용자별, 공간별 스토리지 사용량, 경고 수준 초과 사용자",
     "weekly": "지난 한 주의 사용자별 GPU 시간과 GPU 유휴 시간, GPU 종류와 QoS별 사용 시간",
     "monthly": "지난달의 사용자별 GPU 시간과 GPU 유휴 시간, GPU 종류와 QoS별 사용 시간",
-    "disk": "사용자별, 공간별 스토리지 사용량, 경고 수준 초과 사용자",
 }
 
 
@@ -86,35 +95,70 @@ def when(schedule):
     return f"{DAYS[m.group(1)] if m.group(1) else '매일'} {m.group(2)}:{m.group(3)}"
 
 
-def parse(path):
-    """{role, purpose, topic, title, table, bookmarks [{emoji, title, link}], markdown}."""
-    text = path.read_text()
+def facts(data, root=None):
+    """What a guide's [[if:FACT]] may ask of the cluster: {FACT: whether it is so}."""
+    svc, has = data["services"], roles(data)
+    return {
+        "requests": bool(svc.get("bot")),  # people ask the bot, and its administrators approve
+        "told": svc.get("notify") not in (None, "none"),  # people are told what concerns them
+        "projects": bool(svc.get("shared_space")),
+        "help": "help" in has,
+        "ask": used(data) and "help" not in has,  # people read the channels and have none to ask in
+        "news": (urls.docs_dir(root) / "news/index.md").is_file(),
+    }
+
+
+def chosen(text, so):
+    """TEXT with each [[if:FACT]]...[[end]] kept or taken out by SO (facts()); a line that
+    held nothing else goes with it, and of the blank lines it leaves one stays."""
+
+    def one(m):
+        if m[2] not in so:
+            raise ValueError(f"[[if:{m[2]}]]: no such fact ({', '.join(so)})")
+        return m[3] if so[m[2]] != bool(m[1]) else ""
+
+    out = []
+    for line in text.split("\n"):
+        had = line
+        while CONDITION.search(line):
+            line = CONDITION.sub(one, line)
+        if "[[if:" in line or "[[end]]" in line:
+            raise ValueError(f"{had!r}: [[if:FACT]] and its [[end]] stand on one line")
+        if line.strip() or not had.strip():
+            out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out))
+
+
+def parse(role, text):
+    """{role, purpose, topic, title, table, bookmarks [{emoji, title, link}], markdown} of
+    the guide TEXT of the channel ROLE."""
     match = re.match(r"---\n(.*?)\n---\n(.*)", text, re.S)
     if not match:
-        raise ValueError(f"{path.name}: front matter (--- ... ---) missing")
-    out = {"role": path.stem, "table": "", "bookmarks": [], "markdown": match.group(2).strip() + "\n"}
+        raise ValueError(f"{role}: front matter (--- ... ---) missing")
+    out = {"role": role, "table": "", "bookmarks": [], "markdown": match.group(2).strip() + "\n"}
     for line in match.group(1).splitlines():
         key, sep, value = line.partition(":")
         key, value = key.strip(), value.strip()
         if not sep:
-            raise ValueError(f"{path.name}: {line!r} is not key: value")
+            raise ValueError(f"{role}: {line!r} is not key: value")
         if key == "bookmark":
             parts = [p.strip() for p in value.split("|")]
             if len(parts) != 3 or not re.fullmatch(r":[a-z0-9_+-]+:", parts[0]):
-                raise ValueError(f"{path.name}: bookmark is ':emoji: | title | link', not {value!r}")
+                raise ValueError(f"{role}: bookmark is ':emoji: | title | link', not {value!r}")
             out["bookmarks"].append(dict(zip(("emoji", "title", "link"), parts)))
         elif key in (*FIELDS, "table"):
             out[key] = value
         else:
-            raise ValueError(f"{path.name}: unknown key {key!r}")
-    missing = [f for f in FIELDS if not out.get(f)]
-    if missing or out["role"] not in ROLES:
-        raise ValueError(f"{path.name}: needs {', '.join(FIELDS)}; the file is named after one of {ROLES}")
+            raise ValueError(f"{role}: unknown key {key!r}")
+    if missing := [f for f in FIELDS if not out.get(f)]:
+        raise ValueError(f"{role}: needs {', '.join(missing)}")
     return out
 
 
-def sources(root=None):
-    return {g["role"]: g for g in map(parse, sorted((urls.site_root(root) / SOURCES).glob("*.md")))}
+def sources(data, root=None):
+    """The guide of each kind of channel the cluster has, as it reads there."""
+    so = facts(data, root)
+    return {r: parse(r, chosen((GUIDES / f"{r}.md").read_text(), so)) for r in ROLES if r in roles(data)}
 
 
 def _table(header, rows):
@@ -178,6 +222,8 @@ def fill(text, data, role=""):
             return " | ".join(f"{when(data['reports'][k])} {data['report_titles'][k]}" for k in REPORTS)
         if name == "reports:names":
             return ", ".join(data["report_titles"][k] for k in REPORTS)
+        if name.startswith("report:"):
+            return data["report_titles"][name.removeprefix("report:")]
         if name.startswith("term:"):
             return blocks.term(data, name.removeprefix("term:"))
         raise ValueError(f"[[{name}]]: unknown placeholder")
@@ -218,29 +264,13 @@ def channel(guide, data, root=None):
 
 
 def document(data, root=None):
-    """Every channel's guide. Where people do not use the cluster's Slack (site.json
-    services.slack), one for each channel its bot keeps for the administrators
-    (chat.kept) and no other, none with a line for the help page's table."""
-    guides = sources(root)
-    if not used(data):
-        kept = roles(data)
-        if extra := sorted(set(guides) - kept):
-            raise ValueError(
-                f"{SOURCES}/: guides of channels people do not use and no bot keeps "
-                f"({', '.join(extra)}; site.json services.slack, chat.kept); remove them"
-            )
-        if bare := sorted(kept - set(guides)):
-            raise ValueError(
-                f"{SOURCES}/: the bot keeps channels with no guide here ({', '.join(bare)}; site.json chat.kept)"
-            )
-        if listed := sorted(role for role, g in guides.items() if g["table"]):
-            raise ValueError(f"{SOURCES}/: table: in {', '.join(listed)}: people are told of no channel here")
-    return {"channels": {role: channel(g, data, root) for role, g in guides.items()}}
+    """The guide of every channel the cluster has (channels.json)."""
+    return {"channels": {role: channel(g, data, root) for role, g in sources(data, root).items()}}
 
 
 def help_table(data, root=None):
     """The help page's table: each listed channel's name and line, in ROLES order."""
-    guides = sources(root)
+    guides = sources(data, root)
     rows = [
         (f"`{blocks.channel_name(data, r)}`", fill(guides[r]["table"], data))
         for r in ROLES

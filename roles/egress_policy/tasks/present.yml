@@ -134,7 +134,8 @@
       systemd_unit:
         name: egress-policy-metrics.timer
         enabled: true
-        state: "{{ 'restarted' if egress_policy_metrics_units is changed else 'started' }}"
+        state: current
+        written: "{{ egress_policy_metrics_units is changed }}"
         daemon_reload: true
 
 # With the metrics off they are not in egress_policy_items, so the record removes them.

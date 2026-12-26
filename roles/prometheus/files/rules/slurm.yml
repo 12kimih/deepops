@@ -183,19 +183,21 @@ groups:
           # condition, a card in use, so a process that only holds memory reaches the
           # person alone.
           person_alert: GpuProcessOutsideJob
-          summary: "GPU {{ $labels.device }} on {{ $labels.host }} is {{ $value | humanizePercentage }} busy with no Slurm job holding it"
-          description: >-
-            A process outside Slurm, or one left behind by a finished job: the evidence
-            names it where one holds memory on the card (its owner sees it in `usage`,
-            GpuProcessOutsideJob). With none listed, as root on the host
-            `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
+          title: "GPU used without a job"
+          summary: >-
+            GPU {{ $labels.device }} on {{ $labels.host }} is {{ $value |
+            humanizePercentage }} busy though no job holds it
+          description: "A process outside Slurm, or one left by a finished job, slows the next job on it."
+          action: >-
+            End the process named above. If none is, `fuser -v /dev/nvidia*` as root
+            on the host finds it. If the GPU hangs, reset it or reboot the node.
           # dashboard: gpus()
           # evidence: fact('Busy: {value:percent}');
           #   gpu_outside();
           #   gpu_state();
           #   gpu_last_holder();
           #   slurm_node()
-          evidence: "Busy: {{ $value | humanizePercentage }}. Processes in no job: {{ with printf `host_evidence_gpu_process_bytes{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}none{{ end }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Busy: {{ $value | humanizePercentage }}. Processes in no job: {{ with printf `host_evidence_gpu_process_bytes{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}none{{ end }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's
       # compute processes whose cgroup is no job's): started outside Slurm (a container,
@@ -219,19 +221,21 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: gpu-outside-job}
         annotations:
-          summary: "{{ $labels.process }} of {{ $labels.user }} holds GPU {{ $labels.device }} on {{ $labels.host }} in no Slurm job"
+          title: "GPU used without a job"
+          summary: >-
+            {{ $labels.process }} of {{ $labels.user }} uses GPU {{ $labels.device }}
+            on {{ $labels.host }} without a job
           description: >-
-            GPUs are used through Slurm jobs, and a computing node ends what is not in one
-            (cluster_end_gpu_processes). This one still runs: the rule only reports here, or
-            `journalctl -u host-evidence` on the host says why it was not ended.
-            {{ $labels.user }} sees it in `usage` (no DM while it runs);
+            It slows the next job on that GPU. This is forbidden there, and it was not
+            ended by itself.
+          action: >-
             `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host
-            shows it.
+            shows the process and `journalctl -u host-evidence` why it was not ended.
           # dashboard: gpus()
           # evidence: fact('GPU memory: {value:bytes}');
           #   rows('Their processes on GPUs in no job', 'host_evidence_gpu_process_bytes{user=%q}', '{process} on {host} {device}', by='user');
           #   rows('Held by', 'host_device:slurm_gpu_allocated:max{host=%q, device=%q}', '{user} job {job_id}', by=('host', 'device'), none='no job')
-          evidence: "GPU memory: {{ $value | humanize1024 }}B. Their processes on GPUs in no job: {{ with printf `host_evidence_gpu_process_bytes{user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" (sortByLabel \"device\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }}{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}."
+          evidence: "GPU memory: {{ $value | humanize1024 }}B. Their processes on GPUs in no job: {{ with printf `(host_evidence_gpu_process_bytes{user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((host_evidence_gpu_process_bytes{user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"device\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }}{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A GPU process in no job the node ended (cluster_tools.forbidden): its person is told
       # by DM, and the administrators read it in the notices' record (class user). It
@@ -242,15 +246,16 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: gpu-outside-job, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, which held GPU {{ $labels.device }} in no Slurm job"
-          description: >-
-            GPUs are used through Slurm jobs (cluster_end_gpu_processes).
-            {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
-            `journalctl -u host-evidence` on the host names each process ended.
+          title: "GPU process without a job ended"
+          summary: >-
+            {{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }},
+            which used GPU {{ $labels.device }} without a job
+          description: "GPUs are used only through jobs."
+          action: "Nothing. {{ $labels.user }} was told by DM."
           # dashboard: gpus()
           # evidence: fact('Ended {value:duration} ago');
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="gpu-outside-job", user=%q}', '{process} on {host} {device} {value:time}', by='user')
-          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"gpu-outside-job\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" (sortByLabel \"device\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `(rule_ended_timestamp_seconds{rule=\"gpu-outside-job\", user=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((rule_ended_timestamp_seconds{rule=\"gpu-outside-job\", user=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"device\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }} {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A job holding a number of GPUs on a node outside the per-node counts the submit
       # filter holds its requests to (slurm_job_submit_policy gpus_per_node, and a
@@ -278,19 +283,20 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: gpu-per-node}
         annotations:
-          summary: "Job {{ $labels.job_id }} of {{ $labels.user }} holds {{ $value }} GPUs on {{ $labels.node }}"
-          description: >-
-            The per-node GPU counts are the site's rule (slurm_job_submit_policy
-            gpus_per_node, and a partition's or a QoS's own); the submit filter refuses
-            the requests it reads, and this alert finds an allocation outside them
-            however it came to be.
-            The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node)
-            and {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
-            `scontrol show job {{ $labels.job_id }}` shows the request.
+          title: "Job with a wrong number of GPUs"
+          summary: >-
+            Job {{ $labels.job_id }} of {{ $labels.user }} holds {{ printf "%.0f"
+            $value }} GPU{{ if ne $value 1.0 }}s{{ end }} on {{ $labels.node }}, a
+            number not allowed
+          description: "The GPUs left on the node fit no other job."
+          action: >-
+            Nothing where the cluster cancels such jobs; {{ $labels.user }} is then
+            told by DM. Else ask them to submit it again. `scontrol show job {{
+            $labels.job_id }}` shows the request.
           # dashboard: gpus()
           # evidence: fact('{value:count} GPUs on {node}, job {job_id} of {user} ({account}, {partition})');
           #   rows('Their GPU jobs', 'count by (job_id, node) (slurm_gpu_allocated{user=%q})', 'job {job_id} {value:count} on {node}', by='user')
-          evidence: "{{ printf \"%.0f\" $value }} GPUs on {{ $labels.node }}, job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}). Their GPU jobs: {{ with printf `count by (job_id, node) (slurm_gpu_allocated{user=%q})` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"node\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} {{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "{{ printf \"%.0f\" $value }} GPUs on {{ $labels.node }}, job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}). Their GPU jobs: {{ with printf `(count by (job_id, node) (slurm_gpu_allocated{user=%q})) * on (node) group_left (node_place) deepops:node_place:info or label_replace((count by (job_id, node) (slurm_gpu_allocated{user=%q})) unless on (node) deepops:node_place:info, \"node_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"node_place\" (sortByLabel \"node\" (sortByLabel \"job_id\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} {{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A job Slurm judged never to run as asked (cluster_tools.metrics
       # slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0, or
@@ -309,17 +315,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: user, user_rule: unrunnable-job}
         annotations:
+          title: "Job that can never run"
           summary: "Job {{ $labels.job_id }} of {{ $labels.user }} can never run as asked"
-          description: >-
-            No node of its partitions can hold it (Slurm's BadConstraints at priority 0, or
-            more CPUs than a job without GPUs may have there). The job is cancelled where the rule is on enforce
-            (cluster_cancel_unrunnable_jobs); one submitted before slurm.conf or the submit
-            policy last changed is first offered to its other partitions, and
-            {{ $labels.user }} told of a cancel.
+          description: "No node of its partitions can hold it, so it waits for ever."
+          action: >-
+            Nothing where the cluster cancels such jobs. Else tell {{ $labels.user }}.
             `scontrol show job {{ $labels.job_id }}` shows the request.
           # dashboard: none()
           # evidence: fact('Job {job_id} of {user} ({account}, {partition}, {qos}), waiting since {value:time}')
-          evidence: "Job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}, {{ $labels.qos }}), waiting since {{ $value | humanizeTimestamp }}."
+          evidence: "Job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}, {{ $labels.qos }}), waiting since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}."
       # A hung GPU: fully busy with no job holding it and no memory in use (no process
       # has a context on it), as after a crashed job; it needs a reset or a reboot. NHC
       # drains a node on the XIDs NVIDIA lists, but this one may log none.
@@ -332,17 +336,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "GPU {{ $labels.device }} on {{ $labels.host }} is busy with no job and no memory in use: hung"
-          description: >-
-            Drain the node (`scontrol update nodename={{ $labels.host }} state=drain
-            reason="gpu hung"`), then reset the GPU or reboot once its jobs end, and run
-            playbooks/utilities/gpu-diag.yml before resuming it.
+          title: "GPU hangs"
+          summary: "GPU {{ $labels.device }} on {{ $labels.host }} hangs: it is busy, but nothing runs on it"
+          description: "The next job on it fails or stands still."
+          action: >-
+            Drain the node with `scontrol update nodename={{ $labels.host }}
+            state=drain reason="gpu hung"`. Once its jobs end, reset the GPU or
+            reboot, then test it with playbooks/utilities/gpu-diag.yml.
           # dashboard: gpus()
           # evidence: fact('Busy: {value:percent}');
           #   gpu_state();
           #   gpu_last_holder();
           #   slurm_node()
-          evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A job whose CPUs or memory are not what its partition's defaults bring for its GPUs
       # (its CPUs, for a CPU job), where the submit policy leaves neither to people
@@ -358,19 +364,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} Slurm jobs have another {{ $labels.what }} than their GPUs or CPUs should bring"
-          description: >-
-            The submit policy sizes jobs otherwise than Slurm's partition defaults do, or an
-            administrator changed them. Compare DEF_CPUS_PER_GPU, DEF_MEM_PER_GPU and
-            CORE_CPUS in /etc/slurm/job_submit.lua with `scontrol show partition`
-            (DefCpuPerGPU counts cores where SelectTypeParameters has CR_ONE_TASK_PER_CORE).
-            A waiting job is put right as root, all in one: `scontrol update JobId=<id>
-            CPUsPerTask=<CPUs of its GPUs / tasks> NumCPUs=<CPUs of its GPUs>
-            MinMemoryCPU=<DefMemPerCPU>` (a CPU job: MinMemoryCPU alone); a running one keeps
-            what it has.
+          title: "Jobs with the wrong size"
+          summary: >-
+            {{ printf "%.0f" $value }} job{{ if ne $value 1.0 }}s{{ end }} with
+            another amount of {{ $labels.what }} than they should have
+          description: "They get less than their share, or take it from others."
+          action: >-
+            Compare the sizes in /etc/slurm/job_submit.lua (DEF_CPUS_PER_GPU,
+            DEF_MEM_PER_GPU, CORE_CPUS) with `scontrol show partition`. Correct a
+            waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running
+            one keeps what it has.
           # dashboard: none()
           # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q, policy="current"})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
-          evidence: "Share of the default: {{ with printf `topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" (sortByLabel \"partition\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Share of the default: {{ with printf `(topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})) * on (partition) group_left (partition_place) deepops:partition_place:info or label_replace((topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})) unless on (partition) deepops:partition_place:info, \"partition_place\", \"~\", \"\", \"\")` $labels.host $labels.what $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"partition_place\" (sortByLabel \"partition\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # The jobs an earlier policy or slurm.conf sized otherwise than now: after a fault was
       # mended, those that still wait can be put right, those that run keep it to their end.
       # Without this nobody saw them any more, and a node half used looked like a new fault
@@ -381,14 +387,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info, class: backlog}
         annotations:
-          summary: "{{ $value }} Slurm jobs from before the last change of the sizes have another {{ $labels.what }} than jobs get now"
-          description: >-
-            They were submitted before slurm.conf or the submit policy was last written. A
-            waiting job is put right with `scontrol update JobId=<id> MinMemoryCPU=<MiB>`; a
-            running one keeps what it has until it ends. New jobs are not concerned.
+          title: "Older jobs with another size"
+          summary: >-
+            {{ printf "%.0f" $value }} job{{ if ne $value 1.0 }}s{{ end }} from before
+            the last change with another amount of {{ $labels.what }} than new ones
+          description: "New jobs are right. Running ones keep what they have until they end."
+          action: "Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`."
           # dashboard: none()
           # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q, policy="earlier"})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
-          evidence: "Share of the default: {{ with printf `topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"earlier\"})` $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"user\" (sortByLabel \"partition\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Share of the default: {{ with printf `(topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"earlier\"})) * on (partition) group_left (partition_place) deepops:partition_place:info or label_replace((topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"earlier\"})) unless on (partition) deepops:partition_place:info, \"partition_place\", \"~\", \"\", \"\")` $labels.host $labels.what $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"partition_place\" (sortByLabel \"partition\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # The textfile error counts only on the host that writes the allocation data. Stale
       # past the age the writer publishes with it (its interval's, roles/slurm_metrics).
       - alert: SlurmGpuMetricsStale
@@ -400,17 +407,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Slurm GPU allocation data on {{ $labels.host }} is stale or unreadable"
-          description: >-
-            `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on
-            the host say why; GpuBusyWithoutJob is off meanwhile. A writer that publishes
-            no slurm_metrics_max_age_seconds predates it: rerun the slurm_metrics play
-            there.
+          title: "GPU use by job unknown"
+          summary: "Which job uses which GPU on {{ $labels.host }} has not been reported in time"
+          description: "GPUs used without a job, and idle ones, go unseen."
+          action: >-
+            `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics`
+            on the host say why.
           # evidence: rows('Last written', 'time() - slurm_metrics_updated_timestamp_seconds{host=%q}', '{value:duration} ago', by='host');
           #   rows('Textfile errors', 'node_textfile_scrape_error{host=%q}', '{value}', by='host');
           #   units('slurm-gpu-metrics|slurmctld');
           #   booted()
-          evidence: "Last written: {{ with printf `time() - slurm_metrics_updated_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Textfile errors: {{ with printf `node_textfile_scrape_error{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-gpu-metrics|slurmctld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last written: {{ with printf `time() - slurm_metrics_updated_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Textfile errors: {{ with printf `node_textfile_scrape_error{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-gpu-metrics|slurmctld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-gpu-allocation?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
@@ -423,10 +430,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has written no Slurm GPU allocation data for 5 minutes"
-          description: "`systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on the host; GpuBusyWithoutJob is off meanwhile."
+          title: "GPU use by job never reported"
+          summary: "{{ $labels.host }} has never reported which job uses which GPU"
+          description: "GPUs used without a job, and idle ones, go unseen."
+          action: >-
+            `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics`
+            on the host say why.
           # evidence: never('slurm-gpu-metrics|slurmctld')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-gpu-metrics|slurmctld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-gpu-metrics|slurmctld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-gpu-allocation?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The join above needs the DCGM fields of roles/nvidia-dcgm-exporter's metrics file.
       # A GPU node still running an older file reports utilisation without them, which
@@ -439,15 +450,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "DCGM on {{ $labels.host }} does not export the fields the Slurm GPU join needs"
-          description: >-
-            Its metrics file lacks DCGM_FI_DEV_GPU_MINOR_NUMBER. `ansible-playbook -K -l {{ $labels.host }}
-            playbooks/slurm-cluster/nvidia-dcgm-exporter.yml` installs the current one.
+          title: "GPUs cannot be matched to jobs"
+          summary: "The GPUs of {{ $labels.host }} cannot be matched to their jobs"
+          description: "GPUs used without a job, and idle ones, go unseen there."
+          action: >-
+            Run `ansible-playbook -K -l {{ $labels.host }}
+            playbooks/slurm-cluster/nvidia-dcgm-exporter.yml`, which writes the
+            missing setting.
           # dashboard: gpus()
           # evidence: rows('GPUs DCGM reports', 'count(DCGM_FI_DEV_GPU_UTIL_RATIO{host=%q})', '{value}', by='host');
           #   rows('With a minor number', 'count(DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q})', '{value}', by='host', none='none');
           #   units('docker[.]dcgm-exporter|nvidia-dcgm|dcgm')
-          evidence: "GPUs DCGM reports: {{ with printf `count(DCGM_FI_DEV_GPU_UTIL_RATIO{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. With a minor number: {{ with printf `count(DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]dcgm-exporter|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "GPUs DCGM reports: {{ with printf `count(DCGM_FI_DEV_GPU_UTIL_RATIO{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. With a minor number: {{ with printf `count(DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]dcgm-exporter|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # The fields are there, but the host's GPU numbering does not show which GPU each of
       # Slurm's indexes is (host_gpu:dcgm_slurm_device:info above): its GPUs are left out
@@ -461,12 +475,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Which GPU each Slurm GPU index on {{ $labels.host }} is cannot be shown"
+          title: "GPUs cannot be matched to jobs"
+          summary: "Slurm and the driver count the GPUs of {{ $labels.host }} differently"
           description: >-
-            DCGM reports a different number of GPUs than Slurm configures there, or a GPU's NVML
-            index differs from its minor number (/dev/nvidiaN) where Slurm does not find the GPUs
-            itself (AutoDetect=nvml), so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"`
-            (the GPUs in NVML's order) and `slurmd -G` on the host.
+            Which GPU a job holds is not known, so idle GPUs and those used without a
+            job go unseen there.
+          action: >-
+            Compare `nvidia-smi -q | grep "Minor Number"` with `slurmd -G` on the
+            host. A missing GPU, or another order, is the cause.
           # dashboard: gpus()
           # evidence: rows('NVML index and minor number', 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q}', 'GPU {gpu} minor {value:count}', by='host');
           #   rows('GPUs Slurm configures', 'sum(slurm_gpu_configured{node=%q})', '{value}', by='host')
@@ -495,19 +511,22 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Job {{ $labels.job_id }} of {{ $labels.user }} holds a GPU that reads busy and computes next to nothing"
-          description: >-
-            Utilisation rose often enough to pass the rule for idle GPUs while the cores and
-            memory of at least one GPU did almost no work for hours: a load made to pass the
-            rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job {{ $labels.job_id }}`,
-            `srun --overlap --jobid={{ $labels.job_id }} ps -ef` as root) and ask its owner before
-            cancelling it.
+          title: "GPUs that only seem busy"
+          summary: >-
+            A GPU of job {{ $labels.job_id }} of {{ $labels.user }} looks busy but
+            does almost no work
+          description: "The rule for idle GPUs does not cancel it, so others wait for the GPU."
+          action: >-
+            See what runs with `scontrol show job {{ $labels.job_id }}` and, as root,
+            `srun --overlap --jobid={{ $labels.job_id }} ps -ef`. Ask {{ $labels.user
+            }} before cancelling it: it may be a program that uses the GPU now and
+            then.
           # evidence: fact('Utilisation, hour mean: {value:percent}');
           #   rows('Cores, least used first', 'sort(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))', '{host} {device} {value:percent}', by='job_id', ordered=True);
           #   rows('Least GPU memory traffic', 'min(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))', '{value:percent}', by='job_id');
-          #   rows('GPUs held', 'count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})', '{host} {value}', by='job_id', ordered=True);
+          #   rows('GPUs held', 'count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})', '{host} {value}', by='job_id');
           #   rows('Power per GPU', 'avg(avg_over_time(job_device:dcgm_power_watts:max{job_id=%q}[1h]))', '{value:count} W', by='job_id')
-          evidence: "Utilisation, hour mean: {{ $value | humanizePercentage }}. Cores, least used first: {{ with printf `sort(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.device }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. Least GPU memory traffic: {{ with printf `min(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. GPUs held: {{ with printf `count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power per GPU: {{ with printf `avg(avg_over_time(job_device:dcgm_power_watts:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Utilisation, hour mean: {{ $value | humanizePercentage }}. Cores, least used first: {{ with printf `sort(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.device }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. Least GPU memory traffic: {{ with printf `min(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. GPUs held: {{ with printf `(count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.job_id $labels.job_id | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power per GPU: {{ with printf `avg(avg_over_time(job_device:dcgm_power_watts:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-gpu-allocation?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The same in part: a node whose jobs hold more GPUs than have a job's utilisation
       # (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs'
@@ -524,16 +543,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} GPUs allocated on {{ $labels.host }}, fewer watched for idleness"
-          description: >-
-            Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max),
-            so their idleness is never cancelled: check the Slurm GPU metrics and
-            host_gpu:dcgm_slurm_device:info for the host.
+          title: "Idle GPUs may go unseen"
+          summary: "Some GPUs held by jobs on {{ $labels.host }} are not watched"
+          description: "If they stand idle, their jobs are not cancelled."
+          action: "Check `systemctl status slurm-gpu-metrics` and the GPU exporter on the host."
           # evidence: fact('GPUs allocated: {value}');
           #   rows('Watched', 'count(job_device:dcgm_gpu_util_ratio:max{host=%q})', '{value}', by='host', none='none');
           #   node_jobs();
           #   units('docker[.]dcgm-exporter|nvidia-dcgm|dcgm')
-          evidence: "GPUs allocated: {{ $value }}. Watched: {{ with printf `count(job_device:dcgm_gpu_util_ratio:max{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]dcgm-exporter|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "GPUs allocated: {{ $value }}. Watched: {{ with printf `count(job_device:dcgm_gpu_util_ratio:max{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]dcgm-exporter|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-gpu-allocation?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
   # Slurm's accounting (slurmctld -> slurmdbd -> its database). While slurmdbd cannot store
   # a record, slurmctld keeps it in its own queue (sdiag's "DBD Agent queue size", served
@@ -558,17 +576,21 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.node }} takes no jobs: Slurm has it {{ if eq $labels.kind \"down\" }}down{{ else }}drained after a fault{{ end }}"
-          description: >-
-            Its host answers. `scontrol show node {{ $labels.node }}` and `journalctl -u
-            slurmd` on it say why; once right, `scontrol update nodename={{ $labels.node }}
+          title: "Node takes no jobs"
+          summary: >-
+            {{ $labels.node }} takes no jobs: it is {{ if eq $labels.kind "down"
+            }}down{{ else }}drained after a fault{{ end }} in Slurm
+          description: "The cluster has fewer nodes for jobs. The node itself answers."
+          action: >-
+            `scontrol show node {{ $labels.node }}`, and `journalctl -u slurmd` on it,
+            say why. Once it is right, `scontrol update nodename={{ $labels.node }}
             state=resume`.
           # dashboard: hosts('node')
           # evidence: rows("Slurm's reason", 'slurm_node_out_since_seconds{node=%q}', '{reason} since {value:time}', by='node');
           #   slurm_node('node');
           #   node_jobs('node');
           #   booted('node')
-          evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.node $labels.node | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A node someone drained and left so for a day: the work is done and the node
       # forgotten, or the drain is known and this keeps it on the list of open alerts.
@@ -580,13 +602,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.node }} has been drained by hand for a day"
-          description: "`scontrol update nodename={{ $labels.node }} state=resume` once its work is done."
+          title: "Node left out of service"
+          summary: "An administrator took {{ $labels.node }} out of service over a day ago"
+          description: "It takes no jobs."
+          action: "Once the work on it is done, `scontrol update nodename={{ $labels.node }} state=resume`."
           # dashboard: hosts('node')
           # evidence: rows("Slurm's reason", 'slurm_node_out_since_seconds{node=%q}', '{reason} since {value:time}', by='node');
           #   slurm_node('node');
           #   node_jobs('node')
-          evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `(count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) * on (qos) group_left (qos_place) deepops:qos_place:info or label_replace((count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})) unless on (qos) deepops:qos_place:info, \"qos_place\", \"~\", \"\", \"\")` $labels.node $labels.node | query }}{{ range $i, $s := sortByLabel \"qos_place\" (sortByLabel \"qos\" (sortByLabel \"job_id\" (sortByLabel \"user\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: SlurmAccountingQueued
         expr: slurm_slurmdbd_queue_size > 0
@@ -594,16 +618,18 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "Slurm's accounting records have been waiting at slurmctld on {{ $labels.host }} for 10 minutes ({{ $value }} queued)"
-          description: >-
-            slurmdbd is not taking them: it is down, or its database is. `systemctl status
-            slurmdbd` and the database's unit on the accounting host, and `journalctl -u
-            slurmdbd` there, say which; slurmctld sends the queue once slurmdbd answers and
-            drops records past MaxDBDMsgs.
+          title: "Slurm's records not saved"
+          summary: >-
+            Slurm's job records on {{ $labels.host }} have not been saved for 10
+            minutes ({{ $value }} waiting)
+          description: "If it lasts, records of jobs are lost, and with them usage and bills."
+          action: >-
+            On the accounting host, `systemctl status slurmdbd` and `journalctl -u
+            slurmdbd` say why. Check its database too.
           # dashboard: scheduler()
           # evidence: fact("{value:count} records queued");
           #   units("slurmdbd|mariadb|mysql|mysqld", None)
-          evidence: "{{ printf \"%.0f\" $value }} records queued. Units: {{ with query `node_systemd_unit_state{name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host\" (sortByLabel \"state\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "{{ printf \"%.0f\" $value }} records queued. Services: {{ with query `(node_systemd_unit_state{name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((node_systemd_unit_state{name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"state\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-scheduler?"
       # The database beside slurmdbd is not running though slurmdbd is: named at once,
       # before the queue's ten minutes. A database on another host has no unit here and is
@@ -616,16 +642,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.name }}, the database of Slurm's accounting, is not running on {{ $labels.host }}"
+          title: "Slurm's database down"
+          summary: "Slurm's database ({{ $labels.name }}) is not running on {{ $labels.host }}"
           description: >-
-            slurmdbd runs but cannot store or answer: sacct, sacctmgr and the tools that read
-            accounts and QoS fail, and slurmctld queues its records. `systemctl status {{
-            $labels.name }}` and `journalctl -b -u {{ $labels.name }}` on {{ $labels.host }}
-            say what stopped it; `systemctl start {{ $labels.name }}` brings it back and
-            slurmdbd reconnects by itself.
+            Usage, accounts and limits cannot be read or changed, and job records wait
+            to be saved.
+          action: >-
+            `systemctl start {{ $labels.name }}` on the host starts it and `journalctl
+            -b -u {{ $labels.name }}` says what stopped it.
           # dashboard: scheduler()
           # evidence: units("slurmdbd|mariadb|mysql|mysqld");
           #   rows('Records queued at slurmctld', 'slurm_slurmdbd_queue_size', '{value:count} on {host}');
           #   booted()
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Records queued at slurmctld: {{ with query `slurm_slurmdbd_queue_size` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurmdbd|mariadb|mysql|mysqld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Records queued at slurmctld: {{ with query `(slurm_slurmdbd_queue_size) * on (host) group_left (host_place) deepops:host_place:info or label_replace((slurm_slurmdbd_queue_size) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-scheduler?"

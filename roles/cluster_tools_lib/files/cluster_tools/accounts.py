@@ -23,7 +23,7 @@ Python 3.9 or newer, standard library only.
 import os
 import pwd
 
-from . import site
+from . import shares, site
 from .config import ConfigError
 
 LOGIN_DEFS = "/etc/login.defs"
@@ -120,23 +120,18 @@ def home_owner(path, first=None, last=None, services=None):
     return entry if same and is_person(entry.pw_uid, first, last, services) else None
 
 
-def in_home(path, home, directories):
-    """Whether the program at PATH is in one of DIRECTORIES of HOME: below a directory named
-    as HOME is, by the text alone. A home that a link leads to, and an entry of it kept on
-    another disk (cluster_tools.home_links), are under the login's name too, as homes are
-    named; nothing is read at HOME, which may be on a server that does not answer."""
-    name = os.path.basename(home.rstrip("/"))
-    return bool(name) and any(f"/{name}/{directory}/" in path for directory in directories)
-
-
 def people(first=None, last=None, services=None):
     """The passwd entries of the people (is_person, by FIRST, LAST and SERVICES) this host
     knows, by login: the accounts its passwd list has, and those of the directory with a
-    home beside one of them or in HOME_ROOT."""
+    home beside one of them or in HOME_ROOT. A share those homes are on is asked first
+    (shares.require): where it is silent this raises NoAnswer naming it, as the list of what
+    can be seen then would have everybody on it for gone."""
     services = service_uids() if services is None else services
     found = {e.pw_name: e for e in pwd.getpwall() if is_person(e.pw_uid, first, last, services)}
     parents = {os.path.dirname(os.path.normpath(e.pw_dir)) for e in found.values() if os.path.isabs(e.pw_dir)}
-    for parent in sorted((parents | {HOME_ROOT}) - {"/"}):
+    parents = sorted((parents | {HOME_ROOT}) - {"/"})
+    shares.require(*parents)
+    for parent in parents:
         try:
             names = os.listdir(parent)
         except OSError:  # none here, or not readable

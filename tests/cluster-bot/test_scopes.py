@@ -241,7 +241,7 @@ class Shapes(unittest.TestCase):
     def test_the_scopes_are_what_a_status_report_calls(self):
         """A day's message kept, its hour's record appended and its pin moved, as
         cluster_tools.usage_report does."""
-        from cluster_tools.slack import append, keep, pin_only
+        from cluster_tools.slack import append, keep, pin_newest
         from fake_slack import FakeChannel, poster
 
         ch, called = FakeChannel(), {"chat.postMessage"}
@@ -256,7 +256,7 @@ class Shapes(unittest.TestCase):
             kept = keep(slack, "CSTATUS", f"gpu-day {day}", (day, []), None)
             kept = keep(slack, "CSTATUS", f"gpu-day {day}", (f"{day} later", []), None, kept)
             append(slack, kept["channel"], kept["ts"], [("hour", [])], f"gpu-day {day} 01:00")
-            pin_only(slack, kept["channel"], kept["ts"], "gpu-day", 0)
+            pin_newest(slack, kept["channel"], {"gpu-day": True}, 0)
         self.assertLessEqual({"chat.update", "pins.add", "pins.remove"}, called)
         self.assertLessEqual(self.scopes(called), commands.needed("posts"))
 

@@ -1,12 +1,13 @@
 //! Each lab's energy over a period: what its runs are charged, and its share of the common pool.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::Site;
+use ct_slurm::order::SiteOrder;
+use ct_slurm::states::PAST;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::float;
-use ct_text::text::natural;
 use indexmap::IndexMap;
 use jiff::civil::Date;
 
@@ -166,6 +167,17 @@ impl Labs {
     }
 }
 
+/// A node's partitions, joined, as a report of today says them: without those the site no longer
+/// has, one word where it has none of them.
+fn pools_now(label: &str, have: &[String]) -> String {
+    let is_there = |name: &&str| have.is_empty() || have.iter().any(|own| own == name);
+    let there: Vec<&str> = label.split('+').filter(is_there).collect();
+    match there.join("+") {
+        none if none.is_empty() => PAST.to_owned(),
+        there => there,
+    }
+}
+
 /// The report of the days given, in their order. The runs of the logins excluded, who operate the
 /// cluster and pay for none, are the pool's, beside the maintenance.
 pub fn report(
@@ -177,15 +189,16 @@ pub fn report(
         (Labs::default(), Pool::default(), UnknownRuns::default());
     let (mut by_rating, mut measured_pool, mut measured_total) = (0.0, 0.0, 0.0);
     let mut pools: Vec<(f64, &[String])> = Vec::new();
+    let order = SiteOrder::load();
     for day in days.values() {
         let mut today = 0.0;
         for (name, node) in &day.nodes {
             let place = if node.partition.is_empty() {
-                name
+                Cow::Borrowed(name)
             } else {
-                &node.partition
+                Cow::Owned(pools_now(&node.partition, order.site_pools()))
             };
-            add(&mut pool.idle, place, node.idle_allocated);
+            add(&mut pool.idle, &place, node.idle_allocated);
             today += node.idle_allocated;
             measured_pool += node.idle_measured;
             measured_total += node.wall;
@@ -356,7 +369,7 @@ impl Report {
     pub fn text(&self) -> String {
         let mut out = vec![
             format!(
-                "Energy ledger {} to {}: {:.1} kWh measured",
+                "Energy use {} ~ {}: {:.1} kWh measured",
                 self.first, self.last, self.measured_total
             ),
             format!(
@@ -403,11 +416,12 @@ impl Report {
     }
 
     fn pool_text(&self, out: &mut Vec<String>) {
-        let site = Site::load();
+        let order = SiteOrder::load();
+        // A node's label may name several partitions: it stands at its first.
         let mut idle: Vec<_> = self.pool.idle.iter().collect();
-        idle.sort_by_cached_key(|(partition, _)| natural(partition));
+        idle.sort_by_cached_key(|(partitions, _)| order.first_pool(partitions.split('+')));
         let mut shared: Vec<_> = self.pool.shared_hosts.iter().collect();
-        shared.sort_by_cached_key(|(host, _)| site.host_key(host));
+        shared.sort_by_cached_key(|(host, _)| order.host(host));
         out.extend([String::new(), "Common pool:".to_owned()]);
         for (partition, kwh) in idle {
             out.push(format!("  idle {partition}: {kwh:.1} kWh"));

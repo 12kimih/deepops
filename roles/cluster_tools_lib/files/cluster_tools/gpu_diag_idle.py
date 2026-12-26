@@ -61,7 +61,7 @@ import os
 import sys
 import time
 
-from . import config, dates, slurm, vocab
+from . import config, dates, order, slurm, vocab
 from .cli import run_main
 from .exits import CannotRun
 from .files import alone, damaged, held, write_atomic
@@ -149,7 +149,10 @@ def node_gres(node):
     """The --gres request for every GPU of NODE ("gpu:<type>:8", types joined by commas),
     or "" for a node without GPUs."""
     gpus = slurm.node_gpus(node.get("gres"))
-    return ",".join(f"gpu:{t}:{n}" if t else f"gpu:{n}" for t, n in sorted(gpus.items()))
+    return ",".join(
+        f"gpu:{t}:{n}" if t else f"gpu:{n}"
+        for t, n in sorted(gpus.items(), key=lambda g: order.gpu_type(g[0]))
+    )
 
 
 def empty(node, reservation=""):
@@ -579,7 +582,7 @@ def keep_holds(nodes, booked, ends, cfg, now, act, log):
     makes a change in Slurm and says whether it took. Returns the nodes that are empty
     within their hold."""
     ready = []
-    for name, node in sorted(nodes.items()):
+    for name, node in sorted(nodes.items(), key=lambda n: order.host(n[0])):
         own = reservation_of(cfg, name)
         if own not in booked:
             continue
@@ -612,7 +615,7 @@ def reserve_next(nodes, kept, booked, ends, cfg, now, asked, act, log):
     if room <= 0 or not waiting:
         return
     until = {n: max(ends().get(n, now), now) for n in waiting}
-    for name in sorted(waiting, key=lambda n: (until[n] + waiting_since(kept, n, now), n)):
+    for name in sorted(waiting, key=lambda n: (until[n] + waiting_since(kept, n, now), order.host(n))):
         start = until[name]
         if room <= 0:
             return
@@ -639,7 +642,7 @@ def take_idle(nodes, kept, booked, cfg, now, asked, act):
     def last(name):
         return kept["nodes"].get(name, {}).get("diagnosed", 0)
 
-    for name in sorted(nodes, key=lambda n: (last(n), n)):
+    for name in sorted(nodes, key=lambda n: (last(n), order.host(n))):
         node = nodes[name]
         if not empty(node) or reservation_of(cfg, name) in booked or clash(name, now, cfg, booked):
             continue

@@ -3,7 +3,7 @@ held request (cluster_bot.requests), approved or denied with request.approve and
 request.deny whatever the feature: in Korean to the people it is held for (a project's
 owners, by DM), in English in the administrators' channel (held_admin, decided_admin)."""
 
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import escape
 
 
@@ -38,13 +38,18 @@ def held(user_mention, text, key):
     ]  # fmt: skip
 
 
+# The headline of a request held for the administrators.
+APPROVAL = "Approval needed"
+
+
 def held_admin(who, what, key):
     """(text, blocks) of a request held for the administrators, in their channel: WHO
     asked (a login, as text), WHAT (the feature's describe_en); both escaped by the caller
     (cluster_tools.slack.escape)."""
-    text = f"Approval needed: {what} (asked by {who})"
+    text = f"{APPROVAL}: {what} (asked by {who})"
     return text, [
-        rich.section(f"**Approval needed**: {what}\nAsked by {who}"),
+        cards.title(APPROVAL),
+        rich.section(f"{what}\nAsked by {who}"),
         {"type": "actions", "elements": [
             button("Approve", "request.approve", key, style="primary"),
             button("Deny", "request.deny", key, style="danger"),

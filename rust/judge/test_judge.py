@@ -2,12 +2,16 @@
 """What the judge refuses to count as equal: a run that shows nothing of the program, which both
 programs do alike (judge.py, Case.abrupt)."""
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import judge
 from judge import ENDED, NOTHING, Case
@@ -54,6 +58,12 @@ class ShowsNothing(unittest.TestCase):
         self.assertEqual(self.judged("raise SystemExit(226)", abrupt="its child's own status"), [])
         self.assertEqual(self.judged("import nothing", abrupt="any reason")[0][0], NOTHING)
 
+    def test_a_case_of_a_traceback_that_has_none_tells_both(self):
+        """In another zone nothing was due, so no traceback came, and what the two said was not looked at."""
+        self.assertEqual([kind for kind, _ in self.judged("print(1)", uncaught="x")], ["status"])
+        found = self.judged("print(1)", "print(2)", uncaught="x")
+        self.assertEqual([kind for kind, _ in found], ["status", "stdout"])
+
     def test_a_stand_in_that_fails_of_itself_is_not(self):
         for script in ("touch_nothing x\n", "cat gone.json\n", "exec cat gone.json\n", '. "./gone"\n'):
             with self.subTest(script):
@@ -73,6 +83,15 @@ class ShowsNothing(unittest.TestCase):
         text = "print('nodes: no bug; cluster_tools.slurm.FIELDS needs\\n  updating for this release')"
         self.assertEqual(self.judged(text)[0][0], NOTHING)
         self.assertEqual(self.judged(text, abrupt="a node without its fields"), [])
+
+    def test_a_case_about_a_sentence_that_is_not_said_is_not(self):
+        both = "import sys; print('x.json: cannot be read', file=sys.stderr); sys.exit(1)"
+        self.assertEqual(self.judged(both), [])
+        found = self.judged(both, says="no answer within 20 s")
+        self.assertEqual(found[0][0], NOTHING)
+        self.assertIn("cannot be read", found[0][1])
+        self.assertEqual(self.judged(both, says="cannot be read"), [])
+        self.assertEqual(self.judged("open('left', 'w').write('no answer')", says="no answer"), [])
 
     def test_a_pace_shortens_every_wait_and_changes_no_order(self):
         text = (
@@ -101,6 +120,46 @@ class ShowsNothing(unittest.TestCase):
         self.assertEqual(len(self.quiet), 1)
         self.judged("open('new', 'w')")
         self.assertEqual(len(self.quiet), 0)
+
+
+class Said(unittest.TestCase):
+    def test_each_difference_is_named_with_its_program_and_some_of_each_are_shown(self):
+        many = [(Case(f"a {n:02}", "one", fakes=""), [("stdout", "it")]) for n in range(30)]
+        results = [
+            *many,
+            (Case("z", "two", fakes=""), [("stderr", "the other")]),
+            (Case("y", "two", fakes=""), []),
+        ]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(judge.said(results, {}, []), 1)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(sum(line.startswith("DIFFERS one: ") for line in lines), 30)
+        self.assertEqual(lines.count("  -- stdout"), judge.IN_FULL)
+        self.assertEqual((lines.count("DIFFERS two: z"), lines.count("  -- stderr")), (1, 1))
+        self.assertIn("summary: 32 cases, 31 differ, 0 of them compared nothing", lines)
+
+
+class Fitting(unittest.TestCase):
+    def test_cases_that_do_not_load_or_fit_are_left_out_and_the_others_go_on(self):
+        def programs(names):
+            if names == ["moved"]:
+                raise AttributeError("module 'cluster_tools.vocab' has no attribute 'X'")
+            return {name: types.SimpleNamespace(BREAKS=[(name, "old", "new")]) for name in names}
+
+        def broken_place(part, old):
+            if part == "unfit":
+                sys.exit("judge: unfit.py has it 0 times")
+
+        said = io.StringIO()
+        with (
+            mock.patch.object(judge, "programs", programs),
+            mock.patch.object(judge, "broken_place", broken_place),
+        ):
+            with contextlib.redirect_stderr(said):
+                self.assertEqual(judge.fitting(["good", "moved", "unfit", "fine"]), (["good", "fine"], ["moved", "unfit"]))  # fmt: skip
+        self.assertIn("cases/moved.py does not load beside this Python", said.getvalue())
+        self.assertIn("moved is left out", said.getvalue())
 
 
 class Parts(unittest.TestCase):

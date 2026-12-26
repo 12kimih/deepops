@@ -14,8 +14,10 @@ user_environment_shells: [bash, zsh]
 # byte before a command's own output breaks scp, rsync and git over ssh. None of these
 # prints (tests/user-environment runs each). They are read in the order of their names,
 # so the last one, roles/login_shells' own, exports user_environment_marker: a shell
-# started from one that read them inherits what they set and reads them no more.
+# started from one that read them inherits what they set and reads them no more; and the
+# first, roles/lmod's, asks the software tree before anything reads it.
 user_environment_files:
+  lmod_tree: 00-cluster-software.sh
   cuda: cuda-vars.sh
   lmod: z00_lmod.sh
   lmod_defaults: z01_StdEnv.sh

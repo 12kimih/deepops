@@ -83,7 +83,8 @@
   systemd_unit:
     name: node-recovery.timer
     enabled: true
-    state: "{{ 'restarted' if node_recovery_unit_files is changed else 'started' }}"
+    state: current
+    written: "{{ node_recovery_unit_files is changed }}"
     daemon_reload: true
 
 - name: Record the component as present

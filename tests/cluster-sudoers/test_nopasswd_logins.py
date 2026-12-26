@@ -53,6 +53,7 @@ class LocalGroupsAlone(unittest.TestCase):
             "cluster_sudoers_file": "cluster-admins",
             "_cluster_sudoers_unattended_file": "/etc/sudoers.d/cluster-unattended",
             "_cluster_sudoers_mail_file": "/etc/sudoers.d/deepops-no-mail",
+            "_cluster_sudoers_path_file": "/etc/sudoers.d/deepops-secure-path",
             "cluster_sudoers_keep": ["README"],
             "cluster_sudoers_records": {},
             "cluster_sudoers_dropins": {

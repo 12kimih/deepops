@@ -27,6 +27,7 @@ is gone with the clone. Run by the checkout's own Python (tomllib, PyYAML).
 """
 
 import ast
+import contextlib
 import hashlib
 import json
 import os
@@ -193,7 +194,10 @@ def lost(names):
         path = f"rust/judge/cases/{name}.py"
         ways = git("log", "--full-history", "-m", "--raw", "--no-abbrev", "--format=", "HEAD", "--", path)
         blobs = {word for line in ways.splitlines() for word in line.split()[2:4] if set(word) != {"0"}}
-        most = max((count(git("cat-file", "blob", blob))[0] for blob in blobs), default=0)
+        most = 0
+        for blob in blobs:
+            with contextlib.suppress(SyntaxError):  # one of a merge half done has no breaks to count
+                most = max(most, count(git("cat-file", "blob", blob))[0])
         now, fewer = count((ROOT / path).read_text())
         if now < most and fewer != (most, now):
             found.append(

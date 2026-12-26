@@ -5,8 +5,8 @@ use std::time::Duration;
 use ct_cli::plain::{Arg, Parser};
 use ct_notify::notices::Medium;
 use ct_site::Site;
-use ct_site::rules::Order;
 use ct_slurm::Slurm;
+use ct_slurm::order::SiteOrder;
 use ct_sys::exits::Failure;
 use ct_sys::proc::{Call, outcome};
 use ct_sys::{output, time};
@@ -205,7 +205,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
         asked: &asked,
         site: &site,
         slurm: &slurm,
-        qos_order: Order::load().qos,
+        order: SiteOrder::of(&site),
     };
     if reports.stands_by && matches!(which, Which::Weekly | Which::Monthly) {
         return reports.succeeded(which.name());

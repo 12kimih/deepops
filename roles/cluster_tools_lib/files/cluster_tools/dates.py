@@ -11,8 +11,11 @@ clock, in local time:
                            posted at 23:00 read as earlier the same day); weekday=True
                            writes another day as weekday_minute does
     period(start, end)  -> "2026-11-30 14:00 ~ 2026-12-07 14:00"
+    days(start, end)    -> "2026-11-30 ~ 2026-12-06": whole days, END the midnight after the last
     weekday_minute(t)   -> "2026-12-09(수) 02:00": a moment people plan by (a maintenance
                            window's notice), the weekday beside the date
+    rounded(text)       -> TEXT with each duration Prometheus wrote in it in two units at
+                           most, as an alert's message has them: "3h 12m 5s" is "3h 12m"
     week(t)             -> "2026-W49": an ISO week, for a key that holds one
     month(t)            -> "2026-11": a calendar month (the monthly status message's)
 
@@ -24,7 +27,8 @@ cluster's code (strftime or a date format in an f-string), but for what no messa
 Python 3.9 or newer, standard library only.
 """
 
-from datetime import date, datetime, time
+import re
+from datetime import date, datetime, time, timedelta
 
 from . import i18n
 
@@ -66,10 +70,23 @@ def period(start, end):
     return f"{minute(start)} ~ {minute(end)}"
 
 
+def days(start, end):
+    return f"{day(start)} ~ {day(_local(end) - timedelta(days=1))}"
+
+
 def weekday_minute(t):
     at = _local(t)
     names = WEEKDAYS_EN if i18n.current() == i18n.EN_LANG else WEEKDAYS
     return f"{at.strftime(DAY)}({names[at.weekday()]}) {at.strftime(CLOCK)}"
+
+
+# A duration as Prometheus' humanizeDuration writes it, past its first two units
+# (roles/alertmanager files/slack.tmpl slack.escape does the same).
+_FINE = re.compile(r"\b(\d+d \d+h|\d+h \d+m|\d+m)(?: \d+[ms])+\b")
+
+
+def rounded(text):
+    return _FINE.sub(r"\1", text)
 
 
 def week(t):

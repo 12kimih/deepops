@@ -13,7 +13,8 @@ a team), the whole site in the message and each source in its thread.
 A source is a Prometheus by its URL, with a bearer token where it asks for one (another
 cluster's, behind its web gateway), a label match that takes that cluster's share (a
 team's accounts) and a QoS rename into this site's (high_t1 -> high). Every message shows
-the sources in the order the config lists them, the site's failover order. A source with a
+the sources as every list has the site's servers (cluster_tools.order), another site's
+share after them. A source with a
 match is a share of a cluster that is not this site's: its GPU-hours count, its GPUs
 and disks do not. A source that does not answer keeps its place in the message, which
 says so (NO_ANSWER), and the message is drawn again once it does (usage_report.complete). Reads Prometheus and changes nothing. Python 3.9 or newer, standard library only.
@@ -22,7 +23,7 @@ says so (NO_ANSWER), and the message is drawn again once it does (usage_report.c
 import re
 from collections import namedtuple
 
-from . import cards, dates
+from . import cards, dates, order
 from .config import ConfigError, without
 from .prometheus import Prometheus
 from .render import size
@@ -81,7 +82,7 @@ def load(entries, path):
         out.append(Source(e["name"], e["url"], e.get("token", ""), e.get("match", "").strip(), qos))
     if len({s.name for s in out}) != len(out):
         raise ConfigError(f"{path}: sources: each name once")
-    return out
+    return sorted(out, key=lambda s: order.host(s.name))
 
 
 def client(source, timeout=None):
@@ -116,7 +117,7 @@ def hours(sources, threshold, start, end, collect, failures, timeout=None):
 
 def silent(failures):
     """The names of the sources that did not answer, of FAILURES ("name: why")."""
-    return sorted({f.split(":", 1)[0] for f in failures})
+    return sorted({f.split(":", 1)[0] for f in failures}, key=order.host)
 
 
 def answers(source):
@@ -290,20 +291,17 @@ def people_table(mounts, tops, top=None):
     return cards.grid(("user", "total", *map(cards.Name, mounts)), body) if body else ""
 
 
-def shared_note(each):
-    """Why the users of a mount add up to more than is used on it, where they do (EACH:
-    servers' rows): files made by copying share their blocks (XFS reflinks, which cp makes
-    by default), and the quota counts them whole for each. "" where none does."""
-    places = [
-        f"{name}:{d['mount']}"
-        for name, mine, tops in each
-        for d in mine
-        if sum(used for _, used in tops.get(d["mount"], ())) > d["used"] > 0
-    ]
+def shared_note(mine, tops):
+    """Why the users of a mount of one server (servers' rows MINE and TOPS) add up to more
+    than is used on it, where they do: files made by copying share their blocks (XFS
+    reflinks, which cp makes by default), and the quota counts them whole for each. "" where
+    none does."""
+    places = [d["mount"] for d in mine if sum(used for _, used in tops.get(d["mount"], ())) > d["used"] > 0]
     if not places:
         return ""
     return (
-        f"{', '.join(places)}: copies of a file share its space there, but each counts in full for its owner."
+        f"On {', '.join(places)} people hold more than is used: copies of a file share its space "
+        "there, and each counts in full for its owner."
     )
 
 
@@ -348,9 +346,8 @@ def disk_message(now, sources, disks, people=None, failures=()):
             continue
         mounts = [d["mount"] for d in mine]
         first, everyone = people_table(mounts, tops, cards.top()), people_table(mounts, tops)
-        blocks += cards.part(name, mounts_table(mine), cards.sub(cards.TOP_TITLE, first) if first else "")
+        top = cards.sub(cards.TOP_TITLE, first) if first else ""
+        blocks += cards.part(name, mounts_table(mine), top, shared_note(mine, tops))
         if everyone:
             thread.append((f"{name} {stamp}", cards.part(cards.titled("per_user", name), everyone)))
-    notes = [f"{cards.TITLES['per_user']} in the thread." if thread else stamp, shared_note(each)]
-    blocks.append(cards.note("\n".join(n for n in notes if n)))
     return (text, blocks), thread

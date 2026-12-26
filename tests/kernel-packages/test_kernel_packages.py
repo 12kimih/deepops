@@ -71,6 +71,15 @@ class OneWay(unittest.TestCase):
         tasks = yaml.safe_load((ROOT / "roles/host_baseline/tasks/kernel_packages.yml").read_text())
         self.assertTrue(any("change_command" in t for t in tasks))
 
+    def test_a_kernels_package_that_is_there_keeps_its_mark(self):
+        """apt's module marks each package it is given manual, one already installed too, so the
+        mark that leaves it to its kernel was a change in every run (2026-12-26)."""
+        tasks = yaml.safe_load((ROOT / "roles/host_baseline/tasks/kernel_packages.yml").read_text())
+        installs = [t["repo_package"] for t in tasks if "repo_package" in t]
+        booted = [a for a in installs if "deepops_kernel" in str(a["name"])]
+        self.assertEqual([a.get("automatic") for a in booted], [True])
+        self.assertEqual(set(booted[0]) - {"use", "name", "state", "automatic"}, set(), "read at once")
+
 
 if __name__ == "__main__":
     unittest.main()

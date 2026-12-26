@@ -179,13 +179,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Filesystem usage on {{ $labels.host }} has not been counted for 5 minutes"
-          description: >-
-            What each job and login on the host asks of the network filesystems is not
-            known: `journalctl -u fs-usage` on the host (bpftrace could not attach, stopped
-            printing, or exited).
+          title: "Shared storage usage not counted"
+          summary: "{{ $labels.host }} has not counted its shared storage use for 5 minutes"
+          description: "Which job or login on the host loads the shared storage is not known."
+          action: "`journalctl -u fs-usage` on the host says why."
           # evidence: stale('fs-usage')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(fs-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(fs-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/shared-filesystems?"
       - alert: FsUsageNeverReported
         expr: |
@@ -195,8 +194,10 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Filesystem usage on {{ $labels.host }} has reported nothing for 30 minutes"
-          description: "`journalctl -u fs-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped."
+          title: "Shared storage usage never counted"
+          summary: "{{ $labels.host }} has never counted its shared storage use"
+          description: "Which job or login on the host loads the shared storage is not known."
+          action: "`journalctl -u fs-usage` on the host says why."
           # evidence: never('fs-usage')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(fs-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(fs-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/shared-filesystems?"

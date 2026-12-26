@@ -151,9 +151,10 @@ which a job is never cancelled. The rule's steps count how long that held within
   no job; one still there ten seconds after SIGKILL (a process waiting on the disk takes
   no signal until that wait ends) is not counted as ended and the run fails saying so. The leader of a session on a terminal (a login shell, a tmux pane's shell)
   and what a session stands on (sshd, a tmux server or client, a screen server,
-  `systemd --user`, the VS Code CLI `code-*`, by the process's name; the editor's server,
-  a `node` whose executable lies in `~/.vscode-server` or `~/.vscode-server-insiders`, by
-  that path) are never ended: ending one ends the person's session, and the bytes of the
+  `systemd --user`, the VS Code CLI `code-*`, by the process's name; the server of an editor
+  on somebody's own machine, by the path of its executable below their home, as
+  `cluster_tools.editors` lists each editor's: VS Code, VSCodium, Cursor, Windsurf,
+  JetBrains' IDEs, Zed) are never ended: ending one ends the person's session, and the bytes of the
   commands it ran are in its count. What the editor starts (a terminal's shell, its
   search) runs its own program and is judged as any other. A person who means to can put either on a
   process; the rule then names none. What the report cannot name stays a source that

@@ -441,7 +441,8 @@ class State:
     yet (unported(), {platform: [component]})."""
 
     def __init__(self, versions, sources, playbooks=None, holds=None, states=None, promises=None,
-                 first=(), nowhere=(), unported=None):  # fmt: skip
+                 first=(), nowhere=(), unported=None, hosts=()):  # fmt: skip
+        self.hosts = hosts  # as every list has them (settings.Config.in_order)
         self.promises = promises or {}
         self.versions, self.sources = versions, sources
         self.playbooks, self.holds = playbooks or {}, holds or {}
@@ -602,6 +603,7 @@ def state(config_dir, rev=None, config_rev=None):
         component_playbooks.movers(tree.root),
         idle(config, owner_map, named, closure.parsed),
         unported(tree, {c for row in states.values() for c in row}),
+        config.in_order,
     )
 
 
@@ -720,10 +722,11 @@ def write(path, text):
         raise
 
 
-def changes(before, after):
-    """{host: [(component, before, after)]} for each checked version that differs."""
+def changes(before, after, hosts=()):
+    """{host: [(component, before, after)]} for each checked version that differs, in the
+    order of HOSTS (State.hosts)."""
     out = {}
-    for host in sorted(set(before) | set(after), key=settings.natural):
+    for host in sorted(set(before) | set(after), key=lambda h: settings.order_key(h, hosts)):
         b, a = before.get(host, {}), after.get(host, {})
         rows = [
             (c, b.get(c), a.get(c))
@@ -735,11 +738,11 @@ def changes(before, after):
     return out
 
 
-def moved(before, after):
+def moved(before, after, hosts=()):
     """{host: [component]} whose source digest differs (a host or component new on the
     AFTER side counts: nothing deployed it from these checkouts)."""
     out = {}
-    for host, row in sorted(after.items(), key=lambda r: settings.natural(r[0])):
+    for host, row in sorted(after.items(), key=lambda r: settings.order_key(r[0], hosts)):
         old = before.get(host, {})
         names = [c for c, digest in sorted(row.items()) if old.get(c) != digest]
         if names:
@@ -747,7 +750,7 @@ def moved(before, after):
     return out
 
 
-def describe(found, sources, playbooks, per_host=None, holds=None, first=(), nowhere=()):
+def describe(found, sources, playbooks, per_host=None, holds=None, first=(), nowhere=(), hosts_order=()):
     """Lines saying which hosts' expected versions and sources moved, and which
     playbooks bring them level. FOUND: changes(); SOURCES: moved(); PER_HOST: each
     host's own playbook of a component ({host: {component: playbook}}); HOLDS: the
@@ -795,7 +798,9 @@ def describe(found, sources, playbooks, per_host=None, holds=None, first=(), now
         lines.append("  held back by the site (deepops_deploy_holds), not to run now:")
         lines += [
             f"    {line}"
-            for line in component_playbooks.held_lines(holds, per_host or holds, {c for _, c in held})
+            for line in component_playbooks.held_lines(
+                holds, per_host or holds, {c for _, c in held}, hosts=hosts_order
+            )
         ]
     rest = sorted({c for _, c in wanted - held if not any(playbook(h, x) for h, x in wanted if x == c)})
     if rest:
@@ -831,15 +836,16 @@ def main(argv):
 def report(before, after, playbooks):
     """describe() of what moved from BEFORE to AFTER (two State), after the expressions
     that fail in AFTER (broken())."""
-    return broken(after) + describe(changes(before.versions, after.versions), moved(before.sources, after.sources),
-                                    playbooks, after.playbooks, after.holds, after.first, after.nowhere)  # fmt: skip
+    return broken(after) + describe(changes(before.versions, after.versions, after.hosts),
+                                    moved(before.sources, after.sources, after.hosts),
+                                    playbooks, after.playbooks, after.holds, after.first, after.nowhere, after.hosts)  # fmt: skip
 
 
 def broken(current):
     """A line per component whose expected version fails to render (Broken), with the
     hosts and the reason."""
     found = {}
-    for host, row in sorted(current.versions.items(), key=lambda r: settings.natural(r[0])):
+    for host, row in sorted(current.versions.items(), key=lambda r: settings.order_key(r[0], current.hosts)):
         for component, version in row.items():
             if isinstance(version, Broken):
                 found.setdefault((component, str(version)), []).append(host)

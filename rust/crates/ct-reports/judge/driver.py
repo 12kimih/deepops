@@ -132,7 +132,7 @@ def site_read(sources, mounts, names, at=None):
         "gpus": site_usage.gpus_now(sources, failures, lambda prom: [prom.query("idle")]), "disks": disks,
         "people": [[*k, v] for k, v in people.items()], "failures": failures, "silent": site_usage.silent(failures),
         "message": message(sources, disks, people, failures, at),
-        "note": site_usage.shared_note(each), "fullest": [site_usage.fullest(mine) for _, mine, _ in each],
+        "notes": [site_usage.shared_note(mine, tops) for _, mine, tops in each], "fullest": [site_usage.fullest(mine) for _, mine, _ in each],
     }  # fmt: skip
 
 

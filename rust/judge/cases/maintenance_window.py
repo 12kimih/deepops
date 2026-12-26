@@ -60,7 +60,7 @@ if fate == "silent": print("Unable to contact slurm controller (connect failure)
 if word == "jobs":
     keep = lambda j: j["state"] != "RUNNING" or j["ends"] is None or j["ends"] > now
     out = [{**w["job"], "job_id": j["id"], "user_name": j["user"], "job_state": [j["state"]], "end_time": num(j["ends"]), "array_job_id": num(j.get("array", 0)), "array_task_id": num(j.get("task")) , "current_working_directory": j.get("cwd", "/home/x"),
-            "command": j.get("command", ""), "standard_output": j.get("out", ""), "standard_error": j.get("err", "")} for j in w["jobs"] if keep(j)]
+            "command": j.get("command", ""), "standard_output": j.get("out", ""), "standard_error": j.get("err", ""), **j.get("record", {})} for j in w["jobs"] if keep(j)]
     json.dump({"jobs": out, "errors": [], "meta": {"slurm": {"release": "26.05.6", "cluster": "c"}}}, sys.stdout)
 elif word == "resv":
     name = a[a.index("reservation") + 1]
@@ -229,6 +229,27 @@ def lives(c):
     )
     c.rounds("no window", [(0, None, x) for x in ("tick", "confirm", "works", "needs", "check", "call-off", "extend 5")], config(start="", end=""))  # fmt: skip
     c.rounds("another window after this one", [GO, *LIFE, (LONG + DAY, config(HAND, start="2027-01-02T09:00", end="2027-01-02T10:00")), (3 * DAY - HOUR, None), (3 * DAY, None)])  # fmt: skip
+
+
+def placed(c):
+    """Every list of jobs in the site's order, however Slurm gives them and whatever their numbers."""
+
+    def on(number, nodes, partition, qos, gpus="", **more):
+        record = {"nodes": nodes, "partition": partition, "qos": qos, "gres_detail": [f"gpu:a30:1(IDX:{gpus})"] if gpus else []}  # fmt: skip
+        return job(number, record=record, cwd="{dir}/data/set", **more)
+
+    jobs = (on(31, "n10", "big", "low"), on(4, "n9", "big", "low", "3"), on(30, "n9", "big", "high", "5"), on(12, "n9", "big", "high", "4"), on(5, "n2", "small", "high"), on(2, "n1", "cpu", "low"), on(9, "x", "", "low"),
+            on(40, "", "big", "low", state="PENDING"), on(41, "", "small,cpu", "low", state="PENDING"), on(3, "", "small", "low", state="PENDING"), on(6, "n2", "small", "low", ends=AT - HOUR))  # fmt: skip
+    facts = {"pools": ["cpu", "small", "big"], "hosts": ["n10", "n9", "n2"]}
+    rules = json.dumps({"qos_order": ["low", "high"]})
+    env = {"CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json"}
+    steps = [GO, (-2 * DAY, None), (-DAY, None), (0, None), (60, None), (LONG, None)]
+    for name, site in {"by QoS": facts, "by GPU": {**facts, "job_order": "gpus"}, "of no list": {}}.items():
+        files = {"site.json": json.dumps(site), "rules.json": rules}
+        for what, works in {"a move": [move()], "by hand": [HAND]}.items():
+            for mode in ("enforce", "report"):
+                c.rounds(f"jobs {name}, {what}, {mode}", steps, config(*works, mode=mode), files=files, env=env, live=c.world(*jobs))  # fmt: skip
+            c.rounds(f"jobs {name}, {what}, that outlive the wait", steps, config(*works), files=files, env=env, live=c.world(*jobs, lingering=True))  # fmt: skip
 
 
 def without(c):
@@ -518,6 +539,7 @@ def cases():
     c = Cases()
     for part in (
         lives,
+        placed,
         without,
         changed,
         hindered,
@@ -598,6 +620,13 @@ BREAKS = [
     ("maintenance_window", 'self.may_take(by="scontrol")', "self.may_take()"),
     ("maintenance_window", ", rule_cancel_comment(CANCEL_RULE))", ")"),
     ("maintenance_window", "                except OSError as e:\n                    self.host.log(", "                except OSError as e:\n                    str("),
+    ("maintenance_window", "for j in sorted(jobs, key=order.record) if str", "for j in jobs if str"),
+    ("maintenance_window", "        for job in sorted(jobs, key=order.record):\n            states", "        for job in jobs:\n            states"),
+    ("maintenance_window", "    for job in sorted(jobs, key=order.record):\n        end", "    for job in jobs:\n        end"),
+    ("maintenance_window", '"warning" if undone else "info"', '"info"'),
+    ("maintenance_window", 'if self.start else ""', 'if False else ""'),
+    ("maintenance_window", "*mentioning(self.admin_mention(), text, blocks)", "text, blocks"),
+    ("maintenance_window", "hashlib.sha256(said.encode())", "hashlib.sha256(text.encode())"),
     # A rehearsal, and the proof of logins.
     ("maintenance_window", "        check_rehearsal(cfg, path)\n", "        pass\n"),
     ("maintenance_window", "        if not under(place, [tree]):", "        if False:"),

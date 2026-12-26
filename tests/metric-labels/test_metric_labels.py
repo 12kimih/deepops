@@ -112,7 +112,7 @@ PLAIN = {
     "tty": "a terminal name (pts/N)",
     "type": "a RAID type word",
     "until": "a date",
-    "target": "an inventory host (the one whose BMC answers)",
+    "target": "an inventory host (whose BMC answers, or that the cluster bot asks)",
     "user": "a login name",
     "repo": "a package repository's name in the site's mirror (package_mirror_repos)",
     "rule": "the id of a rule of cluster_tools.rules (tunnel, gpu-outside-job, process-outside-job)",
@@ -238,6 +238,8 @@ REVIEWED = {
     ("roles/warewulf/files/warewulf-image-metrics", "source"): "a component's source digest",
     ("scripts/deepops/component_expected.py", "playbook"): "a playbook of this repository",
     ("scripts/deepops/component_expected.py", "reason"): "a fixed reason word",
+    ("roles/cluster_bot/files/cluster_bot/rounds.py", "reason"): "one of the bot's fixed reasons a host "
+    "keeps it out (cluster_bot.remote, those with a fix), any other failure as one phrase",
     ("scripts/deepops/component_expected.py", "source"): "a component's source digest",
 }
 

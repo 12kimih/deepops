@@ -63,6 +63,7 @@ OWNERS = {
     "local_accounts",
     "directory_defaults",
     "slack_defaults",
+    "node_access_defaults",
     "home_leftovers",
 }
 

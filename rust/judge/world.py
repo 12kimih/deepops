@@ -351,6 +351,7 @@ class World:
         while True:
             pid, status = os.waitpid(-1, 0)
             if pid == program:
+                self.settle(processes)
                 self.sort_asked()
                 if self.spec.get("root"):
                     put(self.at("left"), self.left())
@@ -358,6 +359,22 @@ class World:
                 return code if code >= 0 else 128 - code
             if pid in processes:
                 self.ended(pid, status, processes[pid])
+
+    def settle(self, processes):
+        """What the program ended goes, too, where the program was gone first: a process takes its
+        signal when the kernel next runs it, and the host was left with one that had been ended.
+        A tenth of a second in which none goes is the end of it."""
+        until = time.monotonic() + 0.1
+        while processes and time.monotonic() < until:
+            try:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if pid in processes:
+                self.ended(pid, status, processes[pid])
+                until = time.monotonic() + 0.1
+            elif not pid:
+                time.sleep(0.01)
 
     def sort_asked(self):
         """What was asked, by the thing it was asked of: several are asked at a time. A program
@@ -408,6 +425,7 @@ class World:
             import dead_mount
 
             for path in self.spec["dead"]:
+                os.makedirs(path, exist_ok=True)
                 threading.Thread(
                     target=self.sleeps, args=(dead_mount, dead_mount.mount(path)), daemon=True
                 ).start()
@@ -457,7 +475,7 @@ class World:
         for name in ("bin", "sbin", "lib", "lib64"):
             if os.path.islink(f"/{name}"):
                 os.symlink(os.readlink(f"/{name}"), f"{top}/{name}")
-        for name in ("null", "zero", "full", "urandom"):
+        for name in ("null", "zero", "full", "urandom", *(("fuse",) if self.spec.get("dead") else ())):
             put(f"{top}/dev/{name}", "")
             mount(f"/dev/{name}", f"{top}/dev/{name}", BIND)
         os.symlink("/proc/self/fd", f"{top}/dev/fd")
@@ -493,7 +511,8 @@ class World:
     def left(self):
         """Every entry of the run's own root, in the order of the names."""
         names, lines, todo = {}, [], ["/"]
-        apart = {*self.kept, self.place, "/proc", "/dev", *(f"/etc/{name}" for name in LOADER)}
+        etc = (f"/etc/{name}" for name in LOADER)
+        apart = {*self.kept, self.place, "/proc", "/dev", *etc, *self.spec.get("dead", ())}
         while todo:
             path = todo.pop()
             if path not in self.ways:
@@ -669,15 +688,20 @@ class World:
 
     def tell(self, path, texts):
         """Each reader gets a pipe of its own: while one waits for its text, the next pipe is
-        put in the place, so nobody can open one that is read already. Where the place went in
-        between, or before the next one came (its process ended), there are no more readers."""
-        following = os.path.join(self.place, "pipe-" + path.replace("/", "-"))
+        put in the place, so nobody can open one that is read already. Each is opened by a second
+        name of ours, not by the place: that goes with its process, and a reader that had come to
+        the pipe just before then waited for ever."""
+        named = path.replace("/", "-")
+        following, own = (os.path.join(self.place, f"{kind}-{named}") for kind in ("pipe", "told"))
+        try:
+            os.link(path, own)
+        except FileNotFoundError:  # its process ended before anybody read
+            return
         for text in itertools.chain(texts, itertools.repeat(texts[-1])):
-            try:
-                fd = os.open(path, os.O_WRONLY)  # once somebody reads
-            except FileNotFoundError:
-                return
+            fd = os.open(own, os.O_WRONLY)  # once somebody reads
+            os.unlink(own)
             os.mkfifo(following)
+            os.link(following, own)
             try:
                 os.rename(following, path)
             except FileNotFoundError:

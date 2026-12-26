@@ -76,6 +76,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import plugin_modules  # noqa: E402
 import roster_apply  # noqa: E402
 import settings  # noqa: E402
 import yaml_load  # noqa: E402
@@ -193,6 +194,25 @@ def accounting(config):
     if not path.is_file():
         raise SystemExit(f"slurm_accounting_file names {path}, which is no file")
     return yaml_load.load(path.read_text()) or {}
+
+
+def in_order(v, spec):
+    """V (a person_view) with its accounts and QoS as every list has the site's (SPEC, its
+    accounting file: slurm_accounts_shown and slurm_qos_shown in roles/slurm_paths)."""
+    if spec is None or not v["accounts"]:
+        return v
+    by_priority = plugin_modules.load("plugins/filter/accounts.py").qos_by_priority
+    shown, listed = by_priority(spec.get("qos") or {}), list(spec.get("accounts") or {})
+
+    def by(names):
+        return lambda name: (names.index(name) if name in names else len(names), name)
+
+    accounts = {}
+    for name in sorted(v["accounts"], key=by(listed)):
+        a = v["accounts"][name]
+        accounts[name] = {**a, "qos": a["qos"] and sorted(a["qos"], key=by(shown)),
+                          "extra_qos": sorted(a["extra_qos"], key=by(shown))}  # fmt: skip
+    return {**v, "accounts": accounts}
 
 
 def say_apply():
@@ -388,9 +408,8 @@ def view(path, login):
     doc = roster(path)
     spec = accounting(path.parent)
     grace = setting_days(path.parent, "people_leave_grace_days")
-    return people.person_view(
-        doc, login, grace_days=grace, qos_of=None if spec is None else people.account_qos(spec)
-    )
+    qos_of = None if spec is None else people.account_qos(spec)
+    return in_order(people.person_view(doc, login, grace_days=grace, qos_of=qos_of), spec)
 
 
 def describe(v):
@@ -405,7 +424,7 @@ def describe(v):
              f"  roles:    {', '.join(v['roles']) or '-'}"]  # fmt: skip
     if v["accounts"]:
         lines.append("  accounts:")
-        for name, a in sorted(v["accounts"].items()):
+        for name, a in v["accounts"].items():
             qos = "?" if a["qos"] is None else ", ".join(a["qos"]) or "-"
             extra = f"  (beyond the account's: {', '.join(a['extra_qos'])})" if a["extra_qos"] else ""
             mark = " (default)" if name == v["default_account"] and len(v["accounts"]) > 1 else ""
@@ -494,9 +513,10 @@ def cmd_list(args):
         if ((args.role and args.role not in v["roles"]) or (args.account and args.account not in v["accounts"])
                 or (args.qos and args.qos not in qos) or (args.status and args.status != v["status"])):  # fmt: skip
             continue
-        extra = sorted({q for a in v["accounts"].values() for q in a["extra_qos"]})
+        v = in_order(v, spec)
+        extra = dict.fromkeys(q for a in v["accounts"].values() for q in a["extra_qos"])
         print(f"{login:<16} {v['status']:<8} roles {','.join(v['roles']) or '-':<20} "
-              f"accounts {','.join(sorted(v['accounts'])) or '-':<14} "
+              f"accounts {','.join(v['accounts']) or '-':<14} "
               f"{'qos +' + ','.join(extra) + ' ' if extra else ''}"
               f"{'ends ' + v['ends'] if v['ends'] else ''}".rstrip())  # fmt: skip
         shown += 1

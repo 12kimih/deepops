@@ -183,6 +183,24 @@ class Mirror(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.snapshot("2026-12-01").glob("*.rpm")), ["tool-1.1.rpm"])
         self.assertEqual([p.name for p in (Path(self.cfg["root"]) / "snapshots").iterdir()], ["2026-12-01"])
 
+    def test_a_run_stopped_while_it_publishes_is_made_good_by_the_next(self):
+        """A second run of a day moves its snapshot aside first: stopped there, latest named
+        nothing, and with the next sync failing too every host's mirror stayed empty."""
+        root = Path(self.cfg["root"])
+        self.sync("2026-11-01")
+        snap = root / "snapshots"
+        (snap / "2026-11-01").rename(snap / ".old-2026-11-01")
+        (snap / ".new-2026-10-01" / "epel").mkdir(parents=True)
+        self.failing = {"epel"}
+        self.sync("2026-11-02")
+        self.assertTrue((root / "latest" / "epel" / "repodata").is_dir(), "latest names a snapshot again")
+        self.assertEqual(sorted(p.name for p in snap.iterdir()), ["2026-11-01"])
+        (snap / ".old-2026-11-01").mkdir()
+        pm.recover(root)
+        self.assertEqual(
+            sorted(p.name for p in snap.iterdir()), ["2026-11-01"], "its place is taken: it goes"
+        )
+
     def test_pruning_keeps_the_newest_the_pinned_and_latest(self):
         self.cfg["pinned"] = ["2026-12-01"]
         for day in ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"):

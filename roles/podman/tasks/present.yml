@@ -97,6 +97,14 @@
     state: present
     install_recommends: "{{ false if ansible_facts.os_family == 'Debian' else omit }}"
 
+# Written before the package, so root's first podman reads it; rpm then lays the package's
+# version beside it, which a host's drift check took for a hand change (2026-12-26).
+- name: Remove the package's storage.conf laid beside the role's (RHEL family)
+  ansible.builtin.file:
+    path: /etc/containers/storage.conf.rpmnew
+    state: absent
+  when: ansible_facts.os_family == 'RedHat'
+
 - name: Name the stores still on CNI
   ansible.builtin.debug:
     msg: >-

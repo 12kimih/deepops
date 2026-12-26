@@ -19,9 +19,11 @@ from fake_slack import FakeChannel, poster  # noqa: E402
 NOW = 1_800_000_000.0
 
 
-def notice(title, text, **extra):
-    """An attachment as Alertmanager's notice carries it (roles/alertmanager)."""
-    return [{"id": 1, "color": "danger", "title": title, "text": text, "footer": alerts.FOOTER,
+def notice(title, text, name="", **extra):
+    """An attachment as Alertmanager's notice carries it (roles/alertmanager): the alert NAME
+    in its footer; without one, a notice from before the footer held it."""
+    footer = f"{alerts.FOOTER}: {name}" if name else alerts.FOOTER
+    return [{"id": 1, "color": "danger", "title": title, "text": text, "footer": footer,
              "fallback": title, "mrkdwn_in": ["text"], **extra}]  # fmt: skip
 
 
@@ -154,13 +156,28 @@ class Open(unittest.TestCase):
         self.assertNotIn("Watchdog", shown)
         self.assertNotIn("SshLoginRefused", shown)
 
+    def test_a_line_says_in_plain_words_what_is_wrong_and_at_which_node(self):
+        """The list named each alert by its rule (GpuDiagFailed on the host that runs the
+        tests), which only who wrote the rules could read. An info one is no warning."""
+        found = group("GpuDiagFailed", {"severity": "warning", "host": "m1", "node": "n10"},
+                      {"severity": "warning", "host": "m1", "node": "n2"})  # fmt: skip
+        idle = group("SharedDataUnused", {"severity": "info", "host": "m1"})
+        for g, title in ((found, "GPU test failed"), (idle, "Shared data not used")):
+            for a in g["alerts"]:
+                a["annotations"] = {"title": title}
+        shown = self.read(idle, found)[1].split("\n")
+        self.assertRegex(
+            shown[1], r"^:large_orange_circle: .*GPU test failed.* \(2\) on n2, n10, since 2026-"
+        )
+        self.assertRegex(shown[2], r"^:large_blue_circle: .*Shared data not used.* on m1, since 2026-")
+
     def test_a_long_list_says_how_many_more_and_an_empty_one_says_none(self):
         hosts = [{"severity": "warning", "host": f"n{i:02}"} for i in range(alerts.OPEN_HOSTS + 3)]
         text, shown = self.read(*(group(f"A{i:03}", *hosts) for i in range(alerts.OPEN_ROWS + 2)))
         self.assertEqual(text, f"Open alerts: {alerts.OPEN_ROWS + 2}")
         self.assertIn("and 3 more, since", shown)
         self.assertIn("2 more are open.", shown)
-        self.assertIn("None.", self.read()[1])
+        self.assertIn("No open alerts", self.read()[1])
 
 
 class Closing(unittest.TestCase):
@@ -215,6 +232,31 @@ class Closing(unittest.TestCase):
         self.assertEqual(why, {cert: "a later message carries this alert._",
                                known: "acknowledged, or another open alert explains it._",
                                gone: "the alert has ended._"})  # fmt: skip
+
+    def test_the_footer_names_the_alert_the_title_describes(self):
+        """The title says what is wrong in words; which alert it is stands in the footer."""
+        old = self.ch.add("", attachments=notice(self.CRIT + "Disk full (3)", "*x*", "DiskFull"))
+        new = self.ch.add("", attachments=notice(self.CRIT + "/home on n1 is full", "x", "DiskFull"))
+        info = self.ch.add("", attachments=notice(":large_blue_circle: Notice: x is old", "x", "Old"))
+        self.assertEqual(
+            [alerts.says_open(self.ch.at(ts)) for ts in (new, info)], [("DiskFull", True), ("Old", False)]
+        )
+        disk = group("DiskFull", {"severity": "critical", "host": "n1"}, receiver="slack-critical")
+        for after in (0, alerts.SETTLE):
+            self.pass_(disk, group("Old", {"severity": "info"}), after=after)
+        self.assertEqual(self.title(old), ":white_check_mark: Closed: Disk full (3)")
+        self.assertEqual(self.title(new), self.CRIT + "/home on n1 is full")
+        self.assertTrue(self.title(info).startswith(":large_blue_circle:"))
+
+    def test_a_notice_is_told_by_its_footer_whoever_posted_it(self):
+        for footer, says in (
+            ("Alertmanager", True),
+            ("Alertmanager: X", True),
+            ("Alertmanagers", False),
+            ("", False),
+        ):
+            self.assertIs(alerts.by_alertmanager({"attachments": [{"title": "t", "footer": footer}]}), says)
+        self.assertFalse(alerts.by_alertmanager({}))
 
     def test_a_gap_a_resolved_one_and_another_clusters_are_left(self):
         """A restarted Alertmanager holds nothing for a moment; one it resolved meanwhile

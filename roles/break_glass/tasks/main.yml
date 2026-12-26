@@ -71,33 +71,18 @@
         database: passwd
         service: files
 
-    # The directory may not exist yet, or may be on a share whose server is gone.
-    - name: Read the filesystem of the homes' directory
-      path_filesystem:
-        paths: ["{{ break_glass_home_root }}"]
-      register: break_glass_home_fs
-      when: break_glass_home_root | length > 0
-
-    - name: Refuse a homes' directory on a network filesystem
-      ansible.builtin.assert:
-        that: not break_glass_home_fs.paths[break_glass_home_root].network
-        fail_msg: >-
-          break_glass_home_root {{ break_glass_home_root }} is on
-          {{ break_glass_home_fs.paths[break_glass_home_root].fstype }}: a local filesystem is the point.
-        quiet: true
-      when: break_glass_home_root | length > 0
-
     - name: Make the homes' directory
-      ansible.builtin.file:
-        path: "{{ break_glass_home_root }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
+      ansible.builtin.include_tasks: homes.yml
       when: break_glass_home_root | length > 0
 
     - name: Keep each last-resort account in the host's files
       ansible.builtin.include_tasks: accounts.yml
+
+    - name: Give the homes those labels
+      change_command:
+        argv: [restorecon, -R, "{{ break_glass_home_root }}"]
+        unless: [sh, -c, '[ -z "$(restorecon -Rnv "$1")" ]', sh, "{{ break_glass_home_root }}"]
+      when: break_glass_home_root | length > 0 and deepops_selinux | bool
 
     - name: Give each last-resort account its sudo without the directory
       ansible.builtin.include_tasks: sudo.yml

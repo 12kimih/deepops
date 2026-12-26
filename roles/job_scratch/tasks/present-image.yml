@@ -1,8 +1,13 @@
 ---
 # The job directories' filesystem in an image file on the root filesystem, loop-mounted.
-- name: Read the filesystem the image takes its space from
+- name: Find the filesystem the image takes its space from
+  path_filesystem:
+    paths: ["{{ job_scratch_file | dirname }}"]
+  register: job_scratch_place
+
+- name: Read its size
   ansible.builtin.command:
-    argv: [findmnt, --bytes, --noheadings, --output, "SIZE,AVAIL", --target, "{{ job_scratch_file | dirname }}"]
+    argv: [findmnt, --bytes, --noheadings, --output, "SIZE,AVAIL", --mountpoint, "{{ job_scratch_place.paths[job_scratch_file | dirname].mount }}"]
   register: job_scratch_host_fs
   changed_when: false
   check_mode: false  # read-only; --check needs the result

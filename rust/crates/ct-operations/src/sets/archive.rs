@@ -118,7 +118,8 @@ impl Archive {
         let failed = |error| Error::file(root, error);
         let name = root.file_name().unwrap_or_default().as_bytes().to_vec();
         self.add(AT_FDCWD, root.as_os_str(), &name)?;
-        // The root itself may be a link, the administrator's; none below it is followed.
+        // The root itself may be a link, the administrator's; none below it is followed. Its whole
+        // path is: a source has been asked for its answer by now.
         let real = fs::canonicalize(root).map_err(failed)?;
         let directory =
             Dir::open(&real, BELOW, Mode::empty()).map_err(|code| failed(code.into()))?;

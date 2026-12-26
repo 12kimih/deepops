@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use ct_cli::run_main;
 use ct_prom::live;
 use ct_site::Site;
-use ct_site::rules::Order;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::{Error, Kind, Reply, Slurm};
 use ct_sys::exits::{Failure, OK, UNKNOWN};
 use ct_sys::{accounts, output, time};
@@ -37,7 +37,7 @@ struct Session {
     request: Request,
     slurm: Slurm,
     site: Site,
-    order: Order,
+    order: SiteOrder,
     /// Replies a watch reads again only once they are old, by their kind and cluster.
     kept: BTreeMap<(&'static str, String), (Instant, Rc<Reply>)>,
     clusters: Option<(Instant, Vec<String>)>,
@@ -256,7 +256,7 @@ fn pause(wait: u64) -> Duration {
     Duration::from_secs(wait.min(LONGEST))
 }
 
-/// The clusters in the site's order (its failover order), any it does not list after them by
+/// The clusters in the site's order (as every list has their servers), any it does not list after them by
 /// name, wherever the command is run.
 fn in_order(site: &Site, here: &str, served: Vec<String>) -> Vec<String> {
     let names: BTreeSet<String> = served.into_iter().chain([here.to_owned()]).collect();
@@ -298,7 +298,7 @@ fn said(theme: &Theme, error: &Error) -> String {
 }
 
 /// The sections a command line asks for, a blank line between them.
-fn draw(theme: &Theme, model: &Model, request: &Request, order: &Order) -> String {
+fn draw(theme: &Theme, model: &Model, request: &Request, order: &SiteOrder) -> String {
     let mut parts = Vec::new();
     parts.extend(
         request
@@ -338,8 +338,8 @@ pub(crate) fn main(words: Vec<String>) -> ExitCode {
         let mut session = Session {
             request,
             slurm,
+            order: SiteOrder::of(&site),
             site,
-            order: Order::load(),
             kept: BTreeMap::new(),
             clusters: None,
         };

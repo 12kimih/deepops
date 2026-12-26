@@ -16,7 +16,6 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from repo_scan import module  # noqa: E402
 import controller_platform  # noqa: E402
 
 
@@ -52,34 +51,30 @@ class Lifecycle(unittest.TestCase):
         )
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
-    def mark_crds(self, names):
-        (self.state / "gwcrds").write_text("\n".join(names))
-        tasks = yaml.safe_load((ROOT / "roles/runai/tasks/gateway_controller.yml").read_text())
-        task = next(t for t in tasks if t["name"] == "Mark the CRDs this role installed")
-        command = module(task)[1]["cmd"].replace("{{ runai_kubectl }}", str(HERE / "bin/kubectl"))
-        return subprocess.run(["/bin/bash", "-c", command], env=self.env, capture_output=True, text=True)
-
-    def test_annotation_resources_precede_assignment(self):
-        result = self.mark_crds(
-            ["gateways.gateway.networking.k8s.io", "httproutes.gateway.networking.k8s.io"]
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.state / "crd-owned").exists())
+    def test_what_the_role_makes_is_its_own_whenever_a_run_stops(self):
+        """Marked after it was made, a release or CRD of a run that stopped in between was
+        somebody else's for every later run: never upgraded, never removed."""
+        self.play()
         calls = [json.loads(line) for line in (self.state / "kubectl-argv.jsonl").read_text().splitlines()]
-        annotations = [a for a in calls if a[0] == "annotate"]
-        for name in ["gateways", "httproutes"]:
-            resource = "customresourcedefinition.apiextensions.k8s.io/" + name + ".gateway.networking.k8s.io"
-            self.assertTrue(
-                any(
-                    resource in a and a.index(resource) < a.index("deepops.nvidia.com/runai-installed=true")
-                    for a in annotations
-                )
-            )
+        crds = [a for a in calls if "annotate" in a]
+        self.assertEqual(len(crds), 1)
+        self.assertIn("--local", crds[0], "marked before the cluster has them")
+        self.assertEqual((self.state / "crd-owned").read_text(), (self.state / "gwcrds").read_text())
+        # stopped after the record and before the release
+        db = self.releases()
+        del db["kgateway-system/kgateway"]
+        (self.state / "releases.json").write_text(json.dumps(db))
+        self.play()
+        self.assertEqual(set(self.releases()), {"kgateway-system/kgateway", "kgateway-system/kgateway-crds"})
+        self.play(remove=True)
+        self.assertEqual(self.releases(), {})
 
-    def test_empty_crd_list_does_not_annotate(self):
-        self.mark_crds([])
-        calls = [json.loads(line) for line in (self.state / "kubectl-argv.jsonl").read_text().splitlines()]
-        self.assertFalse(any(a[0] == "annotate" for a in calls), calls)
+    def test_the_record_comes_before_the_release(self):
+        names = [
+            t["name"] for t in yaml.safe_load((ROOT / "roles/runai/tasks/gateway_release.yml").read_text())
+        ]
+        order = [next(i for i, n in enumerate(names) if n.startswith(s)) for s in ("Record", "Install")]
+        self.assertEqual(order, sorted(order))
 
     def releases(self):
         return json.loads((self.state / "releases.json").read_text())

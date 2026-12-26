@@ -52,15 +52,17 @@
         - /etc/warewulf/nodes.conf
         - /var/lib/warewulf/overlays/deepops-secrets
         - /var/lib/warewulf/chroots
+        - /var/lib/warewulf/provision/overlays
       register: warewulf_after
 
-    - name: Check absent took the package, its settings and overlays, and kept the images
+    - name: Check absent took the package, its settings, overlays and what was built of them, and kept the images
       ansible.builtin.assert:
         that:
           - "'warewulf' not in ansible_facts.packages"
           - not warewulf_after.results[0].stat.exists
           - not warewulf_after.results[1].stat.exists
           - warewulf_after.results[2].stat.exists
+          - not warewulf_after.results[3].stat.exists
           - "'warewulf' not in record.components"
       vars:
         record: "{{ warewulf_record.content | b64decode | from_json }}"

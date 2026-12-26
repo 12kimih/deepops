@@ -1,0 +1,10 @@
+---
+# The settings this host's roles need a real value of, by name: one the site config leaves out,
+# empty or at its placeholder, is refused.
+preflight_secrets: >-
+  {{ (['slurm_db_password'] if inventory_hostname in groups['slurm-master'] | default([])
+      and 'slurm' not in deepops_deploy_holds else [])
+     + (['grafana_cfg_pass'] if deepops_components.grafana == 'present' else []) }}
+# The playbook of the deploy, under playbooks/, whose plays say which roles run on this host: the
+# whole deploy of the host's kind, unless the playbook that asks is a part of one.
+preflight_site: "{{ deepops_site_run | default('server-cluster' if 'server-cluster' in group_names else 'slurm-cluster') }}"

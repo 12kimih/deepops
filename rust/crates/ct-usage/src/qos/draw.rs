@@ -1,7 +1,7 @@
 //! The table of the `QoS`, and the lines under it on what a person may hold and run.
 
 use ct_queue::quota::ANY;
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::SiteOrder;
 use ct_term::grid::{Cell, Column, Frame, Grid};
 use ct_term::measure::{Clock, duration, width};
 use ct_term::palette::Role;
@@ -179,8 +179,8 @@ fn together(names: &[impl AsRef<str>]) -> String {
 
 /// The limits a person reads. A license is how the site holds a `QoS` to some jobs at a time, not
 /// something a job asks for.
-fn per_person<'t>(tres: &'t Tres, gpus: &GpuOrder) -> Vec<(&'t str, &'t Json)> {
-    let mut items = in_order(tres, gpus);
+fn per_person<'t>(tres: &'t Tres, order: &SiteOrder) -> Vec<(&'t str, &'t Json)> {
+    let mut items = in_order(tres, order);
     items.retain(|(key, _)| !key.starts_with("license/"));
     items
 }
@@ -191,7 +191,7 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
     let line = |head: String, text: String| [piece(head, Role::Part), piece(text, Role::Sub)];
     let mut lines = Vec::new();
     for (name, own) in &model.partition_qos {
-        let limits = per_person(&own.per_user, &model.gpu_order);
+        let limits = per_person(&own.per_user, &model.order);
         if !limits.is_empty() {
             lines.push(line(
                 format!("On {} (their QoS {name}): ", together(&own.partitions)),
@@ -200,7 +200,7 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
         }
     }
     for row in &model.rows {
-        let limits = per_person(&row.per_user, &model.gpu_order);
+        let limits = per_person(&row.per_user, &model.order);
         let mut parts = Vec::new();
         if !limits.is_empty() {
             let words = tres_words(&limits, row.threads);

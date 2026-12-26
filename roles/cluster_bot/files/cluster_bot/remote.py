@@ -61,6 +61,10 @@ def failure(returncode, stderr, stdout=""):
         for needles, reason, fix in SSH_FAILURES:
             if any(n in stderr for n in needles):
                 return (Unreachable if any(n in stderr for n in NO_ANSWER) else Failed)(reason, fix)
+        if not _last_line(stderr):  # sshd hung up: ssh says so at a level it was told to leave out
+            return Failed(
+                "the host closed the connection without a word", "`journalctl -u sshd` there says why"
+            )
         return Failed(f"SSH failed: {_last_line(stderr)[:120]}")
     line = _last_line(stderr) or _last_line(stdout)
     if "offers no" in line:  # the dispatcher: the host offers no such service

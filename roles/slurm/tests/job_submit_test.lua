@@ -23,11 +23,16 @@ fh:close()
 local load_chunk = loadstring or load   -- 5.1 vs 5.2+
 local LOG = {}
 
--- Replace the [1] site block, then load the result as a fresh plugin instance.
-local function with_site(site_block)
+-- Replace the [1] site block, then load the result as a fresh plugin instance. NAMES: the
+-- order the site has its partitions and GPU types in, as a Lua list's text; none when nil.
+local function with_site(site_block, names)
     local body, n = PLUGIN:gsub("%-%- %[1%] Site configuration.-local GPU_JOBS_USE_DEFAULTS%s*=%s*%a+",
                                 function() return site_block end, 1)
     assert(n == 1, "could not locate the [1] site block in " .. plugin_path)
+    if names then
+        body, n = body:gsub("local NAMES_SHOWN%s*=%s*{[^}]*}", "local NAMES_SHOWN = {" .. names .. "}", 1)
+        assert(n == 1, "could not locate NAMES_SHOWN in " .. plugin_path)
+    end
     LOG = {}
     slurm = {
         SUCCESS = 0,
@@ -164,6 +169,11 @@ t = {partition = "gpu-a100", gres = "gpu:v100:4"}
 check("D1 unknown GPU type", submit(t), slurm.ERROR)
 check("D1 message lists valid types", LOG[1],
       "Unknown GPU type 'v100'. Valid types: a100, h100.")
+with_site(TWO_TYPES, [["gpu-h100", "gpu-a100", "h100"]])
+submit({partition = "gpu-a100", gres = "gpu:v100:4"})
+check("D1 in the site's order, one it does not name last", LOG[1],
+      "Unknown GPU type 'v100'. Valid types: h100, a100.")
+with_site(TWO_TYPES)
 t = {gres = "gpu:a100:1", tres_per_node = "gres/gpu:h100=1"}
 check("D2 two GPU types in one job", submit(t), slurm.ERROR)
 t = {partition = "cpu,gpu-a100,gpu-h100", gres = "gpu:1"}
@@ -930,6 +940,12 @@ local GPU_JOBS_USE_DEFAULTS = false]]
         check("V2 the approved partition: " .. case[1], submit(t), case[2])
     end
     check("V2 no name, no access", submit(job({partition = "rush"})), slurm.ERROR)
+    -- The directory did not answer Slurm: nobody is told to ask for what they may have.
+    for _, unnamed in ipairs({false, "", "2001"}) do
+        check("V2 no name, refused: " .. tostring(unnamed), submit(job({partition = "rush", user_name = unnamed or nil})), slurm.ERROR)
+        check("V2 no name, told why", logged("cannot tell your name now"), true)
+        check("V2 no name, not told to ask", logged("ask them"), false)
+    end
     check("V2 one closed partition of several", submit(job({partition = "day,rush", user_name = "eve", tres_per_node = "gres/gpu:1"})), slurm.ERROR)
     submit(job({partition = "rush", user_name = "cat"}))
     check("V2 told when it ended", logged("ended on " .. ended:gsub("%-", "%%-")), true)
@@ -1545,9 +1561,9 @@ do
     swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}",
          'local GPUS_PER_NODE_BY_PARTITION = { ["x8"] = { 8 }, ["x4"] = { 4 }, ["big"] = { 4, 8 } }')
     swap("local PARTITION_CORES%s*=%s*{.-\n}", "local PARTITION_CORES = { " ..
-         '["cpu"] = { cpu_job_cpus = 120, restricted = false }, ' ..
-         '["x8"] = { cpu_job_cpus = 16, restricted = true }, ["x4"] = { cpu_job_cpus = 16, restricted = true }, ' ..
-         '["big"] = { cpu_job_cpus = 16, restricted = true } }')
+         '["cpu"] = { cpu_job_cpus = 120, cpu_jobs_cpus = 2400, restricted = false }, ' ..
+         '["x8"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 32, restricted = true }, ["x4"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 80, restricted = true }, ' ..
+         '["big"] = { cpu_job_cpus = 16, cpu_jobs_cpus = 16, restricted = true } }')
     swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
     swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
     swap("local TIME_QOS%s*=%s*{.-\n}",
@@ -1595,6 +1611,10 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     check("Z3 per node", submit({partition = "x4", ntasks_per_node = 9}), slurm.ERROR)
     check("Z3 -n on one node", submit({partition = "x4", num_tasks = 9, max_nodes = 1}), slurm.ERROR)
     check("Z3 -n over nodes may spread", submit({partition = "x4", num_tasks = 9}), slurm.SUCCESS)
+    check("Z3 -n over all its nodes", submit({partition = "x4", num_tasks = 40}), slurm.SUCCESS)
+    check("Z3 -n past all its nodes", submit({partition = "x4", num_tasks = 41}), slurm.ERROR)
+    check("Z3 told the limit of all", logged("^CPU%-only jobs get at most 80 CPUs of partition 'x4' together.*asks for 82"), true)
+    check("Z3 tasks that share CPUs (-O)", submit({partition = "x4", num_tasks = 41, min_cpus = 1}), slurm.SUCCESS)
     check("Z3 --mincpus", submit({partition = "x4", pn_min_cpus = 20}), slurm.ERROR)
     check("Z3 the CPU partition's own", submit({cpus_per_task = 120}), slurm.SUCCESS)
     check("Z3 beyond it", submit({cpus_per_task = 122}), slurm.ERROR)

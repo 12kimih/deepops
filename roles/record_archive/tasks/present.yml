@@ -32,6 +32,11 @@
       dest: "{{ record_archive_command }}"
       module: cluster_tools.record_archive
 
+- name: Require the archive's filesystem to answer
+  path_filesystem:
+    paths: ["{{ record_archive_dir }}"]
+    answering: true
+
 # The logs say who logged in from where, the accounting who ran what.
 - name: Create the archive directory
   ansible.builtin.file:

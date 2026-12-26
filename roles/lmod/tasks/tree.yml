@@ -2,6 +2,11 @@
 # The software tree at sm_prefix, for every role that installs into it (tasks_from: tree):
 # with sm_storage, that directory bind-mounted at sm_prefix after its own filesystem;
 # then the software and module directories, root's (every user loads what is here).
+- name: Require the software tree to answer
+  path_filesystem:
+    paths: "{{ [sm_prefix, sm_storage] | select | list }}"
+    answering: true
+
 - name: Keep the software tree in {{ sm_storage }}
   when: sm_storage | length > 0
   block:

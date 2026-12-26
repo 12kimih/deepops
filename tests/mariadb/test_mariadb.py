@@ -205,6 +205,24 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(refused("10.5.29 mariadb-server", ROCKY))
         self.assertFalse(refused(""), "a new host")
 
+    def test_the_system_tables_are_upgraded_and_an_upgrade_that_was_not_says_so(self):
+        """The program's label takes it into the server's SELinux domain, where it may neither
+        write beside the data nor connect: it failed at every start, unsaid, and the tables
+        stayed old (three servers, 2026-12-26)."""
+        dropin = load("roles/mariadb/tasks/tables.yml")[0]["systemd_dropin"]["content"]
+        self.assertIn(
+            "ExecStartPost=-+/usr/bin/setpriv --no-new-privs /usr/bin/mariadb-upgrade --version-check --silent\n",
+            dropin,
+        )
+        named = "Require the system tables to be of the server's version (RHEL family)"
+        check = next(t for t in _flat(load("roles/mariadb/tasks/upgrade.yml")) if t["name"] == named)
+        cannot = "FATAL ERROR: Upgrade failed"
+        # 0: an upgrade is required; 1 with words: it could not ask.
+        for rc, said, failed in ((1, "", False), (0, "", True), (1, cannot, True)):
+            asked = {"mariadb_tables": {"rc": rc, "stderr": said}}
+            self.assertEqual(condition(check["failed_when"], asked), failed)
+            self.assertEqual(condition(check["until"], asked), not failed)
+
     def test_a_database_gone_after_the_upgrade_fails_it(self):
         check = load("roles/mariadb/tasks/upgrade.yml")[-1]
 

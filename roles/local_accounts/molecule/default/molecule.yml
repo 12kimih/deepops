@@ -1,0 +1,23 @@
+---
+# A service whose account the host has with another shell and a data directory made before
+# it; a new one that joins a shared group; a person's; an account and a group that go, and
+# one of each whose name another holds since; and a group held by exactly the accounts named.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        local_accounts_groups:
+          writers: {gid: 22900}
+          holders: {gid: 22901}
+        local_accounts:
+          store: {uid: 22801, home: /var/lib/store, comment: Store}
+          probe: {uid: 22802, home: /var/lib/probe, create_home: false, groups: [writers]}
+          alice: {uid: 2001, gid: 2500, home: /home/alice, shell: /bin/bash, system: false}
+        local_accounts_absent:
+          gone: {uid: 22803, gid: 22803}
+          taken: {uid: 22804, gid: 22804}
+        local_accounts_member_groups:
+          holders: [store, probe]
+        local_accounts_groups_absent:
+          oldgroup: {gid: 22902}
+          othergroup: {gid: 22903}

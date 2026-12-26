@@ -62,7 +62,8 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import cleanup, config, files, procfs
+from . import cleanup, config, files, path_placement, procfs, shares
+from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CannotRun
 from .files import write_atomic
@@ -258,21 +259,14 @@ def filesystems(mountinfo="/proc/self/mountinfo"):
     """[(device, path)] the local filesystems to walk, one path each: the mount of its root
     (a bind mount of a directory in it shows the same files again)."""
     by_device = {}
-    with open(mountinfo) as f:
-        for line in f:
-            left, _, right = line.partition(" - ")
-            fields, fstype = left.split(), right.split()[0]
-            if fstype not in LOCAL_FSTYPES:
-                continue
-            device, root, path = fields[2], fields[3], _unescape(fields[4])
-            best = by_device.get(device)
-            if best is None or len(root) < len(best[0]):
-                by_device[device] = (root, path)
+    for fields, after in path_placement.rows(path_placement.mount_text(mountinfo)):
+        if after[0] not in LOCAL_FSTYPES:
+            continue
+        device, root, path = fields[2], fields[3], unescape_mount(fields[4])
+        best = by_device.get(device)
+        if best is None or len(root) < len(best[0]):
+            by_device[device] = (root, path)
     return sorted((device, path) for device, (root, path) in by_device.items())
-
-
-def _unescape(path):
-    return path.encode().decode("unicode_escape").encode("latin-1").decode("utf-8", "surrogateescape")
 
 
 def acl_renumbered(value, uid, gid):
@@ -297,6 +291,7 @@ class Walk:
     def __init__(self, device, path, uid, gid, workers=WORKERS):
         self.path, self.uid, self.gid, self.workers = path, uid, gid, workers
         self.device = os.lstat(path).st_dev
+        self.shares = shares.below(path)  # /home on another host: even its lstat would wait for it
         self.todo = queue.Queue()
         self.links, self.lock = set(), threading.Lock()
         self.counts = {
@@ -344,6 +339,8 @@ class Walk:
         try:
             for name in cleanup.names(".", dir_fd=fd):
                 path = os.path.join(directory, name)
+                if path in self.shares:
+                    continue
                 try:
                     st = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 except OSError as e:
@@ -596,6 +593,7 @@ def places_taken(templates, uids):
     """Why move_uid_dirs could not rename: [each name it would give away that is there]. Asked
     before anything changes, since it renames when the files are renumbered already."""
     refused = []
+    shares.require(*map(os.path.dirname, templates))
     for template in templates:
         for old, new in sorted(uids.items()):
             path, target = template.format(uid=old), template.format(uid=new)

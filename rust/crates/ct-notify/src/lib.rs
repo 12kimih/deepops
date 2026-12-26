@@ -26,6 +26,9 @@ mod tables;
 
 use ct_cli::Program;
 
+/// A time as Alertmanager and Prometheus write one, in seconds since 1970; None for what is none.
+pub use alertmanager::unix as alert_time;
+
 /// The programs of this crate.
 pub const PROGRAMS: &[Program] = &[
     Program {

@@ -109,7 +109,8 @@ class Disk:
 
 def walk(host, top, dev, skip, budget, dirs=None):
     """(path, lstat) of every regular file and symbolic link under TOP (str) on device
-    DEV, never following a link nor entering another filesystem, SKIP (paths) left out;
+    DEV, never following a link nor entering another filesystem, SKIP (paths) left out and
+    the shares mounted there too, unasked (shares.below);
     BUDGET ([n]) counts the entries looked at down to 0, which stops the walk. DIRS, when
     given, is called (path, lstat) for each directory below TOP it enters. HOST has
     scandir and lstat (Disk's, or a test's).
@@ -122,6 +123,9 @@ def walk(host, top, dev, skip, budget, dirs=None):
     charged to the walk's cgroup (Documentation/admin-guide/cgroup-v2.rst, "Memory":
     "Kernel data structures such as dentries and inodes"), which the units that walk
     bound with MemoryHigh= (the weekly home scan's peaked at 107 GiB without it)."""
+    from . import shares  # it reads the types below
+
+    skip = {*skip, *shares.below(top)}
     stack = [top]
     while stack:
         path = stack.pop()
@@ -198,16 +202,17 @@ def unescape_mount(field):
 def mount_of(path, text=None):
     """(mount point, filesystem type, per-mount options, superblock options) of the mount
     PATH is on, from /proc/self/mountinfo (TEXT, a test's): the longest mount point above
-    PATH, the last mounted where several share one. None when nothing matches."""
+    PATH, the last mounted where several share one. None when nothing matches. PATH's links
+    are followed without asking a share anything (shares.lands): os.path.realpath waited for
+    a file server that was gone, and a backup's other destinations with it."""
+    from . import path_placement, shares  # shares reads the types below
+
     if text is None:
-        with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
-            text = f.read()
-    path = os.path.realpath(path)
+        text = path_placement.mount_text(MOUNTINFO)
+    path = shares.lands(path, text)
     best = None
-    for line in text.splitlines():
-        head, sep, tail = line.partition(" - ")
-        fields, rest = head.split(), tail.split()
-        if not sep or len(fields) < 6 or len(rest) < 3:
+    for fields, rest in path_placement.rows(text):
+        if len(rest) < 3:
             continue
         point = unescape_mount(fields[4])
         if not (path == point or path.startswith(point.rstrip("/") + "/")):

@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-use ct_sys::accounts;
+use ct_sys::exits::Failure;
+use ct_sys::{accounts, shares};
 use ct_text::number;
-use ct_text::text::{all_digits, lines, repr, words};
+use ct_text::text::{all_digits, repr};
 use indexmap::IndexMap;
 
 use super::commands::run;
@@ -55,13 +56,14 @@ impl Mount {
 
 /// The mount in use at a mount point: the last of several.
 fn mount_in(table: &str, point: &str) -> Option<Mount> {
-    lines(table).into_iter().rev().find_map(|line| {
-        let fields = words(line);
+    // Cut as the kernel writes it (ct_sys::mounts::mounts).
+    table.split('\n').rev().find_map(|line| {
+        let fields: Vec<&str> = line.split(' ').collect();
         let [device, own, fstype, options, ..] = fields.as_slice() else {
             return None;
         };
-        (ct_walk::unescaped(own) == point).then(|| Mount {
-            device: ct_walk::unescaped(device),
+        (ct_sys::mounts::unescaped(own) == point).then(|| Mount {
+            device: ct_sys::mounts::unescaped(device),
             kind: match *fstype {
                 "ext4" => Some(Kind::Ext4),
                 "xfs" => Some(Kind::Xfs),
@@ -301,8 +303,8 @@ pub(super) fn left_line(mount: &str, logins: &[String]) -> String {
 }
 
 /// Whether there is anything at a path, a link's target counted.
-pub(super) fn exists(path: &str) -> bool {
-    names::path(path).exists()
+pub(super) fn exists(path: &str) -> Result<bool, Failure> {
+    shares::exists(&names::path(path))
 }
 
 #[cfg(test)]

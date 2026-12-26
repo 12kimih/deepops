@@ -63,7 +63,6 @@ deepops_platforms:
       - maas-controller
       - maintenance_window
       - miniforge
-      - mofed
       - move-home-dirs
       - nat_gateway
       - netapp-trident
@@ -97,7 +96,6 @@ deepops_platforms:
       - prometheus
       - prometheus-ipmi-exporter
       - prometheus-node-exporter
-      - prometheus-slurm-exporter
       - pyxis
       - raid_metrics
       - raid_policy
@@ -127,7 +125,6 @@ deepops_platforms:
       - home_links
       - k8s-internal-container-registry
       - maas-controller
-      - mofed
       - move-home-dirs
       - netapp-trident
       - netplan
@@ -145,7 +142,6 @@ deepops_platforms:
       - nvidia_cuda
       - nvidia_hpc_sdk
       - openmpi
-      - prometheus-slurm-exporter
       - rolling_updates
       - runai
       - shared_space
@@ -177,7 +173,6 @@ deepops_platforms:
       - k8s-internal-container-registry
       - maas-controller
       - miniforge
-      - mofed
       - move-home-dirs
       - nat_gateway
       - netapp-trident
@@ -200,7 +195,6 @@ deepops_platforms:
       - openmpi
       - package_mirror
       - pcie_acs
-      - prometheus-slurm-exporter
       - raid_metrics
       - raid_policy
       - rolling_updates

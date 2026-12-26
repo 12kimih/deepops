@@ -11,10 +11,11 @@ use crate::hosts::hostnames;
 use crate::order::{GpuRank, gpu_rank};
 
 /// What pools stand in the order of. In either, one that spans another's nodes and more (a
-/// maintenance partition of every node) comes after those that do not: it is no place of its own.
+/// maintenance partition of every node) comes after those that do not: it is no place of its own;
+/// among those alike in that the ones without GPUs come first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum By {
-    /// By their GPUs, the newest type first, those without any last.
+    /// By their GPUs, the oldest generation first.
     #[default]
     Gpus,
     /// By the first of their nodes, so a table by type and one by node read the same way down.
@@ -35,7 +36,7 @@ pub type Pool = (String, Vec<String>);
 /// without nodes last.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Standing<K> {
-    Gpu(GpuRank),
+    Gpu(Option<GpuRank>),
     Node(K),
     NoNode,
 }
@@ -56,17 +57,17 @@ pub fn ordered<'n, K: Ord>(
         let within = |other: &BTreeSet<&str>| {
             !other.is_empty() && other.len() < own.len() && other.is_subset(own)
         };
+        let ranks = own.iter().flat_map(|node| types(node)).map(gpu_rank);
+        let first = ranks.min();
+        let has_gpus = first.is_some();
         let place = match by {
-            By::Gpus => {
-                let ranks = own.iter().flat_map(|node| types(node)).map(gpu_rank);
-                Standing::Gpu(ranks.min().unwrap_or_else(|| gpu_rank("")))
-            }
+            By::Gpus => Standing::Gpu(first),
             By::Nodes => {
                 let first = own.iter().map(|node| host(node)).min();
                 first.map_or(Standing::NoNode, Standing::Node)
             }
         };
-        (sets.iter().any(within), place)
+        (sets.iter().any(within), has_gpus, place)
     };
     let mut places: Vec<_> = sets.iter().map(standing).zip(0..).collect();
     places.sort();

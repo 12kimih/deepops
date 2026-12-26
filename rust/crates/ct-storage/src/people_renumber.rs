@@ -23,7 +23,7 @@ use ct_cli::plain::{Arg, Parser};
 use ct_cli::run_main;
 use ct_sys::exits::{Failure, OK};
 use ct_sys::files::write_atomic;
-use ct_sys::{output, time};
+use ct_sys::{output, shares, time};
 use ct_text::json::{Map, Style, dumps, object, parse};
 use ct_text::{Json, number};
 
@@ -109,7 +109,9 @@ fn carry(
 /// The directories by number that could not be renamed: each name the move would give away that
 /// is there. Asked before anything changes, since they are renamed when the files are
 /// renumbered already.
-fn places_taken(config: &Config, moves: &Moves) -> Vec<String> {
+fn places_taken(config: &Config, moves: &Moves) -> Result<Vec<String>, Failure> {
+    let templates = config.uid_dirs.iter().map(Path::new);
+    shares::require(templates.filter_map(Path::parent))?;
     let there = |path: &str| fs::symlink_metadata(path).is_ok();
     let uids = moves.uids();
     let mut refused = Vec::new();
@@ -125,14 +127,14 @@ fn places_taken(config: &Config, moves: &Moves) -> Vec<String> {
             refused.extend(taken.map(|path| format!("{path} is there, from an earlier time")));
         }
     }
-    refused
+    Ok(refused)
 }
 
 /// What moves here, and everything that refuses it.
-fn survey(config: &Config, old: &Databases) -> Moves {
+fn survey(config: &Config, old: &Databases) -> Result<Moves, Failure> {
     let mut moves = Moves::new(config, old);
-    moves.refused.extend(places_taken(config, &moves));
-    moves
+    moves.refused.extend(places_taken(config, &moves)?);
+    Ok(moves)
 }
 
 fn apply(config: &Config, spare: Option<u32>) -> Result<(), Failure> {
@@ -142,7 +144,7 @@ fn apply(config: &Config, spare: Option<u32>) -> Result<(), Failure> {
     make_directory(&config.record, 0o700)?;
     check_earlier(&config.record)?;
     let old = Databases::read()?;
-    let moves = survey(config, &old);
+    let moves = survey(config, &old)?;
     moves.show()?;
     if !moves.refused.is_empty() {
         return Err(Failure::CannotRun(moves.refused.join("; ")));
@@ -256,7 +258,7 @@ pub(crate) fn main(words: Vec<String>) -> ExitCode {
         let given = parser.parse(&words)?;
         let config = Config::load(given.text("config").unwrap_or(PATH))?;
         if given.text("action") == Some("plan") {
-            survey(&config, &Databases::read()?).show()?;
+            survey(&config, &Databases::read()?)?.show()?;
         } else {
             let spare = given.text("spare").and_then(number::parse_int);
             // 0 names no process, as none given.

@@ -70,11 +70,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job_id: "1", user: kim, account: a, partition: p}
             exp_annotations:
-              summary: "Job 1 of kim holds a GPU that reads busy and computes next to nothing"
-              description: >-
-                Utilisation rose often enough to pass the rule for idle GPUs while the cores and memory of at least one GPU did almost no work for hours: a load made to pass the rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job 1`,
-                `srun --overlap --jobid=1 ps -ef` as root) and ask its owner before
-                cancelling it.
+              title: "GPUs that only seem busy"
+              summary: "A GPU of job 1 of kim looks busy but does almost no work"
+              description: "The rule for idle GPUs does not cancel it, so others wait for the GPU."
+              action: "See what runs with `scontrol show job 1` and, as root, `srun --overlap --jobid=1 ps -ef`. Ask kim before cancelling it: it may be a program that uses the GPU now and then."
               evidence: "Utilisation, hour mean: 60%. Cores, least used first: n1 nvidia0 0.4%, n1 nvidia1 50%. Least GPU memory traffic: 0.1%. GPUs held: n1 2. Power per GPU: 120 W."
               dashboard: "d/slurm-gpu-allocation?var-user=kim&"
 
@@ -113,11 +112,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job_id: "1", user: kim, account: a, partition: p}
             exp_annotations:
-              summary: "Job 1 of kim holds a GPU that reads busy and computes next to nothing"
-              description: >-
-                Utilisation rose often enough to pass the rule for idle GPUs while the cores and memory of at least one GPU did almost no work for hours: a load made to pass the rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job 1`,
-                `srun --overlap --jobid=1 ps -ef` as root) and ask its owner before
-                cancelling it.
+              title: "GPUs that only seem busy"
+              summary: "A GPU of job 1 of kim looks busy but does almost no work"
+              description: "The rule for idle GPUs does not cancel it, so others wait for the GPU."
+              action: "See what runs with `scontrol show job 1` and, as root, `srun --overlap --jobid=1 ps -ef`. Ask kim before cancelling it: it may be a program that uses the GPU now and then."
               evidence: "Utilisation, hour mean: 0%. Cores, least used first: n1 nvidia0 0.4%. Least GPU memory traffic: 0.1%. GPUs held: n1 1. Power per GPU: 120 W."
               dashboard: "d/slurm-gpu-allocation?var-user=kim&"
 
@@ -188,19 +186,25 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, class: backlog, kind: hand_apt}
             exp_annotations:
+              title: "Changes made by hand"
+              summary: "Changes made by hand wait on 1 host: 1 of kind hand_apt"
+              description: "A later deploy or upgrade may undo them, or be broken by them."
+              action: "List them with `sudo host-drift show` on each host and settle each: let its role take it over, remove it (playbooks/utilities/stale-files.yml), or accept it with a reason (host_drift_allowed, for one host host_drift_allowed_here)."
               evidence: "Items: 2026-11-20 01:23:45 admin: apt-get purge -y lib0:i386 lib1:i386 lib2:i386 lib3:i386 lib4:i386 lib5:i386 lib6:i386 lib7:i386 lib8:i386 lib9:i386 lib10:i386 lib11 (cut) on n1. Past the hosts' info limit: none."
-              summary: "1 hand change(s) of kind hand_apt on 1 host(s)"
-              description: &hand_description "Something on these hosts changed without a package or a deepops role: `sudo host-drift show` on each lists them. Settle every one: the role that should own it takes it over (its setting or template), it goes (stale_files_site_rules, playbooks/utilities/stale-files.yml), or the site accepts it in host_drift_allowed (every host) or host_drift_allowed_here (one host) with a reason; the next run (hourly) clears it."
           - exp_labels: {severity: warning, class: backlog, kind: prompt_copies}
             exp_annotations:
+              title: "Changes made by hand"
+              summary: "Changes made by hand wait on 2 hosts: 4 of kind prompt_copies"
+              description: "A later deploy or upgrade may undo them, or be broken by them."
+              action: "List them with `sudo host-drift show` on each host and settle each: let its role take it over, remove it (playbooks/utilities/stale-files.yml), or accept it with a reason (host_drift_allowed, for one host host_drift_allowed_here)."
               evidence: "Items: /etc/a.dpkg-old on m, n1; /etc/b.ucf-old on m. Past the hosts' info limit: 1 more (sudo host-drift show)."
-              summary: "4 hand change(s) of kind prompt_copies on 2 host(s)"
-              description: *hand_description
           - exp_labels: {severity: warning, class: backlog, kind: unowned_config}
             exp_annotations:
+              title: "Changes made by hand"
+              summary: "Changes made by hand wait on 1 host: 16 of kind unowned_config"
+              description: "A later deploy or upgrade may undo them, or be broken by them."
+              action: "List them with `sudo host-drift show` on each host and settle each: let its role take it over, remove it (playbooks/utilities/stale-files.yml), or accept it with a reason (host_drift_allowed, for one host host_drift_allowed_here)."
               evidence: "Items: /etc/x00.bak on n2; /etc/x01.bak on n2; /etc/x02.bak on n2; /etc/x03.bak on n2; /etc/x04.bak on n2; /etc/x05.bak on n2; /etc/x06.bak on n2; /etc/x07.bak on n2; /etc/x08.bak on n2; /etc/x09.bak on n2; /etc/x10.bak on n2; /etc/x11.bak on n2; /etc/x12.bak on n2; /etc/x13.bak on n2; /etc/x14.bak on n2. And 1 more. Past the hosts' info limit: none."
-              summary: "16 hand change(s) of kind unowned_config on 1 host(s)"
-              description: *hand_description
 
   - name: a failed backup pages; a stale one pages unless it already failed
     interval: 1h
@@ -222,9 +226,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /a}
             exp_annotations:
-              evidence: "Last run: 0s ago. Last success: 1h 0m 0s ago. Last size: no data. Units: no data."
-              summary: "The last Slurm backup to /a failed"
-              description: "`journalctl -u slurm-backup@backup` on m says why; the accounting database and controller state have no fresh copy there."
+              title: "Slurm backup failed"
+              summary: "The last Slurm backup from m to /a failed"
+              description: "The accounting database and the controller's state have no fresh copy there."
+              action: "Read why with `journalctl -u slurm-backup@backup` on m, fix it, then run `systemctl start slurm-backup@backup`."
+              evidence: "Last run: 0s ago. Last success: 1h 0m 0s ago. Last size: no data. Services: no data."
       - eval_time: 30h
         alertname: SlurmBackupStale
         exp_alerts: []
@@ -233,9 +239,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /b}
             exp_annotations:
-              evidence: "Last run: 0s ago. Last success: 1d 16h 0m 0s ago. Last size: no data. Units: no data. Host up for: no data."
-              summary: "No Slurm backup to /b has succeeded for 36 hours"
-              description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on m."
+              title: "Slurm backup overdue"
+              summary: "No Slurm backup from m to /b for 36 hours"
+              description: "The accounting database and the controller's state have no fresh copy there. The daily backup did not run, or stopped before its end."
+              action: "On m, `systemctl list-timers 'slurm-backup*'` shows whether it is due and `journalctl -u slurm-backup@backup` why it stopped."
+              evidence: "Last run: 0s ago. Last success: 1d 16h 0m 0s ago. Last size: no data. Services: no data. Host up for: no data."
 
   - name: a host the log server hears no more warns while it answers, whatever the others send
     interval: 1h
@@ -269,10 +277,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", client: n1}
             exp_annotations:
-              evidence: "Last line: 1970-01-01 00:00:00 +0000 UTC. Its rsyslog: no data. Host up for: no data."
+              title: "Host's log not received"
+              summary: "n1 has sent the log server m nothing for 1d 6h 0m 0s"
+              description: "Its log is on that host alone, and is lost with it."
+              action: "`journalctl -u rsyslog` on n1 says why sending fails. playbooks/generic/rsyslog-client.yml sends a test line and waits for it."
+              evidence: "Last line: 1970-01-01 00:00. Its rsyslog: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=m&"
-              summary: "n1 has sent the log server m no line for 1d 6h 0m 0s"
-              description: "What it logs is on it alone. `journalctl -u rsyslog` on n1 says why its sends fail (`cat /etc/rsyslog.d/99-forward-syslog.conf` names the server); its lines wait in a queue on its disk, bounded. playbooks/generic/rsyslog-client.yml sends a line and waits for it."
 
   # Nobody holds the lease: both hosts read as standing by, and every alert on the one-host
   # services is quiet on both.
@@ -300,15 +310,19 @@ tests:
         alertname: FailoverLeaseStale
         exp_alerts:
           - exp_labels: {severity: warning, host: c1, instance: "c1:9100"}
-            exp_annotations: &no_holder
-              evidence: "Runs them now: no host. Last seen held: c1 7h 0m 0s ago, c2 7h 0m 0s ago. Units: no data. Host up for: no data."
-              summary: "c1 has seen no host hold the lease on the one-host services for 30 minutes"
-              description: "Either no host runs the cluster's one-host services (its bot, the bans passed between hosts, the checks of its Slack apps), or c1 is cut off from the hosts' database and could not take them over. `journalctl -u failover-lease -u mariadb` on c1 says which; a lease paused for a Slurm upgrade (failover_lease_paused) reads the same until it is resumed."
+            exp_annotations:
+              title: "Shared services run nowhere"
+              summary: "c1 has seen no host run the cluster's shared services for 30 minutes"
+              description: "The Slack bot, the bans shared between hosts and the checks of the Slack apps may be down. Or c1 alone is cut off and could not take them over."
+              action: "`journalctl -u failover-lease -u mariadb` on c1 says which. During a Slurm upgrade this is expected until the services are resumed (failover_lease_paused)."
+              evidence: "Runs them now: no host. Last seen held: c1 7h 0m 0s ago, c2 7h 0m 0s ago. Services: no data. Host up for: no data."
           - exp_labels: {severity: warning, host: c2, instance: "c2:9100"}
             exp_annotations:
-              <<: *no_holder
-              summary: "c2 has seen no host hold the lease on the one-host services for 30 minutes"
-              description: "Either no host runs the cluster's one-host services (its bot, the bans passed between hosts, the checks of its Slack apps), or c2 is cut off from the hosts' database and could not take them over. `journalctl -u failover-lease -u mariadb` on c2 says which; a lease paused for a Slurm upgrade (failover_lease_paused) reads the same until it is resumed."
+              title: "Shared services run nowhere"
+              summary: "c2 has seen no host run the cluster's shared services for 30 minutes"
+              description: "The Slack bot, the bans shared between hosts and the checks of the Slack apps may be down. Or c2 alone is cut off and could not take them over."
+              action: "`journalctl -u failover-lease -u mariadb` on c2 says which. During a Slurm upgrade this is expected until the services are resumed (failover_lease_paused)."
+              evidence: "Runs them now: no host. Last seen held: c1 7h 0m 0s ago, c2 7h 0m 0s ago. Services: no data. Host up for: no data."
 
   # The directory's dumps off the host keep the same series under ldap_backup_
   # (cluster_tools.ldap_backup), which no rule read: a destination that took nothing any
@@ -342,9 +356,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /failed}
             exp_annotations:
-              evidence: "Last run: 0s ago. Last success: never. Last size: no data. Units: no data."
-              summary: "The last backup of the directory to /failed failed"
-              description: "`journalctl -u ldap-backup@backup` on m says why; the accounts and their passwords have no fresh copy there."
+              title: "Account backup failed"
+              summary: "The last backup of the accounts from m to /failed failed"
+              description: "The accounts and their passwords have no fresh copy there."
+              action: "Read why with `journalctl -u ldap-backup@backup` on m, fix it, then run `systemctl start ldap-backup@backup`."
+              evidence: "Last run: 0s ago. Last success: never. Last size: no data. Services: no data."
       - eval_time: 30h
         alertname: LdapBackupStale
         exp_alerts: []
@@ -352,23 +368,29 @@ tests:
         alertname: LdapBackupStale
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /never}
-            exp_annotations: &directory_stale
-              evidence: "Last run: 0s ago. Last success: never. Units: no data. Host up for: no data."
-              summary: "No backup of the directory to /never has succeeded for 36 hours"
-              description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers 'ldap-backup*'` and `journalctl -u ldap-backup@backup` on m."
+            exp_annotations:
+              title: "Account backup overdue"
+              summary: "No backup of the accounts from m to /never for 36 hours"
+              description: "The accounts and their passwords have no fresh copy there. The daily backup did not run, or stopped before its end."
+              action: "On m, `systemctl list-timers 'ldap-backup*'` shows whether it is due and `journalctl -u ldap-backup@backup` why it stopped."
+              evidence: "Last run: 0s ago. Last success: never. Services: no data. Host up for: no data."
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /stopped}
             exp_annotations:
-              <<: *directory_stale
-              evidence: "Last run: 0s ago. Last success: 1d 16h 0m 0s ago. Units: no data. Host up for: no data."
-              summary: "No backup of the directory to /stopped has succeeded for 36 hours"
+              title: "Account backup overdue"
+              summary: "No backup of the accounts from m to /stopped for 36 hours"
+              description: "The accounts and their passwords have no fresh copy there. The daily backup did not run, or stopped before its end."
+              action: "On m, `systemctl list-timers 'ldap-backup*'` shows whether it is due and `journalctl -u ldap-backup@backup` why it stopped."
+              evidence: "Last run: 0s ago. Last success: 1d 16h 0m 0s ago. Services: no data. Host up for: no data."
       - eval_time: 1h
         alertname: LdapBackupRestoreTestFailed
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
-              evidence: "Last run: never. Last success: never. Units: no data."
-              summary: "The monthly restore test of the directory's backup failed on m"
-              description: "A backup that does not restore is no backup: `journalctl -u ldap-backup@restore-test`."
+              title: "Account backup restore test failed"
+              summary: "The monthly restore test of the account backup failed on m"
+              description: "The account backups may not be usable when they are needed."
+              action: "Read why with `journalctl -u ldap-backup@restore-test` on the host."
+              evidence: "Last run: never. Last success: never. Services: no data."
       - eval_time: 39d
         alertname: LdapBackupRestoreTestStale
         exp_alerts: []
@@ -377,9 +399,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m2, instance: "m2:9100"}
             exp_annotations:
-              evidence: "Last run: never. Last success: never. Units: no data. Host up for: no data."
-              summary: "No restore test of the directory's backup has passed on m2 for 40 days"
-              description: "The monthly restore test did not run, or never has: `systemctl list-timers 'ldap-backup*'`."
+              title: "Account backup restore test overdue"
+              summary: "No restore test of the account backup has passed on m2 for 40 days"
+              description: "Nobody knows whether the account backups can be restored."
+              action: "On the host, `systemctl list-timers 'ldap-backup*'` shows whether the monthly test is due and `journalctl -u ldap-backup@restore-test` why it stopped."
+              evidence: "Last run: never. Last success: never. Services: no data. Host up for: no data."
 
   - name: restore test failure warns; a stale or never-run test warns after 40 days
     interval: 1d
@@ -403,9 +427,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
-              evidence: "Last run: never. Last success: never. Units: no data."
+              title: "Slurm backup restore test failed"
               summary: "The monthly Slurm backup restore test failed on m"
-              description: "A backup that does not restore is no backup: `journalctl -u slurm-backup@restore-test`."
+              description: "The Slurm backups may not be usable when they are needed."
+              action: "Read why with `journalctl -u slurm-backup@restore-test` on the host."
+              evidence: "Last run: never. Last success: never. Services: no data."
       - eval_time: 39d
         alertname: SlurmBackupRestoreTestStale
         exp_alerts: []
@@ -414,14 +440,18 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m2, instance: "m2:9100"}
             exp_annotations:
-              evidence: "Last run: never. Last success: 41d 0h 0m 0s ago. Units: no data. Host up for: no data."
+              title: "Slurm backup restore test overdue"
               summary: "No Slurm backup restore test has passed on m2 for 40 days"
-              description: "The monthly restore test did not run, or never has: `systemctl list-timers slurm-backup*`."
+              description: "Nobody knows whether the Slurm backups can be restored."
+              action: "On the host, `systemctl list-timers 'slurm-backup*'` shows whether the monthly test is due and `journalctl -u slurm-backup@restore-test` why it stopped."
+              evidence: "Last run: never. Last success: 41d 0h 0m 0s ago. Services: no data. Host up for: no data."
           - exp_labels: {severity: warning, host: m3, instance: "m3:9100"}
             exp_annotations:
-              evidence: "Last run: never. Last success: never. Units: no data. Host up for: no data."
+              title: "Slurm backup restore test overdue"
               summary: "No Slurm backup restore test has passed on m3 for 40 days"
-              description: "The monthly restore test did not run, or never has: `systemctl list-timers slurm-backup*`."
+              description: "Nobody knows whether the Slurm backups can be restored."
+              action: "On the host, `systemctl list-timers 'slurm-backup*'` shows whether the monthly test is due and `journalctl -u slurm-backup@restore-test` why it stopped."
+              evidence: "Last run: never. Last success: never. Services: no data. Host up for: no data."
 
   - name: long-pending security updates and reboots warn; stale update metrics warn
     interval: 1d
@@ -447,17 +477,21 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Pending since 1970-01-02 00:00:00 +0000 UTC. Pending packages: no data."
+              title: "Security updates waiting"
               summary: "Security updates have waited on n1 for over 14 days"
-              description: "Held-back packages need the rolling upgrade: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=n1`."
+              description: "Known security holes stay open there."
+              action: "Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=n1`."
+              evidence: "Pending since 1970-01-02 00:00. Pending packages: no data."
       - eval_time: 16d
         alertname: OsRebootPending
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
+              title: "Reboot waiting"
+              summary: "n1 has needed a reboot for over 14 days"
+              description: "An update it installed has no effect until then."
+              action: "`ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=n1` drains the node, reboots it and puts it back."
               evidence: "Asked 15d 0h 0m 0s ago. Running kernel: no data. Host up for: no data. Slurm state: no data."
-              summary: "n1 has waited over 14 days for a reboot an update asked for"
-              description: "The update is not in effect until then: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=n1` drains the node, reboots it and puts it back."
       - eval_time: 2d
         alertname: OsUpdatesMetricsStale
         exp_alerts: []
@@ -466,9 +500,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Last success 4d 0h 0m 0s ago. Units: no data. Host up for: no data."
-              summary: "Update status from n1 is over 3 days old"
-              description: "The os-updates metrics timer stopped: `systemctl status os-updates-metrics.timer` on the host."
+              title: "Update status old"
+              summary: "n1 has not reported its updates for 3 days"
+              description: "Missing security updates would go unseen."
+              action: "`systemctl status os-updates-metrics.timer os-updates-metrics` on the host says why."
+              evidence: "Last success 4d 0h 0m 0s ago. Services: no data. Host up for: no data."
 
   - name: a node of the monthly round warns only of what waited through a round's start
     interval: 1d
@@ -498,9 +534,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Pending since 1970-01-11 00:00:00 +0000 UTC. Pending packages: no data."
+              title: "Security updates waiting"
               summary: "Security updates have waited on n1 for over 14 days"
-              description: "Held-back packages need the rolling upgrade: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=n1`."
+              description: "Known security holes stay open there."
+              action: "Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=n1`."
+              evidence: "Pending since 1970-01-11 00:00. Pending packages: no data."
 
   - name: hosts that stay apart for over a day warn, a difference that passes does not
     interval: 1h
@@ -546,22 +584,28 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, package: libfoo, source: repo}
             exp_annotations:
+              title: "Package versions differ"
+              summary: "The hosts have 2 different versions of libfoo"
+              description: "Programs may behave differently from host to host. No update on its own will change this."
+              action: "On a host that is behind, look for a held package (`apt-mark showhold`, Rocky Linux: `dnf versionlock list`) or a repository it lacks (`apt-cache policy libfoo`, Rocky Linux: `dnf repoquery --location libfoo`). For a node booted from an image, build the image again (playbooks/provisioning/warewulf.yml)."
               evidence: "Versions: n1 1.1, n2 1.0. Installed by: no component record."
-              summary: "libfoo is installed at 2 different versions across the hosts"
-              description: "No host behind has the newer version pending, so no upgrade levels them: a package held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), a pin or a repository only some hosts have (`apt-cache policy libfoo`; RHEL family: `dnf repoquery --location libfoo`), or a version installed by hand. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot."
           - exp_labels: {severity: warning, package: vendortool, source: local}
             exp_annotations:
+              title: "Package versions differ"
+              summary: "The hosts have 2 different versions of vendortool"
+              description: "Programs may behave differently from host to host. No update on its own will change this."
+              action: "It was probably installed by hand, as no repository offers it. Install the same version everywhere or remove it."
               evidence: "Versions: n1 4.2, n2 4.1. Installed by: no component record."
-              summary: "vendortool is installed at 2 different versions across the hosts"
-              description: "No package repository offers it, so an upgrade cannot change it: no host's component record names what installed it (a package installed by hand?)."
       - eval_time: 30h
         alertname: OsKernelsDiffer
         exp_alerts:
           - exp_labels: {severity: warning, id: ubuntu, version_id: "24.04", flavour: generic}
             exp_annotations:
-              evidence: "Kernels: g1 6.8.0-1015-nvidia, n1 6.8.0-149-generic, n2 6.8.0-147-generic. Reboot asked: nowhere."
-              summary: "2 different generic kernels run on the ubuntu 24.04 hosts"
-              description: "None of them waits for a kernel update or a reboot, so none comes level by itself: a kernel held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), or a host that booted an older one than it has installed (`sudo grub-editenv list`; its boot menu)."
+              title: "Kernel versions differ"
+              summary: "The ubuntu 24.04 hosts run 2 different generic kernels"
+              description: "Programs and drivers may behave differently from host to host. No update or reboot is waiting that would change this."
+              action: "On a host that is behind, look for a held kernel (`apt-mark showhold`, Rocky Linux: `dnf versionlock list`) or an older one chosen at boot (`sudo grub-editenv list`)."
+              evidence: "Kernels: g1 6.8.0-1015-nvidia, n1 6.8.0-149-generic, n2 6.8.0-147-generic. Needs a reboot: nowhere."
 
   # The controller took an update its nodes have pending (libfoo, the kernel), or installed
   # a kernel n2 has too and waits to boot: no drift. libbar is behind on n1 with nothing
@@ -650,9 +694,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: info, host: n1, image: nodes, digest: bbbb}
             exp_annotations:
+              title: "Node runs an older image"
+              summary: "n1 still runs an older build of its image nodes"
+              description: "Its packages differ from the other nodes' until it boots again. Nothing is wrong."
+              action: "Reboot it when its jobs allow, or leave it to the next maintenance."
               evidence: "Nodes behind on this image: n1."
-              summary: "n1 still runs an earlier build of its image nodes"
-              description: "The image was built again since the node booted (or a package was changed on the node by hand), so it runs other packages than the image holds. It takes the image at its next boot; until then the alerts that compare hosts (OsPackageVersionsDiffer, OsKernelsDiffer, ComponentVersionsDiffer) leave it out. Reboot it when its jobs allow (a drain first, or the maintenance window). Nothing is wrong until then."
 
   # What a node would boot with: old's image holds slurm from older code on n2 alone, no
   # enroot the deploy wants there, and of the roster nothing (its playbook is not the
@@ -736,14 +782,18 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, class: backlog, image: bare}
             exp_annotations:
+              title: "Node image old"
+              summary: "The node image bare holds 2 parts from before a change"
+              description: "A node that reboots goes back to them."
+              action: "Run `uv run scripts/deepops/deploy.py --images` on the Warewulf server. Choose the time: each node takes the new image at its next reboot, a new kernel or driver included."
               evidence: "Components: enroot, slurm. Nodes that boot it: 1."
-              summary: "The node image bare holds 2 component(s) from older code or config, which a node that reboots goes back to"
-              description: "`uv run scripts/deepops/deploy.py --images` on the Warewulf server builds it again. The running nodes keep what they have; each boots the new build at its next reboot, a new kernel or driver in it too, so when to build is a decision."
           - exp_labels: {severity: warning, class: backlog, image: old}
             exp_annotations:
+              title: "Node image old"
+              summary: "The node image old holds 2 parts from before a change"
+              description: "A node that reboots goes back to them."
+              action: "Run `uv run scripts/deepops/deploy.py --images` on the Warewulf server. Choose the time: each node takes the new image at its next reboot, a new kernel or driver included."
               evidence: "Components: enroot, slurm. Nodes that boot it: 2."
-              summary: "The node image old holds 2 component(s) from older code or config, which a node that reboots goes back to"
-              description: "`uv run scripts/deepops/deploy.py --images` on the Warewulf server builds it again. The running nodes keep what they have; each boots the new build at its next reboot, a new kernel or driver in it too, so when to build is a decision."
 
   - name: a local package names the component that installs it; a component's own drift is its alert alone
     interval: 1h
@@ -779,17 +829,21 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, package: enroot, source: local}
             exp_annotations:
+              title: "Package versions differ"
+              summary: "The hosts have 2 different versions of enroot"
+              description: "Programs may behave differently from host to host. No update on its own will change this."
+              action: "Run `ansible-playbook -K playbooks/container/enroot.yml`, which installs it."
               evidence: "Versions: n1 4.2.0-1, n2 4.2.1-1. Installed by: enroot."
-              summary: "enroot is installed at 2 different versions across the hosts"
-              description: "No package repository offers it, so an upgrade cannot change it: enroot installs it, and `ansible-playbook -K playbooks/container/enroot.yml` brings its hosts level."
       - eval_time: 30h
         alertname: ComponentVersionsDiffer
         exp_alerts:
           - exp_labels: {severity: warning, component: pyxis}
             exp_annotations:
+              title: "Software versions differ"
+              summary: "The hosts have 2 different versions of pyxis"
+              description: "It may behave differently from host to host. A deploy reached only some of them."
+              action: "Run `ansible-playbook -K playbooks/container/pyxis.yml`. Hosts already right are not changed."
               evidence: "Versions: n1 0.20, n2 0.21."
-              summary: "pyxis is at 2 different versions across the hosts"
-              description: "A run limited to some of its hosts left the others behind: `ansible-playbook -K playbooks/container/pyxis.yml` converges every host it belongs on (one already there changes nothing)."
 
   - name: a host behind the version the repository and config pin warns after a day
     interval: 1h
@@ -817,9 +871,11 @@ tests:
           # one a component, its value the hosts behind, they in the command
           - exp_labels: {severity: warning, class: backlog, component: enroot}
             exp_annotations:
+              title: "Software at another version than set"
+              summary: "enroot is not at its set version on 1 host"
+              description: "They run an older or newer version than the one that was checked."
+              action: "Run `ansible-playbook -K playbooks/container/enroot.yml -l n1`."
               evidence: "Installed: n1 4.2.1-1. Expected: n1 4.2.2-1, n2 4.2.1-1."
-              summary: "1 host(s) have enroot at a version the repository and config do not pin"
-              description: "`ansible-playbook -K playbooks/container/enroot.yml -l n1` installs it."
 
   - name: a fix that only limited runs since reached warns on the hosts it missed, after 3 days
     interval: 1h
@@ -884,19 +940,25 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, class: backlog, playbook: playbooks/nvidia-software/nvidia-power-limit.yml}
             exp_annotations:
+              title: "Deploy waiting"
+              summary: "playbooks/nvidia-software/nvidia-power-limit.yml has changed since it was deployed on 2 hosts"
+              description: "These hosts still work as before the change."
+              action: "Run `uv run scripts/deepops/deploy.py --only nvidia-power-limit -l n1,n2`. Without `--only` and `-l` it deploys everything that waits."
               evidence: "Components: nvidia_power_limit."
-              summary: "2 host(s) run playbooks/nvidia-software/nvidia-power-limit.yml as deployed from older code or config"
-              description: "`uv run scripts/deepops/deploy.py --only nvidia-power-limit -l n1,n2` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved). Without --only and -l it runs every playbook that is behind."
           - exp_labels: {severity: warning, class: backlog, playbook: playbooks/slurm-cluster/slurm-jobs.yml}
             exp_annotations:
+              title: "Deploy waiting"
+              summary: "playbooks/slurm-cluster/slurm-jobs.yml has changed since it was deployed on 1 host"
+              description: "These hosts still work as before the change."
+              action: "Run `uv run scripts/deepops/deploy.py --only slurm-jobs -l n1`. Without `--only` and `-l` it deploys everything that waits."
               evidence: "Components: slurm_jobs."
-              summary: "1 host(s) run playbooks/slurm-cluster/slurm-jobs.yml as deployed from older code or config"
-              description: "`uv run scripts/deepops/deploy.py --only slurm-jobs -l n1` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved). Without --only and -l it runs every playbook that is behind."
           - exp_labels: {severity: warning, class: backlog, role: site_role}
             exp_annotations:
+              title: "Deploy waiting"
+              summary: "site_role has changed since it was deployed on 1 host"
+              description: "These hosts still work as before the change."
+              action: "Run the playbook that applies the role. Without `--only` and `-l` it deploys everything that waits."
               evidence: "Components: site_role."
-              summary: "1 host(s) run site_role as deployed from older code or config"
-              description: "The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved). Without --only and -l it runs every playbook that is behind."
     promql_expr_test:
       - expr: deepops:component_behind:info
         eval_time: 78h
@@ -962,14 +1024,18 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, class: backlog, playbook: playbooks/generic/os-updates.yml}
             exp_annotations:
+              title: "Deploy missing"
+              summary: "playbooks/generic/os-updates.yml was never deployed in full on 1 host"
+              description: "These hosts may lack what the others have."
+              action: "Run `uv run scripts/deepops/deploy.py --only os-updates -l n3`. Without `--only` and `-l` it deploys everything that waits."
               evidence: "Components: os_updates."
-              summary: "1 host(s) should have what playbooks/generic/os-updates.yml deploys but no whole deploy of it is recorded there"
-              description: "What runs there, if anything, is from before the component records or put there by hand, or the host exports no component record at all (deepops:component_record_unreported:info; roles/os_updates exports it). `uv run scripts/deepops/deploy.py --only os-updates -l n3` deploys it. Without --only and -l it runs every playbook that is behind."
           - exp_labels: {severity: warning, class: backlog, playbook: playbooks/generic/rsyslog-server.yml}
             exp_annotations:
+              title: "Deploy missing"
+              summary: "playbooks/generic/rsyslog-server.yml was never deployed in full on 2 hosts"
+              description: "These hosts may lack what the others have."
+              action: "Run `uv run scripts/deepops/deploy.py --only rsyslog-server -l n1,n3`. Without `--only` and `-l` it deploys everything that waits."
               evidence: "Components: rsyslog_server."
-              summary: "2 host(s) should have what playbooks/generic/rsyslog-server.yml deploys but no whole deploy of it is recorded there"
-              description: "What runs there, if anything, is from before the component records or put there by hand, or the host exports no component record at all (deepops:component_record_unreported:info; roles/os_updates exports it). `uv run scripts/deepops/deploy.py --only rsyslog-server -l n1,n3` deploys it. Without --only and -l it runs every playbook that is behind."
     promql_expr_test:
       - expr: deepops:component_record_unreported:info
         eval_time: 78h
@@ -992,17 +1058,21 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Half-installed packages: 3. Pending packages: no data. Units: no data."
-              summary: "dpkg on n1 has 3 half-installed packages and refuses every package change"
-              description: "Security updates included. `dpkg --configure -a` on the host repairs it; the maintenance role's apt health step runs it."
+              title: "Package installation broken"
+              summary: "n1 has 3 packages installed only halfway"
+              description: "No package can be installed or updated there, security updates included."
+              action: "Run `dpkg --configure -a` on the host."
+              evidence: "Half-installed packages: 3. Pending packages: no data. Services: no data."
       - eval_time: 2h
         alertname: OsAptBroken
         exp_alerts:
           - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
             exp_annotations:
-              evidence: "Half-installed packages: no data. Units: no data."
-              summary: "The package manager on n2 cannot plan an upgrade, so its pending-update counts mean nothing"
-              description: "`sudo apt-get -s dist-upgrade` (RHEL family: `sudo dnf check-update`) on the host shows why (broken sources, held or conflicting packages)."
+              title: "Updates cannot be worked out"
+              summary: "n2 cannot work out its updates"
+              description: "It gets none, and how many are missing is not known."
+              action: "`sudo apt-get -s dist-upgrade` (Rocky Linux: `sudo dnf check-update`) on the host shows why: a broken source, or packages that are held or conflict."
+              evidence: "Half-installed packages: no data. Services: no data."
 
   - name: package lists past the host's declared age warn, as do lists with no refresh on record
     interval: 1h
@@ -1029,22 +1099,28 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
             exp_annotations:
-              evidence: "Last refresh: none on record. Declared age: 3d 0h 0m 0s. Pending packages: no data. Units: no data."
-              summary: "n2 has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
-              description: "`sudo apt-get update` (RHEL family: `sudo dnf makecache`) on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none."
+              title: "Package lists old"
+              summary: "n2 has not refreshed its package lists in time"
+              description: "It sees no new update and installs none, security updates included."
+              action: "`sudo apt-get update` (Rocky Linux: `sudo dnf makecache`) on the host shows why: a source that does not answer, a proxy, DNS or a full disk."
+              evidence: "Last refresh: none on record. Declared age: 3d 0h 0m 0s. Pending packages: no data. Services: no data."
       - eval_time: 4d2h
         alertname: OsPackageListsStale
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Last refresh: 1970-01-02 00:00:00 +0000 UTC. Declared age: 3d 0h 0m 0s. Pending packages: no data. Units: no data."
-              summary: "n1 has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
-              description: "`sudo apt-get update` (RHEL family: `sudo dnf makecache`) on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none."
+              title: "Package lists old"
+              summary: "n1 has not refreshed its package lists in time"
+              description: "It sees no new update and installs none, security updates included."
+              action: "`sudo apt-get update` (Rocky Linux: `sudo dnf makecache`) on the host shows why: a source that does not answer, a proxy, DNS or a full disk."
+              evidence: "Last refresh: 1970-01-02 00:00. Declared age: 3d 0h 0m 0s. Pending packages: no data. Services: no data."
           - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
             exp_annotations:
-              evidence: "Last refresh: none on record. Declared age: 3d 0h 0m 0s. Pending packages: no data. Units: no data."
-              summary: "n2 has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
-              description: "`sudo apt-get update` (RHEL family: `sudo dnf makecache`) on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none."
+              title: "Package lists old"
+              summary: "n2 has not refreshed its package lists in time"
+              description: "It sees no new update and installs none, security updates included."
+              action: "`sudo apt-get update` (Rocky Linux: `sudo dnf makecache`) on the host shows why: a source that does not answer, a proxy, DNS or a full disk."
+              evidence: "Last refresh: none on record. Declared age: 3d 0h 0m 0s. Pending packages: no data. Services: no data."
 
   - name: a TLS certificate is said once per stage before it lapses, and as an outage once it has
     interval: 1h
@@ -1063,36 +1139,44 @@ tests:
         exp_alerts:
           - exp_labels: {severity: info, stage: 30d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage 30d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The web_gateway TLS certificate on ctl expires in 29d 0h 0m 0s"
-              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+              title: "Certificate expires soon"
+              summary: "The certificate of web_gateway on ctl expires in 29d 0h 0m 0s"
+              description: "Once it has expired, people and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              evidence: "Stage 30d. Not after: 1970-02-10 00:00."
       # 13 days left: the 14d stage, warning (the 30d stage gone)
       - eval_time: 27d
         alertname: TlsCertificateExpiring
         exp_alerts:
           - exp_labels: {severity: warning, stage: 14d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage 14d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The web_gateway TLS certificate on ctl expires in 13d 0h 0m 0s"
-              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+              title: "Certificate expires soon"
+              summary: "The certificate of web_gateway on ctl expires in 13d 0h 0m 0s"
+              description: "Once it has expired, people and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              evidence: "Stage 14d. Not after: 1970-02-10 00:00."
       # 6 days left: the 7d stage, critical
       - eval_time: 34d
         alertname: TlsCertificateExpiring
         exp_alerts:
           - exp_labels: {severity: critical, stage: 7d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage 7d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The web_gateway TLS certificate on ctl expires in 6d 0h 0m 0s"
-              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+              title: "Certificate expires soon"
+              summary: "The certificate of web_gateway on ctl expires in 6d 0h 0m 0s"
+              description: "Once it has expired, people and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              evidence: "Stage 7d. Not after: 1970-02-10 00:00."
       # 10 hours left: the 1d stage, critical
       - eval_time: 39d14h
         alertname: TlsCertificateExpiring
         exp_alerts:
           - exp_labels: {severity: critical, stage: 1d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage 1d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The web_gateway TLS certificate on ctl expires in 10h 0m 0s"
-              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+              title: "Certificate expires soon"
+              summary: "The certificate of web_gateway on ctl expires in 10h 0m 0s"
+              description: "Once it has expired, people and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              evidence: "Stage 1d. Not after: 1970-02-10 00:00."
       # lapsed: no longer expiring, expired
       - eval_time: 41d
         alertname: TlsCertificateExpiring
@@ -1102,9 +1186,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, stage: expired, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage expired. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The web_gateway TLS certificate on ctl has expired"
-              description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
+              title: "Certificate expired"
+              summary: "The certificate of web_gateway on ctl has expired"
+              description: "People and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not."
+              evidence: "Stage expired. Not after: 1970-02-10 00:00."
 
   # Let's Encrypt's certificate for an address: 160 hours. nginx renews it at half of them,
   # so its day-count stages alone held the critical alert from its first day to its last
@@ -1138,25 +1224,31 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, stage: 7d, class: deadline, deadline: tls_certificate, service: stuck, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage 7d. Not after: 1970-01-07 16:00:00 +0000 UTC."
-              summary: "The stuck TLS certificate on ctl expires in 1d 14h 0m 0s"
-              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+              title: "Certificate expires soon"
+              summary: "The certificate of stuck on ctl expires in 1d 14h 0m 0s"
+              description: "Once it has expired, people and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              evidence: "Stage 7d. Not after: 1970-01-07 16:00."
       - eval_time: 150h
         alertname: TlsCertificateExpiring
         exp_alerts:
           - exp_labels: {severity: critical, stage: 1d, class: deadline, deadline: tls_certificate, service: stuck, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage 1d. Not after: 1970-01-07 16:00:00 +0000 UTC."
-              summary: "The stuck TLS certificate on ctl expires in 10h 0m 0s"
-              description: "Under a quarter of its life is left. One a program renews (web_gateway_tls acme: `journalctl -u nginx` on the host) should have been renewed by now; renew any other in the site config's vault and deploy the role that installs it before it lapses."
+              title: "Certificate expires soon"
+              summary: "The certificate of stuck on ctl expires in 10h 0m 0s"
+              description: "Once it has expired, people and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. One that renews itself should have done so by now: `journalctl -u nginx` on the host says why not."
+              evidence: "Stage 1d. Not after: 1970-01-07 16:00."
       - eval_time: 170h
         alertname: TlsCertificateExpired
         exp_alerts:
           - exp_labels: {severity: critical, stage: expired, class: deadline, deadline: tls_certificate, service: stuck, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Stage expired. Not after: 1970-01-07 16:00:00 +0000 UTC."
-              summary: "The stuck TLS certificate on ctl has expired"
-              description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
+              title: "Certificate expired"
+              summary: "The certificate of stuck on ctl has expired"
+              description: "People and programs cannot connect to the service."
+              action: "Renew it in the site's vault and deploy the role that installs it. For one that renews itself, `journalctl -u nginx` on the host says why it did not."
+              evidence: "Stage expired. Not after: 1970-01-07 16:00."
 
   - name: a configured backup destination that never succeeds pages 36 hours after it was configured
     interval: 1h
@@ -1181,9 +1273,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", destination: /backup/a}
             exp_annotations:
-              evidence: "Last run: never. Last success: never. Last size: no data. Units: no data. Host up for: no data."
-              summary: "No Slurm backup to /backup/a has succeeded for 36 hours"
-              description: "The daily backup did not run or stopped before writing its result: `systemctl list-timers slurm-backup*` and `journalctl -u slurm-backup@backup` on m."
+              title: "Slurm backup overdue"
+              summary: "No Slurm backup from m to /backup/a for 36 hours"
+              description: "The accounting database and the controller's state have no fresh copy there. The daily backup did not run, or stopped before its end."
+              action: "On m, `systemctl list-timers 'slurm-backup*'` shows whether it is due and `journalctl -u slurm-backup@backup` why it stopped."
+              evidence: "Last run: never. Last success: never. Last size: no data. Services: no data. Host up for: no data."
 
   - name: container storage cleanup that stopped warns after 3 days
     interval: 1h
@@ -1201,10 +1295,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Last success 3d 2h 0m 0s ago. Units: no data. Host up for: no data. Store use: no data."
+              title: "Container cleanup overdue"
+              summary: "Unused container images on n1 have not been cleaned up for 3 days"
+              description: "Container images can fill the local disk."
+              action: "On the host, `journalctl -u container-storage-gc` says why and `systemctl list-timers container-storage-gc.timer` whether it is due."
+              evidence: "Last success 3d 2h 0m 0s ago. Services: no data. Host up for: no data. Store use: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
-              summary: "Container image stores on n1 have not been cleaned up for 3 days"
-              description: "The daily cleanup failed or did not run, so podman storage and the enroot cache can fill the local disk: `journalctl -u container-storage-gc` and `systemctl list-timers container-storage-gc.timer` on the host."
 
   - name: a scratch space cleanup that stopped warns after 3 days; one that never reported too
     interval: 1h
@@ -1228,19 +1324,23 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: s, instance: "s:9100"}
             exp_annotations:
-              evidence: "Last success 3d 2h 0m 0s ago. Units: no data. Host up for: no data."
-              dashboard: "d/storage-io?"
+              title: "Scratch cleanup overdue"
               summary: "The scratch space on s has not been cleaned up for 3 days"
-              description: "The daily cleanup failed or did not run, so files unused past their date stay and people's purge lists go stale: `journalctl -u scratch-space-purge` and `systemctl list-timers scratch-space-purge.timer` on the host."
+              description: "Old files stay and fill it, and people see an old list of what is due."
+              action: "On the host, `journalctl -u scratch-space-purge` says why and `systemctl list-timers scratch-space-purge.timer` whether it is due."
+              evidence: "Last success 3d 2h 0m 0s ago. Services: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
       - eval_time: 74h
         alertname: ScratchSpaceCleanupNeverReported
         exp_alerts:
           - exp_labels: {severity: warning, host: t, instance: "t:9100"}
             exp_annotations:
-              evidence: "Units: scratch-space-purge.service inactive. Host up for: no data."
+              title: "Scratch cleanup never ran"
+              summary: "The scratch space on t has never been cleaned up"
+              description: "Old files stay and fill it."
+              action: "On the host, `journalctl -u scratch-space-purge` says why and `systemctl list-timers scratch-space-purge.timer` whether it is due."
+              evidence: "Services: scratch-space-purge.service inactive. Host up for: no data."
               dashboard: "d/storage-io?"
-              summary: "The scratch space cleanup on t has reported no success for 3 days"
-              description: "`journalctl -u scratch-space-purge` and `systemctl list-timers scratch-space-purge.timer` on the host."
       - eval_time: 47h
         alertname: ScratchSpaceCleanupTruncated
         exp_alerts: []
@@ -1249,19 +1349,23 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: s, instance: "s:9100"}
             exp_annotations:
+              title: "Scratch cleanup incomplete"
+              summary: "The cleanup of the scratch space on s does not get through all files"
+              description: "Some old files stay."
+              action: "Raise scratch_space_purge_max_entries, or find in the disk report who holds so many files."
               evidence: "Entries looked at: no data. Most files on the host: no data."
               dashboard: "d/storage-io?"
-              summary: "The scratch space cleanup on s stops at its entry bound"
-              description: "Each run looked at scratch_space_purge_max_entries entries and stopped: raise it (roles/scratch_space) or find who holds the files (`quota -s`, disk report)."
       - eval_time: 1h
         alertname: ScratchSpaceCleanupClockUnknown
         exp_alerts:
           - exp_labels: {severity: warning, host: u, instance: "u:9100", clock: access}
             exp_annotations:
-              evidence: "Clock not recorded: access. Units listed: no data."
+              title: "Scratch cleanup removes nothing"
+              summary: "The cleanup of the scratch space on u cannot tell how old files are"
+              description: "Old files stay and fill it. The filesystem does not record the access time."
+              action: "Mount it relatime (host_baseline_mount_options), or set another scratch_space_purge_clock. `journalctl -u scratch-space-purge` on the host names the mount."
+              evidence: "Clock not recorded: access. Files due: no data."
               dashboard: "d/storage-io?"
-              summary: "The scratch space cleanup on u cannot read its access clock"
-              description: "The scratch filesystem does not record what the cleanup judges by (mounted noatime under the access clock), so it lists and removes nothing: mount it relatime (host_baseline_mount_options) or set scratch_space_purge_clock. `journalctl -u scratch-space-purge` names the mount."
 
   - name: a scratch cleanup that kept files for want of a notice for a day warns
     interval: 1h
@@ -1279,10 +1383,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: s, instance: "s:9100"}
             exp_annotations:
+              title: "Scratch files kept, owners not told"
+              summary: "Old files on the scratch space of s stay because their owners could not be told"
+              description: "They take up space past their date."
+              action: "Link the owners to Slack (`slack` in people.yml). If all are linked, `journalctl -u slurm-usage-report-disk` on the host of the usage report says why they were not told."
               evidence: "Kept: alice 3."
               dashboard: "d/storage-io?"
-              summary: "The scratch space cleanup on s has kept files for want of a notice for a day"
-              description: "Their date has come and no notice reached their owners: an owner not linked to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their files until one is linked; otherwise the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host."
 
   - name: shared data nobody asked for is the administrators' after a day, named with what leavers hold
     # Each entry is its requester's (the ledger); a name no entry
@@ -1306,10 +1412,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: h, instance: "h:9100", filesystem: /home, project: shared-data}
             exp_annotations:
+              title: "Shared data nobody asked for"
+              summary: "2GiB of the shared data on h were put there without a request"
+              description: "Whose they are and where they come from is not recorded."
+              action: "Ask for the data through the Slack bot and remove the copy. If a role of the site writes it, declare it in shared_space_data_declared."
               evidence: "Unlisted: datasets/by-hand 2GiB. Held by people who left: datasets/theirs 1GiB (olda)."
               dashboard: "d/storage-io?"
-              summary: "The shared data on h holds 2GiB that no request recorded"
-              description: "The cluster bot's requests record whose each entry is (/<cluster> data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared)."
 
   - name: an adopted entry whose files are not what was published is said at once, a clean one is not
     # Its verify unit is collected failed or not: the ledger's count is the one trace.
@@ -1328,10 +1436,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: h, instance: "h:9100", part: datasets/broken, user: alice}
             exp_annotations:
+              title: "Shared data damaged"
+              summary: "The shared data datasets/broken on h has 2 files other than published"
+              description: "People use them as they are, and may get wrong results."
+              action: "Have its requester download it again, or remove it as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve`. `journalctl -u 'shared-data-*'` there shows the check."
               evidence: "datasets/broken: 2 files differ, requested by alice."
               dashboard: "d/storage-io?"
-              summary: "2 files of the shared data's datasets/broken on h are not what was published"
-              description: "They differ from the published files or fail their own checks (a zip member's CRC-32), and people read them as they are. The ledger's verified.bad names each; `journalctl -u shared-data-<kind>-<name>` on the host shows the run. The requester downloads it again, or an administrator removes it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve`."
 
   - name: an adopted entry no verify finished is said 8 days after its adoption, not before
     # Its verify unit stops after 7 days at most; a later adoption is not yet due.
@@ -1350,10 +1460,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: h, instance: "h:9100", part: datasets/stuck, user: alice}
             exp_annotations:
+              title: "Shared data not checked"
+              summary: "The shared data datasets/stuck on h was never checked"
+              description: "Whether its files are what was published is not known."
+              action: "`journalctl -u 'shared-data-*'` on the host says why its check stopped. Start its service again (docs/slurm-cluster/shared-space.md), or remove the entry."
               evidence: "datasets/stuck: adopted 9d 0h 0m 0s ago, requested by alice."
               dashboard: "d/storage-io?"
-              summary: "The shared data's datasets/stuck on h was adopted 9d 0h 0m 0s ago and never verified"
-              description: "Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without a result: `journalctl -u shared-data-<kind>-<name>` on the host says why. Start it again (it goes on where it left off; docs/slurm-cluster/shared-space.md), or remove the entry."
 
   - name: an entry unused past the stale time is told to the administrators, a used one never
     # 2026-12-17: the shared data is kept (shared_space_data_cleanup off); what goes
@@ -1375,10 +1487,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: info, host: h, instance: "h:9100", part: datasets/old, user: alice}
             exp_annotations:
+              title: "Shared data not used"
+              summary: "The shared data datasets/old on h has not been used for 3d 0h 0m 0s"
+              description: "It takes up space."
+              action: "Keep it, or ask its requester and remove it as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve`. A new request brings the same files back."
               evidence: "datasets/old: last used 3d 0h 0m 0s ago, requested by alice."
               dashboard: "d/storage-io?"
-              summary: "The shared data's datasets/old on h has not been used for 3d 0h 0m 0s"
-              description: "No file of it was opened on any host for longer than the shared data's unused time (shared_space_data_stale_days). Keep it, or ask its requester and remove it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve` (the ledger keeps its source and checksum, so a new request brings the same files back)."
 
   - name: a kept collaboration folder unused past its filesystem's stale time is told to the administrators
     interval: 1h
@@ -1402,10 +1516,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: info, host: s, instance: "s:9100", filesystem: /fast, project: vision}
             exp_annotations:
+              title: "Project folder not used"
+              summary: "The project folder vision on s:/fast has not been used for 3d 0h 0m 0s"
+              description: "It takes up space, and nothing removes it by itself."
+              action: "Keep it, or ask its owners (`getent group vision`) and remove it by hand."
               evidence: "vision: last used 3d 0h 0m 0s ago."
               dashboard: "d/storage-io?"
-              summary: "The collaboration folder vision on s:/fast has not been used for 3d 0h 0m 0s"
-              description: "No file or directory in it was used for longer than the cluster's unused time (cluster_user_stale_days), and no cleanup removes from it. Keep it, or ask its owners (`getent group <project>`) and remove it by hand."
 
   - name: the shared data's usage export warns when it stops
     interval: 1h
@@ -1424,10 +1540,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: k, instance: "k:9100"}
             exp_annotations:
+              title: "Shared data cleanup removes nothing"
+              summary: "The cleanup of the shared data on k cannot tell what is used"
+              description: "Unused data stays, and nobody is told of it."
+              action: "If an alert says that the watch on the shared data is silent, fix that host. Else mount the data's filesystem relatime (host_baseline_mount_options)."
               evidence: "Entries: 3. Open watch last heard: no data."
               dashboard: "d/storage-io?"
-              summary: "The shared data cleanup on k cannot tell what is used"
-              description: "It sends no notice and removes nothing. Where the open watch runs, a host of it is not heard from (SharedDataWatchSilent names it); elsewhere the data's filesystem is mounted noatime: mount it relatime (host_baseline_mount_options)."
       - eval_time: 6h
         alertname: SharedDataUsageStale
         exp_alerts: []
@@ -1436,19 +1554,23 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: h, instance: "h:9100"}
             exp_annotations:
-              evidence: "Last success 8h 0m 0s ago. Units: no data. Host up for: no data."
+              title: "Shared data figures old"
+              summary: "The usage of the shared data on h has not been counted for 7 hours"
+              description: "The disk report shows old figures."
+              action: "On the host, `journalctl -u shared-data-metrics` says why and `systemctl list-timers shared-data-metrics.timer` whether it is due."
+              evidence: "Last success 8h 0m 0s ago. Services: no data. Host up for: no data."
               dashboard: "d/storage-io?"
-              summary: "The shared data's usage on h has not been exported for 7 hours"
-              description: "The disk report and the budget alert show old figures: `journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
       - eval_time: 4h
         alertname: SharedDataUsageNeverReported
         exp_alerts:
           - exp_labels: {severity: warning, host: g, instance: "g:9100"}
             exp_annotations:
-              evidence: "Units: shared-data-metrics.service inactive. Host up for: no data."
+              title: "Shared data never counted"
+              summary: "The usage of the shared data on g has never been counted"
+              description: "The disk report leaves it out."
+              action: "On the host, `journalctl -u shared-data-metrics` says why and `systemctl list-timers shared-data-metrics.timer` whether it is due."
+              evidence: "Services: shared-data-metrics.service inactive. Host up for: no data."
               dashboard: "d/storage-io?"
-              summary: "The shared data's usage on g has never been exported"
-              description: "`journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
 
   - name: an entry with a directory the open watch cannot mark is said after a day
     interval: 1h
@@ -1464,10 +1586,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: info, host: u, instance: "u:9100"}
             exp_annotations:
+              title: "Shared data that cannot be watched"
+              summary: "2 entries of the shared data on u cannot be watched"
+              description: "They count as used and are never cleaned up."
+              action: "Make their folders readable by everyone, as shared data is public. `journalctl -u shared-data-watch` on the host names them."
               evidence: "2 entries."
               dashboard: "d/storage-io?"
-              summary: "2 shared data entries on u have a directory the open watch cannot mark"
-              description: "Those entries count as used at every rescan and are never cleaned up: make their directories readable by everyone (the shared data is public), or see `journalctl -u shared-data-watch` on the host."
 
   - name: a periodic job installed on a host that never reports warns after its window
     interval: 1h
@@ -1493,10 +1617,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Units: container-storage-gc.service inactive. Host up for: no data."
+              title: "Container cleanup never ran"
+              summary: "The container cleanup on n1 has not succeeded once in 3 days"
+              description: "Container images can fill the local disk."
+              action: "On the host, `journalctl -u container-storage-gc` says why and `systemctl list-timers container-storage-gc.timer` whether it is due."
+              evidence: "Services: container-storage-gc.service inactive. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
-              summary: "The container storage cleanup on n1 has reported no success for 3 days"
-              description: "`journalctl -u container-storage-gc` and `systemctl list-timers container-storage-gc.timer` on the host."
       - eval_time: 70h
         alertname: OsUpdatesMetricsNeverReported
         exp_alerts: []
@@ -1505,9 +1631,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              evidence: "Units: os-updates-metrics.service inactive. Host up for: no data."
-              summary: "n1 has reported no update status for 3 days"
-              description: "`systemctl status os-updates-metrics.timer` and `journalctl -u os-updates-metrics` on the host."
+              title: "Update status never reported"
+              summary: "n1 has never reported its updates"
+              description: "Missing security updates would go unseen."
+              action: "On the host, `journalctl -u os-updates-metrics` says why and `systemctl status os-updates-metrics.timer` whether it runs."
+              evidence: "Services: os-updates-metrics.service inactive. Host up for: no data."
 
   - name: a user or a shared directory past its warn level for an hour is reported, one under it is not
     interval: 1h
@@ -1541,26 +1669,32 @@ tests:
         exp_alerts:
           - exp_labels: {severity: info, class: user, host: login, instance: "login:9100", filesystem: /, user: alice}
             exp_annotations:
+              title: "Person over their disk warning level"
+              summary: "alice is over their disk warning level on login:/"
+              description: "Nothing is refused yet. Only the limit stops writes."
+              action: "Nothing at once. alice frees space, or gets a larger `disk_quota` in people.yml. `quota -s alice` on the host shows their usage."
               evidence: "Used: 15B. Levels: warn 10B. Limit in force from: now. Files: no data."
               dashboard: "d/storage-person?var-user=alice&"
-              summary: "alice is past their disk warn level on login:/"
-              description: "Nothing is refused yet: only the hard limit stops writes (a limit announced for a later day, disk_quota_limit_from_timestamp_seconds, from that day). `quota -s alice` on the host shows it; the person frees space, or gets a larger disk_quota in people.yml."
       - eval_time: 2h
         alertname: DiskQuotaProjectOverWarnLevel
         exp_alerts:
           # no owner named: the administrators'; an owner: told by DM, the alert off Slack
           - exp_labels: {severity: info, host: nfs, instance: "nfs:9100", filesystem: /home, project: /home/shared/datasets, project_id: "101"}
             exp_annotations:
+              title: "Project over its disk warning level"
+              summary: "The project /home/shared/datasets on nfs is over its disk warning level and has no owner"
+              description: "Nothing is refused yet. Only the limit stops writes."
+              action: "Free space there, raise its `block_hard`, or name its owners, all in disk_quota_projects."
               evidence: "Used: 20B. Levels: warn 15B. Owners: none named."
               dashboard: "d/storage-person?"
-              summary: "/home/shared/datasets on nfs is past its warn level, and has no owner"
-              description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) see it on the daily disk card and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
           - exp_labels: {severity: info, class: user, host: nfs, instance: "nfs:9100", filesystem: /home, project: shared-data}
             exp_annotations:
+              title: "Project over its disk warning level"
+              summary: "The project shared-data on nfs is over its disk warning level"
+              description: "Nothing is refused yet. Only the limit stops writes."
+              action: "Nothing at once. Its owners see it in the daily disk report and free space."
               evidence: "Used: 20B. Levels: warn 15B. Owners: alice, bob."
               dashboard: "d/storage-person?"
-              summary: "shared-data on nfs is past its warn level"
-              description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) see it on the daily disk card and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
   - name: a GPU node not diagnosed for longer than its cluster's setting is overdue
     interval: 1d
     input_series:
@@ -1586,14 +1720,12 @@ tests:
         exp_alerts:
           - exp_labels: {host: m1, instance: "m1:9100", node: g1, severity: warning}
             exp_annotations:
-              evidence: "Last pass: never. Reserved from: 1970-02-11 00:00:00 +0000 UTC. Slurm state: no data. Jobs holding its GPUs: none."
+              title: "GPU test overdue"
+              summary: "The GPUs of g1 have not been tested for 40d 0h 0m 0s"
+              description: "A failing GPU there could go unseen. The node was never idle in that time, or its test did not run."
+              action: "`sudo gpu-diag-idle run /etc/gpu-diag-idle.json --node g1` on m1 says what keeps it and puts it first."
+              evidence: "Last pass: never. Reserved from: 1970-02-11 00:00. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/gpu-nodes?var-hostname=g1&"
-              summary: "g1's GPUs have not been diagnosed for 40d 0h 0m 0s"
-              description: >-
-                Neither idle nor reserved in all that time: out of service, busy with jobs that have no
-                time limit, its diagnosis failing to run, gpu_diag_idle_reserved_nodes 0, or too
-                many nodes waiting their turn for it. `sudo gpu-diag-idle run
-                /etc/gpu-diag-idle.json --node g1` on m1 says what keeps it, and puts it first.
   - name: GPU diagnostics that stopped looking are reported, and after a day ones that never looked
     interval: 1h
     input_series:
@@ -1609,9 +1741,11 @@ tests:
         exp_alerts:
           - exp_labels: {host: m1, instance: "m1:9100", severity: warning}
             exp_annotations:
-              evidence: "Last success: 9d 23h 59m 59s ago. Units: no data. Host up for: no data."
-              summary: "The DCGM diagnostics have looked at no GPU node for a day on m1"
-              description: "`systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on m1."
+              title: "GPU tests stopped"
+              summary: "No GPU node has been considered for its test for a day on m1"
+              description: "Failing GPUs go unseen."
+              action: "On m1, `journalctl -u gpu-diag-idle` says why and `systemctl list-timers 'gpu-diag-idle*'` whether it is due."
+              evidence: "Last success: 9d 23h 59m 59s ago. Services: no data. Host up for: no data."
       - eval_time: 23h
         alertname: GpuDiagNeverReported
         exp_alerts: []
@@ -1620,9 +1754,11 @@ tests:
         exp_alerts:
           - exp_labels: {host: m2, instance: "m2:9100", severity: warning}
             exp_annotations:
-              evidence: "Units: no data. Host up for: no data."
-              summary: "The DCGM diagnostics have never looked at the GPU nodes on m2"
-              description: "`journalctl -u gpu-diag-idle` on m2 says why each look fails."
+              title: "GPU tests never ran"
+              summary: "The GPU tests on m2 have never run"
+              description: "Failing GPUs go unseen."
+              action: "`journalctl -u gpu-diag-idle` on m2 says why."
+              evidence: "Services: no data. Host up for: no data."
 
   - name: an energy ledger that computed no day for two days warns, or never one since it came
     interval: 1h
@@ -1641,12 +1777,11 @@ tests:
         exp_alerts:
           - exp_labels: {host: m1, instance: "m1:9100", severity: warning}
             exp_annotations:
-              evidence: "Last success: 3d 0h 0m 0s ago. Units: energy-ledger.service inactive. Host up for: no data."
-              summary: "The energy ledger has computed no day for 2 days on m1"
-              description: >-
-                `systemctl list-timers energy-ledger*` and `journalctl -u energy-ledger` on
-                m1; Prometheus must answer and sacct work there. Once fixed,
-                the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
+              title: "Energy use not computed"
+              summary: "The energy use of the last 2 days has not been computed on m1"
+              description: "The bill lacks these days until they are computed."
+              action: "`journalctl -u energy-ledger` on the host says why. Once fixed, the next run computes the missing days."
+              evidence: "Last success: 3d 0h 0m 0s ago. Services: energy-ledger.service inactive. Host up for: no data."
       - eval_time: 1d
         alertname: EnergyLedgerNeverReported
         exp_alerts: []
@@ -1655,9 +1790,11 @@ tests:
         exp_alerts:
           - exp_labels: {host: m2, instance: "m2:9100", severity: warning}
             exp_annotations:
-              evidence: "Units: energy-ledger.service failed. Host up for: no data."
-              summary: "The energy ledger on m2 has never computed a day"
-              description: "`journalctl -u energy-ledger` on m2 says why: Prometheus must answer and sacct work there (docs/slurm-cluster/energy-ledger.md)."
+              title: "Energy use never computed"
+              summary: "The energy use has never been computed on m2"
+              description: "There is nothing to bill energy by."
+              action: "`journalctl -u energy-ledger` on the host says why."
+              evidence: "Services: energy-ledger.service failed. Host up for: no data."
 
   - name: runs the controller does not know warn while the last day computed holds any
     interval: 1d
@@ -1674,13 +1811,11 @@ tests:
         exp_alerts:
           - exp_labels: {host: m1, instance: "m1:9100", severity: warning}
             exp_annotations:
+              title: "Jobs billed that do not run"
+              summary: "Slurm's records on m1 hold jobs as running that are not"
+              description: "People are charged for them."
+              action: "`sacctmgr show runawayjobs` lists them and offers to end them. Then compute the days again with `energy-ledger day --from DAY --to DAY`. If the records are only late (`sdiag`, DBD Agent queue size), wait."
               evidence: "Runs: 2. Held since they began: 30.5 h."
-              summary: "Accounting holds runs as running that the Slurm controller on m1 does not know"
-              description: >-
-                Compare `sacct -X -a --state=RUNNING` with `squeue -t RUNNING`. If slurmdbd is only
-                behind (`sdiag`, DBD Agent queue size), their ends come. Else
-                `sacctmgr show runawayjobs` lists them and offers to end them; then compute the
-                days again (`energy-ledger day --from --to`): each is charged like any run.
       - eval_time: 2d
         alertname: EnergyLedgerUnknownRuns
 
@@ -1708,9 +1843,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", round: bans}
             exp_annotations:
-              evidence: "Last success 4h 0m 0s ago. Units: cluster-bot-bans.service failed. Host up for: no data."
-              summary: "The cluster bot's bans round on ctl has not succeeded for 3 hours"
-              description: "What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told; for channel-guides, a channel has no canvas, purpose or topic of its own (its docs site has no slack/ page for it, or Slack refused: a channel whose tabs only its managers may change); for docs-notices, the announcement channel is not the docs site's notices. `journalctl -u cluster-bot-bans` (a round with a timer of its own) or `journalctl -u cluster-bot` (reminders, join-teams, account-notices, project-notices) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused."
+              title: "Slack bot's regular work stopped"
+              summary: "The cluster bot on ctl has not finished its bans work for 3 hours"
+              description: "An address banned on one host is not banned on the others."
+              action: "Read why on the host: `journalctl -u cluster-bot-bans` where it has a timer of its own, else `journalctl -u cluster-bot`. The usual causes are a host out of reach and a refused key."
+              evidence: "Last success 4h 0m 0s ago. Services: cluster-bot-bans.service failed. Host up for: no data."
 
   - name: the bot's scopes unread for two days warn
     interval: 1h
@@ -1726,9 +1863,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Last success 2d 1h 0m 0s ago. Units: no data. Host up for: no data."
-              summary: "The cluster bot's Slack scopes on ctl have not been read"
-              description: "A missing scope would go unseen: `journalctl -u cluster-bot-scopes` and `systemctl list-timers cluster-bot-scopes.timer` on the host (the token, or Slack unreachable)."
+              title: "Slack bot's permissions not checked"
+              summary: "The cluster bot's Slack permissions on ctl have not been checked"
+              description: "A permission taken away would go unseen."
+              action: "On the host, `journalctl -u cluster-bot-scopes` says why (a refused token, or Slack out of reach) and `systemctl list-timers cluster-bot-scopes.timer` whether it runs."
+              evidence: "Last success 2d 1h 0m 0s ago. Services: no data. Host up for: no data."
 
   - name: the Slack apps unchecked for two days warn
     interval: 1h
@@ -1744,9 +1883,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Last success 2d 1h 0m 0s ago. Units: no data. Host up for: no data."
-              summary: "The cluster's Slack apps on ctl have not been checked for two days"
-              description: "An app edited in Slack would stay so: `journalctl -u slack-apps` and `systemctl list-timers slack-apps.timer` on the host say why."
+              title: "Slack apps not checked"
+              summary: "The Slack apps have not been checked on ctl for two days"
+              description: "A change somebody made to one in Slack would go unseen."
+              action: "On the host, `journalctl -u slack-apps` says why and `systemctl list-timers slack-apps.timer` whether it is due."
+              evidence: "Last success 2d 1h 0m 0s ago. Services: no data. Host up for: no data."
 
   - name: security fixes unattended upgrades left, and updates past a monthly round, warn
     interval: 1d
@@ -1774,9 +1915,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
-              evidence: "Pending since 1970-01-02 00:00:00 +0000 UTC. Pending packages: unattended 15. Units: no data."
-              summary: "Unattended upgrades left security fixes on m for over 2 days"
-              description: "Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits, and `sudo unattended-upgrade -d` applies them. RHEL family: `journalctl -u dnf-automatic` has the runs, and `sudo systemctl start dnf-automatic` applies them."
+              title: "Automatic security updates fail"
+              summary: "m has not installed its automatic security updates for over 2 days"
+              description: "Known security holes stay open there."
+              action: "On the host, `sudo unattended-upgrade --dry-run -d` says why each waits and `sudo unattended-upgrade -d` installs them. On Rocky Linux, `journalctl -u dnf-automatic` and `sudo systemctl start dnf-automatic`."
+              evidence: "Pending since 1970-01-02 00:00. Pending packages: unattended 15. Services: no data."
       - eval_time: 40d
         alertname: OsUpdatesOverdue
         exp_alerts: []
@@ -1785,9 +1928,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
-              evidence: "Pending since 1970-01-02 00:00:00 +0000 UTC. Pending packages: unattended 15. Slurm state: no data."
+              title: "Updates waiting for long"
               summary: "Updates have waited on m for over 40 days"
-              description: "The held-back stacks land with the monthly rolling update on compute nodes (RollingUpdateStopped says a round stopped) and in a maintenance window elsewhere: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`."
+              description: "It runs older software than the other hosts. The monthly update did not reach it."
+              action: "Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`, on other than compute nodes in a maintenance."
+              evidence: "Pending since 1970-01-02 00:00. Pending packages: unattended 15. Slurm state: no data."
 
   - name: updates piled up past the threshold warn whatever their age, while apt plans
     interval: 1h
@@ -1816,9 +1961,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: all}
             exp_annotations:
-              evidence: "Pending packages: all 150, security 44. Pending since: 1970-01-02 00:00:00 +0000 UTC. Threshold: 100. Slurm state: no data."
-              summary: "150 updates are pending on m: time for a maintenance window"
-              description: "They wait for a maintenance window: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`."
+              title: "Many updates waiting"
+              summary: "150 updates waiting on m"
+              description: "It runs older software than it should."
+              action: "Plan a maintenance and run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m` in it."
+              evidence: "Pending packages: all 150, security 44. Pending since: 1970-01-02 00:00. Threshold: 100. Slurm state: no data."
       - eval_time: 4h
         alertname: OsUpdatesPiledUp
         exp_alerts: []
@@ -1837,10 +1984,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Last success 1d 2h 0m 0s ago. Units: no data. Host up for: no data."
+              title: "Monthly update does not run"
+              summary: "ctl has not looked at the monthly update for a day"
+              description: "The nodes get no updates."
+              action: "`systemctl status rolling-updates.timer rolling-updates.service` on the host says why."
+              evidence: "Last success 1d 2h 0m 0s ago. Services: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=ctl&"
-              summary: "The rolling update on ctl has not run for a day"
-              description: "Its hourly timer stopped or fails: `systemctl status rolling-updates.timer rolling-updates.service` on ctl."
 
   - name: a leaver's files are said once a week before they are due, then as the task they are
     # One notice 7 days ahead, on the deadlines' own stages; the 7d
@@ -1862,19 +2011,23 @@ tests:
         exp_alerts:
           - exp_labels: &soon {severity: info, class: deadline, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
-              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
-              dashboard: "d/storage-person?var-user=olda&"
+              title: "Files of a person who left due soon"
               summary: "/home/olda on m is due for removal in 6d 0h 0m 0s"
-              description: &soon_text "olda's membership ended on 2026-01-01. Nothing is removed by itself: once due, playbooks/utilities/people-purge.yml removes it. A person who stays gets a later ends in the roster."
+              description: "olda left on 2026-01-01. Nothing is removed by itself."
+              action: "Nothing yet. If olda stays, set a later `ends` in people.yml."
+              evidence: "Due: 1970-01-11 00:00. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
+              dashboard: "d/storage-person?var-user=olda&"
       - eval_time: 9d12h
         alertname: PeopleFilesDueSoon
         exp_alerts:
           - exp_labels: *soon
             exp_annotations:
-              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
-              dashboard: "d/storage-person?var-user=olda&"
+              title: "Files of a person who left due soon"
               summary: "/home/olda on m is due for removal in 12h 0m 0s"
-              description: *soon_text
+              description: "olda left on 2026-01-01. Nothing is removed by itself."
+              action: "Nothing yet. If olda stays, set a later `ends` in people.yml."
+              evidence: "Due: 1970-01-11 00:00. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
+              dashboard: "d/storage-person?var-user=olda&"
       - eval_time: 11d
         alertname: PeopleFilesDueSoon
         exp_alerts: []
@@ -1883,10 +2036,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
-              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
-              dashboard: "d/storage-person?var-user=olda&"
+              title: "Files of a person who left due for removal"
               summary: "/home/olda on m is due for removal"
-              description: "olda's membership ended on 2026-01-01. Preview with playbooks/utilities/people-purge.yml --check, then run it with -e people_purge_confirm=<the logins due>."
+              description: "olda left on 2026-01-01. The files take up space until somebody removes them."
+              action: "Look first with playbooks/utilities/people-purge.yml `--check`, then run it with `-e people_purge_confirm=olda`."
+              evidence: "Due: 1970-01-11 00:00. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
+              dashboard: "d/storage-person?var-user=olda&"
 
   - name: no patrol read or consistency check completed within the declared days
     # No spare drive (2026-12-06): what neither finds is met during a rebuild. The
@@ -1928,19 +2083,23 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
+              title: "Disk check overdue"
+              summary: "The disks of RAID controller 0 of m have not been read through for 30d 2h 0m 0s"
+              description: "Bad spots on them stay unfound until a disk fails and they are needed."
+              action: "`storcli64 /c0 show patrolread` on the host shows when it runs next."
               evidence: "Mode: Disabled. Running now: no data. Completed so far: 86. Next start: no data. Declared period: 30d 0h 0m 0s. Virtual drives: no data. Drives not online: none. Rebuilding: none."
               dashboard: "d/storage-io?"
-              summary: "No patrol read has completed on RAID controller 0 of m for 30d 2h 0m 0s"
-              description: "Unreadable sectors on its drives stay unfound until a rebuild needs them. `storcli64 /c0 show patrolread` on m shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch."
       - eval_time: 722h
         alertname: RaidConsistencyCheckOverdue
         exp_alerts:
           - exp_labels: {severity: warning, host: o, instance: "o:9100", controller: "0"}
             exp_annotations:
-              evidence: "Mode: Disable. Running now: no data. Completed so far: no data. Next start: no data. Declared period: 30d 0h 0m 0s. Cache protection declared: 0."
+              title: "RAID check overdue"
+              summary: "The RAID of controller 0 of o has not been checked for 30d 2h 0m 0s"
+              description: "Wrong redundancy data stays unfound until a disk fails and it is needed."
+              action: "`storcli64 /c0 show cc` on the host shows when it runs next."
+              evidence: "Mode: Disable. Running now: no data. Completed so far: no data. Next start: no data. Declared period: 30d 0h 0m 0s. Cache protection declared: no."
               dashboard: "d/storage-io?"
-              summary: "No consistency check has completed on RAID controller 0 of o for 30d 2h 0m 0s"
-              description: "A stripe whose parity went wrong (a power cut during a write, with no cache protection) stays so until a rebuild computes a drive from it. `storcli64 /c0 show cc` on o shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch."
 
   - name: a node drained by hand for a day warns
     interval: 1h
@@ -1958,10 +2117,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, node: n3}
             exp_annotations:
-              evidence: "Slurm's reason: disk since 1970-01-01 01:00:00 +0000 UTC. Slurm state: no data. Jobs holding its GPUs: none."
+              title: "Node left out of service"
+              summary: "An administrator took n3 out of service over a day ago"
+              description: "It takes no jobs."
+              action: "Once the work on it is done, `scontrol update nodename=n3 state=resume`."
+              evidence: "Slurm's reason: disk since 1970-01-01 01:00. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n3&"
-              summary: "n3 has been drained by hand for a day"
-              description: "`scontrol update nodename=n3 state=resume` once its work is done."
 
   - name: a lost GPU is still missing after the week that saw it, by what Slurm has configured; MIG parts are no GPUs
     interval: 1h
@@ -1986,10 +2147,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, host: n1}
             exp_annotations:
+              title: "GPUs missing"
+              summary: "n1 has 1 GPU fewer than it should"
+              description: "Jobs that ask for them fail or wait."
+              action: "Drain the node, then power-cycle it (playbooks/utilities/power.yml). Before that, `lspci -d 10de:` on the host counts the GPUs the hardware sees: if all are there, the driver lost some (`journalctl -k | grep -E 'NVRM|Xid'`), else it is the hardware."
               evidence: "Missing: 1. Expected: 2. Reporting now: 1. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
-              summary: "n1 reports 1 fewer GPUs than it should"
-              description: "`lspci -d 10de:` on n1 counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml)."
 
   - name: a last-resort login hook that stopped, or never ran since the boot, warns; one that runs does not
     interval: 1h
@@ -2016,16 +2179,20 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1}
             exp_annotations:
-              evidence: "Last ran: 10h 0m 0s ago. Units: no data. Host up for: no data."
-              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              title: "Last-resort logins not reported"
               summary: "A last-resort login on n1 would not be reported"
-              description: &hook "PAM has not run the login hook, or it could not write, for three hours: `grep -r break-glass /etc/pam.d` and `systemctl status cron` (crond on Rocky Linux) on the host; playbooks/generic/break-glass.yml puts the hook back."
+              description: "For three hours logins there have not been checked for the last-resort account."
+              action: "On the host, check `grep -r break-glass /etc/pam.d` and the cron service (`systemctl status cron`, on Rocky Linux `crond`). playbooks/generic/break-glass.yml puts the login hook back."
+              evidence: "Last ran: 10h 0m 0s ago. Services: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
           - exp_labels: {severity: warning, host: n2}
             exp_annotations:
-              evidence: "Last ran: not since the boot. Units: no data. Host up for: 12h 0m 0s."
-              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              title: "Last-resort logins not reported"
               summary: "A last-resort login on n2 would not be reported"
-              description: *hook
+              description: "For three hours logins there have not been checked for the last-resort account."
+              action: "On the host, check `grep -r break-glass /etc/pam.d` and the cron service (`systemctl status cron`, on Rocky Linux `crond`). playbooks/generic/break-glass.yml puts the login hook back."
+              evidence: "Last ran: not since the boot. Services: no data. Host up for: 12h 0m 0s."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
 
   - name: a maintenance window of the config the host does not hold warns until a day after its start
     interval: 1h
@@ -2050,14 +2217,18 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", for_host: ctl, window: maintenance}
             exp_annotations:
-              evidence: "The config's window starts 1970-01-01 10:00:00 +0000 UTC. The host's window starts: none is set."
-              summary: "ctl does not hold the maintenance window of 1970-01-01 10:00:00 +0000 UTC"
-              description: &load "The config states it, the host's tool has another or none, so nothing would run at its start: `ansible-playbook -K playbooks/utilities/maintenance-window.yml` loads it; a window no longer meant leaves the schedule."
+              title: "Maintenance not known to its host"
+              summary: "ctl does not know the maintenance of 1970-01-01 10:00"
+              description: "Nothing would run at its start. The schedule and what the host holds differ."
+              action: "Run `ansible-playbook -K playbooks/utilities/maintenance-window.yml`. If the maintenance is no longer meant, take it out of the schedule."
+              evidence: "The config's window starts 1970-01-01 10:00. The host's window starts: none is set."
           - exp_labels: {severity: warning, host: c, instance: "ctl:9100", for_host: c, window: maintenance}
             exp_annotations:
-              evidence: "The config's window starts 1970-01-01 10:00:00 +0000 UTC. The host's window starts: 1970-01-01 01:00:00 +0000 UTC."
-              summary: "c does not hold the maintenance window of 1970-01-01 10:00:00 +0000 UTC"
-              description: *load
+              title: "Maintenance not known to its host"
+              summary: "c does not know the maintenance of 1970-01-01 10:00"
+              description: "Nothing would run at its start. The schedule and what the host holds differ."
+              action: "Run `ansible-playbook -K playbooks/utilities/maintenance-window.yml`. If the maintenance is no longer meant, take it out of the schedule."
+              evidence: "The config's window starts 1970-01-01 10:00. The host's window starts: 1970-01-01 01:00."
       - eval_time: 37h
         alertname: MaintenanceWindowNotLoaded
         exp_alerts: []
@@ -2085,10 +2256,12 @@ tests:
         exp_alerts: &stalled
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
+              title: "Shared storage stalls"
+              summary: "/home stalls on 2 hosts"
+              description: "Jobs and logins there stand still until it answers. The storage's server or its disk is the cause."
+              action: "See above, and the \"NFS and disks\" dashboard, for who loads the disk. `usage io --user NAME` shows one person's part."
               evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. Held open by: none found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
-              summary: "NFS on /home stalls on 2 nodes"
-              description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the NFS and disks dashboard shows the disk's load and whose it is, `usage io --user NAME` one person's."
       # between the two: held, where the 15 minutes of the other alerts had resolved it
       - eval_time: 4h
         alertname: NfsClientStalled
@@ -2139,10 +2312,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", filesystem: /home, user: kim}
             exp_annotations:
+              title: "Disk usage counted wrongly"
+              summary: "The disk usage counted for kim on m:/home is not what they really store"
+              description: "Their limit and any hold on their jobs go by the wrong figure."
+              action: "Have the filesystem counted again (docs/deepops/disk-quota.md, \"Accounting drift\")."
               evidence: "Walk minus kernel: -2GiB. Files: 0. Kernel now: 100GiB."
               dashboard: "d/storage-person?var-user=kim&"
-              summary: "The quota accounting of kim on m:/home differs from what is on disk"
-              description: "The weekly walk found more than a GiB (or ten thousand files), and more than 1% of their limit (of their usage, without one), more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, \"Accounting drift\")."
 
   - name: a storcli part the collector cannot read warns; a patrol read and a check together warn after 6 hours
     interval: 1h
@@ -2161,10 +2336,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", part: show prrate}
             exp_annotations:
+              title: "RAID checked only in part"
+              summary: "Part of the RAID's state on m cannot be read (show prrate)"
+              description: "A fault in that part would go unseen."
+              action: "Run `storcli64 /c0 show prrate J` on the host and fix what reads it (cluster_tools.raid_metrics)."
               evidence: "Parts unread: show prrate."
               dashboard: "d/storage-io?"
-              summary: "The RAID collector on m cannot read storcli's show prrate"
-              description: "Its series are missing, not guessed: run `storcli64 /c0 show prrate J` on m and fix the parser (cluster_tools.raid_metrics) and its test fixture."
       - eval_time: 5h
         alertname: RaidBackgroundChecksTogether
         exp_alerts: []
@@ -2173,10 +2350,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
+              title: "Two disk checks at once"
+              summary: "Two disk checks run at once on RAID controller 0 of m"
+              description: "The disks are slower than with one at a time."
+              action: "`journalctl -u raid-one-check` on the host says why they were not kept apart (raid_policy_one_check_at_a_time)."
               evidence: "Patrol read rate: no data. Check rate: 30%. Check progress: no data."
               dashboard: "d/storage-io?"
-              summary: "A patrol read and a consistency check run together on RAID controller 0 of m"
-              description: "Both read every drive, each taking its own share of the drives' time. raid_policy_one_check_at_a_time (roles/raid_policy, docs/deepops/raid.md) keeps them apart; where it is on, `journalctl -u raid-one-check` on m says why it did not."
 
   - name: a patrol read paused with no consistency check running warns; one held for a check does not
     interval: 30m
@@ -2202,10 +2381,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
-              evidence: "Mode: no data. Next start: no data. Units: no data."
+              title: "Disk check left paused"
+              summary: "The disk check of RAID controller 0 of m is paused for no reason"
+              description: "Bad spots on the disks stay unfound."
+              action: "`storcli64 /c0 resume patrolread` on the host goes on with it and `journalctl -u raid-one-check` says why it was left."
+              evidence: "Mode: no data. Next start: no data. Services: no data."
               dashboard: "d/storage-io?"
-              summary: "The patrol read on RAID controller 0 of m is paused and no consistency check runs"
-              description: "`systemctl list-timers raid-one-check.timer` and `journalctl -u raid-one-check` on m say why it was not resumed; one paused by hand goes on with `storcli64 /c0 resume patrolread`."
 
   - name: a tmpfiles.d age rule that keeps entries two days past its age warns
     interval: 1h
@@ -2235,10 +2416,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", path: /var/log/deepops-hosts}
             exp_annotations:
+              title: "Old files not cleaned up"
+              summary: "/var/log/deepops-hosts on m keeps files past their time"
+              description: "They take up space, or stay longer than the cluster promises."
+              action: "On the host, `grep -rn /var/log/deepops-hosts /etc/tmpfiles.d` shows the rule and `journalctl -u systemd-tmpfiles-clean` whether it runs. A rule that goes by access keeps whatever somebody reads."
               evidence: "Oldest entry: 94d 3h 0m 0s. Rule age: 90d 0h 0m 0s."
               dashboard: "d/node-exporter-hosts?var-nodename=m&"
-              summary: "/var/log/deepops-hosts on m keeps entries past its tmpfiles.d age"
-              description: "Its rule (`grep -rn /var/log/deepops-hosts /etc/tmpfiles.d` there) removes nothing older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps whatever someone reads."
 
   - name: a log server whose tree stays empty a day warns
     interval: 1h
@@ -2263,10 +2446,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: empty, instance: "empty:9100", path: /var/log/deepops-hosts}
             exp_annotations:
+              title: "Log server receives nothing"
+              summary: "The log server empty receives no host's log"
+              description: "The logs of every host are on that host alone, and are lost with it."
+              action: "On another host, `journalctl -u rsyslog` says why sending fails. On empty, check `ss -ltn sport = :514` and the firewall. playbooks/generic/rsyslog-client.yml sends a test line and waits for it."
               evidence: "Listener: active."
               dashboard: "d/node-exporter-hosts?var-nodename=empty&"
-              summary: "The log server empty holds no line of any host"
-              description: "The hosts' logs are each on that host alone. On a client, `cat /etc/rsyslog.d/99-forward-syslog.conf` names the server it sends to and `journalctl -u rsyslog` says why a send fails; on empty, `ss -ltn sport = :514` and the firewall. Deploy playbooks/generic/rsyslog-client.yml, whose check sends a line and waits for it."
 
   - name: a pinned download's URL that stays silent a day warns
     interval: 1h
@@ -2282,9 +2467,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, name: ai_agent_rules, host: ctl, instance: "ctl:9100"}
             exp_annotations:
-              evidence: "Last run: ctl 0."
-              summary: "The URL of the pinned ai_agent_rules does not answer"
-              description: "pin-watch on ctl could not fetch it in its daily run (`journalctl -u pin-watch` says why), so a newer published version would go unseen. Check the URL and the host's way out."
+              title: "Download cannot be reached"
+              summary: "The address of ai_agent_rules does not answer"
+              description: "A newer version would go unseen."
+              action: "`journalctl -u pin-watch` on ctl says why. Check the address and the host's way to the internet."
+              evidence: "Reached by: ctl no."
 
   - name: the package mirror fails a fetch, publishes nothing for days, or never reports
     interval: 1h
@@ -2307,17 +2494,21 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", repo: epel-9}
             exp_annotations:
-              evidence: "Not fetched: epel-9. Packages: no data. Last success: 3d 1h 0m 0s ago. Units: no data."
+              title: "Package mirror cannot fetch"
               summary: "The package mirror on m could not fetch epel-9"
-              description: "No snapshot is published until every repository is fetched; the hosts read the last whole one meanwhile. `journalctl -u package-mirror` on m names what failed (the upstream, a package's signature, the storage); `sudo package-mirror show` lists the snapshots."
+              description: "The hosts get no new updates until it can. They keep using the last complete copy."
+              action: "`journalctl -u package-mirror` on the host says why: the source, a package's signature or the storage."
+              evidence: "Not fetched: epel-9. Packages: no data. Last success: 3d 1h 0m 0s ago. Services: no data."
       - eval_time: 73h
         alertname: PackageMirrorStale
         exp_alerts:
           - exp_labels: {severity: warning, host: s, instance: "s:9100"}
             exp_annotations:
-              evidence: "Last success 3d 1h 0m 0s ago. Units: no data. Host up for: no data."
-              summary: "The package mirror on s has published no snapshot for 3 days"
-              description: "The hosts keep reading the last whole snapshot, so no update reaches them: `systemctl list-timers package-mirror.timer` and `journalctl -u package-mirror` on the host."
+              title: "Package mirror old"
+              summary: "The package mirror on s has had no new copy for 3 days"
+              description: "The hosts get no new updates. They keep using the last complete copy."
+              action: "On the host, `journalctl -u package-mirror` says why and `systemctl list-timers package-mirror.timer` whether it is due."
+              evidence: "Last success 3d 1h 0m 0s ago. Services: no data. Host up for: no data."
       - eval_time: 47h
         alertname: PackageMirrorNeverReported
       - eval_time: 49h
@@ -2325,6 +2516,60 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n, instance: "n:9100"}
             exp_annotations:
-              evidence: "Units: package-mirror.service inactive. Host up for: no data."
-              summary: "The package mirror on n has published no snapshot"
-              description: "`journalctl -u package-mirror` on the host says why no fetch completed."
+              title: "Package mirror empty"
+              summary: "The package mirror on n has never had a complete copy"
+              description: "The hosts get no updates from it."
+              action: "`journalctl -u package-mirror` on the host says why."
+              evidence: "Services: package-mirror.service inactive. Host up for: no data."
+
+  # An Xid 31 stops the exporter's profiling counters for that GPU: 0 under full load until
+  # the exporter starts again. A GPU whose engine ran once in the half hour, and one NVML
+  # still calls busy with nothing on it, are neither.
+  - name: a GPU in use whose counters stand still is told, one that rests or is empty is not
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '0.97x120'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '0x120'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '24e9x120'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '48e9x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", instance="n1:9400", gpu="3", device="nvidia3"}'
+        values: '270x120'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '0.5x120'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '0.4 0x19 0.4 0x19 0.4 0x19 0.4 0x19 0.4 0x19 0.4 0x19'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '24e9x120'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '48e9x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", instance="n2:9400", gpu="3", device="nvidia3"}'
+        values: '120x120'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '1x120'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '0x120'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '4e8x120'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '48e9x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n3", instance="n3:9400", gpu="3", device="nvidia3"}'
+        values: '80x120'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GpuCountersStopped
+        exp_alerts: []
+      - eval_time: 1h30m
+        alertname: GpuCountersStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, gpu: "3"}
+            exp_annotations:
+              title: "GPU's work not measured"
+              summary: "GPU 3 on n1 is in use, but its work reads as zero"
+              description: "Reports and alerts take the jobs on it for ones that compute nothing."
+              action: "Run `systemctl restart docker.dcgm-exporter` on n1. If it stays at zero, reset the GPU or reboot once its jobs are done."
+              evidence: "Busy, half-hour mean: 97%. Held by: no job. Power: 270 W."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"

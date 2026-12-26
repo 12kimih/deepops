@@ -15,8 +15,8 @@ that keeps a reserve the slice gets, at every boot:
 
 | Host | The reserve, as the site declares it | The slice's CPUs (`AllowedCPUs`) | The slice's memory (`MemoryMax`) | Set by |
 |---|---|---|---|---|
-| Slurm compute node | `CoreSpecCount` (or `CpuSpecList`) and `MemSpecLimit` in `slurm_node_policy` or the host's `slurm_node_conf` | the reserved cores, as slurmd confines itself to them | `MemSpecLimit` | `service-budget.service`, at every start of slurmd |
-| login node, standalone server | `cluster_tools_system_reserve` (`cpus`, `memory`) | the cores kept from people (and, on a Slurm node, from jobs) | the memory kept | `login-reserve.service`, at boot |
+| Slurm compute node | `CoreSpecCount` (or `CpuSpecList`), `auto` unless set, and `MemSpecLimit` in `slurm_node_policy` or the host's `slurm_node_conf` | the reserved cores, as slurmd confines itself to them | `MemSpecLimit` | `service-budget.service`, at every start of slurmd |
+| login node, standalone server | `cluster_tools_system_reserve` (`cpus`, `memory`): 8 CPUs on a login node, on a standalone server `auto`, the [share of its cores a Slurm node keeps](../slurm-cluster/slurm-conf.md#sizes) | the cores kept from people (and, on a Slurm node, from jobs) | the memory kept | `login-reserve.service`, at boot |
 | any other (a head node) | none | every CPU | no bound | |
 
 When memory runs short the kernel takes none of the reserve from the system's services:

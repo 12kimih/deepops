@@ -400,6 +400,10 @@ fn site(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
         let mine = disks.iter().filter(|disk| disk.source == source.name);
         Json::from(site_usage::fullest(mine))
     });
+    let notes = site_usage::own(&sources).map(|source| {
+        let mine = disks.iter().filter(|disk| disk.source == source.name);
+        Json::from(site_usage::shared_note(&mine.collect::<Vec<_>>(), &people))
+    });
     let silent: Vec<String> = site_usage::silent(&failures)
         .into_iter()
         .map(str::to_owned)
@@ -412,10 +416,7 @@ fn site(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
         ("disks", Json::List(disks.iter().map(disk).collect())),
         ("people", Json::List(people.iter().map(held).collect())),
         ("silent", silent.into()),
-        (
-            "note",
-            site_usage::shared_note(&sources, &disks, &people).into(),
-        ),
+        ("notes", Json::List(notes.collect())),
         ("fullest", Json::List(fullest.collect())),
         ("failures", failures.clone().into()),
     ]))

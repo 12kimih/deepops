@@ -18,12 +18,13 @@ EDIT = re.compile(
 # body the latest, its thread every record before; a delete logged whole).
 REVIEWED = {
     "cluster_tools/slack.py": (
-        16,
+        17,
         "the wire calls, and the two names a client that tells nobody judges a call by; DailyLog's title (its count) and a second day message posted with no "
         "reply yet; keep(): its card (a view whose records its owner appends: the GPU day's "
         "hours, the ban list's changes) and its own pages; a second copy or a message "
         "reposted goes with its pages only (records=False), a record never; revise(): what "
-        "the message said appended to its thread first",
+        "the message said appended to its thread first; pin_newest(): a report's key put on "
+        "it, its text and blocks as they stand",
     ),
     "cluster_tools/alert_notices.py": (
         1,
@@ -76,7 +77,7 @@ class Records(unittest.TestCase):
         template = (ROOT / "roles/alertmanager/templates/alertmanager.yml.j2").read_text()
         self.assertIn("update_message: true", template)
         self.assertIn("post_updates_to_thread: true", template)
-        self.assertIn(f"footer: '{alerts.FOOTER}'", template)
+        self.assertIn(f"footer: '{alerts.FOOTER}: {{% raw %}}{{{{", template)
         self.assertIn("channel: '{{ slack_alert_channel }}'", template)
         notices = (ROOT / "roles/alertmanager/vars/main.yml").read_text()
         self.assertIn('  channel: "{{ slack_alert_channel }}"', notices)

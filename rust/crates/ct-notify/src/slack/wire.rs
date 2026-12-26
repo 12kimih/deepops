@@ -12,7 +12,7 @@ use super::error::Error;
 use super::mention::{Mentions, mentions};
 use crate::rich::Content;
 use crate::rich::inline::is_code;
-use crate::tables::{POST_PARAMS, POSTS, REACHES_NOBODY};
+use crate::tables::{CANVASES, POST_PARAMS, POSTS, REACHES_NOBODY};
 
 const API: &str = "https://slack.com/api/";
 /// The longest wait a rate-limited call takes before its one retry, in seconds.
@@ -20,8 +20,8 @@ const RETRY_MAX: i64 = 60;
 
 /// Whether a call may reach a person rather than a channel: every one that is not known not to. A
 /// post or an edit reaches one unless its place is a channel and it mentions nobody but the spared
-/// (a group's mention rings, and everyone's, as a person's does); a canvas's access, where it is
-/// given to members by ID.
+/// (a group's mention rings, and everyone's, as a person's does); a canvas alike, and its access,
+/// where it is given to members by ID.
 pub fn reaches_person(method: &str, params: &[(&str, &str)], spared: &Mentions) -> bool {
     let request = Request { method, params };
     match method {
@@ -30,9 +30,25 @@ pub fn reaches_person(method: &str, params: &[(&str, &str)], spared: &Mentions) 
                 || !params.iter().all(|(name, _)| POST_PARAMS.contains(name))
                 || !(request.mentions()).is_some_and(|found| found.beside(spared).is_empty())
         }
+        _ if CANVASES.contains(&method) => {
+            let is_placed = method == "canvases.edit" || is_channel(request.param("channel_id"));
+            let written = ["document_content", "changes"].map(|name| request.param(name));
+            !is_placed || mentions_in_canvas(&written.concat())
+        }
         "canvases.access.set" => !request.param("user_ids").is_empty(),
         _ => !REACHES_NOBODY.contains(&method),
     }
+}
+
+/// Whether a canvas's Markdown, as the call's JSON holds it, mentions whom it is not a channel of:
+/// `![](@U...)`, where a channel is `![](#C...)`.
+fn mentions_in_canvas(written: &str) -> bool {
+    let mut marks = written.split("![").skip(1);
+    // Cut at the next mark: a name with one in it ends at the same bracket.
+    marks.any(|mark| {
+        let after = mark.split_once(']').map(|(_, after)| after);
+        after.is_some_and(|after| after.starts_with("(@"))
+    })
 }
 
 /// A place a channel's members read: its name or its ID. A member (U..., W...), a DM (D...) and a

@@ -1,11 +1,20 @@
 ---
+# A share mounted there already is not looked at: the server may be gone, which this role
+# has to stay able to configure for, and the mode of its root is its server's to set.
+- name: Read what is mounted at each mountpoint
+  path_filesystem:
+    paths: "{{ nfs_mounts | map(attribute='mountpoint') | list }}"
+  register: nfs_client_places
+  tags:
+    - nfs
+
 - name: Ensure mountpoint exists
   ansible.builtin.file:
     path: "{{ item.mountpoint }}"
     state: directory
     mode: "0755"
   with_items: "{{ nfs_mounts }}"
-  when: nfs_mounts | length > 0
+  when: nfs_client_places.paths[item.mountpoint].mount != item.mountpoint | regex_replace('(?<=.)/+$', '')
   tags:
     - nfs
 
@@ -83,16 +92,6 @@
   tags:
     - nfs
 
-- name: Enable the shutdown-time NFS detach unit
-  systemd_unit:
-    name: "{{ nfs_client_detach_unit }}"
-    enabled: true
-    state: started
-    daemon_reload: true
-  when: nfs_detach_on_shutdown | bool
-  tags:
-    - nfs
-
 # The retry of what boot left unmounted: the script, and a timer that runs it every
 # minute (files/nfs-client-retry says why each step is bounded). Started now too, so a
 # share missing at this run is retried from here on.
@@ -121,12 +120,43 @@
   tags:
     - nfs
 
+# Reloaded only where systemd says a file is newer than what it loaded, or could not load
+# it before (a run cut short ahead of the reload too): while the server of a mounted share
+# is gone a reload takes 90 s, in which systemd answers nobody, and this role runs then to
+# bring the share back.
+- name: Ask systemd whether it has these units as they are
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'show', '--property', 'NeedDaemonReload,LoadState'] + _nfs_client_units }}"
+  register: nfs_client_units_loaded
+  changed_when: false
+  check_mode: false  # read-only
+  when: _nfs_client_units | length > 0 and not deepops_image_build | bool
+  tags:
+    - nfs
+
+- name: Reload systemd for the ones it has not
+  systemd_unit:
+    daemon_reload: true
+  when: >-
+    nfs_client_units_loaded.stdout_lines | default([]) | select
+    | reject('in', ['NeedDaemonReload=no', 'LoadState=loaded']) | list | length > 0
+  tags:
+    - nfs
+
+- name: Enable the shutdown-time NFS detach unit
+  systemd_unit:
+    name: "{{ nfs_client_detach_unit }}"
+    enabled: true
+    state: started
+  when: nfs_detach_on_shutdown | bool
+  tags:
+    - nfs
+
 - name: Run the NFS mount retry every minute
   systemd_unit:
     name: "{{ nfs_client_retry_unit }}.timer"
     enabled: true
     state: started
-    daemon_reload: true
   when: nfs_client_retry | bool
   tags:
     - nfs

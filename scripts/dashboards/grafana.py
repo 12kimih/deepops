@@ -126,10 +126,10 @@ def timeseries(
 ):
     """Lines (or a stack) over time. `negative` names a series, or /regex/, drawn below the axis.
     `links` are data links on every series (link(), host_links(), job_links()). One line a
-    host is in the site's order; a table legend of anything else ranks, the largest first."""
-    hosts = [HOST_LINE.fullmatch(q["legendFormat"]) for q in queries]
-    if all(hosts):
-        queries = [dict(q, expr=in_place(q["expr"], m[1])) for q, m in zip(queries, hosts, strict=True)]
+    host, account or another of PLACED is in the site's order; a table legend of anything else ranks, the largest first."""
+    placed = [PLACED_LINE.fullmatch(q["legendFormat"]) for q in queries]
+    if all(placed):
+        queries = [dict(q, expr=in_place(q["expr"], m[1])) for q, m in zip(queries, placed, strict=True)]
     custom = {
         "drawStyle": "line",
         "lineWidth": 1,
@@ -169,7 +169,7 @@ def timeseries(
         },
         "tooltip": {"mode": "multi", "sort": "desc"},
     }
-    if table and not all(hosts):
+    if table and not all(placed):
         options["legend"].update({"sortBy": "Last *", "sortDesc": True})
     return _panel(
         "timeseries",
@@ -243,11 +243,11 @@ def stat(
 
 # The labels that name a host: what is listed by one is in the site's order, not by name.
 HOST_LABELS = ("host", "node", "hostname")
-# What is listed by one of these goes by its place in the site's order (place_order): the
-# hosts, and the GPU types (slurm_pool_order).
-PLACED = (*HOST_LABELS, "gpu_type")
-# A legend that is one host and no more.
-HOST_LINE = re.compile(r"\{\{\s*(" + "|".join(HOST_LABELS) + r")\s*\}\}")
+# What is listed by one of these goes by its place in the site's order (place_order,
+# cluster_tools.order): everything ascends.
+PLACED = (*HOST_LABELS, "gpu_type", "partition", "qos", "account")
+# A legend that is one of them and no more.
+PLACED_LINE = re.compile(r"\{\{\s*(" + "|".join(PLACED) + r")\s*\}\}")
 
 
 def host_order(label):
@@ -258,27 +258,43 @@ def host_order(label):
 
 def place_order(label):
     """The places of LABEL's values, one of PLACED."""
-    if label == "gpu_type":
-        return "max by (gpu_type, place) (deepops_gpu_type_order)"
-    return host_order(label)
+    if label in HOST_LABELS:
+        return host_order(label)
+    return f"max by ({label}, place) (deepops_{label}_order)"
 
 
-def by_place(expr, label):
-    """EXPR with each host's place as the label place, for a table to sort by; a host the
-    order does not name has none, and comes first."""
+def by_place(expr, label, place="place"):
+    """EXPR with the place of each LABEL as the label PLACE, for a table to sort by; one the
+    order does not name comes last."""
     order = place_order(label)
-    return f"(({expr}) * on ({label}) group_left (place) ({order} > bool 0)) or (({expr}) unless on ({label}) {order})"
+    if place != "place":
+        order = f'max by ({label}, {place}) (label_replace({order}, "{place}", "$1", "place", "(.+)"))'
+    return (f"(({expr}) * on ({label}) group_left ({place}) ({order} > bool 0)) or "
+            f'label_replace(({expr}) unless on ({label}) {order}, "{place}", "~", "", "")')  # fmt: skip
+
+
+def by_gpu(expr):
+    """EXPR, a row a GPU (labels partition, node and gpu), with its place among the GPUs: by
+    its pool, its node, then its number there."""
+    placed = by_place(by_place(expr, "partition", "pool_place"), "node", "node_place")
+    padded = f'label_replace({placed}, "gpu_place", "0$1", "gpu", "([0-9])")'
+    padded = f'label_replace({padded}, "gpu_place", "$1", "gpu", "([0-9]{{2,}})")'
+    return f'label_join({padded}, "place", " ", "pool_place", "node_place", "gpu_place")'
 
 
 def in_place(expr, label):
-    """EXPR over time, its hosts in the site's order: a range query answers its series by
+    """EXPR over time, its LABEL's values in the site's order: a range query answers its series by
     their labels, so the place goes into one that comes before every other."""
     return f'label_replace({by_place(expr, label)}, "_place", "$1", "place", "(.+)")'
 
 
+# table()'s sort of a table with a row a GPU (by_gpu).
+GPUS = "gpus"
+
+
 def _sorted_by(field):
-    """The transformations that sort a table by FIELD: a host's by its place (by_place)."""
-    fields = ["place"] if field in PLACED else [field]
+    """The transformations that sort a table by FIELD: one of PLACED, or GPUS, by its place."""
+    fields = ["place"] if field in (*PLACED, GPUS) else [field]
     return [{"id": "sortBy", "options": {"sort": [{"field": f}]}} for f in fields]
 
 
@@ -385,8 +401,8 @@ def table(
         },
         {"id": "filterFieldsByName", "options": {"include": {"names": columns}}},
     ]
-    if sort in PLACED:  # by a field the table does not show, so before it goes
-        expr = by_place(expr, sort)
+    if sort in (*PLACED, GPUS):  # by a field the table does not show, so before it goes
+        expr = by_gpu(expr) if sort == GPUS else by_place(expr, sort)
         transformations = [*_sorted_by(sort), *transformations]
     elif sort:
         transformations += _sorted_by(sort)

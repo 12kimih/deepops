@@ -16,7 +16,6 @@ No site keeps a copy of a script.
 | `docs/` | the pages; its `policy/ai-agents.md` is exported as the agent rules |
 | `news/posts/` in `docs/` | the notices, one file each, `YYYY-MM-DD-slug.md`; a site without `docs/news/` keeps none, its policy page the only notice |
 | `snippets/` | the parts several pages include (`--8<-- "file.md"`) |
-| `slack/` | each Slack channel's guide, only on a cluster with Slack channels ([those people do not read](#channels-people-do-not-read) too) |
 | `data/site.json` | the cluster's public facts, written by `scripts/docs/site_facts.py` from the site config |
 | `.pre-commit-config.yaml` | the deepops pin and its hooks |
 | `.github/workflows/docs.yml` | written by the toolkit (`scripts/docs/site/workflow.yml`), the same in every site |
@@ -51,7 +50,7 @@ No site keeps a copy of a script.
   notices, so none is asked for.
 - `docs-site-build` (manual; CI runs it after `zensical build --strict`): checks every
   link and anchor of the built site, then writes `agents/AGENTS.md`, `llms.txt`,
-  `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` into it.
+  `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` ([the guides](#the-slack-channels-guides)) into it.
 - `deepops-hooks-current` (manual; CI runs it, on every push and daily): fails while the
   files the pinned hooks run differ from deepops main's; `uv run pre-commit autoupdate
   --bleeding-edge --repo <url>` moves the pin. In CI it is a job of its own: the run is
@@ -90,17 +89,25 @@ so is a page's prose that does (the `features_off` check, `scripts/docs/site/che
 the data: `usage storage` names no scratch files without a scratch space
 (`cluster_tools.cli` `FEATURES`).
 
-## Channels people do not read
+## The Slack channels' guides
+
+What a Slack channel says of itself (its purpose, topic, canvas and bookmarks) is one text for
+each kind of channel (`admin`, `status`, `announce`, `help`), the same in every cluster:
+`scripts/docs/site/guides/<purpose>.md`. A site holds none of its own (`channel_guides`
+refuses a `slack/` directory): three sites' copies of one text had come to differ in every
+channel. The build fills in what the site's data says of the cluster and writes
+`channels.json`, one entry for each channel the cluster has, which the cluster's bot keeps
+the channels like ([cluster-bot.md](../slurm-cluster/cluster-bot.md)); a line about what the
+cluster does not have (requests to the bot, notices to people, a channel to ask in) is left
+out by `[[if:FACT]]...[[end]]` (`scripts/docs/site/channels.py` lists the facts and the
+placeholders). The pages a guide links must be in the site.
 
 A cluster that tells nobody may still have its bot keep the administrators' channels
 ([cluster-bot.md](../slurm-cluster/cluster-bot.md#two-sides)). Its data then holds
-`chat.kept`, the purposes of those channels (`admin`, `status`) and never a name, and the
-site holds a guide for each, `slack/<purpose>.md`, in the form every site's have; one
-missing, or one of a channel nobody keeps, is refused (`channel_guides`). No page tells
+`chat.kept`, the purposes of those channels (`admin`, `status`) and never a name, and
+`channels.json` their guides. No page tells
 people of them: a page's prose that names Slack or the bot is refused as before, a generated
-block of a channel or a report too, and a guide gives no `table:` line. A guide itself may
-name Slack and the bot that keeps the channel, but no DM and no slash command, which that
-cluster does not have; `[[#purpose]]` names only a channel the cluster has. `channels.json` is
+block of a channel or a report too. `channels.json` is
 published with the site, where the bot reads it, and no page links it: a guide holds
 nothing that is not public.
 

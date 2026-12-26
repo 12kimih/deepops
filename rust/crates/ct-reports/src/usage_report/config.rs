@@ -63,6 +63,7 @@ const KEYS: Keys<'static> = Keys {
         ("sources", Kind::List),
         ("disk_mounts", Kind::Text),
         ("posts_with", Kind::Text),
+        ("reports", Kind::List),
         ("actions_file", Kind::Text),
         ("actions_textfile", Kind::Text),
         ("actions_days", Kind::Whole),
@@ -161,6 +162,8 @@ pub(super) struct Config {
     pub disk_mounts: String,
     /// The target of the services one host runs at a time.
     pub posts_with: String,
+    /// The runs this cluster has, by which its reports are pinned; None for all.
+    pub reports: Option<Vec<String>>,
     pub ledger: Option<Ledger>,
     pub rejudged_textfile: String,
 }
@@ -353,6 +356,12 @@ impl Config {
             sources,
             disk_mounts,
             posts_with: text("posts_with"),
+            reports: given.get("reports").map(|runs| {
+                runs.items()
+                    .iter()
+                    .map(|run| run.text().to_owned())
+                    .collect()
+            }),
             ledger: Ledger::of(&given),
             rejudged_textfile: text("rejudged_textfile"),
         })

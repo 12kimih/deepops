@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use ct_sys::exits::reason;
+use ct_sys::mounts::Table;
 use ct_text::text::lines;
 use regex::Regex;
 
@@ -73,9 +74,9 @@ pub(crate) struct Copy {
 }
 
 /// The copies under a directory, but those a package's script keeps to put back.
-pub(crate) fn found(root: &str, scripts: &Scripts) -> Vec<Copy> {
+pub(crate) fn found(root: &str, scripts: &Scripts, table: &Table) -> Vec<Copy> {
     let below = root.trim_end_matches('/');
-    let mut found: Vec<Copy> = walked(Path::new(root))
+    let mut found: Vec<Copy> = walked(Path::new(root), table)
         .into_iter()
         .filter(|(top, _)| !format!("{}/", top.display()).starts_with(SKIP))
         .flat_map(|(_, files)| files)

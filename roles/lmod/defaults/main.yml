@@ -23,6 +23,9 @@ lmod_force_reinstall: false
 # while it is on (tasks_from: register: EasyBuild's, the HPC SDK's).
 lmod_module_paths:
   - "{{ sm_module_path }}"
+# How long a session waits for the software tree (sm_prefix) to answer before it goes on
+# without modules. A busy file server takes milliseconds.
+lmod_tree_answer_seconds: 20
 # Modules every user starts with, Lmod's standard set: the first shell of a session loads
 # them (`module --initial_load restore`), unless the user saved a default collection of
 # their own; a shell started from it keeps what it has (`module refresh`). Empty: none.

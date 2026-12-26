@@ -58,8 +58,9 @@ import time
 import zlib
 from pathlib import Path
 
-from . import config, proc
+from . import config, proc, shares
 from .cleanup import mount_of, unescape_mount
+from .exits import NoAnswer
 from .files import StillHeld, alone, write_textfile
 from .prom import key, parse, render
 
@@ -76,8 +77,10 @@ PREFIX = "slurm_backup_"
 # has its own): the dated names alone cannot tell whose a set is.
 PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
-# How long a backup or a restore test waits for the other: the longest a unit of theirs runs.
-LOCK_WAIT = 6 * 3600
+# How long a backup or a restore test waits for the other: half an hour less than their units
+# give them (slurm_backup_timeout, ldap-backup@.service), or systemd ended the run before it
+# could say who has the lock.
+LOCK_WAIT = 330 * 60
 FSTAB = "/etc/fstab"
 # What the directory of a run in work_dir begins with (workspace).
 WORKSPACES = ("backup-", "restore-")
@@ -89,6 +92,7 @@ KEEP = {"daily": 14, "weekly": 8}
 # fails the step and is recorded, never a traceback that skips the metrics.
 # EOFError, zlib.error: a compressed file cut short, or damaged inside.
 FAILURES = (
+    NoAnswer,
     proc.CalledProcessError,
     proc.TimeoutExpired,
     OSError,
@@ -257,7 +261,9 @@ def add_tree(tar, root):
             raise error
 
     tar.add(root, arcname=root.name, recursive=False)
-    # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree.
+    # ROOT itself may be a link, the administrator's; os.fwalk() takes one for an empty tree. It
+    # has been asked for its answer (build): shares.lands() stops where a path enters a share, and
+    # a link there was taken for one again.
     real = os.path.realpath(root)
     for dirpath, dirnames, filenames, there in os.fwalk(real, onerror=unread):
         for name in sorted(dirnames + filenames):
@@ -327,7 +333,12 @@ def await_database(timeout, sleep=time.sleep, clock=time.monotonic):
 
 
 def build(cfg, staging, timeout):
-    """Dump, archive and checksum into staging; return the file names."""
+    """Dump, archive and checksum into staging; return the file names. A source whose file
+    server gives no answer fails the backup whole, before the dump, as one that cannot be read
+    does: a set that lacks it and says it is whole is none."""
+    # Several controllers keep their state on a share: each place read here is asked for its
+    # answer before the first look at any, which would wait for a file server that is gone.
+    shares.require(cfg["state_dir"], *(cfg.get("dirs") or []), *filter(None, [cfg.get("munge_key")]))
     files = []
     if cfg["database"]:
         await_database(timeout)
@@ -386,20 +397,24 @@ def mounted(path, timeout, fstab=FSTAB, mountinfo=None):
     """Have what PATH is kept on mounted, or raise: on the bare mount point the set would land
     on the local disk and count as a backup. Asked for each destination, never in the
     unit (RequiresMountsFor=): one file server that was off cancelled the run whole, the
-    other destination's copy with it. The mount table is read, no stat: a hung NFS mount
-    would hold the program itself. A host without an fstab (a container; systemd takes a
-    missing one as empty too) has no mount to wait for: every backup there failed."""
+    other destination's copy with it. The mount table is read, no stat, and a mounted one is
+    asked for its answer (shares.require): each step after this has step_timeout, an hour of
+    waiting for a file server that is gone, and the later destinations' with it. A host
+    without an fstab (a container; systemd takes a missing one as empty too) has no mount to
+    wait for: every backup there failed."""
     table = ""
     with contextlib.suppress(FileNotFoundError):
         table = Path(fstab).read_text()
     point = mount_point(path, table)
     if point is None or (mount_of(point, mountinfo) or [None])[0] == point:
+        shares.require(path)
         return
     unit = proc.run(["systemd-escape", "--path", "--suffix=mount", point], timeout=timeout,
                     capture_output=True, text=True).stdout.strip()  # fmt: skip
     proc.run(["systemctl", "start", unit], timeout=timeout)
     if (mount_of(point, mountinfo) or [None])[0] != point:
         raise RuntimeError(f"{point} is not mounted")
+    shares.require(path)
 
 
 def adopt_earlier(dest, producer, allowed, timeout):
@@ -539,6 +554,7 @@ def fetch_newest(dest, into, timeout, producer, required=(DB_FILE, STATE_FILE), 
     before its folder are moved into it first, so a test before the next backup finds
     them."""
     owner = dest.get("owner", "root")
+    mounted(dest["path"], timeout)
     adopt_earlier(dest, producer, allowed, timeout)
     daily = Path(dest["path"]) / producer / "daily"
     names = run_as(owner, ["ls", "-1A", str(daily)], timeout, capture_output=True, text=True).stdout.split()

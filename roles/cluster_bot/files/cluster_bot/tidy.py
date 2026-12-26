@@ -82,9 +82,8 @@ def _alert_by_webhook(m, ctx):
     """An Alertmanager alert (its footer, or its default title) that the bot user did not
     post: posted through an incoming webhook, which Alertmanager never edits. With the bot
     user unknown, none (Alertmanager's own messages would look the same)."""
-    alert = any(
-        a.get("footer") == "Alertmanager" or ALERT_TITLE.match(a.get("title") or a.get("fallback") or "")
-        for a in m.get("attachments") or []
+    alert = alerts.by_alertmanager(m) or any(
+        ALERT_TITLE.match(a.get("title") or a.get("fallback") or "") for a in m.get("attachments") or []
     )
     return alert and bool(ctx.user) and m.get("user") != ctx.user
 

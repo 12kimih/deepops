@@ -56,7 +56,14 @@ fn report(call: &Call<'_>) -> Answer {
         .map(|mount| mount.text().to_owned())
         .collect();
     let (minutes, window, user) = (call.whole(2), call.whole(3), call.at(4).as_str());
-    let report = Report::collect(&call.prometheus(0), &mounts, minutes, window, user);
+    let report = Report::collect(
+        &call.prometheus(0),
+        &mounts,
+        minutes,
+        window,
+        user,
+        &Site::load(),
+    );
     let report = report.map_err(|why| why.0)?;
     let mounts = report.mounts.iter().map(|(name, mount)| {
         let fields = object([

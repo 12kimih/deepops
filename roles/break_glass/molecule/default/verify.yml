@@ -1,0 +1,112 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the role's settings
+      ansible.builtin.include_role:
+        name: deploy_defaults
+        public: true
+
+    - name: Read the local accounts
+      ansible.builtin.getent:
+        database: passwd
+        service: files
+
+    - name: Look at the homes
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/var/lib/break-glass/rescue/.bashrc, /var/lib/break-glass/spare/.bashrc, /home/rescue]
+      register: verify_homes
+
+    - name: Check each account, its numbers and its home
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_passwd.rescue[1] == '1901'
+          - ansible_facts.getent_passwd.spare[1] == '1902'
+          - ansible_facts.getent_passwd.rescue[4] == '/var/lib/break-glass/rescue'
+          - ansible_facts.getent_passwd.spare[4] == '/var/lib/break-glass/spare'
+          - verify_homes.results | rejectattr('stat.exists') | list | length == 0
+        fail_msg: "{{ ansible_facts.getent_passwd | to_json }}"
+
+    # The whole way in, not the proof alone: a key's login by SSH, then sudo with the
+    # recovery password.
+    - name: Give this host's root a key to log in with
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          [ -e /root/verify_key ] || ssh-keygen -q -t ed25519 -N '' -f /root/verify_key
+          for login in rescue spare; do
+              home=/var/lib/break-glass/$login
+              install -d -o "$login" -g "$login" -m 0700 "$home/.ssh"
+              install -o "$login" -g "$login" -m 0600 /root/verify_key.pub "$home/.ssh/authorized_keys"
+          done
+      changed_when: true
+
+    - name: Log in by SSH and become root with the recovery password
+      ansible.builtin.command:
+        argv: [ssh, -i, /root/verify_key, -o, BatchMode=yes, -o, StrictHostKeyChecking=no, "{{ item }}@127.0.0.1",
+               "sudo -k -S -p '' id -u"]
+        stdin: "{{ break_glass_password }}"
+      loop: [rescue, spare]
+      register: verify_login
+      changed_when: false
+
+    - name: Check it is root there
+      ansible.builtin.assert:
+        that: item.stdout == '0'
+        fail_msg: "{{ item.stdout }} {{ item.stderr }}"
+      loop: "{{ verify_login.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Open a session of root's and one of a person's
+      ansible.builtin.command:
+        argv: [su, "{{ item }}", -c, "true"]
+      loop: [root, alice]
+      changed_when: false
+
+    - name: Read what the hook reported
+      ansible.builtin.shell:
+        cmd: cd {{ node_exporter_prom_dir | quote }} && grep -H '^break_glass' break-glass-*.prom
+      register: verify_reported
+      changed_when: false
+
+    - name: Check each login is reported, the heartbeat too, and the person's is not
+      ansible.builtin.assert:
+        that:
+          - verify_reported.stdout is search('break-glass-rescue.prom:.*user="rescue",service="sshd"')
+          - verify_reported.stdout is search('break-glass-spare.prom:.*user="spare",service="sshd"')
+          - verify_reported.stdout is search('break-glass-hook.prom:break_glass_hook_last_success')
+          - verify_reported.stdout is not search('alice')
+        fail_msg: "{{ verify_reported.stdout }}"
+
+    # A host whose sshd lets the accounts in by nothing they have is refused.
+    - name: Take the keys and sshd's passwords away
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          rm /var/lib/break-glass/rescue/.ssh/authorized_keys /var/lib/break-glass/spare/.ssh/authorized_keys
+          printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-verify.conf
+      changed_when: true
+
+    - name: Expect the role to refuse the host
+      block:
+        - name: Apply it
+          ansible.builtin.include_role:
+            name: break_glass
+            public: true  # its include arguments read its own settings (tests/include-scope)
+
+        - name: Note that nothing refused it
+          ansible.builtin.set_fact:
+            verify_accepted: true
+      rescue:
+        - name: Check what it was refused for
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('the last-resort login needs the network.*the account has no key')
+            fail_msg: "{{ ansible_failed_result | to_json }}"
+
+    - name: Fail where nothing refused it
+      ansible.builtin.assert:
+        that: verify_accepted is not defined
+        fail_msg: a host that lets its last-resort accounts in by nothing was accepted

@@ -30,7 +30,8 @@
                                                appended to its thread first
     message(slack, channel, ts, thread_ts)  -> one message as Slack holds it
     find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
-    pin_only(slack, channel, ts, family, oldest) -> TS pinned, the bot's others of FAMILY not
+    pin_newest(slack, channel, kinds, oldest) -> the newest message of each kind (a key's
+                                               first word) pinned, the bot's others of it not
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
                                                the day's one message (DmLog: the DMs')
 
@@ -117,7 +118,7 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-from . import dates, rich
+from . import dates, emoji, rich
 from .files import count_in_textfile
 from .prom import key
 from .render import printable, width
@@ -205,15 +206,19 @@ CHANNEL = re.compile(r"#.+|[CG][A-Z0-9]+")
 # read 2026-12-26); until then a client that tells nobody refuses it. Not here, for they
 # reach a person: conversations.open and .invite, views.*, chat.postEphemeral and
 # .scheduleMessage, files.*, reminders.add, and more with each year. The posts and edits
-# (POSTS) go by their place and what they say.
+# (POSTS) and the canvases (CANVASES) go by their place and what they say.
 REACHES_NOBODY = frozenset({
     "apps.connectManager", "apps.manifest.export", "apps.manifest.update", "auth.test", "bookmarks.add",
-    "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "canvases.edit",
-    "chat.delete", "chat.getPermalink", "conversations.canvases.create", "conversations.history",
+    "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "chat.delete",
+    "chat.getPermalink", "conversations.history",
     "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose",
     "conversations.setTopic", "pins.add", "pins.remove", "usergroups.list", "users.lookupByEmail",
 })  # fmt: skip
 POSTS = {"chat.postMessage", "chat.update"}
+CANVASES = {"canvases.create", "canvases.edit", "conversations.canvases.create"}
+# A mention in a canvas's Markdown of whom it is not a channel of (![](@U...); a channel is
+# ![](#C...)), as the call's JSON holds it.
+CANVAS_MENTION = re.compile(r"!\[[^\]]*\]\(@")
 # What the client itself gives a post or an edit. Another parameter may make a name in the
 # text a mention (link_names, parse) or carry a text of its own (markdown_text).
 POST_PARAMS = {
@@ -261,7 +266,7 @@ def reaches_person(method, params, spared=frozenset()):
     """Whether the Web API call METHOD with PARAMS may reach a person rather than a channel:
     every one that is not known not to. A post or an edit reaches one unless its place is a
     channel and it mentions nobody but SPARED (a mention rings wherever it stands, a group's
-    and everyone's as a person's; mentioned()); a canvas's access, where it is given to
+    and everyone's as a person's; mentioned()); a canvas alike, and its access, where it is given to
     members by ID; any other, unless it is one of REACHES_NOBODY."""
     if method in POSTS:
         if not CHANNEL.fullmatch(params.get("channel") or "") or not POST_PARAMS.issuperset(params):
@@ -271,6 +276,10 @@ def reaches_person(method, params, spared=frozenset()):
         except ValueError:
             return True
         return not mentioned({"text": params.get("text") or "", **said}) <= spared
+    if method in CANVASES:
+        written = f"{params.get('document_content') or ''}{params.get('changes') or ''}"
+        placed = method == "canvases.edit" or CHANNEL.fullmatch(params.get("channel_id") or "")
+        return not placed or bool(CANVAS_MENTION.search(written))
     if method == "canvases.access.set":
         return bool(params.get("user_ids"))
     return method not in REACHES_NOBODY
@@ -1193,6 +1202,7 @@ def own(slack):
         me = slack.call("auth.test")
         bot_id = me.get("bot_id") or ""
         slack._own_user = me.get("user_id") or ""  # the bot's user (own_user())
+        slack._workspace = (me.get("url") or "", me.get("team_id") or "")  # canvas_link()
         app_id = (slack.call("bots.info", bot=bot_id).get("bot") or {}).get("app_id", "") if bot_id else ""
         ids = slack._own = (bot_id, app_id)
     return ids
@@ -1203,6 +1213,14 @@ def own_user(slack):
     bot did (a bookmark's last_updated_by_user_id)."""
     own(slack)
     return slack._own_user
+
+
+def canvas_link(slack, canvas_id):
+    """The address a canvas opens under in Slack, for a link in a message; "" where Slack
+    did not say the workspace's."""
+    own(slack)
+    url, team = slack._workspace
+    return f"{url.rstrip('/')}/docs/{team}/{canvas_id}" if url and team else ""
 
 
 def is_own(message, ids):
@@ -1511,16 +1529,70 @@ def key_of(message):
     return payload.get("key") if meta.get("event_type") == KEPT and not payload.get("part") else None
 
 
-def pin_only(slack, channel, ts, family, oldest):
-    """TS pinned in CHANNEL (an ID) as the one standing of FAMILY (a key's first word:
-    "gpu-day", "disk-day"): every other of the bot's messages of that family pinned since
-    OLDEST (a Unix time) is unpinned, so the channel's pins show today's."""
-    pin_message(slack, channel, ts)
-    ids = own(slack)
-    for m in history(slack, channel, oldest):
-        key = key_of(m) or ""
-        if m["ts"] != ts and m.get("pinned_to") and is_own(m, ids) and key.split(" ", 1)[0] == family:
-            unpin_message(slack, channel, m["ts"])
+def family(key):
+    """The kind a kept message's KEY is of, its first word: "gpu-day 2026-12-07"'s gpu-day."""
+    return (key or "").split(" ", 1)[0]
+
+
+def pinned_by(slack, message):
+    """Whether the bot itself set the pin MESSAGE has (Slack's pinned_info; a message that
+    says nothing of who did is the bot's own to unpin): a person's pin is never taken off."""
+    who = (message.get("pinned_info") or {}).get("pinned_by")
+    return bool(message.get("pinned_to")) and who in (None, own_user(slack))
+
+
+def _titled(message, titles):
+    """MESSAGE's header names it one of TITLES, a report's (cards.status: its mark, the title,
+    two spaces, when)."""
+    head = next((b for b in message.get("blocks") or [] if b.get("type") == "header"), {})
+    said = ((head.get("text") or {}).get("text") or "").removeprefix(emoji.REPORT).strip()
+    return any(said.startswith(f"{title}  ") for title in titles)
+
+
+def _adopted(slack, channel, kind, found):
+    """The newest of the messages FOUND, posted before their kind was kept, given KIND's key
+    with its day, what it says left as it is; [] for none."""
+    if not found:
+        return []
+    m = max(found, key=lambda m: float(m["ts"]))
+    mark = marked(f"{kind} {dates.day(float(m['ts']))}")
+    slack.update(channel, m["ts"], m.get("text", ""), m.get("blocks"), metadata=mark)
+    return [{**m, "metadata": mark}]
+
+
+def pin_newest(slack, channel, kinds, oldest, titles=None, log=None):
+    """The one rule of what a channel's pins show: of each of KINDS ({family(): whether it is
+    on}, in the order they are to stand, the top one first) the bot's newest kept message in
+    CHANNEL (an ID) since OLDEST (a Unix time) is pinned, and no pin the bot set on another of
+    it stays; a kind that is off has none. The newest by the day in its key, so a day drawn
+    again later takes no pin. Read from the channel itself, so a pin somebody took off, a run
+    that failed before it moved one and a message another host keeps all come right at the
+    next call. TITLES ({kind: titles}): of a kind with no kept message yet, the newest post of
+    one of them is taken for it (_adopted). A pin that fails is said (LOG), stops no other
+    and is no failure of the caller's: the next call sets it."""
+    log = log or (lambda line: print(f"slack: {line}", file=sys.stderr))
+    try:
+        ids, read = own(slack), history(slack, channel, oldest)
+    except Error as e:
+        log(f"the pins were not looked at: {e}")
+        return
+    mine = [m for m in read if is_own(m, ids)]
+    for kind in reversed(kinds):  # Slack shows the latest pin on top
+        found = [m for m in mine if family(key_of(m)) == kind]
+        try:
+            if not found and kinds[kind]:
+                of = [m for m in mine if key_of(m) is None and _titled(m, (titles or {}).get(kind, ()))]
+                found = _adopted(slack, channel, kind, of)
+            found.sort(key=lambda m: (key_of(m), float(m["ts"])), reverse=True)
+            stands = found[:1] if kinds[kind] else []
+            for m in stands:
+                if not m.get("pinned_to"):
+                    pin_message(slack, channel, m["ts"])
+            for m in found[len(stands) :]:
+                if pinned_by(slack, m):
+                    unpin_message(slack, channel, m["ts"])
+        except Error as e:
+            log(f"{kind}: its pin was not moved: {e}")
 
 
 def recorded(message):

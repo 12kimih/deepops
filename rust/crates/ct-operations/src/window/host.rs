@@ -170,9 +170,8 @@ pub(super) fn outside_sessions(
             continue;
         }
         let account = u32::try_from(uid).ok().and_then(accounts::by_uid);
-        if let Some(login) = account.map(|account| account.name)
-            && !excluded.contains(&login)
-        {
+        let login = account.map_or_else(|| uid.to_string(), |account| account.name);
+        if !excluded.contains(&login) {
             *found.entry(login).or_insert(0) += 1;
         }
     }

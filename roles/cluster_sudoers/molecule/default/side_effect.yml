@@ -1,0 +1,53 @@
+---
+# A group may write in /usr/local/bin: the RHEL family's sudo is no longer told to look
+# there, and the run says so. Mended, the role puts the setting back for verify.
+- name: Refuse /usr/local while others may write there
+  hosts: all
+  become: true
+  tasks:
+    - name: Let a group write in /usr/local/bin
+      ansible.builtin.file:
+        path: /usr/local/bin
+        state: directory
+        group: adm
+        mode: "0775"
+
+    - name: Run the role
+      block:
+        - name: Run it as a deploy does
+          ansible.builtin.include_role:
+            name: cluster_sudoers
+
+        - name: Note that it ran to its end
+          ansible.builtin.set_fact:
+            role_passed: true
+      rescue:
+        - name: Note what it refused
+          ansible.builtin.set_fact:
+            role_refused: "{{ ansible_failed_result.msg }}"
+
+    - name: Look for the setting
+      ansible.builtin.stat:
+        path: /etc/sudoers.d/deepops-secure-path
+      register: setting
+
+    # Ubuntu's own /etc/sudoers names both directories: nothing there is this role's to say.
+    - name: Check what the role did
+      ansible.builtin.assert:
+        that:
+          - role_passed is not defined and '/usr/local/bin' in role_refused if ansible_facts.os_family == 'RedHat' else role_refused is not defined
+          - not setting.stat.exists
+        fail_msg: "{{ role_refused | default('the role refused nothing') }}"
+
+    - name: Give /usr/local/bin back to root alone
+      ansible.builtin.file:
+        path: /usr/local/bin
+        state: directory
+        group: root
+        mode: "0755"
+
+- name: Run the role again
+  hosts: all
+  become: true
+  roles:
+    - role: cluster_sudoers

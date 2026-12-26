@@ -141,7 +141,6 @@ retired_settings:
   fail2ban_portal: fail2ban_web in roles/fail2ban (the jail of the web gateway, roles/web_gateway)
   grafana_enabled: grafana_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
   alertmanager_enabled: alertmanager_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
-  slurm_exporter_enabled: slurm_exporter_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
   node_exporter_enabled: node_exporter_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
   ipmi_exporter_enabled: ipmi_exporter_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
   nvidia_dcgm_state: dcgm_exporter_service_state (started/stopped; _state means present/absent, docs/deepops/component-state.md)
@@ -200,10 +199,8 @@ retired_settings:
   # registry entry; Prometheus scrapes it there.
   node_exporter_host_group: the node_exporter rule in deepops_component_registry (roles/deploy_defaults/vars/main.yml)
   ipmi_exporter_host_group: the ipmi_exporter rule in deepops_component_registry (roles/deploy_defaults/vars/main.yml)
-  slurm_exporter_host_group: the slurm_exporter rule in deepops_component_registry (roles/deploy_defaults/vars/main.yml)
   node_exporter_conf_template: nothing (Prometheus writes every exporter's scrape targets, roles/prometheus)
   ipmi_exporter_conf_template: nothing (Prometheus writes every exporter's scrape targets, roles/prometheus)
-  slurm_exporter_conf_template: nothing (Prometheus writes every exporter's scrape targets, roles/prometheus)
   nvidia_dcgm_exporter_conf_template: nothing (Prometheus writes every exporter's scrape targets, roles/prometheus)
   nvidia_dcgm_container: dcgm_exporter_container in roles/nvidia-dcgm-exporter
   nvidia_dcgm_exporter_port: dcgm_exporter_port in roles/prometheus_paths
@@ -327,8 +324,6 @@ retired_settings:
   alertmanager_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   dcgm_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   dcgm_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
-  slurm_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
-  slurm_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   prometheus_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   prometheus_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   ipmi_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
@@ -339,3 +334,18 @@ retired_settings:
   standalone_container_registry_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   node_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   node_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  slurm_qos_order: nothing; every list has the QoS by priority, the lowest first, those of one priority as slurm_accounting_file lists them
+  # The Slurm exporter's.
+  slurm_exporter_build_dir: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_build_image: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_conf_template: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_container: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_enabled: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_host_group: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_max_cpu: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_max_memory: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_port: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_service_enabled: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_service_state: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_state: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more
+  slurm_exporter_svc_name: nothing; slurmctld serves its own metrics (MetricsType=metrics/openmetrics) and the exporter is no component any more

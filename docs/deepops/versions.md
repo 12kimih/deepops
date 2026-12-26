@@ -74,7 +74,6 @@ distribution only by the policy in [conformance.md](conformance.md).
 | prometheus | `prometheus_container` | `prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d` |  |
 | prometheus-ipmi-exporter | `ipmi_exporter_container` | `quay.io/prometheuscommunity/ipmi-exporter:v1.11.1@sha256:624f09a5ce55` |  |
 | prometheus-node-exporter | `node_exporter_container` | `quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bf` |  |
-| prometheus-slurm-exporter | `slurm_exporter_container` | `deepops/prometheus-slurm-exporter:2.0.0` |  |
 | runai | `runai_kai_chart_version` | `v0.18.11` |  |
 | runai | `runai_gpu_operator_min_version` | `v26.7.1` |  |
 | runai | `runai_chart_version` | `3.0.33` |  |

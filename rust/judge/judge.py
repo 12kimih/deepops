@@ -164,6 +164,10 @@ class Case:
     is what the case is about; one that sends the signal itself (SIGNAL, KEYS, $JUDGE_END) need
     not.
 
+    SAYS are words the Python has to say, in its outputs or a file it leaves, for the case to be about
+    what its name says: two programs that both miss their configuration agree, and compare nothing of a
+    dead server. For a case about one sentence, or one that its stand-ins have to bring about.
+
     With TOGETHER the program asks several at once: which of its calls came first says nothing,
     and they are compared in the order of their words."""
 
@@ -187,6 +191,7 @@ class Case:
     driver: str = ""
     server: object = None
     abrupt: str = ""
+    says: str = ""
     together: bool = False
 
 
@@ -632,8 +637,15 @@ def judge(runner, case, place, ours, theirs, quiet=None):
     empty = [(who, why) for who, run in runs if (why := shows_nothing(case, run))]
     if empty:
         return [(NOTHING, f"the {who} run: {why}") for who, why in empty]
+    # The first run's alone: a second that does not say it differs, and is told as that.
+    left = (content for _, content in old.files.values() if isinstance(content, bytes))
+    if case.says and case.says.encode() not in b"\n".join((old.stdout, old.stderr, *left)):
+        said = old.stderr.decode(errors="replace")[-300:]
+        return [(NOTHING, f"the first run never says {case.says!r} (Case.says); it says: {said}")]
     if case.uncaught and (old.status != 1 or not old.folded):
-        return [("status", f"no traceback, or the status {old.status}: Case.uncaught is not for this one")]
+        # What they left is told too: whether the two are equal is another question.
+        unfit = f"no traceback, or the status {old.status}: Case.uncaught is not for this one"
+        return [("status", unfit), *differences(old, new)]
     if quiet is not None and old.quiet and new.quiet:
         quiet.append(case)
     if b"Traceback (most recent" in new.stderr and b"Traceback (most recent" not in old.stderr:
@@ -737,16 +749,19 @@ def programs(names):
 
 def fitting(names):
     """(those of NAMES whose breaks fit their Python, the others). A break that no longer fits proves
-    nothing: its program waits for the mending, and the others go on."""
+    nothing, and cases that take a name the Python has moved do not load: their program waits for the
+    mending, and the others go on."""
 
     def look(given):
         unfit = {}
-        for name, module in programs(names).items():
+        for name in names:
             try:
-                for part, old, _ in module.BREAKS:
+                for part, old, _ in programs([name])[name].BREAKS:
                     broken_place(part, old)
             except SystemExit as e:
                 unfit[name] = str(e)
+            except (ImportError, AttributeError) as e:
+                unfit[name] = f"judge: cases/{name}.py does not load beside this Python ({e}): mend it"
         given.send(unfit)
 
     # In a process of its own, as in_parts: this one imports no module of cases before it forks.
@@ -769,16 +784,22 @@ def title(case):
     return f"{case.program}: {case.name}"
 
 
+IN_FULL = 5  # of a program's differences, how many are shown whole; each is named
+
+
 def said(results, made_up, quiet):
     """Prints what differed, grouped by what of a run it was; the exit status."""
-    failed = sorted((r for r in results if r[1]), key=lambda r: r[0].name)
-    for case, found in failed[:20]:
+    failed = sorted((r for r in results if r[1]), key=lambda r: (r[0].program, r[0].name))
+    told = Counter()
+    for case, found in failed:
+        print(f"DIFFERS {case.program}: {case.name}")
+        told[case.program] += 1
+        if told[case.program] > IN_FULL:
+            continue
         env = " ".join(f"{k}={v}" for k, v in case.env.items())
-        print(f"DIFFERS {case.program}: {case.name}\n  {env} {case.program} {' '.join(map(str, case.args))}")
+        print(f"  {env} {case.program} {' '.join(map(str, case.args))}")
         for what, how in found:
             print(f"  -- {what}\n" + "\n".join(f"     {line}" for line in how.split("\n")))
-    if len(failed) > 20:
-        print(f"... and {len(failed) - 20} more: " + ", ".join(case.name for case, _ in failed[20:]))
     for kind, runs in sorted(made_up.items()):
         print(f"made up: {kind} (judge/host.c), in {runs} runs")
     masks = sorted({(pattern, why) for case, _ in results for pattern, _, why in case.masks})

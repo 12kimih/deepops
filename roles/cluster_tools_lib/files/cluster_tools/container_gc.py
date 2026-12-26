@@ -53,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import cleanup, config, enforcement, proc, procfs
+from . import cleanup, config, enforcement, proc, procfs, shares
 from .cli import run_main
 from .container_conf import enroot_value, podman_value
 from .exits import CANNOT_RUN
@@ -215,7 +215,7 @@ def stores_found(parent, regex, uid_min):
             st = os.lstat(path)
         except OSError:
             continue
-        if uid < uid_min or not os.path.isdir(path) or os.path.islink(path) or st.st_uid != uid:
+        if uid < uid_min or not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:  # a link is none
             continue
         found.append((uid, path))
     return sorted(found)
@@ -315,6 +315,11 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
             log(f"{name}: no per-user path in {store['config']}; skipped")
             continue
         parent, regex = found
+        if not shares.answers(parent):  # the other stores are still cleaned
+            log(f"{name}: {parent} is on a share that does not answer; skipped")
+            ok = False
+            continue
+        there = shares.is_dir(parent)
         for leftover in () if look else leftover_trash(parent):
             remove_trash(leftover)
         removed = {"left": 0, "unused": 0, "full": 0}
@@ -322,7 +327,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
         idle = []
         # Unused is judged by reads too; where the filesystem records none it is not
         # judged at all (the full disk's order then goes by writes alone).
-        known, how = clock_known(parent, cleanup.ACCESS) if os.path.isdir(parent) else (True, "")
+        known, how = clock_known(parent, cleanup.ACCESS) if there else (True, "")
         clock = cleanup.ACCESS if known else cleanup.MODIFICATION
         if not known:
             log(f"{name}: no store is removed as unused: {how}")
@@ -367,7 +372,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
             lines.append(series(counted, {"store": name, "reason": reason}, count))
         lines.append(series("container_storage_gc_busy", {"store": name}, spared))
         lines.append(series("container_storage_gc_clock_known", {"store": name}, int(known)))
-        if os.path.isdir(parent):
+        if there:
             lines.append(
                 series("container_storage_gc_used_ratio", {"store": name}, round(used_ratio(parent), 4))
             )

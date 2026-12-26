@@ -64,7 +64,7 @@
 - name: Compare the hosts
   run_once: true
   vars:
-    _hosts: "{{ ansible_play_hosts | select('in', hostvars) | list }}"
+    _hosts: "{{ slurm_hosts_shown | select('in', ansible_play_hosts) | select('in', hostvars) | list }}"
     _drift: "{{ dict(_hosts | zip(_hosts | map('extract', hostvars, 'maintenance_fleet_state'))) | fleet_drift }}"
     _nl: "\n"  # YAML makes this a newline; inside a template '\n' stays two characters
   ansible.builtin.assert:

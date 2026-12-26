@@ -3,7 +3,7 @@
 use ct_queue::quota::ANY;
 use ct_site::Site;
 use ct_site::rules::Order;
-use ct_slurm::order::GpuOrder;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::Once;
 use ct_slurm::sizes::memory_mib;
 use ct_slurm::states::JobState;
@@ -46,11 +46,11 @@ fn what(tres: &str) -> &str {
 }
 
 /// The limits by kind (cpu, GPUs, memory), GPU types in the one order every table has.
-pub(super) fn in_order<'t>(tres: &'t Tres, gpus: &GpuOrder) -> Vec<(&'t str, &'t Json)> {
+pub(super) fn in_order<'t>(tres: &'t Tres, order: &SiteOrder) -> Vec<(&'t str, &'t Json)> {
     let mut items: Vec<(&str, &Json)> = tres.iter().map(|(key, n)| (key.as_str(), n)).collect();
     items.sort_by_cached_key(|&(key, _)| {
         let (kind, name) = key.split_once(':').unwrap_or((key, ""));
-        let named = key.contains(':').then(|| gpus.place(name));
+        let named = key.contains(':').then(|| order.gpu_type(name));
         (kind.to_owned(), named, key.to_owned())
     });
     items
@@ -71,7 +71,7 @@ struct Found {
     limits: Vec<Limit>,
     /// The `QoS` whose jobs the submit filter puts each license on: a count of those jobs.
     licensed: IndexMap<String, Vec<String>>,
-    gpus: GpuOrder,
+    order: SiteOrder,
 }
 
 impl Found {
@@ -86,7 +86,7 @@ impl Found {
     }
 
     fn tres(&mut self, place: &str, limits: &Tres, jobs: &[&Json]) {
-        for (key, limit) in in_order(limits, &self.gpus) {
+        for (key, limit) in in_order(limits, &self.order) {
             let Some(limit) = limit.as_int() else {
                 continue;
             };
@@ -144,7 +144,7 @@ fn limits(model: &Model, who: &str, jobs: &Reply, rules: &Map) -> Vec<Limit> {
     let mut found = Found {
         limits: Vec::new(),
         licensed,
-        gpus: model.gpu_order.clone(),
+        order: model.order.clone(),
     };
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
     for row in &model.rows {

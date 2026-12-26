@@ -28,6 +28,7 @@ use ct_cli::run_main;
 use ct_prom::textfile::{Series, render};
 use ct_state::Store;
 use ct_sys::exits::{AT_RISK, CANNOT_RUN, OK};
+use ct_sys::shares::require;
 use ct_sys::{files, output, time};
 use ct_text::json::{Style, dumps};
 
@@ -90,12 +91,15 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
             output::say(USAGE);
             return Ok(CANNOT_RUN);
         };
-        let done = Config::load(path).and_then(|config| match action {
-            Action::Serve => serve(&config),
-            Action::Metrics => metrics(&config),
-            Action::Scan => scan(&with_increases(config, time::now())?),
-            Action::Apply | Action::Remove => {
-                take_steps(&with_increases(config, time::now())?, action, check)
+        let done = Config::load(path).and_then(|config| {
+            require(config.mounts())?;
+            match action {
+                Action::Serve => serve(&config),
+                Action::Metrics => metrics(&config),
+                Action::Scan => scan(&with_increases(config, time::now())?),
+                Action::Apply | Action::Remove => {
+                    take_steps(&with_increases(config, time::now())?, action, check)
+                }
             }
         });
         done.map_err(|error| error.ends(PROGRAM))

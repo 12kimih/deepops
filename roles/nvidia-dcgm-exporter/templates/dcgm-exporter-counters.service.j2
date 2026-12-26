@@ -1,0 +1,18 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Restart dcgm-exporter where a GPU's profiling counters have stopped
+After={{ dcgm_exporter_svc_name }}
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+TimeoutStartSec=5min
+# Only where there is a GPU: a node image has it on CPU nodes too.
+ExecCondition={{ deepops_nvidia_gpu_condition | systemd_exec_line }}
+RuntimeDirectory=dcgm-exporter-counters
+RuntimeDirectoryPreserve=yes
+ExecStart={{ _dcgm_exporter_counters_command }} http://localhost:{{ dcgm_exporter_port }}/metrics {{ dcgm_exporter_svc_name }} /run/dcgm-exporter-counters/state.json
+# Every 5 minutes: systemd's start and finish lines stay out of the journal, and
+# whatever the program prints is kept.
+SyslogLevel=notice
+LogLevelMax=notice

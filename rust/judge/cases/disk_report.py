@@ -149,7 +149,7 @@ def cases():
         *folder(home, "/home/ann/a", "ann", 5 * G, 100), *folder(home, "/home/ann/b", "ann", 10 * G, 50), *folder(home, "/home/bob/a", "bob", G, 700.9), *folder(home, "/home/bob/new", "bob", 90 * G), *folder("n1:/", "/x", "ann", G, 90),
     ]  # fmt: skip
     report("folders worth cleaning", person(home, "ann", G, warn=1), folders)
-    stale = [("disk_quota_last_success_timestamp_seconds", {"host": h}, t) for h, t in (("n1", NOW - 10), ("n2", NOW - 7200.5))]  # fmt: skip
+    stale = [("disk_quota_last_success_timestamp_seconds", {"host": h}, t) for h, t in (("n1", NOW - 10), ("n2", NOW - 7200.5), ("n<3>&_x_", NOW - 90000))]  # fmt: skip
     report("when each host reported", person(home, "ann", G, warn=1), stale)
     for name, answer in {"refused": {"status": 422, "body": '{"status": "error", "error": "parse error"}'}, "no JSON": {"body": "{"}, "words": {"body": "starting"}}.items():  # fmt: skip
         url = stub.url(f"disk-{next(_names)}", **answer)
@@ -231,7 +231,10 @@ BREAKS = [
     ("disk_report", "line += f\", {change(used, disk['size'] - disk['avail_before'])} in a day\"", "pass"),
     ("disk_report", 'return "act" if kind == "hard" else "warn"', 'return "warn"'),
     ("disk_report", ": {amount} ({state})\"\n\n\ndef announced_note", ": {amount}\"\n\n\ndef announced_note"),
-    ("disk_report", 'total = size(sum(e["used"] for _, e in others))', 'total = size(len(others))'),
+    ("disk_report", 'size(sum(e["used"] for _, e in others))', 'size(len(others))'),
+    ("disk_report", "card += cards.missing(stale)", "pass"),
+    ("disk_report", "card += cards.part(cards.TITLES[\"limits_ahead\"], ahead)", "pass"),
+    ("disk_report", "{escape(h)}: last figures", "{h}: last figures"),
     ("disk_report", 'for (h, f, p), e in sorted(data["projects"].items(), key=lambda r: place_key(r[0]))', 'for (h, f, p), e in data["projects"].items()'),
     ("disk_report", 'used >= level if kind == "hard" else used > level', 'used > level if kind == "hard" else used > level'),
     ("disk_report", 'used >= level if kind == "hard" else used > level', "used >= level"),
@@ -257,6 +260,6 @@ BREAKS = [
     ("disk_report", 'found.sort(key=lambda p: (-p["bytes"], p["part"]))', 'found.sort(key=lambda p: p["part"])'),
     ("disk_report", '(-(c["bytes"] * c["unused_days"]), c["path"])', '(-c["bytes"], c["path"])'),
     ("disk_report", "if owner is None or who == owner", "if True"),
-    ("disk_report", '(host_key(key[0]), *key[1:])', "tuple(key)"),
+    ("disk_report", '(order.host(key[0]), *key[1:])', "tuple(key)"),
     ("disk_report", "f\"({metric} or (last_over_time({metric}[1d]) unless on (instance) {metric}))\"", "metric"),
 ]  # fmt: skip

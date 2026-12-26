@@ -2,9 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ct_site::facts::place;
 use ct_site::rules::Order;
-use ct_slurm::order::qos_place;
+use ct_slurm::order::SiteOrder;
 use ct_slurm::read::num;
 use ct_slurm::{Error, Kind, Reply};
 use ct_text::Json;
@@ -80,7 +79,7 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     let associations = asked.slurm.load(Kind::Associations)?;
     let qos = asked.slurm.load(Kind::Qos)?;
     let language = asked.language;
-    let order = Order::of(asked.rules);
+    let (rules, order) = (Order::of(asked.rules), SiteOrder::of(asked.site));
     let (of_account, of_qos) = (counts(asked, jobs, "account"), counts(asked, jobs, "qos"));
     let has = |counts: &BTreeMap<&str, i64>, name: &str| counts.get(name).copied().unwrap_or(0);
     let own = associations.records().iter();
@@ -89,7 +88,7 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     for record in own {
         granted.extend(record.get("qos").items().iter().map(Json::text));
         let account = record.get("account").text();
-        if !order.is_job_account(account) && has(&of_account, account) == 0 {
+        if !rules.is_job_account(account) && has(&of_account, account) == 0 {
             continue;
         }
         if let Some(cap) = num(record.dig(&["max", "jobs", "total"])) {
@@ -123,9 +122,9 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
         Part::new(name, count(n), count(cap), state).when(when)
     };
     let mut accounts: Vec<(&str, i64)> = accounts.into_iter().collect();
-    accounts.sort_by_cached_key(|&(name, _)| place(name, &order.accounts));
+    accounts.sort_by_cached_key(|&(name, _)| order.account(name));
     let mut levels: Vec<(&str, i64)> = levels.into_iter().collect();
-    levels.sort_by_cached_key(|&(name, _)| qos_place(name, &order.qos));
+    levels.sort_by_cached_key(|&(name, _)| order.qos(name));
     let accounts = accounts
         .into_iter()
         .map(|(name, cap)| part(name.to_owned(), has(&of_account, name), cap));

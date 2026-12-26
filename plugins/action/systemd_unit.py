@@ -14,6 +14,14 @@ made: ansible's systemd_service skips an enabled unit, so a container unit that 
 WantedBy=docker.service stayed down after Docker restarted (2026-11-22). systemctl
 enable creates only the links that are missing and says so ("Created symlink"), which is
 what reports the change; a name it refuses (an alias) is left as systemd_service set it.
+systemctl enable reloads systemd each time, a link made or not, so it is told not to
+(--no-reload) and systemd is reloaded for a new link alone: with the file server of a
+mounted share gone a reload takes 90 s, its generators' time limit, in which PID 1 answers
+nobody and a login waits (measured on systemd 255, 2026-12-26).
+
+A unit one of its conditions keeps from starting (Condition*=, ExecCondition=: a GPU's unit
+on a node without one) is off before the start and after it: that is no change, where
+systemd_service reported one on every run.
 
 A unit with nothing to disable (no [Install]: "static", as is-enabled says, with exit 0)
 is not disabled: systemd_service took it for enabled, and disabled it as a change on every
@@ -48,6 +56,18 @@ weekly timer a deploy gave such times stood still, active, with nothing failed, 
 was restarted or not (the GPU diagnostics, 2026-12-26). state=started asks for a timer
 that runs its unit, so no role need remember it; a preview reports it.
 
+state=current is a started unit that runs with what its host holds: restarted where one of
+its own files changed since it started, one of the task's `reads` (a path or a list, a
+directory standing for its files) did, or a package replaced the program it runs
+(plugins/module_utils/deepops_unit_age.py), and left alone otherwise. It is how a role
+restarts a unit it writes: "restarted if this run changed the file, else started" restarts
+nothing after a run that stopped in between (2026-12-26). A oneshot that has run since the
+boot runs again only for such a change, where it is enabled or another unit names it: one
+nothing refers to is forgotten as it ends, and runs again each time. With `start: false` a unit that is off stays off,
+one that is not installed too: a role that takes its files away from a unit of the
+distribution's leaves that as it found it otherwise. In a preview the files are not written yet, so
+`written` says whether the run would change one; a run takes no notice of it.
+
 A start or restart that failed carries the unit's last journal lines, so the run says
 why (systemctl says only "see journalctl"): a textfile producer a deploy runs at once
 (roles/textfile_keep, tasks_from: refresh) fails the deploy with what it printed.
@@ -63,7 +83,14 @@ change, and leaves the rest; every role's service tasks and handlers work in an 
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+from ansible.module_utils.parsing.convert_bool import boolean
 from ansible.plugins.action import ActionBase
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_unit_age import JUDGE, judged, unit_name  # noqa: E402
 
 MISSING = "Could not find the requested service"
 # systemd-analyze's report of a cycle: the cycle, each unit on it, the job it drops.
@@ -103,7 +130,13 @@ echo "UnitState=$(systemctl show -P ActiveState "$(systemctl show -P Unit "$1")"
 """
 TIMER_RUN = 'systemctl start --no-block "$(systemctl show -P Unit "$1")"'
 REPEATS = ("OnUnitInactiveUSec=", "OnUnitActiveUSec=")
-STATES = {"started": "start", "stopped": "stop", "restarted": "restart", "reloaded": "reload"}
+STATES = {
+    "current": "start",
+    "started": "start",
+    "stopped": "stop",
+    "restarted": "restart",
+    "reloaded": "reload",
+}
 # What a unit's links can be set to in an image, systemd_service's order: mask, then enable.
 OFFLINE = (("masked", "mask", "unmask"), ("enabled", "enable", "disable"))
 # systemctl is-enabled: states whose links enable leaves as they are (no [Install], or
@@ -160,6 +193,15 @@ def describe(args):
     return steps
 
 
+def current_state(standing, whys, start=True):
+    """The systemd_service state that makes a unit current, from the judgment of it: none for
+    a oneshot that ran and has nothing new to run for, nor, without START, for one that is
+    off."""
+    if whys:
+        return "restarted"
+    return None if standing == "ran" or (standing == "off" and not start) else "started"
+
+
 def ordering_cycles(text):
     """systemd-analyze verify's lines that report an ordering cycle, in order."""
     return [line.strip() for line in text.splitlines() if any(mark in line for mark in CYCLE)]
@@ -181,7 +223,9 @@ def watched(args, result):
 def starts_a_timer(args, result):
     """Whether the task asked for a running timer and did not fail."""
     name = str(args.get("name") or "")
-    return args.get("state") == "started" and name.endswith(".timer") and not result.get("failed")
+    return (
+        args.get("state") in ("started", "restarted") and name.endswith(".timer") and not result.get("failed")
+    )
 
 
 def no_next_run(shown):
@@ -206,6 +250,17 @@ def disabled_nothing(args, result):
         and bool(result.get("changed"))
         and not result.get("failed")
         and (result.get("status") or {}).get("UnitFileState") in NOT_LINKED
+    )
+
+
+def kept_off(properties):
+    """Whether a unit is off because one of its conditions was looked at and did not hold, by
+    its PROPERTIES (systemctl show's)."""
+    if properties.get("ActiveState") != "inactive":
+        return False
+    looked = str(properties.get("ConditionTimestampMonotonic") or "0") != "0"
+    return properties.get("Result") == "exec-condition" or (
+        looked and properties.get("ConditionResult") == "no"
     )
 
 
@@ -259,14 +314,28 @@ class ActionModule(ActionBase):
         result = super().run(task_vars=task_vars)
         args = dict(self._task.args)
         settle = int(args.pop("settle", SETTLE))
+        reads, written = args.pop("reads", None) or [], boolean(args.pop("written", False), strict=False)
+        start = args.pop("start", None)
         if in_image(getattr(self._connection, "transport", "")):
             return self.offline(args, result, task_vars)
+        whys = []
+        if args.get("state") == "current":
+            reads = [reads] if isinstance(reads, str) else reads
+            whys = self.make_current(args, reads, written, start is None or boolean(start), task_vars)
+            if set(args) <= {"name", "daemon_reload"} and "state" not in args:
+                return {**result, "changed": False, "msg": f"{args['name']} is left as it is"}
+        elif start is not None or ((reads or written) and args.get("state") not in ("stopped", "restarted")):
+            result.update(failed=True, msg="systemd_unit: reads, written and start go with state=current")
+            return result
         result.update(
             self._execute_module(
                 module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
             )
         )
-        if disabled_nothing(args, result):
+        if whys and not result.get("failed"):
+            result["restarted_for"] = whys
+            result["diff"] = {"prepared": "".join(f"restart {args['name']}: {why}\n" for why in whys)}
+        if disabled_nothing(args, result) or self.started_nothing(args, result, task_vars):
             result["changed"] = False
         if joins_a_start(args, result) and not self._task.check_mode:
             # systemctl start joins the start job running and returns when it ends: a
@@ -314,11 +383,12 @@ class ActionModule(ActionBase):
         ):
             linked = self._execute_module(
                 module_name="ansible.legacy.command",
-                module_args={"argv": ["systemctl", "enable", args["name"]]},
+                module_args={"argv": ["systemctl", "enable", "--no-reload", args["name"]]},
                 task_vars=task_vars,
             )
             created = [line for line in link_changes(linked) if line.startswith("Created symlink")]
             if created:
+                self.command(["systemctl", "daemon-reload"], task_vars)
                 result["changed"] = True
                 result["links"] = created
         if (args.get("enabled") is True or args.get("daemon_reload")) and not self._task.check_mode:
@@ -338,6 +408,34 @@ class ActionModule(ActionBase):
                     "Its journal: " + " | ".join(failure["journal"][-8:])
                 )
         return self.missing_in_check(args, result)
+
+    def started_nothing(self, args, result, task_vars):
+        """Whether all the task did was a start that the unit's conditions refused, as they had
+        before it (systemd_service's status, read before it acted)."""
+        if args.get("state") != "started" or not result.get("changed") or result.get("failed"):
+            return False
+        if self._task.check_mode or not kept_off(result.get("status") or {}):
+            return kept_off(result.get("status") or {})
+        shown = self.command(["systemctl", "show", args["name"]], task_vars).get("stdout") or ""
+        return kept_off(dict(line.split("=", 1) for line in shown.splitlines() if "=" in line))
+
+    def make_current(self, args, reads, written, start, task_vars):
+        """Put what makes the task's unit current into ARGS' state, and return why a running
+        one is restarted. The files are judged before systemd is reloaded, by their paths."""
+        self._reading = True
+        try:
+            said = self.command(
+                ["sh", "-c", JUDGE, "sh", unit_name(args["name"]), *map(str, reads)], task_vars
+            )
+        finally:
+            self._reading = False
+        standing, whys = judged(said.get("stdout"))
+        if self._task.check_mode and written and standing != "off" and not whys:
+            whys = ["this run would change what it reads"]
+        args["state"] = current_state(standing, whys, start)
+        if args["state"] is None:
+            del args["state"]
+        return whys
 
     def timer_stands_still(self, name, task_vars):
         self._reading = True

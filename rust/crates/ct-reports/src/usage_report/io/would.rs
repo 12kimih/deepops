@@ -1,6 +1,7 @@
 //! What the rule would have done where it is on report only: each noted once, and the
 //! administrators' list of a day.
 
+use ct_notify::cards::{self, Said, Severity};
 use ct_notify::slack::text::escape;
 use ct_notify::slack::{Class, Post, Slack};
 use ct_site::enforcement::Mode;
@@ -20,8 +21,9 @@ fn day_of(record: &Json) -> String {
     time::day(time::local(truncate(at)))
 }
 
-/// The administrators' list of what the rule would have cancelled on a day; None for nothing.
-fn would_text(would: &Map, day: &str) -> Option<String> {
+/// The administrators' list of what the rule would have cancelled on a day, as an alert's message
+/// reads; None for nothing.
+fn would_text(would: &Map, day: &str) -> Option<(String, Vec<Json>)> {
     let mut rows: Vec<(f64, String, String, String, f64)> = would
         .iter()
         .map(|(_, record)| record)
@@ -45,13 +47,19 @@ fn would_text(would: &Map, day: &str) -> Option<String> {
         let names = (&a.1, &a.2, &a.3).cmp(&(&b.1, &b.2, &b.3));
         a.0.total_cmp(&b.0).then(names).then(a.4.total_cmp(&b.4))
     });
-    let head = format!("I/O rule, on report only, {day}: would have cancelled (nothing was)");
     let lines = rows.iter().map(|(at, user, what, mount, share)| {
         let (at, user, what) = (moment(*at), escape(user), escape(what));
         format!("- {at} {user}: {what}, {} of `{mount}`", percent(*share))
     });
-    let lines: Vec<String> = [head].into_iter().chain(lines).collect();
-    Some(lines.join("\n"))
+    let now = format!("\n{}", lines.collect::<Vec<_>>().join("\n"));
+    let said = Said {
+        effect: "The shared storage was slow for everybody while it lasted. The I/O rule only reports here.",
+        now: &now,
+        todo: "Ask these people to spread their I/O, or let the rule act.",
+        ..Said::default()
+    };
+    let what = format!("Heavy I/O on {day}, nothing cancelled");
+    Some(cards::call(Severity::Info, &what, &said))
 }
 
 impl Reports<'_> {
@@ -105,13 +113,14 @@ impl Reports<'_> {
             before => before.to_owned(),
         };
         let channel = &self.config.admin_channel;
-        if let Some(text) = would_text(&state.would, &before)
+        if let Some((text, blocks)) = would_text(&state.would, &before)
             && !channel.is_empty()
             && (self.config.medium == ct_notify::notices::Medium::Slack || slack.has_token())
         {
             let posted = slack.post(&Post {
                 channel,
                 text: &text,
+                blocks: &blocks,
                 class: Some(Class::Report),
                 ..Post::default()
             });

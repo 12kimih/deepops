@@ -139,11 +139,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.name }} on {{ $labels.host }} has written no {{ $labels.textfile }} for 3 hours"
-          description: >-
-            The alerts that read it are blind, and none of them says so: `journalctl -u {{
-            $labels.name }}` on the host names why it fails, `systemctl list-timers` whether
-            it runs at all.
+          title: "Program never reported"
+          summary: "{{ $labels.name }} on {{ $labels.host }} has not reported for 3 hours"
+          description: "What it watches goes unseen. Its file {{ $labels.textfile }} is missing."
+          action: >-
+            On the host, `journalctl -u {{ $labels.name }}` says why and `systemctl
+            list-timers` whether it is due.
           # evidence: rows('State', 'node_systemd_unit_state{host=%q, name=%q} == 1', '{state}', by=('host', 'name'));
           #   booted()
           evidence: "State: {{ with printf `node_systemd_unit_state{host=%q, name=%q} == 1` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
@@ -159,11 +160,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.textfile }} on {{ $labels.host }} was last written {{ $value | humanizeDuration }} ago"
-          description: >-
-            The program that writes it stopped or fails, and what it said last is still
-            served, so the alerts that read it judge the host as it was then. The evidence names
-            its unit: `journalctl -u` it on the host.
+          title: "Program's figures old"
+          summary: >-
+            The figures in {{ $labels.textfile }} on {{ $labels.host }} are {{ $value
+            | humanizeDuration }} old
+          description: "What they watch is judged by how it was then."
+          action: "`journalctl -u NAME` on the host says why, NAME being the service named above."
           # evidence: rows('Written by', 'deepops:textfile_producer:info{textfile=%q}', '{name}', by='textfile');
           #   booted()
           evidence: "Written by: {{ with printf `deepops:textfile_producer:info{textfile=%q}` $labels.textfile | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

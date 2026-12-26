@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 import stub
+import world
+from judge import Case
 from trees import own_words, RENAMED, DAY, NOW, aged, case, fault
 
 # A tree of a thousand levels is walked by the judge too, and pathlib and json recurse.
@@ -173,6 +175,7 @@ def cases():
         *running(),
         *fills(),
         *races(),
+        *gone(),
         *names(),
         *failures(),
         *serves(),
@@ -663,6 +666,17 @@ def races():
     return found
 
 
+def gone():
+    """The scratch space's file server is gone: a run says so and ends."""
+    found, run = [], "/run/scratch"
+    paths = {"root": "/dead/scratch", "projects": "/dead/scratch/projects", "state": f"{run}/state.json", "textfile": f"{run}/s.prom", "textfile_kept": f"{run}/kept.prom", "removed": f"{run}/removed.json"}  # fmt: skip
+    spec = {"ids": "range", "root": True, "dead": ["/dead"], "tree": [[run, "dir", {}]]}
+    for args in (("purge",), ("purge", "--check")):
+        files = world.files(spec, **{"c.json": json.dumps(config(**paths))})
+        found.append(Case(f"its file server is gone: {' '.join(args)}", "scratch_space", ("{dir}/c.json", *args), files=files, fakes="", through=world.THROUGH, env={"PATH": "/usr/sbin:/usr/bin", "JUDGE_PACE": "10"}, masks=MASKS))  # fmt: skip
+    return found
+
+
 def names():
     """Names of any bytes, as long and as deep as a file system has them."""
     odd = [b"new\nline", b"tab\tbed", b"back\\slash", b"\xff\xfe", b"half\xed\xb3\xbf", b"-rf", "학습 결과".encode(), "zoë\u2028x".encode(), b" lead", b"trail ", b"cr\rx", b"esc\x1b[31m", b"*?[", b"\"q'", b"#c", b"x" * 255, b"%s{x}", "\U0001f600".encode(),
@@ -992,6 +1006,7 @@ def made_up():
 
 
 BREAKS = [
+    ("path_placement", "ANSWER_SECONDS = 20", "ANSWER_SECONDS = 21"),
     ('scratch_space', 'None if any(map(unnamed, users)) else users', 'users'),
     ("config", '"null" if k is type(None) else k.__name__', "k.__name__"),
     ("scratch_space", '(cfg[key].rstrip("/") for key in', "(cfg[key] for key in"),

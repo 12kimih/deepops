@@ -17,7 +17,15 @@ pub const STATE: &[(&str, &str)] = &[
 pub const ALERT: &[(&str, &str)] = &[
     ("critical", ":red_circle:"),
     ("warning", ":large_orange_circle:"),
+    ("info", ":large_blue_circle:"),
     ("resolved", ":white_check_mark:"),
+];
+
+/// The word of an alert's severity, the worst first.
+pub const SEVERITY: &[(&str, &str)] = &[
+    ("critical", "Critical"),
+    ("warning", "Warning"),
+    ("info", "Notice"),
 ];
 
 /// The title of each section and list.
@@ -36,15 +44,18 @@ pub const TITLES: &[(&str, &str)] = &[
     ("peak_pending_jobs", "Peak pending jobs"),
     ("running_jobs", "Running GPU jobs by user"),
     ("by_kind", "GPU hours by type and QoS"),
+    ("by_type", "GPU hours by type"),
     ("open_alerts", "Open alerts"),
+    ("missing", "Missing figures"),
+    ("limits_ahead", "Upcoming limits"),
 ];
 
 /// What each status message is the status of, and its period's word.
 pub const STATUS_MESSAGES: &[(&str, (&str, &str))] = &[
-    ("usage", ("GPU", "")),
+    ("usage", ("GPU", "Daily")),
     ("weekly", ("GPU", "Weekly")),
     ("monthly", ("GPU", "Monthly")),
-    ("disk", ("Storage", "")),
+    ("disk", ("storage", "Daily")),
 ];
 
 /// What a status message's title ends with.
@@ -116,10 +127,13 @@ pub const KINDS: &[(&str, Kind)] = &[
 ];
 
 /// The Web API methods known to reach no person.
-pub const REACHES_NOBODY: &[&str] = &["apps.connectManager", "apps.manifest.export", "apps.manifest.update", "auth.test", "bookmarks.add", "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "canvases.edit", "chat.delete", "chat.getPermalink", "conversations.canvases.create", "conversations.history", "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose", "conversations.setTopic", "pins.add", "pins.remove", "usergroups.list", "users.lookupByEmail"];
+pub const REACHES_NOBODY: &[&str] = &["apps.connectManager", "apps.manifest.export", "apps.manifest.update", "auth.test", "bookmarks.add", "bookmarks.edit", "bookmarks.list", "bookmarks.remove", "bots.info", "canvases.delete", "chat.delete", "chat.getPermalink", "conversations.history", "conversations.info", "conversations.list", "conversations.replies", "conversations.setPurpose", "conversations.setTopic", "pins.add", "pins.remove", "usergroups.list", "users.lookupByEmail"];
 
 /// Those that go by their place and what they say.
 pub const POSTS: &[&str] = &["chat.postMessage", "chat.update"];
+
+/// Those that write a canvas, which go so too.
+pub const CANVASES: &[&str] = &["canvases.create", "canvases.edit", "conversations.canvases.create"];
 
 /// What the client itself gives a post or an edit.
 pub const POST_PARAMS: &[&str] = &["attachments", "blocks", "channel", "metadata", "text", "thread_ts", "ts", "unfurl_links", "unfurl_media"];

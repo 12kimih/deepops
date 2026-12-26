@@ -659,11 +659,13 @@ class Config(unittest.TestCase):
         self.assertNotIn("SelectType", g["slurm_conf"])
         # deepops' cgroup defaults the live file does not have: null keeps Slurm's.
         self.assertEqual(g["slurm_cgroup_conf"], {"CgroupPlugin": None, "SignalChildrenProcesses": None})
-        self.assertEqual(g["slurm_node_policy"], {"State": "UNKNOWN"})
-        # deepops' DefaultTime and DefMemPerCPU are not on the fixture's lines: null keeps
-        # them out.
         self.assertEqual(
-            g["slurm_partition_conf"], {"State": "UP", "DefaultTime": None, "DefMemPerCPU": None}
+            g["slurm_node_policy"], {"State": "UNKNOWN", "CoreSpecCount": None}, "none there, so not auto"
+        )
+        # deepops' DefaultTime and sizes are not on the fixture's lines: null keeps them out.
+        self.assertEqual(
+            g["slurm_partition_conf"],
+            {"State": "UP", "DefaultTime": None, "DefMemPerCPU": None, "DefCpuPerGPU": None},
         )
         gpu = next(p for p in g["slurm_partitions"] if p["PartitionName"] == "gpu")
         self.assertEqual(gpu["Nodes"], "node[01-02]")

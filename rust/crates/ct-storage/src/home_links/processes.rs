@@ -7,11 +7,9 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 
 use ct_sys::exits::Failure;
+use ct_sys::mounts::{Mount, mounts};
 use ct_sys::procfs;
-use ct_text::text::{all_digits, lines, words};
-use ct_walk::unescaped;
-
-use super::links::resolved;
+use ct_text::text::all_digits;
 
 /// A path a process uses: its working or root directory, a file it holds open or has mapped.
 pub(super) struct Used {
@@ -19,30 +17,10 @@ pub(super) struct Used {
     path: Vec<u8>,
 }
 
-/// A mount as a table has it: the directory of its filesystem that is mounted, and where.
-#[derive(Debug)]
-struct Bound {
-    device: String,
-    root: String,
-    point: String,
-}
-
-fn mount_table(text: &str) -> Vec<Bound> {
-    let bound = |line: &str| {
-        let fields = words(line);
-        Some(Bound {
-            device: (*fields.get(2)?).to_owned(),
-            root: unescaped(fields.get(3)?),
-            point: unescaped(fields.get(4)?),
-        })
-    };
-    lines(text).into_iter().filter_map(bound).collect()
-}
-
 /// A process's mounts, and which namespace they are of; None where it cannot be read.
 struct Mounts {
     space: Option<OsString>,
-    table: Vec<Bound>,
+    table: Vec<Mount>,
 }
 
 impl Mounts {
@@ -53,7 +31,7 @@ impl Mounts {
             .and_then(|_| procfs::read(&process.join("mountinfo")));
         Mounts {
             space: space.map(Into::into),
-            table: mount_table(&table.unwrap_or_default()),
+            table: mounts(table.unwrap_or_default().as_bytes()),
         }
     }
 }
@@ -96,20 +74,20 @@ fn joined(top: &[u8], rest: &[u8]) -> Vec<u8> {
 
 /// The names a path has on this host, the path being one of a process whose mounts are `theirs`
 /// and this host's `ours`: a container has a home bound to another place.
-fn here(path: &[u8], theirs: &[Bound], ours: &[Bound]) -> Vec<Vec<u8>> {
+fn here(path: &[u8], theirs: &[Mount], ours: &[Mount]) -> Vec<Vec<u8>> {
     let held = theirs.iter().filter_map(|mount| {
-        let rest = below(path, mount.point.as_bytes())?;
+        let rest = below(path, mount.point.as_os_str().as_bytes())?;
         Some((mount, rest))
     });
     // Of those on one point the last is the one seen.
-    let Some((mount, rest)) = held.max_by_key(|(mount, _)| mount.point.len()) else {
+    let Some((mount, rest)) = held.max_by_key(|(mount, _)| mount.point.as_os_str().len()) else {
         return Vec::new();
     };
-    let inside = joined(mount.root.as_bytes(), rest);
+    let inside = joined(mount.root.as_os_str().as_bytes(), rest);
     let same = ours.iter().filter(|own| own.device == mount.device);
     same.filter_map(|own| {
-        let rest = below(&inside, own.root.as_bytes())?;
-        Some(joined(own.point.as_bytes(), rest))
+        let rest = below(&inside, own.root.as_os_str().as_bytes())?;
+        Some(joined(own.point.as_os_str().as_bytes(), rest))
     })
     .collect()
 }
@@ -161,7 +139,7 @@ pub(super) fn paths_in_use() -> Result<Vec<Used>, Failure> {
             paths.extend(
                 its.table
                     .iter()
-                    .map(|mount| mount.point.clone().into_bytes()),
+                    .map(|mount| mount.point.as_os_str().as_bytes().to_vec()),
             );
             let named = paths
                 .iter()
@@ -173,10 +151,9 @@ pub(super) fn paths_in_use() -> Result<Vec<Used>, Failure> {
     Ok(found)
 }
 
-/// The processes that use a path or anything below it.
+/// The processes that use a path without links or anything below it.
 pub(super) fn users(path: &Path, used: &[Used]) -> Vec<i64> {
-    let real = resolved(path);
-    let top = real.as_os_str().as_bytes();
+    let top = path.as_os_str().as_bytes();
     let within = |used: &&Used| {
         let rest = used.path.strip_prefix(top);
         rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/") || top == b"/")
@@ -193,11 +170,11 @@ mod tests {
 
     #[test]
     fn a_path_of_a_containers_has_the_names_of_what_is_bound_there() {
-        let ours = mount_table(
-            "1 0 8:1 / / rw - x y rw\n2 1 8:2 / /home rw - x y rw\n3 1 8:2 /alice /way rw - x y rw",
+        let ours = mounts(
+            b"1 0 8:1 / / rw - x y rw\n2 1 8:2 / /home rw - x y rw\n3 1 8:2 /alice /way rw - x y rw",
         );
-        let theirs = mount_table(
-            "4 0 0:9 / / rw - x y rw\n5 4 8:2 /bob /a\\040b rw - x y rw\n6 4 8:2 /alice /a\\040b rw - x y rw",
+        let theirs = mounts(
+            b"4 0 0:9 / / rw - x y rw\n5 4 8:2 /bob /a\\040b rw - x y rw\n6 4 8:2 /alice /a\\040b rw - x y rw",
         );
         let named = |path: &str| -> Vec<String> {
             let names = here(path.as_bytes(), &theirs, &ours);

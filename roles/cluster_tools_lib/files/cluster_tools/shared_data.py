@@ -118,7 +118,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 
-from . import bot_serve, cleanup, config, enforcement, logins, proc, prometheus, shared_data_adopt
+from . import bot_serve, cleanup, config, enforcement, logins, proc, prometheus, shared_data_adopt, shares
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 from .files import held as held_alone
@@ -759,13 +759,6 @@ def remove(cfg, kind, name):
     return {"removed": f"{kind}/{name}", "recorded": gone}
 
 
-def mount_of(path):
-    path = os.path.realpath(path)
-    while not os.path.ismount(path):
-        path = os.path.dirname(path)
-    return path
-
-
 def verification(cfg, entries):
     """{key: value} of what verify found of each entry of ENTRIES (the ledger): the files
     that differ, and when an adopted one (its manifest kept) that no verify finished came."""
@@ -807,7 +800,7 @@ def metrics(cfg, now, clock_known=None, api=None):
         key("shared_data_clock_known"): int(use_clock(cfg, now, clock_known, api)[2]),
         key("shared_data_last_success_timestamp_seconds"): int(now),
     }
-    labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}
+    labels = {"filesystem": shares.at(cfg["root"])["mount"], "project": cfg["project"]}
     found = sizes(cfg)
     write_atomic(measured_file(cfg), json.dumps({"at": int(now), "kinds": usage(cfg, found)}) + "\n")
     values.update(verification(cfg, entries))
@@ -849,6 +842,7 @@ def main(argv=None):
 
     def body():
         cfg = load_config(argv[0])
+        shares.require(cfg["root"])  # every operation is on it; none after this has a time of its own
         if argv[1] == "serve":
             result = serve(cfg, os.environ.get("SSH_ORIGINAL_COMMAND"), time.time())
         elif argv[1] == "download":

@@ -17,7 +17,6 @@ mod fetch;
 mod snapshots;
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -26,7 +25,7 @@ use ct_cli::run_main;
 use ct_prom::textfile::{Series, render};
 use ct_sys::exits::{Failure, OK};
 use ct_sys::files::{self, Hold};
-use ct_sys::{output, time};
+use ct_sys::{output, shares, time};
 use ct_text::number::{float_repr, round_to};
 
 use crate::ended::UNPLANNED;
@@ -58,6 +57,7 @@ pub(crate) fn main(arguments: Vec<String>) -> ExitCode {
     };
     run_main(NAME, || {
         let config = Config::load(given.text("config").unwrap_or(CONFIG))?;
+        shares::require([&config.root])?;
         if given.text("action") == Some("sync") {
             sync(&config)
         } else {
@@ -93,7 +93,9 @@ fn show(config: &Config) -> Result<u8, Failure> {
 /// the metrics; 1 when a repository failed.
 fn sync(config: &Config) -> Result<u8, Failure> {
     let root = config.root.as_path();
-    if !root.parent().is_none_or(Path::is_dir) {
+    if let Some(above) = root.parent()
+        && !shares::is_dir(above)?
+    {
         return Err(Failure::CannotRun(format!(
             "{}: its parent directory is missing (is the shared storage mounted?)",
             config.written_root
@@ -110,6 +112,7 @@ fn sync(config: &Config) -> Result<u8, Failure> {
             return Err(Failure::CannotRun(format!("another sync runs ({holder})")));
         }
     };
+    snapshots.recover()?;
     for repository in &config.repositories {
         let into = fetched.join(&repository.name);
         let began = time::now();

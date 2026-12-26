@@ -1,0 +1,8 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  roles:
+    - role: break_glass
+      vars:
+        break_glass_report_sessions: false

@@ -1,13 +1,18 @@
 //! What the mail shows, read from Prometheus.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
+use ct_notify::alert_time as unix;
 use ct_prom::Prometheus;
 use ct_prom::api::{At, Error, value};
 use ct_site::Site;
+use ct_sys::time;
 use ct_text::Json;
 use ct_text::number::truncate;
 use indexmap::IndexMap;
+use regex::Regex;
 
 use super::{Level, Said};
 use crate::figures::with_commas;
@@ -56,20 +61,24 @@ fn by_two(
     Ok(samples.iter().map(pair).collect())
 }
 
-/// What fires now.
-#[derive(Default)]
-pub(super) struct Alerts {
-    /// The worst first, those of one name together.
-    pub(super) said: Vec<Said>,
-    /// How many are only counted: those that ask for nothing, and those of a person's own state,
-    /// which the mail, that may go to people outside, does not name.
-    pub(super) info: usize,
+/// A text with each duration Prometheus wrote in it in two units at most, as an alert's message has
+/// them: "3h 12m 5s" is "3h 12m".
+fn rounded(text: &str) -> Cow<'_, str> {
+    // A duration as humanizeDuration writes it, past its first two units.
+    static FINE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"\b(\d+d \d+h|\d+h \d+m|\d+m)(?: \d+[ms])+\b").ok());
+    match &*FINE {
+        Some(fine) => fine.replace_all(text, "$1"),
+        None => text.into(),
+    }
 }
 
-pub(super) fn alerts(api: &Prometheus) -> Result<Alerts, Error> {
+/// What fires now, the worst first, those of one title together, each since when. Those that ask for
+/// nothing and those of a person's own state are left out, as the alert channel leaves them out: the
+/// mail may go to people outside.
+pub(super) fn alerts(api: &Prometheus) -> Result<Vec<Said>, Error> {
     let reply = api.read("/api/v1/alerts", &[])?;
     let mut found: BTreeMap<(bool, String), BTreeSet<String>> = BTreeMap::new();
-    let mut info = 0;
     for alert in reply.dig(&["data", "alerts"]).items() {
         let label = |name: &str| alert.dig(&["labels", name]).text();
         let severity = label("severity");
@@ -78,16 +87,19 @@ pub(super) fn alerts(api: &Prometheus) -> Result<Alerts, Error> {
             continue;
         }
         if !matches!(severity, "warning" | "critical") || label("class") == "user" {
-            info += 1;
             continue;
         }
         let name = label("alertname");
-        let summary = alert.dig(&["annotations", "summary"]).text();
-        let said = if summary.is_empty() { name } else { summary };
+        let or_name = |key: &str| match alert.dig(&["annotations", key]).text() {
+            "" => name,
+            said => said,
+        };
+        let since = unix(alert.get("activeAt").text()).unwrap_or(0);
+        let since = time::minute(time::local(since));
         let same = found
-            .entry((severity != "critical", name.to_owned()))
+            .entry((severity != "critical", or_name("title").to_owned()))
             .or_default();
-        same.insert(said.to_owned());
+        same.insert(format!("{} ({since}부터)", rounded(or_name("summary"))));
     }
     let one = |((mild, what), said): ((bool, String), BTreeSet<String>)| {
         let count = said.len();
@@ -105,10 +117,7 @@ pub(super) fn alerts(api: &Prometheus) -> Result<Alerts, Error> {
             detail: lines.join("\n"),
         }
     };
-    Ok(Alerts {
-        said: found.into_iter().map(one).collect(),
-        info,
-    })
+    Ok(found.into_iter().map(one).collect())
 }
 
 /// A filesystem: where, its size, its room, and the part of its files used.

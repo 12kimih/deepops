@@ -1,4 +1,8 @@
 ---
+- name: Check the repositories read from the site's mirror
+  ansible.builtin.include_tasks: mirror_reads.yml
+  when: package_mirror_reads | length > 0 and ansible_facts.os_family == 'RedHat'
+
 - name: Add the CUDA repository (Ubuntu)
   when: ansible_facts.os_family == 'Debian'
   block:
@@ -64,7 +68,10 @@
   ansible.builtin.yum_repository:
     name: cuda
     description: NVIDIA CUDA repository
-    baseurl: "{{ package_repos_cuda_url }}/"
+    baseurl: "{{ package_mirror_read.cuda | default(package_repos_cuda_url ~ '/') }}"
+    # From the site's mirror, a host whose mount of it is down still installs from its
+    # other repositories (dnf.conf(5) skip_if_unavailable).
+    skip_if_unavailable: "{{ true if 'cuda' in package_mirror_read else omit }}"
     gpgkey: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_rhel_gpgkeys[package_repos_cuda_release | string] }}"
     gpgcheck: true
     # The Container Toolkit is published here too, at every version: it comes from its own

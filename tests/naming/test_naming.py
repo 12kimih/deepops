@@ -29,7 +29,7 @@ DASHED_ROLES = {
     "nvidia-k8s-gpu-feature-discovery": "k8s_gpu_feature_discovery", "nvidia-mig-manager": "mig_manager",
     "nvidia-network-operator": "nvidia_network_operator", "nvidia-peer-memory": "nvidia_peer_memory",
     "prometheus-ipmi-exporter": "ipmi_exporter", "prometheus-node-exporter": "node_exporter",
-    "prometheus-slurm-exporter": "(retired)", "standalone-container-registry": "standalone_container_registry",
+    "standalone-container-registry": "standalone_container_registry",
 }  # fmt: skip
 
 # Component keys whose role directory has other words: key -> role today.
@@ -85,6 +85,7 @@ GENERAL_RULE_FILES = {
     "failover-lease.yml",  # cluster_tools.failover_lease, the services of one host at a time
     "gpu.yml",
     "host.yml",
+    "list-order.yml",  # the order every list has things in, for the alert texts
     "monitoring.yml",
     "pin-watch.yml",  # roles/pin_watch, a helper the declaring roles include, as tls.yml's
     "power.yml",

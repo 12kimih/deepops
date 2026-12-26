@@ -115,7 +115,8 @@
 --   PARTITION_CORES        each partition's cores (slurm.conf): cpu_job_cpus, the most
 --                          CPUs a CPU-only job gets on one of its nodes, its cores but
 --                          those kept for the system (CoreSpecCount) and for its GPUs
---                          (RestrictedCoresPerGPU); restricted, whether its nodes keep
+--                          (RestrictedCoresPerGPU); cpu_jobs_cpus, those of all its nodes;
+--                          restricted, whether its nodes keep
 --                          cores for their GPUs. A request slurmctld would refuse without
 --                          a reason ("Requested node configuration is not available") is
 --                          refused with one. core_cpus, CORE_CPUS as its own nodes have it:
@@ -173,6 +174,8 @@ local DEFAULT_GPU_TYPE      = {{ lua_str(p.default_gpu_type) }}
 local STRICT_GPU_TYPE       = {{ lua_bool(p.strict_gpu_type) }}
 local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
+-- The partitions and the GPU types as every list has them (roles/slurm_paths).
+local NAMES_SHOWN           = { {% for name in _slurm_names_shown %}{{ lua_str(name) }}{{ ", " if not loop.last }}{% endfor %} }
 local CPU_JOBS_USE_DEFAULT_MEMORY = {{ lua_bool(p.cpu_jobs_use_default_memory) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPUS_PER_NODE_BY_PARTITION = {
@@ -198,7 +201,7 @@ local DEF_MEM_PER_GPU       = {
 }
 local PARTITION_CORES       = {
 {% for part, cores in _slurm_partition_cores | dictsort %}
-    [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }}, core_cpus = {{ cores.core_cpus | int }}, cpu_memory = {{ cores.cpu_memory | int }} },
+    [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, cpu_jobs_cpus = {{ cores.cpu_jobs_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }}, core_cpus = {{ cores.core_cpus | int }}, cpu_memory = {{ cores.cpu_memory | int }} },
 {% endfor %}
 }
 local CPU_TWIN              = { {% for part, twin in _slurm_cpu_twins | dictsort %}[{{ lua_str(part) }}] = {{ lua_str(twin) }}{{ ", " if not loop.last }}{% endfor %} }
@@ -306,11 +309,22 @@ local function note(fmt, ...)
     NOTES[#NOTES + 1] = string.format(fmt, ...)
 end
 
-local function sorted_keys(t)
+-- NAMES (partitions, GPU types) in the site's order, any other after them.
+local PLACE = {}
+for i, name in ipairs(NAMES_SHOWN) do PLACE[name] = i end
+local function in_order(names)
+    table.sort(names, function(a, b)
+        local x, y = PLACE[a] or math.huge, PLACE[b] or math.huge
+        if x ~= y then return x < y end
+        return a < b
+    end)
+    return names
+end
+
+local function names_of(t)
     local keys = {}
     for k in pairs(t) do keys[#keys + 1] = k end
-    table.sort(keys)
-    return table.concat(keys, ", ")
+    return table.concat(in_order(keys), ", ")
 end
 
 -- [2] Read a GPU request the way slurmctld reads it, in this one place. Slurm takes GPUs
@@ -469,7 +483,7 @@ local function stamp_gpu_type(job_desc, req, gtype)
     end
 end
 
--- The GPU types of the partitions of a list, sorted, each once.
+-- The GPU types of the partitions of a list, in the site's order, each once.
 local function gpu_types_of_partition(partition)
     local seen, out = {}, {}
     for name in string.gmatch(partition or "", "[^,]+") do
@@ -477,8 +491,7 @@ local function gpu_types_of_partition(partition)
             if not seen[t] then seen[t], out[#out + 1] = true, t end
         end
     end
-    table.sort(out)
-    return out
+    return in_order(out)
 end
 
 -- The GPU type a partition list implies. nil when it holds no GPU partition, or holds
@@ -519,14 +532,14 @@ local function handle_untypeable(partition, count)
     end
     slurm.log_user("GPU type unspecified and %s. Name it explicitly " ..
                    "(e.g. --gres=gpu:<type>:%d, types: %s), or submit to one of: %s.",
-                   why, count > 0 and count or 1, sorted_keys(GPU_TYPE_TO_PARTITION),
-                   sorted_keys(PARTITION_GPU_TYPES))
+                   why, count > 0 and count or 1, names_of(GPU_TYPE_TO_PARTITION),
+                   names_of(PARTITION_GPU_TYPES))
     return slurm.ERROR
 end
 
 local function reject_unknown_type(gpu_type)
     slurm.log_user("Unknown GPU type '%s'. Valid types: %s.",
-                   gpu_type, sorted_keys(GPU_TYPE_TO_PARTITION))
+                   gpu_type, names_of(GPU_TYPE_TO_PARTITION))
     return slurm.ERROR
 end
 
@@ -546,7 +559,7 @@ local function reject_request(req)
     else
         slurm.log_user("--ntasks-per-gpu without GPUs asks Slurm for GPUs of no type; " ..
                        "request them too, e.g. --gpus=<type>:N (types: %s).",
-                       sorted_keys(GPU_TYPE_TO_PARTITION))
+                       names_of(GPU_TYPE_TO_PARTITION))
     end
     return slurm.ERROR
 end
@@ -1469,7 +1482,15 @@ local function check_partition_access(partition, user)
     for name in string.gmatch(partition or "", "[^,]+") do
         local approved = PARTITION_ACCESS[name]
         if approved ~= nil then
-            local last_day = user ~= nil and approved[user] or nil
+            -- Slurm has no name for the user, or the UID as one, while the directory does not
+            -- answer it: an approved person was told to ask for approval (2026-12-26).
+            if user == nil or string.match(user, "^%d*$") then
+                slurm.log_user("Partition '%s' is for people the administrators approved, and Slurm " ..
+                               "cannot tell your name now (the directory does not answer it): submit " ..
+                               "again in a few minutes.", name)
+                return slurm.ERROR
+            end
+            local last_day = approved[user]
             if last_day == nil then
                 slurm.log_user("Partition '%s' is for people the administrators approved; ask them, " ..
                                "or submit to another partition.", name)
@@ -1613,7 +1634,7 @@ end
 local function check_gpu_partition(partition)
     if partition_kind(partition) ~= "cpu" then return slurm.SUCCESS end
     slurm.log_user("Partition '%s' has no GPUs. Name a GPU partition (%s), or none for the " ..
-                   "job to go where its GPU type is.", partition, sorted_keys(PARTITION_GPU_TYPES))
+                   "job to go where its GPU type is.", partition, names_of(PARTITION_GPU_TYPES))
     return slurm.ERROR
 end
 
@@ -1637,18 +1658,33 @@ local function cpus_per_node(job_desc)
 end
 
 -- A CPU-only job asking for more CPUs on one node than a node of its partitions gives a
--- job without GPUs (PARTITION_CORES cpu_job_cpus): it would never start.
+-- job without GPUs (PARTITION_CORES cpu_job_cpus), or more in all than its nodes together
+-- (cpu_jobs_cpus): it would never start.
 local function check_cpu_job_fits(job_desc, partition)
-    local most, names = nil, {}
+    local most, all, names = nil, 0, {}
     for name in string.gmatch(partition or "", "[^,]+") do
         local cores = PARTITION_CORES[open_twin[name] or name]
         if cores == nil then return slurm.SUCCESS end
         if most == nil or cores.cpu_job_cpus > most then most = cores.cpu_job_cpus end
+        if cores.cpu_jobs_cpus > all then all = cores.cpu_jobs_cpus end
         names[#names + 1] = name
     end
     if most == nil then return slurm.SUCCESS end
     local need = cpus_per_node(job_desc)
-    if need <= most then return slurm.SUCCESS end
+    if need <= most then
+        local tasks, cpus = job_desc.num_tasks, job_desc.min_cpus
+        if not is_set(tasks, slurm.NO_VAL) then return slurm.SUCCESS end
+        -- Fewer CPUs than tasks: --overcommit, whose tasks share them (check_overcommit).
+        if is_set(cpus, slurm.NO_VAL) and cpus < tasks then return slurm.SUCCESS end
+        local cpt = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
+        local total = tasks * whole_cores(cpt)
+        if total <= all then return slurm.SUCCESS end
+        slurm.log_user("CPU-only jobs get at most %d CPUs of partition '%s' together (the other " ..
+                       "cores are kept for the system or for GPU jobs); this one asks for %d. " ..
+                       "Ask for fewer tasks (-n) or CPUs a task (-c).",
+                       all, table.concat(names, ","), total)
+        return slurm.ERROR
+    end
     slurm.log_user("A CPU-only job gets at most %d CPUs on one node of partition '%s' (the " ..
                    "other cores are kept for the system or for GPU jobs); this one asks for " ..
                    "%d on a node. Ask for at most %d CPUs a task and a node, or spread the " ..

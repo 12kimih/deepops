@@ -11,6 +11,7 @@ use indexmap::IndexMap;
 use super::days::dated;
 use super::delivery::adopt_earlier;
 use super::destination::{Destination, Kind, text};
+use super::mounts::mounted;
 use super::{Error, Producer, SUMS_FILE, sha256};
 
 /// How much of a malformed line is shown.
@@ -34,6 +35,7 @@ pub(crate) fn fetch_newest(
     into: &Path,
     time: Duration,
 ) -> Result<Fetched, Error> {
+    mounted(&destination.path, time)?;
     adopt_earlier(destination, producer, time)?;
     let daily = destination
         .root()

@@ -53,6 +53,11 @@ upstreams:
         text: 'NHC 1.5.1 builds, passes its 815 tests and reports the directories the role checks on Ubuntu 26.04 and Rocky Linux 9 and 10. Ubuntu 26.04''s timeout (uutils coreutils 0.10) says a command it had to KILL with 124 where GNU''s says 137: check_shared_mount takes both.'
         source: "observed: make test and nhc -V -V -V in ubuntu:26.04, rockylinux/rockylinux:9 and :10 containers, 2026-12-26"
         code: [roles/nhc/defaults/main.yml#nhc_configure, "roles/nhc/files/deepops.nhc#check_shared_mount()"]
+      - id: check-output
+        kind: other
+        text: 'With its default LOGFILE, nhc saves its own stdout and stderr as 3 and 4 and sends 1 and 2 to nhc.log (nhcmain_redirect_output). So what a check''s program says on stderr, and what log writes (to 1), is in nhc.log; warn (eout, to NHC_FD_ERR, then 4) goes to the stderr of whoever started nhc. Run with a check that warns: nhc.log was empty.'
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/nhc
+        code: ["roles/nhc/files/deepops.nhc#check_unclean_boots()", "roles/nhc/files/deepops.nhc#check_nv_dcgmi_diag()"]
     own_settings:
       nhc_run_test: Runs NHC's own make test during deepops' build; it changes nothing installed.
       nhc_force_reinstall: Rebuilds NHC even when deepops' build record matches; no NHC capability.

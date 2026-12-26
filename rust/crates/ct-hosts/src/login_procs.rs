@@ -18,14 +18,15 @@ use std::fs;
 use std::path::Path;
 
 use ct_slurm::cgroup::{Place, classify};
+use ct_sys::mounts::Mounts;
 use ct_sys::{accounts, blockdev, procfs};
 use ct_text::number::{float, parse_int};
 use ct_text::text::{all_digits, glob_matches, lines, words};
-use ct_walk::Mounts;
 use nix::sys::stat::major;
 
+use crate::editors;
 use crate::forbidden::{self, Judged, Refusal, Stat};
-use crate::host::{self, base, home_of, name_of};
+use crate::host::{self, home_of, name_of};
 
 /// The programs a login session stands on, by the process's name, a name or a shell pattern:
 /// code-* is the VS Code CLI that runs its server.
@@ -41,11 +42,6 @@ const NEVER: [&str; 10] = [
     "mosh-server",
     "code-*",
 ];
-/// Where in a user's home an editor's server is installed, and its program there.
-// BUG(port): the rule of what is left behind knows four more (`leftovers::editors`). The server
-// of one of these is ended here by its I/O, as any program.
-const EDITORS: [&str; 2] = [".vscode-server", ".vscode-server-insiders"];
-const EDITOR: &str = "node";
 
 /// A process in a user's slice and in no Slurm job.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,15 +98,17 @@ pub fn describe(proc_root: &Path, pid: u32) -> Option<Process> {
 }
 
 /// Whether a process is an editor's server. One whose program cannot be read is judged as any
-/// other; an editor's program of an account whose home the host cannot tell may be one.
+/// other. In any home for an account whose own the host cannot tell: a server that is ended takes
+/// its person's work.
 fn is_editor(process: &Path, uid: i64) -> bool {
     let exe = procfs::link(&process.join("exe")).unwrap_or_default();
     let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
-    let may_be = || {
+    // The account is asked for only where the program may be one.
+    let is_theirs = || {
         accounts::is_unnamed(&name_of(uid))
-            || home_of(uid).is_some_and(|home| accounts::in_home(exe, &home, &EDITORS))
+            || home_of(uid).is_some_and(|home| editors::is_server(exe, Some(&home)))
     };
-    base(exe) == EDITOR && may_be()
+    editors::is_server(exe, None) && is_theirs()
 }
 
 /// The device of the filesystem a path is on, by this process's mount table: a stat would wait

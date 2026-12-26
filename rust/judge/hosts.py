@@ -176,6 +176,13 @@ class Host:
         self.spec["dirs"].append(path.lstrip("/"))
         self.spec["dead"].append(path)
 
+    def share(self, *paths):
+        """The mount table of the program, with another host's filesystem at each of PATHS: a
+        directory here, so that a look at what is in it is seen by its answer."""
+        self.spec["dirs"] += [path.lstrip("/") for path in paths]
+        rows = [f"{90 + n} 21 0:{90 + n} / {path} rw - nfs4 server:/x rw\n" for n, path in enumerate(paths)]
+        self.put("proc/self/mountinfo", mountinfo(MOUNTS) + "".join(rows))
+
     def changes(self, path, *texts):
         """The file PATH says each of TEXTS in turn, one a reading."""
         self.files.pop(path, None)

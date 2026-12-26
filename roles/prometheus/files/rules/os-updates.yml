@@ -21,13 +21,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Security updates waiting"
           summary: "Security updates have waited on {{ $labels.host }} for over 14 days"
-          description: >-
-            Held-back packages need the rolling upgrade:
-            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`.
+          description: "Known security holes stay open there."
+          action: >-
+            Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e
+            hostlist={{ $labels.host }}`.
           # evidence: fact('Pending since {value:time}');
           #   pending_updates()
-          evidence: "Pending since {{ $value | humanizeTimestamp }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Pending since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # Security fixes unattended upgrades installs itself (not held back), pending past
       # its daily runs: a run failed or stopped partway (2026-12-03: 14 of 29 on master).
       - alert: OsUnattendedUpgradesBehind
@@ -38,16 +40,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Unattended upgrades left security fixes on {{ $labels.host }} for over 2 days"
-          description: >-
-            Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log
-            on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits,
-            and `sudo unattended-upgrade -d` applies them. RHEL family: `journalctl -u dnf-automatic`
-            has the runs, and `sudo systemctl start dnf-automatic` applies them.
+          title: "Automatic security updates fail"
+          summary: "{{ $labels.host }} has not installed its automatic security updates for over 2 days"
+          description: "Known security holes stay open there."
+          action: >-
+            On the host, `sudo unattended-upgrade --dry-run -d` says why each waits
+            and `sudo unattended-upgrade -d` installs them. On Rocky Linux,
+            `journalctl -u dnf-automatic` and `sudo systemctl start dnf-automatic`.
           # evidence: fact('Pending since {value:time}');
           #   pending_updates();
           #   units('unattended-upgrades|apt-daily-upgrade')
-          evidence: "Pending since {{ $value | humanizeTimestamp }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Pending since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Every update, the held-back stacks included, pending past a monthly rolling round
       # (roles/rolling_updates) with room to spare: a host outside the round (the
       # controller, the NFS server) waits for a maintenance window, or the round stopped.
@@ -59,15 +62,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          title: "Updates waiting for long"
           summary: "Updates have waited on {{ $labels.host }} for over 40 days"
-          description: >-
-            The held-back stacks land with the monthly rolling update on compute nodes
-            (RollingUpdateStopped says a round stopped) and in a maintenance window elsewhere:
-            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`.
+          description: "It runs older software than the other hosts. The monthly update did not reach it."
+          action: >-
+            Run `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e
+            hostlist={{ $labels.host }}`, on other than compute nodes in a
+            maintenance.
           # evidence: fact('Pending since {value:time}');
           #   pending_updates();
           #   slurm_node()
-          evidence: "Pending since {{ $value | humanizeTimestamp }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Pending since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Many updates pending, however long: the age clocks above start when the metrics
       # first ran, so a pile from before then waited weeks unsaid (2026-12-14: 196, 44 of
       # them security, on hosts outside the rolling round). The threshold is
@@ -80,15 +85,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} updates are pending on {{ $labels.host }}: time for a maintenance window"
-          description: >-
-            They wait for a maintenance window:
-            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`.
+          title: "Many updates waiting"
+          summary: >-
+            {{ printf "%.0f" $value }} update{{ if ne $value 1.0 }}s{{ end }} waiting
+            on {{ $labels.host }}
+          description: "It runs older software than it should."
+          action: >-
+            Plan a maintenance and run `ansible-playbook -K
+            playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}` in it.
           # evidence: pending_updates();
           #   rows('Pending since', 'os_updates_pending_since_seconds{host=%q} > 0', '{value:time}', by='host');
           #   rows('Threshold', 'max(deepops_os_updates_piled_up_threshold)', '{value}');
           #   slurm_node()
-          evidence: "Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Pending since: {{ with printf `os_updates_pending_since_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Threshold: {{ with query `max(deepops_os_updates_piled_up_threshold)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Pending since: {{ with printf `os_updates_pending_since_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}no data{{ end }}. Threshold: {{ with query `max(deepops_os_updates_piled_up_threshold)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # A node the monthly round updates (rolling_updates_node_info) waits for the next round:
       # said only of what waited through the start of one.
       - alert: OsRebootPending
@@ -103,11 +112,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has waited over 14 days for a reboot an update asked for"
-          description: >-
-            The update is not in effect until then:
-            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`
-            drains the node, reboots it and puts it back.
+          title: "Reboot waiting"
+          summary: "{{ $labels.host }} has needed a reboot for over 14 days"
+          description: "An update it installed has no effect until then."
+          action: >-
+            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{
+            $labels.host }}` drains the node, reboots it and puts it back.
           # evidence: fact('Asked {value:duration} ago');
           #   rows('Running kernel', 'max by (release) (node_uname_info{host=%q})', '{release}', by='host');
           #   booted();
@@ -118,10 +128,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Update status from {{ $labels.host }} is over 3 days old"
-          description: "The os-updates metrics timer stopped: `systemctl status os-updates-metrics.timer` on the host."
+          title: "Update status old"
+          summary: "{{ $labels.host }} has not reported its updates for 3 days"
+          description: "Missing security updates would go unseen."
+          action: "`systemctl status os-updates-metrics.timer os-updates-metrics` on the host says why."
           # evidence: stale('os-updates-metrics.*')
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(os-updates-metrics.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(os-updates-metrics.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
       # the alert above has nothing to compare, so the unit's presence stands in.
@@ -133,10 +145,14 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has reported no update status for 3 days"
-          description: "`systemctl status os-updates-metrics.timer` and `journalctl -u os-updates-metrics` on the host."
+          title: "Update status never reported"
+          summary: "{{ $labels.host }} has never reported its updates"
+          description: "Missing security updates would go unseen."
+          action: >-
+            On the host, `journalctl -u os-updates-metrics` says why and `systemctl
+            status os-updates-metrics.timer` whether it runs.
           # evidence: never('os-updates-metrics.*')
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(os-updates-metrics.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(os-updates-metrics.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # Either one leaves the counts above meaningless and blocks every update.
       - alert: OsDpkgBroken
         expr: os_updates_dpkg_problems > 0
@@ -144,25 +160,32 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "dpkg on {{ $labels.host }} has {{ $value }} half-installed packages and refuses every package change"
-          description: >-
-            Security updates included. `dpkg --configure -a` on the host repairs it; the
-            maintenance role's apt health step runs it.
+          title: "Package installation broken"
+          summary: >-
+            {{ $labels.host }} has {{ printf "%.0f" $value }} package{{ if ne $value
+            1.0 }}s{{ end }} installed only halfway
+          description: "No package can be installed or updated there, security updates included."
+          action: "Run `dpkg --configure -a` on the host."
           # evidence: fact('Half-installed packages: {value}');
           #   pending_updates();
           #   units('unattended-upgrades|apt-daily-upgrade')
-          evidence: "Half-installed packages: {{ $value }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Half-installed packages: {{ $value }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: OsAptBroken
         expr: os_updates_apt_ok == 0
         for: 1h
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The package manager on {{ $labels.host }} cannot plan an upgrade, so its pending-update counts mean nothing"
-          description: "`sudo apt-get -s dist-upgrade` (RHEL family: `sudo dnf check-update`) on the host shows why (broken sources, held or conflicting packages)."
+          title: "Updates cannot be worked out"
+          summary: "{{ $labels.host }} cannot work out its updates"
+          description: "It gets none, and how many are missing is not known."
+          action: >-
+            `sudo apt-get -s dist-upgrade` (Rocky Linux: `sudo dnf check-update`) on
+            the host shows why: a broken source, or packages that are held or
+            conflict.
           # evidence: rows('Half-installed packages', 'os_updates_dpkg_problems{host=%q}', '{value}', by='host');
           #   units('unattended-upgrades|apt-daily-upgrade')
-          evidence: "Half-installed packages: {{ with printf `os_updates_dpkg_problems{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Half-installed packages: {{ with printf `os_updates_dpkg_problems{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # apt plans an upgrade from the package lists it last fetched, and plans with success
       # from lists of any age: on a host that cannot refresh them (its mirror or proxy
       # gone, no name service, a full disk) apt_ok stays 1 and nothing new is ever
@@ -177,16 +200,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.host }} has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
-          description: >-
-            `sudo apt-get update` (RHEL family: `sudo dnf makecache`) on the host shows why (a source that does not answer, a
-            proxy, name service, a full disk). Until it succeeds no new update is seen
-            there, security fixes included, and unattended upgrades install none.
+          title: "Package lists old"
+          summary: "{{ $labels.host }} has not refreshed its package lists in time"
+          description: "It sees no new update and installs none, security updates included."
+          action: >-
+            `sudo apt-get update` (Rocky Linux: `sudo dnf makecache`) on the host
+            shows why: a source that does not answer, a proxy, DNS or a full disk.
           # evidence: rows('Last refresh', 'os_updates_lists_last_success_timestamp_seconds{host=%q} > 0', '{value:time}', by='host', none='none on record');
           #   rows('Declared age', 'os_updates_lists_max_age_seconds{host=%q}', '{value:duration}', by='host');
           #   pending_updates();
           #   units('apt-daily|apt-daily-upgrade|unattended-upgrades')
-          evidence: "Last refresh: {{ with printf `os_updates_lists_last_success_timestamp_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}none on record{{ end }}. Declared age: {{ with printf `os_updates_lists_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(apt-daily|apt-daily-upgrade|unattended-upgrades)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Last refresh: {{ with printf `os_updates_lists_last_success_timestamp_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ (toTime $s.Value).Local.Format \"2006-01-02 15:04\" }}{{ end }}{{ else }}none on record{{ end }}. Declared age: {{ with printf `os_updates_lists_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(apt-daily|apt-daily-upgrade|unattended-upgrades)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # What each host should have, as the checkouts are now: the textfile
       # scripts/deepops/component_expected.py writes on the Prometheus host (for_host names
       # the host it is about; the scrape's own host label is the Prometheus host's). In
@@ -248,15 +272,12 @@ groups:
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "{{ $labels.host }} still runs an earlier build of its image {{ $labels.image }}"
-          description: >-
-            The image was built again since the node booted (or a package was changed on the
-            node by hand), so it runs other packages than the image holds. It takes the image
-            at its next boot; until then the alerts that compare hosts (OsPackageVersionsDiffer,
-            OsKernelsDiffer, ComponentVersionsDiffer) leave it out. Reboot it when its jobs
-            allow (a drain first, or the maintenance window). Nothing is wrong until then.
+          title: "Node runs an older image"
+          summary: "{{ $labels.host }} still runs an older build of its image {{ $labels.image }}"
+          description: "Its packages differ from the other nodes' until it boots again. Nothing is wrong."
+          action: "Reboot it when its jobs allow, or leave it to the next maintenance."
           # evidence: rows('Nodes behind on this image', 'deepops:node_image_behind:info{image=%q}', '{host}', by='image')
-          evidence: "Nodes behind on this image: {{ with printf `deepops:node_image_behind:info{image=%q}` $labels.image | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Nodes behind on this image: {{ with printf `(deepops:node_image_behind:info{image=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((deepops:node_image_behind:info{image=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.image $labels.image | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
       # Hosts drift apart between maintenance windows: an update one node took and
       # another held back, a package or kernel changed by hand, a component's playbook
       # run on some of its hosts only. Unattended upgrades land on each node at its own
@@ -293,16 +314,26 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.package }} is installed at {{ $value }} different versions across the hosts"
+          title: "Package versions differ"
+          summary: "The hosts have {{ $value }} different versions of {{ $labels.package }}"
           description: >-
-            {{ if eq $labels.source "local" }}No package repository offers it, so an upgrade cannot change it:
-            {{ range printf "max by (component, playbook) (deepops:component_playbook:info and on (component) os_updates_package_component_info{package=%q})" $labels.package | query }}
-            {{- .Labels.component }} installs it, and `ansible-playbook -K {{ .Labels.playbook }}` brings its hosts level.{{ else -}}
-            no host's component record names what installed it (a package installed by hand?).{{ end }}
-            {{- else }}No host behind has the newer version pending, so no upgrade levels them: a package held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), a pin or a repository only some hosts have (`apt-cache policy {{ $labels.package }}`; RHEL family: `dnf repoquery --location {{ $labels.package }}`), or a version installed by hand. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot.{{ end }}
+            Programs may behave differently from host to host. No update on its own
+            will change this.
+          action: >-
+            {{ if eq $labels.source "local" }}{{ range printf "max by (component,
+            playbook) (deepops:component_playbook:info and on (component)
+            os_updates_package_component_info{package=%q})" $labels.package | query
+            }}Run `ansible-playbook -K {{ .Labels.playbook }}`, which installs it.{{
+            else }}It was probably installed by hand, as no repository offers it.
+            Install the same version everywhere or remove it.{{ end }}{{ else }}On a
+            host that is behind, look for a held package (`apt-mark showhold`, Rocky
+            Linux: `dnf versionlock list`) or a repository it lacks (`apt-cache policy
+            {{ $labels.package }}`, Rocky Linux: `dnf repoquery --location {{
+            $labels.package }}`). For a node booted from an image, build the image
+            again (playbooks/provisioning/warewulf.yml).{{ end }}
           # evidence: rows('Versions', 'max by (host, version) (os_updates_package_info{package=%q, vendor=%q})', '{host} {version}', by=('package', 'vendor'));
           #   rows('Installed by', 'max by (component) (os_updates_package_component_info{package=%q})', '{component}', by='package', none='no component record')
-          evidence: "Versions: {{ with printf `max by (host, version) (os_updates_package_info{package=%q, vendor=%q})` $labels.package $labels.vendor | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Installed by: {{ with printf `max by (component) (os_updates_package_component_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no component record{{ end }}."
+          evidence: "Versions: {{ with printf `(max by (host, version) (os_updates_package_info{package=%q, vendor=%q})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((max by (host, version) (os_updates_package_info{package=%q, vendor=%q})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.package $labels.vendor $labels.package $labels.vendor | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"version\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Installed by: {{ with printf `max by (component) (os_updates_package_component_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no component record{{ end }}."
       # A component's playbook run on some of its hosts (a --limit) leaves the others at
       # the version they had; their component records say so.
       - alert: ComponentVersionsDiffer
@@ -314,14 +345,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.component }} is at {{ $value }} different versions across the hosts"
-          description: >-
-            A run limited to some of its hosts left the others behind:
-            {{ range printf "deepops:component_playbook:info{component=%q}" $labels.component | query }}
-            {{- "" }}`ansible-playbook -K {{ .Labels.playbook }}`{{ end }} converges every host it belongs on
-            (one already there changes nothing).
+          title: "Software versions differ"
+          summary: "The hosts have {{ $value }} different versions of {{ $labels.component }}"
+          description: "It may behave differently from host to host. A deploy reached only some of them."
+          action: >-
+            Run {{ range printf "deepops:component_playbook:info{component=%q}"
+            $labels.component | query }}`ansible-playbook -K {{ .Labels.playbook }}`{{
+            end }}. Hosts already right are not changed.
           # evidence: rows('Versions', 'max by (host, version) (os_updates_component_info{component=%q})', '{host} {version}', by='component')
-          evidence: "Versions: {{ with printf `max by (host, version) (os_updates_component_info{component=%q})` $labels.component | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Versions: {{ with printf `(max by (host, version) (os_updates_component_info{component=%q})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((max by (host, version) (os_updates_component_info{component=%q})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"version\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
       # Every host at the same version can still be behind the repository: a pin bumped,
       # the checkout synced, the component's playbook not run. The expected versions are
       # each role's own record expression resolved per host from the role defaults and the
@@ -343,15 +375,23 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
-          summary: "{{ $value }} host(s) have {{ $labels.component }} at a version the repository and config do not pin"
-          description: >-
-            {{ range printf "deepops:component_playbook:info{component=%q}" $labels.component | query }}
-            {{- "" }}`ansible-playbook -K {{ .Labels.playbook }} -l
-            {{ range $i, $s := sortByLabel "host" (printf "max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}" $labels.component $labels.component $labels.component | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
-            installs it.{{ end }}
+          title: "Software at another version than set"
+          summary: >-
+            {{ $labels.component }} is not at its set version on {{ printf "%.0f"
+            $value }} host{{ if ne $value 1.0 }}s{{ end }}
+          description: "They run an older or newer version than the one that was checked."
+          action: >-
+            Run {{ range printf "deepops:component_playbook:info{component=%q}"
+            $labels.component | query }}`ansible-playbook -K {{ .Labels.playbook }} -l
+            {{ range $i, $s := sortByLabel "host" (printf "max by (host, version)
+            (os_updates_component_info{component=%q, version!=\"\"}) unless on (host,
+            version) deepops:component_pin:info{component=%q} and on (host)
+            deepops:component_pin:info{component=%q}" $labels.component
+            $labels.component $labels.component | query) }}{{ if $i }},{{ end }}{{
+            $s.Labels.host }}{{ end }}`{{ end }}.
           # evidence: rows('Installed', 'max by (host, version) (os_updates_component_info{component=%q, version!=""}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}', '{host} {version}', by=('component', 'component', 'component'));
           #   rows('Expected', 'deepops:component_pin:info{component=%q}', '{host} {version}', by='component')
-          evidence: "Installed: {{ with printf `max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}` $labels.component $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Expected: {{ with printf `deepops:component_pin:info{component=%q}` $labels.component | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Installed: {{ with printf `(max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.component $labels.component $labels.component $labels.component $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"version\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Expected: {{ with printf `(deepops:component_pin:info{component=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((deepops:component_pin:info{component=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"version\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
       # The same version can still run older code: a role fix (750eaf09, 2026-11-20) never
       # reached the hosts that only limited runs touched since, and their single deploy
       # commit made them look current. Each whole deploy of a component records on the
@@ -422,16 +462,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
+          title: "Deploy waiting"
           summary: >-
-            {{ $value }} host(s) run {{ $labels.playbook }}{{ $labels.role }} as deployed from older code or config
-          description: >-
-            {{ if $labels.playbook -}}
-            `uv run scripts/deepops/deploy.py --only {{ reReplaceAll ".*/(.*)[.]yml" "$1" $labels.playbook }} -l
-            {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
-            deploys what the checkouts now hold
-            {{- else }}The playbook that applies the role deploys it{{ end }}
-            (scripts/deepops/component_expected.py changes --from REV says what moved).
-            Without --only and -l it runs every playbook that is behind.
+            {{ $labels.playbook }}{{ $labels.role }} has changed since it was deployed
+            on {{ printf "%.0f" $value }} host{{ if ne $value 1.0 }}s{{ end }}
+          description: "These hosts still work as before the change."
+          action: >-
+            {{ if $labels.playbook }}Run `uv run scripts/deepops/deploy.py --only {{
+            reReplaceAll ".*/(.*)[.]yml" "$1" $labels.playbook }} -l {{ range $i, $s
+            := sortByLabel "host" (printf "count by (host)
+            (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})"
+            $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{
+            $s.Labels.host }}{{ end }}`.{{ else }}Run the playbook that applies the
+            role.{{ end }} Without `--only` and `-l` it deploys everything that waits.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="older", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       # What a node boots with is its image's, not what the last deploy gave the running
@@ -471,11 +514,15 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
-          summary: "The node image {{ $labels.image }} holds {{ $value }} component(s) from older code or config, which a node that reboots goes back to"
-          description: >-
-            `uv run scripts/deepops/deploy.py --images` on the Warewulf server builds it
-            again. The running nodes keep what they have; each boots the new build at its
-            next reboot, a new kernel or driver in it too, so when to build is a decision.
+          title: "Node image old"
+          summary: >-
+            The node image {{ $labels.image }} holds {{ printf "%.0f" $value }} part{{
+            if ne $value 1.0 }}s{{ end }} from before a change
+          description: "A node that reboots goes back to them."
+          action: >-
+            Run `uv run scripts/deepops/deploy.py --images` on the Warewulf server.
+            Choose the time: each node takes the new image at its next reboot, a new
+            kernel or driver included.
           # evidence: rows('Components', 'count by (component) (deepops:image_component_behind:info{image=%q})', '{component}', by='image');
           #   rows('Nodes that boot it', 'count by (image) (warewulf_node_image_info{image=%q})', '{value}', by='image')
           evidence: "Components: {{ with printf `count by (component) (deepops:image_component_behind:info{image=%q})` $labels.image | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}. Nodes that boot it: {{ with printf `count by (image) (warewulf_node_image_info{image=%q})` $labels.image | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -486,19 +533,19 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
+          title: "Deploy missing"
           summary: >-
-            {{ $value }} host(s) should have what {{ $labels.playbook }}{{ $labels.role }} deploys but no whole
-            deploy of it is recorded there
-          description: >-
-            What runs there, if anything, is from before the component records or put there
-            by hand, or the host exports no component record at all
-            (deepops:component_record_unreported:info; roles/os_updates exports it).
-            {{ if $labels.playbook -}}
-            `uv run scripts/deepops/deploy.py --only {{ reReplaceAll ".*/(.*)[.]yml" "$1" $labels.playbook }} -l
-            {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
-            deploys it.
-            {{- else }}The playbook that applies the role deploys it.{{ end }}
-            Without --only and -l it runs every playbook that is behind.
+            {{ $labels.playbook }}{{ $labels.role }} was never deployed in full on {{
+            printf "%.0f" $value }} host{{ if ne $value 1.0 }}s{{ end }}
+          description: "These hosts may lack what the others have."
+          action: >-
+            {{ if $labels.playbook }}Run `uv run scripts/deepops/deploy.py --only {{
+            reReplaceAll ".*/(.*)[.]yml" "$1" $labels.playbook }} -l {{ range $i, $s
+            := sortByLabel "host" (printf "count by (host)
+            (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})"
+            $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{
+            $s.Labels.host }}{{ end }}`.{{ else }}Run the playbook that applies the
+            role.{{ end }} Without `--only` and `-l` it deploys everything that waits.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="never", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       # Compared within one OS release and kernel flavour (the release's last word:
@@ -531,11 +578,17 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} different {{ $labels.flavour }} kernels run on the {{ $labels.id }} {{ $labels.version_id }} hosts"
+          title: "Kernel versions differ"
+          summary: >-
+            The {{ $labels.id }} {{ $labels.version_id }} hosts run {{ $value }}
+            different {{ $labels.flavour }} kernels
           description: >-
-            None of them waits for a kernel update or a reboot, so none comes level by itself:
-            a kernel held (`apt-mark showhold`; RHEL family: `dnf versionlock list`), or a host that
-            booted an older one than it has installed (`sudo grub-editenv list`; its boot menu).
+            Programs and drivers may behave differently from host to host. No update
+            or reboot is waiting that would change this.
+          action: >-
+            On a host that is behind, look for a held kernel (`apt-mark showhold`,
+            Rocky Linux: `dnf versionlock list`) or an older one chosen at boot (`sudo
+            grub-editenv list`).
           # evidence: rows('Kernels', 'max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))', '{host} {release}', by=('id', 'version_id'));
-          #   rows('Reboot asked', 'os_updates_reboot_required == 1', '{host}', none='nowhere')
-          evidence: "Kernels: {{ with printf `max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))` $labels.id $labels.version_id | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"release\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with query `os_updates_reboot_required == 1` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}nowhere{{ end }}."
+          #   rows('Needs a reboot', 'os_updates_reboot_required == 1', '{host}', none='nowhere')
+          evidence: "Kernels: {{ with printf `(max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))) * on (host) group_left (host_place) deepops:host_place:info or label_replace((max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.id $labels.version_id $labels.id $labels.version_id | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"release\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Needs a reboot: {{ with query `(os_updates_reboot_required == 1) * on (host) group_left (host_place) deepops:host_place:info or label_replace((os_updates_reboot_required == 1) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}nowhere{{ end }}."

@@ -718,7 +718,7 @@
       },
       "targets": [
         {
-          "expr": "((label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")))",
+          "expr": "((label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((label_replace((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) and on (node) (max by (node) (slurm_node_drain) == 1), \"state\", \"$1, drain\", \"state\", \"(.+)\") or ((max by (node, gpu_type) (slurm_gpu_configured) * on (node) group_left (state) max by (node, state) (slurm_node_state)) unless on (node) (max by (node) (slurm_node_drain) == 1))) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\")",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -883,9 +883,7 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ],
-          "sortBy": "Last *",
-          "sortDesc": true
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -894,7 +892,7 @@
       },
       "targets": [
         {
-          "expr": "count by (account) (host_device:slurm_gpu_allocated:max)",
+          "expr": "label_replace(((count by (account) (host_device:slurm_gpu_allocated:max)) * on (account) group_left (place) (max by (account, place) (deepops_account_order) > bool 0)) or label_replace((count by (account) (host_device:slurm_gpu_allocated:max)) unless on (account) max by (account, place) (deepops_account_order), \"place\", \"~\", \"\", \"\"), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{account}}",
           "datasource": {
             "type": "prometheus",
@@ -949,7 +947,7 @@
       },
       "targets": [
         {
-          "expr": "(((sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) * on (gpu_type) group_left (place) (max by (gpu_type, place) (deepops_gpu_type_order) > bool 0)) or (((sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) unless on (gpu_type) max by (gpu_type, place) (deepops_gpu_type_order))",
+          "expr": "(((sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) * on (gpu_type) group_left (place) (max by (gpu_type, place) (deepops_gpu_type_order) > bool 0)) or label_replace(((sum by (gpu_type) (count by (gpu_type, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (gpu_type) (max by (node, gpu_type) (slurm_gpu_configured))) unless on (gpu_type) max by (gpu_type, place) (deepops_gpu_type_order), \"place\", \"~\", \"\", \"\")",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1019,7 +1017,7 @@
       },
       "targets": [
         {
-          "expr": "(((sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or (((sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")))",
+          "expr": "(((sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace(((sum by (node) (count by (node, host, device) (host_device:slurm_gpu_allocated:max)) or 0 * sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) / sum by (node) (max by (node, gpu_type) (slurm_gpu_configured))) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\")",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1152,7 +1150,7 @@
       },
       "targets": [
         {
-          "expr": "((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) * on (node) group_left (place) (max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) unless on (node) max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")))",
+          "expr": "label_join(label_replace(label_replace(((((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) * on (partition) group_left (pool_place) (max by (partition, pool_place) (label_replace(max by (partition, place) (deepops_partition_order), \"pool_place\", \"$1\", \"place\", \"(.+)\")) > bool 0)) or label_replace((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) unless on (partition) max by (partition, pool_place) (label_replace(max by (partition, place) (deepops_partition_order), \"pool_place\", \"$1\", \"place\", \"(.+)\")), \"pool_place\", \"~\", \"\", \"\")) * on (node) group_left (node_place) (max by (node, node_place) (label_replace(max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")), \"node_place\", \"$1\", \"place\", \"(.+)\")) > bool 0)) or label_replace((((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) * on (partition) group_left (pool_place) (max by (partition, pool_place) (label_replace(max by (partition, place) (deepops_partition_order), \"pool_place\", \"$1\", \"place\", \"(.+)\")) > bool 0)) or label_replace((host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * on (host, device) group_left () host_device:dcgm_gpu_util_ratio:max or host_device:slurm_gpu_allocated:max{user=~\"$user\", job_id=~\"$job_id\"} * (0 / 0)) unless on (partition) max by (partition, pool_place) (label_replace(max by (partition, place) (deepops_partition_order), \"pool_place\", \"$1\", \"place\", \"(.+)\")), \"pool_place\", \"~\", \"\", \"\")) unless on (node) max by (node, node_place) (label_replace(max by (node, place) (label_replace(deepops_host_order, \"node\", \"$1\", \"for_host\", \"(.+)\")), \"node_place\", \"$1\", \"place\", \"(.+)\")), \"node_place\", \"~\", \"\", \"\"), \"gpu_place\", \"0$1\", \"gpu\", \"([0-9])\"), \"gpu_place\", \"$1\", \"gpu\", \"([0-9]{2,})\"), \"place\", \" \", \"pool_place\", \"node_place\", \"gpu_place\")",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1414,7 +1412,7 @@
       },
       "targets": [
         {
-          "expr": "((ALERTS{alertname=\"GpuBusyWithoutJob\"}) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((ALERTS{alertname=\"GpuBusyWithoutJob\"}) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")))",
+          "expr": "((ALERTS{alertname=\"GpuBusyWithoutJob\"}) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((ALERTS{alertname=\"GpuBusyWithoutJob\"}) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\")",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1516,7 +1514,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(((sum by (host) (host:wall_power_watts)) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or ((sum by (host) (host:wall_power_watts)) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\"))), \"_place\", \"$1\", \"place\", \"(.+)\")",
+          "expr": "label_replace(((sum by (host) (host:wall_power_watts)) * on (host) group_left (place) (max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")) > bool 0)) or label_replace((sum by (host) (host:wall_power_watts)) unless on (host) max by (host, place) (label_replace(deepops_host_order, \"host\", \"$1\", \"for_host\", \"(.+)\")), \"place\", \"~\", \"\", \"\"), \"_place\", \"$1\", \"place\", \"(.+)\")",
           "legendFormat": "{{host}}",
           "datasource": {
             "type": "prometheus",

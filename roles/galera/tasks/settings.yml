@@ -1,0 +1,12 @@
+---
+# The cluster's settings for the packages this host has or, on the way to a series of
+# MariaDB's own (upgrade.yml), gets: the library of Galera lies elsewhere in theirs than in
+# the RHEL family's.
+- name: Write the cluster's settings
+  ansible.builtin.template:
+    src: zz-deepops-galera.cnf.j2
+    dest: "{{ galera_cnf }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: galera_cnf_written

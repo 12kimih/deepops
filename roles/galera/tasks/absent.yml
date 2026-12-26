@@ -2,31 +2,37 @@
 # A host no longer one of a cluster's (fewer than three hosts, or this one left them): its
 # MariaDB runs alone again on the data it holds, or, where it holds no database of the
 # role's any more, stops; the data stays for the operator (roles/slurm controller.yml).
-- name: Look for the cluster's settings
+- name: Look for a cluster this host is in
   ansible.builtin.stat:
-    path: "{{ galera_cnf }}"
+    path: "{{ galera_dropin }}"
   register: galera_was
   tags: [always]  # the record step below reads it under any --tags
 
-- name: Remove the cluster's settings
+- name: Leave the cluster
   when: galera_was.stat.exists
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: "{{ galera_items | reject('eq', 'file:' ~ _galera_dropin) | map('regex_replace', '^file:', '') | list }}"
-  register: galera_removed
+  block:
+    - name: Remove the cluster's settings
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ galera_items | reject('eq', 'file:' ~ galera_dropin) | map('regex_replace', '^file:', '') | list }}"
+      register: galera_removed
 
-- name: Remove the start timeout
-  systemd_dropin:
-    path: "{{ _galera_dropin }}"
-    state: absent
+    # By the settings directory's own time: a run that stopped after the removal left a
+    # server that is in the cluster still.
+    - name: Run MariaDB alone on what it holds
+      systemd_unit:
+        name: mariadb
+        state: "{{ 'current' if galera_keep_server | bool else 'stopped' }}"
+        reads: "{{ galera_cnf | dirname }}"
+        written: "{{ galera_removed is changed }}"
+        enabled: "{{ galera_keep_server | bool }}"
 
-- name: Run MariaDB alone on what it holds
-  systemd_unit:
-    name: mariadb
-    state: "{{ 'restarted' if galera_keep_server | bool else 'stopped' }}"
-    enabled: "{{ galera_keep_server | bool }}"
-  when: galera_removed is changed
+- name: Take back what let its copies past SELinux
+  ansible.builtin.include_tasks: selinux.yml
+  vars:
+    galera_policy_state: absent
+  when: galera_was.stat.exists and deepops_selinux | bool
 
 - name: Record that the cluster's settings are gone
   when: galera_was.stat.exists
@@ -39,3 +45,9 @@
     component_record_name: galera
     component_record_items: []
   tags: [always]
+
+# Last: it is what says that this host was in a cluster (roles/galera_defaults).
+- name: Remove the start timeout
+  systemd_dropin:
+    path: "{{ galera_dropin }}"
+    state: absent

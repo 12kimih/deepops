@@ -167,6 +167,9 @@ Three parts of the judge are for what a run of one program with its files cannot
 - **Several asked at once**: which call came first says nothing where a program asks several hosts at a
   time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
   answers by whom it is asked for, not by its turn.
+- **A sentence the case is about**: two programs that both miss their configuration agree, and a case of
+  a dead file server has compared nothing. `says="no answer within 20 s"` fails it unless the Python says
+  those words, in an output or a file it leaves.
 
 A case fails, whatever both programs left, where a run shows nothing of the program: it did not start,
 hung, was ended by a signal, met a stand-in that failed of itself (a command it does not have, a file that
@@ -213,13 +216,13 @@ The guides these come from agree on them; where they did not, one was chosen.
 | Crate | Holds | Python |
 |---|---|---|
 | `ct-text` | characters, numbers, strings, JSON and the messages' languages, as Python has them | i18n, json, shlex, fnmatch |
-| `ct-sys` | exit statuses, processes, signals, files, locks, accounts, time, output, disks | exits, proc, files, dates, blockdev |
+| `ct-sys` | exit statuses, processes, signals, files, locks, accounts, time, output, disks, the mount table, whether a share answers | exits, proc, files, dates, blockdev, fstypes, path_placement, shares |
 | `ct-term` | colours, widths, tables, the live view | render, live |
 | `ct-site` | the site facts, configs and their check, modes, the rules' table, who is a person | site, config, enforcement, accounts, rules (its table) |
 | `ct-slurm` | Slurm's JSON, words, host lists, jobs, GRES, TRES, sizes, accounting, gres.conf; whose a process is; acting on a job | slurm, vocab, sizes, job_cgroup, gres_topology (its reading) |
 | `ct-web` | HTTP, the host's certificates and proxies | urllib |
 | `ct-prom` | Prometheus' text format and API, counters in a textfile, the live figures of GPUs | prom, prometheus, gpu_live, files (its counters) |
-| `ct-walk` | a tree walked once, folders sized and ranked, the mount table, network filesystems | cleanup, fstypes |
+| `ct-walk` | a tree walked once, folders sized and ranked | cleanup |
 | `ct-state` | small documents replaced at once, in files or the failover hosts' database | state, mariadb |
 | `ct-cli` | `Command`, what people type: options, help, completion. `plain`, what timers and deploys run: argparse's parser, help and messages | cli, argparse |
 | `ct-probe` | the shared functions by name, for the judge | - |
@@ -316,7 +319,7 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | a failure nobody caught (a case with `UNCAUGHT`) | a traceback, status 1 | the exception's own text after the program's name, status 1 | frames name lines of the Python |
 | a reader of stdout that has gone | 120, but 0 where more than 8 KiB was written at once | 120 | the interpreter's buffer decided |
 | names of files: a byte that is no UTF-8 beside a character from U+E000 on | sorts before it | sorts after most of them | how the byte is carried in a string |
-| disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
+| disk_quota, scratch_space: a config whose inner parts are of the wrong kind (limits that are a list, an exception without its factor, a uid that is a word, a scan pattern that is no absolute path) | a traceback, sometimes after the first commands ran, or no word where the part is not used yet | refused at once, naming the part, status 2 | read into types before anything is done |
 | scratch_space: the walk's look at an entry | by its path, so through a link put in meanwhile | in the directory held open | a path is never used twice; the removal is the same |
 | any walk of a tree (`ct_walk::walk`): a directory swapped for a link once it was looked at | the link is followed | passed over | a path is never used twice |
 | scratch_space: a folder nested deeper than 989 below its unit | kept, at Python's recursion limit, some levels to either side by what the frames were | kept, at 989 | a limit of the interpreter |
@@ -342,6 +345,8 @@ What the Rust does otherwise, on purpose; everything else that differs is a faul
 | a CA file without a certificate in it | OpenSSL's words | other words | two libraries |
 | job_notice: a token file that cannot be read | a traceback, status 1 | one line, status 3 | as the first row |
 | banner: a command named by a module other than sq, qos or usage | drawn from that module | refused, "no command" | no person runs those by that name |
+| maintenance_window: a job whose GPU detail does not match its nodes | "GPUs not attributed" is said once for each list that is sorted | once for each read of the jobs | a job's place is worked out once; no case shows it |
+| node_recovery: Ctrl-C while nodes are asked | every question handed in is asked to its end, then the run ends | a question under way is cut off, the others are not begun | Ctrl-C ends a run at once; nothing is kept of a look that did not end, in either |
 | ssh_rate: a block factor so large that a float overflows (about 65,000, after 64 repeats) | the gate fails and lets the login in | the longest block | no such overflow |
 | submit_holds: an entry of `ends` without its days | a traceback once it is held | empty texts | as the first row |
 | usage: `login_tmp` without its figures | the login limits are unknown | they are taken as 0 | the role writes both |

@@ -85,7 +85,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from . import accounts, dates, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
+from . import dates, editors, enforcement, files, forbidden, job_cgroup, proc, procfs, prom
 from .accounts import name_of
 from .config import ConfigError
 from .procfs import read as _read
@@ -106,11 +106,6 @@ STUCK = "host_evidence_login_stuck_processes"
 MULTIPLEXERS = frozenset({"tmux", "screen", "zellij", "abduco", "dtach", "mosh-server"})
 # A server none of whose clients runs on this host: its owner's last login counts.
 CLIENTLESS = frozenset({"mosh-server"})
-# Where an editor installs its server in its user's home (VS Code's Remote docs:
-# "~/.vscode-server"; the others' forks name theirs the same way; JetBrains' remote IDE
-# under its cache).
-IDE_DIRS = (".vscode-server", ".vscode-server-insiders", ".cursor-server", ".windsurf-server",
-            ".vscodium-server", ".cache/JetBrains/RemoteDev")  # fmt: skip
 JUPYTER = re.compile(r"(^|/)jupyter-(lab|notebook|server)$")
 # Slurm's clients that wait for a job: the job is the work.
 SLURM_CLIENTS = frozenset({"srun", "salloc", "sattach", "sbatch"})
@@ -220,10 +215,10 @@ def _home(uid):
 
 
 def is_ide(p, home):
-    """Whether P is an editor's or a notebook's server: its executable inside one of
-    IDE_DIRS of HOME (the exe link's path, which a program cannot rename), or Jupyter's
-    command."""
-    if home and accounts.in_home(p.exe, home, IDE_DIRS):
+    """Whether P is an editor's or a notebook's server, or came with one: its executable
+    installed below HOME by an editor (cluster_tools.editors, by the exe link's path, which a
+    program cannot rename), or Jupyter's command."""
+    if home and editors.installed(p.exe, home):
         return True
     return any(JUPYTER.search(a) for a in p.argv[:3])
 

@@ -110,7 +110,7 @@ pub fn disk_message(
         let mine: Vec<&Disk> = disks.iter().filter(|disk| disk.source == *name).collect();
         said.push(format!("{name} {}", fullest(mine.iter().copied())));
         if mine.is_empty() {
-            let silent = quiet.contains(name.as_str());
+            let silent = quiet.contains(&name.as_str());
             let why = if silent { NO_ANSWER } else { NO_FIGURES };
             blocks.extend(cards::part(name, &[why])?);
             continue;
@@ -121,21 +121,14 @@ pub fn disk_message(
         } else {
             cards::sub(&cards::titled("top", ""), &first)?
         };
-        blocks.extend(cards::part(name, &[mounts_table(&mine), first])?);
+        let shared = shared_note(&mine, people);
+        blocks.extend(cards::part(name, &[mounts_table(&mine), first, shared])?);
         let everyone = people_table(&mine, people, None);
         if !everyone.is_empty() {
             let part = cards::part(&cards::titled("per_user", name), &[everyone])?;
             thread.push((format!("{name} {stamp}"), part));
         }
     }
-    let below = if thread.is_empty() {
-        stamp.clone()
-    } else {
-        format!("{} in the thread.", cards::titled("per_user", ""))
-    };
-    let mut notes = vec![below, shared_note(sources, disks, people)];
-    notes.retain(|note| !note.is_empty());
-    blocks.push(cards::note(&notes.join("\n")));
     let said = if said.is_empty() {
         "no figures".to_owned()
     } else {

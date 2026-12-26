@@ -3,17 +3,32 @@
 /// The state and QoS of a GPU a process outside any job uses.
 pub const OUTSIDE_SLURM: &str = "unmanaged";
 
-/// GPU models, those of datacenters and workstations first, each group the newest first.
-pub const GPU_MODELS: &[&[&str]] = &[
-    &["gb300", "b300", "gb200", "b200", "pro_6000", "pro_5000", "pro_4500", "pro_4000", "h200", "l40s", "l4", "l40", "6000_ada", "h100", "a30", "a10", "a40", "a6000", "a100", "rtx_8000", "rtx_6000", "t4", "v100", "p100", "p40", "k80"], // sensitive-guard: allow (NVIDIA's models, not a site's)
-    &["5090", "5080", "4090", "4080", "3090", "3080", "2080", "titan_rtx", "titan_v", "titan_xp", "1080", "titan_x", "titan"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+/// What a list of the past calls a `QoS` or a partition the site no longer has.
+pub const PAST: &str = "earlier";
+
+/// NVIDIA's generations, the oldest first, the models of each in order.
+pub const GPU_GENERATIONS: &[&[&str]] = &[
+    &["titan", "k80"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["titan_x"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["1080", "titan_xp", "p100", "p40"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["titan_v", "v100"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["2080", "titan_rtx", "t4", "rtx_6000", "rtx_8000"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["3080", "3090", "a100", "a6000", "a40", "a10", "a30"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["h100", "h200"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["4080", "4090", "6000_ada", "l40", "l4", "l40s"], // sensitive-guard: allow (NVIDIA's models, not a site's)
+    &["5080", "5090", "pro_4000", "pro_4500", "pro_5000", "pro_6000", "b200", "gb200", "b300", "gb300"], // sensitive-guard: allow (NVIDIA's models, not a site's)
 ];
 
-/// The tiers a QoS is shown by, the first served first.
-pub const QOS_TIERS: &[&str] = &["high", "medium", "low"];
+/// The models in the order a name is searched for them.
+pub const GPU_LOOKUP: &[&str] = &[
+    "6000_ada", "titan_rtx", "titan_xp", "rtx_6000", "rtx_8000", "pro_4000", "pro_4500", "pro_5000", "pro_6000", "titan_x", "titan_v", "titan", "a6000", "gb200", "gb300", "1080", "p100", "v100", "2080", "3080", "3090", "a100", "h100", "h200", "4080", "4090", "l40s", "5080", "5090", "b200", "b300", "k80", "p40", "a40", "a10", "a30", "l40", "t4", "l4", // sensitive-guard: allow (NVIDIA's models, not a site's)
+];
+
+/// The tiers a QoS is shown by, the last served first.
+pub const QOS_TIERS: &[&str] = &["low", "medium", "high"];
 
 /// The first words of QoS names in order.
-pub const QOS_ORDER: &[&str] = &["urgent", "high", "medium", "normal", "low"];
+pub const QOS_ORDER: &[&str] = &["low", "normal", "medium", "high", "urgent"];
 
 /// The words a node's state is one of.
 pub const NODE_CLASSES: &[&str] = &["idle", "mix", "alloc", "maint", "drain", "down"];

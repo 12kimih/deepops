@@ -15,11 +15,12 @@ from judge import HOLDS, NOW, Case, held_by_another
 HOUR, DAY = 3600, 86400
 MASKS = (
     HOLDS,
-    (r"(line 1:) \d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
+    (r"(line 1:) +\d+ Killed", r"\1 N Killed", "bash names the process that was killed"),
 )
 REASON, PROGRAM = "deepops rolling update", "/usr/local/libexec/deepops-reboot"
 FACTS = ("os_updates_pending_packages", "os_updates_reboot_required", "os_updates_apt_ok", "os_updates_metrics_timestamp_seconds", "os_updates_lists_last_success_timestamp_seconds",
          "os_updates_lists_max_age_seconds")  # fmt: skip
+IMAGE, BEHIND, REPORTS = "warewulf_node_image_info", "deepops:node_image_behind:info", "os_updates_packages_digest_info"  # fmt: skip
 SIM = r"""
 import json, os, signal, sys
 now = int(open("now").read())
@@ -275,9 +276,29 @@ def cases():
     other["data"]["result"].append({"metric": {"host": "g2"}, "value": [NOW, "4"]})
     for name, body in {"two targets of a host": "200\n" + json.dumps(two), "a series of another name": "200\n" + json.dumps(other), "a refusal": '400\n{"status": "error", "error": "parse error"}', "an error with success's status": '200\n{"status": "error", "error": "no"}', "no JSON": "200\nhello", "half of it": "200\n{"}.items():  # fmt: skip
         add(f"updates: {name}", state=begun(), prom=body)
+
+    # Nodes that boot an image: their server says which, a rule which are behind.
+    def imaged(*rows):
+        body = json.loads(json.dumps(whole))
+        body["data"]["result"] += [
+            {"metric": {"__name__": n, **labels}, "value": [NOW, "1"]} for n, labels in rows
+        ]
+        return "200\n" + json.dumps(body)
+
+    image = lambda node, name="rocky-9": (IMAGE, {"node": node, "image": name, "host": "head"})  # noqa: E731
+    says = lambda node: (REPORTS, {"host": node, "digest": "d"})  # noqa: E731
+    behind = lambda node: (BEHIND, {"host": node, "image": "rocky-9", "digest": "d"})  # noqa: E731
+    for name, rows in {
+        "all at their last build": [r for n in ("g1", "g2", "g3") for r in (image(n), says(n))], "one behind": [image("g2"), says("g2"), behind("g2")], "one that says nothing of its packages": [image("g3")],
+        "one that says nothing, and is behind": [image("g1"), behind("g1")], "behind, of no image": [says("g1"), behind("g1")], "an image without a name": [image("g1", ""), behind("g1")], "two servers' images": [image("g1"), image("g1", "rocky-10")],
+        "a node only its server knows": [image("g8"), says("g8")], "a server that says it of others": [(IMAGE, {"node": "g9", "image": "x", "host": "g1"})],
+    }.items():  # fmt: skip
+        add(f"updates: {name}", state=begun(), prom=imaged(*rows))
+    add("updates: images alone", state=begun(), prom=samples({}).replace('"result": []', '"result": ' + json.dumps([{"metric": {"__name__": n, **labels}, "value": [NOW, "1"]} for n, labels in (image("g1"), says("g1"), image("g2"))])))  # fmt: skip
     add("updates: no Prometheus set", cfg=config(prometheus_url=""), state=begun())
     add("updates: no key for Prometheus", cfg=json.dumps(config()), state=begun())
     add("updates: nobody listens", cfg=config(prometheus_url="http://127.0.0.1:9"), state=begun())
+    add("broken site facts", state=begun(), live=world(jobs=busy), files={"site.json": "{"}, env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
     add("the first whose jobs end soonest", state=begun(), live=world(jobs=busy))
     add("the first in the config's order", state=begun(("g3", "g1", "g2")), live=world(jobs=[(n, NOW + HOUR, "same") for n in ("g1", "g2", "g3")]))  # fmt: skip
     add("jobs past their end", state=begun(), live=world(jobs=[(n, NOW + HOUR, NOW - HOUR) for n in ("g1", "g2", "g3")]))  # fmt: skip
@@ -378,6 +399,10 @@ BREAKS = [
     ("rolling_updates", 'if facts["reboot"] > 0 else []', "if False else []"),
     ("rolling_updates", '"pending": max,', '"pending": min,'),
     ("rolling_updates", "if fact and not math.isnan(value):", "if fact:"),
+    ("rolling_updates", 'if image := facts.get("image"):', "if image := None:"),
+    ("rolling_updates", 'if not facts.get("reports"):', "if False:"),
+    ("rolling_updates", 'if facts.get("behind"):', "if False:"),
+    ("rolling_updates", 'out.setdefault(r["metric"]["node"], {})["image"]', 'out.setdefault(host_of(r["metric"]), {})["image"]'),
     ("rolling_updates", 'if settings["RebootProgram"] != want:', "if False:"),
     ("rolling_updates", 'if settings["ResumeTimeout"] < at_least:', 'if settings["ResumeTimeout"] <= at_least:'),
     ("rolling_updates", 'math.inf if word.upper() == "INFINITE" else', ""),

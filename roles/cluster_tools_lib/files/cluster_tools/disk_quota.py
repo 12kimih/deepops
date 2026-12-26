@@ -142,7 +142,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import cleanup, config, disk_increase, proc, sizes, state, storage_scale
+from . import cleanup, config, disk_increase, proc, shares, sizes, state, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import matching, write_atomic, write_textfile
@@ -283,8 +283,8 @@ def mounts(text):
     """{mount point: (device, fstype, [options])} from /proc/self/mounts; the last of
     several mounts on one point is the one in use."""
     out = {}
-    for line in text.splitlines():
-        fields = line.split()
+    for line in text.split("\n"):  # cut as the kernel writes it (path_placement.rows)
+        fields = line.split(" ")
         if len(fields) >= 4:
             out[_unescape(fields[1])] = (_unescape(fields[0]), fields[2], fields[3].split(","))
     return out
@@ -522,10 +522,11 @@ class Host:
     """The commands and files the tool reads and changes: replaced in the tests."""
 
     def read(self, path):
-        return Path(path).read_text()
+        """PATH's text: a mount a person named with a byte that is no UTF-8 ends no run."""
+        return Path(path).read_bytes().decode("utf-8", "surrogateescape")
 
     def exists(self, path):
-        return os.path.exists(path)
+        return shares.exists(path)
 
     def space(self, mount):
         """(size, used) in bytes of the filesystem at MOUNT."""
@@ -558,7 +559,12 @@ class Host:
         return cleanup.scandir(path)
 
     def glob(self, pattern):
-        return [p for p in matching(pattern) if os.path.isdir(p) and not os.path.islink(p)]
+        """The directories PATTERN names, no link; one that is a share of its own and silent
+        is none of the filesystem scanned."""
+        look = shares.Look()
+        return [
+            p for p in matching(pattern) if not look.silent(p) and not os.path.islink(p) and look.is_dir(p)
+        ]
 
     def owner(self, uid):
         try:
@@ -1178,6 +1184,8 @@ def main(argv=None):
 
     def body():
         cfg = load_config(args[0])
+        others = [p["filesystem"] for p in (cfg.get("projects") or {}).values()]
+        shares.require(*(cfg.get("filesystems") or {}), *others, *(cfg.get("scan") or {}))
         host = Host()
         if args[1] == "serve":
             print(json.dumps(serve(host, cfg, os.environ.get("SSH_ORIGINAL_COMMAND"), time.time())))

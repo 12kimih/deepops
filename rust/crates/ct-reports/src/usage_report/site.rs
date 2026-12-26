@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use ct_notify::cards::{self, Report};
 use ct_notify::rich;
+use ct_notify::slack::text::escape;
 use ct_notify::slack::{Page, Slack};
 use ct_prom::api::At;
 use ct_sys::exits::Failure;
@@ -21,8 +22,7 @@ use super::hours::{Hours, facts, idle_share, in_jobs, outside_fact, outside_titl
 use super::kept::{Day, Kept};
 use super::period::{day_span, last_month};
 use super::{
-    ANSWER, DAY_KEY, DISK_KEY, MONTH_KEY, PIN_LOOKBACK, Reports, WEEK_KEY, days_before, label,
-    stored, went_on,
+    ANSWER, DAY_KEY, DISK_KEY, MONTH_KEY, Reports, WEEK_KEY, days_before, label, stored, went_on,
 };
 use crate::site_usage::{self, Gpus, NO_ANSWER, answers, gpus_now, silent};
 
@@ -32,14 +32,13 @@ const COMPLETE_WITHIN: f64 = 8.0 * DAY;
 
 type Figures = IndexMap<String, Gpus>;
 
-/// The small print that names the sources that did not answer; none where all did.
-pub(super) fn missing_note(missing: &[String]) -> Option<Json> {
-    missing_words(missing).map(|words| cards::note(&words))
-}
-
-fn missing_words(missing: &[String]) -> Option<String> {
-    let names: Vec<&str> = silent(missing).into_iter().collect();
-    (!names.is_empty()).then(|| format!("No answer: {}.", names.join(", ")))
+/// The part that names the sources that did not answer; none where all did.
+pub(super) fn missing_part(missing: &[String]) -> Vec<Json> {
+    let silent = silent(missing).into_iter();
+    let lines: Vec<String> = silent
+        .map(|name| format!("{}: no answer", escape(name)))
+        .collect();
+    cards::missing(&lines)
 }
 
 /// What a message's own mark says of the sources it lacks.
@@ -117,7 +116,7 @@ impl Reports<'_> {
             figures.push(("GPUs allocated".to_owned(), value, ""));
             if now.outside != 0 {
                 let outside = format!("{} GPUs", outside_title());
-                figures.push((outside, now.outside.to_string(), ""));
+                figures.push((outside, format!("{} outside Slurm", now.outside), ""));
             }
         }
         let share = idle_share(held, idle);
@@ -147,7 +146,7 @@ impl Reports<'_> {
         let quiet = silent(missing);
         let pages = self.config.sources.iter().map(|source| {
             let name = source.name.as_str();
-            if quiet.contains(name) {
+            if quiet.contains(&name) {
                 let mut blocks = rich::blocks(&format!("**{name}**"));
                 blocks.push(cards::note(NO_ANSWER));
                 let text = format!("{name}: no answer");
@@ -175,11 +174,7 @@ impl Reports<'_> {
         let figures = moment.facts();
         let mut blocks = vec![cards::status(Report::Usage, &stamp), facts(&figures)?];
         blocks.extend(self.usage_parts(rows)?);
-        let mut note = "Updated hourly. Each server in the thread.".to_owned();
-        if let Some(words) = missing_words(missing) {
-            note = format!("{note} {words}");
-        }
-        blocks.push(cards::note(&note));
+        blocks.extend(missing_part(missing));
         Ok(Page {
             text: first_line(&stamp, &figures),
             blocks,
@@ -200,7 +195,7 @@ impl Reports<'_> {
         } else {
             self.day_summary(date, samples, "", Some(rows))?
         };
-        card.blocks.extend(missing_note(missing));
+        card.blocks.extend(missing_part(missing));
         Ok((card, self.site_thread(rows, None, missing)?))
     }
 
@@ -299,8 +294,7 @@ impl Reports<'_> {
         let key = format!("{DAY_KEY} {today}");
         let record = self.keep(slack, &key, &card, Some(&thread), day.record(), Map::new())?;
         day.kept = record.to_json();
-        slack.pin_only(&record.channel, &record.ts, DAY_KEY, now - PIN_LOOKBACK)?;
-        Ok(())
+        self.pin_reports(slack, &record)
     }
 
     /// Draws again, in place, each of the site's messages that lacks a source which answers now, so

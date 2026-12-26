@@ -56,6 +56,11 @@ impl Moment {
             .collect()
     }
 
+    /// "2026-12-09 02:00": as the administrators read it.
+    pub(super) fn plain(self) -> String {
+        time::minute(self.local())
+    }
+
     /// "2026-12-09(Wed) 02:00": as people plan by it.
     pub(super) fn day(self, language: Language) -> String {
         time::weekday_minute(self.local(), language)

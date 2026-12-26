@@ -39,6 +39,7 @@ pub fn kind(error: &io::Error) -> &'static str {
 pub fn with_kind(failure: &Failure) -> String {
     let kind = match failure {
         Failure::File { error, .. } => kind(error),
+        Failure::NoAnswer(_) => "NoAnswer",
         _ => "OSError",
     };
     format!("{kind}: {}", of(failure))

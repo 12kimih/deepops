@@ -29,9 +29,9 @@ FACTS = {
             "topology": {
                 "cpu_topology": {
                     "sockets": "1",
-                    "cores_per_socket": "4",
+                    "cores_per_socket": "8",
                     "threads_per_core": "2",
-                    "logical_cpus": "8",
+                    "logical_cpus": "16",
                 },
             },
             "gpus": {"count": 2, "device_ids": ["0x0000", "0x0000"]},
