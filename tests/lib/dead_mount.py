@@ -13,11 +13,13 @@ as a program that sleeps on it: who asked then ends at no signal, not even SIGKI
 frees whoever still waits (fuse(4)): no process stays behind.
 """
 
+import contextlib
 import ctypes
 import json
 import os
 import select
 import signal
+import socket
 import struct
 import subprocess
 import tempfile
@@ -88,6 +90,63 @@ def answer(device):
     os.write(device, struct.pack("<IiQ", 16 + len(body), error, unique) + body)
 
 
+def _numbers(pid):
+    """The numbers of the FUSE connections in the mount table of the process PID."""
+    try:
+        with open(f"/proc/{pid}/mountinfo") as f:
+            return {line.split()[2].partition(":")[2] for line in f if " - fuse " in line}
+    except OSError:  # it is gone, or of a namespace this one may not look into
+        return set()
+
+
+def keep(handed, life):
+    """Serves the filesystems whose devices come by the socket HANDED: takes every question and
+    answers none, until HANDED or the pipe LIFE is closed at its other end, however that came.
+    LIFE says the pid of the one that mounts them first.
+
+    To be a process of its own, that never looks into such a filesystem, and the only one that
+    has the devices: the kernel frees who waits there when the last one with the device is gone,
+    and who waits there does not go, by no signal. A thread that waited in the process that also
+    served it stayed for good, and Slurm took the node out of service (2026-12-27)."""
+    pid, devices, both = None, [], True
+    while both:
+        for ready in select.select([life, handed, *devices], [], [])[0]:
+            if ready == life:
+                told = os.read(life, 32)
+                pid, both = (int(told), both) if told else (pid, False)
+            elif ready == handed:
+                fds = socket.recv_fds(handed, 1, 1)[1]
+                if not fds:
+                    both = False
+                    continue
+                answer(fds[0])
+                devices += fds
+                handed.send(b".")
+            else:
+                try:
+                    os.read(ready, 1 << 17)
+                except OSError:  # unmounted
+                    devices.remove(ready)
+                    os.close(ready)
+    # By its number while the device is held, so that the number is no other's yet: the way that
+    # needs nobody to let go of anything. Then by the device.
+    for number in _numbers(pid) if devices and pid else ():
+        with contextlib.suppress(OSError), open(f"/sys/fs/fuse/connections/{number}/abort", "w") as f:
+            f.write("1")
+    for device in devices:
+        os.close(device)
+
+
+def hand_over(path, handed):
+    """Mounts a filesystem at PATH that keep(), at the other end of HANDED, serves from then on:
+    this process has the device no more when it returns."""
+    device = mount(path)
+    socket.send_fds(handed, [b"."], [device])
+    os.close(device)
+    if not handed.recv(1):
+        raise OSError("nobody serves the filesystem")
+
+
 def _asks(call, directory, said, device):
     """CALL's process: opens, stands there, says so and calls."""
     os.close(device)  # or the device would never be closed while this one waits
@@ -148,14 +207,20 @@ def in_a_vm():
         return False
 
 
+def only_in_a_vm():
+    """The gate of every test that has such a filesystem made: skipped elsewhere, and counted
+    (scripts/deepops/guest_tests.py)."""
+    if not in_a_vm():
+        raise unittest.SkipTest("a filesystem that answers nothing, only in a virtual machine")
+
+
 def run(call, taken=False, seconds=SECONDS):
     """What CALL(directory, fds) returns while the filesystem at DIRECTORY answers nothing;
     HUNG where it does not return. Only in a virtual machine: a process that waits here ends
     at no signal, so a run that is killed can leave one in the kernel (D), and a compute node
     whose job does not end is taken out of service (2026-12-27: one for two hours). Skips the
     test elsewhere, and where the host allows no such mount."""
-    if not in_a_vm():
-        raise unittest.SkipTest("a filesystem that answers nothing, only in a virtual machine")
+    only_in_a_vm()
     with tempfile.TemporaryDirectory() as top:
         theirs, ours = os.pipe()
         child = os.fork()

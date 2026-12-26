@@ -167,6 +167,9 @@ Three parts of the judge are for what a run of one program with its files cannot
 - **Several asked at once**: which call came first says nothing where a program asks several hosts at a
   time. Such a case sets `TOGETHER`: its calls are compared in the order of their words, and each stand-in
   answers by whom it is asked for, not by its turn.
+- **A file server that is gone** is a filesystem that takes every question and answers none
+  ([`dead_mount.py`](../tests/lib/dead_mount.py)). Who waits there ends by no signal, so no node runs such a
+  case: a run names those it left out, and `judge.py run --dead` runs them, in a virtual machine alone.
 - **A sentence the case is about**: two programs that both miss their configuration agree, and a case of
   a dead file server has compared nothing. `says="no answer within 20 s"` fails it unless the Python says
   those words, in an output or a file it leaves.

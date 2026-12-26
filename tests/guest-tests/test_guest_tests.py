@@ -18,6 +18,7 @@ SUITE = """
 import unittest, dead_mount
 class Made(unittest.TestCase):
     def test_on_it(self):
+        dead_mount.only_in_a_vm()
         dead_mount.run(lambda directory, fds: None)
     def test_beside_it(self):
         self.fail("no matter here")
@@ -30,6 +31,7 @@ class Guest(unittest.TestCase):
         before = list(sys.path)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(guest_tests, "ROOT", Path(tmp)), \
                 mock.patch.object(guest_tests.dead_mount, "run", run), \
+                mock.patch.object(guest_tests.dead_mount, "in_a_vm", return_value=True), \
                 contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
             Path(tmp, "test_made_for_guest_tests.py").write_text(SUITE)
             ran, bad = guest_tests.outcome("test_made_for_guest_tests.py")

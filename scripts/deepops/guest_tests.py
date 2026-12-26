@@ -39,17 +39,17 @@ class Dead(unittest.TextTestResult):
     """Which tests asked for the dead mount, and what became of them."""
 
     def startTest(self, test):  # noqa: N802
-        self.asked, real = False, dead_mount.run
+        self.asked, real = False, dead_mount.only_in_a_vm
 
-        def run(*args, **kwargs):
+        def only_in_a_vm():
             self.asked = True
-            return real(*args, **kwargs)
+            real()
 
-        self._real, dead_mount.run = real, run
+        self._real, dead_mount.only_in_a_vm = real, only_in_a_vm
         super().startTest(test)
 
     def stopTest(self, test):  # noqa: N802
-        dead_mount.run = self._real
+        dead_mount.only_in_a_vm = self._real
         if self.asked:
             self.ran.append(test.id())
         super().stopTest(test)
