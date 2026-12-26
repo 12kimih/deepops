@@ -522,6 +522,19 @@ class NeededPackagesStay(unittest.TestCase):
         self.assertEqual(packages_protected_taken(["systemd-coredump:amd64"], ["systemd-coredump"],
                                                   ["systemd-coredump"]), [])  # fmt: skip
 
+    def test_a_package_one_that_stays_needs_is_left_to_it(self):
+        """disk_quota's removal listed quota, which nfs-utils needs on Rocky Linux: refused, and
+        the NFS server's deploy ended there (2026-12-26)."""
+        needed = _packages.packages_needed_by_kept
+        dnf = {"quota": ["nfs-utils"], "lua": [], "a": ["b"], "b": ["other"]}
+        self.assertEqual(needed(dnf, ["nfs-utils", "b"]), ["quota"], "b itself goes")
+        apt = {
+            "libx": ["libx", "Reverse Depends:", "  tool", " |other:amd64"],
+            "liby": ["liby", "Reverse Depends:"],
+        }
+        self.assertEqual(needed(apt, ["oth*"]), ["libx"])
+        self.assertEqual(needed(apt, ["Reverse*", "liby"]), [])
+
     def test_components_retired_together_free_the_package_they_share(self):
         # nis-client.yml on a host with the NIS client and server, both retired: yp-tools,
         # recorded by both, was refused whichever went first (ARA 256, 2026-11-23).

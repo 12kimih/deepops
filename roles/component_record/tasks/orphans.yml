@@ -155,9 +155,9 @@
 - name: Remove packages
   ansible.builtin.include_role:
     name: host_baseline
-    tasks_from: absent
+    tasks_from: orphans
   vars:
-    host_baseline_absent_packages: "{{ component_record_orphans.package }}"
+    host_baseline_orphans: "{{ component_record_orphans.package }}"
     host_baseline_released_by: "{{ [component_record_name] if component_record_action == 'absent' else [] }}"
   when: component_record_orphans.package | length > 0
 

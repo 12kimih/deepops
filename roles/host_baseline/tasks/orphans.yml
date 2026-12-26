@@ -1,0 +1,59 @@
+---
+# The packages of a component that goes (roles/component_record tasks/orphans.yml), but those a
+# package needs that a component which stays records: they are left to the package manager,
+# marked as brought by it, and go with it. The refusal of a removal that takes a protected
+# package (absent_remove.yml) is for a person's list; here no list can be shortened, and a
+# Rocky Linux NFS server without disk quotas could not finish a deploy (nfs-utils needs
+# quota, 2026-12-26).
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
+# dnf also finds one that needs what the package provides (a library in it); rpm's own
+# --whatrequires matches the name alone.
+- name: Read what needs each package on the host
+  ansible.builtin.command:
+    argv: >-
+      {{ ['apt-cache', 'rdepends', '--installed', '--important', item] if ansible_facts.os_family == 'Debian'
+         else ['dnf', '-q', 'repoquery', '--installed', '--whatrequires', item, '--qf', '%{name}\n'] }}
+  loop: "{{ host_baseline_orphans | reject('search', '[*?\\[]') | list }}"
+  register: host_baseline_needing
+  # apt: 100 for a name it does not know, and while it rebuilds its cache.
+  until: host_baseline_needing is succeeded or 'No packages found' in host_baseline_needing.stderr
+  retries: 3
+  delay: 10
+  changed_when: false
+  failed_when: host_baseline_needing.rc != 0 and 'No packages found' not in host_baseline_needing.stderr
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note the packages one that stays needs
+  ansible.builtin.set_fact:
+    host_baseline_left: >-
+      {{ dict(host_baseline_needing.results | map(attribute='item') | zip(host_baseline_needing.results | map(attribute='stdout_lines')))
+         | packages_needed_by_kept(_host_baseline_recorded + host_baseline_protected_packages) }}
+
+- name: Read which of them were installed by name
+  ansible.builtin.command:
+    argv: >-
+      {{ (['apt-mark', 'showmanual'] if ansible_facts.os_family == 'Debian'
+          else ['dnf', '-q', 'repoquery', '--installed', '--qf', '%{name} %{reason}\n']) + host_baseline_left }}
+  register: host_baseline_left_by_name
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: host_baseline_left | length > 0
+
+- name: Leave them to the packages that need them
+  change_command:
+    argv: "{{ _host_baseline_mark[ansible_facts.os_family | lower].auto + _by_name }}"
+  vars:
+    # dnf's reason of a package installed by request is user.
+    _by_name: >-
+      {{ host_baseline_left_by_name.stdout_lines | default([]) | map('regex_replace', ' user$', '')
+         | select('in', host_baseline_left) | unique | list }}
+  when: _by_name | length > 0
+
+- name: Remove the others
+  vars:
+    host_baseline_absent_packages: "{{ host_baseline_orphans | difference(host_baseline_left) }}"
+  ansible.builtin.include_tasks: absent.yml

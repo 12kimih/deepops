@@ -41,6 +41,17 @@
               - ansible_failed_result.msg is search(absent_test.tool)
             fail_msg: "{{ ansible_failed_result.msg | default(ansible_failed_result) }}"
 
+    # A component that goes lists the library, and the tool that stays needs it: left to the
+    # tool, no refusal and no removal (quota, which nfs-utils needs on Rocky Linux).
+    - name: Take away a component's library that a package that stays needs
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: orphans
+      vars:
+        host_baseline_orphans: ["{{ absent_test.needed }}", deepops-no-such-package]
+        host_baseline_protected_packages: ["{{ absent_test.pattern }}"]
+      when: absent_test.tool in ansible_facts.packages
+
     - name: Remove the tool, the library it shares with the host kept
       ansible.builtin.include_role:
         name: host_baseline
