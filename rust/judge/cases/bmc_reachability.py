@@ -120,6 +120,7 @@ def cases():
 
 
 BREAKS = [
+    ('bmc_reachability', 'address if isinstance(address, str) else ""', 'address'),
     ("bmc_reachability", "PING, PONG = 0x80, 0x40", "PING, PONG = 0x80, 0x80"),
     ("bmc_reachability", "if len(data) < 12:", "if len(data) < 13:"),
     ("bmc_reachability", "if ver != 0x06 or cls != 0x06 or kind != PONG:", "if cls != 0x06 or kind != PONG:"),

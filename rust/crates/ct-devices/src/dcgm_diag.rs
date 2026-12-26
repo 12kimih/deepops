@@ -21,8 +21,6 @@ use ct_text::number::{ceil, parse_float, parse_int};
 use ct_text::text::{lines, strip};
 use indexmap::IndexMap;
 
-use crate::said::died;
-
 const NAME: &str = "dcgm-diag";
 /// Bounds only so that no run hangs for ever: discovery answers in seconds, the longest run
 /// level takes hours. Whoever calls this bounds the whole by its level.
@@ -132,7 +130,7 @@ fn power_limits(listing: &str) -> IndexMap<String, Option<f64>> {
     let mut found: IndexMap<String, Option<f64>> = IndexMap::new();
     for line in lines(listing) {
         let (name, watts) = line.rsplit_once(',').unwrap_or(("", line));
-        let watts = parse_float(watts);
+        let watts = parse_float(watts).filter(|watts| watts.is_finite());
         found
             .entry(strip(name).to_owned())
             .and_modify(|lowest| {
@@ -148,21 +146,9 @@ fn power_limits(listing: &str) -> IndexMap<String, Option<f64>> {
 }
 
 /// The power test's target for a model, where its limit is known; else DCGM's default stands.
-fn target(limit: Option<f64>) -> Result<Vec<String>, Failure> {
-    let Some(limit) = limit else {
-        return Ok(Vec::new());
-    };
-    if !limit.is_finite() {
-        // BUG(port): a limit that is no number ends the run instead of leaving the default.
-        let kind = if limit.is_nan() { "NaN" } else { "infinity" };
-        let why = format!("cannot convert float {kind} to integer");
-        return Err(died(NAME, &why));
-    }
-    let watts = ceil(limit) - 1;
-    Ok(vec![
-        "-p".to_owned(),
-        format!("targeted_power.target_power={watts}"),
-    ])
+fn target(limit: Option<f64>) -> Vec<String> {
+    let watts = limit.map(|limit| format!("targeted_power.target_power={}", ceil(limit) - 1));
+    watts.map_or_else(Vec::new, |watts| vec!["-p".to_owned(), watts])
 }
 
 /// Runs a program to its end; its failures are statuses, but for a stop from outside.
@@ -216,7 +202,7 @@ fn diagnose(asked: &Asked) -> Result<(u8, String), Failure> {
         let gpus = ids.join(",");
         let mut argv = dcgmi("diag");
         argv.extend(["-r", &asked.level.0, "-i", &gpus].map(str::to_owned));
-        argv.extend(target(limits.get(model).copied().flatten())?);
+        argv.extend(target(limits.get(model).copied().flatten()));
         if asked.as_json {
             argv.push("-j".to_owned());
         }

@@ -129,7 +129,7 @@ impl<'h> Look<'h> {
         if let Some(pids) = self.pids.get() {
             return Ok(pids);
         }
-        let pids = listpids::ask(&self.host.scontrol)?.unwrap_or_default();
+        let pids = listpids::ask(super::NAME, &self.host.scontrol)?.unwrap_or_default();
         Ok(self.pids.get_or_init(|| pids))
     }
 

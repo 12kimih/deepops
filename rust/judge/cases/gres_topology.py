@@ -93,12 +93,9 @@ def cases():
     for name, line in lines.items():
         name_, line = ("", line) if "Name=" in line else ("Name=gpu ", line)
         for auto in ("", "AutoDetect=nvml\n"):
-            # A list that is none is refused by the program's reader of numbers alone.
-            uncaught = "gres-topology" if name in ("cores that are no list", "equal signs") else ""
             add(
                 f"a line with {name}{', AutoDetect' if auto else ''}",
                 conf=f"{auto}NodeName=n1 {name_}{line}\n",
-                uncaught=uncaught,
             )
     wrong = "Name=gpu File=/dev/nvidia[0-3]"
     for name, text in {
@@ -174,6 +171,7 @@ def cases():
 
 
 BREAKS = [
+    ('gres_topology', 'not lists of numbers', 'no lists of numbers'),
     ("gres_topology", 'if autodetect != "off" and line.get("Cores") is None:', 'if autodetect != "off":'),
     ("gres_topology", "if None in sockets or len(sockets) > 1:", "if len(sockets) > 1:"),
     ("gres_topology", "sorted(first, key=lambda k: (rank[k[0]], k[1]))", "sorted(first, key=lambda k: k[1])"),
@@ -181,7 +179,7 @@ BREAKS = [
     ("gres_topology", "if nodes is not None and node not in hostnames(nodes):", "if nodes is not None and node != nodes:"),
     ("gres_topology", "if nodes is None and len(keys) == 1:", "if nodes is None:"),
     ("gres_topology", "return lines, own if own is not None else common", "return lines, common"),
-    ("gres_topology", "seen = [f for f in named if f in measured]", "seen = named[:1] if named[0] in measured else []"),
+    ("gres_topology", "seen = [f for f in files(line[\"File\"]) if f in measured]", "seen = [f for f in files(line[\"File\"])[:1] if f in measured]"),
     ("gres_topology", 'if environ.get("SLURM_CONF"):', 'if "SLURM_CONF" in environ:'),
     ("gres_topology", "for d in (slurm_dir, SLURMD_COPY):", "for d in (slurm_dir,):"),
     ("gres_topology", "if parts and n == parts[-1][1] + 1:", "if parts and n <= parts[-1][1] + 2:"),

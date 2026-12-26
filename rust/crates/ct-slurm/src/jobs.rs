@@ -444,7 +444,9 @@ pub fn off_default(
 /// The share of the nearest of what was wanted, None where it is one of them to 1 % (Slurm
 /// prints memory rounded).
 fn share(got: i64, wants: &[i64]) -> Option<f64> {
-    let near = *wants.iter().min_by_key(|&&want| (got - want).abs())?;
+    let near = *wants
+        .iter()
+        .min_by_key(|&&want| ((got - want).abs(), want))?;
     let (got, near) = (number::float(got), number::float(near));
     ((got - near).abs() > near * 0.01).then(|| number::round_to(got / near, 3))
 }

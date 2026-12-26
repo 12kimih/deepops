@@ -115,7 +115,7 @@ fn run(config: &Config) -> Result<u8, Failure> {
     let any_job = live.values().any(|group| !group.is_login);
     // No job here: no Slurm to ask.
     let pids = if any_job {
-        listpids::ask(&config.scontrol)?
+        listpids::ask(NAME, &config.scontrol)?
     } else {
         None
     };
