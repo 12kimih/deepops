@@ -141,14 +141,13 @@ impl Judge for OfPerson<'_> {
             return Some(format!("used {day}"));
         }
         let uid = entry.owner();
-        let people = || self.config.people.iter().filter(|(_, own)| **own == uid);
-        if people().any(|(login, _)| login == self.user) {
+        if self.config.people.get(self.user) == Some(&uid) {
             return None;
         }
         if self.config.is_service(uid) {
             return Some("root's or a system account's".to_owned());
         }
-        if self.in_own && people().next().is_none() {
+        if self.in_own && self.config.login_of(uid).is_none() {
             return None;
         }
         Some("another person's".to_owned())
