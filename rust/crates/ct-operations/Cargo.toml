@@ -9,6 +9,22 @@ publish.workspace = true
 
 [dependencies]
 ct-cli.workspace = true
+ct-prom.workspace = true
+ct-site.workspace = true
+ct-slurm.workspace = true
+ct-state.workspace = true
+ct-storage.workspace = true
+ct-sys.workspace = true
+ct-text.workspace = true
+ct-walk.workspace = true
+flate2.workspace = true
+indexmap.workspace = true
+jiff.workspace = true
+nix.workspace = true
+# A socket systemd passes is known by its number alone (share.rs).
+rustix = { workspace = true, features = ["process"] }
+signal-hook.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,20 @@
+#!/bin/bash
+# The stand-in of every program here (each only reads this file): it does what the case
+# wrote for it, a piece of bash with the program's arguments and standard input. For the
+# call N of a program that is replies/PROGRAM.N in the run's directory, else replies/PROGRAM;
+# without either the few that only move files are the host's own.
+me=${0##*/}
+printf x >>"replies/$me.count"
+count=$(<"replies/$me.count")
+for reply in "replies/$me.${#count}" "replies/$me"; do
+    if [ -e "$reply" ]; then
+        # shellcheck source=/dev/null
+        . "$reply"
+        exit
+    fi
+done
+case $me in
+    sh | ls | mkdir | mv | rm) exec "/usr/bin/$me" "$@" ;;
+esac
+echo "$me: the case has no reply for: $*" >&2
+exit 1
