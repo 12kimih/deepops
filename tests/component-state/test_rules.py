@@ -224,6 +224,17 @@ class Playbooks(unittest.TestCase):
                 with self.subTest(playbook=str(path.relative_to(ROOT)), component=name):
                     self.assertIn(" ".join(str(entry.get(f"{name}_state")).split()), (want, "kept"))
 
+    def test_a_component_play_takes_its_phase_from_whoever_runs_it(self):
+        """A cluster playbook imports a component's twice, once a phase, and run by itself it
+        converges. A play that set the phase to install left an absent component `kept` on
+        every host, so never recorded there: said as never deployed after each deploy."""
+        found = []
+        for path in tracked("playbooks/*.yml", "playbooks/*.yaml"):
+            for play in yaml.safe_load(path.read_text()) or []:
+                if "hosts" in play and "deepops_phase" in (play.get("vars") or {}):
+                    found.append((path.relative_to(ROOT).as_posix(), play["vars"]["deepops_phase"]))
+        self.assertEqual([f for f in found if f[1] != "require"], [], "leave deepops_phase to the caller")
+
     def test_deploys_install_needs_first_and_remove_in_reverse(self):
         for deploy in repo_files.DEPLOYS:
             imports = []
