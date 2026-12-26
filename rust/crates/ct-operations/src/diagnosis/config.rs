@@ -123,7 +123,9 @@ impl Config {
     /// Minutes a node is held from the start of its reservation: until a look finds it empty,
     /// then two runs and a margin.
     pub(super) fn hold_minutes(&self) -> i64 {
-        PURGE_MINUTES + ceil(float(2 * self.timeout + 300) / 60.0)
+        PURGE_MINUTES.saturating_add(ceil(
+            float(self.timeout.saturating_mul(2).saturating_add(300)) / 60.0,
+        ))
     }
 
     /// The minutes Slurm gives one run.
@@ -133,7 +135,7 @@ impl Config {
 
     /// How long one run is waited for.
     pub(super) fn patience(&self) -> Duration {
-        Duration::from_secs(u64::try_from(self.timeout + 120).unwrap_or(0))
+        Duration::from_secs(u64::try_from(self.timeout.saturating_add(120)).unwrap_or(0))
     }
 }
 
