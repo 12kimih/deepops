@@ -253,9 +253,14 @@ fi
 # they took four minutes); the hook runs those its change reaches, as for tests/ (below).
 if ! "${config_only}"; then
     mapfile -d '' -t validation_tests < <(git ls-files -z -- 'scripts/validation/tests/test_*.py')
-    for test_file in "${validation_tests[@]}"; do
-        step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "$(basename "${test_file}")" -q
-    done
+    while IFS=$'\t' read -r test_file unit; do
+        module="$(basename "${test_file}" .py)"
+        if [ -n "${unit}" ]; then  # a slow one's methods, as for tests/
+            step "unit tests (${test_file%.py}.${unit})" "${isolated[@]}" bash -c "cd scripts/validation/tests && ${python} '${strict}' -q '${module}.${unit}'"
+        else
+            step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "${module}.py" -q
+        fi
+    done < <(printf '%s\n' "${validation_tests[@]}" | "${python}" scripts/deepops/check_times.py units "${times}")
 fi
 
 if ! "${fast}" && ! "${config_only}"; then

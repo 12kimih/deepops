@@ -627,7 +627,7 @@ class RunSources(unittest.TestCase):
     def expected(self, host="a", name="chrony"):
         import component_source
 
-        return component_source.sources(self.config)[host][name]
+        return component_source.sources(self.config, hosts=[host], names=[name])[host][name]
 
     def setUp(self):
         import local_scratch

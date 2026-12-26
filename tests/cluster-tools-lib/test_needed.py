@@ -184,19 +184,23 @@ class Package(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertNotIn("cluster-tools.yml", self.said)
 
+    def stopped(self, **changed):
+        """A host whose live package has CHANGED, which the role uses, is left as it is."""
+        before = self.publish_old(**changed)
+        self.assertEqual(self.deploy(), (False, False), self.said)
+        self.assertIn(f"{next(iter(changed))}.py differ", self.said)
+        self.assertIn("Deploy with `uv run scripts/deepops/deploy.py`", self.said)
+        self.assertEqual(self.snapshot(), before)
+        # A preview shows the change it was run for, and what the deploy will refuse.
+        self.assertTrue(self.deploy("--check")[0], self.said)
+        self.assertIn(f"({next(iter(changed))}.py)", self.said)
+        self.assertEqual(self.snapshot(), before)
+
     def test_other_code_in_what_the_role_uses_stops_the_host_before_anything_is_written(self):
-        for changed in ({"bans": "OLD = True\n"}, {"render": None}):
-            with self.subTest(changed=changed):
-                subprocess.run(["rm", "-rf", str(self.dir / "lib")], check=True)
-                before = self.publish_old(**changed)
-                self.assertEqual(self.deploy(), (False, False), self.said)
-                self.assertIn(f"{next(iter(changed))}.py differ", self.said)
-                self.assertIn("Deploy with `uv run scripts/deepops/deploy.py`", self.said)
-                self.assertEqual(self.snapshot(), before)
-                # A preview shows the change it was run for, and what the deploy will refuse.
-                self.assertTrue(self.deploy("--check")[0], self.said)
-                self.assertIn(f"({next(iter(changed))}.py)", self.said)
-                self.assertEqual(self.snapshot(), before)
+        self.stopped(bans="OLD = True\n")
+
+    def test_a_module_gone_of_what_the_role_uses_stops_the_host_as_other_code_does(self):
+        self.stopped(render=None)
 
     def test_one_part_of_a_role_run_by_a_task_is_held_to_the_same_first(self):
         """slurm-upgrade.yml includes the role by its parts, `version` before any change."""
@@ -211,20 +215,23 @@ class Package(unittest.TestCase):
         self.assertEqual(self.deploy(), (False, False), self.said)
         self.assertIn("bans.py differ", self.said)
 
-    def test_the_packages_own_playbook_and_a_site_deploy_move_it(self):
-        for mover in ({"cluster_tools_lib_move": True}, {"deepops_site_run": "slurm-cluster"}):
-            with self.subTest(mover=mover):
-                subprocess.run(["rm", "-rf", str(self.dir / "lib")], check=True)
-                self.publish_old()
-                old = self.dir / "lib" / "releases" / "0ld" / "cluster_tools"
-                old.mkdir(parents=True)
-                for name in ("__init__", "bans"):
-                    (old / f"{name}.py").write_text("OLD = True\n")
-                self.live.unlink()
-                self.live.symlink_to(old)
-                self.assertEqual(self.deploy()[0], False, self.said)
-                self.assertEqual(self.deploy(**mover), (True, True), self.said)
-                self.assertEqual((self.live / "bans.py").read_text(), MODULES["bans"].read_text())
+    def moved_by(self, **mover):
+        self.publish_old()
+        old = self.dir / "lib" / "releases" / "0ld" / "cluster_tools"
+        old.mkdir(parents=True)
+        for name in ("__init__", "bans"):
+            (old / f"{name}.py").write_text("OLD = True\n")
+        self.live.unlink()
+        self.live.symlink_to(old)
+        self.assertEqual(self.deploy()[0], False, self.said)
+        self.assertEqual(self.deploy(**mover), (True, True), self.said)
+        self.assertEqual((self.live / "bans.py").read_text(), MODULES["bans"].read_text())
+
+    def test_the_packages_own_playbook_moves_it(self):
+        self.moved_by(cluster_tools_lib_move=True)
+
+    def test_a_site_deploy_moves_it(self):
+        self.moved_by(deepops_site_run="slurm-cluster")
 
     def test_a_command_installed_by_its_part_alone_is_held_to_the_same(self):
         """os_updates includes tasks_from: units_kept and never the package's own tasks: on

@@ -1483,11 +1483,23 @@ jc_cycle() {
     [ "$kept" = 1 ] || { echo emptied-and-kept; return; }
     echo all
 }
+# Set up in turn (they share what is rendered), then cycled side by side: each is a hundred
+# starts of a shell in a fixture of its own, together half of this suite's time.
+for layout in root-only writable; do
+    for place in private shared; do
+        jc_setup "$layout" "$place" >"$work/jc-$layout-$place.dir" || : >"$work/jc-$layout-$place.dir"
+    done
+done
+for dir in "$work"/jc-*.dir; do
+    [ ! -s "$dir" ] || jc_cycle "$(cat "$dir")" >"${dir%.dir}.got" &
+done
+wait
 for layout in root-only writable; do
     for place in private shared; do
         name="$layout parents, data path $place: every job end runs enroot as the user"
-        if jc="$(jc_setup "$layout" "$place")"; then
-            got=$(jc_cycle "$jc")
+        jc="$(cat "$work/jc-$layout-$place.dir")"
+        if [ -n "$jc" ]; then
+            got="$(cat "$work/jc-$layout-$place.got")"
             if [ "$got" = all ]; then
                 ok "$name"
             else

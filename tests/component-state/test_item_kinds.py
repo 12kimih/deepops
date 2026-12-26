@@ -8,6 +8,8 @@ the tasks of all roles make at each path decides: the module that writes it, a p
 below it, the two paths of a venv (roles/python_venv).
 """
 
+import concurrent.futures
+import multiprocessing
 import sys
 import unittest
 from pathlib import Path
@@ -199,10 +201,32 @@ def roles():
                    if "component_record_items" in p.read_text()} - {"component_record"})  # fmt: skip
 
 
-def scan(facts, settings):
+def part(facts, settings, names):
     s = Scan(facts, settings)
-    for role in roles():
+    for role in names:
         s.role(role)
+    return s.made, s.items, s.unrendered
+
+
+# What any role makes says whether another's item is right, so this is no step a share: the
+# roles are read by as many processes, and judged together. In one it took three minutes,
+# the longest step of the check (2026-12-26).
+READERS = 6
+
+
+def scan(facts, settings):
+    """Every role's, as one Scan."""
+    s = Scan(facts, settings)
+    given = roles()
+    # Forked: each has Ansible as this process loaded it.
+    with concurrent.futures.ProcessPoolExecutor(READERS, multiprocessing.get_context("fork")) as pool:
+        shares = [pool.submit(part, facts, settings, given[n::READERS]) for n in range(READERS)]
+        for share in shares:
+            made, items, unrendered = share.result()
+            for path, kinds in made.items():
+                s.made[path] = {**kinds, **s.made.get(path, {})}
+            s.items |= items
+            s.unrendered.update(unrendered)
     return s
 
 

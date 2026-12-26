@@ -11,8 +11,12 @@ imports 114, and that was 72 s of its 95 (2026-12-26), after a syntax check of t
 with all it imports. An imported playbook that is a part of its own (lint_paths.py: a step
 that lints it, and checks its syntax as a finding) is taken as there; any other, a
 submodule's, is asked about as before.
+
+The checkout does not change under a lint: this process and the ansible-playbook it starts
+for each syntax check ask the kernel once about each of its paths (settled_tree.py).
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import lint_paths  # noqa: E402
 import repo_files  # noqa: E402
+import settled_tree  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -56,6 +61,8 @@ def main(argv):
     from ansiblelint.__main__ import _run_cli_entrypoint
 
     ask_once(Runtime, own_parts())
+    settled_tree.start()
+    os.environ["PATH"] = settled_tree.path(os.environ.get("PATH", os.defpath))
     sys.argv = ["ansible-lint", "-q", *args.paths, *(["--exclude", *args.exclude] if args.exclude else [])]
     return _run_cli_entrypoint()
 
