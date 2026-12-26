@@ -1,0 +1,4 @@
+#!/bin/bash
+# Does what the case's script of its own name says: $ANSWERS is a directory of the run.
+# shellcheck source=/dev/null
+. "$ANSWERS/${0##*/}"

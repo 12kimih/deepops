@@ -106,6 +106,18 @@ name = "ct-devices"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
+ "ct-prom",
+ "ct-site",
+ "ct-slurm",
+ "ct-state",
+ "ct-sys",
+ "ct-text",
+ "ct-walk",
+ "ct-web",
+ "indexmap",
+ "jiff",
+ "nix",
+ "thiserror",
 ]
 
 [[package]]
