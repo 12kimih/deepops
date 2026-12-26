@@ -51,11 +51,16 @@ lmod_retired_hooks:
 # tools stay: other software may need them.
 lmod_items: >-
   {{ lmod_init_links | map('regex_replace', '^', 'file:') | list
+     + ['file:' ~ _lmod_tree_file, 'file:' ~ _lmod_no_trees_file]
      + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod']
      + (['file:' ~ lmod_default_modules_file] if lmod_default_modules | length > 0 else [])
      + (['file:' ~ lmod_distro_module_path.file] if lmod_distro_module_path | length > 0 else [])
      + (['mount:' ~ sm_prefix] if sm_storage | length > 0 else [])
      + (['file:' ~ lmod_rpm_macros_file] if _lmod_kept | default([]) | length > 0 else []) }}
+# What asks the software tree first in every session, and the empty module path it gives
+# Lmod's init where the tree does not answer (tasks/present.yml).
+_lmod_tree_file: "/etc/profile.d/{{ user_environment_files.lmod_tree }}"
+_lmod_no_trees_file: /etc/lmod/.no-modulespath
 # The rpm macros file that keeps a packaged Lmod's own files off disk where a package
 # requires it (lmod_packaged_kept_paths, tasks/packaged.yml).
 lmod_rpm_macros_file: /etc/rpm/macros.deepops-lmod

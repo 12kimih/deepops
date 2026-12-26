@@ -86,6 +86,61 @@
     group: root
     mode: "0644"
 
+# Lmod's init looks at every tree of the module path ([ -d ]), and the standard set is read
+# from one: with the file server of the software tree gone each login waited there for as
+# long as it was, a last-resort account's too, whose home is the host's own. So the tree is
+# asked first, by a statfs with a time of its own; one that no signal ends is left behind
+# (timeout waits for its own child, so that is a shell). Where the time runs out, Lmod is
+# given an empty list (LMOD_MODULEPATH_INIT, its init's own switch) and the standard set is
+# left alone. On stderr, which breaks no scp. A tree that is not there at all is Lmod's to pass over. A
+# login shell started from such a session (a job's `bash -l`, a window of tmux) asks again,
+# and has its modules once the tree answers. The silence is remembered for the account, in
+# its /run/user: for a minute nothing asks, and then for 2 seconds. Ansible opens a shell of
+# the deploying account for each task, and each would wait out the whole time.
+- name: Write the module path of a session without the software tree
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ _lmod_no_trees_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ask the software tree before a session reads it
+  ansible.builtin.copy:
+    content: |
+      # Managed by roles/lmod: a file server that is gone holds no login.
+      __deepops_uid=$(/usr/bin/id -u)
+      if [ "$__deepops_uid" != 0 ]; then
+        __deepops_silent=/run/user/$__deepops_uid/cluster-software-silent
+        __deepops_wait={{ lmod_tree_answer_seconds | int }}
+        [ ! -e "$__deepops_silent" ] || __deepops_wait=2
+        if [ "${LMOD_MODULEPATH_INIT:-}" = {{ _lmod_no_trees_file }} ]; then
+          unset LMOD_MODULEPATH_INIT MODULEPATH_ROOT
+          __deepops_wait=2
+        fi
+        if [ -n "$(/usr/bin/find "$__deepops_silent" -mmin -1 2>/dev/null)" ]; then
+          __deepops_wait=
+        else
+          /usr/bin/timeout "$__deepops_wait" /bin/sh -c '/usr/bin/stat -f -- "$1" & wait "$!"' sh {{ sm_prefix | quote }} >/dev/null 2>&1
+          if [ $? = 124 ]; then
+            __deepops_wait=
+            /usr/bin/touch "$__deepops_silent" 2>/dev/null
+          else
+            /usr/bin/rm -f "$__deepops_silent" 2>/dev/null
+          fi
+        fi
+        if [ -z "$__deepops_wait" ]; then
+          export LMOD_MODULEPATH_INIT={{ _lmod_no_trees_file }}
+          echo "{{ sm_prefix }} does not answer: this session has no modules. Log in again once it does." >&2
+        fi
+        unset __deepops_silent __deepops_wait
+      fi
+      unset __deepops_uid
+    dest: "{{ _lmod_tree_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
 # The docs' shell integration (https://lmod.readthedocs.io/en/latest/030_installing.html):
 # init/profile linked into /etc/profile.d defines `module` in every login shell
 # (roles/login_shells makes each login read /etc/profile.d) and, as one of the cluster's
@@ -124,13 +179,14 @@
 
 # "Providing A Standard Set Of Modules for all Users" (070_standard_modules), as its
 # z01_StdEnv.sh, with --no_redirect so nothing reaches stdout (scp), in a shell that has
-# `module`: root's has none (lmod_configure_args), and its login stays quiet. Off, the
-# record removes the file.
+# `module`: root's has none (lmod_configure_args), and its login stays quiet. Nothing is
+# loaded or refreshed while the software tree does not answer (above). Off, the record
+# removes the file.
 - name: Load the standard set of modules in every session
   ansible.builtin.copy:
     content: |
       # Managed by roles/lmod: the cluster's standard set of modules (lmod_default_modules).
-      if ! command -v module >/dev/null 2>&1; then
+      if ! command -v module >/dev/null 2>&1 || [ "${LMOD_MODULEPATH_INIT:-}" = {{ _lmod_no_trees_file }} ]; then
         :
       elif [ -z "${__Init_Default_Modules:-}" ]; then
         export __Init_Default_Modules=1

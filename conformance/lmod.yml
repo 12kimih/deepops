@@ -103,6 +103,12 @@ upstreams:
         code: [roles/login_shells/vars/main.yml#login_shells_startup, roles/user_environment_defaults/vars/main.yml#user_environment_files]
         verdict: deviates
         reason: A shell started without a login reads the cluster's own environment files (user_environment_files, Lmod's init among them) and no other file of /etc/profile.d, from the top of /etc/bash.bashrc and zshenv; another package's file there may print, and a byte before a command's output breaks scp, rsync and git over ssh. A login reads all of /etc/profile.d and skips the hook, and a shell started from one that read them (user_environment_marker) reads them no more (a zsh reads Lmod's init again, for its function), so no file is read twice (user-env N1).
+      - id: modulepath-init
+        text: 'init/profile.in: a session''s MODULEPATH is read from the file LMOD_MODULEPATH_INIT names, "/etc/lmod/.modulespath" where it is unset, and each directory listed is tested with [ -d ].'
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz#init/profile.in
+        code: ["roles/lmod/tasks/present.yml#Ask the software tree before a session reads it", tests/lmod/test_dead_tree.py]
+        verdict: conforms
+        reason: Where the software tree's file server gives no answer the variable names an empty file, so no tree is tested; the test of one below a hard NFS mount whose server is gone never returns.
       - id: spider-cache
         text: 'System spider cache choice 1: "Do not create a spider cache for system modules. This will work fine as long as the number of modules is not too large."'
         source: https://lmod.readthedocs.io/en/latest/130_spider_cache.html

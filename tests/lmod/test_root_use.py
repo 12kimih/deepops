@@ -30,7 +30,9 @@ def standard_set(modules):
     env = Environment(undefined=StrictUndefined, keep_trailing_newline=True)  # noqa: S701 (shell, not HTML)
     env.filters["quote"] = lambda s: "'" + s.replace("'", "'\\''") + "'"
     text = task("Load the standard set of modules in every session")["ansible.builtin.copy"]["content"]
-    return env.from_string(text).render(lmod_default_modules=modules)
+    return env.from_string(text).render(
+        lmod_default_modules=modules, _lmod_no_trees_file=VARS["_lmod_no_trees_file"]
+    )
 
 
 def bash(script, **env):

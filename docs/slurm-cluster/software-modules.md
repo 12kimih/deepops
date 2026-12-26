@@ -211,6 +211,19 @@ login01:~$ echo $EBROOTZLIB
 
 For more information on using EasyBuild, see the [EasyBuild documentation](https://docs.easybuild.io/).
 
+## When the software tree's file server is gone
+
+Lmod looks at every tree of the module path at the start of each session, and the default
+modules are read from one. So the first file a session reads (`/etc/profile.d/00-cluster-software.sh`,
+`roles/lmod`) asks the tree at `sm_prefix` for an answer. Where there is none within
+`lmod_tree_answer_seconds` (20), the session starts without modules and says so on stderr;
+it used to wait for as long as the server was gone, a last-resort account's session too.
+The account's next sessions do not wait again: for a minute none asks, then one does for 2
+seconds. So a deploy still reaches the host, whose tasks each open a shell of its account.
+A new login, or a login shell started from such a session, has the modules again within a
+minute of the server's return. A person whose home is on the same server still waits for
+the home itself.
+
 ## OpenHPC's development environment
 
 On a cluster whose nodes share OpenHPC's tree (`/opt/ohpc/pub`), `slurm_enable_openhpc_software:
