@@ -37,28 +37,19 @@ deepops_platforms:
     release: resolute
     image: "geerlingguy/docker-ubuntu2604-ansible:latest@sha256:9cdd79f488540af2ebb77baed3690701148d0ab2819cdd82d9a59da46fe51ccb"
     pending:
-      - alertmanager
-      - apptainer
-      - break_glass
       - bubblewrap
       - cluster_bot
-      - cluster_tools
       - disk_quota
       - dns_resolver
-      - docker
-      - docker-login
       - easy-build
       - egress_policy
       - fs_usage
-      - grafana
       - home_links
-      - host_drift
       - ingress_policy
       - io_fairness
       - job_notice
       - job_scratch
       - k8s-internal-container-registry
-      - lmod
       - local_tmp
       - maas-controller
       - maintenance_window
@@ -66,7 +57,6 @@ deepops_platforms:
       - move-home-dirs
       - nat_gateway
       - netapp-trident
-      - nfs
       - nfs-client-provisioner
       - nfsd_usage
       - nginx-docker-registry-cache
@@ -83,20 +73,12 @@ deepops_platforms:
       - nvidia-network-operator
       - nvidia_cuda
       - nvidia_cuda_toolkit
-      - nvidia_dcgm
       - nvidia_ecc
       - nvidia_hpc_sdk
       - openhpc_software
       - openmpi
-      - os_updates
       - package_mirror
-      - pcie_acs
-      - podman
-      - power_policy
-      - prometheus
       - prometheus-ipmi-exporter
-      - prometheus-node-exporter
-      - pyxis
       - raid_metrics
       - raid_policy
       - rolling_updates
@@ -104,10 +86,6 @@ deepops_platforms:
       - scratch_space
       - shared_data_watch
       - shared_space
-      - slurm
-      - slurm_jobs
-      - sssd_client
-      - standalone-container-registry
       - storage_scale_client
       - storage_scale_filesets
       - submit_holds
@@ -120,7 +98,6 @@ deepops_platforms:
     facts: {distribution: Rocky, distribution_major_version: "9"}
     image: "geerlingguy/docker-rockylinux9-ansible:latest@sha256:bf9cfa0ab99bbb0897a8d281f0b4cbcc8ae2a2cb45dc0913babcbfa9ec261616"
     pending:
-      - docker-login
       - easy-build
       - home_links
       - k8s-internal-container-registry
@@ -128,7 +105,6 @@ deepops_platforms:
       - move-home-dirs
       - netapp-trident
       - netplan
-      - nfs
       - nfs-client-provisioner
       - nfsd_usage
       - nginx-docker-registry-cache
@@ -145,7 +121,6 @@ deepops_platforms:
       - rolling_updates
       - runai
       - shared_space
-      - standalone-container-registry
       - tigervnc
     not_offered:
       nis_client: >-
@@ -164,7 +139,6 @@ deepops_platforms:
       - bubblewrap
       - disk_quota
       - dns_resolver
-      - docker-login
       - easy-build
       - egress_policy
       - fs_usage
@@ -177,7 +151,6 @@ deepops_platforms:
       - nat_gateway
       - netapp-trident
       - netplan
-      - nfs
       - nfs-client-provisioner
       - nfsd_usage
       - nginx-docker-registry-cache
@@ -194,14 +167,12 @@ deepops_platforms:
       - openhpc_software
       - openmpi
       - package_mirror
-      - pcie_acs
       - raid_metrics
       - raid_policy
       - rolling_updates
       - runai
       - shared_data_watch
       - shared_space
-      - standalone-container-registry
       - tigervnc
     not_offered:
       nis_client: >-

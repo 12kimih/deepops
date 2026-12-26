@@ -58,6 +58,18 @@ class Table(unittest.TestCase):
                 if odd != NOT_UTF8:  # procfs.read says U+FFFD for such a byte
                     self.assertEqual(host_evidence.mount_of(path.parents[1], "sdb1"), data)
 
+    def test_a_dot_on_the_way_hides_no_mount(self):
+        """Left in what remains below a share, it had the outer one's server asked for the inner's."""
+        table = (
+            "20 1 8:1 / / rw - xfs /dev/sda1 rw\n40 20 0:50 / /net rw - nfs4 a:/ rw\n"
+            "41 40 0:51 / /net/x rw - nfs4 b:/ rw\n"
+        )
+        for path in ("/net/x/y", "/net/./x/y", "/./net/././x/./y"):
+            at = shares.at(path, table)
+            self.assertEqual((at["place"], at["mount"]), ("/net/x/y", "/net/x"), path)
+        # A ".." below a share stays: the kernel walks it there.
+        self.assertEqual(shares.at("/net/x/./../y", table)["place"], "/net/x/../y")
+
     def test_proc_mounts_too(self):
         for odd in ODD:
             with self.table(odd, MOUNTS) as path:

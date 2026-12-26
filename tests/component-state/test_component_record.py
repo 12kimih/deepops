@@ -197,6 +197,41 @@ class Sources(unittest.TestCase):
         self.assertEqual((kept["managed"], kept["components"]["c"]["source"]), ({"sshd": "ssss"}, "aaaa"))
 
 
+class Looked(unittest.TestCase):
+    """A whole deploy that finds a host without the hardware a component needs: neither never
+    deployed there, nor asked for the version its image brought (CPU nodes that boot
+    the GPU nodes' image, 2026-12-27)."""
+
+    FACT = {"kind": "gpus", "fact": {"count": 0}}
+
+    def play(self, data, without, digest="aaaa"):
+        return mod.apply(data, "", "play", [], "", source={"toolkit": digest}, without=without)[0]
+
+    def test_a_component_the_host_has_no_hardware_for_is_noted_and_never_brought_back(self):
+        got = self.play(EMPTY, {"toolkit": self.FACT})
+        self.assertEqual(got["looked"], {"toolkit": {"source": "aaaa", **self.FACT}})
+        self.assertEqual(got["components"], {})
+        again = self.play(got, {"toolkit": self.FACT})
+        self.assertEqual(again, got)
+        self.assertEqual(mod.bookkeeping(got), mod.bookkeeping(EMPTY), "bookkeeping, never a change")
+
+    def test_what_the_image_brought_stays_recorded_with_its_packages(self):
+        image, _, _ = mod.apply(EMPTY, "toolkit", "present", ["package:toolkit"], "1.20.2-1")
+        got = self.play(image, {"toolkit": self.FACT})
+        self.assertEqual(got["items"], image["items"], "nobody else's to purge")
+        self.assertEqual(got["components"]["toolkit"]["version"], "1.20.2-1")
+        self.assertIn("toolkit", got["looked"])
+
+    def test_the_note_goes_with_a_play_that_finds_the_hardware_and_stays_with_any_other_call(self):
+        got = self.play(EMPTY, {"toolkit": self.FACT})
+        for action in ("begin", "present", "claim", "absent"):
+            other, _, _ = mod.apply(got, "other", action, ["file:/x"], "1")
+            self.assertEqual(other["looked"], got["looked"], action)
+        there, _, _ = mod.apply(got, "toolkit", "present", ["package:toolkit"], "1.20.3-1")
+        self.assertNotIn("looked", self.play(there, {}))
+        self.assertEqual(self.play(got, {}, digest="")["looked"], got["looked"], "no digest: nothing known")
+
+
 class Named(unittest.TestCase):
     """The packages a play's installs named (action named, tasks_from: sources), by the
     role that asked: what host_baseline never takes for a hand install."""

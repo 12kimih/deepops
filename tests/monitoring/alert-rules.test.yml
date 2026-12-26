@@ -134,6 +134,29 @@ tests:
               evidence: "Last answered: not within a day. The same exporter down on: n1. Services: no data. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
 
+  - name: Slurm's controller that does not answer is no exporter's fault
+    interval: 1m
+    input_series:
+      - series: 'up{module="slurmctld", host="c", instance="c:6817", job="slurmctld-jobs"}'
+        values: '1x9 0x30'
+      - series: 'up{module="node-exporter", host="c", instance="c:9100"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: SlurmControllerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, host: c}
+            exp_annotations:
+              title: "Slurm's controller down"
+              summary: "Slurm's controller on c does not answer"
+              description: "Nobody can submit, list or cancel jobs and none starts, unless a second controller has taken over. Running jobs go on."
+              action: "`systemctl status slurmctld` and `journalctl -b -u slurmctld` on the host say why. Once that is mended, `systemctl restart slurmctld` starts it."
+              evidence: "Last answered: 8m 0s ago. Services: no data. Host up for: no data."
+              dashboard: "d/slurm-scheduler?"
+      - eval_time: 25m
+        alertname: ExporterDown
+        exp_alerts: []
+
   - name: node-exporter alone down is an exporter problem, not a host outage
     interval: 1m
     input_series:
@@ -5873,6 +5896,69 @@ tests:
               action: "`journalctl -u user-path-check` on the host says why."
               evidence: "Services: user-path-check.service inactive. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=k&"
+
+  # What several steps stand on speaks for them alone: the web step failed and Slurm's too on
+  # each login host, while the controller's own alert said why. The dashboards' cause is an
+  # alert of their host; the same service on a host without Grafana is none.
+  - name: a cause with an alert of its own speaks alone for the steps it breaks
+    interval: 1m
+    input_series:
+      - series: 'up{module="slurmctld", host="c", instance="c:6817", job="slurmctld-jobs"}'
+        values: '1x9 0x100 1x200'
+      - series: 'up{module="node-exporter", host="c", instance="c:9100"}'
+        values: '1x310'
+      - series: 'node_systemd_unit_state{host="g", instance="g:9100", name="docker.grafana.service", state="active"}'
+        values: '1x310'
+      - series: 'node_systemd_unit_state{host="g", instance="g:9100", name="nginx.service", state="failed"}'
+        values: '0x9 1x100 0x200'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="slurm_squeue", what="the squeue command"}'
+        values: '_x30 1x59 2x59 3x20 _x200'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="tool_sq", what="the sq command"}'
+        values: '_x30 1x59 2x59 3x20 _x200'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="web", what="the dashboards"}'
+        values: '_x30 1x59 2x59 3x20 _x200'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="enroot_import", what="enroot containers"}'
+        values: '_x30 1x59 2x59 3x20 _x200'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: UserPathFailed
+        exp_alerts: &import_alone
+          - exp_labels: {severity: warning, host: n, instance: "n:9100", what: "enroot containers"}
+            exp_annotations:
+              title: "People cannot use part of the cluster"
+              summary: "People on n cannot use enroot containers"
+              description: "Everybody who tries gets an error. It failed twice, an hour apart, as an ordinary person would run it."
+              action: "`journalctl -u user-path-check` on the host names each step and its error. After the repair, `sudo systemctl start user-path-check.service` checks again."
+              evidence: "Runs in a row that failed: 2. Steps: enroot_import."
+              dashboard: "d/node-exporter-hosts?var-nodename=n&"
+      # Both are mended at 110m; the result of 150m is still of before the next look.
+      - eval_time: 148m
+        alertname: UserPathFailed
+        exp_alerts: *import_alone
+
+  - name: a step fails for a cause nobody is told of, and for one that is not its own
+    interval: 1m
+    input_series:
+      - series: 'node_systemd_unit_state{host="g", instance="g:9100", name="docker.grafana.service", state="active"}'
+        values: '1x100'
+      - series: 'node_systemd_unit_state{host="x", instance="x:9100", name="docker.service", state="failed"}'
+        values: '1x100'
+      - series: 'node_systemd_unit_state{host="d", instance="d:9100", name="slurmdbd.service", state="failed"}'
+        values: '1x100'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="web", what="the dashboards"}'
+        values: '2x100'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="slurm_squeue", what="the squeue command"}'
+        values: '2x100'
+      - series: 'deepops_user_path_failed{host="n", instance="n:9100", step="slurm_sacct_mine", what="the sacct command"}'
+        values: '2x100'
+    promql_expr_test:
+      - expr: count by (what) (ALERTS{alertname="UserPathFailed", alertstate="firing"})
+        eval_time: 60m
+        exp_samples:
+          - labels: '{what="the dashboards"}'
+            value: 1
+          - labels: '{what="the squeue command"}'
+            value: 1
 
   - name: a user manager on a compute node for a user who does not linger (2026-12-02)
     interval: 1m

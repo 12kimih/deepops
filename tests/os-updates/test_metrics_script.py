@@ -435,7 +435,7 @@ class ComponentTests(unittest.TestCase):
         },
     }
 
-    def series(self, record_text=None, named=True, *args, **stubs):
+    def series(self, record_text=None, named=True, *args, facts=None, **stubs):
         with tempfile.TemporaryDirectory() as d:
             bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
             env = environment(bin_, state, **stubs)
@@ -444,6 +444,11 @@ class ComponentTests(unittest.TestCase):
                 record.write_text(record_text)
             if named:
                 env["OS_UPDATES_COMPONENT_RECORD"] = str(record)
+            env["OS_UPDATES_FACTS"] = d
+            for kind, said in (facts or {}).items():
+                fact = Path(d, f"{kind}.fact")
+                fact.write_text(f"#!/bin/sh\necho '{json.dumps(said)}'\n")
+                fact.chmod(0o755)
             subprocess.run(
                 ["sh", str(SCRIPT), *args, str(textfile)], env=env, check=True, capture_output=True
             )
@@ -454,8 +459,37 @@ class ComponentTests(unittest.TestCase):
                 )
             text = (textfile / "os-updates-components.prom").read_text()
             return [
-                line for line in text.splitlines() if "_component_info{" in line or "_source_info{" in line
+                line
+                for line in text.splitlines()
+                if any(kind in line for kind in ("_component_info{", "_source_info{", "_looked_info{"))
             ]
+
+    def test_a_host_without_the_hardware_is_asked_for_no_version_of_its_images(self):
+        """CPU nodes that boot the GPU nodes' image carry its container toolkit: behind the pin
+        for good (2026-12-27). The packages stay the component's; a GPU host is asked as ever,
+        and one that gets a GPU waits for the deploy again."""
+        none = {"count": 0, "device_ids": []}
+        record = {
+            "components": {"toolkit": {"state": "present", "version": "1.20.2-1", "source": "image"}},
+            "items": {"package:toolkit": ["toolkit"]},
+        }
+        looked = {"looked": {"toolkit": {"source": "aaaa", "kind": "gpus", "fact": none},
+                             "exporter": {"source": "bbbb", "kind": "gpus", "fact": none}}}  # fmt: skip
+        package = 'os_updates_package_component_info{package="toolkit",component="toolkit"} 1'
+        at = 'os_updates_component_info{component="toolkit",version="1.20.2-1"} 1'
+        self.assertEqual(
+            self.series(json.dumps({**record, **looked}), facts={"gpus": none}),
+            [
+                'os_updates_component_info{component="toolkit",version=""} 1',
+                'os_updates_component_looked_info{component="exporter",source="bbbb"} 1',
+                'os_updates_component_looked_info{component="toolkit",source="aaaa"} 1',
+                package,
+            ],
+        )
+        for facts in ({"gpus": {"count": 1, "device_ids": ["0x20b2"]}}, {}):
+            self.assertEqual(self.series(json.dumps({**record, **looked}), facts=facts), [at, package], facts)
+        source = 'os_updates_component_source_info{component="toolkit",source="image"} 1'
+        self.assertEqual(self.series(json.dumps(record), facts={"gpus": none}), [at, source, package])
 
     def test_present_components_and_each_packages_components(self):
         self.assertEqual(

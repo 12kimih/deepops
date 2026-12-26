@@ -12,9 +12,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
+sys.path.insert(0, str(ROOT / "scripts/validation"))
 from cluster_tools import user_path_check as upc  # noqa: E402
 from cluster_tools.exits import NoAnswer  # noqa: E402
 
+import validate_user_paths as suite  # noqa: E402
 from ansible_yaml import render, role_defaults, role_vars  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
@@ -153,6 +155,33 @@ class Role(unittest.TestCase):
         ranges = {r["name"]: r for r in render(variables["podman_subids"], variables)}
         self.assertEqual(set(ranges), {"kim", "user-path-check"})
         self.assertEqual({r["count"] for r in ranges.values()}, {65536})
+
+
+class Causes(unittest.TestCase):
+    """The alert leaves out the steps a cause with an alert of its own explains: by the
+    steps' names, which a renamed or a new step must not slip out of."""
+
+    def explained(self):
+        """{cause: the suite's local steps the rule leaves to it}"""
+        rules = yaml.safe_load((ROOT / "roles/prometheus/files/rules/user-path-check.yml").read_text())
+        rules = [rule for group in rules["groups"] for rule in group["rules"]]
+        expr = next(rule["expr"] for rule in rules if rule.get("alert") == "UserPathFailed")
+        said = re.findall(
+            r'step=~"([^"]+)"}\s+and on \(\) deepops:user_path_cause:firing{cause="(\w+)"}', expr
+        )
+        causes = next(r["expr"] for r in rules if r.get("record") == "deepops:user_path_cause:firing")
+        self.assertEqual({cause for _, cause in said}, set(re.findall(r'"cause", "(\w+)"', causes)))
+        local = [name for name, step in suite.STEPS.items() if step.tier == "local"]
+        return {cause: {n for n in local if re.fullmatch(steps, n)} for steps, cause in said}
+
+    def test_each_cause_explains_the_steps_that_stand_on_it(self):
+        explained = self.explained()
+        reads = {name: argv[0] for name, argv, _ in suite.SLURM_READS}
+        tools = {name for name, *_ in suite.TOOLS}
+        self.assertEqual(explained["controller"], tools | set(reads))
+        accounting = {name for name, command in reads.items() if command in ("sacct", "sacctmgr", "sreport")}
+        self.assertEqual(explained["accounting"], tools | accounting)
+        self.assertEqual(explained["dashboards"], {"web", "docs_links"})
 
 
 if __name__ == "__main__":

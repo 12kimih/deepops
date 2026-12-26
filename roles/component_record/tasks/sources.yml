@@ -66,6 +66,9 @@
     action: play
     sources: "{{ _digests | dict2items | rejectattr('key', 'in', component_record_applied.managed + ['component_record']) | items2dict }}"
     managed: "{{ _digests | dict2items | selectattr('key', 'in', component_record_applied.managed) | items2dict }}"
+    without: >-
+      {{ component_record_applied.hardware | hardware_lacking(ansible_facts.ansible_local | default({}))
+         if component_record_applied.hardware else {} }}
     record_source: "{{ _digests.get('component_record', '') }}"
     named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
     whole: >-

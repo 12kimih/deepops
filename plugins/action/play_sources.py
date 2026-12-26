@@ -8,7 +8,7 @@ its hosts (scripts/deepops/component_source.py of_play).
         hosts: "{{ ansible_play_hosts_all }}"
         images: {}          # {image: [its nodes]} of the node images among them
         digests: true       # false: the roles alone (a run that records no digest)
-      register: applied     # applied.names, .hosts, .managed; .why when there are no digests
+      register: applied     # applied.names, .hosts, .managed, .hardware; .why without digests
       run_once: true
 
 An action, not a command: at the end of each of a deploy's two hundred plays a Python of
@@ -38,7 +38,7 @@ class ActionModule(ActionBase):
         result = super().run(task_vars=task_vars)
         args = self._task.args
         names = list(dict.fromkeys([*own_roles(self._task), *args["also"]]))
-        result.update(changed=False, names=names, hosts={}, managed=[], why="")
+        result.update(changed=False, names=names, hosts={}, managed=[], hardware={}, why="")
         if not boolean(args["digests"]):
             return result
         # In this task's process alone: the main one loads the class, never these modules.

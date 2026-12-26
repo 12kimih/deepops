@@ -425,7 +425,8 @@ groups:
           and on (host) (max by (host) (up) == 1)
       # What reason older cannot compare: a component the deploy wants present on a host
       # (deepops:component_state:info, the registry's own map), or wants there if the host has
-      # its hardware (if-hardware: its playbook looks, and records either way: an exporter of
+      # its hardware (if-hardware: its playbook looks, and the record notes a host without it,
+      # os_updates_component_looked_info, for as long as that holds: an exporter of
       # GPUs or BMCs never deployed was said by nothing) with no digest there, so
       # never deployed whole since records began (2026-12-02: master's rsyslog config was
       # June's, imjournal holding 27G of deleted journals, and nothing said so). Only on a
@@ -435,6 +436,7 @@ groups:
         expr: |
           max by (host, component) (deepops:component_state:info{state=~"present|if-hardware"})
           unless on (host, component) os_updates_component_source_info
+          unless on (host, component) (os_updates_component_looked_info and on (host, component, source) deepops:component_source:info)
           unless on (host, component) deepops:component_held:info
           unless on (host, component) deepops:component_unported:info
           and on (host) (

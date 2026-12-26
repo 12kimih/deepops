@@ -288,6 +288,8 @@ if ! "${fast}" && ! "${config_only}"; then
         exit 2
     fi
     step "slurm epilog tests" bash tests/slurm-epilog/run-tests.sh
+    # Named, never run here: which roles' scenarios show what this change does to them.
+    step "molecule scenarios that stand on this change" "${python}" scripts/deepops/molecule.py reached
     # The judging itself is a batch job's, before the push (rust/tools/check.sh judge).
     # It refuses nothing: a program that is not judged runs in Python.
     step "Rust: which programs this leaves to the Python" rust/tools/check.sh ready

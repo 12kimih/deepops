@@ -239,6 +239,14 @@ def parts(tree):
     return {str(n): e["part_of"] for n, e in (data.get(MANAGED) or {}).items() if (e or {}).get("part_of")}
 
 
+def hardware(tree):
+    """{component: the hardware without which there is nothing of it to install} (the
+    registry's hardware and idle_without)."""
+    registry = (_load(tree.text(MANAGED_FILE)) or {}).get(REGISTRY) or {}
+    found = {str(n): (c or {}).get("hardware") or (c or {}).get("idle_without") for n, c in registry.items()}
+    return {n: kind for n, kind in found.items() if kind}
+
+
 def recorded(tree):
     """{name: role} of everything whose source is recorded: the components and the
     managed roles that are no operation."""
@@ -1130,7 +1138,7 @@ def _state_key(config_dir):
 def role_records(tree):
     """What a play that applied a role records, read once from TREE: {recorded: {name:
     role} (recorded()), managed: the names that are no component, pulls: {role: the shared
-    roles it pulls in whole}, parts: parts()}."""
+    roles it pulls in whole}, parts: parts(), hardware: hardware()}."""
     pulls = {}
     if shared_roles(tree):
         closure = Closure(tree)
@@ -1140,6 +1148,7 @@ def role_records(tree):
         pulls = {r: sorted(closure.pulls(r)) for r in sorted(roles)}
     return {
         "recorded": recorded(tree), "managed": sorted(managed_roles(tree)), "pulls": pulls, "parts": parts(tree),
+        "hardware": hardware(tree),
     }  # fmt: skip
 
 
@@ -1198,7 +1207,8 @@ def applied_names(roles, records):
 
 def applied(digests, roles, records=None):
     """Of DIGESTS ({host: {name: digest}}), what a play that applied ROLES whole records:
-    {hosts: {host: {name: digest}}, managed: [names that are no component]}, with
+    {hosts: {host: {name: digest}}, managed: [names that are no component], hardware:
+    {component: the hardware it needs}}, with
     component_record's own digest kept for every host, and the digest of every shared role
     those roles pull in whole (a play's own roles name no dependency). RECORDS:
     role_records(), when already worked out."""
@@ -1207,6 +1217,7 @@ def applied(digests, roles, records=None):
     return {
         "hosts": {h: {n: d for n, d in row.items() if n in names} for h, row in digests.items()},
         "managed": sorted(set(records["managed"]) & names),
+        "hardware": {n: kind for n, kind in records["hardware"].items() if n in names},
     }
 
 

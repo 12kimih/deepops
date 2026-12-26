@@ -103,6 +103,16 @@ options:
     description: The host's name, for a reader's warning (C(play)) and I(host_view)'s refusal.
     type: str
     default: ""
+  without:
+    description:
+      - For C(play), {component: {kind, fact}} of the components that need hardware this host
+        lacks, with what they need and the host's fact of it. Each is noted under C(looked),
+        with the digest the play had, and the host is no longer one it was never deployed to;
+        a version the record holds of it (from the image the host boots) is asked of nobody.
+        The exporter (roles/os_updates) goes by the note only while the fact reads the same,
+        so a host that gets the hardware waits for the deploy again.
+    type: dict
+    default: {}
   managed:
     description: For C(play), {role: digest} of the roles that are no component.
     type: dict
@@ -332,14 +342,25 @@ def _with_source(entry, source):
     return {**entry, "source": source} if source else entry
 
 
-def _sources(data, sources, managed, record_source):
+def _sources(data, sources, managed, record_source, without=None):
     """DATA with the digests a whole play deployed: a component's only while the record
-    holds it present (an absent one is never brought back), every managed role's."""
+    holds it present (an absent one is never brought back), every managed role's. Each of
+    WITHOUT ({component: {kind, fact}}: the host lacks the hardware it needs, and its fact of
+    it) is noted as looked at, whether the record holds it (an image's packages, "nothing to
+    install") or not; the note goes with a play that finds the hardware."""
     record = {**data, "components": dict(data["components"])}
+    looked = dict(data.get("looked") or {})
     for name, digest in sources.items():
         entry = record["components"].get(name)
         if digest and isinstance(entry, dict) and entry.get("state") == "present":
             record["components"][name] = {**entry, "source": digest}
+        if digest:
+            looked.pop(name, None)
+            if name in (without or {}):
+                looked[name] = {"source": digest, **without[name]}
+    record.pop("looked", None)
+    if looked:
+        record["looked"] = dict(sorted(looked.items()))
     kept = {**(data.get("managed") or {}), **{n: d for n, d in managed.items() if d}}
     if kept:
         record["managed"] = dict(sorted(kept.items()))
@@ -405,12 +426,13 @@ def apply(
     managed=None,
     named=None,
     whole=(),
+    without=None,
 ):
     """The new record and the orphans (a pure function, for the tests). SOURCE and
     RECORD_SOURCE, when given, replace the recorded digests; otherwise they are kept.
     For action play, SOURCE is {component: digest} and MANAGED {role: digest}."""
     if action == "play":
-        record = _sources(data, source or {}, managed or {}, record_source)
+        record = _sources(data, source or {}, managed or {}, record_source, without)
         return _named(record, named or {}, whole), {k: [] for k in KINDS}, {}
     components = dict(data["components"])
     owners = {item: set(names) for item, names in data["items"].items()}
@@ -456,6 +478,8 @@ def apply(
         record["record_source"] = record_source or data["record_source"]
     if data.get("managed"):
         record["managed"] = data["managed"]
+    if data.get("looked"):
+        record["looked"] = data["looked"]
     # What a component's installs named goes with the component.
     named_before = {r: n for r, n in (data.get("named") or {}).items() if action != "absent" or r != name}
     if named_before:
@@ -500,6 +524,7 @@ def main():
             "named": {"type": "dict", "default": {}},
             "whole": {"type": "list", "elements": "str", "default": []},
             "sources": {"type": "dict", "default": {}},
+            "without": {"type": "dict", "default": {}},
             "managed": {"type": "dict", "default": {}},
             "items": {"type": "list", "elements": "str", "default": []},
             "version": {"type": "str", "default": ""},
@@ -601,6 +626,7 @@ def main():
         p["managed"],
         p["named"],
         p["whole"],
+        p["without"],
     )
     dropped = [f"{i} ({malformed(i)})" for i in orphans.pop("malformed", [])]
     # A file orphan that is a directory here is no file of the record's: never removed.

@@ -63,6 +63,18 @@ class Behind(unittest.TestCase):
         series += [deployed("n1", "sshd"), deployed("n2", "dcgm_exporter")]
         self.ask(series, {RECORD: {("n1", "dcgm_exporter", "never")}})
 
+    def test_a_host_without_the_hardware_is_not_behind_while_what_it_was_looked_at_with_stands(self):
+        def looked(host, source):
+            return f'os_updates_component_looked_info{{host="{host}",component="dcgm_exporter",source="{source}"}}'
+
+        hosts = ("same", "moved", "unlooked", "gpu_since")
+        series = [expected("expected_state_info", h, "dcgm_exporter", state="if-hardware") for h in hosts]
+        series += [expected("expected_source_info", h, "dcgm_exporter", source="new") for h in hosts]
+        # gpu_since: the host names its note no more (os-updates-metrics)
+        series += [deployed(h, "sshd") for h in hosts] + [looked("same", "new"), looked("moved", "old")]
+        behind = {(h, "dcgm_exporter", "never") for h in ("moved", "unlooked", "gpu_since")}
+        self.ask(series, {RECORD: behind})
+
     def test_what_is_not_ported_to_the_hosts_platform_is_nothing_to_deploy(self):
         table = yaml.safe_load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
         series, unported, never = [], set(), set()

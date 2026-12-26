@@ -561,6 +561,29 @@ groups:
   # first minute, and the database's unit was inactive, which is not failed.
   - name: slurm-accounting
     rules:
+      # The controller serves its figures from its own process (roles/prometheus
+      # prometheus_slurmctld_metrics), so where none of them answers it is gone or hangs.
+      # A restart, and a request it was too busy for, pass within the five minutes.
+      - alert: SlurmControllerDown
+        expr: max by (host) (up{module="slurmctld"}) == 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          title: "Slurm's controller down"
+          summary: "Slurm's controller on {{ $labels.host }} does not answer"
+          description: >-
+            Nobody can submit, list or cancel jobs and none starts, unless a second
+            controller has taken over. Running jobs go on.
+          action: >-
+            `systemctl status slurmctld` and `journalctl -b -u slurmctld` on the host say
+            why. Once that is mended, `systemctl restart slurmctld` starts it.
+          # dashboard: scheduler()
+          # evidence: rows('Last answered', 'time() - max(max_over_time(timestamp(up{host=%q, module="slurmctld"} == 1)[1d:1m]))', '{value:duration} ago', by='host', none='not within a day');
+          #   units('slurmctld|munge');
+          #   booted()
+          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{host=%q, module=\"slurmctld\"} == 1)[1d:1m]))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. Services: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurmctld|munge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/slurm-scheduler?"
       # A node Slurm gives no job to while its host answers: down (slurmd gone, the
       # controller cannot reach it), or drained by Slurm or the health check (a job's
       # epilog failed, a task could not be killed). HostDown sees neither. Left out

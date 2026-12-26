@@ -165,6 +165,7 @@ class Sources(unittest.TestCase):
             "managed": [],
             "pulls": {},
             "parts": {},
+            "hardware": {},
         }
         with mock.patch.object(cs, "cached", lambda config, names: (data, records)):
             got = cs.of_play("c", ["image", "n3", "unknown"], {"image": ["n1", "n2"]}, ["slurm", "bmc"])
@@ -353,7 +354,7 @@ class Cache(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(cs, "CACHE", Path(d)), \
                 mock.patch.object(cs, "_state_key", return_value="k"), \
                 mock.patch.object(cs, "sources", return_value={"node": {"a": "1"}}) as work:  # fmt: skip
-            roles = {"recorded": {"a": "a"}, "managed": [], "pulls": {}, "parts": {}}
+            roles = {"recorded": {"a": "a"}, "managed": [], "pulls": {}, "parts": {}, "hardware": {}}
             with mock.patch.object(cs, "role_records", return_value=roles) as read:
                 self.assertEqual(cs.cached("config"), ({"node": {"a": "1"}}, roles))
                 got = cs.of_play("config", ["node", "image"], {}, ["a"])

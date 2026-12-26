@@ -86,6 +86,14 @@ slurm_enable_web_gateway: false
 # Daily backups of the controller with a monthly restore test (roles/slurm_backup);
 # nothing until slurm_backup_destinations is set
 slurm_enable_backup: true
+# Each destination: {path, owner, munge_key, daily, weekly}.
+#   owner      who writes there: root for a local disk; for an NFS export with
+#              root_squash, a service account the server lets write (the directory is
+#              created on prepare_host, the export's server).
+#   munge_key  copy the MUNGE key here (only where few can read it).
+#   daily, weekly  how many dated sets to keep (14 and 8 if unset; at least 1).
+#   prepare_host   host that creates the directory (the NFS server), if not this one.
+slurm_backup_destinations: []
 # DCGM diagnostics on the GPU nodes between their jobs, from the first controller
 # (roles/gpu_diag_idle); a node failing twice is drained. Needs DCGM on the nodes.
 slurm_enable_gpu_diag_idle: true
