@@ -47,10 +47,14 @@
 # unbound-anchor(8) brings it up to date from ICANN's signed list. It exits 0 on an error
 # too, so what it prints decides. Asked first on a copy, so a run and a preview report the
 # change only where the anchor is behind. The running unbound keeps the file current from
-# there (auto-trust-anchor-file, RFC 5011); a node image holds the one of its build.
+# there (auto-trust-anchor-file, RFC 5011), so the file's time says nothing: with a new
+# anchor the configuration's directory is touched, which has the running unbound read both.
+# A node image holds the one of its build.
 - name: Bring the DNSSEC trust anchor up to date
   change_command:
-    argv: "{{ ['setpriv', '--reuid=unbound', '--regid=unbound', '--clear-groups'] + _update + ['-a', _key] }}"
+    argv: >-
+      {{ ['sh', '-c', _then_read, _dns_resolver_conf | dirname, 'setpriv', '--reuid=unbound', '--regid=unbound', '--clear-groups']
+         + _update + ['-a', _key] }}
     unless: "{{ ['sh', '-c', _current, 'sh', _key] + _update }}"
   register: dns_resolver_anchor
   until: ansible_check_mode or dns_resolver_anchor is not changed or _updated in dns_resolver_anchor.stdout
@@ -63,6 +67,7 @@
     _servers: "{{ _dns_resolver_upstreams_file if dns_resolver_upstreams | length > 0 else '/etc/resolv.conf' }}"
     _update: [unbound-anchor, -v, -c, /etc/unbound/icannbundle.pem, -f, "{{ _servers }}"]
     _updated: "success: the anchor"
+    _then_read: '"$@"; rc=$?; touch -- "$0"; exit $rc'
     _current: |
       copy=$(mktemp -d) || exit 1
       trap 'rm -rf "$copy"' EXIT

@@ -111,30 +111,41 @@
   ansible.builtin.include_tasks: packaged_redhat.yml
   when: ansible_facts.os_family == 'RedHat'
 
+# A running unbound takes a changed configuration without a gap in answering:
+# unbound-control(8) reload_keep_cache "Reload the server but try to keep the RRset and
+# message cache if (re)configuration allows for it", where the packages' reload empties it.
+# As the unit's reload, so systemd knows when unbound last read its files.
+- name: Have a reload of unbound keep its cache
+  systemd_dropin:
+    path: "{{ _dns_resolver_reload_dropin }}"
+    content: |
+      # Managed by DeepOps (roles/dns_resolver).
+      [Service]
+      ExecReload=
+      ExecReload=+/usr/sbin/unbound-control reload_keep_cache
+
 - name: Run unbound
   systemd_unit:
     name: unbound
     enabled: true
     state: started
-  register: dns_resolver_started
+    daemon_reload: due
 
-# A running unbound takes a changed configuration without a gap in answering:
-# unbound-control(8) reload_keep_cache "Reload the server but try to keep the RRset and
-# message cache if (re)configuration allows for it". Where the control socket is off,
-# a restart (a moment without answers, the cache lost: unbound keeps nothing else in
-# memory; the DNSSEC trust anchor lives in its file). In a node image nothing runs: its
-# nodes start unbound with the configuration they boot with.
+# Where the control socket is off, a restart (a moment without answers, the cache lost:
+# unbound keeps nothing else in memory; the DNSSEC trust anchor lives in its file). In a
+# node image nothing runs: its nodes start unbound with the configuration they boot with.
 - name: Load the changed configuration into the running unbound
-  when:
-    - not deepops_image_build | bool
-    - dns_resolver_started is not changed
-    - >-
-      dns_resolver_conf is changed or dns_resolver_root_zone | default({}) is changed
-      or dns_resolver_anchor | default({}) is changed
+  when: not deepops_image_build | bool
   block:
-    - name: Reload unbound, keeping its cache
-      change_command:
-        argv: [unbound-control, reload_keep_cache]
+    # The host is asked, for a run that stopped before its reload. The directory's own time
+    # tells of a file that went.
+    - name: Reload unbound where its configuration changed since it read it
+      systemd_unit:
+        name: unbound
+        state: current
+        reloads: true
+        reads: "{{ _dns_resolver_conf | dirname }}"
+        written: "{{ dns_resolver_conf is changed or dns_resolver_root_zone | default({}) is changed or dns_resolver_anchor | default({}) is changed }}"
   rescue:
     - name: Restart unbound
       systemd_unit:

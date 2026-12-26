@@ -6,6 +6,7 @@ _dns_resolver_conf: "/etc/unbound/{{ 'conf.d' if ansible_facts.os_family == 'Red
 # one of its own, started with unbound and daily, on 10.
 _dns_resolver_anchor_unit: "{{ {'rocky-10': 'unbound-anchor.service'}[ansible_facts | platform(deepops_platforms)] | default('unbound.service') }}"
 _dns_resolver_anchor_dropin: "/etc/systemd/system/{{ _dns_resolver_anchor_unit }}.d/deepops.conf"
+_dns_resolver_reload_dropin: /etc/systemd/system/unbound.service.d/deepops-reload.conf
 _dns_resolver_upstreams_file: /etc/unbound/deepops-upstreams.conf
 _dns_resolver_resolved_dropin: /etc/systemd/resolved.conf.d/60-dns-resolver.conf
 _dns_resolver_networkmanager_dropin: /etc/NetworkManager/conf.d/60-dns-resolver.conf
@@ -15,6 +16,7 @@ dns_resolver_items:
   - unit:unbound.service
   - "file:{{ _dns_resolver_conf }}"
   - "file:{{ _dns_resolver_anchor_dropin }}"
+  - "file:{{ _dns_resolver_reload_dropin }}"
   - "file:{{ _dns_resolver_upstreams_file }}"
   - "file:{{ _dns_resolver_resolved_dropin }}"
   - "file:{{ _dns_resolver_networkmanager_dropin }}"

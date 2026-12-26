@@ -30,7 +30,7 @@ upstreams:
       - id: reload-keep-cache
         text: 'A configuration change is taken with unbound-control reload_keep_cache ("Reload the server but try to keep the RRset and message cache if (re)configuration allows for it"), so the host has answers all along; unbound is restarted only where that fails (no control socket). Ubuntu''s packages turn the control on, over /run/unbound.ctl.'
         source: https://manpages.ubuntu.com/manpages/noble/man8/unbound-control.8.html
-        code: ["roles/dns_resolver/tasks/present.yml#Reload unbound, keeping its cache", "roles/dns_resolver/tasks/present.yml#Restart unbound"]
+        code: ["roles/dns_resolver/tasks/present.yml#Have a reload of unbound keep its cache", "roles/dns_resolver/tasks/present.yml#Restart unbound"]
         verdict: conforms
       - id: local-zone
         text: 'Blocking by name with local-zone types redirect ("The query is answered from the local data for the zone name", with its A record in local-data), always_nxdomain and inform.'
