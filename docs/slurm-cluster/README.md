@@ -218,9 +218,8 @@ holds two (`CR_ONE_TASK_PER_CORE`), Slurm counts `DefCpuPerGPU` and memory per C
 for a job that names tasks, so the policy works out the share itself, once, as
 `--cpus-per-task` and memory per CPU; the role refuses partitions of one type that bring its
 GPUs different shares there. On both, the task prolog clears the CPU options the policy
-dropped from the batch script's environment, so the nodes need that part before the
-controller has this policy. `slurm.yml` configures the controller first: where the part is
-new, run it once with `--tags prolog` (it does nothing under an earlier policy), then whole.
+dropped from the batch script's environment, so the nodes have that part before the
+controller has the policy (`roles/slurm/tasks/job_scripts.yml`).
 
 root's jobs (the GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`
@@ -250,7 +249,7 @@ For more information, see the [prolog/epilog documentation](slurm-prolog-epilog/
 
 The prolog, the epilog and the task prolog are deployed as one set: either tag,
 `--tags prolog` or `--tags epilog`, installs all of them with the libraries they share
-(`roles/slurm/tasks/prolog_epilog.yml`, `compute.yml`), since a part of one counts on
+(`roles/slurm/tasks/job_scripts.yml`, `prolog_epilog.yml`), since a part of one counts on
 what a part of the other does. `tests/slurm-prolog-tags` refuses a task that carries
 only one of the two.
 

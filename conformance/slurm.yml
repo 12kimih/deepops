@@ -79,7 +79,7 @@ upstreams:
       - id: slurm-user
         text: SlurmUser exists on all nodes with one UID; its log and pid directories are created writable by SlurmUser.
         source: https://slurm.schedmd.com/quickstart_admin.html
-        code: [roles/slurm/vars/main.yml#_slurm_user_account, roles/slurm/tasks/controller.yml#Create slurm directories, roles/slurm/tasks/compute.yml#Create slurm directories]
+        code: [roles/slurm/vars/main.yml#_slurm_user_account, roles/slurm/tasks/controller.yml#Create slurm directories, roles/slurm/tasks/job_scripts.yml#Create slurm directories]
         verdict: conforms
       - id: munge-auth
         text: MUNGE has the same key on all nodes, munged starts before the Slurm daemons, and the clocks are synchronized ("Authentication").
@@ -209,7 +209,7 @@ upstreams:
       - id: configless-scripts
         text: Configless ships Prolog, Epilog and TaskProlog only when named without a path ("Limitations"); the role installs them on every node and names them by absolute path.
         source: https://slurm.schedmd.com/configless_slurm.html
-        code: [roles/slurm/tasks/compute.yml#Include prolog/epilog, roles/slurm/vars/main.yml#TaskProlog]
+        code: [roles/slurm/tasks/job_scripts.yml#Include prolog/epilog, roles/slurm/vars/main.yml#TaskProlog]
         verdict: conforms
       - id: configless-includes
         text: Configless ships included files only without path separators; plugstack.conf includes plugstack.conf.d by absolute path, written on every host.

@@ -42,35 +42,6 @@
     owner: root
     mode: "0755"
 
-# The config directory holds what root runs (prolog, epilog, their parts and
-# libraries), so it is root's; Slurm only reads it. Logs and the spool are Slurm's.
-- name: Create the slurm config directories
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  loop:
-    - "{{ slurm_config_dir }}"
-    - "{{ slurm_config_dir }}/shared"
-  tags:
-    - prolog
-    - epilog
-
-- name: Create slurm directories
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: slurm
-    mode: "0755"
-  with_items:
-    - "{{ slurm_log_dir }}"
-    - /var/spool/slurmd
-  tags:
-    - prolog
-    - epilog
-
 # The booted node's GPUs: a node image has none to answer (NHC checks them at boot).
 - name: Check the node's GPUs against gres.conf
   ansible.builtin.include_tasks: gres-check.yml
@@ -97,62 +68,6 @@
       PMIX_MCA_gds=hash
   notify: Restart slurmd
   tags: config
-
-# container_conf.py is cluster_tools' reader of enroot's and podman's configuration (one
-# file, two consumers).
-- name: Collect the shared prolog and epilog libraries
-  ansible.builtin.set_fact:
-    slurm_shared_libs: >-
-      {{ query('ansible.builtin.fileglob', role_path ~ '/templates/etc/slurm/shared/lib/*') | sort
-         + [role_path ~ '/../cluster_tools_lib/files/cluster_tools/container_conf.py'] }}
-  tags:
-    - prolog
-    - epilog
-
-# Sourced by root's prolog and epilog (shared/bin, the parts), so installed before them:
-# a part that sources a library not there yet fails and drains the node. Root-owned like
-# shared/bin: a directory the slurm account could write would let it change what root
-# runs. Every library is installed whatever the scope; the job-scope one is read only
-# when the scope is job.
-- name: Install the shared prolog and epilog libraries
-  ansible.builtin.include_role:
-    name: managed_dir
-    apply:
-      tags: [prolog, epilog]
-  vars:
-    managed_dir_path: "{{ slurm_config_dir }}/shared/lib"
-    managed_dir_sources: "{{ slurm_shared_libs }}"
-    managed_dir_template: true
-    managed_dir_mode: "0644"
-  tags:
-    - prolog
-    - epilog
-
-- name: Collect the shared prolog and epilog scripts
-  ansible.builtin.set_fact:
-    slurm_shared_scripts: "{{ query('ansible.builtin.fileglob', role_path ~ '/templates/etc/slurm/shared/bin/*') | sort }}"
-  tags:
-    - prolog
-    - epilog
-
-- name: Install the shared prolog and epilog scripts
-  ansible.builtin.include_role:
-    name: managed_dir
-    apply:
-      tags: [prolog, epilog]
-  vars:
-    managed_dir_path: "{{ slurm_config_dir }}/shared/bin"
-    managed_dir_sources: "{{ slurm_shared_scripts }}"
-    managed_dir_template: true
-    managed_dir_mode: "0755"
-  tags:
-    - prolog
-    - epilog
-
-- name: Include prolog/epilog
-  ansible.builtin.include_tasks: prolog_epilog.yml
-  when: slurm_enable_prolog_epilog
-  tags: always
 
 - name: Check the programs slurmd runs are installed
   ansible.builtin.include_tasks: programs.yml

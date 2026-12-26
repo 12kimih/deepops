@@ -54,6 +54,15 @@ class PrologEpilogTags(unittest.TestCase):
                     half.append(f"{name} applies {sorted(applied)}")
         self.assertEqual(half, [], "a task deploys half of the prolog/epilog set")
 
+    def test_the_nodes_have_the_set_before_the_controller_its_policy(self):
+        # A job of a policy that counts on a new part of the task prolog fails on a node
+        # without it; a part an old policy does not ask for does nothing.
+        files = [
+            t.get("ansible.builtin.include_tasks") for t in yaml.safe_load((TASKS / "main.yml").read_text())
+        ]
+        self.assertLess(files.index("job_scripts.yml"), files.index("controller.yml"))
+        self.assertIn("prolog_epilog.yml", (TASKS / "job_scripts.yml").read_text())
+
     def test_the_check_sees_a_half(self):
         tasks = [{"name": "x", "tags": ["prolog"]}, {"block": [{"name": "y"}], "tags": ["prolog", "epilog"]}]
         found = [(t["name"], sorted(own)) for t, own, _ in walk(tasks)]
