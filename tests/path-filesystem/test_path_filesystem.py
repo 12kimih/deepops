@@ -67,6 +67,17 @@ class Placement(unittest.TestCase):
         with mock.patch.object(pp.os, "readlink", side_effect=AssertionError("a path on the share was read")):
             self.assertTrue(self.at("/home/alice/link")["network"])
 
+    def test_a_way_out_of_a_share_leads_through_it(self):
+        self.link("/srv/out", "../home/a/../../etc")
+        for path in ("/home/..", "/home/a/../../etc", "/srv/out/x"):
+            with self.subTest(path=path):
+                got = self.at(path)
+                self.assertEqual((got["mount"], got["network"]), ("/home", True))
+        got = self.at("/home2/../etc/./x")
+        self.assertEqual(
+            (got["place"], got["network"]), ("/etc/x", False), "one of this host's own is worked out"
+        )
+
     def test_it_stands_alone_where_it_is_shipped(self):
         # break-glass-check imports it from /usr/local/libexec, with nothing beside it.
         tree = ast.parse((ROOT / "plugins/module_utils/path_placement.py").read_text())

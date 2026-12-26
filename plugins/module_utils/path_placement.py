@@ -73,8 +73,9 @@ def mounts(text):
 
 def mount_above(path, table):
     """The (mount point, type) of TABLE (mounts) that PATH is on, by its name alone;
-    ("", "unknown") where none is."""
-    path = os.path.normpath(path)
+    ("", "unknown") where none is. PATH is taken as it is written: lands() has worked out
+    each ".." on this host's side, and one left below a share is walked by the kernel
+    through that share, so /net/.. is on /net and waits for its server."""
     for point, kind in table:
         if path == point or path.startswith(point.rstrip("/") + "/"):
             return point, kind
