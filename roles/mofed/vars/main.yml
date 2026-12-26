@@ -1,0 +1,14 @@
+---
+# Succeeds when kernel $1's initramfs (Debian's initrd.img, the RHEL family's initramfs) is
+# newer than the mlx5 module DKMS installed for it (updates/dkms on Debian, extra on the
+# RHEL family). $2, the root the paths are under, is the tests'.
+_mofed_initramfs_current: >-
+  for image in "${2:-}/boot/initrd.img-$1" "${2:-}/boot/initramfs-$1.img"; do
+  [ -e "$image" ] || continue;
+  [ -z "$(find "${2:-}/lib/modules/$1/updates" "${2:-}/lib/modules/$1/extra" -name 'mlx5_core.ko*' -newer "$image" 2>/dev/null)" ];
+  exit; done; exit 1
+# Succeeds when an mlx5 module is loaded and is not the one kernel $1 would load.
+_mofed_module_loaded_differs: >-
+  loaded=$(cat "${2:-}/sys/module/mlx5_core/srcversion" 2>/dev/null) || exit 1;
+  disk=$(modinfo -k "$1" -F srcversion mlx5_core 2>/dev/null) || exit 1;
+  [ -n "$disk" ] && [ "$loaded" != "$disk" ]
