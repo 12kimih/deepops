@@ -30,9 +30,12 @@ Each rule names its evidence, never a guess from a file name alone:
                known to leave behind (an installer's temporary config, the copies
                Ansible's backup: true writes)
     kernel_trees  /lib/modules/<version> trees of kernels no package installs, never
-               the running kernel's (an rc kernel's purge or a hand install left them)
+               the running kernel's (an rc kernel's purge or a hand install left them), nor
+               one whose kernel is still there to boot (in `boot`, /boot, or in the tree):
+               built by hand for the next boot, it would come up without its modules
     ld_conf    files under `dirs` (ld.so.conf.d) every directory of which is gone: a
-               removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y)
+               removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y); a
+               directory on a filesystem fstab names and nothing mounted now is not gone
     obsolete_conffiles  the conffiles of `packages` dpkg marks obsolete (a later version
                no longer ships them; dpkg leaves them, still in the package's list) that
                hold what the package shipped and that no other package lists or ucf
@@ -248,6 +251,24 @@ def files_in(dirs):
                     yield path
 
 
+def bootable(version, tree, boot="/boot"):
+    """Whether a kernel image of VERSION is in BOOT or in its module TREE."""
+    places = [os.path.join(boot, f"{name}-{version}") for name in ("vmlinuz", "vmlinux")]
+    return any(os.path.exists(p) for p in (*places, os.path.join(tree, "vmlinuz")))
+
+
+def unmounted(path, fstab="/etc/fstab"):
+    """Whether PATH lies on a filesystem FSTAB names that is not mounted now (its server
+    down, a boot still going): what is not seen there is not gone."""
+    try:
+        with open(fstab, **FS) as f:
+            entries = [line.split() for line in f if not line.lstrip().startswith("#")]
+    except OSError:
+        return False
+    points = [e[1] for e in entries if len(e) > 2 and e[1].startswith("/") and e[1] != "/"]
+    return any((path == p or path.startswith(p.rstrip("/") + "/")) and not os.path.ismount(p) for p in points)
+
+
 # The lists each rule type needs: an empty one (a name list computed from packages not
 # built yet) would make the rule match nothing, silently.
 REQUIRED_LISTS = {
@@ -391,7 +412,11 @@ def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
         running = os.uname().release
         for top in rule.get("dirs", ["/lib/modules"]):
             if os.path.isdir(top):
-                found += [os.path.join(top, v) for v in os.listdir(top) if v != running]
+                found += [
+                    os.path.join(top, v)
+                    for v in os.listdir(top)
+                    if v != running and not bootable(v, os.path.join(top, v), rule.get("boot", "/boot"))
+                ]
     elif kind == "ld_conf":
         for path in files_in(rule["dirs"]):
             if not path.endswith(".conf") or os.path.islink(path):
@@ -399,7 +424,8 @@ def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
             with open(path, **FS) as f:
                 dirs = [ln.split("#")[0].strip() for ln in f]
             dirs = [d for d in dirs if d and not d.startswith("include")]
-            if dirs and not any(os.path.isdir(d) for d in dirs):
+            fstab = rule.get("fstab", "/etc/fstab")
+            if dirs and not any(os.path.isdir(d) or unmounted(d, fstab) for d in dirs):
                 found.append(path)
     elif kind == "obsolete_conffiles":
         found += obsolete_conffiles(rule["packages"])
