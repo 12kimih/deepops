@@ -961,10 +961,12 @@ nothing is cancelled and nobody told: the unit's journal says once per job what 
 have been. The day message names them either way. A run makes its cancels
 first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's 20
 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
-unit's journal on every cluster. Each cancel is in the state file before its `scancel`
-and out of it before its DM: a run killed between the two leaves it to the next, which
-asks Slurm (its accounting once Slurm forgot the job) whether the rule's cancel went and
-tells the owner then, once. Each run writes its last success
+unit's journal on every cluster. Each cancel, the I/O rule's and the alerts' too, is in
+the run's state file before its `scancel` and out of it before its DM: a run killed between
+the two leaves it to the next, which asks Slurm (its accounting once Slurm forgot the job)
+whether the rule's cancel went and tells the owner then, once. Whether a login process was
+ended only its own run knows: one killed before it wrote that down leaves a line in the
+journal and no DM. Each run writes its last success
 (`slurm_usage_report_last_success_timestamp_seconds{run}`, `SlurmUsageReportRunStale`).
 
 Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`

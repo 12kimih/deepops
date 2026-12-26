@@ -1965,6 +1965,11 @@ def io_cancel(source, item, failures, mode):
     return False
 
 
+def source_label(source):
+    """What SOURCE (io_report.targets) is called in a record: a job's id, a process's name."""
+    return source["job"] if "job" in source else f"process {source['comm']}"
+
+
 def io(cfg, args):
     """The I/O rule: its cancel and the DM after it (by person and
     added-up time 2026-12-04; no DM before the cancel). Each person who
@@ -2007,9 +2012,21 @@ def io(cfg, args):
     cache = state.get("users", {})
     holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
     procs = state.get("procs") if isinstance(state.get("procs"), dict) else {}
-    preview = args.dry_run or bool(args.to)
+    preview, failures = args.dry_run or bool(args.to), []
     for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
         del cancelled[jid]
+    begun = begun_of(state)
+    kept = {"users": cache, "recent": state.get("recent", {}), "holders": holders, "cancelled": cancelled,
+            "begun": begun, "procs": procs, "would": state.get("would", {}),
+            "would_day": state.get("would_day", {})}  # fmt: skip
+
+    def save():
+        write_atomic(path, json.dumps(kept), mode=0o600)
+
+    # What a run that was killed cancelled is told now, and in the hour's record.
+    late = {} if preview else left_over(begun, now, failures)
+    for key, r in late.items():
+        cancelled[key] = {"t": int(r["t"]), "user": r["user"], "label": r["label"]}
     now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
     # Everyone who held a mount within the window, not only now: the state comes and
     # goes, and a holder first sampled in the run of their cancel would have no figure in it.
@@ -2021,7 +2038,7 @@ def io(cfg, args):
     # by itself is no target: the mean still holds its I/O for a while, and a cancel of
     # it would say the rule ended what had gone already. While Slurm does not say which
     # jobs run, nothing is cancelled.
-    failures, ended, cancels = [], set(), after > 0
+    ended, cancels = set(), after > 0
     if cancels and now_held:
         try:
             running = set(
@@ -2075,8 +2092,10 @@ def io(cfg, args):
                 to_channel(slack, args.to, "", said, cls="report")
         return
     going = set() if preview else due
-    would = state.get("would") if isinstance(state.get("would"), dict) else {}
+    would = kept["would"]
     cancels = {}  # {user: [(the cancelled_text of each export, the keys of what went)]}
+    for key, r in late.items():
+        cancels.setdefault(r["user"], []).append((r["said"], [key]))
     for key in sorted(going):
         item = now_held[key]
         # On report only: worked out, recorded once for the administrators' day list,
@@ -2089,19 +2108,42 @@ def io(cfg, args):
                 }  # fmt: skip
                 journal(f"would have cancelled {would[io_report.source_id(j)]['what']} of {item['user']} "
                         f"(io-heavy, on report only): {io_report.percent(j['share'])} of {item['mount']}")  # fmt: skip
-        gone = [j for j in jobs[key] if enforced(j) and io_cancel(j, item, failures, mode_of(j))]
+        gone = []
+        for j in filter(enforced, jobs[key]):
+            one = io_report.source_id(j)
+            begun[one] = {
+                "t": int(now), "user": item["user"], "rule": "io-heavy", "label": source_label(j),
+                "said": io_report.cancelled_text(item, [j], share, slow(item), window, after),
+                **({} if "job" in j else {"process": True}),
+            }  # fmt: skip
+            save()
+            done = io_cancel(j, item, failures, mode_of(j))
+            if done:
+                begun[one]["went"] = True
+                gone.append(j)
+            elif done is False:
+                del begun[one]
+            save()
         if not gone:
             continue
         del holders[key]
         for j in gone:
-            label = j["job"] if "job" in j else f"process {j['comm']}"
-            cancelled[io_report.source_id(j)] = {"t": int(now), "user": item["user"], "label": label}
+            cancelled[io_report.source_id(j)] = {
+                "t": int(now),
+                "user": item["user"],
+                "label": source_label(j),
+            }
             what = f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']})"
             journal(f"cancelled {what} of {item['user']} (io-heavy): {io_report.percent(j['share'])} of "
                     f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
-        if made(cfg) and slack.token:  # else the journal and the job's mark are the record
-            said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
-            cancels.setdefault(item["user"], []).append((said, [io_report.source_id(j) for j in gone]))
+        said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
+        cancels.setdefault(item["user"], []).append((said, [io_report.source_id(j) for j in gone]))
+    if cancels:  # out of the record before anyone hears of it: none is told twice
+        for key in [k for k, r in begun.items() if r.get("went")]:
+            del begun[key]
+        save()
+    if not made(cfg) or not slack.token:  # the journal and the job's mark are the record
+        cancels = {}
     for user, got in cancels.items():  # one DM per person per run: every export's cancels
         try:
             member = slack_id(user, cfg, slack, cache)
@@ -2136,9 +2178,8 @@ def io(cfg, args):
         if today != said_day:
             would = {k: v for k, v in would.items() if isinstance(v, dict) and io_day(v) >= today}
     if not preview:
-        write_atomic(path, json.dumps({"users": cache, "recent": recent, "holders": holders,
-                                       "cancelled": cancelled, "procs": procs, "would": would,
-                                       "would_day": {"day": today}}), mode=0o600)  # fmt: skip
+        kept.update(recent=recent, would=would, would_day={"day": today})
+        save()
     if failures:
         raise RuntimeError("; ".join(failures))
 
@@ -2313,12 +2354,40 @@ def held_back(now):
     return ""
 
 
-def judged_again(asked, cfg, cancelled, now, failures):
-    """What became of the jobs ASKED ({job: {t, user, host}}, updated) Slurm to judge anew:
+def cancel_item(item, cfg, state, now, failures, save, **judged):
+    """Cancel the job ITEM (person_alerts.collect) names, JUDGED what ladder.cancel asks of it.
+    ITEM as it is told, cancelled and with its rule's level, when it went, and STATE's
+    "cancelled" has it; else None. What it says is in STATE's "begun" (left_over) before the
+    cancel, written by SAVE, so a run that ends from here on leaves it to the next. A level
+    Prometheus does not give is left out: it holds no cancel back and ends no run after one."""
+    job, rule, level = item["labels"]["job_id"], item["rule"], None
+    try:
+        level = person_alerts.limit(rule, Prometheus(cfg["prometheus_url"]))
+    except (RuntimeError, OSError, ValueError) as e:
+        failures.append(f"the level of {rule}: {e}")
+    labels = {**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED}
+    done = dict(item, labels=labels, limit=level)
+    begun = state["begun"]
+    begun[job] = {"t": int(now), "user": item["user"], "rule": rule, "label": job,
+                  "said": person_alerts.dm_text(done), "key": person_alerts.key(done)}  # fmt: skip
+    save()
+    gone = ladder.cancel(job, rule, failures, run, user=item["user"], **judged)
+    if gone:
+        begun[job]["went"] = True
+        state["cancelled"][job] = {"t": int(now), "user": item["user"], "label": job, "rule": rule}
+        journal(f"cancelled job {job} of {item['user']} ({rule}) on {item['host']}")
+    elif gone is False:
+        del begun[job]
+    save()
+    return done if gone else None
+
+
+def judged_again(cfg, state, now, failures, save):
+    """What became of the jobs of STATE's "asked" ({job: {t, user, host}}) Slurm was to judge anew:
     the items (person_alerts.collect) of those it found never to run again, cancelled now. One
     it put back in its queue is told nobody and counted (REJUDGED): many at once mean a
     slurm.conf that was wrong for a while."""
-    out, back = [], 0
+    out, back, asked = [], 0, state["asked"]
     for job, a in sorted(asked.items()):
         if now - a["t"] < ASKED_FOR:
             continue
@@ -2337,8 +2406,8 @@ def judged_again(asked, cfg, cancelled, now, failures):
             continue
         item = {"rule": "unrunnable-job", "user": a["user"], "host": a["host"], "labels": {"job_id": job}}
         # Right before the scancel it is read again: Slurm's reason still the same.
-        gone = ladder.cancel(job, item["rule"], failures, run, user=a["user"], same=slurm.job_unrunnable, waiting=True)  # fmt: skip
-        out += [cancelled_item(item, cfg, cancelled, now)] if gone else []
+        judged = {"same": slurm.job_unrunnable, "waiting": True}
+        out += filter(None, [cancel_item(item, cfg, state, now, failures, save, **judged)])
     if cfg.get("rejudged_textfile") and (back or not os.path.exists(cfg["rejudged_textfile"])):
         try:
             count_in_textfile(cfg["rejudged_textfile"], {prom_key(REJUDGED): back})
@@ -2347,17 +2416,7 @@ def judged_again(asked, cfg, cancelled, now, failures):
     return out
 
 
-def cancelled_item(item, cfg, cancelled, now):
-    """ITEM, whose job was cancelled, as it is told, with that outcome and its rule's level;
-    recorded in CANCELLED."""
-    job, rule = item["labels"]["job_id"], item["rule"]
-    cancelled[job] = {"t": int(now), "user": item["user"], "label": job, "rule": rule}
-    journal(f"cancelled job {job} of {item['user']} ({rule}) on {item['host']}")
-    level = person_alerts.limit(rule, Prometheus(cfg["prometheus_url"]))
-    return dict(item, labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED}, limit=level)
-
-
-def cancel_jobs(items, cfg, state, now, failures):
+def cancel_jobs(items, cfg, state, now, failures, save=lambda: None):
     """The rules of JOB_CANCELS on ITEMS (person_alerts.collect), each on its own mode in
     CFG: each job its alert names is cancelled (cluster_tools.ladder) and recorded in
     STATE's "cancelled" ({job: {t, user, label, rule}}); one Slurm judged never to run once
@@ -2368,8 +2427,10 @@ def cancel_jobs(items, cfg, state, now, failures):
 
     Nothing is cancelled while held_back() says why. The run that first finds a rule on
     enforce (STATE's "enforced": {config key: since}) says in the journal what it would
-    cancel, and the next one cancels."""
-    cancelled, asked, enforced = (state.setdefault(k, {}) for k in ("cancelled", "asked", "enforced"))
+    cancel, and the next one cancels. SAVE writes the state (cancel_item)."""
+    cancelled, asked, enforced, begun = (
+        state.setdefault(k, {}) for k in ("cancelled", "asked", "enforced", "begun")
+    )
     on = {key for key in JOB_CANCELS.values() if enforcement.acts(cfg[key])}
     for key in set(enforced) - on:
         del enforced[key]
@@ -2384,12 +2445,12 @@ def cancel_jobs(items, cfg, state, now, failures):
     why = held_back(now) if asked or any(map(ours, items)) else ""
     if why:
         journal(f"no job is cancelled for an alert now: {why}")
-    out = [] if why else judged_again(asked, cfg, cancelled, now, failures)
+    out = [] if why else judged_again(cfg, state, now, failures, save)
     for item in items:
         job, rule = item["labels"].get("job_id"), item["rule"]
         if not ours(item):
             out.append(item)
-        elif job in cancelled or job in asked:
+        elif job in cancelled or job in asked or job in begun:
             pass
         elif why or JOB_CANCELS[rule] in begins:
             if not why:
@@ -2408,8 +2469,9 @@ def cancel_jobs(items, cfg, state, now, failures):
                 out.append(item)
         else:
             before = len(failures)
-            if ladder.cancel(job, rule, failures, run, user=item["user"]):
-                out.append(cancelled_item(item, cfg, cancelled, now))
+            done = cancel_item(item, cfg, state, now, failures, save)
+            if done:
+                out.append(done)
             elif len(failures) > before:
                 out.append(item)  # it could not be cancelled: it still runs, the administrators' record
     return out
@@ -2439,9 +2501,21 @@ def alerts(cfg, args):
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
     state["cancelled"] = {k: v for k, v in state.get("cancelled", {}).items()
                           if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
-    failures = []
+    failures, late, begun = [], {}, begun_of(state)
+
+    def save():
+        kept = {k: state.get(k, {}) for k in ("cancelled", "asked", "enforced", "begun")}
+        write_atomic(path, json.dumps({"users": cache, "told": told, **kept}), mode=0o600)
+
     if not args.dry_run:
-        items = cancel_jobs(items, cfg, state, now, failures)
+        late = left_over(begun, now, failures)
+        for job, r in late.items():
+            state["cancelled"][job] = {"t": int(r["t"]), "user": r["user"], "label": job, "rule": r["rule"]}
+        items = cancel_jobs(items, cfg, state, now, failures, save)
+        # Out of the record before anyone hears of it: none is told twice.
+        for job in [k for k, r in begun.items() if r.get("went")]:
+            del begun[job]
+        save()
     # What else the run tells, each with a record of its own: [(path, record, {login:
     # [(rule, key, text)]})].
     others = []
@@ -2459,21 +2533,24 @@ def alerts(cfg, args):
     # thing cleared, and a new one is told (clear 0).
     due = set(notices.due(keys, told, now, clear=0))
     by_user = {}
-    for item, k in zip(items, keys):
-        if k not in due or args.dry_run or not made(cfg) or not slack.token:
+    new = [(i["rule"], i["user"], person_alerts.dm_text(i), k, person_alerts.told(i))
+           for i, k in zip(items, keys) if k in due]  # fmt: skip
+    # Those of a run that was killed, as it would have told them.
+    new += [(r["rule"], r["user"], r["said"], r.get("key") or job, r["rule"] not in person_alerts.QUIET)
+            for job, r in late.items()]  # fmt: skip
+    for rule, user, text, k, is_told in new:
+        if args.dry_run or not made(cfg) or not slack.token:
             continue
-        if not person_alerts.told(item):
+        if not is_told:
             try:
-                slack.record(
-                    item["rule"], item["user"], *cards.notice(item["rule"], person_alerts.dm_text(item))
-                )
+                slack.record(rule, user, *cards.notice(rule, text))
                 told[k] = int(now)
             except NotDelivered:
                 pass  # no record kept: nothing to write
             except (RuntimeError, OSError) as e:
-                failures.append(f"recording {item['user']}: {e}")
+                failures.append(f"recording {user}: {e}")
             continue
-        by_user.setdefault(item["user"], []).append((item["rule"], person_alerts.dm_text(item), told, k))
+        by_user.setdefault(user, []).append((rule, text, told, k))
     for _, record, people in others:
         for login, got in people.items():
             by_user.setdefault(login, []).extend((rule, text, record, k) for rule, k, text in got)
@@ -2495,8 +2572,7 @@ def alerts(cfg, args):
     for record_path, record, _ in others:
         write_atomic(record_path, json.dumps({"told": record}), mode=0o600)
     if not args.dry_run:
-        kept = {k: state.get(k, {}) for k in ("cancelled", "asked", "enforced")}
-        write_atomic(path, json.dumps({"users": cache, "told": told, **kept}), mode=0o600)
+        save()
     if failures:
         raise RuntimeError("; ".join(failures))
 
@@ -2856,29 +2932,77 @@ def begun(j, now):
     return {k: known[k] if k in known else j[k] for k in BEGUN}
 
 
-def went(record):
-    """Whether the run of a job that RECORD (begun) names was cancelled by the rule, whose
-    mark it carries then (ladder.cancel): by Slurm's own record of it, or its accounting's
-    once Slurm forgot it."""
+def went(name, rule, start=None):
+    """Whether RULE cancelled the job NAME (its id, or what every series calls it,
+    slurm.job_label), whose mark it carries then (ladder.cancel): by Slurm's own record of it,
+    or its accounting's once Slurm forgot it. With START, that run of it alone. Tasks not
+    started are named by their list, which a cancel empties: any the mark stands on is them."""
+    mark, tasks = vocab.rule_cancel_comment(rule), "[" in name
 
-    def by_the_rule(state, start, comment):
+    def by_the_rule(label, job_id, state, began, comment):
         return (
-            "CANCELLED" in (state or []) and num(start) == record["run"][0] and vocab.rule_cancelled(comment)
+            (tasks or name in (label, str(job_id)))
+            and "CANCELLED" in (state or [])
+            and comment == mark
+            and (start is None or num(began) == start)
         )
 
-    job = slurm.with_id(record["id"], slurm.job_records(record["id"], run))
-    if job is not None:
-        return by_the_rule(job["job_state"], job["start_time"], job["admin_comment"])
-    jobs = slurm.parse("accounting", run(*slurm.QUERIES["accounting"][0], record["id"]))["jobs"]
+    jobs = slurm.job_records(name, run)
+    if jobs if tasks else slurm.named(name, jobs):
+        return any(
+            by_the_rule(job_label(j), j["job_id"], j["job_state"], j["start_time"], j["admin_comment"])
+            for j in jobs
+        )
+    kept = name.split("_")[0] if tasks else name  # sacct reads no list of tasks either
+    jobs = slurm.parse("accounting", run(*slurm.QUERIES["accounting"][0], kept))["jobs"]
     return any(
         by_the_rule(
+            slurm.accounting_label(r),
+            r["job_id"],
             (r["state"] or {}).get("current"),
             (r["time"] or {}).get("start"),
             (r.get("comment") or {}).get("administrator"),
         )
         for r in jobs
-        if str(r["job_id"]) == record["id"]
     )
+
+
+def left_over(begun, now, failures):
+    """{key: record} of what the I/O rule and the alerts' (io, alerts) began to cancel and did not
+    come to tell, their run killed, that did go. BEGUN ({key: {t, user, rule, label, said}}) is
+    written before each cancel, "went" on it once it went, and out of BEGUN before its DM is
+    tried, so none is told twice. A job is asked of Slurm, one it does not answer for kept
+    BEGUN_DAYS at most; of a login process ("process") only its own run knew."""
+    out = {}
+    for key, r in sorted(begun.items()):
+        what = f"{r['label']} of {r['user']} ({r['rule']}) at {dates.minute(r['t'])}"
+        try:
+            gone = r.get("went") or (not r.get("process") and went(key, r["rule"]))
+        except slurm.Error as e:
+            failures.append(f"asking whether {r['label']} was cancelled: {e}")
+            if now - r["t"] < BEGUN_DAYS * 86400:
+                continue
+            gone = False
+        del begun[key]
+        if gone:
+            out[key] = r
+            journal(f"cancelled {what}: told now")
+        elif r.get("process"):
+            journal(f"nobody can tell whether the rule ended {what}: its run was killed")
+    return out
+
+
+def begun_of(state):
+    """STATE's "begun" (left_over), without a damaged record; the state's own from now on."""
+    texts = ("user", "rule", "label", "said")
+    state["begun"] = {
+        k: v
+        for k, v in state.get("begun", {}).items()
+        if isinstance(v, dict)
+        and isinstance(v.get("t"), (int, float))
+        and all(isinstance(v.get(n), str) for n in texts)
+    }
+    return state["begun"]
 
 
 def unfinished(cancels, now, failures):
@@ -2888,7 +3012,7 @@ def unfinished(cancels, now, failures):
     out = []
     for key, r in sorted(cancels.items()):
         try:
-            if went(r):
+            if went(r["id"], "gpu-idle", r["run"][0]):
                 # The clock as it stood at the cancel, for a DM of a later hour.
                 state = {"since": r["since"] + now - r["t"]}
                 out.append({**{k: r[k] for k in BEGUN if k not in ("t", "since")}, "state": state})
