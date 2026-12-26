@@ -252,8 +252,9 @@ deepops_without_gpu: "{{ ansible_facts.ansible_local.gpus.count | default(1) | i
 # An ExecCondition= command (argv; filter systemd_exec_line) that succeeds where the host
 # has an NVIDIA GPU, a PCI device of vendor 0x10de and display class 0x03, which the
 # kernel lists before any unit starts: the GPU stack's units (the persistence daemon,
-# the CDI refresh, DCGM and its exporter) are skipped elsewhere. A node image every node
-# boots holds them on its CPU nodes too, where each would fail and keep failing.
+# the power cap, the CDI refresh, DCGM and its exporter) are skipped elsewhere. A node
+# image every node boots holds them on its CPU nodes too, where each would fail and keep
+# failing (tests/nvidia-driver/test_gpu_units.py).
 deepops_nvidia_gpu_condition:
   - /bin/sh
   - -c
