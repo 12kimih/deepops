@@ -144,7 +144,7 @@ class OrphanServices(unittest.TestCase):
             "",
         ]
         lines = [*noise, "ypxfrd.service /nonexistent/sbin/rpc.ypxfrd\r", "a\\x2db.service /nonexistent/a"]
-        units = render(stop["loop"], {"host_baseline_orphans": {"stdout_lines": lines}})
+        units = render(stop["loop"], {"host_baseline_still_running": {"stdout_lines": lines}})
         self.assertEqual([u.split()[0] for u in units], ["ypxfrd.service", "a\\x2db.service"])
 
 
