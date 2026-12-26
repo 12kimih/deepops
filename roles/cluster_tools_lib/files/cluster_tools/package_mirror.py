@@ -185,14 +185,26 @@ def latest(root):
         return ""
 
 
+def recover(root):
+    """Make good what a run that was stopped left of a snapshot: one moved aside with none
+    in its place goes back (latest may name it, and with it gone every host's mirror was
+    empty until the next whole sync), and what was built beside goes."""
+    base = Path(root) / "snapshots"
+    for name in sorted(os.listdir(base)) if base.is_dir() else ():
+        final = base / name.removeprefix(".old-")
+        if name.startswith(".new-") or (name.startswith(".old-") and final.exists()):
+            shutil.rmtree(base / name, ignore_errors=True)
+        elif name.startswith(".old-"):
+            (base / name).rename(final)
+
+
 def publish(root, names, day):
     """Snapshot DAY of the repositories NAMES from .sync, then point latest at it: built
     beside, moved into place whole, so a reader sees the old snapshot or the new one."""
     base = Path(root) / "snapshots"
     base.mkdir(mode=0o755, parents=True, exist_ok=True)
+    recover(root)
     new, old = base / f".new-{day}", base / f".old-{day}"
-    for leftover in (new, old):
-        shutil.rmtree(leftover, ignore_errors=True)
     for name in names:
         link_tree(Path(root) / ".sync" / name, new / name)
     final = base / day
@@ -237,6 +249,7 @@ def sync(cfg, run=proc.run, today=None, now=time.time):
     with held(os.path.join(root, ".sync"), "package-mirror sync", wait=0) as holder:
         if holder:
             raise CannotRun(f"another sync runs ({holder})")
+        recover(root)
         for repo in cfg["repos"]:
             dest = os.path.join(root, ".sync", repo["name"])
             os.makedirs(dest, mode=0o755, exist_ok=True)
